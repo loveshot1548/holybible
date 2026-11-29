@@ -1,7 +1,14 @@
-// src/metaverse/SkyGarden7F.js (PART 1 — Official LEGO Worlds Studio Edition · Glossy ABS · Black Modular Base)
+// src/metaverse/SkyGarden7F.js (PART 1 — True LEGO Brick System · 3D Ghost Preview · 14 ABS Colors)
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { PerspectiveCamera, OrbitControls, RoundedBox, Billboard, Sky } from '@react-three/drei';
+import {
+  PerspectiveCamera,
+  OrbitControls,
+  RoundedBox,
+  Sky,
+  Environment,
+  Lightformer
+} from '@react-three/drei';
 import * as THREE from 'three';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
@@ -31,18 +38,49 @@ import {
   detectRoomAt
 } from './voxel/VoxelEngine';
 
-const STORAGE_KEY_WORLD = 'gtc_openworld_7f_lego_v10';
+const STORAGE_KEY_WORLD = 'gtc_openworld_7f_lego_v11';
 const STORAGE_KEY_META = 'gtc_openworld_7f_meta_v10';
 
+// =====================================================================
+// 🧱 진짜 레고 브릭 규격 정의 (1 스터드 = 0.5 단위 · 표준 브릭 높이 0.6 · 플레이트 0.24)
+// =====================================================================
+const STUD = 0.5;
+
 const LEGO_PART_SHAPES = [
-  { id: 'brick_1x1', label: '1×1 기본', icon: '🧱' },
-  { id: 'brick_1x2', label: '1×2 브릭', icon: '▬' },
-  { id: 'brick_2x2', label: '2×2 대형', icon: '⬛' },
-  { id: 'brick_1x4', label: '1×4 장벽', icon: '➖' },
-  { id: 'slope_roof', label: '경사 지붕', icon: '📐' },
-  { id: 'arch_gate', label: '아치 문틀', icon: '🏛️' },
-  { id: 'window_glass', label: '유리 창문', icon: '🪟' },
-  { id: 'neon_lamp', label: '발광 브릭', icon: '💡' }
+  { id: 'brick_1x1', label: '1×1 브릭', sx: 1, sz: 1, h: 0.6, studs: true },
+  { id: 'brick_1x2', label: '1×2 브릭', sx: 2, sz: 1, h: 0.6, studs: true },
+  { id: 'brick_1x4', label: '1×4 브릭', sx: 4, sz: 1, h: 0.6, studs: true },
+  { id: 'brick_2x2', label: '2×2 브릭', sx: 2, sz: 2, h: 0.6, studs: true },
+  { id: 'brick_2x4', label: '2×4 브릭', sx: 4, sz: 2, h: 0.6, studs: true },
+  { id: 'plate_2x2', label: '2×2 플레이트', sx: 2, sz: 2, h: 0.24, studs: true },
+  { id: 'plate_2x4', label: '2×4 플레이트', sx: 4, sz: 2, h: 0.24, studs: true },
+  { id: 'tile_2x2', label: '2×2 유광타일', sx: 2, sz: 2, h: 0.20, studs: false },
+  { id: 'slope_2x2', label: '경사 지붕', sx: 2, sz: 2, h: 0.6, studs: true },
+  { id: 'arch_1x4', label: '아치 문틀', sx: 4, sz: 1, h: 0.9, studs: true },
+  { id: 'window_1x2', label: '유리 창문', sx: 2, sz: 1, h: 0.9, studs: true },
+  { id: 'round_1x1', label: '원통 기둥', sx: 1, sz: 1, h: 0.6, studs: true }
+];
+
+const LEGO_SHAPE_MAP = LEGO_PART_SHAPES.reduce((acc, s) => {
+  acc[s.id] = s;
+  return acc;
+}, {});
+
+const LEGO_COLOR_PALETTE = [
+  { id: 'red', label: '레드', hex: '#D01012' },
+  { id: 'blue', label: '블루', hex: '#0055BF' },
+  { id: 'yellow', label: '옐로우', hex: '#F2CD37' },
+  { id: 'white', label: '화이트', hex: '#F4F6F8' },
+  { id: 'black', label: '블랙', hex: '#1B1E23' },
+  { id: 'green', label: '그린', hex: '#237841' },
+  { id: 'bright_green', label: '라임', hex: '#2ECC71' },
+  { id: 'orange', label: '오렌지', hex: '#FE8A18' },
+  { id: 'pink', label: '핑크', hex: '#F472B6' },
+  { id: 'sky', label: '스카이', hex: '#38BDF8' },
+  { id: 'tan', label: '베이지', hex: '#E4CD9E' },
+  { id: 'nougat', label: '우드', hex: '#C67B42' },
+  { id: 'brown', label: '브라운', hex: '#6F3E21' },
+  { id: 'l_grey', label: '그레이', hex: '#A0A5A9' }
 ];
 
 const DEFAULT_AVATAR = {
@@ -121,8 +159,8 @@ const playSfx = (type = 'place', muted = false) => {
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     if (type === 'place') {
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(580, now);
-      osc.frequency.exponentialRampToValueAtTime(195, now + 0.045);
+      osc.frequency.setValueAtTime(600, now);
+      osc.frequency.exponentialRampToValueAtTime(200, now + 0.045);
       gain.gain.setValueAtTime(0.065, now);
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
     } else if (type === 'jump') {
@@ -174,24 +212,21 @@ function makeNameTagTex(label, color = '#38BDF8') {
 }
 
 // =====================================================================
-// 🧱 1. 유광 블랙 레고 모듈러 디스플레이 베이스 테두리 (월드 크기 자동 연동)
+// 🧱 1. 유광 블랙 레고 모듈러 디스플레이 베이스 & 지형 스터드
 // =====================================================================
 function LegoDioramaBaseBorder({ radius = 18 }) {
   const span = radius * 2 + 2.2;
   const edge = radius + 0.85;
   return (
     <group position={[0, -0.35, 0]}>
-      <RoundedBox args={[span, 1.15, 0.75]} position={[0, 0, -edge]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.1} /></RoundedBox>
-      <RoundedBox args={[span, 1.15, 0.75]} position={[0, 0, edge]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.1} /></RoundedBox>
-      <RoundedBox args={[0.75, 1.15, span]} position={[-edge, 0, 0]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.1} /></RoundedBox>
-      <RoundedBox args={[0.75, 1.15, span]} position={[edge, 0, 0]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.1} /></RoundedBox>
+      <RoundedBox args={[span, 1.15, 0.75]} position={[0, 0, -edge]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.12} /></RoundedBox>
+      <RoundedBox args={[span, 1.15, 0.75]} position={[0, 0, edge]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.12} /></RoundedBox>
+      <RoundedBox args={[0.75, 1.15, span]} position={[-edge, 0, 0]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.12} /></RoundedBox>
+      <RoundedBox args={[0.75, 1.15, span]} position={[edge, 0, 0]} radius={0.04} receiveShadow><meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.12} /></RoundedBox>
     </group>
   );
 }
 
-// =====================================================================
-// 🧱 2. 전 지형·건물 자동 2×2 레고 스터드(Stud) InstancedMesh (단일 드로우콜 60FPS)
-// =====================================================================
 function LegoWorldStuds({ blockMap }) {
   const meshRef = useRef();
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -199,7 +234,7 @@ function LegoWorldStuds({ blockMap }) {
 
   const studData = useMemo(() => {
     const items = [];
-    const offsets = [[-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24], [0.24, 0.24]];
+    const offsets = [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
     Object.entries(blockMap || {}).forEach(([k, type]) => {
       if (type === 'water' || type === 'glass') return;
       const [x, y, z] = k.split(',').map(Number);
@@ -207,7 +242,7 @@ function LegoWorldStuds({ blockMap }) {
       if (above && above !== 'water' && above !== 'glass') return;
       const hex = BLOCK_MAP_META[type]?.color || '#A0A5A9';
       for (let i = 0; i < 4; i++) {
-        items.push({ x: x + offsets[i][0], y: y + 0.54, z: z + offsets[i][1], color: hex });
+        items.push({ x: x + offsets[i][0], y: y + 0.535, z: z + offsets[i][1], color: hex });
       }
     });
     return items;
@@ -234,14 +269,155 @@ function LegoWorldStuds({ blockMap }) {
 
   return (
     <instancedMesh ref={meshRef} args={[null, null, studData.length]} receiveShadow>
-      <cylinderGeometry args={[0.135, 0.135, 0.08, 8]} />
-      <meshStandardMaterial roughness={0.18} metalness={0.04} />
+      <cylinderGeometry args={[0.135, 0.135, 0.075, 10]} />
+      <meshStandardMaterial roughness={0.16} metalness={0.04} />
     </instancedMesh>
   );
 }
 
 // =====================================================================
-// 💥 3. 브릭 파편 파티클 & 특수 레고 파츠 렌더러
+// 🧱 2. 진짜 레고 브릭 단일 파츠 렌더러 (실물 배치 + 3D 고스트 프리뷰 공용!)
+// =====================================================================
+function LegoPiece3D({
+  part,
+  isGhost = false,
+  mode = 'walk',
+  onHoverTop = null,
+  onClickPiece = null,
+  onRemove = null
+}) {
+  const spec = LEGO_SHAPE_MAP[part.shape] || LEGO_PART_SHAPES[0];
+  const color = part.color || BLOCK_MAP_META[part.blockType]?.color || '#D01012';
+  const w = spec.sx * STUD;
+  const d = spec.sz * STUD;
+  const h = spec.h;
+
+  const matProps = isGhost
+    ? {
+        color,
+        transparent: true,
+        opacity: 0.62,
+        roughness: 0.15,
+        emissive: color,
+        emissiveIntensity: 0.28,
+        depthWrite: false
+      }
+    : {
+        color,
+        roughness: 0.14,
+        metalness: 0.04
+      };
+
+  // 상단 스터드 좌표 자동 계산
+  const studCoords = useMemo(() => {
+    if (!spec.studs) return [];
+    const list = [];
+    if (part.shape === 'slope_2x2') {
+      for (let ix = 0; ix < spec.sx; ix++) {
+        list.push([-(w / 2) + STUD / 2 + ix * STUD, -(d / 2) + STUD / 2]);
+      }
+      return list;
+    }
+    for (let ix = 0; ix < spec.sx; ix++) {
+      for (let iz = 0; iz < spec.sz; iz++) {
+        list.push([-(w / 2) + STUD / 2 + ix * STUD, -(d / 2) + STUD / 2 + iz * STUD]);
+      }
+    }
+    return list;
+  }, [spec.sx, spec.sz, spec.studs, part.shape, w, d]);
+
+  const handlePointerMove = (e) => {
+    if (isGhost || mode !== 'build' || !onHoverTop) return;
+    e.stopPropagation();
+    const snappedX = Math.round(e.point.x * 2) / 2;
+    const snappedZ = Math.round(e.point.z * 2) / 2;
+    onHoverTop([snappedX, Number((part.y + h).toFixed(2)), snappedZ]);
+  };
+
+  const handleClick = (e) => {
+    if (isGhost) return;
+    e.stopPropagation();
+    if (mode === 'break' && onRemove) {
+      onRemove(part.id);
+    } else if (mode === 'build' && onClickPiece) {
+      const snappedX = Math.round(e.point.x * 2) / 2;
+      const snappedZ = Math.round(e.point.z * 2) / 2;
+      onClickPiece(snappedX, Number((part.y + h).toFixed(2)), snappedZ);
+    }
+  };
+
+  return (
+    <group
+      position={[part.x, part.y, part.z]}
+      rotation={[0, part.rot || 0, 0]}
+      onPointerMove={handlePointerMove}
+      onClick={handleClick}
+    >
+      {part.shape === 'round_1x1' ? (
+        <mesh position={[0, h / 2, 0]} castShadow={!isGhost} receiveShadow={!isGhost}>
+          <cylinderGeometry args={[0.23, 0.23, h, 16]} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+      ) : part.shape === 'slope_2x2' ? (
+        <group>
+          <RoundedBox args={[w - 0.014, h * 0.34, d - 0.014]} position={[0, h * 0.17, 0]} radius={0.015} castShadow={!isGhost} receiveShadow={!isGhost}>
+            <meshStandardMaterial {...matProps} />
+          </RoundedBox>
+          <RoundedBox args={[w - 0.014, h * 0.34, d * 0.72]} position={[0, h * 0.50, -d * 0.14]} radius={0.015} castShadow={!isGhost} receiveShadow={!isGhost}>
+            <meshStandardMaterial {...matProps} />
+          </RoundedBox>
+          <RoundedBox args={[w - 0.014, h * 0.34, d * 0.48]} position={[0, h * 0.83, -d * 0.26]} radius={0.015} castShadow={!isGhost} receiveShadow={!isGhost}>
+            <meshStandardMaterial {...matProps} />
+          </RoundedBox>
+        </group>
+      ) : part.shape === 'arch_1x4' ? (
+        <group>
+          <RoundedBox args={[STUD - 0.014, h, d - 0.014]} position={[-(w / 2) + STUD / 2, h / 2, 0]} radius={0.015} castShadow={!isGhost}>
+            <meshStandardMaterial {...matProps} />
+          </RoundedBox>
+          <RoundedBox args={[STUD - 0.014, h, d - 0.014]} position={[(w / 2) - STUD / 2, h / 2, 0]} radius={0.015} castShadow={!isGhost}>
+            <meshStandardMaterial {...matProps} />
+          </RoundedBox>
+          <RoundedBox args={[w - 0.014, 0.26, d - 0.014]} position={[0, h - 0.13, 0]} radius={0.015} castShadow={!isGhost}>
+            <meshStandardMaterial {...matProps} />
+          </RoundedBox>
+        </group>
+      ) : part.shape === 'window_1x2' ? (
+        <group>
+          <RoundedBox args={[w - 0.014, 0.12, d - 0.014]} position={[0, 0.06, 0]} radius={0.012} castShadow={!isGhost}><meshStandardMaterial {...matProps} /></RoundedBox>
+          <RoundedBox args={[w - 0.014, 0.12, d - 0.014]} position={[0, h - 0.06, 0]} radius={0.012} castShadow={!isGhost}><meshStandardMaterial {...matProps} /></RoundedBox>
+          <RoundedBox args={[0.10, h, d - 0.014]} position={[-(w / 2) + 0.05, h / 2, 0]} radius={0.012} castShadow={!isGhost}><meshStandardMaterial {...matProps} /></RoundedBox>
+          <RoundedBox args={[0.10, h, d - 0.014]} position={[(w / 2) - 0.05, h / 2, 0]} radius={0.012} castShadow={!isGhost}><meshStandardMaterial {...matProps} /></RoundedBox>
+          <mesh position={[0, h / 2, 0]}>
+            <boxGeometry args={[w - 0.20, h - 0.22, 0.06]} />
+            <meshStandardMaterial color="#8AD8F5" transparent opacity={isGhost ? 0.35 : 0.48} roughness={0.06} />
+          </mesh>
+        </group>
+      ) : (
+        <RoundedBox
+          args={[w - 0.014, h - 0.008, d - 0.014]}
+          position={[0, h / 2, 0]}
+          radius={0.018}
+          castShadow={!isGhost}
+          receiveShadow={!isGhost}
+        >
+          <meshStandardMaterial {...matProps} />
+        </RoundedBox>
+      )}
+
+      {/* 상단 정품 규격 레고 스터드 */}
+      {studCoords.map(([sx, sz], i) => (
+        <mesh key={i} position={[sx, h + 0.036, sz]} castShadow={!isGhost}>
+          <cylinderGeometry args={[0.135, 0.135, 0.075, 10]} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+// =====================================================================
+// 💥 3. 브릭 파편 파티클 · 조이스틱 · 카메라 브릿지
 // =====================================================================
 function BrickBurstParticles({ bursts }) {
   const groupRef = useRef();
@@ -264,8 +440,8 @@ function BrickBurstParticles({ bursts }) {
       {bursts.flatMap((b) =>
         b.pieces.map((p, i) => (
           <mesh key={`${b.id}_${i}`} position={[b.x, b.y, b.z]} userData={{ vel: [...p.vel] }}>
-            <boxGeometry args={[0.16, 0.12, 0.16]} />
-            <meshStandardMaterial color={b.color} roughness={0.16} />
+            <boxGeometry args={[0.14, 0.10, 0.14]} />
+            <meshStandardMaterial color={b.color} roughness={0.14} />
           </mesh>
         ))
       )}
@@ -273,58 +449,6 @@ function BrickBurstParticles({ bursts }) {
   );
 }
 
-function CustomLegoPart3D({ part, mode, isNight, onRemove }) {
-  const color = BLOCK_MAP_META[part.blockType]?.color || '#D01012';
-  return (
-    <group
-      position={[part.x, part.y, part.z]}
-      rotation={[0, part.rot || 0, 0]}
-      onClick={(e) => {
-        if (mode !== 'break') return;
-        e.stopPropagation();
-        onRemove(part.id);
-      }}
-    >
-      {part.shape === 'slope_roof' && (
-        <group>
-          <RoundedBox args={[0.98, 0.34, 0.98]} position={[0, -0.33, 0]} radius={0.02} castShadow receiveShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.98, 0.34, 0.66]} position={[0, 0, -0.16]} radius={0.02} castShadow receiveShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.98, 0.34, 0.34]} position={[0, 0.33, -0.32]} radius={0.02} castShadow receiveShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          {[-0.24, 0.24].map((sx, i) => (<mesh key={i} position={[sx, 0.54, -0.32]}><cylinderGeometry args={[0.13, 0.13, 0.08, 8]} /><meshStandardMaterial color={color} roughness={0.16} /></mesh>))}
-        </group>
-      )}
-      {part.shape === 'arch_gate' && (
-        <group>
-          <RoundedBox args={[0.32, 1.0, 0.96]} position={[-0.84, 0, 0]} radius={0.02} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.32, 1.0, 0.96]} position={[0.84, 0, 0]} radius={0.02} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[2.0, 0.32, 0.96]} position={[0, 0.34, 0]} radius={0.02} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          {[-0.75, -0.25, 0.25, 0.75].map((sx, i) => (<mesh key={i} position={[sx, 0.54, 0]}><cylinderGeometry args={[0.13, 0.13, 0.08, 8]} /><meshStandardMaterial color={color} roughness={0.16} /></mesh>))}
-        </group>
-      )}
-      {part.shape === 'window_glass' && (
-        <group>
-          <RoundedBox args={[0.98, 0.14, 0.28]} position={[0, -0.43, 0]} radius={0.015} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.98, 0.14, 0.28]} position={[0, 0.43, 0]} radius={0.015} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.14, 0.98, 0.28]} position={[-0.42, 0, 0]} radius={0.015} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.14, 0.98, 0.28]} position={[0.42, 0, 0]} radius={0.015} castShadow><meshStandardMaterial color={color} roughness={0.16} /></RoundedBox>
-          <mesh><boxGeometry args={[0.74, 0.74, 0.08]} /><meshStandardMaterial color="#8AD8F5" transparent opacity={0.46} roughness={0.08} /></mesh>
-        </group>
-      )}
-      {part.shape === 'neon_lamp' && (
-        <group>
-          <RoundedBox args={[0.94, 0.94, 0.94]} radius={0.04} castShadow>
-            <meshStandardMaterial color={color} emissive={color} emissiveIntensity={isNight ? 2.2 : 0.85} roughness={0.12} />
-          </RoundedBox>
-          <pointLight position={[0, 0.8, 0]} intensity={isNight ? 4.2 : 1.0} distance={isNight ? 11 : 4} color={color} />
-        </group>
-      )}
-    </group>
-  );
-}
-
-// =====================================================================
-// 4. 360° 아날로그 조이스틱 & 카메라 브릿지
-// =====================================================================
 function AnalogJoystick({ joyVecRef }) {
   const baseRef = useRef(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -715,7 +839,7 @@ function WorldProp3D({ prop, propsList, mode, isNight, onToggleDoor, onRemovePro
 }
 
 // =====================================================================
-// 7. 레고 물레방아 · 레고 다리 · 유광 복셀 메시 · 레고 미니피겨 NPC & PlayerRig
+// 7. 레고 물레방아 · 다리 · 지형 메시 (격자 제거 -> 0.5 스터드 스냅 고스트 전달)
 // =====================================================================
 function AmbientWorldDetails({ biome, isNight }) {
   const cloudsRef = useRef(), wheelRef = useRef();
@@ -765,10 +889,9 @@ function AmbientWorldDetails({ biome, isNight }) {
 }
 
 function VoxelWorldMesh({
-  blockMap, mode, isInsideChapel, selectedBlock, selectedPartShape, selectedProp, selectedCrop, selectedAnimal, selectedNpcType, propRot,
-  onAddLegoStructure, onMineBlock, onAddProp, onPlantCrop, onWaterSoil, onAddAnimal, onAddNpc, onWalkTo
+  blockMap, mode, isInsideChapel, selectedProp, selectedCrop, selectedAnimal, selectedNpcType, propRot,
+  onHoverBuildPos, onAddLegoPiece, onMineBlock, onAddProp, onPlantCrop, onWaterSoil, onAddAnimal, onAddNpc, onWalkTo
 }) {
-  const [hoverTarget, setHoverTarget] = useState(null);
   const textures = useMemo(() => createBlockTextures(), []);
   const geometries = useMemo(() => buildCulledGeometries(blockMap), [blockMap]);
   useEffect(() => () => { Object.values(geometries).forEach((g) => g.dispose()); }, [geometries]);
@@ -777,7 +900,15 @@ function VoxelWorldMesh({
     const n = e.face?.normal;
     if (!n) return null;
     const inX = Math.round(e.point.x - n.x * 0.45), inY = Math.round(e.point.y - n.y * 0.45), inZ = Math.round(e.point.z - n.z * 0.45);
-    return { inX, inY, inZ, outX: inX + Math.round(n.x), outY: inY + Math.round(n.y), outZ: inZ + Math.round(n.z) };
+    // 레고 스터드(0.5 단위) 정밀 스냅 좌표
+    const snapX = Math.round(e.point.x * 2) / 2;
+    const snapZ = Math.round(e.point.z * 2) / 2;
+    const surfaceY = inY + 0.5;
+    return {
+      inX, inY, inZ,
+      outX: inX + Math.round(n.x), outY: inY + Math.round(n.y), outZ: inZ + Math.round(n.z),
+      snapX, surfaceY, snapZ
+    };
   };
 
   return (
@@ -792,19 +923,20 @@ function VoxelWorldMesh({
             castShadow={!meta.transparent && !isRoofFade}
             receiveShadow
             onPointerMove={(e) => {
-              if (mode === 'walk') return;
+              if (mode !== 'build') return;
               e.stopPropagation();
               const c = computeHitCoords(e);
-              if (!c) return;
-              setHoverTarget(mode === 'break' || mode === 'water' ? [c.inX, c.inY, c.inZ] : [c.outX, c.outY, c.outZ]);
+              if (c && onHoverBuildPos) onHoverBuildPos([c.snapX, c.surfaceY, c.snapZ]);
             }}
-            onPointerOut={() => setHoverTarget(null)}
+            onPointerOut={() => {
+              if (mode === 'build' && onHoverBuildPos) onHoverBuildPos(null);
+            }}
             onClick={(e) => {
               e.stopPropagation();
               const c = computeHitCoords(e);
               if (!c) return;
               if (mode === 'walk') onWalkTo(e.point.x, e.point.z);
-              else if (mode === 'build') onAddLegoStructure(c.outX, c.outY, c.outZ, selectedBlock, selectedPartShape, propRot);
+              else if (mode === 'build') onAddLegoPiece(c.snapX, c.surfaceY, c.snapZ);
               else if (mode === 'prop') onAddProp(c.outX, c.outY, c.outZ, selectedProp, propRot);
               else if (mode === 'farm') onPlantCrop(c.outX, c.outY, c.outZ, selectedCrop);
               else if (mode === 'water') onWaterSoil(c.inX, c.inY, c.inZ);
@@ -816,7 +948,7 @@ function VoxelWorldMesh({
             <meshStandardMaterial
               map={textures[type]}
               color={meta.transparent ? meta.color : '#FFFFFF'}
-              roughness={meta.transparent ? 0.08 : (meta.roughness ?? 0.18)}
+              roughness={meta.transparent ? 0.08 : (meta.roughness ?? 0.16)}
               metalness={0.04}
               transparent={Boolean(meta.transparent) || isRoofFade}
               opacity={isRoofFade ? 0.22 : (meta.opacity ?? 1)}
@@ -826,12 +958,6 @@ function VoxelWorldMesh({
           </mesh>
         );
       })}
-      {mode !== 'walk' && hoverTarget && (
-        <mesh position={hoverTarget}>
-          <boxGeometry args={[1.04, 1.04, 1.04]} />
-          <meshBasicMaterial color={mode === 'break' ? '#FB7185' : mode === 'water' ? '#2BA8E0' : '#F2CD37'} wireframe transparent opacity={0.95} />
-        </mesh>
-      )}
     </group>
   );
 }
@@ -992,7 +1118,7 @@ function PlayerRig({ blockMap, propsList, worldRadius, walkTarget, clearWalkTarg
 }
 
 // =====================================================================
-// 8. 메인 7층 레고 브릭월드 (SkyGarden7F)
+// 8. 메인 7층 진짜 레고 브릭월드 (SkyGarden7F)
 // =====================================================================
 export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome }) {
   const authUser = useAppStore((s) => s.authUser);
@@ -1034,9 +1160,12 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
   const [creativeMode, setCreativeMode] = useState(true);
   const [camPreset, setCamPreset] = useState('behind');
   const [mode, setMode] = useState('walk');
-  const [blockCat, setBlockCat] = useState('전체');
-  const [selectedPartShape, setSelectedPartShape] = useState('brick_1x1');
-  const [selectedBlock, setSelectedBlock] = useState('ivory_wall');
+
+  // 진짜 레고 조립 상태 (모양 + 14색 컬러 + 3D 고스트 프리뷰 위치)
+  const [selectedPartShape, setSelectedPartShape] = useState('brick_2x4');
+  const [selectedColor, setSelectedColor] = useState('#D01012');
+  const [ghostPos, setGhostPos] = useState(null);
+
   const [selectedProp, setSelectedProp] = useState('hay_bale');
   const [selectedCrop, setSelectedCrop] = useState('rice');
   const [selectedAnimal, setSelectedAnimal] = useState('sheep');
@@ -1100,7 +1229,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       const next = { ...prev, hearts: prev.hearts + q.reward, quests: { ...prev.quests, [qid]: true } };
       try { localStorage.setItem(STORAGE_KEY_META, JSON.stringify(next)); } catch (_) {}
       playSfx('fanfare', soundMuted);
-      showToast(`🎉 퀘스트 완료: [${q.title}] ❤️ +${q.reward}`);
+      showToast(`퀘스트 완료: [${q.title}] ❤️ +${q.reward}`);
       return next;
     });
   }, [showToast, soundMuted]);
@@ -1109,7 +1238,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     if (isBandPlaying) { clearInterval(bandTimerRef.current); setIsBandPlaying(false); return; }
     setIsBandPlaying(true);
     completeQuest('q_band');
-    showToast('🎵 좋은나무 레고 찬양악단 합주가 시작되었습니다!');
+    showToast('좋은나무 레고 찬양악단 합주가 시작되었습니다!');
     let step = 0;
     const chords = [[261.63, 329.63, 392.0, 523.25], [220.0, 261.63, 329.63, 440.0], [174.61, 220.0, 261.63, 349.23], [196.0, 246.94, 293.66, 392.0]];
     const playStep = () => {
@@ -1137,44 +1266,34 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     if (nextR === worldRadius) return showToast('이미 최대 크기(61×61)로 확장된 레고 월드입니다!');
     updateWorld((prev) => expandWorldTerrain(prev, nextR), true);
     playSfx('fanfare', soundMuted);
-    showToast(`🗺️ 레고 월드가 ${nextR * 2 + 1}×${nextR * 2 + 1} 크기로 확장되었습니다!`);
+    showToast(`레고 월드가 ${nextR * 2 + 1}×${nextR * 2 + 1} 크기로 확장되었습니다!`);
   };
 
-  const handleAddLegoStructure = useCallback((x, y, z, blockType, partShape, rot) => {
-    if (Math.abs(x) > worldRadius || Math.abs(z) > worldRadius || y < -4 || y > 16) return;
-    const color = BLOCK_MAP_META[blockType]?.color || '#F2CD37';
-
-    if (['slope_roof', 'arch_gate', 'window_glass', 'neon_lamp'].includes(partShape)) {
-      const newPart = { id: `lpt_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, shape: partShape, blockType, x, y, z, rot };
-      updateWorld((prev) => ({ ...prev, customParts: [...(prev.customParts || []), newPart] }));
-      playSfx('place', soundMuted);
-      spawnBrickBurst(x, y + 0.3, z, color);
-      return;
-    }
-
-    const dirX = Math.round(Math.cos(rot)), dirZ = Math.round(Math.sin(rot));
-    const cells = [];
-    if (partShape === 'brick_1x1') cells.push([x, y, z]);
-    else if (partShape === 'brick_1x2') cells.push([x, y, z], [x + dirX, y, z + dirZ]);
-    else if (partShape === 'brick_1x4') { for (let i = 0; i < 4; i++) cells.push([x + dirX * i, y, z + dirZ * i]); }
-    else if (partShape === 'brick_2x2') cells.push([x, y, z], [x + 1, y, z], [x, y, z + 1], [x + 1, y, z + 1]);
-
-    const validCells = cells.filter(([cx, cy, cz]) => Math.abs(cx) <= worldRadius && Math.abs(cz) <= worldRadius && !isCellOccupied(world.blocks, world.props, cx, cy, cz, playerPosRef.current));
-    if (validCells.length === 0) return showToast('이미 브릭이나 캐릭터가 있는 위치입니다.');
-
-    updateWorld((prev) => {
-      const nb = { ...prev.blocks };
-      validCells.forEach(([cx, cy, cz]) => { nb[blockKey(cx, cy, cz)] = blockType; });
-      return { ...prev, blocks: nb };
-    });
+  // 진짜 레고 브릭 배치 (0.5 스터드 스냅 + 브릭 위 다단 적층)
+  const handleAddLegoPiece = useCallback((x, y, z) => {
+    if (Math.abs(x) > worldRadius || Math.abs(z) > worldRadius || y < -4 || y > 18) return;
+    const newPiece = {
+      id: `lp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      shape: selectedPartShape,
+      color: selectedColor,
+      x,
+      y,
+      z,
+      rot: propRot
+    };
+    updateWorld((prev) => ({ ...prev, legoPieces: [...(prev.legoPieces || []), newPiece] }));
     playSfx('place', soundMuted);
-    spawnBrickBurst(x, y + 0.3, z, color);
-  }, [world.blocks, world.props, worldRadius, updateWorld, showToast, soundMuted, spawnBrickBurst]);
+    spawnBrickBurst(x, y + 0.3, z, selectedColor);
+  }, [worldRadius, selectedPartShape, selectedColor, propRot, updateWorld, soundMuted, spawnBrickBurst]);
 
-  const handleRemoveCustomPart = useCallback((id) => {
-    updateWorld((prev) => ({ ...prev, customParts: (prev.customParts || []).filter((p) => p.id !== id) }));
+  const handleRemoveLegoPiece = useCallback((id) => {
+    updateWorld((prev) => {
+      const target = (prev.legoPieces || []).find((p) => p.id === id);
+      if (target) spawnBrickBurst(target.x, target.y + 0.2, target.z, target.color || '#D01012');
+      return { ...prev, legoPieces: (prev.legoPieces || []).filter((p) => p.id !== id) };
+    });
     playSfx('break', soundMuted);
-  }, [updateWorld, soundMuted]);
+  }, [updateWorld, soundMuted, spawnBrickBurst]);
 
   const handleMineBlock = useCallback((x, y, z) => {
     if (y <= -5) return showToast('단단한 지하 암반은 부술 수 없습니다!');
@@ -1189,7 +1308,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     if (curHp > 0) {
       blockHpRef.current[k] = curHp;
       playSfx('hit', soundMuted);
-      showToast(`⛏️ [${bMeta?.label}] 분해 중... (남은 타격 ${curHp})`);
+      showToast(`[${bMeta?.label}] 분해 중... (남은 타격 ${curHp})`);
       return;
     }
 
@@ -1200,13 +1319,13 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     const dropKey = bMeta?.drop;
     if (dropKey) {
       updateMeta((prev) => ({ ...prev, materials: { ...prev.materials, [dropKey]: (prev.materials[dropKey] || 0) + 1 } }));
-      if (oldType.startsWith('ore_')) { showToast(`💎 [${bMeta.label}] 채굴 성공! ${MATERIAL_META[dropKey]?.icon} +1`); completeQuest('q_mine'); }
+      if (oldType.startsWith('ore_')) { showToast(`[${bMeta.label}] 채굴 성공! ${MATERIAL_META[dropKey]?.icon} +1`); completeQuest('q_mine'); }
     }
   }, [world.blocks, updateWorld, updateMeta, showToast, soundMuted, completeQuest, spawnBrickBurst]);
 
   const handleWaterCrop = useCallback((crop) => {
     updateWorld((prev) => ({ ...prev, blocks: { ...prev.blocks, [blockKey(crop.x, crop.y - 1, crop.z)]: 'wet_soil' }, crops: prev.crops.map((c) => (c.id === crop.id ? { ...c, watered: true, plantedAt: Date.now() - 4000 } : c)) }));
-    playSfx('water', soundMuted); showToast('💧 물을 주었습니다! 레고 작물이 쑥쑥 자랍니다.'); completeQuest('q_water');
+    playSfx('water', soundMuted); showToast('물을 주었습니다! 레고 작물이 쑥쑥 자랍니다.'); completeQuest('q_water');
   }, [updateWorld, soundMuted, showToast, completeQuest]);
 
   const handleWaterSoil = useCallback((x, y, z) => {
@@ -1245,7 +1364,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     if (isCellOccupied(world.blocks, world.props, x, y, z, playerPosRef.current)) return showToast('다른 브릭이나 가구와 겹칩니다.');
     if (!creativeMode) {
       const owned = meta.props[type] || 0;
-      if (owned <= 0) return showToast('보유한 아이템이 없습니다! 🔨 제작대에서 만들어 주세요.');
+      if (owned <= 0) return showToast('보유한 아이템이 없습니다! 제작대에서 만들어 주세요.');
       updateMeta((prev) => ({ ...prev, props: { ...prev.props, [type]: owned - 1 } }));
     }
     const nextProps = [...world.props, { id: `pr_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, type, x, y, z, rot, open: false }];
@@ -1279,7 +1398,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       return { ...prev, hearts: prev.hearts + (chest.hearts || 25), materials: nextMats, openedChests: { ...prev.openedChests, [chest.id]: true } };
     });
     playSfx('fanfare', soundMuted);
-    showToast(`🎁 [${chest.label}] 발견! ❤️ +${chest.hearts}`);
+    showToast(`[${chest.label}] 발견! ❤️ +${chest.hearts}`);
   }, [meta.openedChests, updateMeta, showToast, soundMuted]);
 
   const handleCraftItem = (propItem) => {
@@ -1293,14 +1412,14 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       return { ...prev, materials: nextMats, props: { ...prev.props, [propItem.id]: (prev.props[propItem.id] || 0) + 1 } };
     });
     playSfx('fanfare', soundMuted);
-    showToast(`🔨 [${propItem.label}] 제작 완료!`);
+    showToast(`[${propItem.label}] 제작 완료!`);
   };
 
   const handleSwitchBiome = (biomeId) => {
     updateWorld(generateBiomeWorld(biomeId, worldRadius), true);
     setShowBiomeModal(false);
     playSfx('fanfare', soundMuted);
-    showToast(`🌍 [${biomeId === 'meadow' ? '레고 초원 마을' : biomeId === 'desert' ? '레고 사막 오아시스' : '레고 설원 마을'}] 이동!`);
+    showToast(`[${biomeId === 'meadow' ? '레고 초원 마을' : biomeId === 'desert' ? '레고 사막 오아시스' : '레고 설원 마을'}] 이동!`);
   };
 
   useEffect(() => {
@@ -1325,7 +1444,6 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
   }, [playerName, avatarConfig]);
 
   const stopUiEvent = (e) => e.stopPropagation();
-  const filteredBlocks = blockCat === '전체' ? BLOCK_CATALOG : BLOCK_CATALOG.filter((b) => b.cat === blockCat);
   const villageLevel = Math.floor(meta.hearts / 50) + 1;
   const isNight = timeOfDay === 'night';
   const bgHex = isNight ? '#0B1324' : timeOfDay === 'sunset' ? '#E59866' : world.biome === 'snow' ? '#CBE4F5' : world.biome === 'desert' ? '#F2D7A0' : '#8FD3F4';
@@ -1342,19 +1460,19 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       <header onPointerDown={stopUiEvent} onTouchStart={stopUiEvent} className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-1.5 pointer-events-none">
         <div className="flex items-center gap-1 pointer-events-auto">
           <button type="button" onClick={() => (onExitHome ? onExitHome() : setActiveScreen && setActiveScreen('home'))} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-white text-xs font-black cursor-pointer">◀ 7F LEGO</button>
-          <button type="button" onClick={() => setShowQuestModal(true)} className="h-8 px-2.5 rounded-xl bg-amber-500 text-stone-950 text-[11px] font-black shadow-md cursor-pointer">Lv.{villageLevel} · ❤️{meta.hearts}</button>
+          <button type="button" onClick={() => setShowQuestModal(true)} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 text-[11px] font-black shadow-md cursor-pointer">Lv.{villageLevel} · ❤️{meta.hearts}</button>
           <button type="button" onClick={toggleBandPlay} className={`h-8 px-2 rounded-xl text-[11px] font-black cursor-pointer border ${isBandPlaying ? 'bg-pink-500 border-pink-300 text-white animate-pulse' : 'bg-slate-900/90 border-white/15 text-pink-300'}`}>🎵</button>
           <button type="button" onClick={() => setSoundMuted((m) => !m)} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-white/15 text-white text-[11px] cursor-pointer">{soundMuted ? '🔇' : '🔊'}</button>
           {isSwimming && <span className="h-8 px-2 rounded-xl bg-sky-500 text-white text-[11px] font-black flex items-center">🏊</span>}
         </div>
 
         <div className="flex items-center gap-1 pointer-events-auto">
-          <button type="button" onClick={handleExpandWorld} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-emerald-400/40 text-emerald-300 text-[11px] font-black cursor-pointer">🗺️ 확장</button>
-          <button type="button" onClick={() => { const next = camPreset === 'behind' ? 'wide' : 'behind'; setCamPreset(next); camCommandRef.current = { type: next }; }} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-sky-400/40 text-sky-300 text-[11px] font-black cursor-pointer">🎥</button>
-          <button type="button" onClick={() => setShowCraftModal(true)} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-amber-400/40 text-amber-300 text-[11px] font-black cursor-pointer">🔨</button>
-          <button type="button" onClick={() => setShowBiomeModal(true)} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-emerald-400/40 text-emerald-300 text-[11px] font-black cursor-pointer">🌍</button>
-          <button type="button" onClick={() => setTimeOfDay((p) => (p === 'day' ? 'sunset' : p === 'sunset' ? 'night' : 'day'))} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-white/15 text-white text-[11px] cursor-pointer">{timeOfDay === 'day' ? '☀️' : timeOfDay === 'sunset' ? '🌅' : '🌙'}</button>
-          <button type="button" onClick={() => setShowFloorModal(true)} className="h-8 px-2 rounded-xl bg-emerald-500 text-stone-950 text-[11px] font-black cursor-pointer">🛗</button>
+          <button type="button" onClick={handleExpandWorld} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-emerald-400/40 text-emerald-300 text-[11px] font-black cursor-pointer">확장</button>
+          <button type="button" onClick={() => { const next = camPreset === 'behind' ? 'wide' : 'behind'; setCamPreset(next); camCommandRef.current = { type: next }; }} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-sky-400/40 text-sky-300 text-[11px] font-black cursor-pointer">시점</button>
+          <button type="button" onClick={() => setShowCraftModal(true)} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-amber-400/40 text-amber-300 text-[11px] font-black cursor-pointer">제작</button>
+          <button type="button" onClick={() => setShowBiomeModal(true)} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-emerald-400/40 text-emerald-300 text-[11px] font-black cursor-pointer">월드</button>
+          <button type="button" onClick={() => setTimeOfDay((p) => (p === 'day' ? 'sunset' : p === 'sunset' ? 'night' : 'day'))} className="h-8 px-2 rounded-xl bg-slate-900/90 border border-white/15 text-white text-[11px] cursor-pointer">{timeOfDay === 'day' ? '낮' : timeOfDay === 'sunset' ? '노을' : '밤'}</button>
+          <button type="button" onClick={() => setShowFloorModal(true)} className="h-8 px-2 rounded-xl bg-emerald-500 text-stone-950 text-[11px] font-black cursor-pointer">층이동</button>
         </div>
       </header>
 
@@ -1363,44 +1481,50 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <button type="button" onClick={() => { camCommandRef.current = { type: 'zoom', factor: 1.28 }; }} className="w-9 h-9 rounded-xl bg-slate-900/85 border border-white/20 text-white font-black text-base shadow-lg cursor-pointer">－</button>
       </div>
 
-      {/* 2. 하단 8단 레고 브릭 조립 독 */}
+      {/* 2. 하단 진짜 레고 브릭 조립 독 (12종 브릭 규격 + 14색 원색 컬러 스와치) */}
       <div onPointerDown={stopUiEvent} onPointerMove={stopUiEvent} onTouchStart={stopUiEvent} onTouchMove={stopUiEvent} onWheel={stopUiEvent} className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[96vw] max-w-[680px] flex flex-col gap-1.5 pointer-events-auto">
         <div className="flex items-center justify-center gap-1 flex-wrap">
           <div className="p-1 rounded-2xl bg-slate-950/92 border border-white/15 backdrop-blur-md flex items-center gap-0.5 overflow-x-auto hide-scrollbar touch-pan-x shadow-xl">
             {[
-              { id: 'walk', label: '🚶 이동' }, { id: 'build', label: '🧱 레고조립' }, { id: 'prop', label: '🪑 아이템' },
-              { id: 'farm', label: '🌾 농사' }, { id: 'water', label: '🪣 물주기' }, { id: 'animal', label: '🐑 동물' },
-              { id: 'npc', label: '👥 피겨' }, { id: 'break', label: '⛏️ 분해' }
+              { id: 'walk', label: '이동' }, { id: 'build', label: '레고조립' }, { id: 'prop', label: '아이템' },
+              { id: 'farm', label: '농사' }, { id: 'water', label: '물주기' }, { id: 'animal', label: '동물' },
+              { id: 'npc', label: '피겨' }, { id: 'break', label: '분해' }
             ].map((m) => (
-              <button key={m.id} type="button" onClick={() => setMode(m.id)} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap cursor-pointer shrink-0 ${mode === m.id ? (m.id === 'break' ? 'bg-rose-500 text-white' : m.id === 'build' ? 'bg-amber-400 text-stone-950' : m.id === 'water' || m.id === 'walk' ? 'bg-sky-500 text-white' : 'bg-emerald-500 text-stone-950') : 'text-slate-300'}`}>
+              <button key={m.id} type="button" onClick={() => { setMode(m.id); if (m.id !== 'build') setGhostPos(null); }} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap cursor-pointer shrink-0 ${mode === m.id ? (m.id === 'break' ? 'bg-rose-500 text-white' : m.id === 'build' ? 'bg-amber-400 text-stone-950' : m.id === 'water' || m.id === 'walk' ? 'bg-sky-500 text-white' : 'bg-emerald-500 text-stone-950') : 'text-slate-300'}`}>
                 {m.label}
               </button>
             ))}
           </div>
           {(mode === 'build' || mode === 'prop' || mode === 'npc') && (
-            <button type="button" onClick={() => setPropRot((r) => (r + Math.PI / 2) % (Math.PI * 2))} className="px-2.5 py-2 rounded-xl bg-amber-500 text-stone-950 text-[11px] font-black shadow-lg cursor-pointer">🔄 {Math.round((propRot * 180) / Math.PI)}°</button>
+            <button type="button" onClick={() => setPropRot((r) => (r + Math.PI / 2) % (Math.PI * 2))} className="px-2.5 py-2 rounded-xl bg-amber-400 text-stone-950 text-[11px] font-black shadow-lg cursor-pointer">
+              회전 {Math.round((propRot * 180) / Math.PI)}°
+            </button>
           )}
         </div>
 
         {mode === 'build' && (
-          <div className="p-2 rounded-2xl bg-slate-950/94 border border-amber-400/45 backdrop-blur-md space-y-1.5 shadow-2xl">
+          <div className="p-2 rounded-2xl bg-slate-950/94 border border-amber-400/45 backdrop-blur-md space-y-2 shadow-2xl">
+            {/* 12종 진짜 레고 브릭 규격 선택 */}
             <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar touch-pan-x">
               {LEGO_PART_SHAPES.map((sp) => (
                 <button key={sp.id} type="button" onClick={() => setSelectedPartShape(sp.id)} className={`px-2.5 py-1 rounded-xl text-[11px] font-black whitespace-nowrap cursor-pointer border shrink-0 ${selectedPartShape === sp.id ? 'bg-amber-400 border-white text-stone-950' : 'bg-white/10 border-white/10 text-slate-200'}`}>
-                  {sp.icon} {sp.label}
+                  {sp.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar touch-pan-x">
-              {['전체', '지형', '광석', '벽체', '바닥', '특수'].map((cat) => (
-                <button key={cat} type="button" onClick={() => setBlockCat(cat)} className={`px-2 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer shrink-0 ${blockCat === cat ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400/50' : 'text-slate-400'}`}>{cat}</button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar touch-pan-x">
-              {filteredBlocks.map((item) => (
-                <button key={item.id} type="button" onClick={() => setSelectedBlock(item.id)} className={`px-2.5 py-1 rounded-xl text-[11px] font-bold whitespace-nowrap cursor-pointer border shrink-0 ${selectedBlock === item.id ? 'bg-emerald-500 border-emerald-300 text-stone-950 font-black' : 'bg-white/10 border-white/10 text-white'}`}>
-                  {item.icon} {item.label}
-                </button>
+            {/* 정품 LEGO ABS 14색 컬러 팔레트 */}
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar touch-pan-x py-0.5 px-0.5">
+              {LEGO_COLOR_PALETTE.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={c.label}
+                  onClick={() => setSelectedColor(c.hex)}
+                  style={{ backgroundColor: c.hex }}
+                  className={`w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer transition-transform ${
+                    selectedColor === c.hex ? 'border-white scale-115 ring-2 ring-amber-400' : 'border-white/25 opacity-85 hover:opacity-100'
+                  }`}
+                />
               ))}
             </div>
           </div>
@@ -1443,16 +1567,16 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <>
           <AnalogJoystick joyVecRef={joyVecRef} />
           <button type="button" onPointerDown={(e) => { e.stopPropagation(); jumpReqRef.current = true; }} className="absolute bottom-20 right-4 z-20 px-4 py-3 rounded-2xl bg-amber-400 border border-white/40 text-stone-950 font-black text-xs shadow-xl cursor-pointer active:scale-95">
-            ⬆️ 점프
+            점프
           </button>
         </>
       )}
 
-      {/* 4. 메인 3D 레고 월드 스튜디오 캔버스 */}
+      {/* 4. 메인 3D 레고 월드 스튜디오 캔버스 (HDRI 유광 반사 + 3D 실물 고스트 프리뷰) */}
       <Canvas
         shadows
-        dpr={isMobile ? [1, 1.25] : [1, 1.75]}
-        gl={{ antialias: !isMobile, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isNight ? 0.78 : 1.08 }}
+        dpr={isMobile ? [1, 1.35] : [1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isNight ? 0.80 : 1.08 }}
       >
         <color attach="background" args={[bgHex]} />
         <fog attach="fog" args={[bgHex, 34, 96]} />
@@ -1461,10 +1585,16 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <PerspectiveCamera makeDefault position={[2, 4.9, 11.2]} fov={46} near={0.1} far={180} />
         <CameraActionBridge controlsRef={controlsRef} playerPosRef={playerPosRef} playerRotRef={playerRotRef} camCommandRef={camCommandRef} />
 
-        {/* 레고 스튜디오 선라이트 3점 조명 */}
-        <ambientLight intensity={isNight ? 0.30 : 0.92} color={isNight ? '#64748B' : '#FFFFFF'} />
-        <hemisphereLight args={[isNight ? '#1E293B' : '#FFFDF7', '#94A3B8', isNight ? 0.25 : 0.68]} />
-        <directionalLight position={[-14, 26, 16]} intensity={isNight ? 0.25 : 1.42} color={timeOfDay === 'sunset' ? '#F59E0B' : '#FFF9ED'} castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-camera-left={-28} shadow-camera-right={28} shadow-camera-top={28} shadow-camera-bottom={-28} shadow-bias={-0.0006} />
+        {/* 오프라인 스튜디오 HDRI 반사 */}
+        <Environment resolution={256} frames={1}>
+          <Lightformer form="rect" intensity={2.0} position={[0, 14, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[24, 24, 1]} color="#FFFFFF" />
+          <Lightformer form="rect" intensity={1.5} position={[-14, 8, 12]} rotation={[0, Math.PI / 4, 0]} scale={[16, 10, 1]} color="#FFF7E6" />
+          <Lightformer form="rect" intensity={1.1} position={[14, 6, -10]} rotation={[0, -Math.PI / 3, 0]} scale={[16, 10, 1]} color="#E0F2FE" />
+        </Environment>
+
+        <ambientLight intensity={isNight ? 0.28 : 0.72} color={isNight ? '#64748B' : '#FFFFFF'} />
+        <hemisphereLight args={[isNight ? '#1E293B' : '#FFFDF7', '#94A3B8', isNight ? 0.22 : 0.58]} />
+        <directionalLight position={[-14, 26, 16]} intensity={isNight ? 0.25 : 1.48} color={timeOfDay === 'sunset' ? '#F59E0B' : '#FFF9ED'} castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-camera-left={-28} shadow-camera-right={28} shadow-camera-top={28} shadow-camera-bottom={-28} shadow-bias={-0.0006} />
 
         <AmbientWorldDetails biome={world.biome} isNight={isNight} />
         <LegoDioramaBaseBorder radius={worldRadius} />
@@ -1473,14 +1603,13 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           blockMap={world.blocks}
           mode={mode}
           isInsideChapel={isInsideChapel}
-          selectedBlock={selectedBlock}
-          selectedPartShape={selectedPartShape}
           selectedProp={selectedProp}
           selectedCrop={selectedCrop}
           selectedAnimal={selectedAnimal}
           selectedNpcType={selectedNpcType}
           propRot={propRot}
-          onAddLegoStructure={handleAddLegoStructure}
+          onHoverBuildPos={setGhostPos}
+          onAddLegoPiece={handleAddLegoPiece}
           onMineBlock={handleMineBlock}
           onAddProp={handleAddProp}
           onPlantCrop={handlePlantCrop}
@@ -1491,7 +1620,34 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         />
 
         <LegoWorldStuds blockMap={world.blocks} />
-        {(world.customParts || []).map((pt) => <CustomLegoPart3D key={pt.id} part={pt} mode={mode} isNight={isNight} onRemove={handleRemoveCustomPart} />)}
+
+        {/* ★ 진짜 레고 브릭 조립물 렌더링 (브릭 위 다단 적층 지원) */}
+        {(world.legoPieces || []).map((piece) => (
+          <LegoPiece3D
+            key={piece.id}
+            part={piece}
+            mode={mode}
+            onHoverTop={setGhostPos}
+            onClickPiece={handleAddLegoPiece}
+            onRemove={handleRemoveLegoPiece}
+          />
+        ))}
+
+        {/* ★ 격자(와이어프레임) 대신 실시간 3D 반투명 레고 브릭 고스트 프리뷰! */}
+        {mode === 'build' && ghostPos && (
+          <LegoPiece3D
+            part={{
+              shape: selectedPartShape,
+              color: selectedColor,
+              x: ghostPos[0],
+              y: ghostPos[1],
+              z: ghostPos[2],
+              rot: propRot
+            }}
+            isGhost={true}
+          />
+        )}
+
         <BrickBurstParticles bursts={bursts} />
 
         {(world.props || []).map((p) => <WorldProp3D key={p.id} prop={p} propsList={world.props || []} mode={mode} isNight={isNight} onToggleDoor={handleToggleDoor} onRemoveProp={handleRemoveProp} />)}
@@ -1531,7 +1687,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setShowCraftModal(false)}>
           <div className="w-full max-w-md bg-[#111827] border border-amber-400/40 text-white rounded-3xl p-5 space-y-3 shadow-2xl max-h-[84vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-              <div><span className="text-[10.5px] font-bold text-amber-400 block">LEGO 빌리지 제작대</span><h3 className="text-base font-black">🔨 재료 조합 & 아이템 제작</h3></div>
+              <div><span className="text-[10.5px] font-bold text-amber-400 block">LEGO 빌리지 제작대</span><h3 className="text-base font-black">재료 조합 & 아이템 제작</h3></div>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setCreativeMode((v) => !v)} className="px-2 py-1 rounded-lg bg-white/10 text-[10.5px] font-bold text-emerald-300 cursor-pointer">{creativeMode ? '자유모드 ON' : '채집모드 ON'}</button>
                 <button type="button" onClick={() => setShowCraftModal(false)} className="text-xs text-zinc-400 cursor-pointer">✕</button>
@@ -1586,11 +1742,11 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       {showBiomeModal && (
         <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setShowBiomeModal(false)}>
           <div className="w-full max-w-sm bg-[#111827] border border-emerald-400/40 text-white rounded-3xl p-5 space-y-3 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-white/10 pb-2.5"><span className="text-sm font-black">🌍 레고 바이옴 탐험</span><button type="button" onClick={() => setShowBiomeModal(false)} className="text-xs text-zinc-400 cursor-pointer">✕ 닫기</button></div>
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5"><span className="text-sm font-black">레고 바이옴 탐험</span><button type="button" onClick={() => setShowBiomeModal(false)} className="text-xs text-zinc-400 cursor-pointer">✕ 닫기</button></div>
             {[
-              { id: 'meadow', label: '🌿 레고 초원 고원 & 비밀 동굴', desc: '동굴 터널 · 지하 광맥 · 물레방아 · 7종 동물' },
-              { id: 'desert', label: '🏜️ 레고 사막 오아시스', desc: '사막여우 · 황금 모래언덕 · 지하 광맥' },
-              { id: 'snow', label: '❄️ 레고 설원 얼음호수', desc: '펭귄 · 북극곰 · 하얀 설원 예배당' }
+              { id: 'meadow', label: '레고 초원 고원 & 비밀 동굴', desc: '동굴 터널 · 지하 광맥 · 물레방아 · 7종 동물' },
+              { id: 'desert', label: '레고 사막 오아시스', desc: '사막여우 · 황금 모래언덕 · 지하 광맥' },
+              { id: 'snow', label: '레고 설원 얼음호수', desc: '펭귄 · 북극곰 · 하얀 설원 예배당' }
             ].map((b) => (
               <button key={b.id} type="button" onClick={() => handleSwitchBiome(b.id)} className={`w-full p-3 rounded-2xl border text-left cursor-pointer ${world.biome === b.id ? 'bg-emerald-500/20 border-emerald-400' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}>
                 <div className="text-xs font-black">{b.label}</div><div className="text-[11px] text-zinc-400">{b.desc}</div>
@@ -1617,9 +1773,9 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           <div className="w-full max-w-xs bg-[#111827] border border-white/20 text-white rounded-3xl p-5 space-y-2 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between pb-2 border-b border-white/10"><span className="text-sm font-black">좋은나무교회 층 이동</span><button type="button" onClick={() => setShowFloorModal(false)} className="text-xs text-zinc-400 cursor-pointer">✕ 닫기</button></div>
             {[
-              { fl: '1F', label: '1F LEGO 메인 로비' }, { fl: '2F', label: '2F 북카페 · 목양실 · 사무실' },
+              { fl: '1F', label: '1F LEGO 메인 로비' }, { fl: '2F', label: '2F LEGO 북카페 · 목양실 · 사무실' },
               { fl: '3F', label: '3F LEGO 대예배당 본당' }, { fl: '4F', label: '4F 영유아 예배실' },
-              { fl: '5F', label: '5F 소예배 · 찬양홀' }, { fl: '6F', label: '6F 다음세대 교육관' },
+              { fl: '5F', label: '5F 소예배 · 찬양홀 · 식당' }, { fl: '6F', label: '6F 다음세대 교육관' },
               { fl: '7F', label: '7F LEGO 좋은나무 브릭월드 (현재)' }
             ].map((item) => (
               <button key={item.fl} type="button" onClick={() => { setShowFloorModal(false); onChangeFloor(item.fl); }} className="w-full p-2.5 rounded-xl bg-white/10 hover:bg-emerald-600 text-left text-xs font-black flex justify-between cursor-pointer">

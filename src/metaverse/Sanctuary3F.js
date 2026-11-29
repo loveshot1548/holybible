@@ -1,11 +1,23 @@
-// src/metaverse/Sanctuary3F.js (PART 1 — LEGO Modular Sanctuary & 35 Minifigures · Mobile Optimized)
+// src/metaverse/Sanctuary3F.js (PART 1 — High-Res LEGO GLB + Studio HDRI + 35 Minifigures)
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { PerspectiveCamera, OrbitControls, RoundedBox, ContactShadows, Billboard } from '@react-three/drei';
+import {
+  PerspectiveCamera,
+  OrbitControls,
+  RoundedBox,
+  ContactShadows,
+  Billboard,
+  Environment,
+  Lightformer
+} from '@react-three/drei';
 import * as THREE from 'three';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
-import { LegoStudGrid } from '../pages/VirtualChurchLobby';
+import {
+  LegoStudGrid,
+  SafeLegoGlb,
+  BotanicalMultiLeafPlant
+} from '../pages/VirtualChurchLobby';
 
 const BLESSING_PASTORS = ['이성현', '방희곤', '최수경'];
 
@@ -21,7 +33,7 @@ const DAILY_QUESTS_3F = [
   { id: 'watch_praise', title: '찬양팀과 함께 경배와 찬양', reward: 15, desc: '전도사님·찬양팀을 클릭해 찬양을 들으세요.' },
   { id: 'submit_offering', title: '감사/기도함에 감사제목 올리기', reward: 25, desc: '현관 우측 감사/기도함에 오늘의 감사를 남기세요.' },
   { id: 'receive_blessing', title: '목사님께 거룩한 축도 받기', reward: 20, desc: '담임목사님 또는 메뉴의 축도 버튼으로 축복을 받으세요.' },
-  { id: 'place_prop', title: '레고 성전 꾸미기 소품 배치하기', reward: 20, desc: '🔨 꾸미기 모드에서 레고 소품 1개를 본당에 배치해 보세요.' }
+  { id: 'place_prop', title: '레고 성전 꾸미기 소품 배치하기', reward: 20, desc: '꾸미기 모드에서 레고 소품 1개를 본당에 배치해 보세요.' }
 ];
 
 const SANCTUARY_BUILD_CATALOG = [
@@ -56,8 +68,8 @@ const playLegoSnapSound = () => {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(180, now + 0.045);
+    osc.frequency.setValueAtTime(540, now);
+    osc.frequency.exponentialRampToValueAtTime(185, now + 0.045);
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(gain); gain.connect(ctx.destination);
@@ -170,7 +182,7 @@ const getSyncedPraiseVideo = (storeDailyData = null) => {
 };
 
 // =====================================================================
-// 레고 ABS 브릭 & 타일 텍스처 생성기
+// 고해상도 선명 텍스처 생성기 (anisotropy 적용으로 비스듬한 각도도 선명)
 // =====================================================================
 function makeCanvasTexture(drawFn, width = 512, height = 256) {
   const canvas = document.createElement('canvas');
@@ -179,6 +191,7 @@ function makeCanvasTexture(drawFn, width = 512, height = 256) {
   drawFn(ctx, width, height);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -191,32 +204,34 @@ function makeLegoWoodBrickTexture(baseHex = '#B86B2E', lineHex = '#7C4218') {
       const y = r * rh;
       ctx.fillStyle = r % 2 === 0 ? baseHex : '#AA5F26';
       ctx.fillRect(0, y + 2, w, rh - 3);
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      ctx.fillRect(0, y + 2, w, 2);
       ctx.fillStyle = lineHex; ctx.fillRect(0, y, w, 2);
       const off = (r % 2) * (w / 4);
       for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 2, rh);
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeLegoSanctuaryTileTexture() {
   return makeCanvasTexture((ctx, w, h) => {
-    ctx.fillStyle = '#334155'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#1E293B'; ctx.fillRect(0, 0, w, h);
     const step = w / 8;
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         ctx.fillStyle = (r + c) % 2 === 0 ? '#3B4554' : '#333D4B';
         ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4);
-        ctx.strokeStyle = '#1E293B'; ctx.lineWidth = 2;
-        ctx.strokeRect(c * step + 1, r * step + 1, step - 2, step - 2);
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.fillRect(c * step + 2, r * step + 2, step - 4, 3);
       }
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeLegoWallBrickTexture(baseHex = '#F3E5AB', seamHex = '#D4C386') {
   return makeCanvasTexture((ctx, w, h) => {
     ctx.fillStyle = baseHex; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = seamHex; ctx.lineWidth = 2.5;
+    ctx.strokeStyle = seamHex; ctx.lineWidth = 3;
     const rows = 8, cols = 4, rh = h / rows, cw = w / cols;
     for (let r = 0; r < rows; r++) {
       const y = r * rh;
@@ -227,7 +242,7 @@ function makeLegoWallBrickTexture(baseHex = '#F3E5AB', seamHex = '#D4C386') {
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + rh); ctx.stroke();
       }
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeVerticalSlatDoorTexture() {
@@ -253,12 +268,13 @@ function makeBrushedSteelTexture() {
 
 function makeHallwayMarbleTexture() {
   return makeCanvasTexture((ctx, w, h) => {
-    ctx.fillStyle = '#F4E5C2'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#D9C79E'; ctx.lineWidth = 3;
+    ctx.fillStyle = '#D9C79E'; ctx.fillRect(0, 0, w, h);
     const step = w / 4;
-    for (let i = 0; i <= 4; i++) {
-      ctx.beginPath(); ctx.moveTo(i * step, 0); ctx.lineTo(i * step, h); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i * step); ctx.lineTo(w, i * step); ctx.stroke();
+    for (let r = 0; r < 4; r++) {
+      for (let c = 0; c < 4; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#F4E5C2' : '#EFE0B8';
+        ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4);
+      }
     }
   }, 256, 256);
 }
@@ -266,21 +282,11 @@ function makeHallwayMarbleTexture() {
 function makeCrystalClearGlassTexture() {
   return makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(186, 230, 253, 0.45)');
-    grad.addColorStop(0.5, 'rgba(240, 249, 255, 0.22)');
-    grad.addColorStop(1, 'rgba(125, 211, 252, 0.48)');
+    grad.addColorStop(0, 'rgba(138, 216, 245, 0.45)');
+    grad.addColorStop(0.5, 'rgba(240, 249, 255, 0.20)');
+    grad.addColorStop(1, 'rgba(138, 216, 245, 0.48)');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   }, 512, 128);
-}
-
-function makeAtvBassHeadTexture() {
-  return makeCanvasTexture((ctx, w, h) => {
-    ctx.fillStyle = '#090A0F'; ctx.beginPath(); ctx.arc(w / 2, h / 2, w * 0.48, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 10; ctx.strokeStyle = '#E2E8F0'; ctx.stroke();
-    ctx.fillStyle = '#FFFFFF'; ctx.font = 'italic 900 54px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('ATV', w / 2, h * 0.38);
-    ctx.fillStyle = '#FACC15'; ctx.font = 'bold 20px sans-serif'; ctx.fillText('LEGO DRUMS', w / 2, h * 0.58);
-  }, 256, 256);
 }
 
 function makeRoomSignTexture(title, subTitle, badgeColor = '#10B981') {
@@ -364,7 +370,7 @@ function computeSmartPath3F(sx, sz, rawEx, rawEz) {
 }
 
 // =====================================================================
-// 3층 8대 인터랙션 존 & 35명 NPC 데이터 (원본 100% 보존)
+// 3층 8대 인터랙션 존 & 35명 NPC 데이터
 // =====================================================================
 const ZONES_3F = [
   { id: 'zone_3f_offering', code: '01', subCode: '감사/기도함', name: '감사/기도함', pos: [4.25, 0, 6.25], isOfferingBox: true, badge: '01 레고 감사/기도함', title: '좋은나무교회 감사/기도함', desc: '본당 십자가 현관문 오른편 벽면에 비치된 레고 원목 감사/기도함입니다.' },
@@ -441,7 +447,7 @@ const CONGREGATION_NPCS = [
 ];
 
 // =====================================================================
-// 일일 퀘스트(!) 마커 & 레고 성전 꾸미기 3D 소품 6종
+// 일일 퀘스트(!) 마커 & GLB 연동 레고 성전 꾸미기 소품 6종
 // =====================================================================
 function QuestExclamationMarker({ position, completed = false }) {
   const ref = useRef();
@@ -467,59 +473,24 @@ function QuestExclamationMarker({ position, completed = false }) {
 function SanctuaryPlacedProp3D({ prop, isBuilderMode, onRemove }) {
   return (
     <group position={[prop.x, 0, prop.z]} onClick={(e) => { if (!isBuilderMode) return; e.stopPropagation(); if (onRemove) onRemove(prop); }}>
-      {prop.type === 'plant' && (
-        <group>
-          <mesh position={[0, 0.20, 0]} castShadow><cylinderGeometry args={[0.24, 0.18, 0.40, 12]} /><meshStandardMaterial color="#B91C1C" roughness={0.2} /></mesh>
-          <mesh position={[0, 0.60, 0]} castShadow><cylinderGeometry args={[0.055, 0.055, 0.42, 8]} /><meshStandardMaterial color="#78350F" roughness={0.22} /></mesh>
-          {Array.from({ length: 6 }).map((_, i) => {
-            const ang = (i / 6) * Math.PI * 2;
-            return (
-              <RoundedBox key={i} args={[0.24, 0.06, 0.18]} position={[Math.cos(ang) * 0.18, 0.72 + (i % 2) * 0.14, Math.sin(ang) * 0.18]} rotation={[0.2, ang, 0.2]} radius={0.015} castShadow>
-                <meshStandardMaterial color={i % 2 === 0 ? '#16A34A' : '#22C55E'} roughness={0.18} />
-              </RoundedBox>
-            );
-          })}
-        </group>
-      )}
+      {prop.type === 'plant' && <BotanicalMultiLeafPlant position={[0, 0, 0]} variant="ficus_tree" scale={0.95} />}
       {prop.type === 'lantern' && (
-        <group>
-          <RoundedBox args={[0.32, 0.10, 0.32]} position={[0, 0.05, 0]} radius={0.015} castShadow><meshStandardMaterial color="#27272A" roughness={0.2} /></RoundedBox>
-          <mesh position={[0, 0.56, 0]} castShadow><cylinderGeometry args={[0.05, 0.05, 0.96, 8]} /><meshStandardMaterial color="#78350F" roughness={0.2} /></mesh>
-          <RoundedBox args={[0.28, 0.32, 0.28]} position={[0, 1.16, 0]} radius={0.02}><meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={1.4} roughness={0.15} /></RoundedBox>
-        </group>
-      )}
-      {prop.type === 'flowerbed' && (
-        <group>
-          <RoundedBox args={[0.84, 0.26, 0.48]} position={[0, 0.13, 0]} radius={0.02} castShadow><meshStandardMaterial color="#92400E" roughness={0.2} /></RoundedBox>
-          {[-0.26, -0.08, 0.10, 0.26].map((fx, i) => (
-            <group key={i} position={[fx, 0.32, i % 2 === 0 ? 0.06 : -0.06]}>
-              <mesh><cylinderGeometry args={[0.08, 0.08, 0.10, 8]} /><meshStandardMaterial color="#16A34A" roughness={0.18} /></mesh>
-              <mesh position={[0, 0.08, 0]}><cylinderGeometry args={[0.075, 0.075, 0.06, 8]} /><meshStandardMaterial color={['#FB7185', '#FACC15', '#F472B6', '#FFFFFF'][i]} roughness={0.18} /></mesh>
+        <SafeLegoGlb
+          url="/models/lego_lamp.glb"
+          scale={0.75}
+          fallback={
+            <group>
+              <RoundedBox args={[0.32, 0.10, 0.32]} position={[0, 0.05, 0]} radius={0.015}><meshStandardMaterial color="#27272A" roughness={0.2} /></RoundedBox>
+              <mesh position={[0, 0.56, 0]}><cylinderGeometry args={[0.05, 0.05, 0.96, 8]} /><meshStandardMaterial color="#78350F" roughness={0.2} /></mesh>
+              <RoundedBox args={[0.28, 0.32, 0.28]} position={[0, 1.16, 0]} radius={0.02}><meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={1.4} /></RoundedBox>
             </group>
-          ))}
-        </group>
+          }
+        />
       )}
-      {prop.type === 'bench' && (
-        <group>
-          <RoundedBox args={[1.10, 0.10, 0.42]} position={[0, 0.38, 0]} radius={0.02} castShadow><meshStandardMaterial color="#B45309" roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.14, 0.36, 0.38]} position={[-0.42, 0.18, 0]} radius={0.02} castShadow><meshStandardMaterial color="#78350F" roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.14, 0.36, 0.38]} position={[0.42, 0.18, 0]} radius={0.02} castShadow><meshStandardMaterial color="#78350F" roughness={0.2} /></RoundedBox>
-        </group>
-      )}
-      {prop.type === 'cafetable' && (
-        <group>
-          <mesh position={[0, 0.36, 0]} castShadow><cylinderGeometry args={[0.07, 0.14, 0.72, 10]} /><meshStandardMaterial color="#334155" roughness={0.2} /></mesh>
-          <mesh position={[0, 0.74, 0]} castShadow><cylinderGeometry args={[0.46, 0.46, 0.08, 16]} /><meshStandardMaterial color="#D49552" roughness={0.18} /></mesh>
-          <mesh position={[0.12, 0.84, 0.05]} castShadow><cylinderGeometry args={[0.055, 0.055, 0.11, 10]} /><meshStandardMaterial color="#FFFFFF" roughness={0.16} /></mesh>
-        </group>
-      )}
-      {prop.type === 'goldcross' && (
-        <group>
-          <RoundedBox args={[0.44, 0.20, 0.44]} position={[0, 0.10, 0]} radius={0.02} castShadow><meshStandardMaterial color="#E7E5E4" roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.14, 1.12, 0.12]} position={[0, 0.74, 0]} radius={0.015} castShadow><meshStandardMaterial color="#FACC15" emissive="#B45309" emissiveIntensity={0.6} metalness={0.5} roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.60, 0.14, 0.12]} position={[0, 1.00, 0]} radius={0.015} castShadow><meshStandardMaterial color="#FACC15" emissive="#B45309" emissiveIntensity={0.6} metalness={0.5} roughness={0.18} /></RoundedBox>
-        </group>
-      )}
+      {prop.type === 'flowerbed' && <SafeLegoGlb url="/models/lego_flower_planter.glb" scale={0.85} />}
+      {prop.type === 'bench' && <SafeLegoGlb url="/models/lego_park_bench.glb" scale={0.85} />}
+      {prop.type === 'cafetable' && <SafeLegoGlb url="/models/lego_cafe_table_set.glb" scale={0.85} />}
+      {prop.type === 'goldcross' && <SafeLegoGlb url="/models/lego_cross_stand.glb" scale={0.82} />}
     </group>
   );
 }
@@ -611,9 +582,9 @@ function HologramZoneMarker({ zone, isSelected, onSelect }) {
 
   return (
     <group position={zone.pos} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSelect(zone); }}>
-      <mesh ref={pulseRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[0.42, 0.52, 24]} /><meshBasicMaterial color="#34D399" /></mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0]}><circleGeometry args={[0.42, 24]} /><meshBasicMaterial color="#10B981" transparent opacity={isSelected ? 0.45 : 0.24} /></mesh>
-      <Billboard position={[0.06, 0.38, 0]}><mesh><planeGeometry args={[0.78, 0.44]} /><meshBasicMaterial map={badgeTex} transparent depthWrite={false} /></mesh></Billboard>
+      <mesh ref={pulseRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[0.40, 0.50, 24]} /><meshBasicMaterial color="#34D399" /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0]}><circleGeometry args={[0.40, 24]} /><meshBasicMaterial color="#10B981" transparent opacity={isSelected ? 0.45 : 0.22} /></mesh>
+      <Billboard position={[0.06, 0.36, 0]}><mesh><planeGeometry args={[0.74, 0.42]} /><meshBasicMaterial map={badgeTex} transparent depthWrite={false} /></mesh></Billboard>
     </group>
   );
 }
@@ -621,17 +592,17 @@ function HologramZoneMarker({ zone, isSelected, onSelect }) {
 // ==================== PART 2 시작 ====================
 
 // =====================================================================
-// 🟡 3층 본당 전용 정통 레고 미니피겨 (35명 NPC · 찬양/연주/설교/기도 모션 100% 지원)
+// 3층 본당 전용 정통 레고 미니피겨 (35명 NPC · 찬양/연주/설교/기도 모션)
 // =====================================================================
 function HighQualityAcousticGuitar({ position = [0.02, 0.44, 0.14], rotation = [0, 0, -0.52] }) {
   return (
     <group position={position} rotation={rotation}>
       <RoundedBox args={[0.32, 0.22, 0.06]} position={[0, -0.02, 0]} radius={0.02} castShadow>
-        <meshStandardMaterial color="#D97706" roughness={0.18} />
+        <meshStandardMaterial color="#D97706" roughness={0.16} />
       </RoundedBox>
       <mesh position={[0.04, -0.02, 0.032]}><circleGeometry args={[0.045, 10]} /><meshBasicMaterial color="#18181B" /></mesh>
       <RoundedBox args={[0.42, 0.04, 0.025]} position={[0.28, 0.0, 0.01]} radius={0.008} castShadow>
-        <meshStandardMaterial color="#5C3418" roughness={0.22} />
+        <meshStandardMaterial color="#5C3418" roughness={0.2} />
       </RoundedBox>
     </group>
   );
@@ -658,44 +629,44 @@ function CharacterHairStyle({ style = 'short', hairColor = '#27272A' }) {
   if (style === 'long_wave') {
     return (
       <group>
-        <RoundedBox args={[0.38, 0.14, 0.36]} position={[0, 0.15, -0.02]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.10, 0.36, 0.24]} position={[-0.17, -0.04, -0.04]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.10, 0.36, 0.24]} position={[0.17, -0.04, -0.04]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.36, 0.38, 0.12]} position={[0, -0.05, -0.16]} radius={0.04} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[0.38, 0.14, 0.36]} position={[0, 0.15, -0.02]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.10, 0.36, 0.24]} position={[-0.17, -0.04, -0.04]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.10, 0.36, 0.24]} position={[0.17, -0.04, -0.04]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.36, 0.38, 0.12]} position={[0, -0.05, -0.16]} radius={0.04} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
       </group>
     );
   }
   if (style === 'bob') {
     return (
       <group>
-        <RoundedBox args={[0.38, 0.14, 0.36]} position={[0, 0.15, -0.01]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.09, 0.24, 0.22]} position={[-0.17, 0.01, -0.02]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.09, 0.24, 0.22]} position={[0.17, 0.01, -0.02]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.36, 0.24, 0.11]} position={[0, 0.01, -0.15]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[0.38, 0.14, 0.36]} position={[0, 0.15, -0.01]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.09, 0.24, 0.22]} position={[-0.17, 0.01, -0.02]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.09, 0.24, 0.22]} position={[0.17, 0.01, -0.02]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.36, 0.24, 0.11]} position={[0, 0.01, -0.15]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
       </group>
     );
   }
   if (style === 'bun') {
     return (
       <group>
-        <RoundedBox args={[0.36, 0.13, 0.35]} position={[0, 0.15, -0.02]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <mesh position={[0, 0.26, -0.10]} castShadow><sphereGeometry args={[0.11, 10, 10]} /><meshStandardMaterial color={hairColor} roughness={0.18} /></mesh>
+        <RoundedBox args={[0.36, 0.13, 0.35]} position={[0, 0.15, -0.02]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <mesh position={[0, 0.26, -0.10]} castShadow><sphereGeometry args={[0.11, 10, 10]} /><meshStandardMaterial color={hairColor} roughness={0.16} /></mesh>
       </group>
     );
   }
   if (style === 'parted') {
     return (
       <group>
-        <RoundedBox args={[0.36, 0.13, 0.34]} position={[0, 0.15, -0.02]} radius={0.045} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.20, 0.08, 0.12]} position={[-0.07, 0.16, 0.13]} rotation={[0, 0, 0.18]} radius={0.025}><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[0.16, 0.07, 0.12]} position={[0.09, 0.16, 0.13]} rotation={[0, 0, -0.15]} radius={0.025}><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[0.36, 0.13, 0.34]} position={[0, 0.15, -0.02]} radius={0.045} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.20, 0.08, 0.12]} position={[-0.07, 0.16, 0.13]} rotation={[0, 0, 0.18]} radius={0.025}><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+        <RoundedBox args={[0.16, 0.07, 0.12]} position={[0.09, 0.16, 0.13]} rotation={[0, 0, -0.15]} radius={0.025}><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
       </group>
     );
   }
   return (
     <group>
-      <RoundedBox args={[0.36, 0.12, 0.34]} position={[0, 0.145, -0.02]} radius={0.04} castShadow><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.34, 0.12, 0.10]} position={[0, 0.06, -0.15]} radius={0.02}><meshStandardMaterial color={hairColor} roughness={0.18} /></RoundedBox>
+      <RoundedBox args={[0.36, 0.12, 0.34]} position={[0, 0.145, -0.02]} radius={0.04} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
+      <RoundedBox args={[0.34, 0.12, 0.10]} position={[0, 0.06, -0.15]} radius={0.02}><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
     </group>
   );
 }
@@ -704,7 +675,7 @@ function SmoothChibiAvatar({
   position = [0, 0, 0], targetPosition = null, rotationY = 0,
   isWalking = false, isSeated = false, isPraiseTeam = false, isPastor = false, isDrummer = false,
   isPianist = false, isGuitarist = false, gender = 'male', hairStyle = 'short', isSkirt = false,
-  autoWave = false, hasSunglasses = false, emote = null, shirtColor = '#FACC15', pantsColor = '#2563EB',
+  autoWave = false, hasSunglasses = false, emote = null, shirtColor = '#F2CD37', pantsColor = '#0055BF',
   hairColor = '#B45309', nameTagTexture = null, speechBubbleText = null,
   onClick = null, seedOffset = 0
 }) {
@@ -719,7 +690,7 @@ function SmoothChibiAvatar({
   const rightLegRef = useRef();
 
   const isFemale = gender === 'female' || isSkirt;
-  const legoYellow = '#FCD34D';
+  const legoYellow = '#F2CD37';
   const isPraying = emote === 'pray';
   const isHappyEyes = emote === 'dance' || emote === 'praise' || isPraiseTeam;
   const isTalking = Boolean(speechBubbleText);
@@ -829,42 +800,42 @@ function SmoothChibiAvatar({
     <group ref={outerGroupRef} position={position} rotation={[0, rotationY, 0]} onClick={onClick}>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}><circleGeometry args={[0.25, 14]} /><meshBasicMaterial color="#0F172A" transparent opacity={0.22} /></mesh>
       <group ref={rootRef}>
-        <RoundedBox args={[0.31, 0.08, 0.17]} position={[0, 0.30, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[0.31, 0.08, 0.17]} position={[0, 0.30, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
 
         {isFemale && !seatedNow ? (
-          <mesh position={[0, 0.14, 0]} castShadow><cylinderGeometry args={[0.16, 0.21, 0.28, 4]} rotation={[0, Math.PI / 4, 0]} /><meshStandardMaterial color={pantsColor} roughness={0.2} /></mesh>
+          <mesh position={[0, 0.14, 0]} castShadow><cylinderGeometry args={[0.16, 0.21, 0.28, 4]} rotation={[0, Math.PI / 4, 0]} /><meshStandardMaterial color={pantsColor} roughness={0.18} /></mesh>
         ) : (
           <>
             <group ref={leftLegRef} position={[-0.085, 0.28, 0]}>
-              <RoundedBox args={[0.135, 0.28, 0.15]} position={[0, -0.14, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.2} /></RoundedBox>
-              <RoundedBox args={[0.135, 0.07, 0.19]} position={[0, -0.245, 0.025]} radius={0.012} castShadow><meshStandardMaterial color={pantsColor} roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[0.135, 0.28, 0.15]} position={[0, -0.14, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[0.135, 0.07, 0.19]} position={[0, -0.245, 0.025]} radius={0.012} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
             </group>
             <group ref={rightLegRef} position={[0.085, 0.28, 0]}>
-              <RoundedBox args={[0.135, 0.28, 0.15]} position={[0, -0.14, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.2} /></RoundedBox>
-              <RoundedBox args={[0.135, 0.07, 0.19]} position={[0, -0.245, 0.025]} radius={0.012} castShadow><meshStandardMaterial color={pantsColor} roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[0.135, 0.28, 0.15]} position={[0, -0.14, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[0.135, 0.07, 0.19]} position={[0, -0.245, 0.025]} radius={0.012} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
             </group>
           </>
         )}
 
-        <RoundedBox args={[0.32, 0.33, 0.18]} position={[0, 0.50, 0]} radius={0.025} castShadow receiveShadow><meshStandardMaterial color={shirtColor} roughness={0.18} /></RoundedBox>
-        <mesh position={[0, 0.62, 0.092]} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.055, 0.09, 3]} /><meshStandardMaterial color="#FFFFFF" roughness={0.2} /></mesh>
-        {!isFemale && <mesh position={[0, 0.50, 0.094]}><boxGeometry args={[0.026, 0.14, 0.01]} /><meshStandardMaterial color={isPastor ? '#DC2626' : '#38BDF8'} roughness={0.2} /></mesh>}
-        <mesh position={[0, 0.69, 0]}><cylinderGeometry args={[0.065, 0.065, 0.08, 10]} /><meshStandardMaterial color={legoYellow} roughness={0.18} /></mesh>
+        <RoundedBox args={[0.32, 0.33, 0.18]} position={[0, 0.50, 0]} radius={0.025} castShadow receiveShadow><meshStandardMaterial color={shirtColor} roughness={0.16} /></RoundedBox>
+        <mesh position={[0, 0.62, 0.092]} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.055, 0.09, 3]} /><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></mesh>
+        {!isFemale && <mesh position={[0, 0.50, 0.094]}><boxGeometry args={[0.026, 0.14, 0.01]} /><meshStandardMaterial color={isPastor ? '#DC2626' : '#38BDF8'} roughness={0.18} /></mesh>}
+        <mesh position={[0, 0.69, 0]}><cylinderGeometry args={[0.065, 0.065, 0.08, 10]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
 
         {isGuitarist && <HighQualityAcousticGuitar />}
 
         <group ref={leftArmRef} position={[-0.21, 0.60, 0]}>
-          <RoundedBox args={[0.09, 0.24, 0.09]} position={[0, -0.10, 0]} radius={0.025} castShadow><meshStandardMaterial color={shirtColor} roughness={0.18} /></RoundedBox>
-          <mesh position={[0, -0.26, 0.02]} rotation={[0, Math.PI / 2, 0.4]} castShadow><torusGeometry args={[0.048, 0.018, 6, 10, Math.PI * 1.45]} /><meshStandardMaterial color={legoYellow} roughness={0.18} /></mesh>
+          <RoundedBox args={[0.09, 0.24, 0.09]} position={[0, -0.10, 0]} radius={0.025} castShadow><meshStandardMaterial color={shirtColor} roughness={0.16} /></RoundedBox>
+          <mesh position={[0, -0.26, 0.02]} rotation={[0, Math.PI / 2, 0.4]} castShadow><torusGeometry args={[0.048, 0.018, 6, 10, Math.PI * 1.45]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
         </group>
         <group ref={rightArmRef} position={[0.21, 0.60, 0]}>
-          <RoundedBox args={[0.09, 0.24, 0.09]} position={[0, -0.10, 0]} radius={0.025} castShadow><meshStandardMaterial color={shirtColor} roughness={0.18} /></RoundedBox>
-          <mesh position={[0, -0.26, 0.02]} rotation={[0, Math.PI / 2, 0.4]} castShadow><torusGeometry args={[0.048, 0.018, 6, 10, Math.PI * 1.45]} /><meshStandardMaterial color={legoYellow} roughness={0.18} /></mesh>
+          <RoundedBox args={[0.09, 0.24, 0.09]} position={[0, -0.10, 0]} radius={0.025} castShadow><meshStandardMaterial color={shirtColor} roughness={0.16} /></RoundedBox>
+          <mesh position={[0, -0.26, 0.02]} rotation={[0, Math.PI / 2, 0.4]} castShadow><torusGeometry args={[0.048, 0.018, 6, 10, Math.PI * 1.45]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
         </group>
 
         <group ref={headGroupRef} position={[0, 0.85, 0]}>
-          <mesh castShadow receiveShadow><cylinderGeometry args={[0.175, 0.175, 0.26, 16]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
-          <mesh position={[0, 0.16, 0]} castShadow><cylinderGeometry args={[0.085, 0.085, 0.07, 12]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
+          <mesh castShadow receiveShadow><cylinderGeometry args={[0.175, 0.175, 0.26, 16]} /><meshStandardMaterial color={legoYellow} roughness={0.15} /></mesh>
+          <mesh position={[0, 0.16, 0]} castShadow><cylinderGeometry args={[0.085, 0.085, 0.07, 12]} /><meshStandardMaterial color={legoYellow} roughness={0.15} /></mesh>
           <CharacterHairStyle style={hairStyle || (isFemale ? 'bob' : 'short')} hairColor={hairColor} />
 
           {hasSunglasses ? (
@@ -947,40 +918,8 @@ function RemoteMultiplayerAvatar3F({ peer, onClickPeer }) {
 }
 
 // =====================================================================
-// 레고 드럼 · 십자가 현관문 · 엘리베이터 · 트러스 조명
+// 십자가 현관문 · 엘리베이터 · 트러스 조명 (GLB 스피커 적용)
 // =====================================================================
-function HighQualityAtvDrumKit({ position }) {
-  const atvBassTex = useMemo(() => makeAtvBassHeadTexture(), []);
-  useEffect(() => () => atvBassTex.dispose(), [atvBassTex]);
-
-  return (
-    <group position={position}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow><circleGeometry args={[1.18, 20]} /><meshStandardMaterial color="#1E293B" roughness={0.25} /></mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]}><ringGeometry args={[1.05, 1.12, 20]} /><meshBasicMaterial color="#FACC15" /></mesh>
-      <group position={[0, 0.32, 0.12]}>
-        <mesh rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.31, 0.31, 0.44, 16]} /><meshStandardMaterial color="#18181B" roughness={0.18} /></mesh>
-        <mesh position={[0, 0, 0.225]}><circleGeometry args={[0.30, 16]} /><meshBasicMaterial map={atvBassTex} /></mesh>
-      </group>
-      {[[-0.20, 0.72, 0.08, 0.14], [0.20, 0.72, 0.08, 0.155]].map(([tx, ty, tz, trad], ti) => (
-        <group key={`tom_${ti}`} position={[tx, ty, tz]} rotation={[0.32, 0, 0]}>
-          <mesh castShadow><cylinderGeometry args={[trad, trad, 0.20, 12]} /><meshStandardMaterial color="#18181B" roughness={0.18} /></mesh>
-          <mesh position={[0, 0.102, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[trad - 0.01, 12]} /><meshStandardMaterial color="#F8FAFC" roughness={0.2} /></mesh>
-        </group>
-      ))}
-      <group position={[0.38, 0.56, -0.16]}>
-        <mesh castShadow><cylinderGeometry args={[0.17, 0.17, 0.14, 12]} /><meshStandardMaterial color="#27272A" roughness={0.18} /></mesh>
-        <mesh position={[0, 0.072, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.16, 12]} /><meshStandardMaterial color="#FFFFFF" roughness={0.2} /></mesh>
-      </group>
-      {[[-0.62, 0.96, 0.05, 0.21, 0.22], [-0.32, 1.12, 0.22, 0.23, 0.25], [0.34, 1.16, 0.20, 0.25, -0.22], [0.64, 0.88, -0.12, 0.18, -0.10]].map(([cx, cy, cz, crad, tilt], ci) => (
-        <group key={`cym_${ci}`} position={[cx, 0, cz]}>
-          <mesh position={[0, cy / 2, 0]}><cylinderGeometry args={[0.02, 0.02, cy, 8]} /><meshStandardMaterial color="#CBD5E1" roughness={0.2} /></mesh>
-          <group position={[0, cy, 0]} rotation={[0.22, 0, tilt]}><mesh castShadow><cylinderGeometry args={[crad, crad, 0.02, 14]} /><meshStandardMaterial color="#FACC15" metalness={0.55} roughness={0.18} /></mesh></group>
-        </group>
-      ))}
-    </group>
-  );
-}
-
 function SanctuaryRearCrossDoubleDoor({ position, playerIdxRef, forceOpen, onClickDoor }) {
   const leftLeafPivotRef = useRef(), rightLeafPivotRef = useRef();
   const slatDoorTex = useMemo(() => makeVerticalSlatDoorTexture(), []);
@@ -997,29 +936,29 @@ function SanctuaryRearCrossDoubleDoor({ position, playerIdxRef, forceOpen, onCli
 
   return (
     <group position={position} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); if (onClickDoor) onClickDoor(); }}>
-      <RoundedBox args={[0.16, 2.54, 0.28]} position={[-1.36, 1.27, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.22} /></RoundedBox>
-      <RoundedBox args={[0.16, 2.54, 0.28]} position={[1.36, 1.27, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.22} /></RoundedBox>
-      <RoundedBox args={[2.88, 0.16, 0.28]} position={[0, 2.46, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.22} /></RoundedBox>
+      <RoundedBox args={[0.16, 2.54, 0.28]} position={[-1.36, 1.27, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
+      <RoundedBox args={[0.16, 2.54, 0.28]} position={[1.36, 1.27, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
+      <RoundedBox args={[2.88, 0.16, 0.28]} position={[0, 2.46, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
       <group ref={leftLeafPivotRef} position={[-1.28, 0, 0]}>
         <group position={[0.63, 1.20, 0]}>
-          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshStandardMaterial map={slatDoorTex} roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshStandardMaterial map={slatDoorTex} roughness={0.18} /></RoundedBox>
           {[-0.086, 0.086].map((cz, sideIdx) => (
             <group key={sideIdx} position={[0.63, -1.20, cz]}>
-              <RoundedBox args={[0.084, 0.44, 0.042]} position={[-0.068, 1.68, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.75} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.40, 0.084, 0.042]} position={[-0.22, 1.42, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.75} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.084, 1.10, 0.042]} position={[-0.068, 0.83, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.75} roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[0.084, 0.44, 0.042]} position={[-0.068, 1.68, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
+              <RoundedBox args={[0.40, 0.084, 0.042]} position={[-0.22, 1.42, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
+              <RoundedBox args={[0.084, 1.10, 0.042]} position={[-0.068, 0.83, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
             </group>
           ))}
         </group>
       </group>
       <group ref={rightLeafPivotRef} position={[1.28, 0, 0]}>
         <group position={[-0.63, 1.20, 0]}>
-          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshStandardMaterial map={slatDoorTex} roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshStandardMaterial map={slatDoorTex} roughness={0.18} /></RoundedBox>
           {[-0.086, 0.086].map((cz, sideIdx) => (
             <group key={sideIdx} position={[-0.63, -1.20, cz]}>
-              <RoundedBox args={[0.084, 0.44, 0.042]} position={[0.068, 1.68, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.75} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.40, 0.084, 0.042]} position={[0.22, 1.42, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.75} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.084, 1.10, 0.042]} position={[0.068, 0.83, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.75} roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[0.084, 0.44, 0.042]} position={[0.068, 1.68, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
+              <RoundedBox args={[0.40, 0.084, 0.042]} position={[0.22, 1.42, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
+              <RoundedBox args={[0.084, 1.10, 0.042]} position={[0.068, 0.83, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
             </group>
           ))}
         </group>
@@ -1047,13 +986,13 @@ function AnimatedStainlessElevator3F({ position, playerIdxRef, forceOpen, onClic
   return (
     <group position={position} onClick={(e) => { e.stopPropagation(); if (onClickElevator) onClickElevator(); }}>
       <group position={[0, 0, 0.42]}>
-        <RoundedBox args={[1.72, 0.06, 0.78]} position={[0, 0.03, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[1.72, 0.06, 0.78]} position={[0, 0.03, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" roughness={0.18} /></RoundedBox>
         <RoundedBox args={[1.72, 0.06, 0.78]} position={[0, 2.18, 0]} radius={0.01}><meshBasicMaterial color="#FFFBEB" /></RoundedBox>
         <RoundedBox args={[1.72, 2.24, 0.06]} position={[0, 1.12, 0.36]} radius={0.01}><meshStandardMaterial map={oakTex} roughness={0.2} /></RoundedBox>
       </group>
       <group position={[0, 1.06, 0.04]}>
-        <RoundedBox ref={leftDoorRef} args={[0.67, 2.08, 0.05]} position={[-0.34, 0, 0]} radius={0.01}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.65} roughness={0.2} /></RoundedBox>
-        <RoundedBox ref={rightDoorRef} args={[0.67, 2.08, 0.05]} position={[0.34, 0, 0]} radius={0.01}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.65} roughness={0.2} /></RoundedBox>
+        <RoundedBox ref={leftDoorRef} args={[0.67, 2.08, 0.05]} position={[-0.34, 0, 0]} radius={0.01}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.7} roughness={0.18} /></RoundedBox>
+        <RoundedBox ref={rightDoorRef} args={[0.67, 2.08, 0.05]} position={[0.34, 0, 0]} radius={0.01}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.7} roughness={0.18} /></RoundedBox>
       </group>
       <RoundedBox args={[0.28, 2.36, 0.24]} position={[-0.82, 1.18, 0]} radius={0.015}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
       <RoundedBox args={[0.28, 2.36, 0.24]} position={[0.82, 1.18, 0]} radius={0.015}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
@@ -1075,13 +1014,22 @@ function SanctuaryStageLightingTruss() {
           <mesh position={[0, -0.112, 0]} rotation={[Math.PI / 2, 0, 0]}><circleGeometry args={[0.075, 10]} /><meshBasicMaterial color={sIdx % 2 === 0 ? '#FEF08A' : '#FFFBEB'} /></mesh>
         </group>
       ))}
-      {[-2.85, 2.85].map((spkX, spkIdx) => (<RoundedBox key={spkIdx} args={[0.68, 0.78, 0.48]} position={[spkX, -0.58, 0.08]} rotation={[0.24, 0, 0]} radius={0.02} castShadow><meshStandardMaterial color="#18181B" roughness={0.22} /></RoundedBox>))}
+      {[-2.85, 2.85].map((spkX, spkIdx) => (
+        <SafeLegoGlb
+          key={spkIdx}
+          url="/models/lego_stage_speaker.glb"
+          position={[spkX, -0.92, 0.08]}
+          rotation={[0.22, 0, 0]}
+          scale={1.0}
+          fallback={<RoundedBox args={[0.68, 0.78, 0.48]} position={[spkX, -0.58, 0.08]} rotation={[0.24, 0, 0]} radius={0.02}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>}
+        />
+      ))}
     </group>
   );
 }
 
 // =====================================================================
-// 🧱 3층 레고 모듈러 대예배당 디오라마 (블랙 베이스 · 단일 드로우콜 스터드 · 레고 장의자 18개)
+// 3층 레고 모듈러 대예배당 디오라마 (GLB 풀 연동 + 고해상도 텍스처)
 // =====================================================================
 function SanctuaryMasterpieceDiorama({
   activeZoneId, onSelectZone, seatedInfo, onSitOnPew, onOpenSermonVideo, onOpenPraiseVideo,
@@ -1096,11 +1044,11 @@ function SanctuaryMasterpieceDiorama({
   const hallwayMarbleTex = useMemo(() => makeHallwayMarbleTexture(), []);
   const crystalGlassTex = useMemo(() => makeCrystalClearGlassTexture(), []);
 
-  // InstancedMesh 단일 드로우콜 스터드 좌표 (벽 상단 · 강단 테두리 · 18개 장의자 등받이 상단!)
+  // 단일 드로우콜 레고 스터드 (정밀 비율)
   const wallTopStuds = useMemo(() => {
     const pts = [];
-    for (let x = -8.0; x <= 8.0; x += 0.55) pts.push([x, 5.24, -6.85]);
-    for (let z = -6.2; z <= 10.6; z += 0.65) { pts.push([-8.2, 4.84, z]); pts.push([8.2, 4.84, z]); }
+    for (let x = -8.0; x <= 8.0; x += 0.50) pts.push([x, 5.23, -6.85]);
+    for (let z = -6.2; z <= 10.6; z += 0.58) { pts.push([-8.2, 4.83, z]); pts.push([8.2, 4.83, z]); }
     return pts;
   }, []);
 
@@ -1111,7 +1059,7 @@ function SanctuaryMasterpieceDiorama({
         const count = col.colId === 'C' ? 5 : 4;
         for (let i = 0; i < count; i++) {
           const sx = col.x - col.width * 0.36 + (i / (count - 1)) * (col.width * 0.72);
-          pts.push([sx, 0.96, rz + 0.22]);
+          pts.push([sx, 0.95, rz + 0.22]);
         }
       });
     });
@@ -1120,25 +1068,16 @@ function SanctuaryMasterpieceDiorama({
 
   const stageEdgeStuds = useMemo(() => {
     const pts = [];
-    for (let x = -6.8; x <= 7.6; x += 0.55) pts.push([x, 0.51, -3.38]);
+    for (let x = -6.8; x <= 7.6; x += 0.50) pts.push([x, 0.51, -3.38]);
     return pts;
   }, []);
-
-  const broadcastMonitorTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
-    ctx.fillStyle = '#090D16'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 4; ctx.strokeRect(6, 6, w - 12, h - 12);
-    ctx.fillStyle = '#1E3A8A'; ctx.fillRect(16, 16, w / 2 - 20, h / 2 - 16);
-    ctx.fillStyle = '#065F46'; ctx.fillRect(w / 2 + 4, 16, w / 2 - 20, h / 2 - 16);
-    ctx.fillStyle = '#FDE047'; ctx.font = 'bold 18px monospace';
-    ctx.fillText('CAM 1: PULPIT', 24, 44); ctx.fillText('YOUTUBE LIVE', w / 2 + 12, 44);
-  }, 384, 192), []);
 
   const welcomeCoverTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
     ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.roundRect(6, 6, w - 12, h - 12, 18); ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = '#E2E8F0'; ctx.stroke();
-    ctx.fillStyle = '#1E293B'; ctx.font = '900 38px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('좋은나무교회', w / 2, h / 2 - 14); ctx.fillText('환영합니다', w / 2, h / 2 + 34);
-  }, 380, 140), []);
+    ctx.fillStyle = '#1E293B'; ctx.font = '900 44px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('좋은나무교회', w / 2, h / 2 - 14); ctx.fillText('환영합니다', w / 2, h / 2 + 40);
+  }, 512, 180), []);
 
   const [customLeftBannerTex, setCustomLeftBannerTex] = useState(null);
   const [customRightBannerTex, setCustomRightBannerTex] = useState(null);
@@ -1146,12 +1085,12 @@ function SanctuaryMasterpieceDiorama({
   useEffect(() => {
     if (bannerConfig?.leftImgUrl) {
       const img = new Image(); img.crossOrigin = 'anonymous';
-      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true; setCustomLeftBannerTex(tex); };
+      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true; setCustomLeftBannerTex(tex); };
       img.src = bannerConfig.leftImgUrl;
     } else setCustomLeftBannerTex(null);
     if (bannerConfig?.rightImgUrl) {
       const img = new Image(); img.crossOrigin = 'anonymous';
-      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true; setCustomRightBannerTex(tex); };
+      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true; setCustomRightBannerTex(tex); };
       img.src = bannerConfig.rightImgUrl;
     } else setCustomRightBannerTex(null);
   }, [bannerConfig?.leftImgUrl, bannerConfig?.rightImgUrl]);
@@ -1160,32 +1099,33 @@ function SanctuaryMasterpieceDiorama({
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#FFFFFF'); grad.addColorStop(0.55, '#F8FAFC'); grad.addColorStop(1, '#38BDF8');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 6; ctx.strokeRect(8, 8, w - 16, h - 16);
+    ctx.strokeStyle = '#94A3B8'; ctx.lineWidth = 8; ctx.strokeRect(10, 10, w - 20, h - 20);
     const lines = (bannerConfig?.leftText || '온 땅의\n구주\n예수 그리스도').split('\n');
-    ctx.fillStyle = '#1E293B'; ctx.font = '900 36px serif'; ctx.textAlign = 'center';
-    lines.forEach((ln, i) => ctx.fillText(ln, w / 2, 165 + i * 56));
-  }, 260, 480), [bannerConfig?.leftText]);
+    ctx.fillStyle = '#1E293B'; ctx.font = '900 44px serif'; ctx.textAlign = 'center';
+    lines.forEach((ln, i) => ctx.fillText(ln, w / 2, 200 + i * 70));
+  }, 320, 600), [bannerConfig?.leftText]);
 
   const defaultRightBannerTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#064E3B'); grad.addColorStop(1, '#047857');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 6; ctx.strokeRect(12, 12, w - 24, h - 24);
-    ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('GOOD TREE VISION', w / 2, 70);
+    ctx.strokeStyle = '#FBBF24'; ctx.lineWidth = 8; ctx.strokeRect(14, 14, w - 28, h - 28);
+    ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 24px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('GOOD TREE VISION', w / 2, 85);
     const lines = (bannerConfig?.rightText || '말씀과 기도로\n거룩하여지는\n좋은나무교회').split('\n');
-    ctx.fillStyle = '#FFFFFF'; ctx.font = '900 36px serif';
-    lines.forEach((ln, i) => ctx.fillText(ln, w / 2, 175 + i * 58));
-  }, 260, 480), [bannerConfig?.rightText]);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = '900 44px serif';
+    lines.forEach((ln, i) => ctx.fillText(ln, w / 2, 215 + i * 72));
+  }, 320, 600), [bannerConfig?.rightText]);
 
+  // 고해상도 1024x420 대형 설교 스크린 텍스처
   const bigScreenTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#1E3A8A'); grad.addColorStop(1, '#0F172A');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.55)'; ctx.lineWidth = 6; ctx.strokeRect(14, 14, w - 28, h - 28);
-    ctx.fillStyle = '#FDE047'; ctx.font = '900 28px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('김포 좋은나무교회 주일 대예배', w / 2, 82);
-    ctx.fillStyle = '#FFFFFF'; ctx.font = '900 48px serif'; ctx.fillText(sermonTitle || '기적이 상식이 되는 5일의 기도', w / 2, 185);
-    ctx.fillStyle = '#93C5FD'; ctx.font = 'bold 24px sans-serif'; ctx.fillText('목사님·찬양팀·스크린 클릭 시 유튜브 영상이 상영됩니다', w / 2, 285);
-  }, 768, 320), [sermonTitle]);
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)'; ctx.lineWidth = 8; ctx.strokeRect(18, 18, w - 36, h - 36);
+    ctx.fillStyle = '#FDE047'; ctx.font = '900 36px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('김포 좋은나무교회 주일 대예배', w / 2, 108);
+    ctx.fillStyle = '#FFFFFF'; ctx.font = '900 62px serif'; ctx.fillText(sermonTitle || '기적이 상식이 되는 5일의 기도', w / 2, 240);
+    ctx.fillStyle = '#93C5FD'; ctx.font = 'bold 30px sans-serif'; ctx.fillText('목사님 · 찬양팀 · 스크린 클릭 시 유튜브 영상이 상영됩니다', w / 2, 365);
+  }, 1024, 420), [sermonTitle]);
 
   const signs = useMemo(() => ({
     offering: makeRoomSignTexture('감사/기도함', '클릭하여 감사·기도제목 올리기', '#F59E0B'),
@@ -1198,23 +1138,21 @@ function SanctuaryMasterpieceDiorama({
   }), []);
 
   useEffect(() => () => {
-    [oakWoodTex, stageWoodTex, floorTileTex, blockWallTex, hallwayMarbleTex, crystalGlassTex, broadcastMonitorTex, welcomeCoverTex, defaultLeftBannerTex, defaultRightBannerTex, bigScreenTex].forEach((t) => t.dispose());
+    [oakWoodTex, stageWoodTex, floorTileTex, blockWallTex, hallwayMarbleTex, crystalGlassTex, welcomeCoverTex, defaultLeftBannerTex, defaultRightBannerTex, bigScreenTex].forEach((t) => t.dispose());
     Object.values(signs).forEach((t) => t.dispose());
-  }, [oakWoodTex, stageWoodTex, floorTileTex, blockWallTex, hallwayMarbleTex, crystalGlassTex, broadcastMonitorTex, welcomeCoverTex, defaultLeftBannerTex, defaultRightBannerTex, bigScreenTex, signs]);
+  }, [oakWoodTex, stageWoodTex, floorTileTex, blockWallTex, hallwayMarbleTex, crystalGlassTex, welcomeCoverTex, defaultLeftBannerTex, defaultRightBannerTex, bigScreenTex, signs]);
 
   return (
     <group>
-      {/* 0. 레고 모듈러 유광 블랙 디스플레이 베이스 */}
+      {/* 0. 유광 블랙 레고 모듈러 베이스 & 본당 바닥 */}
       <RoundedBox args={[19.8, 0.36, 20.6]} position={[0, -0.22, 1.4]} radius={0.04} receiveShadow>
-        <meshStandardMaterial color="#18181B" roughness={0.22} metalness={0.12} />
+        <meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.14} />
       </RoundedBox>
-
-      {/* 1. 본당 레고 타일 바닥 & 통로 */}
       <RoundedBox args={[18.8, 0.14, 18.2]} position={[0, -0.07, -0.2]} radius={0.02} receiveShadow>
-        <meshStandardMaterial map={floorTileTex} roughness={0.22} />
+        <meshStandardMaterial map={floorTileTex} roughness={0.2} />
       </RoundedBox>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_LEFT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshStandardMaterial color="#475569" roughness={0.24} /></mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_RIGHT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshStandardMaterial color="#475569" roughness={0.24} /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_LEFT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshStandardMaterial color="#475569" roughness={0.22} /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_RIGHT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshStandardMaterial color="#475569" roughness={0.22} /></mesh>
 
       {(placedProps || []).map((prop) => <SanctuaryPlacedProp3D key={prop.id} prop={prop} isBuilderMode={isBuilderMode} onRemove={onRemovePlacedProp} />)}
 
@@ -1231,128 +1169,110 @@ function SanctuaryMasterpieceDiorama({
         </React.Fragment>
       ))}
 
-      {/* 레고 감사/기도함 */}
+      {/* 레고 감사/기도함 (GLB 연동) */}
       <group position={[4.25, 0, 6.95]} rotation={[0, Math.PI, 0]} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); if (onOpenOfferingModal) onOpenOfferingModal(); }}>
-        <group position={[-0.38, 0, 0]}>
-          <RoundedBox args={[0.52, 0.98, 0.46]} position={[0, 0.49, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.58, 0.08, 0.52]} position={[0, 1.00, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.06, 0.28, 0.03]} position={[0, 0.58, 0.24]} radius={0.005}><meshStandardMaterial color="#FACC15" metalness={0.5} roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.18, 0.06, 0.03]} position={[0, 0.63, 0.24]} radius={0.005}><meshStandardMaterial color="#FACC15" metalness={0.5} roughness={0.18} /></RoundedBox>
-        </group>
+        <SafeLegoGlb url="/models/lego_offering_box.glb" position={[-0.36, 0, 0]} scale={1.05} />
         <group position={[0.36, 0, 0]}>
-          <RoundedBox args={[0.68, 0.78, 0.44]} position={[0, 0.39, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[0.68, 0.78, 0.44]} position={[0, 0.39, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
           {[[-0.18, '#FFFFFF'], [-0.06, '#FEF08A'], [0.06, '#FBCFE8'], [0.18, '#BAE6FD']].map(([ex, ecol], ei) => (
-            <RoundedBox key={ei} args={[0.10, 0.20, 0.03]} position={[ex, 0.88, 0]} rotation={[0.18, 0, 0]} radius={0.005}><meshStandardMaterial color={ecol} roughness={0.2} /></RoundedBox>
+            <RoundedBox key={ei} args={[0.10, 0.20, 0.03]} position={[ex, 0.88, 0]} rotation={[0.18, 0, 0]} radius={0.005}><meshStandardMaterial color={ecol} roughness={0.18} /></RoundedBox>
           ))}
         </group>
         <QuestExclamationMarker position={[0, 1.52, 0]} completed={Boolean(completedQuests?.submit_offering)} />
         {showRoomSigns && <Billboard position={[0, 1.98, 0]}><mesh><planeGeometry args={[1.18, 0.50]} /><meshBasicMaterial map={signs.offering} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 2. 레고 강단 + 대형 스크린 + 배너 + 강대상 + 악기 */}
+      {/* 2. 레고 강단 + 고해상도 스크린 + 표어 배너 + GLB 강대상/악기 */}
       <group position={[-0.6, 0, -5.2]}>
-        <RoundedBox args={[14.8, 0.48, 3.4]} position={[1.0, 0.24, 0.15]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={stageWoodTex} roughness={0.2} /></RoundedBox>
-        <RoundedBox args={[14.8, 0.24, 0.34]} position={[1.0, 0.12, 1.98]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={stageWoodTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[14.8, 0.48, 3.4]} position={[1.0, 0.24, 0.15]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={stageWoodTex} roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[14.8, 0.24, 0.34]} position={[1.0, 0.12, 1.98]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={stageWoodTex} roughness={0.18} /></RoundedBox>
 
         <SmartCutawayWall wallSide="north">
-          <RoundedBox args={[18.8, 5.2, 0.26]} position={[0.6, 2.6, -1.65]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-          <RoundedBox args={[4.4, 1.65, 0.12]} position={[0.4, 1.30, -1.52]} radius={0.015}><meshStandardMaterial color="#1E3A5F" roughness={0.22} /></RoundedBox>
+          <RoundedBox args={[18.8, 5.2, 0.26]} position={[0.6, 2.6, -1.65]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[4.4, 1.65, 0.12]} position={[0.4, 1.30, -1.52]} radius={0.015}><meshStandardMaterial color="#1E3A5F" roughness={0.2} /></RoundedBox>
           <group position={[0.4, 3.22, -1.46]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonVideo) onOpenSermonVideo(); }}>
-            <RoundedBox args={[5.05, 2.22, 0.10]} radius={0.02} castShadow><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>
+            <RoundedBox args={[5.05, 2.22, 0.10]} radius={0.02} castShadow><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>
             <mesh position={[0, 0, 0.055]}><planeGeometry args={[4.90, 2.08]} /><meshBasicMaterial map={bigScreenTex} /></mesh>
           </group>
         </SmartCutawayWall>
 
         {[{ bx: -2.35, tex: customLeftBannerTex || defaultLeftBannerTex }, { bx: 3.15, tex: customRightBannerTex || defaultRightBannerTex }].map((bItem, bIdx) => (
           <group key={`banner_${bIdx}`} position={[bItem.bx, 1.42, -1.25]} onClick={(e) => { e.stopPropagation(); if (onOpenBannerEditModal) onOpenBannerEditModal(); }}>
-            <RoundedBox args={[0.84, 1.92, 0.05]} radius={0.015} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></RoundedBox>
+            <RoundedBox args={[0.84, 1.92, 0.05]} radius={0.015} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.16} /></RoundedBox>
             <mesh position={[0, 0, 0.03]}><planeGeometry args={[0.78, 1.85]} /><meshBasicMaterial map={bItem.tex} /></mesh>
           </group>
         ))}
 
-        {/* 중앙 레고 강대상 */}
+        {/* 중앙 레고 강대상 (GLB) + 2단 발판 */}
         <group position={[0.4, 0.48, -0.05]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonVideo) onOpenSermonVideo(); }}>
-          <RoundedBox args={[1.18, 0.20, 0.72]} position={[0, 0.10, -0.47]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.96, 0.18, 0.56]} position={[0, 0.29, -0.47]} radius={0.02} castShadow><meshStandardMaterial color="#991B1B" roughness={0.22} /></RoundedBox>
-          <RoundedBox args={[1.12, 0.12, 0.58]} position={[0, 0.06, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.92, 0.74, 0.46]} position={[0, 0.45, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[1.16, 0.10, 0.60]} position={[0, 0.85, 0]} radius={0.015} castShadow><meshStandardMaterial color="#D97706" roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.06, 0.34, 0.03]} position={[0, 0.49, 0.24]} radius={0.005}><meshStandardMaterial color="#FACC15" metalness={0.55} roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.22, 0.06, 0.03]} position={[0, 0.55, 0.24]} radius={0.005}><meshStandardMaterial color="#FACC15" metalness={0.55} roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[1.18, 0.20, 0.72]} position={[0, 0.10, -0.47]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[0.96, 0.18, 0.56]} position={[0, 0.29, -0.47]} radius={0.02} castShadow><meshStandardMaterial color="#8C1515" roughness={0.2} /></RoundedBox>
+          <SafeLegoGlb url="/models/lego_pulpit.glb" position={[0, 0, 0]} scale={0.92} />
         </group>
 
-        {/* 좌측 대표기도 레고 미니 강대상 */}
+        {/* 좌측 대표기도 미니 강대상 (GLB) + 황금 십자가 스탠드 */}
         <group position={[-4.05, 0.48, 0.80]} rotation={[0, 0.12, 0]}>
-          <RoundedBox args={[0.88, 0.18, 0.56]} position={[0, 0.09, -0.48]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.72, 0.16, 0.44]} position={[0, 0.26, -0.48]} radius={0.02} castShadow><meshStandardMaterial color="#991B1B" roughness={0.22} /></RoundedBox>
-          <RoundedBox args={[0.56, 0.66, 0.38]} position={[0, 0.40, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.66, 0.08, 0.44]} position={[0, 0.76, 0]} rotation={[0.15, 0, 0]} radius={0.015}><meshStandardMaterial color="#D97706" roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[0.88, 0.18, 0.56]} position={[0, 0.09, -0.48]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[0.72, 0.16, 0.44]} position={[0, 0.26, -0.48]} radius={0.02} castShadow><meshStandardMaterial color="#8C1515" roughness={0.2} /></RoundedBox>
+          <SafeLegoGlb url="/models/lego_pulpit.glb" position={[0, 0, 0]} scale={0.68} />
         </group>
 
-        {/* 우측 레고 듀얼 키보드 & 그랜드 피아노 & 드럼 */}
+        <SafeLegoGlb url="/models/lego_cross_stand.glb" position={[-5.35, 0.48, -0.65]} scale={0.92} />
+
+        {/* 우측 GLB 듀얼 신디사이저 & 그랜드 피아노 & 드럼 세트 */}
         <group position={[4.75, 0.0, 2.35]}>
-          <RoundedBox args={[1.56, 0.74, 0.52]} position={[0, 0.37, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[1.42, 0.06, 0.22]} position={[0, 0.76, 0.12]} radius={0.01}><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[1.28, 0.06, 0.20]} position={[0, 0.86, -0.06]} radius={0.01}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>
-          <group position={[1.55, 0, 0.15]}>
-            <RoundedBox args={[1.38, 0.52, 1.45]} position={[0, 0.68, 0]} radius={0.04} castShadow><meshStandardMaterial color="#18181B" roughness={0.16} /></RoundedBox>
-            {[[-0.52, 0.52], [0.52, 0.52], [0.0, -0.55]].map(([px, pz], pi) => (<mesh key={pi} position={[px, 0.22, pz]}><cylinderGeometry args={[0.055, 0.04, 0.44, 8]} /><meshStandardMaterial color="#0F172A" roughness={0.2} /></mesh>))}
-          </group>
+          <SafeLegoGlb url="/models/lego_dual_synth.glb" position={[0, 0, 0]} scale={1.0} />
+          <SafeLegoGlb url="/models/lego_grand_piano.glb" position={[1.55, 0, 0.15]} rotation={[0, Math.PI, 0]} scale={1.0} />
         </group>
 
-        <HighQualityAtvDrumKit position={[5.85, 0.48, -0.25]} />
+        <group position={[5.85, 0.48, -0.25]}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow><circleGeometry args={[1.18, 20]} /><meshStandardMaterial color="#1E293B" roughness={0.22} /></mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]}><ringGeometry args={[1.05, 1.12, 20]} /><meshBasicMaterial color="#FACC15" /></mesh>
+          <SafeLegoGlb url="/models/lego_drum_kit.glb" position={[0, 0.02, 0]} scale={1.15} />
+        </group>
       </group>
 
       <SanctuaryStageLightingTruss />
 
-      {/* 3. 좌측 레고 벽 & 테라스 방송실 */}
+      {/* 3. 좌측 레고 벽 & 테라스 방송실 (GLB 3모니터 방송 콘솔) */}
       <SmartCutawayWall wallSide="west" minOpacity={0.12}>
         <group>
-          <RoundedBox args={[0.26, 4.8, 21.0]} position={[-8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-          <RoundedBox args={[1.75, 0.42, 12.6]} position={[-7.15, 2.75, 0.6]} radius={0.02} castShadow><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-          <mesh position={[-6.30, 3.24, 0.6]}><boxGeometry args={[0.04, 0.68, 12.4]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.65} /></mesh>
-          <group position={[-7.05, 2.96, 4.15]}>
-            <RoundedBox args={[0.96, 0.72, 2.75]} position={[0.15, 0.36, 0]} radius={0.02} castShadow><meshStandardMaterial color="#334155" roughness={0.22} /></RoundedBox>
-            <RoundedBox args={[1.02, 0.06, 2.82]} position={[0.15, 0.74, 0]} radius={0.015}><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-            {[-0.78, 0.05, 0.85].map((mz, mi) => (
-              <group key={`bm_${mi}`} position={[0.48, 1.06, mz]} rotation={[0, -Math.PI / 2, 0]} userData={{ keepOpaque: true }}>
-                <RoundedBox args={[0.68, 0.40, 0.04]} radius={0.015} userData={{ keepOpaque: true }}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>
-                <mesh position={[0, 0, 0.022]} userData={{ keepOpaque: true }}><planeGeometry args={[0.64, 0.36]} /><meshBasicMaterial map={broadcastMonitorTex} /></mesh>
-              </group>
-            ))}
-          </group>
+          <RoundedBox args={[0.26, 4.8, 21.0]} position={[-8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[1.75, 0.42, 12.6]} position={[-7.15, 2.75, 0.6]} radius={0.02} castShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+          <mesh position={[-6.30, 3.24, 0.6]}><boxGeometry args={[0.04, 0.68, 12.4]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.62} /></mesh>
+          <SafeLegoGlb url="/models/lego_broadcast_console.glb" position={[-6.95, 2.96, 4.15]} rotation={[0, -Math.PI / 2, 0]} scale={1.08} />
         </group>
       </SmartCutawayWall>
 
       {/* 4. 우측 벽 · 십자가 현관문 · 외부 복도 엘리베이터 · 4층 통유리 & 양면 TV */}
       <SmartCutawayWall wallSide="east" minOpacity={0.12}>
-        <RoundedBox args={[0.26, 4.8, 21.0]} position={[8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
+        <RoundedBox args={[0.26, 4.8, 21.0]} position={[8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
       </SmartCutawayWall>
 
       <SanctuaryRearCrossDoubleDoor position={[0, 0, 7.45]} playerIdxRef={playerIdxRef} forceOpen={isCrossDoorForcedOpen} onClickDoor={() => onSelectZone(ZONES_3F[6])} />
       {showRoomSigns && <Billboard position={[0, 2.75, 7.25]}><mesh onClick={(e) => { e.stopPropagation(); onSelectZone(ZONES_3F[6]); }}><planeGeometry args={[1.28, 0.54]} /><meshBasicMaterial map={signs.rearDoor} transparent /></mesh></Billboard>}
 
       <group position={[0, 0, 9.25]}>
-        <RoundedBox args={[16.4, 0.22, 3.8]} position={[0, -0.09, 0]} radius={0.02} receiveShadow><meshStandardMaterial map={hallwayMarbleTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[16.4, 0.22, 3.8]} position={[0, -0.09, 0]} radius={0.02} receiveShadow><meshStandardMaterial map={hallwayMarbleTex} roughness={0.18} /></RoundedBox>
         <AnimatedStainlessElevator3F position={[0, 0.02, 1.35]} playerIdxRef={playerIdxRef} forceOpen={isElevatorModalOpen} onClickElevator={() => onSelectZone(ZONES_3F[7])} signTex={signs.elevator3F} showRoomSigns={showRoomSigns} />
       </group>
 
       <SmartCutawayWall wallSide="south" minOpacity={0.16}>
-        <RoundedBox args={[6.8, 2.7, 0.26]} position={[-4.8, 1.35, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-        <RoundedBox args={[6.8, 2.7, 0.26]} position={[4.8, 1.35, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-        <RoundedBox args={[2.6, 2.5, 0.26]} position={[-6.9, 3.95, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-        <RoundedBox args={[2.6, 2.5, 0.26]} position={[6.9, 3.95, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-        <RoundedBox args={[16.4, 0.38, 2.1]} position={[0, 2.75, 6.4]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.22} /></RoundedBox>
-        <mesh position={[0, 3.24, 5.38]} userData={{ keepOpaque: true }}><planeGeometry args={[15.8, 0.68]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.65} side={THREE.DoubleSide} /></mesh>
+        <RoundedBox args={[6.8, 2.7, 0.26]} position={[-4.8, 1.35, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[6.8, 2.7, 0.26]} position={[4.8, 1.35, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[2.6, 2.5, 0.26]} position={[-6.9, 3.95, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[2.6, 2.5, 0.26]} position={[6.9, 3.95, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[16.4, 0.38, 2.1]} position={[0, 2.75, 6.4]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <mesh position={[0, 3.24, 5.38]} userData={{ keepOpaque: true }}><planeGeometry args={[15.8, 0.68]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.62} side={THREE.DoubleSide} /></mesh>
         <group position={[0, 2.92, 5.26]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonVideo) onOpenSermonVideo(); }}>
-          <RoundedBox args={[2.05, 1.12, 0.12]} radius={0.02} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[2.05, 1.12, 0.12]} radius={0.02} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>
           <mesh position={[0, 0, -0.065]} rotation={[0, Math.PI, 0]} userData={{ keepOpaque: true }}><planeGeometry args={[1.92, 0.98]} /><meshBasicMaterial map={bigScreenTex} /></mesh>
           <mesh position={[0, 0, 0.065]} userData={{ keepOpaque: true }}><planeGeometry args={[1.92, 0.98]} /><meshBasicMaterial map={bigScreenTex} /></mesh>
         </group>
-        <mesh position={[0, 4.02, 7.42]} userData={{ keepOpaque: true }}><planeGeometry args={[11.1, 1.90]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.68} side={THREE.DoubleSide} depthWrite={false} /></mesh>
+        <mesh position={[0, 4.02, 7.42]} userData={{ keepOpaque: true }}><planeGeometry args={[11.1, 1.90]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.64} side={THREE.DoubleSide} depthWrite={false} /></mesh>
       </SmartCutawayWall>
 
-      {/* 5. 레고 원목 장의자 3열 x 6줄 (유광 브릭 좌판 · 버건디 타일 쿠션 · 성경 선반) */}
+      {/* 5. 레고 원목 장의자 3열 x 6줄 */}
       {PEW_ROWS.map((rz, rIdx) =>
         PEW_COLS.map((col) => {
           const pewKey = `${col.colId}_${rIdx}`;
@@ -1371,34 +1291,34 @@ function SanctuaryMasterpieceDiorama({
                 onSitOnPew({ x: clickX, z: rz - 0.08, rowLabel: `${rIdx + 1}열 ${col.name}` });
               }}
             >
-              <RoundedBox args={[col.width - 0.10, 0.09, 0.44]} position={[0, 0.36, -0.04]} radius={0.015} castShadow receiveShadow><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
-              <RoundedBox args={[col.width - 0.16, 0.05, 0.38]} position={[0, 0.42, -0.05]} radius={0.015} receiveShadow><meshStandardMaterial color="#991B1B" roughness={0.22} /></RoundedBox>
-              <RoundedBox args={[col.width - 0.14, 0.28, 0.06]} position={[0, 0.18, 0.10]} radius={0.015}><meshStandardMaterial map={oakWoodTex} roughness={0.22} /></RoundedBox>
+              <RoundedBox args={[col.width - 0.10, 0.09, 0.44]} position={[0, 0.36, -0.04]} radius={0.015} castShadow receiveShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[col.width - 0.16, 0.05, 0.38]} position={[0, 0.42, -0.05]} radius={0.015} receiveShadow><meshStandardMaterial color="#8C1515" roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[col.width - 0.14, 0.28, 0.06]} position={[0, 0.18, 0.10]} radius={0.015}><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
 
               <group position={[0, 0.64, 0.20]}>
-                <RoundedBox args={[col.width, 0.56, 0.09]} radius={0.018} castShadow receiveShadow><meshStandardMaterial map={oakWoodTex} color={isCurrentSeatedPew ? '#FEF08A' : '#FFFFFF'} roughness={0.2} /></RoundedBox>
-                <RoundedBox args={[col.width - 0.28, 0.03, 0.11]} position={[0, -0.14, 0.09]} radius={0.008}><meshStandardMaterial color="#78350F" roughness={0.2} /></RoundedBox>
+                <RoundedBox args={[col.width, 0.56, 0.09]} radius={0.018} castShadow receiveShadow><meshStandardMaterial map={oakWoodTex} color={isCurrentSeatedPew ? '#FEF08A' : '#FFFFFF'} roughness={0.18} /></RoundedBox>
+                <RoundedBox args={[col.width - 0.28, 0.03, 0.11]} position={[0, -0.14, 0.09]} radius={0.008}><meshStandardMaterial color="#78350F" roughness={0.18} /></RoundedBox>
                 {hasWelcomeCover && (
                   <group position={[col.colId === 'C' ? 0.65 : -0.25, 0.16, 0]}>
-                    <RoundedBox args={[0.86, 0.24, 0.12]} radius={0.015}><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></RoundedBox>
+                    <RoundedBox args={[0.86, 0.24, 0.12]} radius={0.015}><meshStandardMaterial color="#FFFFFF" roughness={0.16} /></RoundedBox>
                     <mesh position={[0, 0, 0.065]}><planeGeometry args={[0.82, 0.21]} /><meshBasicMaterial map={welcomeCoverTex} /></mesh>
                     <mesh position={[0, 0, -0.065]} rotation={[0, Math.PI, 0]}><planeGeometry args={[0.82, 0.21]} /><meshBasicMaterial map={welcomeCoverTex} /></mesh>
                   </group>
                 )}
               </group>
-              <RoundedBox args={[0.10, 0.56, 0.48]} position={[-col.width / 2 + 0.05, 0.28, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.2} /></RoundedBox>
-              <RoundedBox args={[0.10, 0.56, 0.48]} position={[col.width / 2 - 0.05, 0.28, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[0.10, 0.56, 0.48]} position={[-col.width / 2 + 0.05, 0.28, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[0.10, 0.56, 0.48]} position={[col.width / 2 - 0.05, 0.28, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.18} /></RoundedBox>
             </group>
           );
         })
       )}
 
-      {/* ★ 단일 드로우콜 레고 스터드(돌기) 렌더링 */}
-      <LegoStudGrid positions={wallTopStuds} color="#E5D392" radius={0.11} height={0.07} />
-      <LegoStudGrid positions={pewTopStuds} color="#B45309" radius={0.075} height={0.055} />
-      <LegoStudGrid positions={stageEdgeStuds} color="#D4924F" radius={0.095} height={0.06} />
+      {/* 단일 드로우콜 레고 스터드 */}
+      <LegoStudGrid positions={wallTopStuds} color="#E5D392" radius={0.095} height={0.06} />
+      <LegoStudGrid positions={pewTopStuds} color="#B45309" radius={0.07} height={0.05} />
+      <LegoStudGrid positions={stageEdgeStuds} color="#D4924F" radius={0.09} height={0.055} />
 
-      {/* 6. 35명 레고 미니피겨 NPC + 일일 퀘스트 마커 */}
+      {/* 6. 35명 레고 미니피겨 NPC + 퀘스트 마커 */}
       <QuestExclamationMarker position={[PASTOR_NPC.x, PASTOR_NPC.y + 1.52, PASTOR_NPC.z]} completed={Boolean(completedQuests?.receive_blessing)} />
       <QuestExclamationMarker position={[PRAISE_TEAM_5_NPCS[0].x, PRAISE_TEAM_5_NPCS[0].y + 1.46, PRAISE_TEAM_5_NPCS[0].z]} completed={Boolean(completedQuests?.watch_praise)} />
 
@@ -1449,7 +1369,7 @@ function SanctuaryMasterpieceDiorama({
 }
 
 // =====================================================================
-// 모바일 최적화 플레이어 컨트롤러 & 메인 Sanctuary3F 컴포넌트
+// 플레이어 컨트롤러 & 메인 Sanctuary3F 컴포넌트
 // =====================================================================
 function PlayerController3F({
   waypoints, playerIdxRef, seatedInfo, playerName, playerOffice, avatarConfig,
@@ -1556,7 +1476,7 @@ function InitialCameraSetup({ controlsRef }) {
 
 const DEFAULT_AVATAR_3F = {
   gender: 'male', hairStyle: 'parted', isSkirt: false,
-  shirtColor: '#FACC15', pantsColor: '#0284C7', hairColor: '#27272A', hasSunglasses: false
+  shirtColor: '#F2CD37', pantsColor: '#0055BF', hairColor: '#27272A', hasSunglasses: false
 };
 
 export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome }) {
@@ -1830,7 +1750,7 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
 
   const activeMedia = mediaMode === 'praise' ? praiseVideo : sermonVideo;
   const completedCount = Object.values(completedQuests).filter(Boolean).length;
-  const darkPillStyle = { backgroundColor: 'rgba(24, 24, 27, 0.92)', color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.16)' };
+  const darkPillStyle = { backgroundColor: 'rgba(24, 24, 27, 0.90)', color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.16)' };
 
   return (
     <div translate="no" style={{ backgroundColor: '#E9EDF2' }} className="notranslate w-full h-full relative overflow-hidden select-none font-sans">
@@ -1844,14 +1764,14 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
       <header className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-1.5 pointer-events-none">
         <div className="flex items-center gap-1.5 pointer-events-auto min-w-0">
           <button type="button" onClick={onExitHome} style={darkPillStyle} className="h-8 px-2.5 rounded-xl backdrop-blur-md border shadow-lg text-[12px] font-black cursor-pointer shrink-0">◀ 3F LEGO 본당</button>
-          <button type="button" onClick={() => setShowQuestModal(true)} className="h-8 px-2.5 rounded-xl bg-amber-500 text-stone-950 shadow-lg text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0">
+          <button type="button" onClick={() => setShowQuestModal(true)} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 shadow-lg text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0">
             <span>❤️ {graceHearts}</span>
-            <span className="text-[10px] bg-black/15 px-1.5 py-0.5 rounded-md">! {completedCount}/{DAILY_QUESTS_3F.length}</span>
+            <span className="text-[10px] bg-black/15 px-1.5 py-0.5 rounded-md">{completedCount}/{DAILY_QUESTS_3F.length}</span>
           </button>
         </div>
         <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
           <button type="button" onClick={() => setIsBuilderMode((v) => !v)} className={`h-8 px-2.5 rounded-xl shadow-lg text-[11px] font-black cursor-pointer ${isBuilderMode ? 'bg-emerald-500 text-stone-950 ring-2 ring-emerald-300' : 'bg-[#18181B]/90 text-white border border-white/15'}`}>
-            {isBuilderMode ? '🧱 꾸미기 ON' : '🧱 꾸미기'}
+            {isBuilderMode ? '꾸미기 ON' : '꾸미기'}
           </button>
           <button type="button" onClick={() => setIsMenuDrawerOpen((p) => !p)} style={darkPillStyle} className="h-8 px-2.5 rounded-xl border shadow-lg text-[11px] font-black cursor-pointer">
             {isMenuDrawerOpen ? '닫기' : '메뉴'}
@@ -1943,35 +1863,42 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
               ].map((act, idx) => (
                 <button key={idx} type="button" onClick={() => triggerSocialAction(act.emote, act.msg)} className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-amber-500/30 text-[11px] font-bold text-white whitespace-nowrap cursor-pointer">{act.label}</button>
               ))}
-              {seatedInfo && <button type="button" onClick={handleStandUp} className="px-2.5 py-1 rounded-full bg-amber-500 text-stone-950 text-[11px] font-black whitespace-nowrap cursor-pointer">일어나기</button>}
+              {seatedInfo && <button type="button" onClick={handleStandUp} className="px-2.5 py-1 rounded-full bg-amber-400 text-stone-950 text-[11px] font-black whitespace-nowrap cursor-pointer">일어나기</button>}
               <button type="button" onClick={() => setIsBottomBarExpanded(false)} className="ml-auto px-2 py-1 rounded-full bg-white/10 text-slate-300 text-[11px] font-bold cursor-pointer shrink-0">접기</button>
             </div>
             <form onSubmit={(e) => { e.preventDefault(); if (!quickChatInput.trim()) return; triggerSocialAction('wave', quickChatInput.trim()); setQuickChatInput(''); }} className="flex items-center gap-1.5">
               <input type="text" value={quickChatInput} onChange={(e) => setQuickChatInput(e.target.value)} placeholder="본당 아멘·인사 말풍선 입력..." className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white/10 text-[12px] text-white outline-none placeholder:text-zinc-400" />
-              <button type="submit" className="px-3 py-1.5 rounded-xl bg-amber-500 text-stone-950 text-[11.5px] font-black cursor-pointer shrink-0">전송</button>
+              <button type="submit" className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 text-[11.5px] font-black cursor-pointer shrink-0">전송</button>
             </form>
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
-            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3 rounded-full backdrop-blur-md border shadow-xl text-[11.5px] font-black cursor-pointer">💬 채팅 · 리액션</button>
-            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-500 text-stone-950 shadow-xl text-[11.5px] font-black cursor-pointer">일어나기</button>}
+            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3 rounded-full backdrop-blur-md border shadow-xl text-[11.5px] font-black cursor-pointer">채팅 · 리액션</button>
+            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-400 text-stone-950 shadow-xl text-[11.5px] font-black cursor-pointer">일어나기</button>}
           </div>
         )}
       </div>
 
-      {/* 5. 모바일 최적화 메인 3D 레고 캔버스 */}
+      {/* 5. 스튜디오 HDRI 유광 반사 + 기기별 DPR 최적화 3D 캔버스 */}
       <Canvas
         shadows
-        dpr={isMobile ? [1, 1.25] : [1, 1.75]}
-        gl={{ antialias: !isMobile, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.06 }}
+        dpr={isMobile ? [1, 1.35] : [1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
       >
         <color attach="background" args={['#E9EDF2']} />
         <PerspectiveCamera makeDefault position={[0, 10.2, 11.4]} fov={36} near={0.1} far={220} />
         <InitialCameraSetup controlsRef={controlsRef} />
 
-        <ambientLight intensity={1.15} color="#FFFFFF" />
-        <hemisphereLight args={['#FFFDF7', '#CBD5E1', 0.90]} />
-        <directionalLight position={[-6, 15, 11]} intensity={1.42} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
+        {/* 오프라인 스튜디오 HDRI 환경 반사 (1프레임 베이킹 -> 35명 미니피겨 & 원목 장의자 유광 하이라이트) */}
+        <Environment resolution={256} frames={1}>
+          <Lightformer form="rect" intensity={2.2} position={[0, 12, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[22, 22, 1]} color="#FFFFFF" />
+          <Lightformer form="rect" intensity={1.7} position={[-12, 6, 10]} rotation={[0, Math.PI / 4, 0]} scale={[14, 10, 1]} color="#FFF7E6" />
+          <Lightformer form="rect" intensity={1.2} position={[12, 5, -8]} rotation={[0, -Math.PI / 3, 0]} scale={[14, 10, 1]} color="#E0F2FE" />
+        </Environment>
+
+        <ambientLight intensity={0.78} color="#FFFFFF" />
+        <hemisphereLight args={['#FFFDF7', '#CBD5E1', 0.65]} />
+        <directionalLight position={[-6, 15, 11]} intensity={1.48} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
         <pointLight position={[-0.2, 4.4, -3.5]} intensity={1.6} distance={18} color="#FEF3C7" />
 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 1.0]} onClick={(e) => { e.stopPropagation(); if (isBuilderMode) handlePlacePropAt(e.point.x, e.point.z); else handleWalkToPoint(e.point.x, e.point.z); }}>
@@ -2023,7 +1950,7 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
         <OrbitControls ref={controlsRef} enableRotate={true} enablePan={true} enableZoom={true} screenSpacePanning={true} enableDamping={true} dampingFactor={0.07} minDistance={2.5} maxDistance={34} maxPolarAngle={Math.PI / 2.02} />
       </Canvas>
 
-      {/* 6~12. 모든 모달 100% 유지 */}
+      {/* 6~12. 모든 모달 */}
       {showQuestModal && (
         <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setShowQuestModal(false)}>
           <div style={{ backgroundColor: '#111827', color: '#FFFFFF' }} className="w-full max-w-md border border-amber-500/40 rounded-3xl p-5 shadow-2xl space-y-3 text-left" onClick={(e) => e.stopPropagation()}>
@@ -2153,12 +2080,12 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
               <div className="space-y-1.5 pt-1">
                 {[
                   { fl: '1F', label: '1F LEGO 메인 로비 & 필로티 주차장' },
-                  { fl: '2F', label: '2F 좋은나무 북카페 · 담임목사 목양실 · 행정사무실' },
+                  { fl: '2F', label: '2F LEGO 북카페 · 담임목사 목양실 · 행정사무실' },
                   { fl: '3F', label: '3F LEGO 대예배당 본당 (현재 층)' },
                   { fl: '4F', label: '4F 영유아 예배실 (온돌 마루 자모실)' },
                   { fl: '5F', label: '5F 소예배·찬양홀 · 조리실 · 워십댄스실' },
                   { fl: '6F', label: '6F 다음세대 교육관 · 새가족반' },
-                  { fl: '7F', label: '7F 루프탑 하늘정원 · 좋은나무 빌리지' }
+                  { fl: '7F', label: '7F LEGO 좋은나무 브릭월드' }
                 ].map((item) => (
                   <button key={item.fl} type="button" onClick={() => { setModalZone(null); onChangeFloor(item.fl); }} className="w-full p-2.5 rounded-xl bg-white/10 hover:bg-emerald-600 text-left text-xs font-black flex justify-between cursor-pointer">
                     <span>{item.label}</span><span>탑승 이동 ➔</span>
