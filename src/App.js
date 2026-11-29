@@ -59,6 +59,7 @@ import Sermon from './pages/Sermon';
 import MeditationPilgrimage from './components/MeditationPilgrimage';
 import GeneralNote from './pages/GeneralNote';
 import BibleReadNoteSplit from './components/BibleReadNoteSplit';
+import YoutubeAudioExtractorCard from './components/YoutubeAudioExtractorCard';
 import PrayerBox from './pages/PrayerBox';
 import Sidebar from './components/Sidebar';
 import AppGuidebook from './components/AppGuidebook';
@@ -1117,6 +1118,7 @@ export function Home({
   const [sheetStage, setSheetStage] = useState('peek'); // 'peek' | 'half' | 'full'
   const [isMemoryFestivalOpen, setIsMemoryFestivalOpen] = useState(false);
   const [isTheaterOpen, setIsTheaterOpen] = useState(false);
+  const [isAudioExtractorOpen, setIsAudioExtractorOpen] = useState(false);
 
   // 구글맵 3단 스냅 물리 엔진 상태
   const homeViewportRef = useRef(null);
@@ -1584,6 +1586,27 @@ export function Home({
           </section>
 
           {/* 예배·찬양 시어터 바 */}
+          {/* 효과음 음원 추출기 바 */}
+          <button
+            type="button"
+            onClick={() => setIsAudioExtractorOpen(true)}
+            className="w-full h-[52px] px-4 rounded-2xl bg-gradient-to-r from-[#141824] via-[#1C2333] to-[#171C2B] border border-white/10 text-white flex items-center justify-between gap-3 shadow-sm hover:brightness-110 active:scale-[0.99] transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#F59E0B] to-[#EA580C] flex items-center justify-center shrink-0 shadow-xs">
+                <Download className="w-3.5 h-3.5 text-white" />
+              </span>
+              <div className="flex items-center gap-1.5 min-w-0 truncate">
+                <span className="text-[12.5px] font-bold text-amber-300 shrink-0">음원 · 효과음 추출기</span>
+                <span className="text-white/35 text-[11px]">·</span>
+                <span className="text-[13px] font-semibold text-white/90 truncate">유튜브 구간 지정 WAV 저장</span>
+              </div>
+            </div>
+            <span className="flex items-center gap-1 text-[11.5px] font-bold text-white/75 shrink-0">
+              <span>열기</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setIsTheaterOpen(true)}
@@ -1820,6 +1843,28 @@ export function Home({
         updateDay={updateDay}
         setActiveScreen={setActiveScreen}
       />
+      {/* 등장송 · 효과음 구간 음원 추출기 팝업 */}
+      {isAudioExtractorOpen && (
+        <div
+          onClick={() => setIsAudioExtractorOpen(false)}
+          className="fixed inset-0 z-[370] bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[540px] max-h-[92dvh] overflow-y-auto hide-scrollbar relative"
+          >
+            <button
+              type="button"
+              onClick={() => setIsAudioExtractorOpen(false)}
+              className="absolute top-3.5 right-3.5 z-10 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11.5px] font-bold text-white flex items-center gap-1 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+              <span>닫기</span>
+            </button>
+            <YoutubeAudioExtractorCard />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
