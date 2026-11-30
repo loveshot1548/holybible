@@ -1,4 +1,4 @@
-// src/pages/Cell.js
+// src/pages/Cell.js (PART 1 — Auto-Sync Thanks/Prayer · Weekly Auto-Archive · iOS Dark Mode Fix)
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -15,7 +15,8 @@ import {
   X,
   Download,
   Shield,
-  RotateCcw
+  RotateCcw,
+  CheckCircle2
 } from 'lucide-react';
 import ChurchSketchIcon from '../components/ChurchSketchIcon';
 import { supabase } from '../lib/supabase';
@@ -30,6 +31,7 @@ const ENC_PREFIX_V1 = 'ENC_GTC_v1::';
 
 const encryptField = (plainText) => {
   if (!plainText || typeof plainText !== 'string') return plainText;
+  if (plainText.startsWith(ENC_PREFIX_V2) || plainText.startsWith(ENC_PREFIX_V1)) return plainText;
   try {
     const cipher = CryptoJS.AES.encrypt(plainText, CHAT_SECRET_KEY).toString();
     return `${ENC_PREFIX_V2}${cipher}`;
@@ -59,6 +61,31 @@ const decryptField = (cipherText) => {
   return cipherText;
 };
 
+const formatDateYmd = (dt) =>
+  `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+
+const getWeekRangeForDate = (baseDateInput, offsetWeeks = 0) => {
+  const baseDate = baseDateInput ? new Date(baseDateInput) : new Date();
+  const day = baseDate.getDay();
+  const diffToMon = (day === 0 ? -6 : 1) - day;
+  const mon = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + diffToMon + offsetWeeks * 7);
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  const dates = Array.from({ length: 7 }, (_, i) => {
+    const target = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+    return formatDateYmd(target);
+  });
+
+  return {
+    fullRange: `${formatDateYmd(mon)} ~ ${formatDateYmd(sun)}`,
+    shortLabel: `${mon.getMonth() + 1}.${mon.getDate()} ~ ${sun.getMonth() + 1}.${sun.getDate()}`,
+    dates,
+    daysKo: ['월', '화', '수', '목', '금', '토', '일'],
+    monthName: mon.toLocaleDateString('ko-KR', { month: 'long', year: 'numeric' }),
+    monTimestamp: mon.getTime(),
+    monDateStr: formatDateYmd(mon)
+  };
+};
+
 export default function Cell({
   t,
   isDarkMode,
@@ -69,7 +96,6 @@ export default function Cell({
   currDay = {},
   authUser = {},
   globalCellData = {},
-  updateDay,
   handleUpdateCell,
   copyCellReport,
   getArr
@@ -98,7 +124,7 @@ export default function Cell({
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2400);
+    setTimeout(() => setToastMsg(''), 2500);
   }, []);
 
   const safeGetArr = useCallback(
@@ -164,7 +190,6 @@ export default function Cell({
     };
   }, [userName, authUser, isShepherd]);
 
-  // 목장 vs 리더십 완전 분리 상태
   const [activeGroup, setActiveGroup] = useState('cell'); // 'cell' | 'leadership'
   const isLeadershipView = activeGroup === 'leadership' && (isShepherd || isAdminOrSuper || isSuperAdmin);
 
@@ -210,13 +235,19 @@ export default function Cell({
     return authUser?.shepherdName || authUser?.group || '목장 미배정';
   }, [authUser, isShepherd, isLeadershipView, isSuperAdmin, operatorSelectedShepherd, userName, myAssignedCells, selectedCellIndex]);
 
-  // 🌟 [핵심 4] 목장과 리더십을 100% 물리적 분리하는 고유 네임스페이스 키
   const scopeKey = useMemo(
     () => (isLeadershipView ? 'leadership::리더십 연합' : `cell::${targetCellName}`),
     [isLeadershipView, targetCellName]
   );
 
-  // 공간 전환 시 선택 상태 깔끔하게 리셋
+  // 주차 계산 (월~일 기준)
+  const currentWeek = useMemo(() => getWeekRangeForDate(date, 0), [date]);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const selectedWeek = useMemo(() => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(date, weekOffset)), [currentWeek, weekOffset, date]);
+
+  // 공간 전환 시 선택 상태 리셋
+  const [selectedMemberForPrayer, setSelectedMemberForPrayer] = useState('');
+  const [adminPrayerInput, setAdminPrayerInput] = useState('');
   useEffect(() => {
     setSelectedMemberForPrayer('');
     setAdminPrayerInput('');
@@ -242,7 +273,8 @@ export default function Cell({
     return list.join('\n').trim();
   }, [currDay]);
 
-  const draftKey = `cell_draft_v2_${userName}_${scopeKey}_${date}`;
+  // 주차 단위로 초안 저장 -> 주중 이어쓰기 + 새 주간(월요일) 자동 새 장 열림
+  const draftKey = `cell_draft_v3_${userName}_${scopeKey}_${selectedWeek.fullRange}`;
   const [drafts, setDrafts] = useState({ wordShare: '', thanksShare: '', prayerReq: '', shareToBoard: false });
 
   useEffect(() => {
@@ -251,23 +283,21 @@ export default function Cell({
       if (saved) {
         setDrafts(JSON.parse(saved));
       } else {
-        setDrafts({
-          wordShare: '',
-          thanksShare: '',
-          prayerReq: '',
-          shareToBoard: false
-        });
+        setDrafts({ wordShare: '', thanksShare: '', prayerReq: '', shareToBoard: false });
       }
     } catch (_) {}
   }, [draftKey]);
 
-  const handleDraftChange = (field, val) => {
-    setDrafts((prev) => {
-      const next = { ...prev, [field]: val };
-      localStorage.setItem(draftKey, JSON.stringify(next));
-      return next;
-    });
-  };
+  const handleDraftChange = useCallback(
+    (field, val) => {
+      setDrafts((prev) => {
+        const next = { ...prev, [field]: val };
+        localStorage.setItem(draftKey, JSON.stringify(next));
+        return next;
+      });
+    },
+    [draftKey]
+  );
 
   const autoGrow = useCallback((e) => {
     if (!e || !e.target) return;
@@ -276,6 +306,7 @@ export default function Cell({
     el.style.height = `${Math.max(64, el.scrollHeight)}px`;
   }, []);
 
+  // 목장 멤버 로드
   const [cellMembers, setCellMembers] = useState([]);
   useEffect(() => {
     if (!supabase) return;
@@ -330,6 +361,7 @@ export default function Cell({
     };
   }, [targetCellName, isLeadershipView, syncTick]);
 
+  // 감사 피드 (주차별 분리 + 외부 전송 감사제목 자동 수신!)
   const feedStorageKey = `gratitude_feed_v2_${scopeKey}`;
   const [gratitudeFeed, setGratitudeFeed] = useState([]);
   const [editingFeedId, setEditingFeedId] = useState(null);
@@ -342,7 +374,59 @@ export default function Cell({
     } catch (_) {
       setGratitudeFeed([]);
     }
-  }, [feedStorageKey]);
+  }, [feedStorageKey, syncTick]);
+
+  // =====================================================================
+  // ★ [핵심 2] 일기장/예배노트/QT에서 전송된 감사제목(cell_shared_thanks) 자동 수신 및 반영
+  // =====================================================================
+  useEffect(() => {
+    try {
+      const rawShared = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
+      if (!Array.isArray(rawShared) || rawShared.length === 0) return;
+
+      const importedIdsKey = `cell_imported_thanks_ids_${scopeKey}`;
+      const importedIds = new Set(JSON.parse(localStorage.getItem(importedIdsKey) || '[]'));
+      const newlyArrived = rawShared.filter((item) => item && item.id && !importedIds.has(item.id));
+      if (newlyArrived.length === 0) return;
+
+      const existingFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
+      const newFeedItems = [];
+      const newDraftLines = [];
+
+      newlyArrived.forEach((item) => {
+        const plain = decryptField(item.text || '').trim();
+        if (!plain) return;
+        importedIds.add(item.id);
+        newFeedItems.push({
+          id: `imp_${item.id}`,
+          name: item.writer || userName,
+          text: plain,
+          date: item.date || date,
+          weekRange: currentWeek.fullRange,
+          likes: 0,
+          importedFrom: item.source || '외부 전송'
+        });
+        newDraftLines.push(plain);
+      });
+
+      if (newFeedItems.length > 0) {
+        const mergedFeed = [...newFeedItems, ...existingFeed];
+        localStorage.setItem(feedStorageKey, JSON.stringify(mergedFeed));
+        localStorage.setItem(importedIdsKey, JSON.stringify(Array.from(importedIds).slice(-200)));
+        setGratitudeFeed(mergedFeed);
+
+        // 현재 작성 중인 감사 나눔 칸에도 자동 추가
+        setDrafts((prev) => {
+          const appended = [prev.thanksShare, ...newDraftLines].filter(Boolean).join('\n');
+          const next = { ...prev, thanksShare: appended };
+          localStorage.setItem(draftKey, JSON.stringify(next));
+          return next;
+        });
+
+        showToast(`외부에서 전송된 감사제목 ${newFeedItems.length}건이 자동 등록되었습니다.`);
+      }
+    } catch (_) {}
+  }, [scopeKey, feedStorageKey, draftKey, userName, date, currentWeek.fullRange, syncTick, showToast]);
 
   const handleLikeFeed = (id) => {
     const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, likes: (f.likes || 0) + 1 } : f));
@@ -367,60 +451,45 @@ export default function Cell({
     showToast('감사 나눔이 수정되었습니다.');
   };
 
-  const cellData = globalCellData || { notice: '', submissions: [], groupPrayers: [], cellIntercession: '', history: [] };
+  // =====================================================================
+  // ★ [핵심 2] PrayerBox / App.js에서 localStorage('global_cell_data')로 전송한 기도제목 실시간 병합
+  // =====================================================================
+  const mergedCellData = useMemo(() => {
+    let localGlobal = {};
+    try {
+      localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+    } catch (_) {}
 
-  // =====================================================================
-  // 주차 계산 로직 (월~일 기준)
-  // =====================================================================
-  const currentWeek = useMemo(() => {
-    const baseDate = date ? new Date(date) : new Date();
-    const day = baseDate.getDay();
-    const diffToMon = (day === 0 ? -6 : 1) - day;
-    const mon = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + diffToMon);
-    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
-    const format = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    const dates = Array.from({ length: 7 }, (_, i) => {
-      const target = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
-      return format(target);
+    const propSubs = safeGetArr(globalCellData?.submissions);
+    const localSubs = safeGetArr(localGlobal?.submissions);
+    const subMap = new Map();
+    [...localSubs, ...propSubs].forEach((s) => {
+      if (s && s.id) subMap.set(s.id, s);
+    });
+
+    const propPrayers = safeGetArr(globalCellData?.groupPrayers);
+    const localPrayers = safeGetArr(localGlobal?.groupPrayers);
+    const prayerMap = new Map();
+    [...localPrayers, ...propPrayers].forEach((p) => {
+      if (!p) return;
+      const pid = p.id || `${p.name}_${p.text}`;
+      // PrayerBox/App.js에서 date·weekRange 없이 전송한 항목은 이번 주로 자동 귀속 + 복호화
+      prayerMap.set(pid, {
+        ...p,
+        id: pid,
+        text: decryptField(p.text || ''),
+        date: p.date || date,
+        weekRange: p.weekRange || currentWeek.fullRange,
+        scopeKey: p.scopeKey || `cell::${targetCellName}`
+      });
     });
 
     return {
-      fullRange: `${format(mon)} ~ ${format(sun)}`,
-      shortLabel: `${mon.getMonth() + 1}.${mon.getDate()} ~ ${sun.getMonth() + 1}.${sun.getDate()}`,
-      dates,
-      daysKo: ['월', '화', '수', '목', '금', '토', '일'],
-      monthName: mon.toLocaleDateString('ko-KR', { month: 'long', year: 'numeric' }),
-      monTimestamp: mon.getTime(),
-      monDateStr: format(mon)
+      ...(globalCellData || {}),
+      submissions: Array.from(subMap.values()),
+      groupPrayers: Array.from(prayerMap.values())
     };
-  }, [date]);
-
-  const [weekOffset, setWeekOffset] = useState(0);
-
-  const selectedWeek = useMemo(() => {
-    if (weekOffset === 0) return currentWeek;
-    const baseDate = date ? new Date(date) : new Date();
-    const day = baseDate.getDay();
-    const diffToMon = (day === 0 ? -6 : 1) - day;
-    const currentMon = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + diffToMon);
-    const targetMon = new Date(currentMon.getFullYear(), currentMon.getMonth(), currentMon.getDate() + weekOffset * 7);
-    const targetSun = new Date(targetMon.getFullYear(), targetMon.getMonth(), targetMon.getDate() + 6);
-    const format = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    const dates = Array.from({ length: 7 }, (_, i) => {
-      const target = new Date(targetMon.getFullYear(), targetMon.getMonth(), targetMon.getDate() + i);
-      return format(target);
-    });
-
-    return {
-      fullRange: `${format(targetMon)} ~ ${format(targetSun)}`,
-      shortLabel: `${targetMon.getMonth() + 1}.${targetMon.getDate()} ~ ${targetSun.getMonth() + 1}.${targetSun.getDate()}`,
-      dates,
-      daysKo: ['월', '화', '수', '목', '금', '토', '일'],
-      monthName: targetMon.toLocaleDateString('ko-KR', { month: 'long', year: 'numeric' }),
-      monTimestamp: targetMon.getTime(),
-      monDateStr: format(targetMon)
-    };
-  }, [currentWeek, weekOffset, date]);
+  }, [globalCellData, date, currentWeek.fullRange, targetCellName, syncTick, safeGetArr]);
 
   // 공간별 독립 이력 스토리지
   const historyStorageKey = `cell_history_v2_${scopeKey}`;
@@ -435,78 +504,98 @@ export default function Cell({
     }
   }, [historyStorageKey, syncTick]);
 
-  // 해당 주차 보고서 마감 여부 확인
+  // =====================================================================
+  // ★ [핵심 3] 매주 자동 이력 이관 & 새로운 장 열기 엔진
+  // =====================================================================
+  useEffect(() => {
+    const lastWeekKey = `cell_last_active_week_${scopeKey}`;
+    const prevWeekRange = localStorage.getItem(lastWeekKey);
+
+    if (prevWeekRange && prevWeekRange !== currentWeek.fullRange) {
+      try {
+        const existingHist = JSON.parse(localStorage.getItem(historyStorageKey) || '[]');
+        const alreadyArchived = existingHist.some((h) => h.weekRange === prevWeekRange);
+
+        if (!alreadyArchived) {
+          const prevIntercession = localStorage.getItem(`cell_intercession_v2_${scopeKey}_${prevWeekRange}`) || '';
+          const prevPrayers = mergedCellData.groupPrayers.filter(
+            (p) => p.weekRange === prevWeekRange && p.scopeKey === scopeKey
+          );
+          const prevSubs = mergedCellData.submissions.filter((s) => {
+            if (s.scopeKey && s.scopeKey !== scopeKey) return false;
+            return s.date && s.date >= prevWeekRange.slice(0, 10) && s.date <= prevWeekRange.slice(-10);
+          });
+
+          if (prevIntercession.trim() || prevPrayers.length > 0 || prevSubs.length > 0) {
+            const autoEntry = {
+              id: `auto_rep_${Date.now()}`,
+              scopeKey,
+              isLeadership: isLeadershipView,
+              cell_name: targetCellName,
+              shepherd_name: targetCellName,
+              weekRange: prevWeekRange,
+              notice: activeNoticeText,
+              intercession: encryptField(prevIntercession),
+              submissions: prevSubs,
+              groupPrayers: prevPrayers,
+              autoArchived: true,
+              created_at: new Date().toISOString()
+            };
+            const nextHist = [autoEntry, ...existingHist];
+            localStorage.setItem(historyStorageKey, JSON.stringify(nextHist));
+            setShepherdHistories(nextHist);
+            showToast(`지난주(${prevWeekRange}) 기록이 이력으로 자동 보관되고 새 주간이 열렸습니다.`);
+          }
+        }
+      } catch (_) {}
+    }
+
+    localStorage.setItem(lastWeekKey, currentWeek.fullRange);
+  }, [scopeKey, currentWeek.fullRange, historyStorageKey, isLeadershipView, targetCellName, activeNoticeText, mergedCellData, showToast]);
+
   const currentWeekSubmittedReport = useMemo(
     () => shepherdHistories.find((h) => h.weekRange === selectedWeek.fullRange) || null,
     [shepherdHistories, selectedWeek.fullRange]
   );
 
-  // 🌟 [핵심 1 & 4] 제출된 나눔: 공간(scopeKey) + 주차(selectedWeek) 엄격 필터링
+  // 선택된 주차의 제출 나눔
   const selectedWeekSubmissions = useMemo(() => {
-    const allSubs = safeGetArr(cellData.submissions);
     const weekSet = new Set(selectedWeek.dates);
-    return allSubs.filter((s) => {
+    return mergedCellData.submissions.filter((s) => {
       if (!s?.date || !weekSet.has(s.date)) return false;
       if (s.scopeKey) return s.scopeKey === scopeKey;
-      // 구버전 데이터 호환: 리더십 뷰에서는 구버전 목장 데이터 차단
       if (isLeadershipView) return s.shepherdName === '리더십 연합';
       return !s.shepherdName || s.shepherdName === targetCellName;
     });
-  }, [cellData.submissions, selectedWeek.dates, scopeKey, isLeadershipView, targetCellName, safeGetArr]);
+  }, [mergedCellData.submissions, selectedWeek.dates, scopeKey, isLeadershipView, targetCellName]);
 
-  // 🌟 [핵심 1 & 3] 대표 중보기도: 새 주간이 되면 무조건 빈칸('')으로 리셋! (공용 fallback 완전 제거)
+  // 선택된 주차의 감사 피드
+  const selectedWeekGratitudeFeed = useMemo(() => {
+    const weekSet = new Set(selectedWeek.dates);
+    return gratitudeFeed.filter((f) => {
+      if (f.weekRange) return f.weekRange === selectedWeek.fullRange;
+      return !f.date || weekSet.has(f.date);
+    });
+  }, [gratitudeFeed, selectedWeek.dates, selectedWeek.fullRange]);
+
+  // 대표 중보기도 (새 주간은 빈칸으로 시작)
   const activeWeekIntercession = useMemo(() => {
     const weekRange = selectedWeek.fullRange;
     const saved = localStorage.getItem(`cell_intercession_v2_${scopeKey}_${weekRange}`);
     if (saved !== null) return saved;
-    if (currentWeekSubmittedReport?.intercession) {
-      return decryptField(currentWeekSubmittedReport.intercession);
-    }
+    if (currentWeekSubmittedReport?.intercession) return decryptField(currentWeekSubmittedReport.intercession);
     return '';
   }, [scopeKey, selectedWeek.fullRange, currentWeekSubmittedReport, syncTick]);
 
   const handleUpdateIntercessionText = (text) => {
-    const weekRange = selectedWeek.fullRange;
-    localStorage.setItem(`cell_intercession_v2_${scopeKey}_${weekRange}`, text);
+    localStorage.setItem(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, text);
     setSyncTick((p) => p + 1);
   };
 
-  const handleResetCurrentWeekBoard = () => {
-    if (!window.confirm(`${selectedWeek.shortLabel} 주차의 대표 중보기도와 목원 기도제목을 빈칸으로 초기화하시겠습니까?`)) return;
-    localStorage.setItem(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, '');
-    if (handleUpdateCell) {
-      handleUpdateCell((prev) => ({
-        ...prev,
-        groupPrayers: safeGetArr(prev.groupPrayers).filter(
-          (p) => !(p.weekRange === selectedWeek.fullRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey)
-        )
-      }));
-    }
-    setSyncTick((p) => p + 1);
-    showToast('이번 주 기도 나눔 보드가 초기화되었습니다.');
-  };
-
-  const handleImportPreviousWeekIntercession = () => {
-    const prevWeekMon = new Date(selectedWeek.monTimestamp - 7 * 24 * 60 * 60 * 1000);
-    const prevWeekSun = new Date(prevWeekMon.getTime() + 6 * 24 * 60 * 60 * 1000);
-    const format = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    const prevRange = `${format(prevWeekMon)} ~ ${format(prevWeekSun)}`;
-
-    const prevSaved = localStorage.getItem(`cell_intercession_v2_${scopeKey}_${prevRange}`);
-    const hist = shepherdHistories.find((h) => h.weekRange === prevRange);
-    const prevText = prevSaved || (hist ? decryptField(hist.intercession || '') : '');
-
-    if (!prevText || !prevText.trim()) return showToast('불러올 지난주 중보기도 내용이 없습니다.');
-    handleUpdateIntercessionText(prevText);
-    showToast('지난주 중보기도 내용을 불러왔습니다.');
-  };
-
-  // 🌟 [핵심 1 & 4] 지정 목원 기도제목: 공간(scopeKey) + 주차(selectedWeek) 엄격 격리
+  // 선택된 주차의 목원 기도제목
   const selectedWeekPrayers = useMemo(() => {
-    const list = safeGetArr(cellData.groupPrayers);
     const weekSet = new Set(selectedWeek.dates);
-
-    const filtered = list.filter((p) => {
+    const filtered = mergedCellData.groupPrayers.filter((p) => {
       if (!p) return false;
       const inWeek = p.weekRange ? p.weekRange === selectedWeek.fullRange : p.date && weekSet.has(p.date);
       if (!inWeek) return false;
@@ -515,78 +604,100 @@ export default function Cell({
     });
 
     if (filtered.length === 0 && currentWeekSubmittedReport && safeGetArr(currentWeekSubmittedReport.groupPrayers).length > 0) {
-      return safeGetArr(currentWeekSubmittedReport.groupPrayers);
+      return safeGetArr(currentWeekSubmittedReport.groupPrayers).map((gp) => ({ ...gp, text: decryptField(gp.text || '') }));
     }
     return filtered;
-  }, [cellData.groupPrayers, selectedWeek.dates, selectedWeek.fullRange, scopeKey, isLeadershipView, currentWeekSubmittedReport, safeGetArr]);
+  }, [mergedCellData.groupPrayers, selectedWeek.dates, selectedWeek.fullRange, scopeKey, isLeadershipView, currentWeekSubmittedReport, safeGetArr]);
 
-  const [selectedMemberForPrayer, setSelectedMemberForPrayer] = useState('');
-  const [adminPrayerInput, setAdminPrayerInput] = useState('');
+  const syncGlobalPrayersEverywhere = useCallback(
+    (updaterFn) => {
+      try {
+        const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+        const nextLocalPrayers = updaterFn(safeGetArr(localGlobal.groupPrayers));
+        localStorage.setItem('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: nextLocalPrayers }));
+      } catch (_) {}
+      if (handleUpdateCell) {
+        handleUpdateCell((prev) => ({
+          ...prev,
+          groupPrayers: updaterFn(safeGetArr(prev.groupPrayers))
+        }));
+      }
+      setSyncTick((p) => p + 1);
+    },
+    [handleUpdateCell, safeGetArr]
+  );
+
+  const handleResetCurrentWeekBoard = () => {
+    if (!window.confirm(`${selectedWeek.shortLabel} 주차의 대표 중보기도와 목원 기도제목을 빈칸으로 초기화하시겠습니까?`)) return;
+    localStorage.setItem(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, '');
+    syncGlobalPrayersEverywhere((list) =>
+      list.filter((p) => !(p.weekRange === selectedWeek.fullRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey))
+    );
+    showToast('이번 주 기도 나눔 보드가 초기화되었습니다.');
+  };
+
+  const handleImportPreviousWeekIntercession = () => {
+    const prev = getWeekRangeForDate(new Date(selectedWeek.monTimestamp - 7 * 86400000), 0);
+    const prevSaved = localStorage.getItem(`cell_intercession_v2_${scopeKey}_${prev.fullRange}`);
+    const hist = shepherdHistories.find((h) => h.weekRange === prev.fullRange);
+    const prevText = prevSaved || (hist ? decryptField(hist.intercession || '') : '');
+    if (!prevText || !prevText.trim()) return showToast('불러올 지난주 중보기도 내용이 없습니다.');
+    handleUpdateIntercessionText(prevText);
+    showToast('지난주 중보기도 내용을 불러왔습니다.');
+  };
 
   const handleAddMemberPrayerByShepherd = () => {
-    const targetMember = selectedMemberForPrayer || cellMembers[0]?.name;
-    if (!targetMember) return showToast('기도제목을 입력할 목원을 선택해주세요.');
+    const targetMember = selectedMemberForPrayer || cellMembers[0]?.name || userName;
     if (!adminPrayerInput.trim()) return showToast('기도제목 내용을 입력해주세요.');
 
     const newPrayerEntry = {
-      id: `gp_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+      id: `gp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name: targetMember,
       text: adminPrayerInput.trim(),
       date: selectedWeek.monDateStr,
       weekRange: selectedWeek.fullRange,
       scopeKey,
-      author: userName
+      author: userName,
+      answered: false
     };
 
-    if (handleUpdateCell) {
-      handleUpdateCell((prev) => ({
-        ...prev,
-        groupPrayers: [newPrayerEntry, ...safeGetArr(prev.groupPrayers)]
-      }));
-    }
-
+    syncGlobalPrayersEverywhere((list) => [newPrayerEntry, ...list]);
     setAdminPrayerInput('');
     showToast(`${targetMember} 님의 기도제목이 추가되었습니다.`);
   };
 
-  const handleImportPreviousWeekPrayers = () => {
-    const prevWeekMon = new Date(selectedWeek.monTimestamp - 7 * 24 * 60 * 60 * 1000);
-    const prevWeekSun = new Date(prevWeekMon.getTime() + 6 * 24 * 60 * 60 * 1000);
-    const format = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-    const prevRange = `${format(prevWeekMon)} ~ ${format(prevWeekSun)}`;
+  const handleTogglePrayerAnswered = (prayerId) => {
+    syncGlobalPrayersEverywhere((list) =>
+      list.map((p) => (p.id === prayerId ? { ...p, answered: !p.answered } : p))
+    );
+  };
 
-    const hist = shepherdHistories.find((h) => h.weekRange === prevRange);
+  const handleImportPreviousWeekPrayers = () => {
+    const prev = getWeekRangeForDate(new Date(selectedWeek.monTimestamp - 7 * 86400000), 0);
+    const hist = shepherdHistories.find((h) => h.weekRange === prev.fullRange);
     const prevList =
       hist?.groupPrayers ||
-      safeGetArr(cellData.groupPrayers).filter((p) => p.weekRange === prevRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey);
+      mergedCellData.groupPrayers.filter((p) => p.weekRange === prev.fullRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey);
 
     if (!prevList || prevList.length === 0) return showToast('불러올 지난주 기도제목이 없습니다.');
 
     const carried = prevList.map((p) => ({
       ...p,
-      id: `gp_carry_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
+      id: `gp_carry_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      text: decryptField(p.text || ''),
       date: selectedWeek.monDateStr,
       weekRange: selectedWeek.fullRange,
-      scopeKey
+      scopeKey,
+      answered: false
     }));
 
-    if (handleUpdateCell) {
-      handleUpdateCell((prev) => ({
-        ...prev,
-        groupPrayers: [...carried, ...safeGetArr(prev.groupPrayers)]
-      }));
-    }
+    syncGlobalPrayersEverywhere((list) => [...carried, ...list]);
     showToast(`지난주 기도제목 ${carried.length}건을 불러왔습니다.`);
   };
 
   const handleDeleteMemberPrayer = (prayerId) => {
     if (!window.confirm('이 기도제목을 삭제하시겠습니까?')) return;
-    if (handleUpdateCell) {
-      handleUpdateCell((prev) => ({
-        ...prev,
-        groupPrayers: safeGetArr(prev.groupPrayers).filter((p) => p.id !== prayerId)
-      }));
-    }
+    syncGlobalPrayersEverywhere((list) => list.filter((p) => p.id !== prayerId));
   };
 
   const groupedPrayers = useMemo(() => {
@@ -599,6 +710,8 @@ export default function Cell({
     });
     return Array.from(map.entries());
   }, [selectedWeekPrayers]);
+// ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
+// ==================== PART 2 시작 ====================
 
   const [dbAttendance, setDbAttendance] = useState([]);
 
@@ -684,13 +797,14 @@ export default function Cell({
     totalBiChaps = Math.max(totalBiChaps, weeklyBiChaps);
     return { qt, bi: `${totalBiChaps} / ${weeklyBiChaps}`, th, weeklyBiChaps };
   };
+
   const myStats = calculateUserStats(userName);
 
   const handleAutoRollupWeeklyReport = () => {
     const subs = selectedWeekSubmissions;
-    const feeds = gratitudeFeed.slice(0, 6);
-    if (subs.length === 0 && feeds.length === 0) {
-      return showToast('취합할 이번 주 나눔이나 감사 피드가 아직 없습니다.');
+    const feeds = selectedWeekGratitudeFeed.slice(0, 6);
+    if (subs.length === 0 && feeds.length === 0 && selectedWeekPrayers.length === 0) {
+      return showToast('취합할 이번 주 나눔이나 감사·기도가 아직 없습니다.');
     }
 
     let rollup = `[${targetCellName} 주간 결산 브리핑 - ${selectedWeek.shortLabel}]\n\n`;
@@ -704,18 +818,25 @@ export default function Cell({
     }
     if (selectedWeekPrayers.length > 0) {
       rollup += `[집중 중보기도]\n`;
-      selectedWeekPrayers.slice(0, 8).forEach((p, idx) => {
-        rollup += `${idx + 1}. [${p.name}] ${p.text}\n`;
+      selectedWeekPrayers.slice(0, 10).forEach((p, idx) => {
+        rollup += `${idx + 1}. [${p.name}] ${p.answered ? '(응답) ' : ''}${p.text}\n`;
       });
     }
     handleUpdateIntercessionText(rollup.trim());
     showToast('주간 나눔이 대표 중보 브리핑으로 취합되었습니다.');
   };
 
-  const handlePostDirectGratitude = async () => {
+  const handlePostDirectGratitude = () => {
     const textToPost = drafts.thanksShare || currentPersonalThanks;
     if (!textToPost || !textToPost.trim()) return showToast('작성된 감사 내용이 없습니다.');
-    const newFeedItem = { id: Date.now(), name: userName, text: textToPost, date, likes: 0 };
+    const newFeedItem = {
+      id: Date.now(),
+      name: userName,
+      text: textToPost.trim(),
+      date,
+      weekRange: selectedWeek.fullRange,
+      likes: 0
+    };
     const existingFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
     const nextFeed = [newFeedItem, ...existingFeed];
     localStorage.setItem(feedStorageKey, JSON.stringify(nextFeed));
@@ -746,6 +867,21 @@ export default function Cell({
       }));
     }
 
+    // 제출한 개인 기도제목도 이번 주 기도 나눔 보드에 자동 등록
+    if (drafts.prayerReq && drafts.prayerReq.trim()) {
+      const prayerEntry = {
+        id: `gp_sub_${Date.now()}`,
+        name: userName,
+        text: drafts.prayerReq.trim(),
+        date,
+        weekRange: selectedWeek.fullRange,
+        scopeKey,
+        author: userName,
+        answered: false
+      };
+      syncGlobalPrayersEverywhere((list) => [prayerEntry, ...list]);
+    }
+
     if (supabase && drafts.shareToBoard) {
       try {
         const postBody = `[${userName} 성도의 ${targetCellName} 나눔]\n\n말씀: ${drafts.wordShare}\n감사: ${drafts.thanksShare}\n기도: ${drafts.prayerReq}`;
@@ -756,7 +892,6 @@ export default function Cell({
     showToast(`${targetCellName}에 나눔지가 제출되었습니다.`);
   };
 
-  // 🌟 [핵심 3] 주간 보고서 최종 제출 & 이력 확정 저장
   const handleShepherdSubmitFinalReport = async () => {
     const subs = selectedWeekSubmissions;
     const gPrayers = selectedWeekPrayers;
@@ -770,7 +905,7 @@ export default function Cell({
       groupedPrayers.forEach(([mName, prayers]) => {
         combinedPrayers += `- ${mName} (${prayers.length}개)\n`;
         prayers.forEach((p, idx) => {
-          combinedPrayers += `  ${idx + 1}. ${p.text}\n`;
+          combinedPrayers += `  ${idx + 1}. ${p.answered ? '[응답] ' : ''}${p.text}\n`;
         });
       });
     }
@@ -815,7 +950,31 @@ export default function Cell({
     }
 
     setSyncTick((p) => p + 1);
-    showToast(`${selectedWeek.shortLabel} ${isLeadershipView ? '리더십' : '목장'} 주간 보고서가 확정 제출되었습니다.`);
+    showToast(`${selectedWeek.shortLabel} 주간 보고서가 이력에 확정 저장되었습니다.`);
+  };
+
+  const handleCopyHistoryReport = (hist) => {
+    if (!hist) return;
+    let txt = `[${hist.cell_name || targetCellName} 모임지 · ${hist.weekRange}]\n\n`;
+    if (hist.notice) txt += `[공지]\n${hist.notice}\n\n`;
+    if (hist.intercession) txt += `[대표 중보기도]\n${decryptField(hist.intercession)}\n\n`;
+    const gList = safeGetArr(hist.groupPrayers);
+    if (gList.length > 0) {
+      txt += `[식구 기도제목 (${gList.length}건)]\n`;
+      gList.forEach((gp, i) => {
+        txt += `${i + 1}. ${gp.name}: ${decryptField(gp.text || '')}\n`;
+      });
+      txt += '\n';
+    }
+    const sList = safeGetArr(hist.submissions);
+    if (sList.length > 0) {
+      txt += `[제출된 나눔 (${sList.length}건)]\n`;
+      sList.forEach((s) => {
+        txt += `- ${s.name}: ${decryptField(s.wordShare || '')} / ${decryptField(s.thanksShare || '')}\n`;
+      });
+    }
+    navigator.clipboard?.writeText?.(txt);
+    showToast('모임지 이력이 클립보드에 복사되었습니다.');
   };
 
   const handlePullLast7Days = () => {
@@ -847,7 +1006,7 @@ export default function Cell({
     const list = [
       { id: 'main', label: isLeadershipView ? '리더십 나눔' : '메인 나눔' },
       { id: 'checklist', label: '주간 출결', needAuth: true },
-      { id: 'gratitude', label: '감사 피드' },
+      { id: 'gratitude', label: `감사 피드 (${selectedWeekGratitudeFeed.length})` },
       { id: 'shepherdRoom', label: '묵상실', needReport: true }
     ];
     return list.filter((item) => {
@@ -855,9 +1014,8 @@ export default function Cell({
       if (item.needReport && !canViewSharedReports) return false;
       return true;
     });
-  }, [canManageNotice, canViewSharedReports, isLeadershipView]);
+  }, [canManageNotice, canViewSharedReports, isLeadershipView, selectedWeekGratitudeFeed.length]);
 
-  // 글로벌 SaaS 3색 조화 토큰
   const pageBg = isDark ? 'bg-[#0F1115]' : 'bg-[#F5F6F8]';
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
   const subBg = isDark ? 'bg-[#20242E]' : 'bg-[#F1F3F6]';
@@ -867,8 +1025,6 @@ export default function Cell({
   const inputClass = isDark
     ? 'bg-[#20242E] border-[#262B36] text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#2563EB]'
     : 'bg-[#F8F9FA] border-[#E5E8EC] text-[#191F28] placeholder:text-[#94A3B8] focus:border-[#2563EB]';
-// ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
-// ==================== PART 2 시작 ====================
 
   const accentText = isLeadershipView ? 'text-[#7C3AED]' : 'text-[#2563EB]';
   const accentBg = isLeadershipView ? 'bg-[#7C3AED]' : 'bg-[#2563EB]';
@@ -877,9 +1033,24 @@ export default function Cell({
   return (
     <div
       style={{ colorScheme: isDark ? 'dark' : 'light' }}
-      className={`flex flex-col h-[100dvh] w-full relative font-sans overflow-hidden select-none ${pageBg} ${textMain}`}
+      className={`cell-root flex flex-col h-[100dvh] w-full relative font-sans overflow-hidden select-none ${pageBg} ${textMain}`}
     >
-      {/* 토스트 알림 */}
+      {/* iOS Safari · 저녁 다크모드 글자색 반전/소실 원천 방어 */}
+      <style>{`
+        .cell-root input,
+        .cell-root textarea,
+        .cell-root select {
+          color: ${isDark ? '#F8FAFC' : '#191F28'} !important;
+          -webkit-text-fill-color: ${isDark ? '#F8FAFC' : '#191F28'} !important;
+          caret-color: #2563EB;
+        }
+        .cell-root input::placeholder,
+        .cell-root textarea::placeholder {
+          color: ${isDark ? '#94A3B8' : '#64748B'} !important;
+          -webkit-text-fill-color: ${isDark ? '#94A3B8' : '#64748B'} !important;
+        }
+      `}</style>
+
       {toastMsg && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[999999] bg-[#191F28] text-white text-[12.5px] font-bold px-4 py-2 rounded-xl shadow-lg flex items-center gap-1.5 whitespace-nowrap">
           <Check className="w-4 h-4 text-[#34D399]" />
@@ -902,7 +1073,6 @@ export default function Cell({
 
             <ChurchSketchIcon name="community" className="w-5 h-5 shrink-0 hidden sm:block" isDarkMode={isDark} />
 
-            {/* 목장 vs 리더십 완전 분리 스위처 */}
             <div className={`flex items-center p-0.5 rounded-lg ${subBg} border ${borderClass} overflow-x-auto hide-scrollbar min-w-0`}>
               {myAssignedCells.length > 0 ? (
                 myAssignedCells.map((cName, idx) => {
@@ -952,9 +1122,7 @@ export default function Cell({
                 className={`h-8 px-2 rounded-lg border text-[12px] font-bold outline-none cursor-pointer max-w-[115px] truncate shrink-0 ${inputClass}`}
               >
                 {allShepherdList.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
+                  <option key={name} value={name}>{name}</option>
                 ))}
               </select>
             )}
@@ -967,7 +1135,7 @@ export default function Cell({
               className={`h-8 px-2.5 rounded-lg border ${borderClass} ${subBg} ${textMain} text-[12px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap`}
             >
               <ChurchSketchIcon name="note" className="w-3.5 h-3.5" isDarkMode={isDark} />
-              <span>모임지</span>
+              <span>이력 ({shepherdHistories.length})</span>
             </button>
             <button
               type="button"
@@ -980,7 +1148,6 @@ export default function Cell({
           </div>
         </div>
 
-        {/* 서브 네비게이션 탭 */}
         <div className="max-w-[1280px] mx-auto">
           <div
             style={{ gridTemplateColumns: `repeat(${MENU_LIST.length}, minmax(0, 1fr))` }}
@@ -993,7 +1160,7 @@ export default function Cell({
                   key={menu.id}
                   type="button"
                   onClick={() => setSubView(menu.id)}
-                  className={`py-1.5 px-2 rounded-lg text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`py-1.5 px-2 rounded-lg text-[12px] sm:text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap truncate ${
                     isActive ? `${surfaceBg} ${accentText} shadow-2xs` : textSub
                   }`}
                 >
@@ -1009,495 +1176,461 @@ export default function Cell({
       <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] hide-scrollbar">
         <div className="max-w-[1280px] mx-auto w-full">
           {subView === 'main' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              {/* 좌측 6컬럼: 공간 구분 헤더 -> 공지 -> 영적 여정 -> 나의 나눔 작성 */}
-              <div className="lg:col-span-6 space-y-3 min-w-0">
-                {/* 공간 헤더 (목장 vs 리더십 완전 구분) */}
-                <section
-                  className={`${surfaceBg} rounded-xl border p-3.5 flex items-center justify-between gap-2 ${
-                    isLeadershipView ? 'border-[#7C3AED]/45' : borderClass
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {isLeadershipView && (
-                      <span className="px-2 py-0.5 rounded-md bg-[#7C3AED] text-white text-[10.5px] font-bold shrink-0">
-                        리더십 전용
-                      </span>
-                    )}
-                    <h2 className="text-[16px] font-bold tracking-tight truncate">{targetCellName}</h2>
-                    <span className={`px-2 py-0.5 rounded-md text-[11.5px] font-bold shrink-0 ${accentSoftBg}`}>
-                      {cellMembers.length}명
-                    </span>
-                  </div>
-                  <span className={`text-[12px] font-medium flex items-center gap-1 ${textSub} shrink-0`}>
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>{selectedWeek.shortLabel}</span>
+            <div className="space-y-3">
+              {/* 주간 현황 요약 바 */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className={`${surfaceBg} rounded-xl border ${borderClass} px-3.5 py-2.5 flex items-center justify-between`}>
+                  <span className={`text-[11.5px] font-bold ${textSub}`}>제출 나눔</span>
+                  <span className={`text-[15px] font-mono font-bold ${accentText}`}>{selectedWeekSubmissions.length}건</span>
+                </div>
+                <div className={`${surfaceBg} rounded-xl border ${borderClass} px-3.5 py-2.5 flex items-center justify-between`}>
+                  <span className={`text-[11.5px] font-bold ${textSub}`}>이번 주 기도</span>
+                  <span className="text-[15px] font-mono font-bold text-[#0D9488]">{selectedWeekPrayers.length}건</span>
+                </div>
+                <div className={`${surfaceBg} rounded-xl border ${borderClass} px-3.5 py-2.5 flex items-center justify-between`}>
+                  <span className={`text-[11.5px] font-bold ${textSub}`}>감사 피드</span>
+                  <span className="text-[15px] font-mono font-bold text-[#D97706]">{selectedWeekGratitudeFeed.length}건</span>
+                </div>
+                <div className={`${surfaceBg} rounded-xl border ${borderClass} px-3.5 py-2.5 flex items-center justify-between`}>
+                  <span className={`text-[11.5px] font-bold ${textSub}`}>주간 상태</span>
+                  <span className={`text-[11.5px] font-bold ${currentWeekSubmittedReport ? 'text-[#0D9488]' : 'text-[#D97706]'}`}>
+                    {currentWeekSubmittedReport ? '마감 완료' : '진행 중'}
                   </span>
-                </section>
-
-                {!isLeadershipView && targetCellName === '목장 미배정' && (
-                  <div className="p-3 rounded-xl border border-[#D97706]/40 bg-[#D97706]/10 text-[#D97706] text-[12.5px] space-y-0.5">
-                    <p className="font-bold">소속된 목장이 아직 배정되지 않았습니다.</p>
-                    <p className="opacity-85">교회 관리자에게 목장 편성을 요청하시면 모든 나눔에 참여하실 수 있습니다.</p>
-                  </div>
-                )}
-
-                {/* 공지사항 (목장/리더십 완전 분리) */}
-                <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-2`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[13px] font-bold flex items-center gap-1.5">
-                      <ChurchSketchIcon name="bell" className="w-4 h-4" isDarkMode={isDark} />
-                      <span>{isLeadershipView ? '리더십 공지사항' : '목장 공지사항'}</span>
-                    </span>
-                    {canManageNotice && <span className={`text-[11px] ${textSub}`}>자동 저장</span>}
-                  </div>
-                  {canManageNotice ? (
-                    <textarea
-                      value={activeNoticeText}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        localStorage.setItem(`cell_notice_v2_${scopeKey}`, val);
-                        setSyncTick((p) => p + 1);
-                      }}
-                      onInput={autoGrow}
-                      rows={2}
-                      className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                      placeholder={
-                        isLeadershipView
-                          ? '리더십 모임 일정 및 사역 공지사항을 입력하세요.'
-                          : '목장 모임 장소, 시간, 공지사항을 입력하세요.'
-                      }
-                    />
-                  ) : (
-                    <p className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${textSub}`}>
-                      {activeNoticeText || '등록된 공지사항이 없습니다.'}
-                    </p>
-                  )}
-                </section>
-
-                {/* 이번 주 영적 여정 요약 */}
-                <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-2.5`}>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[13px] font-bold flex items-center gap-1.5">
-                      <ChurchSketchIcon name="chart" className="w-4 h-4" isDarkMode={isDark} />
-                      <span>이번 주 영적 여정</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handlePullLast7Days}
-                      className="px-2.5 py-1 rounded-lg bg-[#0D9488]/10 text-[#0D9488] text-[11.5px] font-bold flex items-center gap-1 cursor-pointer hover:bg-[#0D9488]/20 transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>최근 7일 불러오기</span>
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className={`p-2.5 rounded-xl border ${borderClass} ${subBg} text-center`}>
-                      <span className={`text-[11px] font-bold ${textSub} block`}>매일 QT</span>
-                      <span className="text-[18px] font-bold text-[#2563EB]">
-                        {myStats.qt}
-                        <span className={`text-[11px] font-medium ${textSub} ml-0.5`}>/7</span>
-                      </span>
-                    </div>
-                    <div className={`p-2.5 rounded-xl border ${borderClass} ${subBg} text-center`}>
-                      <span className={`text-[11px] font-bold ${textSub} block`}>성경 읽기</span>
-                      <span className="text-[15px] font-bold text-[#0D9488] block mt-0.5">
-                        {myStats.bi}
-                        <span className={`text-[10.5px] font-medium ${textSub} ml-0.5`}>장</span>
-                      </span>
-                    </div>
-                    <div className={`p-2.5 rounded-xl border ${borderClass} ${subBg} text-center`}>
-                      <span className={`text-[11px] font-bold ${textSub} block`}>감사 일기</span>
-                      <span className="text-[18px] font-bold text-[#D97706]">
-                        {myStats.th}
-                        <span className={`text-[11px] font-medium ${textSub} ml-0.5`}>회</span>
-                      </span>
-                    </div>
-                  </div>
-                </section>
-
-                {/* 나의 모임지 나눔 작성 */}
-                <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-3`}>
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-[14px] font-bold flex items-center gap-1.5">
-                      <ChurchSketchIcon name="pencil" className="w-4 h-4" isDarkMode={isDark} />
-                      <span>{isLeadershipView ? '리더십 나눔 작성' : '나의 모임지 나눔 작성'}</span>
-                    </h3>
-                    <span className={`text-[11px] font-mono ${textSub}`}>{date}</span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[12px] font-bold flex items-center gap-1.5 text-[#2563EB]">
-                      <ChurchSketchIcon name="bible" className="w-3.5 h-3.5" isDarkMode={isDark} />
-                      <span>1. 말씀 나눔</span>
-                    </label>
-                    <textarea
-                      value={drafts.wordShare}
-                      onChange={(e) => handleDraftChange('wordShare', e.target.value)}
-                      onInput={autoGrow}
-                      rows={3}
-                      className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                      placeholder="한 주간 말씀을 통해 받은 은혜와 적용을 나눠주세요."
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[12px] font-bold flex items-center gap-1.5 text-[#0D9488]">
-                        <ChurchSketchIcon name="hand-heart" className="w-3.5 h-3.5" isDarkMode={isDark} />
-                        <span>2. 감사 나눔</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={handlePostDirectGratitude}
-                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${subBg} ${textMain} hover:text-[#2563EB] cursor-pointer`}
-                      >
-                        감사 피드로 전송
-                      </button>
-                    </div>
-                    <textarea
-                      value={drafts.thanksShare}
-                      onChange={(e) => handleDraftChange('thanksShare', e.target.value)}
-                      onInput={autoGrow}
-                      rows={2}
-                      className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                      placeholder="한 주간의 감사 제목을 기록해주세요."
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[12px] font-bold flex items-center gap-1.5 text-[#D97706]">
-                      <ChurchSketchIcon name="prayer-hands" className="w-3.5 h-3.5" isDarkMode={isDark} />
-                      <span>3. 개인 기도제목</span>
-                    </label>
-                    <textarea
-                      value={drafts.prayerReq}
-                      onChange={(e) => handleDraftChange('prayerReq', e.target.value)}
-                      onInput={autoGrow}
-                      rows={3}
-                      className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                      placeholder="공동체가 함께 기도할 제목을 적어주세요."
-                    />
-                  </div>
-
-                  <label className="flex items-center gap-2 cursor-pointer py-0.5">
-                    <input
-                      type="checkbox"
-                      checked={drafts.shareToBoard}
-                      onChange={() => handleDraftChange('shareToBoard', !drafts.shareToBoard)}
-                      className="w-4 h-4 rounded accent-[#2563EB] cursor-pointer"
-                    />
-                    <span className={`text-[12.5px] font-medium ${textSub}`}>공동체 게시판(기도/감사)에도 함께 나누기</span>
-                  </label>
-
-                  <button
-                    type="button"
-                    onClick={handleMemberSubmitSharing}
-                    className={`w-full py-2.5 rounded-xl ${accentBg} hover:opacity-95 text-white font-bold text-[13.5px] cursor-pointer transition-opacity`}
-                  >
-                    {isLeadershipView ? '리더십 나눔 제출하기' : '나눔지 제출하기'}
-                  </button>
-                </section>
+                </div>
               </div>
 
-              {/* 우측 6컬럼: 주간 레포팅 캔버스 & 기도 나눔 보드 (주차별 자동 리셋) */}
-              <div className="lg:col-span-6 space-y-3 min-w-0">
-                <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-3`}>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2">
-                      <span className={`w-2 h-2 rounded-full ${isLeadershipView ? 'bg-[#7C3AED]' : 'bg-[#0D9488]'}`} />
-                      <h3 className="text-[15px] font-bold">
-                        {isLeadershipView ? '리더십 주간 레포팅' : '라이브 나눔 캔버스'}
-                      </h3>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold ${
-                          currentWeekSubmittedReport
-                            ? 'bg-[#0D9488]/15 text-[#0D9488]'
-                            : 'bg-[#D97706]/15 text-[#D97706]'
-                        }`}
-                      >
-                        {currentWeekSubmittedReport ? '보고서 제출완료' : '이번 주 작성중'}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* 좌측 6컬럼 */}
+                <div className="lg:col-span-6 space-y-3 min-w-0">
+                  <section className={`${surfaceBg} rounded-xl border p-3.5 flex items-center justify-between gap-2 ${isLeadershipView ? 'border-[#7C3AED]/45' : borderClass}`}>
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isLeadershipView && (
+                        <span className="px-2 py-0.5 rounded-md bg-[#7C3AED] text-white text-[10.5px] font-bold shrink-0">리더십 전용</span>
+                      )}
+                      <h2 className="text-[16px] font-bold tracking-tight truncate">{targetCellName}</h2>
+                      <span className={`px-2 py-0.5 rounded-md text-[11.5px] font-bold shrink-0 ${accentSoftBg}`}>{cellMembers.length}명</span>
+                    </div>
+                    <span className={`text-[12px] font-medium flex items-center gap-1 ${textSub} shrink-0`}>
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>{selectedWeek.shortLabel}</span>
+                    </span>
+                  </section>
+
+                  <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-2`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[13px] font-bold flex items-center gap-1.5">
+                        <ChurchSketchIcon name="bell" className="w-4 h-4" isDarkMode={isDark} />
+                        <span>{isLeadershipView ? '리더십 공지사항' : '목장 공지사항'}</span>
                       </span>
+                      {canManageNotice && <span className={`text-[11px] ${textSub}`}>자동 저장</span>}
+                    </div>
+                    {canManageNotice ? (
+                      <textarea
+                        value={activeNoticeText}
+                        onChange={(e) => {
+                          localStorage.setItem(`cell_notice_v2_${scopeKey}`, e.target.value);
+                          setSyncTick((p) => p + 1);
+                        }}
+                        onInput={autoGrow}
+                        rows={2}
+                        className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                        placeholder={isLeadershipView ? '리더십 모임 일정 및 사역 공지를 입력하세요.' : '목장 모임 장소, 시간, 공지사항을 입력하세요.'}
+                      />
+                    ) : (
+                      <p className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${textSub}`}>
+                        {activeNoticeText || '등록된 공지사항이 없습니다.'}
+                      </p>
+                    )}
+                  </section>
+
+                  <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-2.5`}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[13px] font-bold flex items-center gap-1.5">
+                        <ChurchSketchIcon name="chart" className="w-4 h-4" isDarkMode={isDark} />
+                        <span>이번 주 영적 여정</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handlePullLast7Days}
+                        className="px-2.5 py-1 rounded-lg bg-[#0D9488]/10 text-[#0D9488] text-[11.5px] font-bold flex items-center gap-1 cursor-pointer hover:bg-[#0D9488]/20"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>최근 7일 불러오기</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className={`p-2.5 rounded-xl border ${borderClass} ${subBg} text-center`}>
+                        <span className={`text-[11px] font-bold ${textSub} block`}>매일 QT</span>
+                        <span className="text-[18px] font-bold text-[#2563EB]">{myStats.qt}<span className={`text-[11px] font-medium ${textSub} ml-0.5`}>/7</span></span>
+                      </div>
+                      <div className={`p-2.5 rounded-xl border ${borderClass} ${subBg} text-center`}>
+                        <span className={`text-[11px] font-bold ${textSub} block`}>성경 읽기</span>
+                        <span className="text-[15px] font-bold text-[#0D9488] block mt-0.5">{myStats.bi}<span className={`text-[10.5px] font-medium ${textSub} ml-0.5`}>장</span></span>
+                      </div>
+                      <div className={`p-2.5 rounded-xl border ${borderClass} ${subBg} text-center`}>
+                        <span className={`text-[11px] font-bold ${textSub} block`}>감사 일기</span>
+                        <span className="text-[18px] font-bold text-[#D97706]">{myStats.th}<span className={`text-[11px] font-medium ${textSub} ml-0.5`}>회</span></span>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-3`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[14px] font-bold flex items-center gap-1.5">
+                        <ChurchSketchIcon name="pencil" className="w-4 h-4" isDarkMode={isDark} />
+                        <span>{isLeadershipView ? '리더십 나눔 작성' : '나의 모임지 나눔 작성'}</span>
+                      </h3>
+                      <span className={`text-[11px] font-mono ${textSub}`}>{selectedWeek.shortLabel}</span>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      {canManageNotice && (
-                        <button
-                          type="button"
-                          onClick={handleAutoRollupWeeklyReport}
-                          className="h-8 px-2.5 rounded-lg bg-[#D97706] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>주간 자동취합</span>
-                        </button>
-                      )}
-                      {canManageNotice && (
-                        <button
-                          type="button"
-                          onClick={copyCellReport}
-                          className={`h-8 px-2.5 rounded-lg border ${borderClass} ${subBg} ${textMain} text-[11.5px] font-bold flex items-center gap-1 cursor-pointer`}
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>복사</span>
-                        </button>
-                      )}
+                    <div className="space-y-1">
+                      <label className="text-[12px] font-bold flex items-center gap-1.5 text-[#2563EB]">
+                        <ChurchSketchIcon name="bible" className="w-3.5 h-3.5" isDarkMode={isDark} />
+                        <span>1. 말씀 나눔</span>
+                      </label>
+                      <textarea
+                        value={drafts.wordShare}
+                        onChange={(e) => handleDraftChange('wordShare', e.target.value)}
+                        onInput={autoGrow}
+                        rows={3}
+                        className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                        placeholder="한 주간 말씀을 통해 받은 은혜와 적용을 나눠주세요."
+                      />
                     </div>
-                  </div>
 
-                  {/* 주차 이동 컨트롤 */}
-                  <div className={`flex items-center justify-between p-1.5 rounded-xl ${subBg} border ${borderClass}`}>
-                    <button
-                      type="button"
-                      onClick={() => setWeekOffset((prev) => prev - 1)}
-                      className={`h-8 px-2.5 rounded-lg ${surfaceBg} border ${borderClass} text-[12px] font-bold flex items-center gap-1 cursor-pointer`}
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>이전 주</span>
-                    </button>
-                    <div className="text-center">
-                      <span className="text-[13px] font-bold block">{selectedWeek.shortLabel}</span>
-                      <span className={`text-[10.5px] font-mono ${textSub}`}>{selectedWeek.fullRange}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setWeekOffset((prev) => prev + 1)}
-                      className={`h-8 px-2.5 rounded-lg ${surfaceBg} border ${borderClass} text-[12px] font-bold flex items-center gap-1 cursor-pointer`}
-                    >
-                      <span>다음 주</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* 제출된 나눔 목록 */}
-                  {canViewSharedReports && (
-                    <div className="space-y-2">
+                    <div className="space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="text-[12.5px] font-bold">
-                          제출된 나눔 ({selectedWeekSubmissions.length}건)
-                        </span>
-                        <span className="text-[10.5px] font-mono font-bold text-[#0D9488]">LIVE</span>
+                        <label className="text-[12px] font-bold flex items-center gap-1.5 text-[#0D9488]">
+                          <ChurchSketchIcon name="hand-heart" className="w-3.5 h-3.5" isDarkMode={isDark} />
+                          <span>2. 감사 나눔</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handlePostDirectGratitude}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${subBg} ${textMain} hover:text-[#2563EB] cursor-pointer`}
+                        >
+                          감사 피드로 전송
+                        </button>
+                      </div>
+                      <textarea
+                        value={drafts.thanksShare}
+                        onChange={(e) => handleDraftChange('thanksShare', e.target.value)}
+                        onInput={autoGrow}
+                        rows={2}
+                        className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                        placeholder="한 주간의 감사 제목을 기록해주세요. (일기장/예배노트 전송 시 자동 반영)"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[12px] font-bold flex items-center gap-1.5 text-[#D97706]">
+                        <ChurchSketchIcon name="prayer-hands" className="w-3.5 h-3.5" isDarkMode={isDark} />
+                        <span>3. 개인 기도제목</span>
+                      </label>
+                      <textarea
+                        value={drafts.prayerReq}
+                        onChange={(e) => handleDraftChange('prayerReq', e.target.value)}
+                        onInput={autoGrow}
+                        rows={3}
+                        className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                        placeholder="공동체가 함께 기도할 제목을 적어주세요. (제출 시 기도 보드에 자동 등록)"
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer py-0.5">
+                      <input
+                        type="checkbox"
+                        checked={drafts.shareToBoard}
+                        onChange={() => handleDraftChange('shareToBoard', !drafts.shareToBoard)}
+                        className="w-4 h-4 rounded accent-[#2563EB] cursor-pointer"
+                      />
+                      <span className={`text-[12.5px] font-medium ${textSub}`}>공동체 게시판(기도/감사)에도 함께 나누기</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handleMemberSubmitSharing}
+                      className={`w-full py-2.5 rounded-xl ${accentBg} hover:opacity-95 text-white font-bold text-[13.5px] cursor-pointer`}
+                    >
+                      {isLeadershipView ? '리더십 나눔 제출하기' : '나눔지 제출하기'}
+                    </button>
+                  </section>
+                </div>
+
+                {/* 우측 6컬럼: 주간 레포팅 캔버스 & 기도 나눔 보드 */}
+                <div className="lg:col-span-6 space-y-3 min-w-0">
+                  <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-3`}>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className={`w-2 h-2 rounded-full ${isLeadershipView ? 'bg-[#7C3AED]' : 'bg-[#0D9488]'}`} />
+                        <h3 className="text-[15px] font-bold">{isLeadershipView ? '리더십 주간 레포팅' : '라이브 나눔 캔버스'}</h3>
                       </div>
 
-                      {selectedWeekSubmissions.length === 0 ? (
-                        <div className={`p-5 rounded-xl border border-dashed ${borderClass} text-center text-[12.5px] ${textSub}`}>
-                          해당 주차에 제출된 나눔지가 없습니다.
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {selectedWeekSubmissions.map((sub) => (
-                            <article key={sub.id} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2`}>
-                              <div className={`flex items-center justify-between pb-1.5 border-b ${borderClass}`}>
-                                <div className="flex items-center gap-2">
-                                  <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${accentSoftBg}`}>
-                                    {sub.name.charAt(0)}
-                                  </span>
-                                  <span className="text-[13.5px] font-bold">{sub.name}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
-                                  <span className={`text-[11px] font-mono ${textSub}`}>{sub.date}</span>
-                                  {canManageNotice && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        if (handleUpdateCell) {
-                                          handleUpdateCell((p) => ({
-                                            ...p,
-                                            submissions: safeGetArr(p.submissions).filter((x) => x.id !== sub.id)
-                                          }));
-                                        }
-                                      }}
-                                      className="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
-                                    >
-                                      삭제
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="space-y-1.5 text-[13px] leading-relaxed">
-                                {sub.wordShare && (
-                                  <div>
-                                    <span className="text-[10.5px] font-bold text-[#2563EB] block">말씀</span>
-                                    <p className="whitespace-pre-wrap break-keep">{decryptField(sub.wordShare)}</p>
-                                  </div>
-                                )}
-                                {sub.thanksShare && (
-                                  <div>
-                                    <span className="text-[10.5px] font-bold text-[#0D9488] block">감사</span>
-                                    <p className="whitespace-pre-wrap break-keep">{decryptField(sub.thanksShare)}</p>
-                                  </div>
-                                )}
-                                {sub.prayerReq && (
-                                  <div>
-                                    <span className="text-[10.5px] font-bold text-[#D97706] block">기도</span>
-                                    <p className="whitespace-pre-wrap break-keep">{decryptField(sub.prayerReq)}</p>
-                                  </div>
-                                )}
-                              </div>
-                            </article>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* 기도 나눔 보드 (주차별 완전 빈칸 초기화 + 필요 시 지난주 불러오기) */}
-                  <div className={`pt-3 border-t ${borderClass} space-y-2.5`}>
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-[13px] font-bold flex items-center gap-1.5">
-                        <ChurchSketchIcon name="prayer-hands" className="w-4 h-4" isDarkMode={isDark} />
-                        <span>기도 나눔 보드</span>
-                      </span>
-                      {canManageNotice && (
-                        <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
+                        {canManageNotice && (
                           <button
                             type="button"
-                            onClick={handleImportPreviousWeekPrayers}
-                            className="text-[11.5px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                            onClick={handleAutoRollupWeeklyReport}
+                            className="h-8 px-2.5 rounded-lg bg-[#D97706] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer"
                           >
-                            지난주 기도제목 불러오기
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>주간 자동취합</span>
                           </button>
+                        )}
+                        {canManageNotice && (
                           <button
                             type="button"
-                            onClick={handleResetCurrentWeekBoard}
-                            className={`text-[11.5px] font-bold ${textSub} hover:text-rose-500 flex items-center gap-0.5 cursor-pointer`}
-                            title="이번 주 기도 보드 비우기"
+                            onClick={copyCellReport}
+                            className={`h-8 px-2.5 rounded-lg border ${borderClass} ${subBg} ${textMain} text-[11.5px] font-bold flex items-center gap-1 cursor-pointer`}
                           >
-                            <RotateCcw className="w-3 h-3" /> 리셋
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className={`text-[11.5px] font-bold ${textSub}`}>
-                          {isLeadershipView ? '리더십 대표 중보기도' : '목장 대표 중보기도'} ({selectedWeek.shortLabel})
-                        </span>
-                        {canManageNotice && !activeWeekIntercession && (
-                          <button
-                            type="button"
-                            onClick={handleImportPreviousWeekIntercession}
-                            className="text-[11px] font-bold text-[#0D9488] hover:underline cursor-pointer"
-                          >
-                            지난주 중보 복사
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>복사</span>
                           </button>
                         )}
                       </div>
-
-                      {canManageNotice ? (
-                        <textarea
-                          value={activeWeekIntercession}
-                          onChange={(e) => handleUpdateIntercessionText(e.target.value)}
-                          onInput={autoGrow}
-                          rows={4}
-                          className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                          placeholder={`${selectedWeek.shortLabel} 주차 대표 중보기도를 새로 작성하세요. (새 주간은 빈칸으로 시작됩니다)`}
-                        />
-                      ) : (
-                        <p className={`p-3 rounded-xl border ${borderClass} ${subBg} text-[13px] leading-relaxed whitespace-pre-wrap`}>
-                          {activeWeekIntercession || '이번 주 등록된 대표 중보기도가 없습니다.'}
-                        </p>
-                      )}
                     </div>
 
-                    {/* 🌟 [핵심 2] 넓어진 지정 목원 기도제목 입력칸 (다중 행 textarea) */}
-                    {canManageNotice && (
-                      <div className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2.5`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[12px] font-bold text-[#D97706]">
-                            {isLeadershipView ? '지정 리더 기도제목 추가' : '지정 목원 기도제목 추가'}
-                          </span>
-                          <select
-                            value={selectedMemberForPrayer}
-                            onChange={(e) => setSelectedMemberForPrayer(e.target.value)}
-                            className={`h-8 px-2.5 rounded-lg border text-[12px] font-bold outline-none cursor-pointer min-w-[120px] ${inputClass}`}
-                          >
-                            <option value="">{isLeadershipView ? '리더 선택' : '목원 선택'}</option>
-                            {cellMembers.map((m) => (
-                              <option key={m.name} value={m.name}>
-                                {m.name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <textarea
-                          rows={3}
-                          value={adminPrayerInput}
-                          onChange={(e) => setAdminPrayerInput(e.target.value)}
-                          onInput={autoGrow}
-                          placeholder="기도제목을 충분히 넓게 입력하세요... (여러 줄 입력 가능)"
-                          className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                        />
-
-                        <button
-                          type="button"
-                          onClick={handleAddMemberPrayerByShepherd}
-                          className="w-full py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-[13px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Plus className="w-4 h-4" />
-                          <span>기도제목 추가</span>
-                        </button>
+                    {/* 주차 이동 컨트롤 */}
+                    <div className={`flex items-center justify-between p-1.5 rounded-xl ${subBg} border ${borderClass}`}>
+                      <button
+                        type="button"
+                        onClick={() => setWeekOffset((prev) => prev - 1)}
+                        className={`h-8 px-2.5 rounded-lg ${surfaceBg} border ${borderClass} text-[12px] font-bold flex items-center gap-1 cursor-pointer`}
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>이전 주</span>
+                      </button>
+                      <div className="text-center">
+                        <span className="text-[13px] font-bold block">{selectedWeek.shortLabel}</span>
+                        <span className={`text-[10.5px] font-mono ${textSub}`}>{selectedWeek.fullRange}</span>
                       </div>
-                    )}
-
-                    {/* 목원별 기도제목 목록 */}
-                    <div className="space-y-1.5">
-                      {groupedPrayers.length === 0 ? (
-                        <p className={`py-4 text-center text-[12.5px] ${textSub}`}>
-                          이번 주 등록된 {isLeadershipView ? '리더' : '목원'} 기도제목이 없습니다.
-                        </p>
-                      ) : (
-                        groupedPrayers.map(([mName, prayers]) => (
-                          <div key={mName} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-1.5`}>
-                            <div className="flex items-center gap-1.5">
-                              <span className={`w-2 h-2 rounded-full ${accentBg}`} />
-                              <span className="text-[13px] font-bold">{mName}</span>
-                              {prayers.length > 1 && (
-                                <span className={`text-[11px] font-bold ${textSub}`}>({prayers.length})</span>
-                              )}
-                            </div>
-                            <div className="space-y-1.5 pl-3.5">
-                              {prayers.map((gp, pIdx) => (
-                                <div key={gp.id} className="flex items-start justify-between gap-2">
-                                  <p className="text-[13px] leading-relaxed flex-1 whitespace-pre-wrap break-keep">
-                                    {prayers.length > 1 && <b className={`${accentText} mr-1`}>{pIdx + 1}.</b>}
-                                    {gp.text}
-                                  </p>
-                                  {canManageNotice && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteMemberPrayer(gp.id)}
-                                      className={`p-1 ${textSub} hover:text-rose-500 cursor-pointer shrink-0`}
-                                      aria-label="삭제"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ))
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => setWeekOffset((prev) => prev + 1)}
+                        className={`h-8 px-2.5 rounded-lg ${surfaceBg} border ${borderClass} text-[12px] font-bold flex items-center gap-1 cursor-pointer`}
+                      >
+                        <span>다음 주</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
                     {canViewSharedReports && (
-                      <button
-                        type="button"
-                        onClick={handleShepherdSubmitFinalReport}
-                        className={`w-full py-3 rounded-xl font-bold text-[13.5px] text-white cursor-pointer transition-colors mt-1 ${
-                          isLeadershipView ? 'bg-[#7C3AED] hover:bg-[#6D28D9]' : 'bg-[#0D9488] hover:bg-[#0F766E]'
-                        }`}
-                      >
-                        {selectedWeek.shortLabel} {isLeadershipView ? '리더십 보고서' : '목장 보고서'}{' '}
-                        {currentWeekSubmittedReport ? '수정 제출' : '최종 제출'}
-                      </button>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[12.5px] font-bold">제출된 나눔 ({selectedWeekSubmissions.length}건)</span>
+                          <span className="text-[10.5px] font-mono font-bold text-[#0D9488]">LIVE</span>
+                        </div>
+
+                        {selectedWeekSubmissions.length === 0 ? (
+                          <div className={`p-5 rounded-xl border border-dashed ${borderClass} text-center text-[12.5px] ${textSub}`}>
+                            해당 주차에 제출된 나눔지가 없습니다.
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {selectedWeekSubmissions.map((sub) => (
+                              <article key={sub.id} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2`}>
+                                <div className={`flex items-center justify-between pb-1.5 border-b ${borderClass}`}>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${accentSoftBg}`}>
+                                      {sub.name.charAt(0)}
+                                    </span>
+                                    <span className="text-[13.5px] font-bold">{sub.name}</span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className={`text-[11px] font-mono ${textSub}`}>{sub.date}</span>
+                                    {canManageNotice && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          if (handleUpdateCell) {
+                                            handleUpdateCell((p) => ({
+                                              ...p,
+                                              submissions: safeGetArr(p.submissions).filter((x) => x.id !== sub.id)
+                                            }));
+                                          }
+                                        }}
+                                        className="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
+                                      >
+                                        삭제
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1.5 text-[13px] leading-relaxed">
+                                  {sub.wordShare && (
+                                    <div>
+                                      <span className="text-[10.5px] font-bold text-[#2563EB] block">말씀</span>
+                                      <p className="whitespace-pre-wrap break-keep">{decryptField(sub.wordShare)}</p>
+                                    </div>
+                                  )}
+                                  {sub.thanksShare && (
+                                    <div>
+                                      <span className="text-[10.5px] font-bold text-[#0D9488] block">감사</span>
+                                      <p className="whitespace-pre-wrap break-keep">{decryptField(sub.thanksShare)}</p>
+                                    </div>
+                                  )}
+                                  {sub.prayerReq && (
+                                    <div>
+                                      <span className="text-[10.5px] font-bold text-[#D97706] block">기도</span>
+                                      <p className="whitespace-pre-wrap break-keep">{decryptField(sub.prayerReq)}</p>
+                                    </div>
+                                  )}
+                                </div>
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </div>
-                </section>
+
+                    {/* 기도 나눔 보드 */}
+                    <div className={`pt-3 border-t ${borderClass} space-y-2.5`}>
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[13px] font-bold flex items-center gap-1.5">
+                          <ChurchSketchIcon name="prayer-hands" className="w-4 h-4" isDarkMode={isDark} />
+                          <span>기도 나눔 보드</span>
+                        </span>
+                        {canManageNotice && (
+                          <div className="flex items-center gap-2">
+                            <button type="button" onClick={handleImportPreviousWeekPrayers} className="text-[11.5px] font-bold text-[#2563EB] hover:underline cursor-pointer">
+                              지난주 기도제목 불러오기
+                            </button>
+                            <button type="button" onClick={handleResetCurrentWeekBoard} className={`text-[11.5px] font-bold ${textSub} hover:text-rose-500 flex items-center gap-0.5 cursor-pointer`}>
+                              <RotateCcw className="w-3 h-3" /> 리셋
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className={`text-[11.5px] font-bold ${textSub}`}>
+                            {isLeadershipView ? '리더십 대표 중보기도' : '목장 대표 중보기도'} ({selectedWeek.shortLabel})
+                          </span>
+                          {canManageNotice && !activeWeekIntercession && (
+                            <button type="button" onClick={handleImportPreviousWeekIntercession} className="text-[11px] font-bold text-[#0D9488] hover:underline cursor-pointer">
+                              지난주 중보 복사
+                            </button>
+                          )}
+                        </div>
+
+                        {canManageNotice ? (
+                          <textarea
+                            value={activeWeekIntercession}
+                            onChange={(e) => handleUpdateIntercessionText(e.target.value)}
+                            onInput={autoGrow}
+                            rows={4}
+                            className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                            placeholder={`${selectedWeek.shortLabel} 주차 대표 중보기도를 새로 작성하세요.`}
+                          />
+                        ) : (
+                          <p className={`p-3 rounded-xl border ${borderClass} ${subBg} text-[13px] leading-relaxed whitespace-pre-wrap`}>
+                            {activeWeekIntercession || '이번 주 등록된 대표 중보기도가 없습니다.'}
+                          </p>
+                        )}
+                      </div>
+
+                      {canManageNotice && (
+                        <div className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2.5`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-bold text-[#D97706]">
+                              {isLeadershipView ? '지정 리더 기도제목 추가' : '지정 목원 기도제목 추가'}
+                            </span>
+                            <select
+                              value={selectedMemberForPrayer}
+                              onChange={(e) => setSelectedMemberForPrayer(e.target.value)}
+                              className={`h-8 px-2.5 rounded-lg border text-[12px] font-bold outline-none cursor-pointer min-w-[120px] ${inputClass}`}
+                            >
+                              <option value="">{isLeadershipView ? '리더 선택' : '목원 선택'}</option>
+                              {cellMembers.map((m) => (
+                                <option key={m.name} value={m.name}>{m.name}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <textarea
+                            rows={3}
+                            value={adminPrayerInput}
+                            onChange={(e) => setAdminPrayerInput(e.target.value)}
+                            onInput={autoGrow}
+                            placeholder="기도제목을 입력하세요... (여러 줄 입력 가능)"
+                            className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                          />
+
+                          <button
+                            type="button"
+                            onClick={handleAddMemberPrayerByShepherd}
+                            className="w-full py-2.5 rounded-xl bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-[13px] flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span>기도제목 추가</span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* 목원별 기도제목 목록 (응답 체크 토글 포함) */}
+                      <div className="space-y-1.5">
+                        {groupedPrayers.length === 0 ? (
+                          <p className={`py-4 text-center text-[12.5px] ${textSub}`}>
+                            이번 주 등록된 {isLeadershipView ? '리더' : '목원'} 기도제목이 없습니다.
+                          </p>
+                        ) : (
+                          groupedPrayers.map(([mName, prayers]) => (
+                            <div key={mName} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-1.5`}>
+                              <div className="flex items-center gap-1.5">
+                                <span className={`w-2 h-2 rounded-full ${accentBg}`} />
+                                <span className="text-[13px] font-bold">{mName}</span>
+                                {prayers.length > 1 && <span className={`text-[11px] font-bold ${textSub}`}>({prayers.length})</span>}
+                              </div>
+                              <div className="space-y-1.5 pl-3.5">
+                                {prayers.map((gp, pIdx) => (
+                                  <div key={gp.id} className="flex items-start justify-between gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTogglePrayerAnswered(gp.id)}
+                                      className="flex items-start gap-1.5 text-left flex-1 cursor-pointer"
+                                      title="클릭하여 응답 여부 표시"
+                                    >
+                                      <CheckCircle2 className={`w-4 h-4 mt-0.5 shrink-0 ${gp.answered ? 'text-[#0D9488]' : `${textSub} opacity-40`}`} />
+                                      <p className={`text-[13px] leading-relaxed whitespace-pre-wrap break-keep ${gp.answered ? `${textSub} line-through` : textMain}`}>
+                                        {prayers.length > 1 && <b className={`${accentText} mr-1`}>{pIdx + 1}.</b>}
+                                        {gp.text}
+                                      </p>
+                                    </button>
+                                    {canManageNotice && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteMemberPrayer(gp.id)}
+                                        className={`p-1 ${textSub} hover:text-rose-500 cursor-pointer shrink-0`}
+                                        aria-label="삭제"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {canViewSharedReports && (
+                        <button
+                          type="button"
+                          onClick={handleShepherdSubmitFinalReport}
+                          className={`w-full py-3 rounded-xl font-bold text-[13.5px] text-white cursor-pointer mt-1 ${
+                            isLeadershipView ? 'bg-[#7C3AED] hover:bg-[#6D28D9]' : 'bg-[#0D9488] hover:bg-[#0F766E]'
+                          }`}
+                        >
+                          {selectedWeek.shortLabel} {isLeadershipView ? '리더십 보고서' : '목장 보고서'}{' '}
+                          {currentWeekSubmittedReport ? '수정 제출' : '최종 제출'}
+                        </button>
+                      )}
+                    </div>
+                  </section>
+                </div>
               </div>
             </div>
           )}
@@ -1519,9 +1652,7 @@ export default function Cell({
                   const isToday = currentWeek.dates[i] === date;
                   return (
                     <div key={i} className={`py-1 rounded-lg text-center ${isToday ? 'bg-[#2563EB] text-white' : ''}`}>
-                      <span className={`text-[10px] font-bold block ${!isToday && d === '일' ? 'text-rose-500' : !isToday && d === '토' ? 'text-[#2563EB]' : ''}`}>
-                        {d}
-                      </span>
+                      <span className={`text-[10px] font-bold block ${!isToday && d === '일' ? 'text-rose-500' : !isToday && d === '토' ? 'text-[#2563EB]' : ''}`}>{d}</span>
                       <span className="text-[11.5px] font-bold">{currentWeek.dates[i].slice(8)}</span>
                     </div>
                   );
@@ -1530,25 +1661,16 @@ export default function Cell({
 
               <div className={`divide-y ${isDark ? 'divide-[#262B36]' : 'divide-[#EEF0F3]'} border ${borderClass} rounded-xl overflow-hidden`}>
                 {cellMembers.map((m, mIdx) => (
-                  <div
-                    key={mIdx}
-                    className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] sm:grid-cols-[90px_repeat(7,minmax(0,1fr))] gap-1 items-center py-2 px-1.5"
-                  >
+                  <div key={mIdx} className="grid grid-cols-[64px_repeat(7,minmax(0,1fr))] sm:grid-cols-[90px_repeat(7,minmax(0,1fr))] gap-1 items-center py-2 px-1.5">
                     <span className="text-[12.5px] font-bold truncate text-center">{m.name}</span>
                     {currentWeek.dates.map((dateStr, dIdx) => {
                       const isMe = m.name === userName;
                       const dayD = isMe ? masterDays[dateStr] || {} : {};
                       const chk = dayD.checks || {};
 
-                      const hasQt =
-                        dbAttendance.some((a) => a.user_name === m.name && a.date === dateStr && (a.type === 'QT' || a.type === '큐티') && a.status === '출석') ||
-                        (isMe && (chk['QTin'] || chk['QT'] || dayD.qtTitle));
-                      const hasBible =
-                        dbAttendance.some((a) => a.user_name === m.name && a.date === dateStr && (a.type === '맥체인' || a.type === '성경') && a.status === '출석') ||
-                        (isMe && (chk['성경읽기'] || chk['맥체인'] || chk['통독365'] || chk['성경통독']));
-                      const hasThanks =
-                        dbAttendance.some((a) => a.user_name === m.name && a.date === dateStr && (a.type === '감사' || a.type === '목장') && a.status === '출석') ||
-                        (isMe && (chk['감사'] || dayD.thanksText));
+                      const hasQt = dbAttendance.some((a) => a.user_name === m.name && a.date === dateStr && (a.type === 'QT' || a.type === '큐티') && a.status === '출석') || (isMe && (chk['QTin'] || chk['QT'] || dayD.qtTitle));
+                      const hasBible = dbAttendance.some((a) => a.user_name === m.name && a.date === dateStr && (a.type === '맥체인' || a.type === '성경') && a.status === '출석') || (isMe && (chk['성경읽기'] || chk['맥체인'] || chk['통독365'] || chk['성경통독']));
+                      const hasThanks = dbAttendance.some((a) => a.user_name === m.name && a.date === dateStr && (a.type === '감사' || a.type === '목장') && a.status === '출석') || (isMe && (chk['감사'] || dayD.thanksText));
 
                       return (
                         <div key={dIdx} className="flex flex-col items-center gap-0.5">
@@ -1570,18 +1692,18 @@ export default function Cell({
               <div className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 flex items-center justify-between`}>
                 <h2 className="text-[15px] font-bold flex items-center gap-1.5">
                   <ChurchSketchIcon name="hand-heart" className="w-4 h-4" isDarkMode={isDark} />
-                  <span>{targetCellName} 감사 피드</span>
+                  <span>{targetCellName} 감사 피드 ({selectedWeek.shortLabel})</span>
                 </h2>
-                <span className={`text-[12px] font-bold ${textSub}`}>총 {gratitudeFeed.length}건</span>
+                <span className={`text-[12px] font-bold ${textSub}`}>총 {selectedWeekGratitudeFeed.length}건</span>
               </div>
 
-              {gratitudeFeed.length === 0 ? (
+              {selectedWeekGratitudeFeed.length === 0 ? (
                 <div className={`${surfaceBg} rounded-xl border border-dashed ${borderClass} p-10 text-center space-y-1`}>
-                  <p className="text-[14px] font-bold">등록된 감사가 없습니다.</p>
-                  <p className={`text-[12.5px] ${textSub}`}>메인 나눔의 감사 작성란에서 &apos;감사 피드로 전송&apos;을 눌러보세요.</p>
+                  <p className="text-[14px] font-bold">이번 주 등록된 감사가 없습니다.</p>
+                  <p className={`text-[12.5px] ${textSub}`}>감사일기장이나 메인 나눔에서 전송하면 자동으로 이곳에 등록됩니다.</p>
                 </div>
               ) : (
-                gratitudeFeed.map((feed) => {
+                selectedWeekGratitudeFeed.map((feed) => {
                   const isMyFeed = feed.name === userName;
                   const isEditing = editingFeedId === feed.id;
                   return (
@@ -1598,21 +1720,12 @@ export default function Cell({
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => {
-                                setEditingFeedId(feed.id);
-                                setEditText(feed.text);
-                              }}
+                              onClick={() => { setEditingFeedId(feed.id); setEditText(feed.text); }}
                               className={`text-[11.5px] font-bold ${textSub} hover:text-[#2563EB] flex items-center gap-0.5 cursor-pointer`}
                             >
                               <Edit3 className="w-3.5 h-3.5" /> 수정
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteFeed(feed.id)}
-                              className="text-[11.5px] font-bold text-rose-500 cursor-pointer"
-                            >
-                              삭제
-                            </button>
+                            <button type="button" onClick={() => handleDeleteFeed(feed.id)} className="text-[11.5px] font-bold text-rose-500 cursor-pointer">삭제</button>
                           </div>
                         )}
                       </div>
@@ -1661,32 +1774,23 @@ export default function Cell({
                   {currDay?.qtMeditation || currDay?.qtApplication || currDay?.qtText || currDay?.content || '작성된 묵상 내용이 없습니다.'}
                 </p>
               </section>
-
               <section className={`${surfaceBg} rounded-xl border ${borderClass} p-4 space-y-2`}>
                 <h3 className="text-[14px] font-bold text-[#0D9488]">오늘 나의 감사</h3>
-                <p className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${textSub}`}>
-                  {currentPersonalThanks || '오늘 작성된 감사가 없습니다.'}
-                </p>
+                <p className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${textSub}`}>{currentPersonalThanks || '오늘 작성된 감사가 없습니다.'}</p>
               </section>
-
               <section className={`${surfaceBg} rounded-xl border ${borderClass} p-4 space-y-2`}>
                 <h3 className="text-[14px] font-bold text-[#D97706]">오늘의 기도제목</h3>
-                <p className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${textSub}`}>
-                  {currDay?.prayerReq || drafts.prayerReq || '오늘 작성된 기도제목이 없습니다.'}
-                </p>
+                <p className={`text-[13.5px] leading-relaxed whitespace-pre-wrap ${textSub}`}>{currDay?.prayerReq || drafts.prayerReq || '오늘 작성된 기도제목이 없습니다.'}</p>
               </section>
             </div>
           )}
         </div>
       </main>
 
-      {/* 모임지 이력 모달 (목장/리더십 완전 분리 조회) */}
+      {/* 모임지 이력 모달 (카톡 공유용 복사 버튼 추가) */}
       {showHistoryModal && (
         <div
-          onClick={() => {
-            setShowHistoryModal(false);
-            setSelectedHistoryItem(null);
-          }}
+          onClick={() => { setShowHistoryModal(false); setSelectedHistoryItem(null); }}
           className="fixed inset-0 z-[999999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60"
         >
           <div
@@ -1697,14 +1801,7 @@ export default function Cell({
               <span className="font-bold text-[15px]">
                 {isLeadershipView ? '리더십 연합 주간 보고서 이력' : `${targetCellName} 모임지 이력`}
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowHistoryModal(false);
-                  setSelectedHistoryItem(null);
-                }}
-                className={`p-1 rounded-lg ${subBg} cursor-pointer`}
-              >
+              <button type="button" onClick={() => { setShowHistoryModal(false); setSelectedHistoryItem(null); }} className={`p-1 rounded-lg ${subBg} cursor-pointer`}>
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1712,42 +1809,34 @@ export default function Cell({
             <div className="overflow-y-auto flex-1 hide-scrollbar p-4 space-y-2.5 text-left">
               {selectedHistoryItem ? (
                 <div className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedHistoryItem(null)}
-                    className={`text-[12.5px] font-bold ${accentText} flex items-center gap-1 cursor-pointer`}
-                  >
-                    <ChevronLeft className="w-4 h-4" /> 목록으로
-                  </button>
+                  <div className="flex items-center justify-between">
+                    <button type="button" onClick={() => setSelectedHistoryItem(null)} className={`text-[12.5px] font-bold ${accentText} flex items-center gap-1 cursor-pointer`}>
+                      <ChevronLeft className="w-4 h-4" /> 목록으로
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyHistoryReport(selectedHistoryItem)}
+                      className="px-2.5 py-1 rounded-lg bg-[#2563EB] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> 이력 복사
+                    </button>
+                  </div>
 
                   <div className={`p-3.5 rounded-xl border ${borderClass} ${subBg} space-y-2`}>
                     <h4 className="font-bold text-[14px]">{selectedHistoryItem.weekRange}</h4>
-                    {selectedHistoryItem.notice && (
-                      <p className="text-[13px] leading-relaxed">
-                        <b>공지:</b> {selectedHistoryItem.notice}
-                      </p>
-                    )}
-                    {selectedHistoryItem.intercession && (
-                      <p className="text-[13px] leading-relaxed whitespace-pre-wrap">
-                        <b>대표 중보:</b> {decryptField(selectedHistoryItem.intercession)}
-                      </p>
-                    )}
+                    {selectedHistoryItem.notice && <p className="text-[13px] leading-relaxed"><b>공지:</b> {selectedHistoryItem.notice}</p>}
+                    {selectedHistoryItem.intercession && <p className="text-[13px] leading-relaxed whitespace-pre-wrap"><b>대표 중보:</b> {decryptField(selectedHistoryItem.intercession)}</p>}
                     {safeGetArr(selectedHistoryItem.groupPrayers).length > 0 && (
                       <div className="pt-1.5 border-t border-black/10 dark:border-white/10 space-y-1">
                         <span className="text-[12px] font-bold block">기도제목 ({selectedHistoryItem.groupPrayers.length}건)</span>
                         {selectedHistoryItem.groupPrayers.map((gp, i) => (
-                          <p key={gp.id || i} className="text-[12.5px]">
-                            • <b>{gp.name}:</b> {gp.text}
-                          </p>
+                          <p key={gp.id || i} className="text-[12.5px]">• <b>{gp.name}:</b> {decryptField(gp.text || '')}</p>
                         ))}
                       </div>
                     )}
                   </div>
 
-                  <h5 className="font-bold text-[13px]">
-                    제출된 나눔 ({safeGetArr(selectedHistoryItem.submissions).length}건)
-                  </h5>
-
+                  <h5 className="font-bold text-[13px]">제출된 나눔 ({safeGetArr(selectedHistoryItem.submissions).length}건)</h5>
                   <div className="space-y-2">
                     {safeGetArr(selectedHistoryItem.submissions).map((sub) => (
                       <div key={sub.id} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-1 text-[13px]`}>
@@ -1773,7 +1862,9 @@ export default function Cell({
                     className={`w-full p-3.5 rounded-xl border ${borderClass} ${subBg} text-left space-y-1 cursor-pointer hover:border-[#2563EB] transition-colors`}
                   >
                     <div className="flex justify-between items-center">
-                      <span className="font-bold text-[13.5px]">{hist.weekRange}</span>
+                      <span className="font-bold text-[13.5px]">
+                        {hist.weekRange} {hist.autoArchived && <span className="text-[10px] text-[#0D9488] ml-1">(자동보관)</span>}
+                      </span>
                       <span className={`text-[11.5px] font-bold ${accentText}`}>
                         나눔 {safeGetArr(hist.submissions).length} · 기도 {safeGetArr(hist.groupPrayers).length}
                       </span>

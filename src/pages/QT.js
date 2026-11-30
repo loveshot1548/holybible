@@ -28,6 +28,7 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import CommunityQtFeed from '../components/CommunityQtFeed';
 import CryptoJS from 'crypto-js';
 import { BibleGalaxyArcModal, extractAllBibleRefsFromText } from '../pages/BibleKnowledgeGalaxy';
 
@@ -1358,13 +1359,12 @@ export default function DailyQT({
         </CanvasEngine>
       )}
 
-      {/* 서브 뷰 2: 공동체 큐티 나눔터 */}
+      {/* 서브 뷰 2: 인스타그램형 공동체 큐티 나눔터 */}
       {qtSubView === 'community' && (
-        <CommunityQtSquareInner
+        <CommunityQtFeed
           authUser={authUser}
           isDarkMode={isDarkMode}
           date={date}
-          bibles={bibles}
           onOpenGalaxyPopup={openGalaxyPopup}
         />
       )}
