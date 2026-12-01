@@ -9,6 +9,7 @@ import {
 import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
 import { getCrossReferences } from '../lib/tskHelper';
+import SermonMindMapPro from '../components/SermonMindMapPro';
 import { analyzeHebrewSyntaxFromWords } from '../lib/hebrewSyntaxEngine';
 import { BibleGalaxyArcModal, BIBLE_66_CANON, extractBibleRefInfo } from '../pages/BibleKnowledgeGalaxy';
 import {
@@ -1940,30 +1941,30 @@ export default function Sermon({
                       </div>
 
                       <div className="grid grid-cols-3 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={handleDirectTabCapture}
-                          className={`py-2 px-2 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer ${amberPillClass}`}
-                        >
-                          <Camera className="w-3.5 h-3.5" />
-                          <span>자막 즉시캡처</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleToggleOcrStudioModal}
-                          className={`py-2 px-2 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer ${subSurfaceBg} ${textMain}`}
-                        >
-                          <span>{isOcrStudioOpen ? '스캔창 닫기' : '스캔창 열기'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => enterLiveCinemaFullscreen('outline')}
-                          className={`py-2 px-2 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer ${bluePillClass}`}
-                        >
-                          <Maximize2 className="w-3.5 h-3.5" />
-                          <span>태블릿 워크스테이션</span>
-                        </button>
-                      </div>
+  <button
+    type="button"
+    onClick={handleDirectTabCapture}
+    className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${amberPillClass}`}
+  >
+    <Camera className="w-3.5 h-3.5 shrink-0" />
+    <span>자막 캡처</span>
+  </button>
+  <button
+    type="button"
+    onClick={handleToggleOcrStudioModal}
+    className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${subSurfaceBg} ${textMain}`}
+  >
+    <span>{isOcrStudioOpen ? '스캔 닫기' : '스캔창'}</span>
+  </button>
+  <button
+    type="button"
+    onClick={() => enterLiveCinemaFullscreen('outline')}
+    className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${bluePillClass}`}
+  >
+    <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+    <span>워크스테이션</span>
+  </button>
+</div>
                     </div>
                   </section>
                 )}
@@ -2372,9 +2373,9 @@ export default function Sermon({
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div className={`flex p-1 rounded-xl ${subSurfaceBg} gap-1`}>
                       {[
-                        { id: 'editor', label: '설교 필기장', icon: FileText },
-                        { id: 'handwriting', label: '펜 필기 → 텍스트', icon: PenTool },
-                        { id: 'mindmap', label: '설교 마인드맵', icon: GitBranch }
+                        { id: 'editor', label: '필기장', icon: FileText },
+                        { id: 'handwriting', label: '펜 필기', icon: PenTool },
+                        { id: 'mindmap', label: '마인드맵', icon: GitBranch }
                       ].map((tab) => {
                         const IconC = tab.icon;
                         return (
@@ -2451,11 +2452,14 @@ export default function Sermon({
                   )}
 
                   {noteWorkspaceTab === 'mindmap' && (
-                    <SermonMindMapView
-                      isDark={isDark}
-                      safeDay={safeDay}
-                      onQuickAddNode={handleQuickAddMindMapNode}
-                    />
+                    <SermonMindMapPro
+  isDark={isDark}
+  safeDay={safeDay}
+  date={date}
+  updateDay={updateDay}
+  onQuickAddNode={handleQuickAddMindMapNode}
+  videoId={activeYoutubeId}
+/>
                   )}
 
                   {/* 하단 실천 결단 & 목장/기도함 연동 바 */}
@@ -3041,11 +3045,14 @@ export default function Sermon({
                 )}
 
                 {cinemaHudTab === 'mindmap' && (
-                  <SermonMindMapView
-                    isDark={isDark}
-                    safeDay={safeDay}
-                    onQuickAddNode={handleQuickAddMindMapNode}
-                  />
+                  <SermonMindMapPro
+  isDark={isDark}
+  safeDay={safeDay}
+  date={date}
+  updateDay={updateDay}
+  onQuickAddNode={handleQuickAddMindMapNode}
+  videoId={activeYoutubeId}
+/>
                 )}
               </div>
             </div>

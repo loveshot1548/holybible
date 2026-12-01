@@ -17,6 +17,7 @@ import {
 import ChurchSketchIcon from '../components/ChurchSketchIcon';
 import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
+import ThanksDiaryBook from '../components/ThanksDiaryBook';
 
 // =====================================================================
 // 보안 표준화: AES-256 종단간 암호화 (구버전 Base64 호환)
@@ -102,6 +103,7 @@ export default function Diary({
 
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : systemDark;
 
+  const [isThanksBookOpen, setIsThanksBookOpen] = useState(false);
   const [secretThanks, setSecretThanks] = useState([]);
   const [showSendModal, setShowSendModal] = useState(false);
   const [selectedThanksItem, setSelectedThanksItem] = useState('');
@@ -532,7 +534,7 @@ export default function Diary({
                         )}
                         <button
                           type="button"
-                          onClick={() => openModal && openModal('thanks')}
+                          onClick={() => setIsThanksBookOpen(true)}
                           className={`text-[12px] font-bold ${textSub} hover:text-[#2563EB] flex items-center cursor-pointer`}
                         >
                           편집 <ChevronRight className="w-3.5 h-3.5" />
@@ -1084,6 +1086,16 @@ export default function Diary({
           </div>
         </div>
       )}
+
+      {/* 스프링 감사 다이어리 북 팝업 연동 */}
+      <ThanksDiaryBook
+        isOpen={isThanksBookOpen}
+        onClose={() => setIsThanksBookOpen(false)}
+        isDarkMode={isDark}
+        initialDate={getLocalToday()}
+        updateDay={updateDay}
+        currDay={currDay}
+      />
     </div>
   );
 }

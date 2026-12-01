@@ -237,9 +237,7 @@ const isGisangogi = (d) => {
   return (
     (m === 9 && dt >= 7 && dt <= 11) ||
     (m === 10 && dt >= 12 && dt <= 16) ||
-    (m === 11 && dt >= 2 && dt <= 6) ||
-    (m === 11 && dt >= 30) ||
-    (m === 12 && dt <= 4)
+    (m === 11 && dt >= 2 && dt <= 6)
   );
 };
 
@@ -3332,6 +3330,7 @@ export default function CompleteQtApp() {
             bibleNotes={bibleNotes}
             getArr={getArr}
             logUserAction={logUserAction}
+            updateDay={updateDay}
           />
         );
 
@@ -3870,6 +3869,11 @@ export default function CompleteQtApp() {
               'JerichoWalk',
               'jerichowalk',
               'jericho',
+              'diary',
+              'QT',
+              'qt',
+              'sermon',
+              'Sermon',
               'qtArchiveDetail',
               'jerusalem_tycoon',
               'Jerusalem_Tycoon',
