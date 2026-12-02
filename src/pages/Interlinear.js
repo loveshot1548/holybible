@@ -1,4 +1,4 @@
-// src/pages/Interlinear.js (PART 1 — Academic Morphology Engine · POS Spotlight · 1:1 Matrix)
+// src/pages/Interlinear.js (PART 1 — Auto-Clean Lexicon Parser · Real-time Korean Cache · 3-Way Word Card Sync)
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ChevronLeft,
@@ -9,7 +9,6 @@ import {
   Volume2,
   X,
   ExternalLink,
-  Copy,
   Check,
   Table2,
   Filter
@@ -108,9 +107,62 @@ BIBLE_66_BOOKS.forEach((b) => {
 });
 
 // =====================================================================
-// Strong's ID 정규화 및 100% 매칭 조회 엔진
+// Strong's ID 정규화 및 100% 매칭 + 비정상 사전 데이터 자동 정제 엔진
 // =====================================================================
 let cachedMasterStrongs = null;
+const AUTO_KO_CACHE_KEY = 'interlinear_auto_ko_cache_v1';
+
+const getAutoKoCache = () => {
+  try {
+    return JSON.parse(localStorage.getItem(AUTO_KO_CACHE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+};
+
+const saveAutoKoCache = (patch) => {
+  try {
+    const next = { ...getAutoKoCache(), ...patch };
+    localStorage.setItem(AUTO_KO_CACHE_KEY, JSON.stringify(next));
+  } catch (_) {}
+};
+
+// 깨진 영문 직역(properly, from g..., compare 등) 자동 감지 후 usage에서 복구
+const BROKEN_ENG_REGEX = /^(properly|figuratively|literally|from\s+[gh]\d+|compare\s|equivalent\s+to|same\s+as|akin\s+to|used\s+only|of\s+uncertain|a\s+primary|by\s+analogy|adverbially|impersonally|actively|objectively|or\s+into|원어\s*단어)/i;
+const BROKEN_KOR_SET = new Set(['원어 어휘', '제대로', '비유해서', '객관적으로', '적극적으로', '부사적으로', '아니면', '독주회', '싱크대', '수요일']);
+
+export const sanitizeEngGloss = (rawEng, rawUsage) => {
+  const cleanText = (s) =>
+    String(s || '')
+      .replace(/^["'\-+X\s]+|["'\s]+$/g, '')
+      .replace(/--/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const eng = cleanText(rawEng);
+  const usage = cleanText(rawUsage);
+
+  if (!eng || eng.toLowerCase() === 'n/a' || BROKEN_ENG_REGEX.test(eng) || eng.length > 42) {
+    if (usage) {
+      const picks = usage
+        .split(/[,;]+/)
+        .map((u) => cleanText(u))
+        .filter((u) => u && !/^x\s/i.test(u))
+        .slice(0, 2);
+      if (picks.length > 0) return picks.join(', ');
+    }
+  }
+  return eng || usage.split(/[,;]+/)[0]?.trim() || 'n/a';
+};
+
+export const sanitizeKoreanMeaning = (rawKor) => {
+  if (!rawKor || typeof rawKor !== 'string') return '';
+  const cleaned = rawKor.replace(/^["'\s]+|["'\s]+$/g, '').trim();
+  if (!/[가-힣]/.test(cleaned)) return '';
+  if (BROKEN_KOR_SET.has(cleaned)) return '';
+  if (/^[a-z0-9\s]+의\s*베이스/i.test(cleaned)) return '';
+  return cleaned;
+};
 
 export const getStrongsCandidates = (rawId) => {
   if (!rawId || typeof rawId !== 'string') return [];
@@ -344,20 +396,26 @@ export const getTheologicalGrammarInsight = (grammarRaw, isOT) => {
   return null;
 };
 
+// ★ 조사 중복(예: 우리, 우리의에게) 완벽 방지
 export const applyContextualCaseEnding = (baseKor, caseType, isOT) => {
-  if (!baseKor || baseKor === '원어 어휘') return baseKor;
+  if (!baseKor || !/[가-힣]/.test(baseKor) || baseKor === '번역 중...') return baseKor;
   const word = baseKor.trim();
+  if (word.includes(',') || word.includes('(') || word.endsWith('다') || word.endsWith('의') || word.endsWith('에게') || word.endsWith('에서')) {
+    return word;
+  }
 
   if (!isOT) {
-    if (caseType === 'G' && !word.endsWith('의')) return `${word}의`;
-    if (caseType === 'D' && !word.endsWith('에게') && !word.endsWith('에')) return `${word}에게`;
+    if (caseType === 'G') return `${word}의`;
+    if (caseType === 'D') return `${word}에게`;
     if (caseType === 'A') {
       const lastChar = word.charCodeAt(word.length - 1);
-      const hasBatchim = (lastChar - 0xac00) % 28 > 0;
-      if (!word.endsWith('을') && !word.endsWith('를')) return `${word}${hasBatchim ? '을' : '를'}`;
+      if (lastChar >= 0xac00 && lastChar <= 0xd7a3) {
+        const hasBatchim = (lastChar - 0xac00) % 28 > 0;
+        if (!word.endsWith('을') && !word.endsWith('를')) return `${word}${hasBatchim ? '을' : '를'}`;
+      }
     }
   }
-  if (isOT && caseType === 'CONSTRUCT' && !word.endsWith('의') && !word.includes('의')) {
+  if (isOT && caseType === 'CONSTRUCT') {
     return `${word}의`;
   }
   return word;
@@ -373,9 +431,9 @@ export const parseUnabridgedAcademicLexicon = (rawDesc, masterEntry, isOT) => {
   return {
     sourceName: isOT ? "BDB & Strong's Lexicon" : "Thayer's & Strong's Lexicon",
     root: rootFromMaster,
-    rawFull: desc || '등록된 원전 사전 텍스트가 없습니다.',
+    rawFull: desc || (masterEntry?.etym ? `${masterEntry.etym} / 주요 용례: ${masterEntry.usage || ''}` : '등록된 원전 사전 텍스트가 없습니다.'),
     etymology: (etymMatch && etymMatch[1]?.trim()) || masterEntry?.etym || '원어 고유 어근 (Primitive Root)',
-    meaning: (meaningMatch && meaningMatch[1]?.trim()) || masterEntry?.eng || '원문 문맥적 기본 정의',
+    meaning: (meaningMatch && meaningMatch[1]?.trim()) || sanitizeEngGloss(masterEntry?.eng, masterEntry?.usage) || '원문 문맥적 기본 정의',
     usage: (usageMatch && usageMatch[1]?.trim()) || masterEntry?.usage || '성경 본문 주요 번역 용례'
   };
 };
@@ -469,7 +527,7 @@ export default function Interlinear({
       return 'parallel';
     }
   });
-  const [posFilter, setPosFilter] = useState('all'); // 'all' | 'verb' | 'noun' | 'adjective' | 'pronoun' | 'particle'
+  const [posFilter, setPosFilter] = useState('all');
   const [krv4TxtDb, setKrv4TxtDb] = useState(() => (typeof window !== 'undefined' ? window.__GTC_KRV4_DB__ : null));
   const [easyBibleDb, setEasyBibleDb] = useState({});
   const [webBibleDb, setWebBibleDb] = useState({});
@@ -677,7 +735,6 @@ export default function Interlinear({
   const currentVerseObj = useMemo(() => getKrvVerseObjByNum(verse), [getKrvVerseObjByNum, verse]);
   const koVersePericope = currentVerseObj.pericope;
   const koVerseText = currentVerseObj.pureText || `${currentBookMeta.ko} ${chapter}장 ${verse}절`;
-
   const easyVerseText = useMemo(() => easyBibleDb[`${currentBookMeta.ko}-${chapter}-${verse}`] || '', [currentBookMeta.ko, chapter, verse, easyBibleDb]);
 
   const getWebVerseByNum = useCallback(
@@ -691,8 +748,6 @@ export default function Interlinear({
     return decodeHtmlEntities(words.map((w) => w.eng).filter((e) => e && e !== 'n/a' && e !== '-').join(' '));
   }, [words]);
   const literalVerseText = useMemo(() => assembleLiteralTranslation(words), [words]);
-
-  // 절 단위 딥리서치 형태론·구문론 통계 프로파일
   const morphoProfile = useMemo(() => buildVerseMorphoProfile(words, isOT), [words, isOT]);
 
   const paragraphContextVerses = useMemo(() => {
@@ -972,7 +1027,7 @@ export default function Interlinear({
       .catch(() => { cachedMasterStrongs = {}; setDictLoaded(true); });
   }, []);
 
-  // 원어 어절 & 학술 정밀 형태론 엔진 결합 로더
+  // ★ 원어 어절 로드 + 자동 정제 + 누락 한글 실시간 자동 번역 & 캐시
   useEffect(() => {
     if (!dictLoaded) return;
     let isMounted = true;
@@ -1014,13 +1069,13 @@ export default function Interlinear({
 
         let savedCustomNotes = {};
         try { savedCustomNotes = JSON.parse(localStorage.getItem('custom_lexicon_notes') || '{}'); } catch (_) {}
+        const autoKoCache = getAutoKoCache();
 
         const enrichedWords = wordsData.map((w) => {
           const sId = (w.strongs_id || '').trim().toUpperCase();
           const masterEntry = lookupStrongsMaster(cachedMasterStrongs, sId);
           const dbDict = dictMap.get(sId) || {};
 
-          // 학술 정밀 형태론 파싱 (접두사/어근/접미사 + 구문 역할 + 품사 컬러)
           const academicMorph = parseAcademicMorphology(w.grammar, isOT);
           const theologyInsight = getTheologicalGrammarInsight(w.grammar, isOT);
 
@@ -1028,16 +1083,20 @@ export default function Interlinear({
           const lemmaWord = (masterEntry.original || dbDict.original_word || inflectedWord).trim();
           const isInflectedDifferent = Boolean(lemmaWord && inflectedWord && lemmaWord !== inflectedWord);
 
-          let lemmaMeaning = masterEntry.korean || dbDict.meaning || '';
-          if (!lemmaMeaning || !/[가-힣]/.test(lemmaMeaning)) {
-            if (w.korean_trans && /[가-힣]/.test(w.korean_trans)) lemmaMeaning = w.korean_trans;
-            else if (masterEntry.usage && /[가-힣]/.test(masterEntry.usage)) lemmaMeaning = masterEntry.usage.split(',')[0].trim();
-            else lemmaMeaning = '원어 어휘';
-          }
+          const cleanEng = sanitizeEngGloss(masterEntry.eng || w.gloss, masterEntry.usage || w.korean_trans);
 
-          const contextualKorean = applyContextualCaseEnding(lemmaMeaning, academicMorph.caseCode, isOT);
+          let lemmaMeaning =
+            sanitizeKoreanMeaning(masterEntry.korean) ||
+            sanitizeKoreanMeaning(dbDict.meaning) ||
+            sanitizeKoreanMeaning(w.korean_trans) ||
+            sanitizeKoreanMeaning(autoKoCache[sId]) ||
+            '';
+
+          const needsAutoTranslate = !lemmaMeaning && cleanEng && cleanEng !== 'n/a';
+          const displayLemma = lemmaMeaning || cleanEng || '원어';
+
+          const contextualKorean = applyContextualCaseEnding(displayLemma, academicMorph.caseCode, isOT);
           const finalPron = masterEntry.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
-          const cleanEng = (masterEntry.eng || w.gloss || w.korean_trans || 'n/a').replace(/[[\]]/g, '').toLowerCase();
           const rawDescriptionText = dbDict.description || masterEntry.desc || w.dictionary_info || '';
           const unabridgedLexicon = parseUnabridgedAcademicLexicon(rawDescriptionText, masterEntry, isOT);
           const userCustomNote = savedCustomNotes[sId] || null;
@@ -1049,7 +1108,8 @@ export default function Interlinear({
             lemma: lemmaWord,
             isInflectedDifferent,
             korContextual: decodeHtmlEntities(userCustomNote?.translation || contextualKorean),
-            korLemma: decodeHtmlEntities(lemmaMeaning),
+            korLemma: decodeHtmlEntities(displayLemma),
+            needsAutoTranslate,
             pron: finalPron,
             eng: decodeHtmlEntities(cleanEng),
             grammarRaw: w.grammar || '',
@@ -1068,11 +1128,44 @@ export default function Interlinear({
 
         const uniqueMap = new Map();
         enrichedWords.forEach((w) => { if (!uniqueMap.has(w.word_order)) uniqueMap.set(w.word_order, w); });
+        const sortedList = Array.from(uniqueMap.values()).sort((a, b) => a.word_order - b.word_order);
 
         if (isMounted) {
-          const sortedList = Array.from(uniqueMap.values()).sort((a, b) => a.word_order - b.word_order);
           setWords(sortedList);
           if (sortedList.length > 0) setActiveWordOrder(sortedList[0].word_order);
+        }
+
+        // 누락된 한글 뜻이 있는 어절만 백그라운드 자동 번역 후 캐싱
+        const missingList = sortedList.filter((w) => w.needsAutoTranslate && !w.userCustomNote?.translation);
+        if (missingList.length > 0) {
+          const translatedEntries = await Promise.all(
+            missingList.map(async (w) => {
+              const ko = await fetchKoreanTranslation(w.eng, 'ko');
+              return { sId: w.strongs, wordOrder: w.word_order, ko: sanitizeKoreanMeaning(ko) || w.eng };
+            })
+          );
+          if (!isMounted) return;
+
+          const cachePatch = {};
+          const orderToKo = {};
+          translatedEntries.forEach((t) => {
+            if (/[가-힣]/.test(t.ko)) cachePatch[t.sId] = t.ko;
+            orderToKo[t.wordOrder] = t.ko;
+          });
+          if (Object.keys(cachePatch).length > 0) saveAutoKoCache(cachePatch);
+
+          setWords((prev) =>
+            prev.map((w) => {
+              const autoKo = orderToKo[w.word_order];
+              if (!autoKo || w.userCustomNote?.translation) return w;
+              return {
+                ...w,
+                korLemma: autoKo,
+                korContextual: applyContextualCaseEnding(autoKo, w.academicMorph?.caseCode, isOT),
+                needsAutoTranslate: false
+              };
+            })
+          );
         }
       } catch (_) {
         if (isMounted) setWords([]);
@@ -1189,34 +1282,95 @@ export default function Interlinear({
     showToast('논문용 1:1 형태론·구문론 분석표(Markdown)가 복사되었습니다.');
   }, [currentBookMeta.ko, chapter, verse, koVerseText, webVerseText, enVerseText, words, showToast]);
 
+  // ★ 3종 단어카드(QT · 예배노트 · 감사 다이어리) 통합 저장 엔진
+  const buildWordCardPayload = useCallback(
+    (word) => ({
+      id: `wc_${Date.now()}_${word.strongs}`,
+      strongs: word.strongs,
+      inflected: word.inflected,
+      lemma: word.lemma,
+      pron: word.pron,
+      kor: word.korContextual,
+      eng: word.eng,
+      grammar: word.grammarDecoded,
+      role: word.academicMorph?.syntacticRole || '',
+      ref: `${currentBookMeta.ko} ${chapter}:${verse}`,
+      isOT,
+      savedAt: new Date().toISOString()
+    }),
+    [currentBookMeta.ko, chapter, verse, isOT]
+  );
+
   const handleInsertToQT = useCallback(
     (word) => {
-      const today = new Date().toISOString().split('T')[0];
+      const o = new Date().getTimezoneOffset() * 60000;
+      const today = new Date(Date.now() - o).toISOString().split('T')[0];
       try {
+        const card = buildWordCardPayload(word);
+        const cardsKey = `word_cards_qt_${today}`;
+        const prevCards = JSON.parse(localStorage.getItem(cardsKey) || '[]');
+        localStorage.setItem(cardsKey, JSON.stringify([card, ...prevCards.filter((c) => c.strongs !== card.strongs)]));
+
         const allQt = JSON.parse(localStorage.getItem('qt_daily') || '{}');
         const todayData = allQt[today] || {};
-        const insightText = `\n[원어묵상] ${word.inflected} (${word.lemma}, ${word.strongs}): ${word.korContextual} (${word.eng}) — ${word.grammarDecoded} [${word.academicMorph?.syntacticRole}]\n`;
+        const insightText = `\n[원어카드 · ${card.ref}] ${card.inflected} (${card.strongs}) — ${card.kor} (${card.eng}) | ${card.grammar}\n`;
         allQt[today] = { ...todayData, qtMeditation: (todayData.qtMeditation || '') + insightText };
         localStorage.setItem('qt_daily', JSON.stringify(allQt));
-        showToast('오늘 QT 묵상에 원어 연구 내용이 담겼습니다.');
+        window.dispatchEvent(new Event('storage'));
+        showToast('오늘 QT 묵상에 원어 단어카드가 삽입되었습니다.');
       } catch (_) {}
     },
-    [showToast]
+    [buildWordCardPayload, showToast]
   );
 
   const handleInsertToSermon = useCallback(
     (word) => {
-      const today = new Date().toISOString().split('T')[0];
+      const o = new Date().getTimezoneOffset() * 60000;
+      const today = new Date(Date.now() - o).toISOString().split('T')[0];
       try {
+        const card = buildWordCardPayload(word);
+        const cardsKey = `word_cards_sermon_${today}`;
+        const prevCards = JSON.parse(localStorage.getItem(cardsKey) || '[]');
+        localStorage.setItem(cardsKey, JSON.stringify([card, ...prevCards.filter((c) => c.strongs !== card.strongs)]));
+
         const allDaily = JSON.parse(localStorage.getItem('days_data') || '{}');
         const todayData = allDaily[today] || {};
-        const insightHtml = `<p><b>[원어강해] ${word.inflected} (${word.lemma}, ${word.strongs})</b>: ${word.korContextual} (${word.eng}) — <i>${word.grammarDecoded}</i> (${word.academicMorph?.syntacticRole})</p>`;
+        const insightHtml = `<p><b>[원어카드 · ${card.ref}] ${card.inflected} (${card.strongs})</b>: ${card.kor} (${card.eng}) — <i>${card.grammar}</i></p>`;
         allDaily[today] = { ...todayData, sermonNotes: (todayData.sermonNotes || '') + insightHtml };
         localStorage.setItem('days_data', JSON.stringify(allDaily));
-        showToast('예배 설교노트에 원어 강해가 반영되었습니다.');
+        window.dispatchEvent(new Event('storage'));
+        showToast('예배 설교노트에 원어 단어카드가 삽입되었습니다.');
       } catch (_) {}
     },
-    [showToast]
+    [buildWordCardPayload, showToast]
+  );
+
+  const handleInsertToDiary = useCallback(
+    (word) => {
+      const o = new Date().getTimezoneOffset() * 60000;
+      const today = new Date(Date.now() - o).toISOString().split('T')[0];
+      try {
+        const card = buildWordCardPayload(word);
+        const cardsKey = `thanks_book_word_cards_${today}`;
+        const prevCards = JSON.parse(localStorage.getItem(cardsKey) || '[]');
+        localStorage.setItem(cardsKey, JSON.stringify([card, ...prevCards.filter((c) => c.strongs !== card.strongs)]));
+
+        const pageKey = `thanks_book_page_${today}`;
+        const prevPage = JSON.parse(localStorage.getItem(pageKey) || 'null') || {
+          thanksItems: [{ id: 't1', text: '', purpose: 'spirit' }],
+          graceQuote: '',
+          freeMemo: '',
+          mood: '감사',
+          mcheyneDone: [false, false, false, false]
+        };
+        const cardLine = `[원어카드 · ${card.ref}] ${card.inflected} (${card.strongs}) : ${card.kor} (${card.eng}) — ${card.grammar}`;
+        prevPage.freeMemo = prevPage.freeMemo ? `${prevPage.freeMemo}\n${cardLine}` : cardLine;
+        localStorage.setItem(pageKey, JSON.stringify(prevPage));
+        window.dispatchEvent(new Event('storage'));
+        showToast('감사 다이어리에 원어 단어카드가 담겼습니다.');
+      } catch (_) {}
+    },
+    [buildWordCardPayload, showToast]
   );
 // ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
 // ==================== PART 2 시작 ====================
@@ -1440,7 +1594,7 @@ export default function Interlinear({
                 ))}
               </div>
 
-              {/* ★ 품사별 컬러 스포트라이트 필터 바 */}
+              {/* 품사별 컬러 스포트라이트 필터 바 */}
               <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar pt-0.5">
                 <span className={`text-[10.5px] font-bold ${textSub} flex items-center gap-1 mr-1 shrink-0`}>
                   <Filter className="w-3 h-3" /> 품사
@@ -1499,7 +1653,6 @@ export default function Interlinear({
                     </button>
                   </div>
 
-                  {/* 히브리어 복합 형태소 분해(접두사+어근+접미사) 표시 */}
                   {activeWordObj.academicMorph?.morphemes?.length > 1 && (
                     <div className="flex items-center gap-1 flex-wrap text-[10.5px]">
                       <span className={`${textSub} font-bold`}>형태소 분해:</span>
@@ -1729,7 +1882,7 @@ export default function Interlinear({
                 )}
               </div>
 
-              {/* 원어 원문 뷰어 (품사별 컬러 스포트라이트 연동) */}
+              {/* 원어 원문 뷰어 */}
               <div className={`pt-2.5 border-t ${borderClass} space-y-2`}>
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className={`text-[11px] font-mono font-bold ${textSub}`}>
@@ -1793,7 +1946,7 @@ export default function Interlinear({
               </div>
             </section>
 
-            {/* ★ 딥리서치 형태론·구문론 분석 요약 카드 */}
+            {/* 딥리서치 형태론·구문론 분석 요약 카드 */}
             {!isLoading && words.length > 0 && (
               <section className={`${surfaceBg} rounded-xl border ${borderClass} p-3 space-y-2`}>
                 <div className="flex items-center justify-between">
@@ -2293,7 +2446,7 @@ export default function Interlinear({
         </div>
       )}
 
-      {/* 원어 단어 심층 렉시콘 모달 */}
+      {/* 원어 단어 심층 렉시콘 모달 (3종 단어카드 연동 버튼 포함) */}
       {selectedWordDetail && (
         <div
           onClick={() => setSelectedWordDetail(null)}
@@ -2454,20 +2607,28 @@ export default function Interlinear({
               )}
             </div>
 
-            <div className={`pt-2.5 mt-2 border-t ${borderClass} grid grid-cols-2 gap-2 shrink-0`}>
+            {/* ★ 3종 단어카드 삽입 버튼 (QT · 예배노트 · 감사 다이어리) */}
+            <div className={`pt-2.5 mt-2 border-t ${borderClass} grid grid-cols-3 gap-1.5 shrink-0`}>
               <button
                 type="button"
                 onClick={() => handleInsertToQT(selectedWordDetail)}
-                className="py-2.5 rounded-xl bg-[#0D9488] text-white font-bold text-[12.5px] cursor-pointer"
+                className="py-2.5 rounded-xl bg-[#0D9488] text-white font-bold text-[12px] cursor-pointer whitespace-nowrap"
               >
-                QT 묵상에 삽입
+                QT 카드 삽입
               </button>
               <button
                 type="button"
                 onClick={() => handleInsertToSermon(selectedWordDetail)}
-                className="py-2.5 rounded-xl bg-[#2563EB] text-white font-bold text-[12.5px] cursor-pointer"
+                className="py-2.5 rounded-xl bg-[#2563EB] text-white font-bold text-[12px] cursor-pointer whitespace-nowrap"
               >
-                설교노트에 삽입
+                설교노트 삽입
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertToDiary(selectedWordDetail)}
+                className="py-2.5 rounded-xl bg-[#D97706] text-white font-bold text-[12px] cursor-pointer whitespace-nowrap"
+              >
+                감사다이어리
               </button>
             </div>
           </div>

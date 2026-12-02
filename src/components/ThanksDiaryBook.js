@@ -1,5 +1,5 @@
 // src/components/ThanksDiaryBook.js
-// 글로벌 상용급 스프링 감사 다이어리 (Hooks 순서 오류 수정 완료 · 사이드바 능동형 정렬 · 풀사이즈 노트 · 실사 SVG 메탈 스프링 · 진짜 3D 책장 넘김 · 월간 캘린더 · 통합 검색 · Top 3 · 손글씨 변환 · 10종 필기)
+// 글로벌 상용급 스프링 감사 다이어리 (원어 단어카드 연동 · 사이드바 능동형 정렬 · 풀사이즈 노트 · 실사 SVG 메탈 스프링 · 진짜 3D 책장 넘김 · 월간 캘린더 · 통합 검색 · Top 3 · 손글씨 변환 · 10종 필기)
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ChevronLeft,
@@ -20,7 +20,9 @@ import {
   CalendarCheck,
   Calendar as CalendarIcon,
   Search,
-  Target
+  Target,
+  Volume2,
+  BookOpen
 } from 'lucide-react';
 import CryptoJS from 'crypto-js';
 import { BIBLE_66_CANON } from '../pages/BibleKnowledgeGalaxy';
@@ -32,7 +34,7 @@ import {
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
-// 1. 암호화 · 성경 자동완성 · 손글씨 획 인식 엔진
+// 1. 암호화 · 성경 자동완성 · 손글씨 획 인식 · 원어 발음 엔진
 // =====================================================================
 const CHAT_SECRET_KEY = process.env.REACT_APP_CHAT_SECRET || 'tree-secret-key-2026';
 const ENC_PREFIX_V2 = 'ENC_GTC_v2::';
@@ -66,6 +68,18 @@ const decryptField = (cipherText) => {
     }
   }
   return cipherText;
+};
+
+const speakWordCardAudio = (text, isOT = true) => {
+  try {
+    if (!('speechSynthesis' in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const clean = String(text).replace(/[\u0591-\u05AF]/g, '');
+    const utterance = new SpeechSynthesisUtterance(clean);
+    utterance.lang = isOT ? 'he-IL' : 'el-GR';
+    utterance.rate = 0.85;
+    window.speechSynthesis.speak(utterance);
+  } catch (_) {}
 };
 
 async function recognizeKoreanStrokes(strokes, width, height) {
@@ -248,7 +262,7 @@ const INK_COLORS = [
 ];
 
 const DEFAULT_LEFT_BLOCKS = ['spirit', 'dailyThanks', 'top3', 'graceQuote'];
-const DEFAULT_RIGHT_BLOCKS = ['recurring', 'dailyPrayer', 'memoHandwriting'];
+const DEFAULT_RIGHT_BLOCKS = ['recurring', 'dailyPrayer', 'wordCards', 'memoHandwriting'];
 
 const HANJI_NOISE_URI =
   "data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.09'/%3E%3C/svg%3E";
@@ -369,6 +383,10 @@ export default function ThanksDiaryBook({
   const [purposeFilter, setPurposeFilter] = useState('all');
   const [toastMsg, setToastMsg] = useState('');
 
+  // 원어 단어카드 연동 상태
+  const [wordCards, setWordCards] = useState([]);
+  const [selectedWordCard, setSelectedWordCard] = useState(null);
+
   const [leftOrder, setLeftOrder] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('thanks_book_left_order_v3') || 'null');
@@ -381,7 +399,9 @@ export default function ThanksDiaryBook({
   const [rightOrder, setRightOrder] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('thanks_book_right_order_v3') || 'null');
-      if (Array.isArray(saved) && saved.length > 0) return saved;
+      if (Array.isArray(saved) && saved.length > 0) {
+        return DEFAULT_RIGHT_BLOCKS.every((b) => saved.includes(b)) ? saved : DEFAULT_RIGHT_BLOCKS;
+      }
     } catch (_) {}
     return DEFAULT_RIGHT_BLOCKS;
   });
@@ -484,9 +504,42 @@ export default function ThanksDiaryBook({
     }
   }, []);
 
+  const loadWordCardsForDate = useCallback((targetDate) => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`thanks_book_word_cards_${targetDate}`) || '[]');
+      setWordCards(Array.isArray(saved) ? saved : []);
+    } catch {
+      setWordCards([]);
+    }
+  }, []);
+
+  const handleRemoveWordCard = useCallback((cardId) => {
+    setWordCards((prev) => {
+      const next = prev.filter((c) => c.id !== cardId);
+      try {
+        localStorage.setItem(`thanks_book_word_cards_${currentDate}`, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+    setSelectedWordCard((curr) => (curr && curr.id === cardId ? null : curr));
+    showToast('원어 단어카드가 삭제되었습니다.');
+  }, [currentDate, showToast]);
+
+  // 원어성경에서 단어카드 삽입 시 실시간 동기화
+  useEffect(() => {
+    if (!isOpen) return;
+    const onStorageSync = () => {
+      loadWordCardsForDate(currentDate);
+      loadPersonalPrayers();
+    };
+    window.addEventListener('storage', onStorageSync);
+    return () => window.removeEventListener('storage', onStorageSync);
+  }, [isOpen, currentDate, loadWordCardsForDate, loadPersonalPrayers]);
+
   useEffect(() => {
     if (!isOpen) return;
     loadPersonalPrayers();
+    loadWordCardsForDate(currentDate);
 
     let dayRec = {};
     let routines = [];
@@ -565,7 +618,7 @@ export default function ThanksDiaryBook({
         img.src = savedInk;
       }
     }
-  }, [isOpen, currentDate, initialDate, currDay, loadPersonalPrayers]);
+  }, [isOpen, currentDate, initialDate, currDay, loadPersonalPrayers, loadWordCardsForDate]);
 
   const saveDiaryData = useCallback(
     (updater) => {
@@ -1560,6 +1613,81 @@ export default function ThanksDiaryBook({
       );
     }
 
+    if (blockId === 'wordCards') {
+      return renderBlockWrapper(
+        side,
+        blockId,
+        `오늘의 원어 단어카드 (${wordCards.length})`,
+        '#2563EB',
+        <span className="text-[10px] font-bold text-[#2563EB] flex items-center gap-1 shrink-0 whitespace-nowrap">
+          <BookOpen className="w-3 h-3" /> 원어성경 연동
+        </span>,
+        wordCards.length === 0 ? (
+          <p className={`text-[11.5px] ${txtSub} leading-relaxed`}>
+            원어성경에서 단어 터치 후 <b className="text-[#D97706]">[감사다이어리]</b> 버튼을 누르면 이곳에 원어 단어카드가 담깁니다.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {wordCards.map((card) => (
+              <div
+                key={card.id}
+                onClick={() => setSelectedWordCard(card)}
+                className={`p-2.5 rounded-xl border ${borderCol} ${headerBg} cursor-pointer hover:border-[#2563EB] transition-colors flex flex-col justify-between gap-1`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-[#2563EB]/15 text-[#2563EB]">
+                    {card.strongs}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        speakWordCardAudio(card.inflected, card.isOT);
+                      }}
+                      className={`p-0.5 ${txtSub} hover:text-[#2563EB] cursor-pointer`}
+                      title="원어 발음 듣기"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveWordCard(card.id);
+                      }}
+                      className={`p-0.5 ${txtSub} hover:text-rose-500 cursor-pointer`}
+                      title="카드 삭제"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <span
+                    style={{
+                      fontFamily: card.isOT ? "'SBL Hebrew', serif" : "'SBL Greek', serif",
+                      direction: card.isOT ? 'rtl' : 'ltr'
+                    }}
+                    className="text-[19px] font-bold truncate"
+                  >
+                    {card.inflected}
+                  </span>
+                  <span className="text-[12.5px] font-bold text-[#0D9488] truncate">{card.kor}</span>
+                </div>
+
+                <div className={`flex items-center justify-between text-[10.5px] ${txtSub}`}>
+                  <span className="font-mono truncate">{card.eng}</span>
+                  <span className="shrink-0 ml-1">{card.ref}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      );
+    }
+
     if (blockId === 'memoHandwriting') {
       return renderBlockWrapper(
         side,
@@ -1615,7 +1743,7 @@ export default function ThanksDiaryBook({
           </div>
         ) : (
           <textarea
-            rows={5}
+            rows={4}
             value={diaryData.freeMemo}
             onChange={(e) => saveDiaryData((p) => ({ ...p, freeMemo: e.target.value }))}
             onKeyDown={(e) => handleBibleSpaceAutoComplete(e, 'freeMemo')}
@@ -2082,6 +2210,64 @@ export default function ThanksDiaryBook({
           })}
         </div>
       </div>
+
+      {/* 원어 단어카드 상세 팝업 */}
+      {selectedWordCard && (
+        <div onClick={() => setSelectedWordCard(null)} className="absolute inset-0 z-[155] bg-black/55 flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-sm rounded-2xl border ${borderCol} ${headerBg} p-4 space-y-3 shadow-2xl`}>
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-mono font-bold text-[#2563EB]">
+                {selectedWordCard.strongs} · {selectedWordCard.ref}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => speakWordCardAudio(selectedWordCard.inflected, selectedWordCard.isOT)}
+                  className={`p-1.5 rounded-lg ${subBg} cursor-pointer`}
+                  title="원어 발음 듣기"
+                >
+                  <Volume2 className="w-4 h-4 text-[#2563EB]" />
+                </button>
+                <button type="button" onClick={() => setSelectedWordCard(null)} className={`p-1.5 rounded-lg ${subBg} cursor-pointer`}>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className={`p-3 rounded-xl ${subBg} space-y-1 text-center`}>
+              <span
+                style={{
+                  fontFamily: selectedWordCard.isOT ? "'SBL Hebrew', serif" : "'SBL Greek', serif",
+                  direction: selectedWordCard.isOT ? 'rtl' : 'ltr'
+                }}
+                className="text-[28px] font-bold block"
+              >
+                {selectedWordCard.inflected}
+              </span>
+              {selectedWordCard.pron && (
+                <span className={`text-[12px] font-mono ${txtSub} block`}>{selectedWordCard.pron}</span>
+              )}
+              <span className="text-[15px] font-bold text-[#0D9488] block pt-1">
+                {selectedWordCard.kor} <span className={`font-mono text-[12px] ${txtSub}`}>({selectedWordCard.eng})</span>
+              </span>
+            </div>
+
+            <div className={`p-3 rounded-xl border ${borderCol} space-y-1 text-[12.5px]`}>
+              <p><span className={`font-bold ${txtSub}`}>원형: </span><b>{selectedWordCard.lemma}</b></p>
+              {selectedWordCard.grammar && <p><span className={`font-bold ${txtSub}`}>문법: </span>{selectedWordCard.grammar}</p>}
+              {selectedWordCard.role && <p><span className={`font-bold ${txtSub}`}>구문 역할: </span>{selectedWordCard.role}</p>}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleRemoveWordCard(selectedWordCard.id)}
+              className="w-full py-2 rounded-xl border border-rose-500/30 text-rose-500 text-[12px] font-bold cursor-pointer"
+            >
+              이 단어카드 삭제
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 월간 미니 캘린더 */}
       {showCalendarModal && (
