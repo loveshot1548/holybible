@@ -1,53 +1,93 @@
-// src/metaverse/voxel/VoxelEngine.js (Official LEGO ABS Color & Glossy Brick Engine)
+// src/metaverse/voxel/VoxelEngine.js
+// True LEGO ABS Brick Engine · 3D Rotated AABB Collision & Stacking · Glossy Injection-Molded Textures
 import * as THREE from 'three';
 
 // =====================================================================
-// 1. 정품 LEGO ABS 공식 컬러 팔레트 34종 (탁한 색감 완전 제거)
+// 1. 정품 LEGO 브릭 규격 & 공식 ABS 컬러 팔레트
 // =====================================================================
+export const STUD_UNIT = 0.5;
+
+export const LEGO_PART_SHAPES = [
+  { id: 'brick_1x1', label: '1×1 브릭', sx: 1, sz: 1, h: 0.6, studs: true },
+  { id: 'brick_1x2', label: '1×2 브릭', sx: 2, sz: 1, h: 0.6, studs: true },
+  { id: 'brick_1x4', label: '1×4 브릭', sx: 4, sz: 1, h: 0.6, studs: true },
+  { id: 'brick_2x2', label: '2×2 브릭', sx: 2, sz: 2, h: 0.6, studs: true },
+  { id: 'brick_2x4', label: '2×4 브릭', sx: 4, sz: 2, h: 0.6, studs: true },
+  { id: 'plate_2x2', label: '2×2 플레이트', sx: 2, sz: 2, h: 0.24, studs: true },
+  { id: 'plate_2x4', label: '2×4 플레이트', sx: 4, sz: 2, h: 0.24, studs: true },
+  { id: 'tile_2x2', label: '2×2 유광타일', sx: 2, sz: 2, h: 0.20, studs: false },
+  { id: 'slope_2x2', label: '경사 지붕', sx: 2, sz: 2, h: 0.6, studs: true },
+  { id: 'arch_1x4', label: '아치 문틀', sx: 4, sz: 1, h: 0.9, studs: true },
+  { id: 'window_1x2', label: '유리 창문', sx: 2, sz: 1, h: 0.9, studs: true },
+  { id: 'round_1x1', label: '원통 기둥', sx: 1, sz: 1, h: 0.6, studs: true }
+];
+
+export const LEGO_SHAPE_MAP = LEGO_PART_SHAPES.reduce((acc, s) => {
+  acc[s.id] = s;
+  return acc;
+}, {});
+
+export const LEGO_COLOR_PALETTE = [
+  { id: 'red', label: '레드', hex: '#D01012' },
+  { id: 'blue', label: '블루', hex: '#0055BF' },
+  { id: 'yellow', label: '옐로우', hex: '#F2CD37' },
+  { id: 'white', label: '화이트', hex: '#F4F6F8' },
+  { id: 'black', label: '블랙', hex: '#1B1E23' },
+  { id: 'green', label: '그린', hex: '#237841' },
+  { id: 'bright_green', label: '라임', hex: '#2ECC71' },
+  { id: 'orange', label: '오렌지', hex: '#FE8A18' },
+  { id: 'pink', label: '핑크', hex: '#F472B6' },
+  { id: 'sky', label: '스카이', hex: '#38BDF8' },
+  { id: 'tan', label: '베이지', hex: '#E4CD9E' },
+  { id: 'nougat', label: '우드', hex: '#C67B42' },
+  { id: 'brown', label: '브라운', hex: '#6F3E21' },
+  { id: 'l_grey', label: '그레이', hex: '#A0A5A9' }
+];
+
 export const BLOCK_CATALOG = [
-  // 지형 (10종) — 레고 브라이트 그린 · 탄(샌드) · 트랜스 블루
-  { id: 'grass', cat: '지형', label: '레고잔디', icon: '🟩', color: '#237841', accent: '#185A2F', hi: '#329B56', drop: 'dirt', hp: 1, roughness: 0.22 },
-  { id: 'dirt', cat: '지형', label: '브라운흙', icon: '🟫', color: '#7C4728', accent: '#5B321A', hi: '#965934', drop: 'dirt', hp: 1, roughness: 0.24 },
-  { id: 'farm_soil', cat: '지형', label: '마른텃밭', icon: '🌱', color: '#6B3E23', accent: '#4C2A16', hi: '#824E2E', drop: 'dirt', hp: 1, roughness: 0.26 },
-  { id: 'wet_soil', cat: '지형', label: '젖은텃밭', icon: '💧', color: '#452512', accent: '#2D1609', hi: '#59321A', drop: 'dirt', hp: 1, roughness: 0.16 },
-  { id: 'sand', cat: '지형', label: '탄브릭길', icon: '🟨', color: '#E4CD9E', accent: '#CBB07A', hi: '#F2E0BA', drop: 'sand', hp: 1, roughness: 0.22 },
-  { id: 'water', cat: '지형', label: '투명물브릭', icon: '🌊', color: '#2BA8E0', accent: '#0E7EB5', hi: '#6FD1F8', transparent: true, opacity: 0.78, hp: 1, roughness: 0.08 },
-  { id: 'leaf', cat: '지형', label: '나뭇잎브릭', icon: '🌿', color: '#1E824C', accent: '#145E35', hi: '#2ECC71', drop: 'wood', hp: 1, roughness: 0.20 },
-  { id: 'blossom', cat: '지형', label: '핑크벚꽃', icon: '🌸', color: '#F48FB1', accent: '#E05A8A', hi: '#F9B8CE', drop: 'wood', hp: 1, roughness: 0.20 },
-  { id: 'cobble', cat: '지형', label: '라이트그레이', icon: '🪨', color: '#A0A5A9', accent: '#7D8287', hi: '#BDC2C6', drop: 'stone', hp: 2, roughness: 0.22 },
-  { id: 'hay_block', cat: '지형', label: '골드건초', icon: '🌾', color: '#F2B830', accent: '#D09518', hi: '#FBD25E', drop: 'straw', hp: 1, roughness: 0.24 },
+  // 지형 (10종)
+  { id: 'grass', cat: '지형', label: '레고잔디', icon: '🟩', color: '#237841', accent: '#185A2F', hi: '#329B56', drop: 'dirt', hp: 1, roughness: 0.18 },
+  { id: 'dirt', cat: '지형', label: '브라운흙', icon: '🟫', color: '#7C4728', accent: '#5B321A', hi: '#965934', drop: 'dirt', hp: 1, roughness: 0.20 },
+  { id: 'farm_soil', cat: '지형', label: '마른텃밭', icon: '🌱', color: '#6B3E23', accent: '#4C2A16', hi: '#824E2E', drop: 'dirt', hp: 1, roughness: 0.22 },
+  { id: 'wet_soil', cat: '지형', label: '젖은텃밭', icon: '💧', color: '#452512', accent: '#2D1609', hi: '#59321A', drop: 'dirt', hp: 1, roughness: 0.14 },
+  { id: 'sand', cat: '지형', label: '탄브릭길', icon: '🟨', color: '#E4CD9E', accent: '#CBB07A', hi: '#F2E0BA', drop: 'sand', hp: 1, roughness: 0.18 },
+  { id: 'water', cat: '지형', label: '투명물브릭', icon: '🌊', color: '#38BDF8', accent: '#0284C7', hi: '#BAE6FD', transparent: true, opacity: 0.72, hp: 1, roughness: 0.06 },
+  { id: 'leaf', cat: '지형', label: '나뭇잎브릭', icon: '🌿', color: '#1E824C', accent: '#145E35', hi: '#2ECC71', drop: 'wood', hp: 1, roughness: 0.16 },
+  { id: 'blossom', cat: '지형', label: '핑크벚꽃', icon: '🌸', color: '#F48FB1', accent: '#E05A8A', hi: '#F9B8CE', drop: 'wood', hp: 1, roughness: 0.16 },
+  { id: 'cobble', cat: '지형', label: '라이트그레이', icon: '🪨', color: '#A0A5A9', accent: '#7D8287', hi: '#BDC2C6', drop: 'stone', hp: 2, roughness: 0.18 },
+  { id: 'hay_block', cat: '지형', label: '골드건초', icon: '🌾', color: '#F2B830', accent: '#D09518', hi: '#FBD25E', drop: 'straw', hp: 1, roughness: 0.20 },
 
   // 광석 & 지하 (5종)
-  { id: 'ore_coal', cat: '광석', label: '석탄광석', icon: '⬛', color: '#5A6066', accent: '#1B1E22', hi: '#787F87', drop: 'coal', hp: 2, roughness: 0.24 },
-  { id: 'ore_iron', cat: '광석', label: '철광석', icon: '🔩', color: '#646A70', accent: '#D4A57B', hi: '#8A9199', drop: 'iron', hp: 3, roughness: 0.22 },
-  { id: 'ore_gold', cat: '광석', label: '황금광석', icon: '✨', color: '#646A70', accent: '#F2CD37', hi: '#FFE566', drop: 'gold', hp: 3, roughness: 0.18 },
-  { id: 'ore_crystal', cat: '광석', label: '자수정원석', icon: '💎', color: '#5B4B7A', accent: '#A855F7', hi: '#D8B4FE', drop: 'crystal', hp: 3, emissive: '#9333EA', emissiveIntensity: 0.55, roughness: 0.14 },
-  { id: 'bedrock', cat: '광석', label: '블랙암반', icon: '🌑', color: '#1F2329', accent: '#111418', hi: '#323842', unbreakable: true, hp: 99, roughness: 0.28 },
+  { id: 'ore_coal', cat: '광석', label: '석탄광석', icon: '⬛', color: '#5A6066', accent: '#1B1E22', hi: '#787F87', drop: 'coal', hp: 2, roughness: 0.20 },
+  { id: 'ore_iron', cat: '광석', label: '철광석', icon: '🔩', color: '#646A70', accent: '#D4A57B', hi: '#8A9199', drop: 'iron', hp: 3, roughness: 0.18 },
+  { id: 'ore_gold', cat: '광석', label: '황금광석', icon: '✨', color: '#646A70', accent: '#F2CD37', hi: '#FFE566', drop: 'gold', hp: 3, roughness: 0.14 },
+  { id: 'ore_crystal', cat: '광석', label: '자수정원석', icon: '💎', color: '#5B4B7A', accent: '#A855F7', hi: '#D8B4FE', drop: 'crystal', hp: 3, emissive: '#9333EA', emissiveIntensity: 0.55, roughness: 0.12 },
+  { id: 'bedrock', cat: '광석', label: '블랙암반', icon: '🌑', color: '#1F2329', accent: '#111418', hi: '#323842', unbreakable: true, hp: 99, roughness: 0.24 },
 
-  // 벽체 (7종) — 순백색 · 웜 탄 · 레고 다크그레이 · 브라이트 벽돌
-  { id: 'ivory_wall', cat: '벽체', label: '화이트브릭', icon: '⬜', color: '#F4F6F8', accent: '#D6DCE2', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.18 },
-  { id: 'stucco', cat: '벽체', label: '크림브릭', icon: '🏛️', color: '#EFE2C6', accent: '#D5C39E', hi: '#FAF1DD', drop: 'stone', hp: 2, roughness: 0.20 },
-  { id: 'temba_wood', cat: '벽체', label: '누가우드', icon: '🪵', color: '#C67B42', accent: '#9A592A', hi: '#DC9258', drop: 'wood', hp: 2, roughness: 0.20 },
-  { id: 'stone', cat: '벽체', label: '다크그레이', icon: '🧱', color: '#6C7278', accent: '#50555B', hi: '#868D94', drop: 'stone', hp: 2, roughness: 0.22 },
-  { id: 'mossy_stone', cat: '벽체', label: '샌드그린벽', icon: '🪴', color: '#789A82', accent: '#5A7B64', hi: '#94B69E', drop: 'stone', hp: 2, roughness: 0.22 },
-  { id: 'brick', cat: '벽체', label: '다크레드벽', icon: '🧱', color: '#9B2323', accent: '#751616', hi: '#BA3636', drop: 'stone', hp: 2, roughness: 0.20 },
-  { id: 'granite', cat: '벽체', label: '슬레이트벽', icon: '🪨', color: '#4B5563', accent: '#333B46', hi: '#647080', drop: 'stone', hp: 3, roughness: 0.22 },
+  // 벽체 (7종)
+  { id: 'ivory_wall', cat: '벽체', label: '화이트브릭', icon: '⬜', color: '#F4F6F8', accent: '#D6DCE2', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.14 },
+  { id: 'stucco', cat: '벽체', label: '크림브릭', icon: '🏛️', color: '#EFE2C6', accent: '#D5C39E', hi: '#FAF1DD', drop: 'stone', hp: 2, roughness: 0.16 },
+  { id: 'temba_wood', cat: '벽체', label: '누가우드', icon: '🪵', color: '#C67B42', accent: '#9A592A', hi: '#DC9258', drop: 'wood', hp: 2, roughness: 0.16 },
+  { id: 'stone', cat: '벽체', label: '다크그레이', icon: '🧱', color: '#6C7278', accent: '#50555B', hi: '#868D94', drop: 'stone', hp: 2, roughness: 0.18 },
+  { id: 'mossy_stone', cat: '벽체', label: '샌드그린벽', icon: '🪴', color: '#789A82', accent: '#5A7B64', hi: '#94B69E', drop: 'stone', hp: 2, roughness: 0.18 },
+  { id: 'brick', cat: '벽체', label: '다크레드벽', icon: '🧱', color: '#9B2323', accent: '#751616', hi: '#BA3636', drop: 'stone', hp: 2, roughness: 0.16 },
+  { id: 'granite', cat: '벽체', label: '슬레이트벽', icon: '🪨', color: '#4B5563', accent: '#333B46', hi: '#647080', drop: 'stone', hp: 3, roughness: 0.18 },
 
   // 바닥/타일 (6종)
-  { id: 'marble', cat: '바닥', label: '화이트타일', icon: '◻️', color: '#F1F5F9', accent: '#CBD5E1', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.14 },
-  { id: 'porcelain', cat: '바닥', label: '그레이타일', icon: '🔳', color: '#94A3B8', accent: '#64748B', hi: '#B4C1D0', drop: 'stone', hp: 2, roughness: 0.16 },
-  { id: 'plank', cat: '바닥', label: '우드타일', icon: '🟧', color: '#C47B3B', accent: '#965824', hi: '#DA9150', drop: 'wood', hp: 1, roughness: 0.18 },
-  { id: 'checker', cat: '바닥', label: '체크타일', icon: '🏁', color: '#F1F5F9', accent: '#1E293B', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.16 },
-  { id: 'carpet_red', cat: '바닥', label: '레드타일', icon: '🟥', color: '#C91A09', accent: '#961206', hi: '#E02E1D', drop: 'cloth', hp: 1, roughness: 0.20 },
-  { id: 'carpet_navy', cat: '바닥', label: '블루타일', icon: '🟦', color: '#0055BF', accent: '#003D8A', hi: '#1B70DC', drop: 'cloth', hp: 1, roughness: 0.20 },
+  { id: 'marble', cat: '바닥', label: '화이트타일', icon: '◻️', color: '#F1F5F9', accent: '#CBD5E1', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.12 },
+  { id: 'porcelain', cat: '바닥', label: '그레이타일', icon: '🔳', color: '#94A3B8', accent: '#64748B', hi: '#B4C1D0', drop: 'stone', hp: 2, roughness: 0.14 },
+  { id: 'plank', cat: '바닥', label: '우드타일', icon: '🟧', color: '#C47B3B', accent: '#965824', hi: '#DA9150', drop: 'wood', hp: 1, roughness: 0.15 },
+  { id: 'checker', cat: '바닥', label: '체크타일', icon: '🏁', color: '#F1F5F9', accent: '#1E293B', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.12 },
+  { id: 'carpet_red', cat: '바닥', label: '레드타일', icon: '🟥', color: '#C91A09', accent: '#961206', hi: '#E02E1D', drop: 'cloth', hp: 1, roughness: 0.16 },
+  { id: 'carpet_navy', cat: '바닥', label: '블루타일', icon: '🟦', color: '#0055BF', accent: '#003D8A', hi: '#1B70DC', drop: 'cloth', hp: 1, roughness: 0.16 },
 
-  // 지붕/특수 (6종) — 정품 레고 레드 · 레고 블루 · 레고 트랜스 옐로우
-  { id: 'roof_red', cat: '특수', label: '레고레드지붕', icon: '🔺', color: '#D01012', accent: '#9E0A0C', hi: '#EB282A', drop: 'wood', hp: 2, roughness: 0.18 },
-  { id: 'roof_blue', cat: '특수', label: '레고블루지붕', icon: '🔷', color: '#0055BF', accent: '#003C8A', hi: '#1E74E0', drop: 'wood', hp: 2, roughness: 0.18 },
-  { id: 'wood', cat: '특수', label: '레고통나무', icon: '🌲', color: '#6F3E21', accent: '#4E2A14', hi: '#8A512E', drop: 'wood', hp: 2, roughness: 0.22 },
-  { id: 'glass', cat: '특수', label: '투명유리브릭', icon: '🧊', color: '#8AD8F5', accent: '#E0F7FF', hi: '#FFFFFF', transparent: true, opacity: 0.44, drop: 'glass', hp: 1, roughness: 0.08 },
-  { id: 'lantern', cat: '특수', label: '트랜스옐로우', icon: '🏮', color: '#FFE047', accent: '#D97706', hi: '#FFF6B3', emissive: '#F59E0B', emissiveIntensity: 1.4, drop: 'gold', hp: 1, roughness: 0.12 },
-  { id: 'crystal_lamp', cat: '특수', label: '트랜스퍼플', icon: '🔮', color: '#D8B4FE', accent: '#7E22CE', hi: '#F3E8FF', emissive: '#A855F7', emissiveIntensity: 1.45, drop: 'crystal', hp: 1, roughness: 0.12 }
+  // 지붕/특수 (6종)
+  { id: 'roof_red', cat: '특수', label: '레고레드지붕', icon: '🔺', color: '#D01012', accent: '#9E0A0C', hi: '#EB282A', drop: 'wood', hp: 2, roughness: 0.14 },
+  { id: 'roof_blue', cat: '특수', label: '레고블루지붕', icon: '🔷', color: '#0055BF', accent: '#003C8A', hi: '#1E74E0', drop: 'wood', hp: 2, roughness: 0.14 },
+  { id: 'wood', cat: '특수', label: '레고통나무', icon: '🌲', color: '#6F3E21', accent: '#4E2A14', hi: '#8A512E', drop: 'wood', hp: 2, roughness: 0.18 },
+  { id: 'glass', cat: '특수', label: '투명유리브릭', icon: '🧊', color: '#8AD8F5', accent: '#E0F7FF', hi: '#FFFFFF', transparent: true, opacity: 0.44, drop: 'glass', hp: 1, roughness: 0.06 },
+  { id: 'lantern', cat: '특수', label: '트랜스옐로우', icon: '🏮', color: '#FFE047', accent: '#D97706', hi: '#FFF6B3', emissive: '#F59E0B', emissiveIntensity: 1.4, drop: 'gold', hp: 1, roughness: 0.10 },
+  { id: 'crystal_lamp', cat: '특수', label: '트랜스퍼플', icon: '🔮', color: '#D8B4FE', accent: '#7E22CE', hi: '#F3E8FF', emissive: '#A855F7', emissiveIntensity: 1.45, drop: 'crystal', hp: 1, roughness: 0.10 }
 ];
 
 // =====================================================================
@@ -90,7 +130,7 @@ export const PROP_CATALOG = [
 ];
 
 // =====================================================================
-// 3. 작물 · 동물 · 물고기 · NPC · 퀘스트 (레고 선명 컬러 적용)
+// 3. 작물 · 동물 · 물고기 · NPC · 퀘스트
 // =====================================================================
 export const CROP_CATALOG = [
   { id: 'rice', label: '황금벼', icon: '🌾', color: '#F2CD37', stem: '#237841', growSec: 12, heartReward: 10, harvestMat: 'straw', bonusProp: 'hay_bale' },
@@ -167,93 +207,102 @@ export function parseBlockKey(key) {
 }
 
 // =====================================================================
-// 4. 정품 LEGO ABS 사출 성형 브릭 텍스처 엔진 (노이즈 제거 · 미세 베벨 광택)
+// 4. 정품 LEGO ABS 사출 성형 브릭 텍스처 엔진 (고선명 512px 베벨 & 스터드 타일)
 // =====================================================================
 export function createBlockTextures() {
   const textures = {};
 
   BLOCK_CATALOG.forEach((b) => {
     const canvas = document.createElement('canvas');
-    canvas.width = 256;
-    canvas.height = 256;
+    canvas.width = 512;
+    canvas.height = 512;
     const ctx = canvas.getContext('2d');
 
-    // 기본 순수 ABS 단색 채움
     ctx.fillStyle = b.color;
-    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillRect(0, 0, 512, 512);
 
     if (b.id === 'water') {
-      // 투명 블루 브릭 미세 반사광
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-      ctx.fillRect(14, 14, 228, 12);
-      ctx.fillRect(14, 14, 12, 228);
+      // IMG_4274 스타일: 4분할 투명 블루 레고 타일 그리드 + 물결 하이라이트
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, 248, 248);
+      ctx.strokeRect(260, 4, 248, 248);
+      ctx.strokeRect(4, 260, 248, 248);
+      ctx.strokeRect(260, 260, 248, 248);
+
+      [
+        [128, 128], [384, 128], [128, 384], [384, 384]
+      ].forEach(([cx, cy]) => {
+        ctx.beginPath();
+        ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      });
     } else if (b.id === 'farm_soil' || b.id === 'wet_soil') {
-      // 깔끔한 브릭 이랑 라인
-      for (let y = 0; y < 256; y += 64) {
+      for (let y = 0; y < 512; y += 128) {
         ctx.fillStyle = b.hi;
-        ctx.fillRect(0, y + 6, 256, 26);
+        ctx.fillRect(0, y + 12, 512, 52);
         ctx.fillStyle = b.accent;
-        ctx.fillRect(0, y + 54, 256, 10);
+        ctx.fillRect(0, y + 108, 512, 20);
       }
     } else if (b.id.startsWith('ore_')) {
-      // 광석 브릭 (깔끔한 사각 젬스톤 인서트)
-      const spots = [[42, 46, 44, 32], [148, 38, 48, 36], [76, 142, 52, 34], [168, 156, 42, 38]];
+      const spots = [[84, 92, 88, 64], [296, 76, 96, 72], [152, 284, 104, 68], [336, 312, 84, 76]];
       spots.forEach(([sx, sy, sw, sh], i) => {
         ctx.fillStyle = i % 2 === 0 ? b.hi : b.accent;
         ctx.fillRect(sx, sy, sw, sh);
-        ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(sx + 2, sy + 2, sw - 4, sh - 4);
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 5;
+        ctx.strokeRect(sx + 4, sy + 4, sw - 8, sh - 8);
       });
     } else if (b.id === 'roof_red' || b.id === 'roof_blue') {
-      // 레고 슬로프 기와 타일 단차
-      for (let y = 0; y < 256; y += 64) {
+      for (let y = 0; y < 512; y += 128) {
         ctx.fillStyle = b.hi;
-        ctx.fillRect(0, y, 256, 5);
+        ctx.fillRect(0, y, 512, 10);
         ctx.fillStyle = b.accent;
-        ctx.fillRect(0, y + 58, 256, 6);
+        ctx.fillRect(0, y + 116, 512, 12);
       }
     } else if (b.id === 'stone' || b.id === 'brick' || b.id === 'ivory_wall' || b.id === 'stucco' || b.id === 'mossy_stone') {
-      // 정품 레고 1x2 브릭 적층 이음선 (얇고 깔끔하게)
       ctx.strokeStyle = b.accent;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 5;
       for (let r = 0; r < 4; r++) {
-        const y = r * 64;
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
-        const off = (r % 2) * 64;
-        for (let x = off; x < 256; x += 128) {
-          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 64); ctx.stroke();
+        const y = r * 128;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+        const off = (r % 2) * 128;
+        for (let x = off; x < 512; x += 256) {
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 128); ctx.stroke();
         }
       }
     } else if (b.id === 'temba_wood' || b.id === 'plank' || b.id === 'wood') {
       ctx.strokeStyle = b.accent;
-      ctx.lineWidth = 4;
-      for (let x = 64; x < 256; x += 64) {
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+      ctx.lineWidth = 6;
+      for (let x = 128; x < 512; x += 128) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
       }
     } else if (b.id === 'checker') {
       for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) {
         ctx.fillStyle = (r + c) % 2 === 0 ? '#F8FAFC' : '#1E293B';
-        ctx.fillRect(c * 128, r * 128, 128, 128);
+        ctx.fillRect(c * 256, r * 256, 256, 256);
       }
     } else if (b.id === 'glass') {
       ctx.fillStyle = 'rgba(138, 216, 245, 0.38)';
-      ctx.fillRect(0, 0, 256, 256);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(5, 5, 246, 246);
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      ctx.lineWidth = 18;
+      ctx.strokeRect(9, 9, 494, 494);
     }
 
-    // 모든 레고 브릭 공통: 사출 성형 미세 베벨(상/좌 밝은 하이라이트, 하/우 소프트 그림자)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.20)';
-    ctx.fillRect(0, 0, 256, 5);
-    ctx.fillRect(0, 0, 5, 256);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
-    ctx.fillRect(0, 251, 256, 5);
-    ctx.fillRect(251, 0, 5, 256);
+    // 사출 성형 미세 베벨
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.fillRect(0, 0, 512, 9);
+    ctx.fillRect(0, 0, 9, 512);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.fillRect(0, 503, 512, 9);
+    ctx.fillRect(503, 0, 9, 512);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
     tex.needsUpdate = true;
     textures[b.id] = tex;
   });
@@ -315,20 +364,73 @@ export function buildCulledGeometries(blockMap) {
 }
 
 // =====================================================================
-// 6. 충돌 · 안전 육지 스폰 · 월드 확장 · 3종 바이옴 생성기
+// 6. 3D 레고 브릭 회전 AABB 계산기 & 완전 물리 충돌·적층 엔진
 // =====================================================================
-export function getSurfaceBelow(blockMap, x, y, z) {
-  const rx = Math.round(x), rz = Math.round(z);
-  const startY = Math.min(16, Math.floor(y + 0.45));
-  for (let gy = startY; gy >= -5; gy--) {
-    const t = blockMap[blockKey(rx, gy, rz)];
-    if (t) return t === 'water' ? { y: gy + 0.15, isWater: true } : { y: gy + 0.5, isWater: false };
-  }
-  return { y: 0.5, isWater: false };
+export function getLegoPieceBounds(piece) {
+  const spec = LEGO_SHAPE_MAP[piece.shape] || LEGO_PART_SHAPES[0];
+  const rotSteps = Math.round(((piece.rot || 0) % (Math.PI * 2)) / (Math.PI / 2)) & 3;
+  const isRotated90 = rotSteps === 1 || rotSteps === 3;
+  const w = (isRotated90 ? spec.sz : spec.sx) * STUD_UNIT;
+  const d = (isRotated90 ? spec.sx : spec.sz) * STUD_UNIT;
+  const h = spec.h;
+  return {
+    minX: piece.x - w / 2,
+    maxX: piece.x + w / 2,
+    minY: piece.y,
+    maxY: piece.y + h,
+    minZ: piece.z - d / 2,
+    maxZ: piece.z + d / 2,
+    w,
+    d,
+    h,
+    isArch: piece.shape === 'arch_1x4',
+    isRotated90
+  };
 }
 
-export function getSurfaceInfo(blockMap, x, z) {
-  return getSurfaceBelow(blockMap, x, 16, z);
+export function getSurfaceBelow(blockMap, x, y, z, legoPieces = []) {
+  const rx = Math.round(x);
+  const rz = Math.round(z);
+  const startY = Math.min(18, Math.floor(y + 0.45));
+  let bestY = -10;
+  let isWater = false;
+
+  for (let gy = startY; gy >= -5; gy--) {
+    const t = blockMap[blockKey(rx, gy, rz)];
+    if (t) {
+      if (t === 'water') {
+        bestY = gy + 0.12;
+        isWater = true;
+      } else {
+        bestY = gy + 0.5;
+        isWater = false;
+      }
+      break;
+    }
+  }
+
+  // 조립된 레고 브릭(legoPieces) 상판 위 착지 판정
+  const footMargin = 0.14;
+  for (let i = 0; i < legoPieces.length; i++) {
+    const b = getLegoPieceBounds(legoPieces[i]);
+    if (
+      x >= b.minX - footMargin &&
+      x <= b.maxX + footMargin &&
+      z >= b.minZ - footMargin &&
+      z <= b.maxZ + footMargin
+    ) {
+      if (b.maxY <= y + 0.42 && b.maxY > bestY) {
+        bestY = b.maxY;
+        isWater = false;
+      }
+    }
+  }
+
+  return bestY > -10 ? { y: bestY, isWater } : { y: 0.5, isWater: false };
+}
+
+export function getSurfaceInfo(blockMap, x, z, legoPieces = []) {
+  return getSurfaceBelow(blockMap, x, 18, z, legoPieces);
 }
 
 export function findSafeLandSpot(blockMap, x, z) {
@@ -343,25 +445,51 @@ export function findSafeLandSpot(blockMap, x, z) {
   return { x, z };
 }
 
-export function canPlayerMoveTo(blockMap, propsList, playerY, nx, nz, worldRadius = 18) {
+export function canPlayerMoveTo(blockMap, propsList, playerY, nx, nz, worldRadius = 18, legoPieces = []) {
   const limit = worldRadius - 0.6;
   if (nx < -limit || nx > limit || nz < -limit || nz > limit) return false;
-  const footY = Math.round(playerY + 0.15), headY = Math.round(playerY + 1.05);
-  const offsets = [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
+  const footY = Math.round(playerY + 0.15);
+  const headY = Math.round(playerY + 1.05);
+  const offsets = [[-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24], [0.24, 0.24]];
 
   for (const [ox, oz] of offsets) {
-    const gx = Math.round(nx + ox), gz = Math.round(nz + oz);
+    const gx = Math.round(nx + ox);
+    const gz = Math.round(nz + oz);
     const footBlock = blockMap[blockKey(gx, footY, gz)];
-    if (footBlock && footBlock !== 'water' && (footY + 0.5) - playerY > 0.35) return false;
+    if (footBlock && footBlock !== 'water' && (footY + 0.5) - playerY > 0.38) return false;
     const headBlock = blockMap[blockKey(gx, headY, gz)];
     if (headBlock && headBlock !== 'water') return false;
 
     for (const p of propsList) {
       const meta = PROP_MAP_META[p.type];
       if (!meta || !meta.solid || (meta.isDoor && p.open)) continue;
-      if (Math.abs(p.y - (playerY + 0.5)) < 1.15 && Math.abs(nx - p.x) < 0.58 && Math.abs(nz - p.z) < 0.58) return false;
+      if (Math.abs(p.y - (playerY + 0.5)) < 1.15 && Math.abs(nx - p.x) < 0.56 && Math.abs(nz - p.z) < 0.56) return false;
     }
   }
+
+  // 조립된 레고 브릭(legoPieces) 3D AABB 충돌 판정 (절대 뚫고 지나가지 못함!)
+  const bodyMinY = playerY + 0.36; // 0.36 이하는 계단처럼 자연스럽게 밟고 올라감
+  const bodyMaxY = playerY + 1.15;
+  const r = 0.23;
+
+  for (let i = 0; i < legoPieces.length; i++) {
+    const piece = legoPieces[i];
+    const b = getLegoPieceBounds(piece);
+    if (b.maxY <= bodyMinY || b.minY >= bodyMaxY) continue;
+
+    // 아치 문틀(arch_1x4)은 가운데 통로로 통과 허용
+    if (b.isArch) {
+      if (!b.isRotated90 && Math.abs(nx - piece.x) < 0.42) continue;
+      if (b.isRotated90 && Math.abs(nz - piece.z) < 0.42) continue;
+    }
+
+    const closestX = Math.max(b.minX, Math.min(nx, b.maxX));
+    const closestZ = Math.max(b.minZ, Math.min(nz, b.maxZ));
+    const dx = nx - closestX;
+    const dz = nz - closestZ;
+    if (dx * dx + dz * dz < r * r) return false;
+  }
+
   return true;
 }
 
@@ -465,12 +593,10 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
       }
     }
 
-    // 프리뷰 이미지처럼 탄(Tan) 브릭 산책로 연결 (채플 앞 ➔ 다리 ➔ 농장)
     for (let z = 1; z <= 9; z++) setB(4, 0, z, 'sand');
     for (let x = 2; x <= 4; x++) { setB(x, 0, 1, 'sand'); setB(x, 0, 2, 'sand'); }
     for (let x = -9; x <= -3; x++) setB(x, 0, 2, 'sand');
 
-    // 서쪽 절벽 비밀 동굴 터널
     for (let x = -10; x >= -15; x--) {
       for (let z = 2; z <= 4; z++) {
         delB(x, 1, z); delB(x, 2, z); setB(x, 0, z, 'cobble');
@@ -480,7 +606,6 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
 
     for (let x = -7; x <= -4; x++) for (let z = 3; z <= 6; z++) setB(x, 0, z, z <= 4 ? 'wet_soil' : 'farm_soil');
 
-    // 동쪽 순백 화이트 + 레고 레드 지붕 미니 채플
     for (let x = 5; x <= 11; x++) {
       for (let z = 2; z <= 9; z++) {
         setB(x, 1, z, x === 8 ? 'carpet_red' : 'marble');
@@ -497,7 +622,6 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
     for (let x = 5; x <= 11; x++) for (let z = 2; z <= 9; z++) setB(x, 5, z, 'roof_red');
     for (let x = 6; x <= 10; x++) for (let z = 3; z <= 8; z++) setB(x, 6, z, 'roof_red');
 
-    // 브라이트 그린 & 핑크 벚꽃 레고 나무
     [
       { x: -6, z: -8, leaf: 'blossom' }, { x: -8, z: 9, leaf: 'leaf' },
       { x: 12, z: -9, leaf: 'blossom' }, { x: 13, z: 11, leaf: 'leaf' },
@@ -522,7 +646,7 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
     ].map((a) => ({ ...a, ...findSafeLandSpot(blocks, a.x, a.z) }));
 
     return {
-      biome: 'meadow', radius, blocks, customParts: [],
+      biome: 'meadow', radius, blocks, legoPieces: [],
       props: [
         { id: 'p_cross_roof', type: 'cross', x: 8, y: 7, z: 5, rot: 0 },
         { id: 'p_pulpit', type: 'pulpit', x: 10, y: 2, z: 5, rot: -Math.PI / 2 },
@@ -619,7 +743,7 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
   ).map((a) => ({ ...a, ...findSafeLandSpot(blocks, a.x, a.z) }));
 
   return {
-    biome, radius, blocks, customParts: [],
+    biome, radius, blocks, legoPieces: [],
     props: [
       { id: 'bp_1', type: 'cross', x: 9, y: 5, z: -1, rot: 0 },
       { id: 'bp_2', type: 'pulpit', x: 10, y: 2, z: -1, rot: -Math.PI / 2 },
