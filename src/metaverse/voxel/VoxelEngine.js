@@ -1,5 +1,5 @@
 // src/metaverse/voxel/VoxelEngine.js
-// True LEGO ABS Brick Engine · 3D Rotated AABB Collision & Stacking · Glossy Injection-Molded Textures
+// Standardized LEGO ABS Brick & Physics Engine (4 Biomes incl. City · 46 Props · 18 Animals · 18 Minifigs · Unified Rotated AABB Contact)
 import * as THREE from 'three';
 
 // =====================================================================
@@ -44,36 +44,44 @@ export const LEGO_COLOR_PALETTE = [
   { id: 'l_grey', label: '그레이', hex: '#A0A5A9' }
 ];
 
+// =====================================================================
+// 2. 블록 카탈로그 (지형 · 도시도로 · 광석 · 벽체 · 바닥 · 특수)
+// =====================================================================
 export const BLOCK_CATALOG = [
-  // 지형 (10종)
+  // 지형 & 도시 도로
   { id: 'grass', cat: '지형', label: '레고잔디', icon: '🟩', color: '#237841', accent: '#185A2F', hi: '#329B56', drop: 'dirt', hp: 1, roughness: 0.18 },
   { id: 'dirt', cat: '지형', label: '브라운흙', icon: '🟫', color: '#7C4728', accent: '#5B321A', hi: '#965934', drop: 'dirt', hp: 1, roughness: 0.20 },
   { id: 'farm_soil', cat: '지형', label: '마른텃밭', icon: '🌱', color: '#6B3E23', accent: '#4C2A16', hi: '#824E2E', drop: 'dirt', hp: 1, roughness: 0.22 },
   { id: 'wet_soil', cat: '지형', label: '젖은텃밭', icon: '💧', color: '#452512', accent: '#2D1609', hi: '#59321A', drop: 'dirt', hp: 1, roughness: 0.14 },
   { id: 'sand', cat: '지형', label: '탄브릭길', icon: '🟨', color: '#E4CD9E', accent: '#CBB07A', hi: '#F2E0BA', drop: 'sand', hp: 1, roughness: 0.18 },
+  { id: 'asphalt', cat: '지형', label: '아스팔트', icon: '🛣️', color: '#333942', accent: '#22262C', hi: '#4A525E', drop: 'stone', hp: 2, roughness: 0.22 },
+  { id: 'crosswalk', cat: '지형', label: '횡단보도', icon: '🦓', color: '#333942', accent: '#F8FAFC', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.20 },
+  { id: 'sidewalk', cat: '지형', label: '도시인도', icon: '⬜', color: '#CBD5E1', accent: '#94A3B8', hi: '#E2E8F0', drop: 'stone', hp: 2, roughness: 0.16 },
   { id: 'water', cat: '지형', label: '투명물브릭', icon: '🌊', color: '#38BDF8', accent: '#0284C7', hi: '#BAE6FD', transparent: true, opacity: 0.72, hp: 1, roughness: 0.06 },
   { id: 'leaf', cat: '지형', label: '나뭇잎브릭', icon: '🌿', color: '#1E824C', accent: '#145E35', hi: '#2ECC71', drop: 'wood', hp: 1, roughness: 0.16 },
   { id: 'blossom', cat: '지형', label: '핑크벚꽃', icon: '🌸', color: '#F48FB1', accent: '#E05A8A', hi: '#F9B8CE', drop: 'wood', hp: 1, roughness: 0.16 },
   { id: 'cobble', cat: '지형', label: '라이트그레이', icon: '🪨', color: '#A0A5A9', accent: '#7D8287', hi: '#BDC2C6', drop: 'stone', hp: 2, roughness: 0.18 },
   { id: 'hay_block', cat: '지형', label: '골드건초', icon: '🌾', color: '#F2B830', accent: '#D09518', hi: '#FBD25E', drop: 'straw', hp: 1, roughness: 0.20 },
 
-  // 광석 & 지하 (5종)
+  // 광석 & 지하
   { id: 'ore_coal', cat: '광석', label: '석탄광석', icon: '⬛', color: '#5A6066', accent: '#1B1E22', hi: '#787F87', drop: 'coal', hp: 2, roughness: 0.20 },
   { id: 'ore_iron', cat: '광석', label: '철광석', icon: '🔩', color: '#646A70', accent: '#D4A57B', hi: '#8A9199', drop: 'iron', hp: 3, roughness: 0.18 },
   { id: 'ore_gold', cat: '광석', label: '황금광석', icon: '✨', color: '#646A70', accent: '#F2CD37', hi: '#FFE566', drop: 'gold', hp: 3, roughness: 0.14 },
   { id: 'ore_crystal', cat: '광석', label: '자수정원석', icon: '💎', color: '#5B4B7A', accent: '#A855F7', hi: '#D8B4FE', drop: 'crystal', hp: 3, emissive: '#9333EA', emissiveIntensity: 0.55, roughness: 0.12 },
   { id: 'bedrock', cat: '광석', label: '블랙암반', icon: '🌑', color: '#1F2329', accent: '#111418', hi: '#323842', unbreakable: true, hp: 99, roughness: 0.24 },
 
-  // 벽체 (7종)
+  // 벽체 (도시 타운하우스 컬러 포함)
   { id: 'ivory_wall', cat: '벽체', label: '화이트브릭', icon: '⬜', color: '#F4F6F8', accent: '#D6DCE2', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.14 },
   { id: 'stucco', cat: '벽체', label: '크림브릭', icon: '🏛️', color: '#EFE2C6', accent: '#D5C39E', hi: '#FAF1DD', drop: 'stone', hp: 2, roughness: 0.16 },
   { id: 'temba_wood', cat: '벽체', label: '누가우드', icon: '🪵', color: '#C67B42', accent: '#9A592A', hi: '#DC9258', drop: 'wood', hp: 2, roughness: 0.16 },
   { id: 'stone', cat: '벽체', label: '다크그레이', icon: '🧱', color: '#6C7278', accent: '#50555B', hi: '#868D94', drop: 'stone', hp: 2, roughness: 0.18 },
   { id: 'mossy_stone', cat: '벽체', label: '샌드그린벽', icon: '🪴', color: '#789A82', accent: '#5A7B64', hi: '#94B69E', drop: 'stone', hp: 2, roughness: 0.18 },
   { id: 'brick', cat: '벽체', label: '다크레드벽', icon: '🧱', color: '#9B2323', accent: '#751616', hi: '#BA3636', drop: 'stone', hp: 2, roughness: 0.16 },
+  { id: 'city_blue', cat: '벽체', label: '샌드블루벽', icon: '🏢', color: '#607D9B', accent: '#47617C', hi: '#7E9BB8', drop: 'stone', hp: 2, roughness: 0.16 },
+  { id: 'city_ochre', cat: '벽체', label: '머스타드벽', icon: '🏬', color: '#D99B26', accent: '#B07914', hi: '#F0B642', drop: 'stone', hp: 2, roughness: 0.16 },
   { id: 'granite', cat: '벽체', label: '슬레이트벽', icon: '🪨', color: '#4B5563', accent: '#333B46', hi: '#647080', drop: 'stone', hp: 3, roughness: 0.18 },
 
-  // 바닥/타일 (6종)
+  // 바닥/타일
   { id: 'marble', cat: '바닥', label: '화이트타일', icon: '◻️', color: '#F1F5F9', accent: '#CBD5E1', hi: '#FFFFFF', drop: 'stone', hp: 2, roughness: 0.12 },
   { id: 'porcelain', cat: '바닥', label: '그레이타일', icon: '🔳', color: '#94A3B8', accent: '#64748B', hi: '#B4C1D0', drop: 'stone', hp: 2, roughness: 0.14 },
   { id: 'plank', cat: '바닥', label: '우드타일', icon: '🟧', color: '#C47B3B', accent: '#965824', hi: '#DA9150', drop: 'wood', hp: 1, roughness: 0.15 },
@@ -81,7 +89,7 @@ export const BLOCK_CATALOG = [
   { id: 'carpet_red', cat: '바닥', label: '레드타일', icon: '🟥', color: '#C91A09', accent: '#961206', hi: '#E02E1D', drop: 'cloth', hp: 1, roughness: 0.16 },
   { id: 'carpet_navy', cat: '바닥', label: '블루타일', icon: '🟦', color: '#0055BF', accent: '#003D8A', hi: '#1B70DC', drop: 'cloth', hp: 1, roughness: 0.16 },
 
-  // 지붕/특수 (6종)
+  // 지붕/특수
   { id: 'roof_red', cat: '특수', label: '레고레드지붕', icon: '🔺', color: '#D01012', accent: '#9E0A0C', hi: '#EB282A', drop: 'wood', hp: 2, roughness: 0.14 },
   { id: 'roof_blue', cat: '특수', label: '레고블루지붕', icon: '🔷', color: '#0055BF', accent: '#003C8A', hi: '#1E74E0', drop: 'wood', hp: 2, roughness: 0.14 },
   { id: 'wood', cat: '특수', label: '레고통나무', icon: '🌲', color: '#6F3E21', accent: '#4E2A14', hi: '#8A512E', drop: 'wood', hp: 2, roughness: 0.18 },
@@ -91,46 +99,72 @@ export const BLOCK_CATALOG = [
 ];
 
 // =====================================================================
-// 2. 33종 아이템 카탈로그
+// 3. 규격화 46종 LEGO 아이템 카탈로그 (정확한 AABB 치수 w/d/h · 상판 착지 walkableTop)
 // =====================================================================
+export const PROP_CATEGORIES = ['전체', '도시', '마을', '교회', '가구', '자연'];
+
 export const PROP_CATALOG = [
-  { id: 'hay_bale', label: '볏짚더미', icon: '🌾', solid: true, recipe: { straw: 2 } },
-  { id: 'fruit_basket', label: '과일바구니', icon: '🧺', solid: false, recipe: { wood: 1, crop: 2 } },
-  { id: 'well', label: '돌우물', icon: '🪣', solid: true, isWaterSource: true, recipe: { stone: 4, wood: 2 } },
-  { id: 'campfire', label: '모닥불', icon: '🔥', solid: false, isLight: true, recipe: { wood: 3, coal: 1 } },
-  { id: 'cart', label: '나무수레', icon: '🛒', solid: true, recipe: { wood: 4, iron: 1 } },
-  { id: 'bucket', label: '물양동이', icon: '🪣', solid: false, recipe: { wood: 1, iron: 1 } },
-  { id: 'flower_tulip', label: '빨간튤립', icon: '🌷', solid: false, recipe: { dirt: 1 } },
-  { id: 'flower_lavender', label: '라벤더', icon: '🪻', solid: false, recipe: { dirt: 1 } },
-  { id: 'flower_daisy', label: '흰데이지', icon: '🌼', solid: false, recipe: { dirt: 1 } },
-  { id: 'flower_rose', label: '장미덤불', icon: '🌹', solid: false, recipe: { dirt: 1 } },
-  { id: 'fence_wood', label: '나무울타리', icon: '🪵', solid: true, isFence: true, recipe: { wood: 1 } },
-  { id: 'fence_log', label: '통나무울타리', icon: '🌲', solid: true, isFence: true, recipe: { wood: 2 } },
-  { id: 'fence_stone', label: '돌울타리', icon: '🪨', solid: true, isFence: true, recipe: { stone: 2 } },
-  { id: 'door', label: '여닫이문', icon: '🚪', solid: true, isDoor: true, recipe: { wood: 2 } },
-  { id: 'window', label: '아치형창문', icon: '🪟', solid: true, recipe: { wood: 1, glass: 2 } },
-  { id: 'cross', label: '황금십자가', icon: '✝️', solid: true, recipe: { wood: 1, gold: 2 } },
-  { id: 'pulpit', label: '원목강대상', icon: '📖', solid: true, recipe: { wood: 3, gold: 1 } },
-  { id: 'offering', label: '헌금함', icon: '📦', solid: true, recipe: { wood: 2, gold: 1 } },
-  { id: 'pew', label: '성도장의자', icon: '🪑', solid: true, recipe: { wood: 3, cloth: 1 } },
-  { id: 'piano', label: '그랜드피아노', icon: '🎹', solid: true, recipe: { wood: 4, stone: 2 } },
-  { id: 'drum', label: '드럼세트', icon: '🥁', solid: true, recipe: { wood: 2, gold: 2 } },
-  { id: 'guitar_ac', label: '통기타', icon: '🎸', solid: false, recipe: { wood: 2 } },
-  { id: 'guitar_el', label: '일렉기타', icon: '⚡', solid: false, recipe: { wood: 2, gold: 1 } },
-  { id: 'cello', label: '첼로', icon: '🎻', solid: false, recipe: { wood: 3 } },
-  { id: 'synth', label: '신디사이저', icon: '🎛️', solid: true, recipe: { stone: 2, gold: 1 } },
-  { id: 'speaker', label: '스피커', icon: '🔊', solid: true, recipe: { wood: 2, stone: 1 } },
-  { id: 'mic', label: '스탠드마이크', icon: '🎤', solid: false, recipe: { stone: 1, gold: 1 } },
-  { id: 'torch', label: '가로등불', icon: '🏮', solid: true, isLight: true, recipe: { wood: 1, coal: 1 } },
-  { id: 'flower', label: '들꽃화분', icon: '🪴', solid: false, recipe: { dirt: 1 } },
-  { id: 'table', label: '식탁테이블', icon: '🍽️', solid: true, recipe: { wood: 2 } },
-  { id: 'chair', label: '원목의자', icon: '🪑', solid: false, recipe: { wood: 1 } },
-  { id: 'bed', label: '침대', icon: '🛏️', solid: true, recipe: { wood: 2, cloth: 2 } },
-  { id: 'mirror', label: '전신거울', icon: '🪞', solid: true, recipe: { wood: 1, glass: 2 } }
+  // --- 도시 (13종) ---
+  { id: 'lego_car_red', cat: '도시', label: '레고 스포츠카', icon: '🚗', solid: true, walkableTop: true, w: 1.05, d: 1.75, h: 0.72, recipe: { iron: 2, glass: 1 } },
+  { id: 'lego_car_taxi', cat: '도시', label: '옐로우 택시', icon: '🚕', solid: true, walkableTop: true, w: 1.05, d: 1.75, h: 0.78, recipe: { iron: 2, gold: 1 } },
+  { id: 'lego_bus', cat: '도시', label: '교회 셔틀버스', icon: '🚌', solid: true, walkableTop: true, w: 1.28, d: 2.55, h: 1.32, recipe: { iron: 4, glass: 2 } },
+  { id: 'lego_firetruck', cat: '도시', label: '레고 소방차', icon: '🚒', solid: true, walkableTop: true, w: 1.18, d: 2.25, h: 1.15, recipe: { iron: 4, gold: 1 } },
+  { id: 'traffic_light', cat: '도시', label: '신호등', icon: '🚦', solid: true, w: 0.34, d: 0.34, h: 2.25, isLight: true, recipe: { iron: 2, coal: 1 } },
+  { id: 'street_lamp', cat: '도시', label: '클래식 가로등', icon: '💡', solid: true, w: 0.34, d: 0.34, h: 2.35, isLight: true, recipe: { iron: 1, gold: 1 } },
+  { id: 'fountain', cat: '도시', label: '광장 분수대', icon: '⛲', solid: true, walkableTop: true, w: 1.90, d: 1.90, h: 0.52, isWaterSource: true, recipe: { stone: 6, crystal: 1 } },
+  { id: 'park_bench', cat: '도시', label: '공원 벤치', icon: '🛋️', solid: true, walkableTop: true, w: 1.32, d: 0.56, h: 0.44, recipe: { wood: 2, iron: 1 } },
+  { id: 'hydrant', cat: '도시', label: '빨간 소화전', icon: '🧯', solid: true, w: 0.34, d: 0.34, h: 0.65, recipe: { iron: 1 } },
+  { id: 'mailbox', cat: '도시', label: '빨간 우체통', icon: '📮', solid: true, w: 0.38, d: 0.38, h: 1.02, recipe: { iron: 1 } },
+  { id: 'bus_stop', cat: '도시', label: '버스 정류장', icon: '🚏', solid: true, w: 1.65, d: 0.65, h: 1.95, recipe: { iron: 2, glass: 2 } },
+  { id: 'cafe_stall', cat: '도시', label: '노천 카페가판', icon: '☕', solid: true, w: 1.55, d: 0.85, h: 1.75, recipe: { wood: 3, cloth: 2 } },
+  { id: 'phone_booth', cat: '도시', label: '공중전화부스', icon: '☎️', solid: true, w: 0.78, d: 0.78, h: 1.85, recipe: { iron: 2, glass: 2 } },
+
+  // --- 마을 & 농장 (12종) ---
+  { id: 'windmill', cat: '마을', label: '레고 풍차', icon: '🎡', solid: true, w: 1.35, d: 1.35, h: 3.1, recipe: { wood: 5, stone: 4, cloth: 2 } },
+  { id: 'playground', cat: '마을', label: '놀이터 미끄럼틀', icon: '🛝', solid: true, walkableTop: true, w: 1.35, d: 1.65, h: 1.15, recipe: { wood: 3, iron: 2 } },
+  { id: 'well', cat: '마을', label: '돌벽 기와우물', icon: '🪣', solid: true, w: 1.02, d: 1.02, h: 1.75, isWaterSource: true, recipe: { stone: 4, wood: 2 } },
+  { id: 'campfire', cat: '마을', label: '장작 모닥불', icon: '🔥', solid: false, w: 0.85, d: 0.85, h: 0.45, isLight: true, recipe: { wood: 3, coal: 1 } },
+  { id: 'hay_bale', cat: '마을', label: '볏짚더미', icon: '🌾', solid: true, walkableTop: true, w: 0.82, d: 0.62, h: 0.58, recipe: { straw: 2 } },
+  { id: 'fruit_basket', cat: '마을', label: '과일바구니', icon: '🧺', solid: false, w: 0.62, d: 0.54, h: 0.40, recipe: { wood: 1, crop: 2 } },
+  { id: 'cart', cat: '마을', label: '나무수레', icon: '🛒', solid: true, walkableTop: true, w: 0.92, d: 1.15, h: 0.62, recipe: { wood: 4, iron: 1 } },
+  { id: 'bucket', cat: '마을', label: '물양동이', icon: '🪣', solid: false, w: 0.36, d: 0.36, h: 0.36, recipe: { wood: 1, iron: 1 } },
+  { id: 'fence_wood', cat: '마을', label: '나무울타리', icon: '🪵', solid: true, isFence: true, w: 0.94, d: 0.28, h: 0.82, recipe: { wood: 1 } },
+  { id: 'fence_log', cat: '마을', label: '통나무울타리', icon: '🌲', solid: true, isFence: true, w: 0.94, d: 0.28, h: 0.82, recipe: { wood: 2 } },
+  { id: 'fence_stone', cat: '마을', label: '돌울타리', icon: '🪨', solid: true, isFence: true, w: 0.94, d: 0.30, h: 0.64, recipe: { stone: 2 } },
+  { id: 'door', cat: '마을', label: '여닫이문', icon: '🚪', solid: true, isDoor: true, w: 0.24, d: 0.92, h: 1.94, recipe: { wood: 2 } },
+
+  // --- 교회 & 찬양 (11종) ---
+  { id: 'cross', cat: '교회', label: '황금십자가', icon: '✝️', solid: true, w: 0.96, d: 0.24, h: 1.75, recipe: { wood: 1, gold: 2 } },
+  { id: 'pulpit', cat: '교회', label: '원목강대상', icon: '📖', solid: true, w: 0.92, d: 0.58, h: 0.96, recipe: { wood: 3, gold: 1 } },
+  { id: 'offering', cat: '교회', label: '헌금함', icon: '📦', solid: true, w: 0.50, d: 0.46, h: 0.88, recipe: { wood: 2, gold: 1 } },
+  { id: 'pew', cat: '교회', label: '성도장의자', icon: '🪑', solid: true, walkableTop: true, w: 1.85, d: 0.54, h: 0.46, recipe: { wood: 3, cloth: 1 } },
+  { id: 'piano', cat: '교회', label: '그랜드피아노', icon: '🎹', solid: true, w: 1.18, d: 1.32, h: 0.92, recipe: { wood: 4, stone: 2 } },
+  { id: 'drum', cat: '교회', label: '드럼세트', icon: '🥁', solid: true, w: 0.95, d: 0.85, h: 0.95, recipe: { wood: 2, gold: 2 } },
+  { id: 'guitar_ac', cat: '교회', label: '통기타', icon: '🎸', solid: false, w: 0.34, d: 0.20, h: 0.66, recipe: { wood: 2 } },
+  { id: 'guitar_el', cat: '교회', label: '일렉기타', icon: '⚡', solid: false, w: 0.34, d: 0.20, h: 0.66, recipe: { wood: 2, gold: 1 } },
+  { id: 'cello', cat: '교회', label: '첼로', icon: '🎻', solid: false, w: 0.36, d: 0.24, h: 0.78, recipe: { wood: 3 } },
+  { id: 'synth', cat: '교회', label: '신디사이저', icon: '🎛️', solid: true, w: 1.15, d: 0.42, h: 0.78, recipe: { stone: 2, gold: 1 } },
+  { id: 'speaker', cat: '교회', label: '스피커', icon: '🔊', solid: true, walkableTop: true, w: 0.50, d: 0.44, h: 0.84, recipe: { wood: 2, stone: 1 } },
+  { id: 'mic', cat: '교회', label: '스탠드마이크', icon: '🎤', solid: false, w: 0.25, d: 0.25, h: 1.12, recipe: { stone: 1, gold: 1 } },
+
+  // --- 가구 (5종) ---
+  { id: 'table', cat: '가구', label: '식탁테이블', icon: '🍽️', solid: true, walkableTop: true, w: 0.94, d: 0.94, h: 0.76, recipe: { wood: 2 } },
+  { id: 'chair', cat: '가구', label: '원목의자', icon: '🪑', solid: false, walkableTop: true, w: 0.48, d: 0.48, h: 0.42, recipe: { wood: 1 } },
+  { id: 'bed', cat: '가구', label: '침대', icon: '🛏️', solid: true, walkableTop: true, w: 0.94, d: 1.56, h: 0.38, recipe: { wood: 2, cloth: 2 } },
+  { id: 'window', cat: '가구', label: '아치형창문', icon: '🪟', solid: true, w: 0.92, d: 0.18, h: 0.96, recipe: { wood: 1, glass: 2 } },
+  { id: 'mirror', cat: '가구', label: '전신거울', icon: '🪞', solid: true, w: 0.64, d: 0.14, h: 1.48, recipe: { wood: 1, glass: 2 } },
+
+  // --- 자연/조명 (6종) ---
+  { id: 'torch', cat: '자연', label: '랜턴기둥', icon: '🏮', solid: true, w: 0.32, d: 0.32, h: 1.32, isLight: true, recipe: { wood: 1, coal: 1 } },
+  { id: 'flower', cat: '자연', label: '들꽃화분', icon: '🪴', solid: false, w: 0.44, d: 0.44, h: 0.56, recipe: { dirt: 1 } },
+  { id: 'flower_tulip', cat: '자연', label: '빨간튤립', icon: '🌷', solid: false, w: 0.45, d: 0.45, h: 0.40, recipe: { dirt: 1 } },
+  { id: 'flower_lavender', cat: '자연', label: '라벤더', icon: '🪻', solid: false, w: 0.45, d: 0.45, h: 0.40, recipe: { dirt: 1 } },
+  { id: 'flower_daisy', cat: '자연', label: '흰데이지', icon: '🌼', solid: false, w: 0.45, d: 0.45, h: 0.40, recipe: { dirt: 1 } },
+  { id: 'flower_rose', cat: '자연', label: '장미덤불', icon: '🌹', solid: false, w: 0.45, d: 0.45, h: 0.42, recipe: { dirt: 1 } }
 ];
 
 // =====================================================================
-// 3. 작물 · 동물 · 물고기 · NPC · 퀘스트
+// 4. 작물 6종 · 레고 동물 18종 · 물고기 5종 · 레고 피규어 18종(직업+동물코스튬)
 // =====================================================================
 export const CROP_CATALOG = [
   { id: 'rice', label: '황금벼', icon: '🌾', color: '#F2CD37', stem: '#237841', growSec: 12, heartReward: 10, harvestMat: 'straw', bonusProp: 'hay_bale' },
@@ -142,16 +176,26 @@ export const CROP_CATALOG = [
 ];
 
 export const ANIMAL_CATALOG = [
+  // 농장/반려 (7종)
   { id: 'sheep', label: '어린양', icon: '🐑', bodyColor: '#F8FAFC', headColor: '#1E293B', accent: '#E2E8F0', scale: 0.92, sound: '메에~ 🐑', heartReward: 6, msg: '복슬복슬한 레고 어린양이 반갑게 비빕니다!' },
   { id: 'dog', label: '강아지', icon: '🐶', bodyColor: '#C67B42', headColor: '#9A592A', accent: '#6F3E21', scale: 0.85, sound: '멍멍! 🐶', heartReward: 6, msg: '꼬리를 힘차게 흔들며 반겨줍니다!' },
   { id: 'cat', label: '치즈고양이', icon: '🐱', bodyColor: '#FE8A18', headColor: '#FE8A18', accent: '#F8FAFC', scale: 0.72, sound: '야옹~ 🐱', heartReward: 6, msg: '따뜻한 햇살 아래 그르릉거립니다!' },
   { id: 'rabbit', label: '하얀토끼', icon: '🐰', bodyColor: '#FFFFFF', headColor: '#FFFFFF', accent: '#F48FB1', scale: 0.65, sound: '깡총! 🐰', heartReward: 5, msg: '귀를 쫑긋거리며 깡총 뛰어오릅니다!' },
   { id: 'chick', label: '병아리', icon: '🐥', bodyColor: '#F2CD37', headColor: '#F2CD37', accent: '#FE8A18', scale: 0.56, sound: '삐약! 🐥', heartReward: 4, msg: '노란 레고 병아리가 아장아장 따라옵니다!' },
-  { id: 'cow', label: '얼룩젖소', icon: '🐄', bodyColor: '#F8FAFC', headColor: '#1E293B', accent: '#F48FB1', scale: 1.15, sound: '음메~ 🐄', heartReward: 8, msg: '순한 젖소가 신선한 우유를 선물합니다!' },
+  { id: 'cow', label: '얼룩젖소', icon: '🐄', bodyColor: '#F8FAFC', headColor: '#1E293B', accent: '#F48FB1', scale: 1.12, sound: '음메~ 🐄', heartReward: 8, msg: '순한 젖소가 신선한 우유를 선물합니다!' },
   { id: 'pig', label: '아기돼지', icon: '🐷', bodyColor: '#F48FB1', headColor: '#F48FB1', accent: '#EC407A', scale: 0.82, sound: '꿀꿀! 🐷', heartReward: 6, msg: '분홍 아기돼지가 신나게 코를 킁킁거립니다!' },
+  // 야생/사파리/동물원 (11종 — 참조 이미지 기반 대폭 확장!)
+  { id: 'elephant', label: '코끼리', icon: '🐘', bodyColor: '#94A3B8', headColor: '#94A3B8', accent: '#F8FAFC', scale: 1.25, sound: '뿌우~! 🐘', heartReward: 10, msg: '긴 코를 흔들며 힘차게 인사하는 레고 코끼리!' },
+  { id: 'giraffe', label: '기린', icon: '🦒', bodyColor: '#F2CD37', headColor: '#F2CD37', accent: '#7C4728', scale: 1.05, sound: '음~ 🦒', heartReward: 10, msg: '긴 목으로 높은 나뭇잎을 쳐다보는 레고 기린!' },
+  { id: 'panda', label: '판다', icon: '🐼', bodyColor: '#F8FAFC', headColor: '#FFFFFF', accent: '#18181B', scale: 0.96, sound: '우웅~ 🐼', heartReward: 9, msg: '대나무를 좋아하는 귀여운 레고 판다!' },
+  { id: 'lion', label: '사자', icon: '🦁', bodyColor: '#EAB308', headColor: '#F59E0B', accent: '#9A3412', scale: 1.05, sound: '어흥! 🦁', heartReward: 10, msg: '풍성한 갈기를 뽐내는 용감한 유다의 사자!' },
+  { id: 'tiger', label: '호랑이', icon: '🐯', bodyColor: '#F97316', headColor: '#FB923C', accent: '#18181B', scale: 1.02, sound: '어흥~! 🐯', heartReward: 10, msg: '줄무늬가 선명한 씩씩한 레고 호랑이!' },
+  { id: 'horse', label: '갈색말', icon: '🐴', bodyColor: '#9A592A', headColor: '#7C4728', accent: '#451A03', scale: 1.08, sound: '히이잉~ 🐴', heartReward: 8, msg: '초원을 달리는 멋진 레고 조랑말!' },
+  { id: 'crocodile', label: '악어', icon: '🐊', bodyColor: '#15803D', headColor: '#166534', accent: '#86EFAC', scale: 0.98, sound: '크르르 🐊', heartReward: 9, msg: '강가에서 일광욕을 즐기는 레고 악어!' },
+  { id: 'dino', label: '티렉스공룡', icon: '🦖', bodyColor: '#22C55E', headColor: '#16A34A', accent: '#FACC15', scale: 1.18, sound: '크아앙! 🦖', heartReward: 12, msg: '아이들이 가장 좋아하는 초록 레고 티렉스!' },
   { id: 'fox', label: '사막여우', icon: '🦊', bodyColor: '#FE8A18', headColor: '#F59E0B', accent: '#FFFFFF', scale: 0.78, sound: '캉캉! 🦊', heartReward: 7, msg: '큰 귀를 팔랑이며 호기심 가득 쳐다봅니다!' },
   { id: 'penguin', label: '펭귄', icon: '🐧', bodyColor: '#1E293B', headColor: '#1E293B', accent: '#FFFFFF', scale: 0.82, sound: '꽥꽥! 🐧', heartReward: 8, msg: '설원의 펭귄이 뒤뚱뒤뚱 걸어옵니다!' },
-  { id: 'polar_bear', label: '북극곰', icon: '🐻‍❄️', bodyColor: '#F8FAFC', headColor: '#F8FAFC', accent: '#1E293B', scale: 1.28, sound: '어흥~ 🐻‍❄️', heartReward: 10, msg: '듬직한 북극곰이 앞발을 들어 인사합니다!' }
+  { id: 'polar_bear', label: '북극곰', icon: '🐻‍❄️', bodyColor: '#F8FAFC', headColor: '#F8FAFC', accent: '#1E293B', scale: 1.24, sound: '어흥~ 🐻‍❄️', heartReward: 10, msg: '듬직한 북극곰이 앞발을 들어 인사합니다!' }
 ];
 
 export const FISH_CATALOG = [
@@ -162,22 +206,38 @@ export const FISH_CATALOG = [
   { id: 'salmon', label: '은연어', body: '#A0A5A9', stripe: '#F8FAFC', tail: '#F48FB1', size: 1.15 }
 ];
 
+// 18종 레고 미니피규어 (교회 8종 + 시티 직업 6종 + 동물 코스튬 4종!)
 export const NPC_CATALOG = [
-  { id: 'pastor', label: '담임목사님', icon: '✝️', role: '좋은나무교회 담임목사', shirt: '#1E293B', pants: '#0F172A', hair: '#18181B', msg: '할렐루야! 성도님들이 레고 브릭으로 가꾼 마을과 예배당에 주님의 평강이 가득하길 축복합니다!' },
-  { id: 'praise', label: '찬양인도자', icon: '🎤', role: '좋은나무 찬양악단', shirt: '#0055BF', pants: '#1E293B', hair: '#27272A', isBand: true, msg: '상단의 [🎵 합주] 버튼을 눌러 함께 찬양 연주를 시작해 보세요!' },
-  { id: 'pianist', label: '피아노반주자', icon: '🎹', role: '찬양악단 · 건반', shirt: '#7C3AED', pants: '#1E1B4B', hair: '#3F2305', isBand: true, msg: '그랜드 피아노의 따뜻한 선율로 예배를 섬기고 있습니다 🎹' },
-  { id: 'guitarist', label: '기타리스트', icon: '🎸', role: '찬양악단 · 기타', shirt: '#237841', pants: '#1E293B', hair: '#18181B', isBand: true, msg: '통기타와 일렉기타가 어우러지면 마을 전체가 살아납니다 🎸' },
-  { id: 'drummer', label: '드러머', icon: '🥁', role: '찬양악단 · 드럼', shirt: '#D01012', pants: '#18181B', hair: '#27272A', isBand: true, msg: '경쾌한 드럼 리듬에 맞춰 다 함께 기쁘게 찬양해요 🥁' },
-  { id: 'barista', label: '카페바리스타', icon: '☕', role: '좋은나무 북카페', shirt: '#7C4728', pants: '#27272A', hair: '#451A03', msg: '수확한 벼와 딸기로 정성껏 다과를 준비해 두었습니다 ☕' },
-  { id: 'elder', label: '장로님', icon: '🙏', role: '예배위원회 장로', shirt: '#334155', pants: '#0F172A', hair: '#CBD5E1', msg: '서쪽 절벽 아래 비밀 동굴 터널에 자수정 광석과 보물상자가 숨겨져 있답니다!' },
-  { id: 'kid', label: '어린이성도', icon: '🎈', role: '주일학교 어린이', shirt: '#FE8A18', pants: '#0055BF', hair: '#27272A', isKid: true, msg: '물뿌리개로 텃밭에 물을 주면 작물이 쑥쑥 자라고 볏짚이랑 과일바구니가 생겨요!' }
+  // 교회 & 마을 (8종)
+  { id: 'pastor', label: '담임목사님', icon: '✝️', role: '좋은나무교회 담임목사', gender: 'male', hairStyle: 'm_classic', shirt: '#1E293B', pants: '#0F172A', hair: '#18181B', msg: '할렐루야! 성도님들이 레고 브릭으로 가꾼 도시와 마을에 주님의 평강이 가득하길 축복합니다!' },
+  { id: 'praise', label: '찬양인도자', icon: '🎤', role: '좋은나무 찬양악단', gender: 'male', hairStyle: 'm_natural', shirt: '#0055BF', pants: '#1E293B', hair: '#27272A', isBand: true, msg: '상단의 [🎵 합주] 버튼을 눌러 함께 찬양 연주를 시작해 보세요!' },
+  { id: 'pianist', label: '피아노반주자', icon: '🎹', role: '찬양악단 · 건반', gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#7C3AED', pants: '#E0E7FF', hair: '#3F2305', isBand: true, msg: '그랜드 피아노의 따뜻한 선율로 예배를 섬기고 있습니다 🎹' },
+  { id: 'guitarist', label: '기타리스트', icon: '🎸', role: '찬양악단 · 기타', gender: 'male', hairStyle: 'm_crop', shirt: '#237841', pants: '#1E293B', hair: '#18181B', isBand: true, msg: '통기타와 일렉기타가 어우러지면 마을 전체가 살아납니다 🎸' },
+  { id: 'drummer', label: '드러머', icon: '🥁', role: '찬양악단 · 드럼', gender: 'male', hairStyle: 'm_slick', shirt: '#D01012', pants: '#18181B', hair: '#27272A', isBand: true, msg: '경쾌한 드럼 리듬에 맞춰 다 함께 기쁘게 찬양해요 🥁' },
+  { id: 'barista', label: '카페바리스타', icon: '☕', role: '좋은나무 북카페', gender: 'female', hairStyle: 'f_ponytail', isSkirt: true, shirt: '#7C4728', pants: '#FEF3C7', hair: '#451A03', msg: '수확한 벼와 딸기로 정성껏 다과를 준비해 두었습니다 ☕' },
+  { id: 'elder', label: '장로님', icon: '🙏', role: '예배위원회 장로', gender: 'male', hairStyle: 'm_slick', shirt: '#334155', pants: '#0F172A', hair: '#CBD5E1', msg: '서쪽 절벽 아래 비밀 동굴 터널과 레고 시티 광장을 꼭 둘러보세요!' },
+  { id: 'kid', label: '어린이성도', icon: '🎈', role: '주일학교 어린이', gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#FE8A18', pants: '#FDE68A', hair: '#27272A', isKid: true, msg: '동물원 친구들이랑 놀이터 미끄럼틀 타는 게 제일 신나요!' },
+
+  // 레고 시티 직업 피규어 (6종 — 참조 이미지 기반!)
+  { id: 'police', label: '레고 경찰관', icon: '👮', role: 'LEGO 시티 안전경찰', hatType: 'police', gender: 'male', hairStyle: 'm_crop', shirt: '#1D4ED8', pants: '#0F172A', hair: '#18181B', msg: '충성! 레고 시티 횡단보도와 마을의 안전을 든든하게 지키고 있습니다 👮' },
+  { id: 'firefighter', label: '레고 소방관', icon: '🧑‍🚒', role: 'LEGO 시티 구조대', hatType: 'fire', gender: 'male', hairStyle: 'm_crop', shirt: '#DC2626', pants: '#1E293B', hair: '#18181B', msg: '언제든 출동 준비 완료! 소화전과 모닥불 안전을 점검 중입니다 🚒' },
+  { id: 'chef', label: '레고 요리사', icon: '👨‍🍳', role: '베이커리 · 애찬 셰프', hatType: 'chef', gender: 'male', hairStyle: 'm_classic', shirt: '#F8FAFC', pants: '#334155', hair: '#451A03', msg: '갓 구운 바게트와 맛있는 주일 애찬 요리를 준비했습니다 👨‍🍳' },
+  { id: 'doctor', label: '레고 의사', icon: '👩‍⚕️', role: '마을 보건 의료선교', gender: 'female', hairStyle: 'f_bun', isSkirt: true, shirt: '#FFFFFF', pants: '#38BDF8', hair: '#27272A', msg: '성도님들과 동물 친구들의 건강을 돌보는 레고 의사입니다 🩺' },
+  { id: 'astronaut', label: '우주비행사', icon: '🧑‍🚀', role: 'LEGO 스페이스 탐험대', hatType: 'astro', gender: 'male', hairStyle: 'm_crop', shirt: '#F8FAFC', pants: '#E2E8F0', hair: '#18181B', msg: '하나님이 창조하신 광활한 우주와 별을 탐사하는 레고 우주인입니다 🚀' },
+  { id: 'explorer', label: '정글탐험가', icon: '🤠', role: '사파리 · 유적 탐험가', hatType: 'explorer', gender: 'male', hairStyle: 'm_natural', shirt: '#D97706', pants: '#78350F', hair: '#451A03', msg: '코끼리, 기린, 티렉스가 사는 사파리와 비밀 동굴을 탐험해 보세요 🧭' },
+
+  // 레고 CMF 동물 코스튬 피규어 (4종 — 참조 이미지 기반!)
+  { id: 'costume_shark', label: '상어코스튬', icon: '🦈', role: 'CMF 상어탈 피규어', hatType: 'costume_shark', gender: 'male', hairStyle: 'm_crop', shirt: '#38BDF8', pants: '#0284C7', hair: '#38BDF8', msg: '아기상어 뚜루루뚜루~ 강가에서 같이 수영할까요? 🦈' },
+  { id: 'costume_bunny', label: '토끼코스튬', icon: '🐰', role: 'CMF 토끼탈 피규어', hatType: 'costume_bunny', gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#FBCFE8', pants: '#F472B6', hair: '#FFFFFF', msg: '깡총깡총! 당근과 딸기 밭을 지키는 토끼 코스튬 피규어예요 🐰' },
+  { id: 'costume_bear', label: '무지개곰', icon: '🧸', role: 'CMF 무지개곰 피규어', hatType: 'costume_bear', gender: 'female', hairStyle: 'f_bob', isSkirt: false, shirt: '#F472B6', pants: '#38BDF8', hair: '#F472B6', msg: '따뜻한 포옹과 무지개 축복을 전하는 레고 무지개곰이에요 🌈' },
+  { id: 'costume_lion', label: '사자코스튬', icon: '🦁', role: 'CMF 사자탈 피규어', hatType: 'costume_lion', gender: 'male', hairStyle: 'm_crop', shirt: '#D97706', pants: '#92400E', hair: '#92400E', msg: '어흥~ 멋진 갈기 모자를 쓴 레고 사자 코스튬 피규어입니다 🦁' }
 ];
 
 export const VILLAGE_QUESTS = [
   { id: 'q_water', title: '작물에 양동이로 물주기', desc: '🪣 물주기 모드에서 작물이나 텃밭을 클릭해 물을 주세요.', reward: 15 },
   { id: 'q_harvest', title: '다 자란 작물 수확하기', desc: '황금벼·딸기를 수확해 볏짚 더미나 과일 바구니를 얻으세요.', reward: 20 },
   { id: 'q_mine', title: '동굴·지하 광석 채굴하기', desc: '⛏️ 분해 모드에서 서쪽 동굴 터널이나 지하 광석을 캐보세요.', reward: 25 },
-  { id: 'q_pet', title: '동물 키우고 쓰다듬기', desc: '레고 동물 친구를 클릭해 쓰다듬고 친밀도를 올려보세요.', reward: 15 },
+  { id: 'q_pet', title: '동물 키우고 쓰다듬기', desc: '레고 동물 친구(코끼리·판다·양 등)를 클릭해 친밀도를 올려보세요.', reward: 15 },
   { id: 'q_band', title: '찬양 악단 합주하기', desc: '상단의 🎵 합주 버튼을 눌러 연주를 감상하세요.', reward: 20 }
 ];
 
@@ -207,7 +267,7 @@ export function parseBlockKey(key) {
 }
 
 // =====================================================================
-// 4. 정품 LEGO ABS 사출 성형 브릭 텍스처 엔진 (고선명 512px 베벨 & 스터드 타일)
+// 5. 정품 LEGO ABS 512px 브릭 텍스처 엔진 (아스팔트·횡단보도·인도 포함)
 // =====================================================================
 export function createBlockTextures() {
   const textures = {};
@@ -221,18 +281,34 @@ export function createBlockTextures() {
     ctx.fillStyle = b.color;
     ctx.fillRect(0, 0, 512, 512);
 
-    if (b.id === 'water') {
-      // IMG_4274 스타일: 4분할 투명 블루 레고 타일 그리드 + 물결 하이라이트
+    if (b.id === 'asphalt') {
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      for (let i = 0; i < 120; i++) {
+        ctx.fillRect((i * 73) % 500, (i * 137) % 500, 6, 6);
+      }
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(248, 36, 16, 176);
+      ctx.fillRect(248, 296, 16, 176);
+    } else if (b.id === 'crosswalk') {
+      ctx.fillStyle = '#F8FAFC';
+      for (let x = 24; x < 490; x += 92) {
+        ctx.fillRect(x, 36, 52, 440);
+      }
+    } else if (b.id === 'sidewalk') {
+      ctx.strokeStyle = b.accent;
+      ctx.lineWidth = 6;
+      ctx.strokeRect(6, 6, 244, 244);
+      ctx.strokeRect(262, 6, 244, 244);
+      ctx.strokeRect(6, 262, 244, 244);
+      ctx.strokeRect(262, 262, 244, 244);
+    } else if (b.id === 'water') {
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
       ctx.lineWidth = 4;
       ctx.strokeRect(4, 4, 248, 248);
       ctx.strokeRect(260, 4, 248, 248);
       ctx.strokeRect(4, 260, 248, 248);
       ctx.strokeRect(260, 260, 248, 248);
-
-      [
-        [128, 128], [384, 128], [128, 384], [384, 384]
-      ].forEach(([cx, cy]) => {
+      [[128, 128], [384, 128], [128, 384], [384, 384]].forEach(([cx, cy]) => {
         ctx.beginPath();
         ctx.arc(cx, cy, 46, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
@@ -262,7 +338,7 @@ export function createBlockTextures() {
         ctx.fillStyle = b.accent;
         ctx.fillRect(0, y + 116, 512, 12);
       }
-    } else if (b.id === 'stone' || b.id === 'brick' || b.id === 'ivory_wall' || b.id === 'stucco' || b.id === 'mossy_stone') {
+    } else if (['stone', 'brick', 'ivory_wall', 'stucco', 'mossy_stone', 'city_blue', 'city_ochre'].includes(b.id)) {
       ctx.strokeStyle = b.accent;
       ctx.lineWidth = 5;
       for (let r = 0; r < 4; r++) {
@@ -292,13 +368,12 @@ export function createBlockTextures() {
       ctx.strokeRect(9, 9, 494, 494);
     }
 
-    // 사출 성형 미세 베벨
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
-    ctx.fillRect(0, 0, 512, 9);
-    ctx.fillRect(0, 0, 9, 512);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillRect(0, 0, 512, 8);
+    ctx.fillRect(0, 0, 8, 512);
     ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
-    ctx.fillRect(0, 503, 512, 9);
-    ctx.fillRect(503, 0, 9, 512);
+    ctx.fillRect(0, 504, 512, 8);
+    ctx.fillRect(504, 0, 8, 512);
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -311,7 +386,7 @@ export function createBlockTextures() {
 }
 
 // =====================================================================
-// 5. Face Culling 복셀 메시 빌더
+// 6. Face Culling 복셀 메시 빌더
 // =====================================================================
 const FACE_DEFS = [
   { dir: [1, 0, 0], corners: [[0.5, -0.5, 0.5], [0.5, -0.5, -0.5], [0.5, 0.5, -0.5], [0.5, 0.5, 0.5]] },
@@ -364,8 +439,28 @@ export function buildCulledGeometries(blockMap) {
 }
 
 // =====================================================================
-// 6. 3D 레고 브릭 회전 AABB 계산기 & 완전 물리 충돌·적층 엔진
+// 7. 규격화 물리 & 사물 접점 엔진 (Bridge · Props · LegoPieces · Trees)
 // =====================================================================
+export const MEADOW_BRIDGE_SPEC = {
+  minX: -3.35,
+  maxX: 3.35,
+  minZ: 0.42,
+  maxZ: 2.58,
+  centerZ: 1.5,
+  baseY: 0.56,
+  archHeight: 0.24
+};
+
+export function getBridgeSurfaceY(x, z, biome = 'meadow') {
+  if (biome !== 'meadow') return null;
+  const br = MEADOW_BRIDGE_SPEC;
+  if (x >= br.minX && x <= br.maxX && z >= br.minZ && z <= br.maxZ) {
+    const t = Math.max(-1, Math.min(1, x / br.maxX));
+    return br.baseY + Math.cos(t * (Math.PI / 2)) * br.archHeight;
+  }
+  return null;
+}
+
 export function getLegoPieceBounds(piece) {
   const spec = LEGO_SHAPE_MAP[piece.shape] || LEGO_PART_SHAPES[0];
   const rotSteps = Math.round(((piece.rot || 0) % (Math.PI * 2)) / (Math.PI / 2)) & 3;
@@ -388,10 +483,34 @@ export function getLegoPieceBounds(piece) {
   };
 }
 
-export function getSurfaceBelow(blockMap, x, y, z, legoPieces = []) {
+// 규격화 소품 3D 회전 AABB 계산 (모든 소품 바닥 접점 = prop.y - 0.5)
+export function getPropBounds(prop) {
+  const meta = PROP_MAP_META[prop.type] || { w: 0.7, d: 0.7, h: 0.8, solid: false };
+  const rotSteps = Math.round((((prop.rot || 0) % (Math.PI * 2)) + Math.PI * 2) / (Math.PI / 2)) & 3;
+  const isRot90 = rotSteps === 1 || rotSteps === 3;
+  const w = isRot90 ? (meta.d || 0.7) : (meta.w || 0.7);
+  const d = isRot90 ? (meta.w || 0.7) : (meta.d || 0.7);
+  const h = meta.h || 0.8;
+  const baseY = prop.y - 0.5;
+  return {
+    minX: prop.x - w / 2,
+    maxX: prop.x + w / 2,
+    minY: baseY,
+    maxY: baseY + h,
+    minZ: prop.z - d / 2,
+    maxZ: prop.z + d / 2,
+    w,
+    d,
+    h,
+    solid: Boolean(meta.solid) && !(meta.isDoor && prop.open),
+    walkableTop: Boolean(meta.walkableTop)
+  };
+}
+
+export function getSurfaceBelow(blockMap, x, y, z, legoPieces = [], biome = 'meadow', propsList = []) {
   const rx = Math.round(x);
   const rz = Math.round(z);
-  const startY = Math.min(18, Math.floor(y + 0.45));
+  const startY = Math.min(18, Math.floor(y + 0.48));
   let bestY = -10;
   let isWater = false;
 
@@ -409,7 +528,14 @@ export function getSurfaceBelow(blockMap, x, y, z, legoPieces = []) {
     }
   }
 
-  // 조립된 레고 브릭(legoPieces) 상판 위 착지 판정
+  // 1) 아치형 나무 다리 상판
+  const bridgeY = getBridgeSurfaceY(x, z, biome);
+  if (bridgeY !== null && bridgeY <= y + 0.45 && bridgeY > bestY) {
+    bestY = bridgeY;
+    isWater = false;
+  }
+
+  // 2) 조립된 레고 브릭 상판
   const footMargin = 0.14;
   for (let i = 0; i < legoPieces.length; i++) {
     const b = getLegoPieceBounds(legoPieces[i]);
@@ -426,11 +552,28 @@ export function getSurfaceBelow(blockMap, x, y, z, legoPieces = []) {
     }
   }
 
+  // 3) 올라설 수 있는 규격화 레고 소품 상판 (벤치·자동차·버스·분수대·볏짚·식탁·침대 등)
+  for (let i = 0; i < propsList.length; i++) {
+    const pb = getPropBounds(propsList[i]);
+    if (!pb.walkableTop) continue;
+    if (
+      x >= pb.minX - 0.10 &&
+      x <= pb.maxX + 0.10 &&
+      z >= pb.minZ - 0.10 &&
+      z <= pb.maxZ + 0.10
+    ) {
+      if (pb.maxY <= y + 0.48 && pb.maxY > bestY) {
+        bestY = pb.maxY;
+        isWater = false;
+      }
+    }
+  }
+
   return bestY > -10 ? { y: bestY, isWater } : { y: 0.5, isWater: false };
 }
 
-export function getSurfaceInfo(blockMap, x, z, legoPieces = []) {
-  return getSurfaceBelow(blockMap, x, 18, z, legoPieces);
+export function getSurfaceInfo(blockMap, x, z, legoPieces = [], biome = 'meadow', propsList = []) {
+  return getSurfaceBelow(blockMap, x, 18, z, legoPieces, biome, propsList);
 }
 
 export function findSafeLandSpot(blockMap, x, z) {
@@ -445,7 +588,17 @@ export function findSafeLandSpot(blockMap, x, z) {
   return { x, z };
 }
 
-export function canPlayerMoveTo(blockMap, propsList, playerY, nx, nz, worldRadius = 18, legoPieces = []) {
+export function canPlayerMoveTo(
+  blockMap,
+  propsList,
+  playerY,
+  nx,
+  nz,
+  worldRadius = 18,
+  legoPieces = [],
+  trees = [],
+  biome = 'meadow'
+) {
   const limit = worldRadius - 0.6;
   if (nx < -limit || nx > limit || nz < -limit || nz > limit) return false;
   const footY = Math.round(playerY + 0.15);
@@ -459,30 +612,39 @@ export function canPlayerMoveTo(blockMap, propsList, playerY, nx, nz, worldRadiu
     if (footBlock && footBlock !== 'water' && (footY + 0.5) - playerY > 0.38) return false;
     const headBlock = blockMap[blockKey(gx, headY, gz)];
     if (headBlock && headBlock !== 'water') return false;
-
-    for (const p of propsList) {
-      const meta = PROP_MAP_META[p.type];
-      if (!meta || !meta.solid || (meta.isDoor && p.open)) continue;
-      if (Math.abs(p.y - (playerY + 0.5)) < 1.15 && Math.abs(nx - p.x) < 0.56 && Math.abs(nz - p.z) < 0.56) return false;
-    }
   }
 
-  // 조립된 레고 브릭(legoPieces) 3D AABB 충돌 판정 (절대 뚫고 지나가지 못함!)
-  const bodyMinY = playerY + 0.36; // 0.36 이하는 계단처럼 자연스럽게 밟고 올라감
+  const bodyMinY = playerY + 0.38;
   const bodyMaxY = playerY + 1.15;
   const r = 0.23;
 
+  // 규격화 소품 정밀 AABB 충돌 (자동차·버스·분수대·풍차·벤치 등 크기별 정확 판정)
+  for (let i = 0; i < propsList.length; i++) {
+    const pb = getPropBounds(propsList[i]);
+    if (!pb.solid) continue;
+    if (pb.maxY <= bodyMinY || pb.minY >= bodyMaxY) continue;
+    const cx = Math.max(pb.minX, Math.min(nx, pb.maxX));
+    const cz = Math.max(pb.minZ, Math.min(nz, pb.maxZ));
+    const dx = nx - cx;
+    const dz = nz - cz;
+    if (dx * dx + dz * dz < r * r) return false;
+  }
+
+  // 사선형 레고 나무 줄기 충돌
+  for (let i = 0; i < trees.length; i++) {
+    const tr = trees[i];
+    if (Math.hypot(nx - tr.x, nz - tr.z) < 0.42 && playerY < (tr.baseY ?? 0.5) + 2.2) return false;
+  }
+
+  // 조립된 레고 브릭 3D AABB 충돌
   for (let i = 0; i < legoPieces.length; i++) {
     const piece = legoPieces[i];
     const b = getLegoPieceBounds(piece);
     if (b.maxY <= bodyMinY || b.minY >= bodyMaxY) continue;
-
-    // 아치 문틀(arch_1x4)은 가운데 통로로 통과 허용
     if (b.isArch) {
       if (!b.isRotated90 && Math.abs(nx - piece.x) < 0.42) continue;
       if (b.isRotated90 && Math.abs(nz - piece.z) < 0.42) continue;
     }
-
     const closestX = Math.max(b.minX, Math.min(nx, b.maxX));
     const closestZ = Math.max(b.minZ, Math.min(nz, b.maxZ));
     const dx = nx - closestX;
@@ -532,7 +694,8 @@ export function expandWorldTerrain(world, nextRadius) {
   const prevR = world.radius || 18;
   if (nextRadius <= prevR) return world;
   const blocks = { ...world.blocks };
-  const topBlock = world.biome === 'desert' ? 'sand' : world.biome === 'snow' ? 'marble' : 'grass';
+  const topBlock =
+    world.biome === 'desert' ? 'sand' : world.biome === 'snow' ? 'marble' : world.biome === 'city' ? 'sidewalk' : 'grass';
 
   for (let x = -nextRadius; x <= nextRadius; x++) {
     for (let z = -nextRadius; z <= nextRadius; z++) {
@@ -548,12 +711,16 @@ export function expandWorldTerrain(world, nextRadius) {
   return { ...world, radius: nextRadius, blocks };
 }
 
+// =====================================================================
+// 8. 4대 바이옴 월드 생성기 (레고 시티 전경 · 초원 마을 전경 · 사막 · 설원)
+// =====================================================================
 export function generateBiomeWorld(biome = 'meadow', radius = 18) {
   const blocks = {};
   const setB = (x, y, z, t) => { blocks[blockKey(x, y, z)] = t; };
   const delB = (x, y, z) => { delete blocks[blockKey(x, y, z)]; };
   const now = Date.now();
 
+  // 공통 지하층(광석 + 암반)
   for (let x = -radius; x <= radius; x++) {
     for (let z = -radius; z <= radius; z++) {
       setB(x, -5, z, 'bedrock');
@@ -568,6 +735,161 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
     }
   }
 
+  // ==================== 1) 신규 바이옴: LEGO 메트로 시티 & 중앙공원 전경 ====================
+  if (biome === 'city') {
+    for (let x = -radius; x <= radius; x++) {
+      for (let z = -radius; z <= radius; z++) {
+        const onRoadX = Math.abs(x) <= 2;
+        const onRoadZ = Math.abs(z) <= 2;
+        const isCrosswalk =
+          (onRoadX && (Math.abs(z) === 3)) ||
+          (onRoadZ && (Math.abs(x) === 3));
+        const isSidewalk =
+          Math.abs(x) === 3 || Math.abs(x) === 4 || Math.abs(z) === 3 || Math.abs(z) === 4;
+        const isPark = x <= -5 && z >= 5;
+        const isParkPond = x <= -11 && x >= -15 && z >= 10 && z <= 14;
+
+        if (isCrosswalk) setB(x, 0, z, 'crosswalk');
+        else if (onRoadX || onRoadZ) setB(x, 0, z, 'asphalt');
+        else if (isParkPond) setB(x, 0, z, 'water');
+        else if (isPark) setB(x, 0, z, 'grass');
+        else if (isSidewalk) setB(x, 0, z, 'sidewalk');
+        else setB(x, 0, z, 'porcelain');
+      }
+    }
+
+    // (A) 북동쪽: 레고 모듈러 타운하우스 2채 (머스타드 베이커리 + 샌드블루 북카페)
+    for (let x = 6; x <= 11; x++) {
+      for (let z = -12; z <= -6; z++) {
+        setB(x, 1, z, 'checker');
+        const isWall = x === 6 || x === 11 || z === -12 || z === -6;
+        const isDoor = z === -6 && x === 8;
+        const isWin = (z === -6 && (x === 7 || x === 10)) || (x === 6 && z === -9);
+        if (isWall && !isDoor) {
+          setB(x, 2, z, isWin ? 'glass' : 'city_ochre');
+          setB(x, 3, z, isWin ? 'glass' : 'city_ochre');
+          setB(x, 4, z, isWin ? 'glass' : 'stucco');
+        }
+      }
+    }
+    for (let x = 5; x <= 12; x++) for (let z = -13; z <= -5; z++) setB(x, 5, z, 'roof_red');
+
+    for (let x = 12; x <= 16; x++) {
+      for (let z = -12; z <= -6; z++) {
+        setB(x, 1, z, 'plank');
+        const isWall = x === 12 || x === 16 || z === -12 || z === -6;
+        const isDoor = z === -6 && x === 14;
+        const isWin = z === -6 && (x === 13 || x === 15);
+        if (isWall && !isDoor) {
+          setB(x, 2, z, isWin ? 'glass' : 'city_blue');
+          setB(x, 3, z, isWin ? 'glass' : 'city_blue');
+          setB(x, 4, z, isWin ? 'glass' : 'ivory_wall');
+          setB(x, 5, z, isWin ? 'glass' : 'city_blue');
+        }
+      }
+    }
+    for (let x = 11; x <= 17; x++) for (let z = -13; z <= -5; z++) setB(x, 6, z, 'roof_blue');
+
+    // (B) 북서쪽: 레고 소방서 & 경찰 본부
+    for (let x = -13; x <= -6; x++) {
+      for (let z = -12; z <= -6; z++) {
+        setB(x, 1, z, 'marble');
+        const isWall = x === -13 || x === -6 || z === -12 || z === -6;
+        const isDoor = z === -6 && (x === -10 || x === -9);
+        const isWin = (z === -6 && (x === -12 || x === -7)) || (x === -6 && z === -9);
+        if (isWall && !isDoor) {
+          setB(x, 2, z, isWin ? 'glass' : 'brick');
+          setB(x, 3, z, isWin ? 'glass' : 'brick');
+          setB(x, 4, z, isWin ? 'glass' : 'ivory_wall');
+        }
+      }
+    }
+    for (let x = -14; x <= -5; x++) for (let z = -13; z <= -5; z++) setB(x, 5, z, 'stone');
+
+    // (C) 남동쪽: 도심 선교 채플 & 광장
+    for (let x = 6; x <= 12; x++) {
+      for (let z = 6; z <= 12; z++) {
+        setB(x, 1, z, x === 9 ? 'carpet_red' : 'marble');
+        const isWall = x === 6 || x === 12 || z === 6 || z === 12;
+        const isDoor = x === 6 && (z === 8 || z === 9);
+        const isWin = (z === 6 || z === 12) && (x === 8 || x === 10);
+        if (isWall && !isDoor) {
+          setB(x, 2, z, isWin ? 'glass' : 'ivory_wall');
+          setB(x, 3, z, isWin ? 'glass' : 'ivory_wall');
+        }
+      }
+    }
+    for (let x = 5; x <= 13; x++) for (let z = 5; z <= 13; z++) setB(x, 4, z, 'roof_red');
+    for (let x = 7; x <= 11; x++) for (let z = 7; z <= 11; z++) setB(x, 5, z, 'roof_red');
+
+    const cityTrees = [
+      { id: 'ctr_1', x: -6, z: 14, variant: 'sakura', scale: 1.05 },
+      { id: 'ctr_2', x: -15, z: 7, variant: 'oak', scale: 1.1 },
+      { id: 'ctr_3', x: -8, z: 7, variant: 'sakura', scale: 0.95 },
+      { id: 'ctr_4', x: 14, z: 14, variant: 'oak', scale: 1.05 },
+      { id: 'ctr_5', x: 15, z: -3, variant: 'pine', scale: 0.95 },
+      { id: 'ctr_6', x: -15, z: -4, variant: 'oak', scale: 1.0 }
+    ].map((tr) => ({ ...tr, baseY: getSurfaceInfo(blocks, tr.x, tr.z).y }));
+
+    return {
+      biome: 'city', radius, blocks, legoPieces: [], trees: cityTrees,
+      props: [
+        // 도로 & 차량
+        { id: 'cp_car1', type: 'lego_car_red', x: 1, y: 1, z: 6, rot: 0 },
+        { id: 'cp_taxi', type: 'lego_car_taxi', x: -1, y: 1, z: -7, rot: Math.PI },
+        { id: 'cp_bus', type: 'lego_bus', x: 8, y: 1, z: 1, rot: Math.PI / 2 },
+        { id: 'cp_fire', type: 'lego_firetruck', x: -9, y: 1, z: -4, rot: Math.PI / 2 },
+        // 교차로 신호등 & 가로등 & 도시 소품
+        { id: 'cp_tl1', type: 'traffic_light', x: 3, y: 1, z: 3, rot: 0 },
+        { id: 'cp_tl2', type: 'traffic_light', x: -3, y: 1, z: -3, rot: Math.PI },
+        { id: 'cp_sl1', type: 'street_lamp', x: 4, y: 1, z: -4, rot: 0 },
+        { id: 'cp_sl2', type: 'street_lamp', x: -4, y: 1, z: 4, rot: 0 },
+        { id: 'cp_sl3', type: 'street_lamp', x: 4, y: 1, z: 10, rot: 0 },
+        { id: 'cp_hyd1', type: 'hydrant', x: -4, y: 1, z: -5, rot: 0 },
+        { id: 'cp_mail1', type: 'mailbox', x: 5, y: 1, z: -5, rot: 0 },
+        { id: 'cp_stop1', type: 'bus_stop', x: 8, y: 1, z: 3, rot: 0 },
+        { id: 'cp_phone', type: 'phone_booth', x: 5, y: 1, z: 5, rot: 0 },
+        { id: 'cp_cafe', type: 'cafe_stall', x: 13, y: 1, z: -4, rot: 0 },
+        // 중앙공원 분수대 · 벤치 · 놀이터
+        { id: 'cp_fount', type: 'fountain', x: -8, y: 1, z: 11, rot: 0 },
+        { id: 'cp_bn1', type: 'park_bench', x: -6, y: 1, z: 9, rot: 0 },
+        { id: 'cp_bn2', type: 'park_bench', x: -11, y: 1, z: 8, rot: Math.PI / 2 },
+        { id: 'cp_play', type: 'playground', x: -13, y: 1, z: 6, rot: 0 },
+        // 도심 채플 십자가·강대상·피아노
+        { id: 'cp_cross', type: 'cross', x: 9, y: 6, z: 9, rot: 0 },
+        { id: 'cp_pulpit', type: 'pulpit', x: 11, y: 2, z: 9, rot: -Math.PI / 2 },
+        { id: 'cp_piano', type: 'piano', x: 11, y: 2, z: 7, rot: -Math.PI / 2 },
+        { id: 'cp_pew', type: 'pew', x: 8, y: 2, z: 9, rot: Math.PI / 2 },
+        { id: 'cp_door', type: 'door', x: 6, y: 2, z: 8, rot: 0, open: false }
+      ],
+      crops: [],
+      animals: [
+        { id: 'ca_1', type: 'dog', x: -7, z: 10, level: 1 },
+        { id: 'ca_2', type: 'cat', x: 11, z: -4, level: 1 },
+        { id: 'ca_3', type: 'panda', x: -10, z: 14, level: 1 },
+        { id: 'ca_4', type: 'elephant', x: -14, z: 9, level: 1 },
+        { id: 'ca_5', type: 'giraffe', x: -16, z: 12, level: 1 }
+      ].map((a) => ({ ...a, ...findSafeLandSpot(blocks, a.x, a.z) })),
+      fish: [
+        { id: 'cf_1', type: 'koi', x: -13, z: 12, rangeZ: [11, 13.5] },
+        { id: 'cf_2', type: 'goldfish', x: -12, z: 11.5, rangeZ: [10.8, 13.2] }
+      ],
+      npcs: [
+        { id: 'cn_1', type: 'police', x: 3.5, y: 0.5, z: -3.5, rot: 0, roam: true },
+        { id: 'cn_2', type: 'firefighter', x: -7, y: 0.5, z: -4.5, rot: 0, roam: true },
+        { id: 'cn_3', type: 'chef', x: 9, y: 0.5, z: -4.5, rot: 0, roam: false },
+        { id: 'cn_4', type: 'doctor', x: -4.5, y: 0.5, z: 7, rot: Math.PI / 2, roam: true },
+        { id: 'cn_5', type: 'costume_shark', x: -10, y: 0.5, z: 12, rot: 0, roam: true },
+        { id: 'cn_6', type: 'costume_bear', x: -6, y: 0.5, z: 11, rot: 0.5, roam: true },
+        { id: 'cn_7', type: 'pastor', x: 10, y: 1.5, z: 9, rot: -Math.PI / 2, roam: false }
+      ],
+      chests: [
+        { id: 'ch_city1', x: -16, y: 1, z: -15, label: '시티 비밀 금고 상자', reward: { gold: 6, crystal: 3 }, hearts: 35 }
+      ]
+    };
+  }
+
+  // ==================== 2) 초원 마을 전경 (풍차·놀이터·사파리 동물 추가 고도화) ====================
   if (biome === 'meadow') {
     for (let x = -radius; x <= radius; x++) {
       for (let z = -radius; z <= radius; z++) {
@@ -622,18 +944,16 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
     for (let x = 5; x <= 11; x++) for (let z = 2; z <= 9; z++) setB(x, 5, z, 'roof_red');
     for (let x = 6; x <= 10; x++) for (let z = 3; z <= 8; z++) setB(x, 6, z, 'roof_red');
 
-    [
-      { x: -6, z: -8, leaf: 'blossom' }, { x: -8, z: 9, leaf: 'leaf' },
-      { x: 12, z: -9, leaf: 'blossom' }, { x: 13, z: 11, leaf: 'leaf' },
-      { x: -5, z: 12, leaf: 'leaf' }, { x: 4, z: -11, leaf: 'leaf' }
-    ].forEach(({ x, z, leaf }) => {
-      const baseY = blocks[blockKey(x, 2, z)] ? 3 : blocks[blockKey(x, 1, z)] ? 2 : 1;
-      setB(x, baseY, z, 'wood'); setB(x, baseY + 1, z, 'wood'); setB(x, baseY + 2, z, 'wood');
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        setB(x + dx, baseY + 3, z + dz, leaf);
-        if (Math.abs(dx) + Math.abs(dz) <= 1) setB(x + dx, baseY + 4, z + dz, leaf);
-      }
-    });
+    const trees = [
+      { id: 'tr_1', x: -6, z: -8, variant: 'sakura', scale: 1.05 },
+      { id: 'tr_2', x: -8, z: 9, variant: 'oak', scale: 1.1 },
+      { id: 'tr_3', x: 12, z: -9, variant: 'sakura', scale: 1.0 },
+      { id: 'tr_4', x: 13, z: 11, variant: 'oak', scale: 1.15 },
+      { id: 'tr_5', x: -5, z: 12, variant: 'pine', scale: 1.05 },
+      { id: 'tr_6', x: 4, z: -11, variant: 'pine', scale: 1.1 },
+      { id: 'tr_7', x: -12, z: -7, variant: 'pine', scale: 0.95 },
+      { id: 'tr_8', x: 13, z: -1, variant: 'oak', scale: 1.0 }
+    ].map((tr) => ({ ...tr, baseY: getSurfaceInfo(blocks, tr.x, tr.z).y }));
 
     const rawAnimals = [
       { id: 'a_1', type: 'sheep', x: -5.5, z: -2.5, level: 1 },
@@ -642,11 +962,17 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
       { id: 'a_4', type: 'cat', x: 4.5, z: 12.0, level: 1 },
       { id: 'a_5', type: 'rabbit', x: -3.8, z: 8.5, level: 1 },
       { id: 'a_6', type: 'pig', x: -6.2, z: 8.2, level: 1 },
-      { id: 'a_7', type: 'chick', x: -4.2, z: 4.5, level: 1 }
+      { id: 'a_7', type: 'chick', x: -4.2, z: 4.5, level: 1 },
+      { id: 'a_8', type: 'horse', x: 8.5, z: -4.5, level: 1 },
+      { id: 'a_9', type: 'panda', x: -7.5, z: 12.2, level: 1 },
+      { id: 'a_10', type: 'elephant', x: 12.5, z: 4.5, level: 1 },
+      { id: 'a_11', type: 'giraffe', x: 13.5, z: 7.5, level: 1 },
+      { id: 'a_12', type: 'lion', x: 10.5, z: -10.5, level: 1 },
+      { id: 'a_13', type: 'dino', x: -11.5, z: 11.5, level: 1 }
     ].map((a) => ({ ...a, ...findSafeLandSpot(blocks, a.x, a.z) }));
 
     return {
-      biome: 'meadow', radius, blocks, legoPieces: [],
+      biome: 'meadow', radius, blocks, legoPieces: [], trees,
       props: [
         { id: 'p_cross_roof', type: 'cross', x: 8, y: 7, z: 5, rot: 0 },
         { id: 'p_pulpit', type: 'pulpit', x: 10, y: 2, z: 5, rot: -Math.PI / 2 },
@@ -664,6 +990,11 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
         { id: 'p_tor2', type: 'torch', x: 4, y: 1, z: 7, rot: 0 },
         { id: 'p_tor3', type: 'torch', x: -3, y: 1, z: 0, rot: 0 },
         { id: 'p_well', type: 'well', x: -3, y: 1, z: 4, rot: 0 },
+        { id: 'p_wind', type: 'windmill', x: -8, y: 1, z: -5, rot: 0 },
+        { id: 'p_play', type: 'playground', x: 7, y: 1, z: 12, rot: 0 },
+        { id: 'p_bench', type: 'park_bench', x: 4, y: 1, z: 10, rot: 0 },
+        { id: 'p_cafe', type: 'cafe_stall', x: 6, y: 1, z: -5, rot: 0 },
+        { id: 'p_car', type: 'lego_car_red', x: 3, y: 1, z: 13, rot: Math.PI / 2 },
         { id: 'p_hay1', type: 'hay_bale', x: -8, y: 1, z: 2, rot: 0 },
         { id: 'p_bsk1', type: 'fruit_basket', x: -3, y: 1, z: 6, rot: 0 },
         { id: 'p_fire', type: 'campfire', x: 6, y: 1, z: -2, rot: 0 },
@@ -703,7 +1034,9 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
         { id: 'n_3', type: 'pianist', x: 9.2, y: 1.5, z: 3.4, rot: -Math.PI / 2, roam: false },
         { id: 'n_4', type: 'drummer', x: 9.2, y: 1.5, z: 7.8, rot: -Math.PI / 2, roam: false },
         { id: 'n_5', type: 'barista', x: 3.5, y: 0.5, z: 5.5, rot: -Math.PI / 2, roam: true },
-        { id: 'n_6', type: 'elder', x: -8.5, y: 0.5, z: 1.0, rot: 0.4, roam: true }
+        { id: 'n_6', type: 'elder', x: -8.5, y: 0.5, z: 1.0, rot: 0.4, roam: true },
+        { id: 'n_7', type: 'costume_bunny', x: -4.5, y: 0.5, z: 7.5, rot: 0, roam: true },
+        { id: 'n_8', type: 'explorer', x: 10.5, y: 0.5, z: 11.5, rot: -0.6, roam: true }
       ],
       chests: [
         { id: 'ch_m1', x: -11, y: 4, z: -2, label: '폭포 위 비밀 보물상자', reward: { gold: 5, wood: 5 }, hearts: 30 },
@@ -712,6 +1045,7 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
     };
   }
 
+  // ==================== 3) 사막 오아시스 & 4) 설원 얼음호수 ====================
   const isDesert = biome === 'desert';
   for (let x = -radius; x <= radius; x++) {
     for (let z = -radius; z <= radius; z++) {
@@ -737,13 +1071,32 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
   }
   for (let x = 5; x <= 12; x++) for (let z = -5; z <= 3; z++) setB(x, 4, z, isDesert ? 'roof_red' : 'roof_blue');
 
+  const bioTrees = [
+    { id: 'bt_1', x: -7, z: -5, variant: isDesert ? 'palm' : 'snow_pine', scale: 1.05 },
+    { id: 'bt_2', x: 3, z: -8, variant: isDesert ? 'palm' : 'snow_pine', scale: 1.1 },
+    { id: 'bt_3', x: -8, z: 6, variant: isDesert ? 'palm' : 'snow_pine', scale: 1.0 },
+    { id: 'bt_4', x: 10, z: 7, variant: isDesert ? 'palm' : 'snow_pine', scale: 1.15 }
+  ].map((tr) => ({ ...tr, baseY: getSurfaceInfo(blocks, tr.x, tr.z).y }));
+
   const bioAnimals = (isDesert
-    ? [{ id: 'da_1', type: 'fox', x: -3, z: 8, level: 1 }, { id: 'da_2', type: 'fox', x: 1, z: 8.5, level: 1 }, { id: 'da_3', type: 'sheep', x: 5, z: 8, level: 1 }, { id: 'da_4', type: 'dog', x: 4, z: 2, level: 1 }]
-    : [{ id: 'sa_1', type: 'penguin', x: -3.5, z: 7.2, level: 1 }, { id: 'sa_2', type: 'penguin', x: -2.0, z: 8.2, level: 1 }, { id: 'sa_3', type: 'polar_bear', x: -6.5, z: 3.5, level: 1 }, { id: 'sa_4', type: 'polar_bear', x: 2.5, z: -6.5, level: 1 }, { id: 'sa_5', type: 'rabbit', x: 4.5, z: 7.5, level: 1 }]
+    ? [
+        { id: 'da_1', type: 'fox', x: -3, z: 8, level: 1 },
+        { id: 'da_2', type: 'lion', x: 1, z: 8.5, level: 1 },
+        { id: 'da_3', type: 'giraffe', x: 5, z: 8, level: 1 },
+        { id: 'da_4', type: 'crocodile', x: 3, z: 1.5, level: 1 },
+        { id: 'da_5', type: 'tiger', x: -6, z: -2, level: 1 }
+      ]
+    : [
+        { id: 'sa_1', type: 'penguin', x: -3.5, z: 7.2, level: 1 },
+        { id: 'sa_2', type: 'penguin', x: -2.0, z: 8.2, level: 1 },
+        { id: 'sa_3', type: 'polar_bear', x: -6.5, z: 3.5, level: 1 },
+        { id: 'sa_4', type: 'polar_bear', x: 2.5, z: -6.5, level: 1 },
+        { id: 'sa_5', type: 'rabbit', x: 4.5, z: 7.5, level: 1 }
+      ]
   ).map((a) => ({ ...a, ...findSafeLandSpot(blocks, a.x, a.z) }));
 
   return {
-    biome, radius, blocks, legoPieces: [],
+    biome, radius, blocks, legoPieces: [], trees: bioTrees,
     props: [
       { id: 'bp_1', type: 'cross', x: 9, y: 5, z: -1, rot: 0 },
       { id: 'bp_2', type: 'pulpit', x: 10, y: 2, z: -1, rot: -Math.PI / 2 },
@@ -763,7 +1116,8 @@ export function generateBiomeWorld(biome = 'meadow', radius = 18) {
     ],
     npcs: [
       { id: 'bn_1', type: 'pastor', x: 9.2, y: 1.5, z: -1, rot: -Math.PI / 2, roam: false },
-      { id: 'bn_2', type: 'guitarist', x: 4.2, y: 0.5, z: 1.8, rot: 0, roam: true }
+      { id: 'bn_2', type: isDesert ? 'explorer' : 'astronaut', x: 4.2, y: 0.5, z: 1.8, rot: 0, roam: true },
+      { id: 'bn_3', type: isDesert ? 'costume_lion' : 'costume_shark', x: 2.2, y: 0.5, z: 6.8, rot: 0, roam: true }
     ],
     chests: [{ id: `ch_${biome}_1`, x: -12, y: 4, z: -12, label: isDesert ? '사막 유적 보물상자' : '설원 정상 보물상자', reward: { gold: 6, crystal: 3 }, hearts: 35 }]
   };

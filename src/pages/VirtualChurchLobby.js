@@ -15,7 +15,12 @@ import {
 import * as THREE from 'three';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
-import LegoMinifigure, { LegoHairPiece } from '../metaverse/LegoMinifigure';
+import LegoMinifigure, {
+  LegoHairPiece,
+  MALE_HAIR_STYLES,
+  FEMALE_HAIR_STYLES,
+  normalizeHairStyleByGender
+} from '../metaverse/LegoMinifigure';
 
 // 전 층(1F~7F) 공용 레고 미니피규어 & 헤어 파츠 브릿지 (기존 import 100% 호환)
 export const CharacterHairStyle = LegoHairPiece;
@@ -1278,7 +1283,7 @@ function InitialCameraSetup1F({ controlsRef }) {
 // =====================================================================
 const DEFAULT_AVATAR_CONFIG = {
   gender: 'male',
-  hairStyle: 'parted',
+  hairStyle: 'm_classic',
   isSkirt: false,
   shirtColor: '#F2CD37',
   pantsColor: '#0055BF',
@@ -1764,19 +1769,28 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
         />
       </Canvas>
 
-      {/* 5. 3D 성형 레고 미니피겨 커스터마이징 모달 (스튜디오 HDRI 반사 포함) */}
+      {/* 5. 3D 성형 레고 미니피겨 커스터마이징 모달 (성별 헤어 완전 분리) */}
       {showAvatarModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4" onClick={() => setShowAvatarModal(false)}>
           <div style={{ backgroundColor: '#0F1420', color: '#FFFFFF' }} className="w-full max-w-lg border border-amber-400/50 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-3.5 text-left max-h-[92vh] overflow-y-auto hide-scrollbar" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
               <div><span className="text-[10px] font-mono font-black text-amber-400 block">LEGO MINIFIGURE STUDIO</span><h3 className="text-sm sm:text-base font-black text-white">내 레고 미니피겨 꾸미기</h3></div>
-              <button onClick={() => setShowAvatarModal(false)} className="px-2.5 py-1 rounded-xl bg-white/5 text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
+              <button onClick={() => setShowAvatarModal(false)} className="px-2.5 py-1 rounded-xl bg-white/5 text-xs font-bold text-zinc-400 cursor-pointer whitespace-nowrap">✕ 닫기</button>
             </div>
 
             <div className="relative w-full h-56 sm:h-64 rounded-2xl overflow-hidden border border-amber-400/40 bg-gradient-to-b from-slate-800 via-slate-900 to-black">
-              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 bg-black/70 px-2 py-1 rounded-full border border-white/15">
+              <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 bg-black/75 px-2.5 py-1 rounded-full border border-white/15 w-max max-w-[94%] overflow-x-auto hide-scrollbar">
                 {[{ label: '기본', val: null }, { label: '인사', val: 'wave' }, { label: '춤', val: 'dance' }, { label: '기도', val: 'pray' }, { label: '만세', val: 'praise' }].map((p, idx) => (
-                  <button key={idx} type="button" onClick={() => setPreviewEmote(p.val)} className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer ${previewEmote === p.val ? 'bg-amber-400 text-stone-950' : 'text-zinc-300'}`}>{p.label}</button>
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setPreviewEmote(p.val)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
+                      previewEmote === p.val ? 'bg-amber-400 text-stone-950' : 'text-zinc-300'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
                 ))}
               </div>
               <Canvas dpr={[1, 2]} camera={{ position: [0, 0.92, 2.25], fov: 34 }} gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping }}>
@@ -1788,40 +1802,123 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
                 <directionalLight position={[2, 4, 3]} intensity={1.55} color="#FFF8EB" />
                 <group position={[0, -0.52, 0]}>
                   <mesh position={[0, -0.04, 0]}><cylinderGeometry args={[0.58, 0.66, 0.08, 28]} /><meshPhysicalMaterial color="#1E293B" roughness={0.18} clearcoat={0.85} /></mesh>
-                  <SharedChibiAvatar position={[0, 0, 0]} rotationY={0} gender={avatarConfig.gender} hairStyle={avatarConfig.hairStyle} isSkirt={Boolean(avatarConfig.isSkirt)} hasSunglasses={Boolean(avatarConfig.hasSunglasses)} emote={previewEmote} shirtColor={avatarConfig.shirtColor} pantsColor={avatarConfig.pantsColor} hairColor={avatarConfig.hairColor} />
+                  <SharedChibiAvatar
+                    position={[0, 0, 0]}
+                    rotationY={0}
+                    gender={avatarConfig.gender}
+                    hairStyle={avatarConfig.hairStyle}
+                    isSkirt={Boolean(avatarConfig.isSkirt)}
+                    hasSunglasses={Boolean(avatarConfig.hasSunglasses)}
+                    emote={previewEmote}
+                    shirtColor={avatarConfig.shirtColor}
+                    pantsColor={avatarConfig.pantsColor}
+                    hairColor={avatarConfig.hairColor}
+                  />
                 </group>
                 <OrbitControls enablePan={false} enableZoom={true} minDistance={1.5} maxDistance={3.4} autoRotate={!previewEmote} autoRotateSpeed={2.0} />
               </Canvas>
             </div>
 
+            {/* 성별 & 하의 형태 선택 */}
             <div className="grid grid-cols-3 gap-2">
-              {[{ label: '남성 피겨', gender: 'male', isSkirt: false, defaultHair: 'parted' }, { label: '여성 스커트', gender: 'female', isSkirt: true, defaultHair: 'bob' }, { label: '여성 팬츠', gender: 'female', isSkirt: false, defaultHair: 'long_wave' }].map((opt, i) => (
-                <button key={i} type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, gender: opt.gender, isSkirt: opt.isSkirt, hairStyle: opt.defaultHair }))} className={`py-2 px-2 rounded-xl text-[11px] font-black border cursor-pointer ${avatarConfig.gender === opt.gender && avatarConfig.isSkirt === opt.isSkirt ? 'bg-amber-400 border-white text-stone-950' : 'bg-white/5 border-white/10 text-zinc-400'}`}>{opt.label}</button>
+              {[
+                { label: '남성 피겨', gender: 'male', isSkirt: false, defaultHair: 'm_classic' },
+                { label: '여성 스커트', gender: 'female', isSkirt: true, defaultHair: 'f_bob' },
+                { label: '여성 팬츠', gender: 'female', isSkirt: false, defaultHair: 'f_long' }
+              ].map((opt, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() =>
+                    setAvatarConfig((prev) => ({
+                      ...prev,
+                      gender: opt.gender,
+                      isSkirt: opt.isSkirt,
+                      hairStyle: opt.defaultHair
+                    }))
+                  }
+                  className={`py-2 px-2 rounded-xl text-[11px] font-black border cursor-pointer whitespace-nowrap ${
+                    avatarConfig.gender === opt.gender && avatarConfig.isSkirt === opt.isSkirt
+                      ? 'bg-amber-400 border-white text-stone-950'
+                      : 'bg-white/5 border-white/10 text-zinc-400'
+                  }`}
+                >
+                  {opt.label}
+                </button>
               ))}
             </div>
 
-            <div className="grid grid-cols-5 gap-1.5">
-              {[{ id: 'parted', label: '가르마' }, { id: 'short', label: '숏컷' }, { id: 'bob', label: '단발' }, { id: 'long_wave', label: '긴머리' }, { id: 'bun', label: '올림' }].map((h) => (
-                <button key={h.id} type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, hairStyle: h.id }))} className={`py-2 rounded-xl text-[10.5px] font-bold border cursor-pointer ${avatarConfig.hairStyle === h.id ? 'bg-amber-400 text-stone-950 font-black' : 'bg-white/5 border-white/10 text-zinc-300'}`}>{h.label}</button>
-              ))}
-            </div>
+            {/* 성별 전용 헤어 4종 (남성·여성 완전 분리) */}
+            {(() => {
+              const isFem = avatarConfig.gender === 'female' || avatarConfig.isSkirt;
+              const hairOptions = isFem ? FEMALE_HAIR_STYLES : MALE_HAIR_STYLES;
+              const currentHair = normalizeHairStyleByGender(avatarConfig.hairStyle, isFem);
+              return (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {hairOptions.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => setAvatarConfig((prev) => ({ ...prev, hairStyle: h.id }))}
+                        className={`py-2 rounded-xl text-[11px] font-bold border cursor-pointer whitespace-nowrap ${
+                          currentHair === h.id ? 'bg-amber-400 text-stone-950 border-white font-black' : 'bg-white/5 border-white/10 text-zinc-300'
+                        }`}
+                      >
+                        {h.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] font-bold text-zinc-400 shrink-0">머리색</span>
+                    {['#18181B', '#451A03', '#78350F', '#B45309', '#D97706', '#CBD5E1'].map((hCol) => (
+                      <button
+                        key={hCol}
+                        type="button"
+                        onClick={() => setAvatarConfig((prev) => ({ ...prev, hairColor: hCol }))}
+                        style={{ backgroundColor: hCol }}
+                        className={`w-6 h-6 rounded-full border-2 cursor-pointer ${
+                          avatarConfig.hairColor === hCol ? 'border-white scale-115' : 'border-transparent opacity-80'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
+            {/* 상의 색상 */}
             <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[10.5px] font-bold text-zinc-400 shrink-0">상의</span>
               {['#F2CD37', '#0055BF', '#EC4899', '#237841', '#6366F1', '#D01012', '#A855F7', '#FE8A18', '#1E293B', '#F8FAFC'].map((col) => (
-                <button key={col} type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, shirtColor: col }))} style={{ backgroundColor: col }} className={`w-7 h-7 rounded-full border-2 cursor-pointer ${avatarConfig.shirtColor === col ? 'border-white scale-115' : 'border-transparent opacity-80'}`} />
+                <button key={col} type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, shirtColor: col }))} style={{ backgroundColor: col }} className={`w-6 h-6 rounded-full border-2 cursor-pointer ${avatarConfig.shirtColor === col ? 'border-white scale-115' : 'border-transparent opacity-80'}`} />
               ))}
             </div>
 
+            {/* 하의/치마 색상 & 선글라스 */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {['#1E293B', '#0055BF', '#FCE7F3', '#FEF08A', '#CCFBF1', '#334155'].map((col) => (
+                <span className="text-[10.5px] font-bold text-zinc-400 shrink-0">하의</span>
+                {['#1E293B', '#0055BF', '#F472B6', '#FDE68A', '#CCFBF1', '#334155', '#F8FAFC'].map((col) => (
                   <button key={col} type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, pantsColor: col }))} style={{ backgroundColor: col }} className={`w-6 h-6 rounded-full border-2 cursor-pointer ${avatarConfig.pantsColor === col ? 'border-white scale-115' : 'border-transparent opacity-80'}`} />
                 ))}
               </div>
-              <button type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, hasSunglasses: !prev.hasSunglasses }))} className={`px-2.5 py-1 rounded-lg text-[10px] font-black border cursor-pointer ${avatarConfig.hasSunglasses ? 'bg-amber-400 text-stone-950 border-white' : 'bg-white/10 text-zinc-300 border-white/10'}`}>선글라스 {avatarConfig.hasSunglasses ? 'ON' : 'OFF'}</button>
+              <button type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, hasSunglasses: !prev.hasSunglasses }))} className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer whitespace-nowrap ${avatarConfig.hasSunglasses ? 'bg-amber-400 text-stone-950 border-white' : 'bg-white/10 text-zinc-300 border-white/10'}`}>선글라스 {avatarConfig.hasSunglasses ? 'ON' : 'OFF'}</button>
             </div>
 
-            <button type="button" onClick={() => handleSaveAvatarCustomization(avatarConfig)} style={{ backgroundColor: '#10B981', color: '#030712' }} className="w-full py-3 rounded-2xl font-black text-xs sm:text-sm cursor-pointer shadow-lg">레고 미니피겨 저장하고 입장하기</button>
+            <button
+              type="button"
+              onClick={() =>
+                handleSaveAvatarCustomization({
+                  ...avatarConfig,
+                  hairStyle: normalizeHairStyleByGender(avatarConfig.hairStyle, avatarConfig.gender === 'female' || avatarConfig.isSkirt)
+                })
+              }
+              style={{ backgroundColor: '#10B981', color: '#030712' }}
+              className="w-full py-3 rounded-2xl font-black text-xs sm:text-sm cursor-pointer shadow-lg"
+            >
+              레고 미니피겨 저장하고 입장하기
+            </button>
           </div>
         </div>
       )}

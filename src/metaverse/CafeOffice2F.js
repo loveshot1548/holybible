@@ -1,4 +1,5 @@
-// src/metaverse/CafeOffice2F.js (2층 완성본 — 의자 방향 교정 · 밝은 거울 · GLB + HDRI + 슬림 HUD)
+// src/metaverse/CafeOffice2F.js
+// 2F LEGO Modular Cafe · Pastor Office · Admin Office (ABS Clearcoat PBR · 512px Textures · Sculpted Minifigure Sync · Crisp 2x DPR)
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
@@ -31,7 +32,7 @@ const isAuthorizedPastor = (name = '', office = '') => {
 
 const DEFAULT_AVATAR_CONFIG = {
   gender: 'male',
-  hairStyle: 'parted',
+  hairStyle: 'm_classic',
   isSkirt: false,
   shirtColor: '#F2CD37',
   pantsColor: '#0055BF',
@@ -40,7 +41,7 @@ const DEFAULT_AVATAR_CONFIG = {
 };
 
 // =====================================================================
-// 사운드 엔진 (카페 BGM · 엘리베이터 · 축도 · 타이핑 · 레고 클릭)
+// 사운드 엔진 (카페 BGM · 엘리베이터 · 축도 · 타이핑 · 레고 스냅)
 // =====================================================================
 let sharedAudio2F = null;
 function getAudio2F() {
@@ -62,8 +63,8 @@ const playLegoSnapSound = () => {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(560, now);
-    osc.frequency.exponentialRampToValueAtTime(190, now + 0.045);
+    osc.frequency.setValueAtTime(580, now);
+    osc.frequency.exponentialRampToValueAtTime(195, now + 0.045);
     gain.gain.setValueAtTime(0.055, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(gain); gain.connect(ctx.destination);
@@ -89,7 +90,7 @@ const toggleCafeBgm2F = (play) => {
       const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(melody[step % melody.length], now);
-      gain.gain.setValueAtTime(0.038, now);
+      gain.gain.setValueAtTime(0.036, now);
       gain.gain.exponentialRampToValueAtTime(0.002, now + 0.36);
       osc.connect(gain); gain.connect(ctx.destination);
       osc.start(now); osc.stop(now + 0.36);
@@ -150,7 +151,7 @@ const playKeyboardClackSound = () => {
 };
 
 // =====================================================================
-// 정품 LEGO ABS 모듈러 타일 & 텍스처 생성기
+// 고해상도 512px 정품 LEGO ABS 모듈러 텍스처 생성기
 // =====================================================================
 function makeCanvasTexture(drawFn, width = 512, height = 256) {
   const canvas = document.createElement('canvas');
@@ -159,6 +160,7 @@ function makeCanvasTexture(drawFn, width = 512, height = 256) {
   drawFn(ctx, width, height);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -170,12 +172,12 @@ function makeLegoTileTexture(baseHex = '#F4F6F8', altHex = '#E8EDF2', seamHex = 
     for (let r = 0; r < grid; r++) {
       for (let c = 0; c < grid; c++) {
         ctx.fillStyle = (r + c) % 2 === 0 ? baseHex : altHex;
-        ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4);
-        ctx.fillStyle = 'rgba(255,255,255,0.20)';
-        ctx.fillRect(c * step + 2, r * step + 2, step - 4, 3);
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, step - 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.22)';
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, 4);
       }
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeLegoWoodBrickTexture(baseHex = '#C67B42', lineHex = '#8C4D20') {
@@ -185,12 +187,14 @@ function makeLegoWoodBrickTexture(baseHex = '#C67B42', lineHex = '#8C4D20') {
     for (let r = 0; r < rows; r++) {
       const y = r * rh;
       ctx.fillStyle = r % 2 === 0 ? baseHex : '#B86D36';
-      ctx.fillRect(0, y + 2, w, rh - 3);
-      ctx.fillStyle = lineHex; ctx.fillRect(0, y, w, 2);
+      ctx.fillRect(0, y + 3, w, rh - 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(0, y + 3, w, 3);
+      ctx.fillStyle = lineHex; ctx.fillRect(0, y, w, 3);
       const off = (r % 2) * (w / 4);
-      for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 2, rh);
+      for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 3, rh);
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeBrushedSteelTexture() {
@@ -205,10 +209,10 @@ function makeBrushedSteelTexture() {
 function makeCafeMenuBoardTexture() {
   return makeCanvasTexture((ctx, w, h) => {
     ctx.fillStyle = '#18181B'; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = '#F2CD37'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
-    ctx.fillStyle = '#F2CD37'; ctx.font = '900 28px serif'; ctx.textAlign = 'center';
-    ctx.fillText('LEGO GOOD TREE COFFEE', w / 2, 46);
-    ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'left';
+    ctx.strokeStyle = '#F2CD37'; ctx.lineWidth = 10; ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.fillStyle = '#F2CD37'; ctx.font = '900 32px serif'; ctx.textAlign = 'center';
+    ctx.fillText('LEGO GOOD TREE COFFEE', w / 2, 54);
+    ctx.font = 'bold 23px sans-serif'; ctx.textAlign = 'left';
     const items = [
       ['아메리카노 (Hot/Ice)', '2,000'],
       ['카페라떼 · 바닐라라떼', '2,500'],
@@ -216,18 +220,18 @@ function makeCafeMenuBoardTexture() {
       ['갓 구운 버터 스콘', '2,000']
     ];
     items.forEach(([name, price], i) => {
-      ctx.fillStyle = '#F8FAFC'; ctx.fillText(name, 28, 94 + i * 36);
-      ctx.fillStyle = '#F2CD37'; ctx.fillText(price, w - 92, 94 + i * 36);
+      ctx.fillStyle = '#F8FAFC'; ctx.fillText(name, 34, 110 + i * 44);
+      ctx.fillStyle = '#F2CD37'; ctx.fillText(price, w - 110, 110 + i * 44);
     });
-  }, 420, 240);
+  }, 512, 288);
 }
 
 function makeClearGlassTexture() {
   return makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(138, 216, 245, 0.45)');
-    grad.addColorStop(0.5, 'rgba(240, 249, 255, 0.22)');
-    grad.addColorStop(1, 'rgba(138, 216, 245, 0.48)');
+    grad.addColorStop(0, 'rgba(138, 216, 245, 0.44)');
+    grad.addColorStop(0.5, 'rgba(240, 249, 255, 0.20)');
+    grad.addColorStop(1, 'rgba(138, 216, 245, 0.46)');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
   }, 256, 128);
 }
@@ -329,13 +333,13 @@ function computeSmartPath2F(sx, sz, rawEx, rawEz) {
 }
 
 const NPCS_2F = [
-  { id: 'barista_2f', name: '김집사 (바리스타)', role: '2층 좋은나무 카페 매니저', isBarista: true, x: -4.35, y: 0, z: -4.52, rotY: 0, gender: 'female', hairStyle: 'bun', isSkirt: false, autoWave: true, shirt: '#18181B', pants: '#27272A', hair: '#1C1917', dialogues: ['할렐루야! 레고 스페셜티 에스프레소 바와 베이커리 쇼케이스에 오신 걸 환영해요', '저를 클릭해 커피를 주문하시면 따뜻한 아메리카노를 즐기실 수 있어요'] },
-  { id: 'pastor_office_2f', name: '이성현 담임목사님 (목양실)', role: '담임목사 서재 · 축도 및 1:1 신앙 면담', isPastor: true, canBless: true, canCounsel: true, x: 5.88, y: 0, z: -0.34, rotY: -Math.PI / 2, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#1E293B', pants: '#0F172A', hair: '#18181B', dialogues: ['사랑하는 성도님 반갑습니다! 목양실 서재에 찾아와 주셔서 참 기쁩니다', '저를 클릭하시면 축도 받기와 1:1 신앙 면담 신청을 하실 수 있습니다'] },
-  { id: 'admin_staff_2f', name: '이간사 (행정사무실)', role: '교회 행정·재정·주보 담당', isOfficeStaff: true, x: -5.22, y: 0, z: -0.22, rotY: 0, seated: true, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#0055BF', pants: '#E0F2FE', hair: '#27272A', dialogues: ['듀얼모니터 PC 데스크에서 이번 주일 주보를 편집하고 있어요!', '대형 복합기와 냉온수기도 깔끔하게 세팅되어 있습니다'] },
-  { id: 'office_pastor_2f', name: '박전도사 (교역자실)', role: '교육·청년부 담당교역자', isOfficeStaff: true, x: -4.38, y: 0, z: 1.92, rotY: Math.PI, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#4F46E5', pants: '#1E293B', hair: '#18181B', dialogues: ['주일 예배 찬양 악보와 청년부 설교 원고를 작성 중입니다!'] },
-  { id: 'member_cafe_1', name: '박권사 (카페교제)', role: '여전도회 성도 · 커피 티타임', x: 0.85, y: 0, z: -3.2, rotY: Math.PI / 2, seated: true, gender: 'female', hairStyle: 'bun', isSkirt: true, shirt: '#EC4899', pants: '#FCE7F3', hair: '#5C3A21', dialogues: ['베이커리 디저트랑 아메리카노가 정말 일품이네요', '성도님도 옆자리에 앉으셔서 함께 말씀 나눔 해요!'] },
-  { id: 'member_cafe_2', name: '정안수집사 (카페교제)', role: '남선교회 성도 · 커피 티타임', x: 2.35, y: 0, z: -3.2, rotY: -Math.PI / 2, seated: true, gender: 'male', hairStyle: 'short', shirt: '#237841', pants: '#1E293B', hair: '#27272A', dialogues: ['목양실 레고 서재가 성경 주석서로 가득 차 있어서 정말 은혜롭네요'] },
-  { id: 'walker_hall_2f', name: '최청년 (카페방문)', role: '청년부 성도', x: -0.2, y: 0, z: 1.5, patrolZ: [-0.4, 3.2], gender: 'male', hairStyle: 'parted', shirt: '#38BDF8', pants: '#334155', hair: '#18181B', dialogues: ['엘리베이터와 카페 유리문이 자동으로 열려서 이동하기 정말 편해요'] }
+  { id: 'barista_2f', name: '김집사 (바리스타)', role: '2층 좋은나무 카페 매니저', isBarista: true, x: -4.35, y: 0, z: -4.52, rotY: 0, gender: 'female', hairStyle: 'f_bun', isSkirt: false, autoWave: true, shirt: '#18181B', pants: '#27272A', hair: '#1C1917', dialogues: ['할렐루야! 레고 스페셜티 에스프레소 바와 베이커리 쇼케이스에 오신 걸 환영해요', '저를 클릭해 커피를 주문하시면 따뜻한 아메리카노를 즐기실 수 있어요'] },
+  { id: 'pastor_office_2f', name: '이성현 담임목사님 (목양실)', role: '담임목사 서재 · 축도 및 1:1 신앙 면담', isPastor: true, canBless: true, canCounsel: true, x: 5.88, y: 0, z: -0.34, rotY: -Math.PI / 2, seated: true, gender: 'male', hairStyle: 'm_classic', shirt: '#1E293B', pants: '#0F172A', hair: '#18181B', dialogues: ['사랑하는 성도님 반갑습니다! 목양실 서재에 찾아와 주셔서 참 기쁩니다', '저를 클릭하시면 축도 받기와 1:1 신앙 면담 신청을 하실 수 있습니다'] },
+  { id: 'admin_staff_2f', name: '이간사 (행정사무실)', role: '교회 행정·재정·주보 담당', isOfficeStaff: true, x: -5.22, y: 0, z: -0.22, rotY: 0, seated: true, gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#0055BF', pants: '#E0F2FE', hair: '#27272A', dialogues: ['듀얼모니터 PC 데스크에서 이번 주일 주보를 편집하고 있어요!', '대형 복합기와 냉온수기도 깔끔하게 세팅되어 있습니다'] },
+  { id: 'office_pastor_2f', name: '박전도사 (교역자실)', role: '교육·청년부 담당교역자', isOfficeStaff: true, x: -4.38, y: 0, z: 1.92, rotY: Math.PI, seated: true, gender: 'male', hairStyle: 'm_natural', shirt: '#4F46E5', pants: '#1E293B', hair: '#18181B', dialogues: ['주일 예배 찬양 악보와 청년부 설교 원고를 작성 중입니다!'] },
+  { id: 'member_cafe_1', name: '박권사 (카페교제)', role: '여전도회 성도 · 커피 티타임', x: 0.85, y: 0, z: -3.2, rotY: Math.PI / 2, seated: true, gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#EC4899', pants: '#FCE7F3', hair: '#5C3A21', dialogues: ['베이커리 디저트랑 아메리카노가 정말 일품이네요', '성도님도 옆자리에 앉으셔서 함께 말씀 나눔 해요!'] },
+  { id: 'member_cafe_2', name: '정안수집사 (카페교제)', role: '남선교회 성도 · 커피 티타임', x: 2.35, y: 0, z: -3.2, rotY: -Math.PI / 2, seated: true, gender: 'male', hairStyle: 'm_crop', shirt: '#237841', pants: '#1E293B', hair: '#27272A', dialogues: ['목양실 레고 서재가 성경 주석서로 가득 차 있어서 정말 은혜롭네요'] },
+  { id: 'walker_hall_2f', name: '최청년 (카페방문)', role: '청년부 성도', x: -0.2, y: 0, z: 1.5, patrolZ: [-0.4, 3.2], gender: 'male', hairStyle: 'm_slick', shirt: '#38BDF8', pants: '#334155', hair: '#18181B', dialogues: ['엘리베이터와 카페 유리문이 자동으로 열려서 이동하기 정말 편해요'] }
 ];
 
 // =====================================================================
@@ -455,7 +459,7 @@ function RemoteMultiplayerAvatar2F({ peer, onClickPeer }) {
       targetPosition={[peer.x || -0.2, 0, peer.z || 2.2]}
       rotationY={peer.rotY || 0}
       gender={peer.avatar?.gender || 'male'}
-      hairStyle={peer.avatar?.hairStyle || 'short'}
+      hairStyle={peer.avatar?.hairStyle || 'm_classic'}
       isSkirt={Boolean(peer.avatar?.isSkirt)}
       hasSunglasses={Boolean(peer.avatar?.hasSunglasses)}
       isSeated={Boolean(peer.seated)}
@@ -482,15 +486,15 @@ function AnimatedCafeGlassDoubleDoor2F({ playerIdxRef, glassTex, onClickDoor }) 
 
   return (
     <group position={[-0.2, 0, 0]} onClick={(e) => { e.stopPropagation(); if (onClickDoor) onClickDoor(); }}>
-      <RoundedBox args={[2.45, 0.14, 0.22]} position={[0, 2.34, 0]} radius={0.015}><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>
-      {[-1.15, 1.15].map((px, pi) => (<RoundedBox key={pi} args={[0.14, 2.4, 0.20]} position={[px, 1.2, 0]} radius={0.015}><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>))}
+      <RoundedBox args={[2.45, 0.14, 0.22]} position={[0, 2.34, 0]} radius={0.015}><meshPhysicalMaterial color="#18181B" roughness={0.16} clearcoat={0.88} /></RoundedBox>
+      {[-1.15, 1.15].map((px, pi) => (<RoundedBox key={pi} args={[0.14, 2.4, 0.20]} position={[px, 1.2, 0]} radius={0.015}><meshPhysicalMaterial color="#18181B" roughness={0.16} clearcoat={0.88} /></RoundedBox>))}
       <group ref={leftDoorRef} position={[-1.08, 1.12, 0]}>
         <RoundedBox args={[0.98, 2.15, 0.05]} position={[0.49, 0, 0]} radius={0.01}><meshBasicMaterial map={glassTex} transparent opacity={0.82} /></RoundedBox>
-        <RoundedBox args={[0.04, 0.65, 0.09]} position={[0.88, 0, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" metalness={0.85} roughness={0.12} /></RoundedBox>
+        <RoundedBox args={[0.04, 0.65, 0.09]} position={[0.88, 0, 0]} radius={0.01}><meshPhysicalMaterial color="#F8FAFC" metalness={0.85} roughness={0.12} clearcoat={0.9} /></RoundedBox>
       </group>
       <group ref={rightDoorRef} position={[1.08, 1.12, 0]}>
         <RoundedBox args={[0.98, 2.15, 0.05]} position={[-0.49, 0, 0]} radius={0.01}><meshBasicMaterial map={glassTex} transparent opacity={0.82} /></RoundedBox>
-        <RoundedBox args={[0.04, 0.65, 0.09]} position={[-0.88, 0, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" metalness={0.85} roughness={0.12} /></RoundedBox>
+        <RoundedBox args={[0.04, 0.65, 0.09]} position={[-0.88, 0, 0]} radius={0.01}><meshPhysicalMaterial color="#F8FAFC" metalness={0.85} roughness={0.12} clearcoat={0.9} /></RoundedBox>
       </group>
     </group>
   );
@@ -516,49 +520,68 @@ function AnimatedStainlessElevator2F({ position, playerIdxRef, forceOpen, onClic
   return (
     <group position={position} onClick={(e) => { e.stopPropagation(); if (onClickElevator) onClickElevator(); }}>
       <group position={[0, 0, 0.38]}>
-        <RoundedBox args={[1.65, 0.06, 0.72]} position={[0, 0.03, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[1.65, 0.06, 0.72]} position={[0, 0.03, 0]} radius={0.01}><meshPhysicalMaterial color="#F8FAFC" roughness={0.16} clearcoat={0.85} /></RoundedBox>
         <RoundedBox args={[1.65, 0.06, 0.72]} position={[0, 2.08, 0]} radius={0.01}><meshBasicMaterial color="#FFFBEB" /></RoundedBox>
-        <RoundedBox args={[1.65, 2.12, 0.06]} position={[0, 1.06, 0.32]} radius={0.01}><meshStandardMaterial map={oakTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[1.65, 2.12, 0.06]} position={[0, 1.06, 0.32]} radius={0.01}><meshPhysicalMaterial map={oakTex} roughness={0.18} clearcoat={0.8} /></RoundedBox>
         <mesh position={[0, 1.38, 0.28]} rotation={[0, Math.PI, 0]}><planeGeometry args={[1.25, 0.95]} /><meshBasicMaterial map={mirrorTex} /></mesh>
       </group>
       <group position={[0, 1.02, 0.04]}>
-        <RoundedBox ref={leftDoorRef} args={[0.67, 2.02, 0.05]} position={[-0.34, 0, 0]} radius={0.01} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#CBD5E1" metalness={0.65} roughness={0.18} /></RoundedBox>
-        <RoundedBox ref={rightDoorRef} args={[0.67, 2.02, 0.05]} position={[0.34, 0, 0]} radius={0.01} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#CBD5E1" metalness={0.65} roughness={0.18} /></RoundedBox>
+        <RoundedBox ref={leftDoorRef} args={[0.67, 2.02, 0.05]} position={[-0.34, 0, 0]} radius={0.01} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial map={steelTex} color="#CBD5E1" metalness={0.68} roughness={0.18} clearcoat={0.8} /></RoundedBox>
+        <RoundedBox ref={rightDoorRef} args={[0.67, 2.02, 0.05]} position={[0.34, 0, 0]} radius={0.01} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial map={steelTex} color="#CBD5E1" metalness={0.68} roughness={0.18} clearcoat={0.8} /></RoundedBox>
       </group>
-      <RoundedBox args={[0.28, 2.28, 0.24]} position={[-0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[0.28, 2.28, 0.24]} position={[0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[1.92, 0.26, 0.25]} position={[0, 2.15, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[0.75, 2.28, 0.20]} position={[-1.32, 1.14, 0.02]} radius={0.015}><meshStandardMaterial color="#F4F6F8" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[0.75, 2.28, 0.20]} position={[1.32, 1.14, 0.02]} radius={0.015}><meshStandardMaterial color="#F4F6F8" roughness={0.2} /></RoundedBox>
+      <RoundedBox args={[0.28, 2.28, 0.24]} position={[-0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#94A3B8" roughness={0.18} clearcoat={0.85} /></RoundedBox>
+      <RoundedBox args={[0.28, 2.28, 0.24]} position={[0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#94A3B8" roughness={0.18} clearcoat={0.85} /></RoundedBox>
+      <RoundedBox args={[1.92, 0.26, 0.25]} position={[0, 2.15, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#94A3B8" roughness={0.18} clearcoat={0.85} /></RoundedBox>
+      <RoundedBox args={[0.75, 2.28, 0.20]} position={[-1.32, 1.14, 0.02]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" roughness={0.18} clearcoat={0.85} /></RoundedBox>
+      <RoundedBox args={[0.75, 2.28, 0.20]} position={[1.32, 1.14, 0.02]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" roughness={0.18} clearcoat={0.85} /></RoundedBox>
       {showRoomSigns && <Billboard position={[0, 2.55, 0]}><mesh><planeGeometry args={[1.15, 0.52]} /><meshBasicMaterial map={signTex} transparent /></mesh></Billboard>}
     </group>
   );
 }
 
 // =====================================================================
-// 레고 유광 ABS 카페 의자
+// 정품 LEGO ABS 카페 의자 & 손잡이 레고 머그컵 소품
 // =====================================================================
 function DetailedCafeChair({ position, rotationY = 0, seatColor = '#F472B6', onClick }) {
   return (
     <group position={position} rotation={[0, rotationY, 0]} onClick={onClick}>
       <RoundedBox args={[0.42, 0.08, 0.42]} position={[0, 0.34, 0]} radius={0.02} castShadow receiveShadow>
-        <meshStandardMaterial color={seatColor} roughness={0.18} />
+        <meshPhysicalMaterial color={seatColor} roughness={0.16} clearcoat={0.9} clearcoatRoughness={0.12} />
       </RoundedBox>
       <RoundedBox args={[0.40, 0.28, 0.06]} position={[0, 0.54, -0.18]} radius={0.02} castShadow>
-        <meshStandardMaterial color={seatColor} roughness={0.18} />
+        <meshPhysicalMaterial color={seatColor} roughness={0.16} clearcoat={0.9} clearcoatRoughness={0.12} />
       </RoundedBox>
       {[[-0.14, -0.14], [0.14, -0.14], [-0.14, 0.14], [0.14, 0.14]].map(([lx, lz], i) => (
         <mesh key={i} position={[lx, 0.17, lz]} castShadow>
           <cylinderGeometry args={[0.022, 0.022, 0.34, 8]} />
-          <meshStandardMaterial color="#CBD5E1" metalness={0.65} roughness={0.18} />
+          <meshPhysicalMaterial color="#CBD5E1" metalness={0.68} roughness={0.16} clearcoat={0.85} />
         </mesh>
       ))}
     </group>
   );
 }
 
+function LegoCoffeeMugProp({ position, color = '#F472B6', rotationY = 0 }) {
+  return (
+    <group position={position} rotation={[0, rotationY, 0]}>
+      <mesh position={[0, 0.045, 0]} castShadow>
+        <cylinderGeometry args={[0.044, 0.040, 0.09, 12]} />
+        <meshPhysicalMaterial color={color} roughness={0.14} clearcoat={0.92} />
+      </mesh>
+      <mesh position={[0, 0.088, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[0.036, 10]} />
+        <meshStandardMaterial color="#451A03" roughness={0.2} />
+      </mesh>
+      <mesh position={[0.046, 0.046, 0]}>
+        <torusGeometry args={[0.024, 0.008, 6, 10]} />
+        <meshPhysicalMaterial color={color} roughness={0.14} clearcoat={0.92} />
+      </mesh>
+    </group>
+  );
+}
+
 // =====================================================================
-// 2층 레고 모듈러 마스터피스 디오라마 (의자 교정 + 밝은 거울 적용)
+// 2층 레고 모듈러 마스터피스 디오라마 (ABS 클리어코트 · 내벽 스터드 · 512px)
 // =====================================================================
 function TwoFloorMasterpieceDiorama({
   activeZoneId,
@@ -592,6 +615,16 @@ function TwoFloorMasterpieceDiorama({
     return pts;
   }, []);
 
+  const interiorWallStuds = useMemo(() => {
+    const pts = [];
+    for (let x = -6.2; x <= -3.4; x += 0.42) pts.push([x, 1.25, 2.6]);
+    for (let x = 3.2; x <= 6.2; x += 0.42) {
+      pts.push([x, 1.25, 0.85]);
+      pts.push([x, 1.25, 3.1]);
+    }
+    return pts;
+  }, []);
+
   const signs = useMemo(() => ({
     cafe: makeRoomSignTexture('2F 좋은나무 카페', '스틸&화이트 바리스타 카운터', '#D97706'),
     glassDoor: makeRoomSignTexture('카페 유리문', '다가가면 자동 개폐 출입문', '#0284C7'),
@@ -608,29 +641,31 @@ function TwoFloorMasterpieceDiorama({
     Object.values(signs).forEach((t) => t.dispose());
   }, [oakTex, steelTex, cafeFloorTex, tileTex, greyRestroomTileTex, glassTex, mirrorTex, menuBoardTex, signs]);
 
+  const absMat = { roughness: 0.16, metalness: 0.02, clearcoat: 0.86, clearcoatRoughness: 0.12 };
+
   return (
     <group>
       {/* 0. 유광 블랙 레고 모듈러 베이스 & 복도 바닥 */}
       <RoundedBox args={[14.8, 0.34, 14.0]} position={[0, -0.19, 0]} radius={0.04} receiveShadow>
-        <meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.14} />
+        <meshPhysicalMaterial color="#18181B" roughness={0.18} metalness={0.1} clearcoat={0.85} clearcoatRoughness={0.14} />
       </RoundedBox>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-0.1, 0.005, 1.8]} receiveShadow>
         <planeGeometry args={[5.8, 6.2]} />
-        <meshStandardMaterial map={tileTex} roughness={0.18} />
+        <meshPhysicalMaterial map={tileTex} roughness={0.15} clearcoat={0.82} />
       </mesh>
 
       {/* 1. 북카페 존 */}
       <group>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, -3.4]} receiveShadow>
           <planeGeometry args={[13.2, 4.4]} />
-          <meshStandardMaterial map={cafeFloorTex} roughness={0.22} />
+          <meshPhysicalMaterial map={cafeFloorTex} roughness={0.18} clearcoat={0.75} />
         </mesh>
 
         <group position={[0, 0, -1.2]}>
           {[-3.95, 3.85].map((gx, gi) => (
             <group key={`c_wall_${gi}`} position={[gx, 0, 0]}>
-              <RoundedBox args={[5.2, 0.42, 0.16]} position={[0, 0.21, 0]} radius={0.015} castShadow receiveShadow><meshStandardMaterial map={oakTex} roughness={0.2} /></RoundedBox>
-              <RoundedBox args={[5.2, 0.12, 0.18]} position={[0, 2.34, 0]} radius={0.01}><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[5.2, 0.42, 0.16]} position={[0, 0.21, 0]} radius={0.015} castShadow receiveShadow><meshPhysicalMaterial map={oakTex} {...absMat} /></RoundedBox>
+              <RoundedBox args={[5.2, 0.12, 0.18]} position={[0, 2.34, 0]} radius={0.01}><meshPhysicalMaterial color="#18181B" {...absMat} /></RoundedBox>
               <mesh position={[0, 1.35, 0]}><planeGeometry args={[5.0, 1.86]} /><meshBasicMaterial map={glassTex} transparent opacity={0.74} /></mesh>
             </group>
           ))}
@@ -640,16 +675,16 @@ function TwoFloorMasterpieceDiorama({
 
         <group position={[-4.05, 0, -3.85]}>
           <group position={[0.1, 0, -1.58]}>
-            <RoundedBox args={[4.5, 2.25, 0.12]} position={[0, 1.125, 0]} radius={0.01} receiveShadow><meshStandardMaterial color="#FAF9F5" roughness={0.2} /></RoundedBox>
+            <RoundedBox args={[4.5, 2.25, 0.12]} position={[0, 1.125, 0]} radius={0.01} receiveShadow><meshPhysicalMaterial color="#FAF9F5" {...absMat} /></RoundedBox>
             <mesh position={[0, 1.62, 0.075]}><planeGeometry args={[2.1, 1.05]} /><meshBasicMaterial map={menuBoardTex} /></mesh>
-            <RoundedBox args={[3.8, 0.82, 0.56]} position={[0, 0.41, 0.34]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-            <RoundedBox args={[3.84, 0.05, 0.60]} position={[0, 0.84, 0.34]} radius={0.01}><meshStandardMaterial map={steelTex} metalness={0.75} roughness={0.18} /></RoundedBox>
+            <RoundedBox args={[3.8, 0.82, 0.56]} position={[0, 0.41, 0.34]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+            <RoundedBox args={[3.84, 0.05, 0.60]} position={[0, 0.84, 0.34]} radius={0.01}><meshPhysicalMaterial map={steelTex} metalness={0.78} roughness={0.16} clearcoat={0.85} /></RoundedBox>
           </group>
 
-          <RoundedBox args={[3.85, 0.88, 0.88]} position={[0, 0.44, 0]} radius={0.015} castShadow receiveShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.82, 0.88, 1.35]} position={[-1.52, 0.44, -0.65]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[3.92, 0.055, 0.94]} position={[0, 0.90, 0]} radius={0.01} castShadow><meshStandardMaterial map={steelTex} color="#F1F5F9" metalness={0.78} roughness={0.16} /></RoundedBox>
-          <RoundedBox args={[0.88, 0.055, 1.40]} position={[-1.52, 0.90, -0.65]} radius={0.01} castShadow><meshStandardMaterial map={steelTex} color="#F1F5F9" metalness={0.78} roughness={0.16} /></RoundedBox>
+          <RoundedBox args={[3.85, 0.88, 0.88]} position={[0, 0.44, 0]} radius={0.015} castShadow receiveShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+          <RoundedBox args={[0.82, 0.88, 1.35]} position={[-1.52, 0.44, -0.65]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+          <RoundedBox args={[3.92, 0.055, 0.94]} position={[0, 0.90, 0]} radius={0.01} castShadow><meshPhysicalMaterial map={steelTex} color="#F1F5F9" metalness={0.78} roughness={0.16} clearcoat={0.85} /></RoundedBox>
+          <RoundedBox args={[0.88, 0.055, 1.40]} position={[-1.52, 0.90, -0.65]} radius={0.01} castShadow><meshPhysicalMaterial map={steelTex} color="#F1F5F9" metalness={0.78} roughness={0.16} clearcoat={0.85} /></RoundedBox>
 
           <SafeLegoGlb url="/models/lego_pastry_display.glb" position={[-0.78, 0.92, 0.04]} scale={0.95} />
           <SafeLegoGlb url="/models/lego_pos_lamp_set.glb" position={[0.45, 0.92, 0.08]} scale={0.95} />
@@ -660,7 +695,7 @@ function TwoFloorMasterpieceDiorama({
             {[-1.35, -0.10, 1.15].map((lx, li) => (
               <group key={li} position={[lx, -0.48, 0.15]}>
                 <mesh position={[0, 0.24, 0]}><cylinderGeometry args={[0.01, 0.01, 0.48, 6]} /><meshStandardMaterial color="#18181B" /></mesh>
-                <mesh><sphereGeometry args={[0.20, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color="#18181B" side={THREE.DoubleSide} /></mesh>
+                <mesh><sphereGeometry args={[0.20, 12, 10, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshPhysicalMaterial color="#18181B" roughness={0.16} clearcoat={0.9} side={THREE.DoubleSide} /></mesh>
                 <mesh position={[0, -0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.19, 12]} /><meshBasicMaterial color="#FFE047" /></mesh>
               </group>
             ))}
@@ -673,22 +708,26 @@ function TwoFloorMasterpieceDiorama({
         <SafeLegoGlb url="/models/lego_birch_fairy_tree.glb" position={[-1.35, 0, -1.85]} scale={1.0} />
 
         <group position={[-0.45, 0, -2.55]}>
-          <RoundedBox args={[1.45, 0.06, 0.68]} position={[0, 0.62, 0]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={oakTex} roughness={0.18} /></RoundedBox>
-          {[-0.55, 0.55].map((lx, li) => (<RoundedBox key={li} args={[0.08, 0.60, 0.58]} position={[lx, 0.30, 0]} radius={0.015}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>))}
+          <RoundedBox args={[1.45, 0.06, 0.68]} position={[0, 0.62, 0]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial map={oakTex} {...absMat} /></RoundedBox>
+          {[-0.55, 0.55].map((lx, li) => (<RoundedBox key={li} args={[0.08, 0.60, 0.58]} position={[lx, 0.30, 0]} radius={0.015}><meshPhysicalMaterial color="#18181B" {...absMat} /></RoundedBox>))}
+          <LegoCoffeeMugProp position={[-0.25, 0.65, 0.05]} color="#F2CD37" rotationY={0.4} />
+          <LegoCoffeeMugProp position={[0.22, 0.65, -0.06]} color="#0055BF" rotationY={-0.6} />
           {[-0.52, 0.52].map((bz, bi) => (
             <group key={`bench_${bi}`} position={[0, 0, bz]} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSitOnSeat({ x: -0.45, z: -2.55 + bz, rotY: bi === 0 ? 0 : Math.PI, rowLabel: '2F 북카페 피크닉 벤치석', withCoffee: true }); }}>
-              <RoundedBox args={[1.38, 0.06, 0.28]} position={[0, 0.35, 0]} radius={0.015} castShadow><meshStandardMaterial map={oakTex} roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[1.38, 0.06, 0.28]} position={[0, 0.35, 0]} radius={0.015} castShadow><meshPhysicalMaterial map={oakTex} {...absMat} /></RoundedBox>
             </group>
           ))}
         </group>
 
         {[[1.6, -3.2], [3.65, -2.25]].map(([tx, tz], tIdx) => (
           <group key={`pastel_tbl_${tIdx}`} position={[tx, 0, tz]}>
-            <RoundedBox args={[1.25, 0.06, 0.78]} position={[0, 0.62, 0]} radius={0.02} castShadow receiveShadow><meshStandardMaterial color="#F4F6F8" roughness={0.16} /></RoundedBox>
-            {[-0.50, 0.50].map((lx, li) => (<mesh key={li} position={[lx, 0.31, 0]}><cylinderGeometry args={[0.035, 0.035, 0.62, 10]} /><meshStandardMaterial color="#334155" roughness={0.2} /></mesh>))}
-            <RoundedBox args={[0.36, 0.025, 0.24]} position={[0, 0.66, 0]} radius={0.008}><meshStandardMaterial map={oakTex} /></RoundedBox>
-            <mesh position={[-0.09, 0.71, 0.02]}><cylinderGeometry args={[0.042, 0.038, 0.08, 10]} /><meshStandardMaterial color="#F472B6" roughness={0.16} /></mesh>
-            <mesh position={[0.09, 0.71, -0.02]}><cylinderGeometry args={[0.042, 0.038, 0.08, 10]} /><meshStandardMaterial color="#38BDF8" roughness={0.16} /></mesh>
+            <RoundedBox args={[1.25, 0.06, 0.78]} position={[0, 0.62, 0]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+            {[-0.50, 0.50].map((lx, li) => (<mesh key={li} position={[lx, 0.31, 0]}><cylinderGeometry args={[0.035, 0.035, 0.62, 10]} /><meshPhysicalMaterial color="#334155" roughness={0.18} clearcoat={0.8} /></mesh>))}
+            <RoundedBox args={[0.42, 0.025, 0.28]} position={[0, 0.66, 0]} radius={0.008}><meshPhysicalMaterial map={oakTex} {...absMat} /></RoundedBox>
+            <LegoCoffeeMugProp position={[-0.10, 0.67, 0.03]} color="#F472B6" rotationY={0.5} />
+            <LegoCoffeeMugProp position={[0.10, 0.67, -0.03]} color="#38BDF8" rotationY={-0.8} />
+            {/* 버터 스콘 브릭 */}
+            <RoundedBox args={[0.09, 0.05, 0.09]} position={[0, 0.695, 0.06]} radius={0.015}><meshPhysicalMaterial color="#D97706" {...absMat} /></RoundedBox>
 
             {[
               [-0.75, 0, Math.PI / 2, '#F472B6'],
@@ -708,7 +747,9 @@ function TwoFloorMasterpieceDiorama({
         ))}
 
         <group position={[4.55, 0, -3.85]}>
-          <RoundedBox args={[1.85, 0.06, 0.85]} position={[0, 0.62, 0]} radius={0.02} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[1.85, 0.06, 0.85]} position={[0, 0.62, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#334155" {...absMat} /></RoundedBox>
+          <LegoCoffeeMugProp position={[-0.35, 0.65, 0.12]} color="#2ECC71" />
+          <LegoCoffeeMugProp position={[0.40, 0.65, -0.10]} color="#FE8A18" rotationY={1.2} />
           {[-0.55, 0, 0.55].map((cx, ci) => (
             <React.Fragment key={ci}>
               <DetailedCafeChair position={[cx, 0, -0.58]} rotationY={0} seatColor="#1E293B" onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSitOnSeat({ x: 4.55 + cx, z: -3.85 - 0.58, rotY: 0, rowLabel: '2F 북카페 독서 테이블석', withCoffee: true }); }} />
@@ -723,11 +764,11 @@ function TwoFloorMasterpieceDiorama({
         {showRoomSigns && <Billboard position={[-3.2, 2.25, -3.5]}><mesh><planeGeometry args={[1.25, 0.52]} /><meshBasicMaterial map={signs.cafe} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 2. 행정사무실 (의자 방향 180° 교정 완료!) */}
+      {/* 2. 행정사무실 */}
       <group position={[-4.85, 0, 0.7]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow>
           <planeGeometry args={[3.6, 3.7]} />
-          <meshStandardMaterial color="#EFE2C6" roughness={0.2} />
+          <meshPhysicalMaterial color="#EFE2C6" roughness={0.16} clearcoat={0.78} />
         </mesh>
 
         <SafeLegoGlb url="/models/lego_water_purifier.glb" position={[-1.35, 0, 1.05]} rotation={[0, Math.PI / 2, 0]} scale={0.92} />
@@ -761,11 +802,11 @@ function TwoFloorMasterpieceDiorama({
       <group position={[4.75, 0, -0.18]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow>
           <planeGeometry args={[3.8, 2.0]} />
-          <meshStandardMaterial map={oakTex} roughness={0.2} />
+          <meshPhysicalMaterial map={oakTex} roughness={0.16} clearcoat={0.82} />
         </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.55, 0.012, -0.25]} receiveShadow>
           <planeGeometry args={[2.15, 1.45]} />
-          <meshStandardMaterial color="#64748B" roughness={0.26} />
+          <meshPhysicalMaterial color="#64748B" roughness={0.22} clearcoat={0.6} />
         </mesh>
 
         <SafeLegoGlb url="/models/lego_bookshelf.glb" position={[-0.85, 0, -0.78]} scale={0.95} />
@@ -795,11 +836,11 @@ function TwoFloorMasterpieceDiorama({
         )}
       </group>
 
-      {/* 4. 남·여 화장실 (세면대 거울 밝게 수정 완료!) */}
+      {/* 4. 남·여 화장실 */}
       <group position={[4.75, 0, 1.98]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow>
           <planeGeometry args={[3.8, 2.2]} />
-          <meshStandardMaterial map={greyRestroomTileTex} roughness={0.2} />
+          <meshPhysicalMaterial map={greyRestroomTileTex} roughness={0.18} clearcoat={0.78} />
         </mesh>
         <group position={[-1.15, 0, 0.45]} rotation={[0, Math.PI / 2, 0]}>
           <SafeLegoGlb url="/models/lego_restroom_sink.glb" scale={0.95} />
@@ -812,8 +853,8 @@ function TwoFloorMasterpieceDiorama({
           <SafeLegoGlb key={ui} url="/models/lego_urinal_partition.glb" position={[ux, 0, -0.82]} scale={0.95} />
         ))}
         <group position={[1.15, 0, 0.48]}>
-          <RoundedBox args={[1.18, 1.65, 0.06]} position={[0, 0.825, -0.48]} radius={0.015} castShadow><meshStandardMaterial color="#D6D3D1" roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[0.06, 1.65, 0.92]} position={[-0.56, 0.825, 0]} radius={0.015} castShadow><meshStandardMaterial color="#E7E5E4" roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[1.18, 1.65, 0.06]} position={[0, 0.825, -0.48]} radius={0.015} castShadow><meshPhysicalMaterial color="#D6D3D1" {...absMat} /></RoundedBox>
+          <RoundedBox args={[0.06, 1.65, 0.92]} position={[-0.56, 0.825, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#E7E5E4" {...absMat} /></RoundedBox>
           <SafeLegoGlb url="/models/lego_toilet.glb" position={[0.18, 0, 0]} rotation={[0, -Math.PI / 2, 0]} scale={0.95} />
         </group>
         {showRoomSigns && <Billboard position={[0, 1.85, 0]}><mesh><planeGeometry args={[1.15, 0.48]} /><meshBasicMaterial map={signs.menWc} transparent /></mesh></Billboard>}
@@ -822,7 +863,7 @@ function TwoFloorMasterpieceDiorama({
       <group position={[4.75, 0, 4.45]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow>
           <planeGeometry args={[3.8, 2.6]} />
-          <meshStandardMaterial map={greyRestroomTileTex} roughness={0.2} />
+          <meshPhysicalMaterial map={greyRestroomTileTex} roughness={0.18} clearcoat={0.78} />
         </mesh>
         <group position={[-1.25, 0, -0.55]} rotation={[0, 0, 0]}>
           <SafeLegoGlb url="/models/lego_restroom_sink.glb" scale={0.95} />
@@ -833,8 +874,8 @@ function TwoFloorMasterpieceDiorama({
         </group>
         {[-0.32, 0.42, 1.16].map((cx, ci) => (
           <group key={`w_stall_${ci}`} position={[cx, 0, -0.55]}>
-            <RoundedBox args={[0.05, 1.68, 1.05]} position={[-0.36, 0.84, 0]} radius={0.015} castShadow><meshStandardMaterial color="#C8BFA8" roughness={0.2} /></RoundedBox>
-            <RoundedBox args={[0.56, 1.62, 0.05]} position={[0.04, 0.84, 0.52]} radius={0.015} castShadow><meshStandardMaterial color="#FAF8F5" roughness={0.18} /></RoundedBox>
+            <RoundedBox args={[0.05, 1.68, 1.05]} position={[-0.36, 0.84, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#C8BFA8" {...absMat} /></RoundedBox>
+            <RoundedBox args={[0.56, 1.62, 0.05]} position={[0.04, 0.84, 0.52]} radius={0.015} castShadow><meshPhysicalMaterial color="#FAF8F5" {...absMat} /></RoundedBox>
             <SafeLegoGlb url="/models/lego_toilet.glb" position={[0.02, 0, -0.12]} scale={0.92} />
           </group>
         ))}
@@ -842,12 +883,12 @@ function TwoFloorMasterpieceDiorama({
         {showRoomSigns && <Billboard position={[0, 1.85, 0]}><mesh><planeGeometry args={[1.15, 0.48]} /><meshBasicMaterial map={signs.womenWc} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 5. 계단실 · 엘리베이터 · 내벽 · 외벽 · 스터드 */}
+      {/* 5. 계단실 · 엘리베이터 · 내벽 · 외벽 · ABS 스터드 */}
       <group position={[-4.85, 0, 4.25]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow><planeGeometry args={[3.6, 3.1]} /><meshStandardMaterial color="#CBD5E1" roughness={0.2} /></mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow><planeGeometry args={[3.6, 3.1]} /><meshPhysicalMaterial color="#CBD5E1" roughness={0.18} clearcoat={0.78} /></mesh>
         {Array.from({ length: 6 }).map((_, i) => (
           <RoundedBox key={`st2_${i}`} args={[0.32, 0.10 + i * 0.08, 1.25]} position={[0.65 - i * 0.30, (0.10 + i * 0.08) / 2, 0.1]} radius={0.015} castShadow onClick={(e) => { e.stopPropagation(); onSelectZone(ZONES_2F[1]); }}>
-            <meshStandardMaterial color={i % 2 === 0 ? '#F4F6F8' : '#A0A5A9'} roughness={0.18} />
+            <meshPhysicalMaterial color={i % 2 === 0 ? '#F4F6F8' : '#A0A5A9'} {...absMat} />
           </RoundedBox>
         ))}
         {showRoomSigns && <Billboard position={[0, 1.68, 0]}><mesh><planeGeometry args={[1.12, 0.48]} /><meshBasicMaterial map={signs.stairs} transparent /></mesh></Billboard>}
@@ -855,22 +896,23 @@ function TwoFloorMasterpieceDiorama({
 
       <AnimatedStainlessElevator2F position={[-0.2, 0, 5.25]} playerIdxRef={playerIdxRef} forceOpen={isElevatorModalOpen} onClickElevator={() => onSelectZone(ZONES_2F[0])} signTex={signs.elevator} showRoomSigns={showRoomSigns} />
 
-      <RoundedBox args={[0.16, 1.22, 1.5]} position={[-3.0, 0.61, -0.4]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.16, 1.22, 1.1]} position={[-3.0, 0.61, 2.05]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[3.6, 1.22, 0.16]} position={[-4.85, 0.61, 2.6]} radius={0.015} castShadow><meshStandardMaterial color="#E2E8F0" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.16, 1.22, 0.6]} position={[2.8, 0.61, -0.9]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.16, 1.22, 1.1]} position={[2.8, 0.61, 0.9]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.16, 1.22, 1.3]} position={[2.8, 0.61, 3.1]} radius={0.015} castShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[3.8, 1.22, 0.16]} position={[4.75, 0.61, 0.85]} radius={0.015} castShadow><meshStandardMaterial color="#E2E8F0" roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[3.8, 1.22, 0.16]} position={[4.75, 0.61, 3.1]} radius={0.015} castShadow><meshStandardMaterial color="#E2E8F0" roughness={0.18} /></RoundedBox>
+      <RoundedBox args={[0.16, 1.22, 1.5]} position={[-3.0, 0.61, -0.4]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+      <RoundedBox args={[0.16, 1.22, 1.1]} position={[-3.0, 0.61, 2.05]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+      <RoundedBox args={[3.6, 1.22, 0.16]} position={[-4.85, 0.61, 2.6]} radius={0.015} castShadow><meshPhysicalMaterial color="#E2E8F0" {...absMat} /></RoundedBox>
+      <RoundedBox args={[0.16, 1.22, 0.6]} position={[2.8, 0.61, -0.9]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+      <RoundedBox args={[0.16, 1.22, 1.1]} position={[2.8, 0.61, 0.9]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+      <RoundedBox args={[0.16, 1.22, 1.3]} position={[2.8, 0.61, 3.1]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox>
+      <RoundedBox args={[3.8, 1.22, 0.16]} position={[4.75, 0.61, 0.85]} radius={0.015} castShadow><meshPhysicalMaterial color="#E2E8F0" {...absMat} /></RoundedBox>
+      <RoundedBox args={[3.8, 1.22, 0.16]} position={[4.75, 0.61, 3.1]} radius={0.015} castShadow><meshPhysicalMaterial color="#E2E8F0" {...absMat} /></RoundedBox>
 
-      <SmartCutawayWall2F wallSide="north"><RoundedBox args={[14.4, 2.5, 0.24]} position={[0, 1.25, -5.6]} radius={0.02} receiveShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox></SmartCutawayWall2F>
-      <SmartCutawayWall2F wallSide="west"><RoundedBox args={[0.24, 2.5, 11.6]} position={[-6.6, 1.25, 0.1]} radius={0.02} receiveShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox></SmartCutawayWall2F>
-      <SmartCutawayWall2F wallSide="east"><RoundedBox args={[0.24, 2.5, 11.6]} position={[6.6, 1.25, 0.1]} radius={0.02} receiveShadow><meshStandardMaterial color="#F4F6F8" roughness={0.18} /></RoundedBox></SmartCutawayWall2F>
+      <SmartCutawayWall2F wallSide="north"><RoundedBox args={[14.4, 2.5, 0.24]} position={[0, 1.25, -5.6]} radius={0.02} receiveShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox></SmartCutawayWall2F>
+      <SmartCutawayWall2F wallSide="west"><RoundedBox args={[0.24, 2.5, 11.6]} position={[-6.6, 1.25, 0.1]} radius={0.02} receiveShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox></SmartCutawayWall2F>
+      <SmartCutawayWall2F wallSide="east"><RoundedBox args={[0.24, 2.5, 11.6]} position={[6.6, 1.25, 0.1]} radius={0.02} receiveShadow><meshPhysicalMaterial color="#F4F6F8" {...absMat} /></RoundedBox></SmartCutawayWall2F>
 
       <LegoStudGrid positions={wallTopStuds} color="#E2E8F0" radius={0.095} height={0.06} />
+      <LegoStudGrid positions={interiorWallStuds} color="#CBD5E1" radius={0.075} height={0.05} />
 
-      {/* 6. NPC · 원격 성도 · 홀리라이트 · 마커 */}
+      {/* 6. 성형 레고 미니피규어 NPC · 원격 성도 · 홀리라이트 · 마커 */}
       {NPCS_2F.map((npc, idx) => {
         const isTalking = idx === activeNpcChatIdx % NPCS_2F.length;
         const msgList = npc.dialogues || [];
@@ -1214,7 +1256,7 @@ export default function CafeOffice2F({ setActiveScreen, onChangeFloor, onExitHom
   return (
     <div translate="no" style={{ backgroundColor: '#ECEFF4' }} className="notranslate w-full h-full relative overflow-hidden select-none font-sans">
       <header className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-2 pointer-events-none">
-        <button type="button" onClick={onExitHome} style={darkPillStyle} className="h-8 px-3 rounded-xl backdrop-blur-md border shadow-lg text-xs font-black flex items-center gap-2 pointer-events-auto cursor-pointer">
+        <button type="button" onClick={onExitHome} style={darkPillStyle} className="h-8 px-3 rounded-xl backdrop-blur-md border shadow-lg text-xs font-black flex items-center gap-2 pointer-events-auto cursor-pointer whitespace-nowrap shrink-0">
           <span>◀ 2F LEGO 북카페</span>
           <span className="flex items-center gap-1 text-[10.5px] text-emerald-300 border-l border-white/15 pl-2">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
@@ -1222,11 +1264,11 @@ export default function CafeOffice2F({ setActiveScreen, onChangeFloor, onExitHom
           </span>
         </button>
 
-        <div className="flex items-center gap-1.5 pointer-events-auto">
-          <button type="button" onClick={() => { setCounselSubmittedSuccess(false); setShowCounselingModal(true); }} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 shadow-lg text-[11px] font-black cursor-pointer">
+        <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+          <button type="button" onClick={() => { setCounselSubmittedSuccess(false); setShowCounselingModal(true); }} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 shadow-lg text-[11px] font-black cursor-pointer whitespace-nowrap">
             면담
           </button>
-          <button type="button" onClick={() => setIsMenuDrawerOpen((p) => !p)} style={darkPillStyle} className="h-8 px-3 rounded-xl backdrop-blur-md border shadow-lg text-[11.5px] font-black cursor-pointer">
+          <button type="button" onClick={() => setIsMenuDrawerOpen((p) => !p)} style={darkPillStyle} className="h-8 px-3 rounded-xl backdrop-blur-md border shadow-lg text-[11.5px] font-black cursor-pointer whitespace-nowrap">
             {isMenuDrawerOpen ? '닫기' : '메뉴'}
           </button>
         </div>
@@ -1274,7 +1316,7 @@ export default function CafeOffice2F({ setActiveScreen, onChangeFloor, onExitHom
             <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
               {[
                 { label: '커피', emote: 'wave', msg: '좋은나무 북카페 커피가 정말 맛있네요!' },
-                { label: '타이핑', emote: 'typing', msg: '주보와 사역 자료를 정리합니다!' },
+                { label: '타이핑', emote: 'wave', msg: '주보와 사역 자료를 정리합니다!' },
                 { label: '인사', emote: 'wave', msg: '성도님 반갑습니다! 차 한잔 하세요' },
                 { label: '기도', emote: 'pray', msg: '두 손 모아 간절히 기도합니다' },
                 { label: '춤', emote: 'dance', msg: '기쁨으로 랄랄라!' }
@@ -1293,32 +1335,32 @@ export default function CafeOffice2F({ setActiveScreen, onChangeFloor, onExitHom
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
-            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3.5 rounded-full backdrop-blur-md border shadow-xl text-xs font-black cursor-pointer">채팅 · 모션</button>
-            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-400 text-stone-950 shadow-xl text-xs font-black cursor-pointer">일어나기</button>}
+            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3.5 rounded-full backdrop-blur-md border shadow-xl text-xs font-black cursor-pointer whitespace-nowrap">채팅 · 모션</button>
+            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-400 text-stone-950 shadow-xl text-xs font-black cursor-pointer whitespace-nowrap">일어나기</button>}
           </div>
         )}
       </div>
 
       <Canvas
         shadows
-        dpr={isMobile ? [1, 1.25] : [1, 1.75]}
-        gl={{ antialias: !isMobile, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
+        dpr={[1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
         <color attach="background" args={['#E9EDF2']} />
         <PerspectiveCamera makeDefault position={[0, 11.4, 11.0]} fov={36} near={0.1} far={220} />
         <InitialCameraSetup2F controlsRef={controlsRef} />
 
         <Environment resolution={256} frames={1}>
-          <Lightformer form="rect" intensity={2.2} position={[0, 10, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[20, 20, 1]} color="#FFFFFF" />
-          <Lightformer form="rect" intensity={1.6} position={[-12, 6, 10]} rotation={[0, Math.PI / 4, 0]} scale={[14, 10, 1]} color="#FFF7E6" />
-          <Lightformer form="rect" intensity={1.2} position={[12, 4, -8]} rotation={[0, -Math.PI / 3, 0]} scale={[14, 10, 1]} color="#E0F2FE" />
+          <Lightformer form="rect" intensity={2.4} position={[0, 10, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[22, 22, 1]} color="#FFFFFF" />
+          <Lightformer form="rect" intensity={1.7} position={[-12, 6, 10]} rotation={[0, Math.PI / 4, 0]} scale={[14, 10, 1]} color="#FFF7E6" />
+          <Lightformer form="rect" intensity={1.3} position={[12, 4, -8]} rotation={[0, -Math.PI / 3, 0]} scale={[14, 10, 1]} color="#E0F2FE" />
         </Environment>
 
-        <ambientLight intensity={0.78} color="#FFFFFF" />
+        <ambientLight intensity={0.72} color="#FFFFFF" />
         <hemisphereLight args={['#FFFDF7', '#CBD5E1', 0.65]} />
         <directionalLight
           position={[-6, 14, 10]}
-          intensity={1.45}
+          intensity={1.58}
           color="#FFF8EB"
           castShadow
           shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]}
@@ -1373,7 +1415,7 @@ export default function CafeOffice2F({ setActiveScreen, onChangeFloor, onExitHom
               <button onClick={() => { triggerSocialAction('wave', `${selectedRemotePeer.name}님! 같이 커피 마셔요`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-xs font-black text-amber-200 cursor-pointer">같이 커피</button>
               <button onClick={() => { triggerSocialAction('wave', `${selectedRemotePeer.name}님 반갑습니다!`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer">인사하기</button>
               <button onClick={() => { triggerSocialAction('pray', `${selectedRemotePeer.name}님을 위해 함께 중보합니다`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer">중보기도</button>
-              <button onClick={() => { triggerSocialAction('typing', `${selectedRemotePeer.name}님과 함께 사역 준비`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer">같이 업무</button>
+              <button onClick={() => { triggerSocialAction('wave', `${selectedRemotePeer.name}님과 함께 사역 준비`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer">같이 업무</button>
             </div>
             {canPlayerBless && (
               <button onClick={() => { triggerHolyBenediction2F(`${playerName} 목사님`, selectedRemotePeer.name, [selectedRemotePeer.x || -0.2, 0, selectedRemotePeer.z || 2.2]); setSelectedRemotePeer(null); }} style={{ backgroundColor: '#F59E0B', color: '#030712' }} className="w-full py-3 rounded-2xl font-black text-xs cursor-pointer">
@@ -1448,8 +1490,8 @@ export default function CafeOffice2F({ setActiveScreen, onChangeFloor, onExitHom
                   { fl: '1F', label: '1F LEGO 메인 로비 & 필로티 주차장' },
                   { fl: '2F', label: '2F LEGO 북카페 · 목양실 · 사무실 (현재)' },
                   { fl: '3F', label: '3F LEGO 대예배당 본당' },
-                  { fl: '4F', label: '4F 영유아 예배실' },
-                  { fl: '5F', label: '5F 소예배 · 찬양홀 · 식당' },
+                  { fl: '4F', label: '4F LEGO 영유아 예배실' },
+                  { fl: '5F', label: '5F LEGO 소예배 · 찬양홀 · 식당' },
                   { fl: '6F', label: '6F 다음세대 교육관' },
                   { fl: '7F', label: '7F LEGO 좋은나무 브릭월드' }
                 ].map((item) => (

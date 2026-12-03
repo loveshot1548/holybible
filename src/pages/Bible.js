@@ -477,16 +477,33 @@ const lookupStrongsEntry = (masterDict, rawId) => {
   return {};
 };
 
+const PLACE_OR_ABSTRACT_D_WORDS = new Set([
+  '태초', '시작', '교회', '고린도', '에베소', '갈릴리', '예루살렘', '유대',
+  '애굽', '다메섹', '데살로니가', '로마', '아덴', '세상', '하늘', '땅',
+  '집', '성전', '바다', '광야', '길', '마음', '날', '때', '밤', '믿음',
+  '은혜', '사랑', '진리', '영광', '평강', '능력', '구원', '말씀', '율법'
+]);
+
 const applyContextualCaseEnding = (baseKor, caseType, isOT) => {
   if (!baseKor || baseKor === '원어 어휘') return baseKor;
-  let word = baseKor.trim();
+  // 쉼표나 괄호 설명이 붙은 경우 첫 대표 단어만 추출해 조사 결합
+  let word = baseKor.split(',')[0].replace(/\([^)]*\)/g, '').trim();
+  if (!word || !/[가-힣]$/.test(word)) return baseKor.trim();
+
+  // 동사(~다)나 조사/부사에는 격조사를 붙이지 않음
+  if (word.endsWith('다') || word.startsWith('~')) return word;
+
   if (!isOT) {
     if (caseType === 'G' && !word.endsWith('의')) return `${word}의`;
-    if (caseType === 'D' && !word.endsWith('에게') && !word.endsWith('에')) return `${word}에게`;
+    if (caseType === 'D' && !word.endsWith('에게') && !word.endsWith('에')) {
+      return PLACE_OR_ABSTRACT_D_WORDS.has(word) ? `${word}에` : `${word}에게`;
+    }
     if (caseType === 'A') {
       const lastChar = word.charCodeAt(word.length - 1);
       const hasBatchim = (lastChar - 0xac00) % 28 > 0;
-      if (!word.endsWith('을') && !word.endsWith('를')) return `${word}${hasBatchim ? '을' : '를'}`;
+      if (!word.endsWith('을') && !word.endsWith('를')) {
+        return `${word}${hasBatchim ? '을' : '를'}`;
+      }
     }
   }
   if (isOT && caseType === 'CONSTRUCT' && !word.endsWith('의') && !word.includes('의')) {

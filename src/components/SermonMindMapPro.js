@@ -1,5 +1,5 @@
-// src/components/SermonMindMapPro.js (PART 1 — XMind Pro Engine · Pinch/Wheel Zoom · Balanced Layout · Interlinear Mapping)
-import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
+// src/components/SermonMindMapPro.js (PART 1 — Crash-Free ErrorBoundary · Active Sidebar · Organic XMind Branches · Auto-Sanitizer)
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Plus,
   Trash2,
@@ -14,7 +14,6 @@ import {
   Compass,
   RotateCcw,
   Unlink,
-  BookOpen,
   ArrowRight,
   Spline,
   Minus,
@@ -30,7 +29,10 @@ import {
   Network,
   ChevronRight,
   ChevronDown,
-  Search
+  Search,
+  Download,
+  Map as MapIcon,
+  Sparkles
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { BIBLE_66_CANON, extractBibleRefInfo } from '../pages/BibleKnowledgeGalaxy';
@@ -42,7 +44,137 @@ import {
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
-// 1. 성경 약어 · 개역개정 4판 자동 호출 & 원어 사전 로더
+// 0. 크래시 제로 전용 ErrorBoundary (예기치 못한 오류 시 화면 백지화 원천 차단)
+// =====================================================================
+class MindMapErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  componentDidCatch(err) {
+    console.error('[SermonMindMapPro] recovered error:', err);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="p-6 rounded-2xl border border-rose-500/30 bg-rose-500/5 text-center space-y-3">
+          <p className="text-sm font-bold text-rose-500">마인드맵 렌더링 중 일시적인 오류가 발생했습니다.</p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="px-4 py-2 rounded-xl bg-[#2563EB] text-white text-xs font-bold cursor-pointer"
+          >
+            마인드맵 즉시 복구하기
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// =====================================================================
+// 1. 태블릿·PC 능동형 사이드바 실시간 감지 Hook (접힘/펼침 1px 오차 없이 대응)
+// =====================================================================
+function useActiveSidebarOffset(enabled) {
+  const [leftOffset, setLeftOffset] = useState(0);
+
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') {
+      setLeftOffset(0);
+      return;
+    }
+
+    let observedEl = null;
+    let ro = null;
+
+    const findSidebarElement = () => {
+      if (window.innerWidth < 768) return null;
+      const vh = window.innerHeight;
+      let bestEl = null;
+      let bestRight = 0;
+
+      const nodes = document.querySelectorAll('aside, nav, div');
+      for (let i = 0; i < nodes.length; i++) {
+        const el = nodes[i];
+        if (el.closest('.mindmap-pro-root')) continue;
+        const rect = el.getBoundingClientRect();
+        if (
+          rect.left >= -10 &&
+          rect.left <= 80 &&
+          rect.top <= 60 &&
+          rect.width >= 44 &&
+          rect.width <= 360 &&
+          rect.height >= vh * 0.55
+        ) {
+          const st = window.getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
+          const hasSurface =
+            (st.backgroundColor && st.backgroundColor !== 'rgba(0, 0, 0, 0)' && st.backgroundColor !== 'transparent') ||
+            el.tagName === 'ASIDE' ||
+            el.tagName === 'NAV';
+          if (!hasSurface) continue;
+
+          if (rect.right > bestRight) {
+            bestRight = Math.ceil(rect.right);
+            bestEl = el;
+          }
+        }
+      }
+      return bestEl ? { el: bestEl, width: bestRight } : null;
+    };
+
+    const measure = () => {
+      if (window.innerWidth < 768) {
+        setLeftOffset(0);
+        return;
+      }
+      const found = findSidebarElement();
+      if (found) {
+        setLeftOffset(found.width);
+        if (found.el !== observedEl && typeof ResizeObserver !== 'undefined') {
+          if (ro) ro.disconnect();
+          observedEl = found.el;
+          ro = new ResizeObserver(() => {
+            if (window.innerWidth < 768) {
+              setLeftOffset(0);
+              return;
+            }
+            const r = observedEl.getBoundingClientRect();
+            setLeftOffset(r.width >= 44 && r.width <= 360 ? Math.ceil(r.right) : 0);
+          });
+          ro.observe(observedEl);
+        }
+      } else {
+        setLeftOffset(0);
+      }
+    };
+
+    measure();
+    const intervalId = setInterval(measure, 350);
+    window.addEventListener('resize', measure);
+    document.addEventListener('transitionend', measure, true);
+
+    const mo = new MutationObserver(measure);
+    mo.observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ['class', 'style'] });
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener('resize', measure);
+      document.removeEventListener('transitionend', measure, true);
+      mo.disconnect();
+      if (ro) ro.disconnect();
+    };
+  }, [enabled]);
+
+  return leftOffset;
+}
+
+// =====================================================================
+// 2. 성경 약어 · 개역개정 4판 자동 호출 & 원어 사전 로더
 // =====================================================================
 const MM_BIBLE_ABBR = {
   창: '창세기', 출: '출애굽기', 레: '레위기', 민: '민수기', 신: '신명기',
@@ -171,7 +303,7 @@ function extractYoutubeIdSafe(urlOrId) {
   return m ? m[1] : clean.length === 11 ? clean : '';
 }
 
-const compressThumb = (file, maxW = 480) =>
+const compressThumb = (file, maxW = 420) =>
   new Promise((resolve, reject) => {
     const u = URL.createObjectURL(file);
     const img = new Image();
@@ -187,7 +319,7 @@ const compressThumb = (file, maxW = 480) =>
       c.height = h;
       c.getContext('2d').drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(u);
-      resolve(c.toDataURL('image/jpeg', 0.78));
+      resolve(c.toDataURL('image/jpeg', 0.76));
     };
     img.onerror = (err) => {
       URL.revokeObjectURL(u);
@@ -197,10 +329,10 @@ const compressThumb = (file, maxW = 480) =>
   });
 
 // =====================================================================
-// 2. 360도 박스 테두리 외곽선 교차점 & XMind 4종 자동 레이아웃 엔진
+// 3. 그래프 무결성 보정 · 선 겹침 없는 유기적 앵커 · 4종 프로 자동 레이아웃
 // =====================================================================
 const MINDMAP_PALETTE = [
-  { name: '차콜', hex: '#272E3B' },
+  { name: '차콜', hex: '#1E293B' },
   { name: '로즈', hex: '#E11D48' },
   { name: '오렌지', hex: '#EA580C' },
   { name: '앰버', hex: '#D97706' },
@@ -212,25 +344,61 @@ const MINDMAP_PALETTE = [
   { name: '핑크', hex: '#DB2777' }
 ];
 
-function getRectPerimeterPoint(cx, cy, w, h, targetX, targetY) {
-  const dx = targetX - cx;
-  const dy = targetY - cy;
-  const hw = w / 2;
-  const hh = h / 2;
+const CANVAS_BG_STYLES = [
+  { id: 'dot', label: '도트' },
+  { id: 'grid', label: '모눈' },
+  { id: 'clean', label: '클린' }
+];
 
-  if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) {
-    return { x: cx + hw, y: cy, nx: 1, ny: 0 };
-  }
+const safeNum = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
-  const scaleX = Math.abs(dx) > 0.0001 ? hw / Math.abs(dx) : Infinity;
-  const scaleY = Math.abs(dy) > 0.0001 ? hh / Math.abs(dy) : Infinity;
-  const t = Math.min(scaleX, scaleY);
+// 깨진 좌표(NaN), 고아 연결선, 자기 참조(self-loop)를 자동 정화
+function sanitizeGraph(raw) {
+  if (!raw || !Array.isArray(raw.nodes) || raw.nodes.length === 0) return null;
+  const nodeMap = new Map();
+  const cleanNodes = [];
+  raw.nodes.forEach((n, idx) => {
+    if (!n || !n.id || nodeMap.has(n.id)) return;
+    const cn = {
+      id: String(n.id),
+      kind: n.kind || 'custom',
+      badge: typeof n.badge === 'string' ? n.badge : '가지',
+      text: typeof n.text === 'string' ? n.text : '',
+      x: Math.round(safeNum(n.x, 700 + idx * 40)),
+      y: Math.round(safeNum(n.y, 440 + idx * 30)),
+      color: typeof n.color === 'string' && n.color ? n.color : '#2563EB',
+      shape: n.shape || (n.id === 'root' ? 'solid' : 'card'),
+      collapsed: Boolean(n.collapsed),
+      interlinear: n.interlinear || null,
+      image: typeof n.image === 'string' ? n.image : ''
+    };
+    nodeMap.set(cn.id, cn);
+    cleanNodes.push(cn);
+  });
 
-  const px = cx + dx * t;
-  const py = cy + dy * t;
-  const nx = scaleX < scaleY ? (dx > 0 ? 1 : -1) : 0;
-  const ny = scaleX < scaleY ? 0 : dy > 0 ? 1 : -1;
-  return { x: px, y: py, nx, ny };
+  if (cleanNodes.length === 0) return null;
+
+  const seenEdge = new Set();
+  const cleanEdges = (Array.isArray(raw.edges) ? raw.edges : []).filter((e) => {
+    if (!e || !e.from || !e.to || e.from === e.to) return false;
+    if (!nodeMap.has(e.from) || !nodeMap.has(e.to)) return false;
+    const pair = `${e.from}->${e.to}`;
+    if (seenEdge.has(pair)) return false;
+    seenEdge.add(pair);
+    return true;
+  }).map((e, idx) => ({
+    id: e.id || `edge_${e.from}_${e.to}_${idx}`,
+    from: e.from,
+    to: e.to,
+    color: e.color || nodeMap.get(e.to)?.color || '#2563EB',
+    style: e.style || 'bezier',
+    arrow: Boolean(e.arrow),
+    width: safeNum(e.width, 2.5),
+    cxOffset: safeNum(e.cxOffset, 0),
+    cyOffset: safeNum(e.cyOffset, 0)
+  }));
+
+  return { nodes: cleanNodes, edges: cleanEdges };
 }
 
 function buildChildrenMap(edges) {
@@ -242,44 +410,118 @@ function buildChildrenMap(edges) {
   return map;
 }
 
+function buildParentMap(edges) {
+  const map = {};
+  edges.forEach((e) => {
+    if (!map[e.to]) map[e.to] = e.from;
+  });
+  return map;
+}
+
+function wouldCreateCycle(edges, fromId, toId) {
+  if (fromId === toId) return true;
+  const childrenMap = buildChildrenMap(edges);
+  const visited = new Set();
+  const stack = [toId];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (cur === fromId) return true;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+    (childrenMap[cur] || []).forEach((k) => stack.push(k));
+  }
+  return false;
+}
+
 function getHiddenNodeIds(nodes, edges) {
   const childrenMap = buildChildrenMap(edges);
   const hidden = new Set();
-  const markDesc = (id) => {
+  const markDesc = (id, depth = 0) => {
+    if (depth > 30) return;
     (childrenMap[id] || []).forEach((cid) => {
       if (!hidden.has(cid)) {
         hidden.add(cid);
-        markDesc(cid);
+        markDesc(cid, depth + 1);
       }
     });
   };
   nodes.forEach((n) => {
-    if (n.collapsed) markDesc(n.id);
+    if (n.collapsed) markDesc(n.id, 0);
   });
   return hidden;
 }
 
-// XMind 스타일 다계층 자동 정렬 (밸런스 양방향 / 오른쪽 논리 트리 / 수직 조직도 / 360° 방사형)
+// XMind 스타일 방향 인식 연결 앵커 (카드를 가로지르지 않고 좌/우 또는 상/하 테두리에서 자연스럽게 출발)
+function getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode) {
+  const cx1 = fromN.x + sz1.w / 2;
+  const cy1 = fromN.y + sz1.h / 2;
+  const cx2 = toN.x + sz2.w / 2;
+  const cy2 = toN.y + sz2.h / 2;
+  const dx = cx2 - cx1;
+  const dy = cy2 - cy1;
+
+  // 조직도(상하) 모드이거나 수직 거리가 수평 거리보다 훨씬 큰 경우: 상하 앵커
+  if (layoutMode === 'org' || (layoutMode === 'radial' && Math.abs(dy) > Math.abs(dx) * 1.35)) {
+    const goDown = dy >= 0;
+    return {
+      sx: cx1,
+      sy: goDown ? fromN.y + sz1.h : fromN.y,
+      tx: cx2,
+      ty: goDown ? toN.y : toN.y + sz2.h,
+      nx1: 0,
+      ny1: goDown ? 1 : -1,
+      nx2: 0,
+      ny2: goDown ? -1 : 1
+    };
+  }
+
+  // 밸런스 / 논리 트리 / 일반 좌우 배치: 좌·우 앵커 (절대 형제 카드 뒤를 관통하지 않음)
+  const goRight = dx >= 0;
+  return {
+    sx: goRight ? fromN.x + sz1.w : fromN.x,
+    sy: cy1,
+    tx: goRight ? toN.x : toN.x + sz2.w,
+    ty: cy2,
+    nx1: goRight ? 1 : -1,
+    ny1: 0,
+    nx2: goRight ? -1 : 1,
+    ny2: 0
+  };
+}
+
+// 4종 프로 자동 레이아웃 (무한 재귀 방지 + 넉넉한 여백으로 겹침 0%)
 function computeProAutoLayout(nodes, edges, mode = 'balanced', nodeSizes = {}) {
   const root = nodes.find((n) => n.id === 'root') || nodes[0];
   if (!root) return nodes;
 
   const childrenMap = buildChildrenMap(edges);
   const hidden = getHiddenNodeIds(nodes, edges);
-  const getSize = (id) => nodeSizes[id] || { w: id === 'root' ? 210 : 196, h: 68 };
-  const posMap = {};
-
-  const getSubtreeHeight = (id, visited = new Set()) => {
-    if (visited.has(id)) return 76;
-    visited.add(id);
-    const kids = (childrenMap[id] || []).filter((k) => !hidden.has(k));
-    const h = getSize(id).h;
-    if (kids.length === 0) return Math.max(h, 64) + 22;
-    const sum = kids.reduce((acc, k) => acc + getSubtreeHeight(k, visited), 0);
-    return Math.max(h + 22, sum);
+  const getSize = (id) => {
+    const s = nodeSizes[id];
+    if (s && s.w > 40 && s.h > 30) return s;
+    return { w: id === 'root' ? 220 : 210, h: 76 };
   };
 
-  const layoutHorizontalSide = (nodeId, x, yStart, ySpan, dir, visited = new Set()) => {
+  const posMap = {};
+  const subtreeHCache = {};
+
+  const calcSubtreeH = (id, stack = new Set()) => {
+    if (subtreeHCache[id] !== undefined) return subtreeHCache[id];
+    if (stack.has(id)) return 92;
+    const nextStack = new Set(stack);
+    nextStack.add(id);
+
+    const kids = (childrenMap[id] || []).filter((k) => !hidden.has(k));
+    const h = getSize(id).h;
+    const res =
+      kids.length === 0
+        ? Math.max(h, 70) + 28
+        : Math.max(h + 28, kids.reduce((acc, k) => acc + calcSubtreeH(k, nextStack), 0));
+    subtreeHCache[id] = res;
+    return res;
+  };
+
+  const layoutHorizontal = (nodeId, x, yStart, ySpan, dir, visited = new Set()) => {
     if (visited.has(nodeId)) return;
     visited.add(nodeId);
     const sz = getSize(nodeId);
@@ -289,23 +531,23 @@ function computeProAutoLayout(nodes, edges, mode = 'balanced', nodeSizes = {}) {
     const kids = (childrenMap[nodeId] || []).filter((k) => !hidden.has(k));
     if (kids.length === 0) return;
 
-    const totalH = kids.reduce((acc, k) => acc + getSubtreeHeight(k), 0);
+    const totalH = kids.reduce((acc, k) => acc + calcSubtreeH(k), 0);
     let cursorY = cy - totalH / 2;
-    const gapX = 76;
+    const gapX = 96;
 
     kids.forEach((kId) => {
-      const kSpan = getSubtreeHeight(kId);
+      const kSpan = calcSubtreeH(kId);
       const kSz = getSize(kId);
       const nextX = dir === 1 ? x + sz.w + gapX : x - kSz.w - gapX;
-      layoutHorizontalSide(kId, nextX, cursorY, kSpan, dir, visited);
+      layoutHorizontal(kId, nextX, cursorY, kSpan, dir, visited);
       cursorY += kSpan;
     });
   };
 
   if (mode === 'balanced') {
     const rSz = getSize(root.id);
-    const rootX = 700;
-    const rootY = 460;
+    const rootX = 760;
+    const rootY = 480;
     posMap[root.id] = { x: rootX, y: rootY };
 
     const lvl1 = (childrenMap[root.id] || []).filter((k) => !hidden.has(k));
@@ -313,33 +555,40 @@ function computeProAutoLayout(nodes, edges, mode = 'balanced', nodeSizes = {}) {
     const leftKids = [];
     lvl1.forEach((id, idx) => (idx % 2 === 0 ? rightKids.push(id) : leftKids.push(id)));
 
-    const rightTotal = rightKids.reduce((acc, k) => acc + getSubtreeHeight(k), 0);
+    const rightTotal = rightKids.reduce((acc, k) => acc + calcSubtreeH(k), 0);
     let ry = rootY + rSz.h / 2 - rightTotal / 2;
     rightKids.forEach((kId) => {
-      const span = getSubtreeHeight(kId);
-      layoutHorizontalSide(kId, rootX + rSz.w + 90, ry, span, 1);
+      const span = calcSubtreeH(kId);
+      layoutHorizontal(kId, rootX + rSz.w + 108, ry, span, 1);
       ry += span;
     });
 
-    const leftTotal = leftKids.reduce((acc, k) => acc + getSubtreeHeight(k), 0);
+    const leftTotal = leftKids.reduce((acc, k) => acc + calcSubtreeH(k), 0);
     let ly = rootY + rSz.h / 2 - leftTotal / 2;
     leftKids.forEach((kId) => {
-      const span = getSubtreeHeight(kId);
+      const span = calcSubtreeH(kId);
       const kSz = getSize(kId);
-      layoutHorizontalSide(kId, rootX - kSz.w - 90, ly, span, -1);
+      layoutHorizontal(kId, rootX - kSz.w - 108, ly, span, -1);
       ly += span;
     });
   } else if (mode === 'logic') {
-    const totalH = getSubtreeHeight(root.id);
-    layoutHorizontalSide(root.id, 140, Math.max(120, 480 - totalH / 2), totalH, 1);
+    const totalH = calcSubtreeH(root.id);
+    layoutHorizontal(root.id, 140, Math.max(120, 480 - totalH / 2), totalH, 1);
   } else if (mode === 'org') {
-    const getSubtreeW = (id, visited = new Set()) => {
-      if (visited.has(id)) return 220;
-      visited.add(id);
+    const wCache = {};
+    const calcSubtreeW = (id, stack = new Set()) => {
+      if (wCache[id] !== undefined) return wCache[id];
+      if (stack.has(id)) return 240;
+      const nextStack = new Set(stack);
+      nextStack.add(id);
       const kids = (childrenMap[id] || []).filter((k) => !hidden.has(k));
       const w = getSize(id).w;
-      if (kids.length === 0) return w + 28;
-      return Math.max(w + 28, kids.reduce((acc, k) => acc + getSubtreeW(k, visited), 0));
+      const res =
+        kids.length === 0
+          ? w + 36
+          : Math.max(w + 36, kids.reduce((acc, k) => acc + calcSubtreeW(k, nextStack), 0));
+      wCache[id] = res;
+      return res;
     };
     const layoutOrg = (id, xStart, xSpan, y, visited = new Set()) => {
       if (visited.has(id)) return;
@@ -348,33 +597,33 @@ function computeProAutoLayout(nodes, edges, mode = 'balanced', nodeSizes = {}) {
       const cx = xStart + xSpan / 2;
       posMap[id] = { x: Math.round(cx - sz.w / 2), y: Math.round(y) };
       const kids = (childrenMap[id] || []).filter((k) => !hidden.has(k));
-      const totalW = kids.reduce((acc, k) => acc + getSubtreeW(k), 0);
+      const totalW = kids.reduce((acc, k) => acc + calcSubtreeW(k), 0);
       let cursorX = cx - totalW / 2;
       kids.forEach((kId) => {
-        const kSpan = getSubtreeW(kId);
-        layoutOrg(kId, cursorX, kSpan, y + sz.h + 72, visited);
+        const kSpan = calcSubtreeW(kId);
+        layoutOrg(kId, cursorX, kSpan, y + sz.h + 84, visited);
         cursorX += kSpan;
       });
     };
-    const rootW = getSubtreeW(root.id);
-    layoutOrg(root.id, Math.max(100, 760 - rootW / 2), rootW, 120);
+    const rootW = calcSubtreeW(root.id);
+    layoutOrg(root.id, Math.max(100, 780 - rootW / 2), rootW, 120);
   } else {
     // 360° 방사형
-    const cx = 700;
-    const cy = 460;
+    const cx = 760;
+    const cy = 480;
     posMap[root.id] = { x: cx, y: cy };
     const lvl1 = (childrenMap[root.id] || []).filter((k) => !hidden.has(k));
     lvl1.forEach((id1, i1) => {
       const ang = (i1 / Math.max(1, lvl1.length)) * Math.PI * 2 - Math.PI / 2;
-      const x1 = Math.round(cx + Math.cos(ang) * 285);
-      const y1 = Math.round(cy + Math.sin(ang) * 215);
+      const x1 = Math.round(cx + Math.cos(ang) * 320);
+      const y1 = Math.round(cy + Math.sin(ang) * 230);
       posMap[id1] = { x: x1, y: y1 };
       const lvl2 = (childrenMap[id1] || []).filter((k) => !hidden.has(k));
       lvl2.forEach((id2, i2) => {
-        const subAng = ang + (i2 - (lvl2.length - 1) / 2) * 0.42;
+        const subAng = ang + (i2 - (lvl2.length - 1) / 2) * 0.44;
         posMap[id2] = {
-          x: Math.round(x1 + Math.cos(subAng) * 235),
-          y: Math.round(y1 + Math.sin(subAng) * 145)
+          x: Math.round(x1 + Math.cos(subAng) * 260),
+          y: Math.round(y1 + Math.sin(subAng) * 155)
         };
       });
     });
@@ -393,65 +642,25 @@ function buildInitialMindMapGraph(safeDay) {
       kind: 'root',
       badge: safeDay.sermonReference || '본문 말씀',
       text: safeDay.sermonTitle || '설교 제목 (더블클릭 수정)',
-      x: 700,
-      y: 440,
-      color: '#272E3B',
+      x: 760,
+      y: 460,
+      color: '#1E293B',
       shape: 'solid',
       collapsed: false,
       interlinear: null,
       image: ''
     },
-    {
-      id: 'point1',
-      kind: 'point1',
-      badge: '제1대지',
-      text: safeDay.sermonPoint1 || '제1대지 핵심 내용',
-      x: 1000,
-      y: 330,
-      color: '#E11D48',
-      shape: 'card',
-      collapsed: false
-    },
-    {
-      id: 'point2',
-      kind: 'point2',
-      badge: '제2대지',
-      text: safeDay.sermonPoint2 || '제2대지 핵심 내용',
-      x: 410,
-      y: 330,
-      color: '#D97706',
-      shape: 'card',
-      collapsed: false
-    },
-    {
-      id: 'point3',
-      kind: 'point3',
-      badge: '제3대지',
-      text: safeDay.sermonPoint3 || '제3대지 핵심 내용',
-      x: 1000,
-      y: 520,
-      color: '#0D9488',
-      shape: 'card',
-      collapsed: false
-    },
-    {
-      id: 'apply',
-      kind: 'apply',
-      badge: '적용질문',
-      text: applyList[0] || '오늘 삶에 적용할 질문',
-      x: 410,
-      y: 520,
-      color: '#7C3AED',
-      shape: 'card',
-      collapsed: false
-    }
+    { id: 'point1', kind: 'point1', badge: '제1대지', text: safeDay.sermonPoint1 || '제1대지 핵심 내용', x: 1080, y: 360, color: '#E11D48', shape: 'card', collapsed: false },
+    { id: 'point2', kind: 'point2', badge: '제2대지', text: safeDay.sermonPoint2 || '제2대지 핵심 내용', x: 430, y: 360, color: '#D97706', shape: 'card', collapsed: false },
+    { id: 'point3', kind: 'point3', badge: '제3대지', text: safeDay.sermonPoint3 || '제3대지 핵심 내용', x: 1080, y: 540, color: '#0D9488', shape: 'card', collapsed: false },
+    { id: 'apply', kind: 'apply', badge: '적용질문', text: applyList[0] || '오늘 삶에 적용할 질문', x: 430, y: 540, color: '#7C3AED', shape: 'card', collapsed: false }
   ];
 
   const edges = [
-    { id: 'e_root_p1', from: 'root', to: 'point1', color: '#E11D48', style: 'bezier', arrow: false, width: 2.6, cxOffset: 0, cyOffset: 0 },
-    { id: 'e_root_p2', from: 'root', to: 'point2', color: '#D97706', style: 'bezier', arrow: false, width: 2.6, cxOffset: 0, cyOffset: 0 },
-    { id: 'e_root_p3', from: 'root', to: 'point3', color: '#0D9488', style: 'bezier', arrow: false, width: 2.6, cxOffset: 0, cyOffset: 0 },
-    { id: 'e_root_app', from: 'root', to: 'apply', color: '#7C3AED', style: 'bezier', arrow: false, width: 2.6, cxOffset: 0, cyOffset: 0 }
+    { id: 'e_root_p1', from: 'root', to: 'point1', color: '#E11D48', style: 'bezier', arrow: false, width: 2.8, cxOffset: 0, cyOffset: 0 },
+    { id: 'e_root_p2', from: 'root', to: 'point2', color: '#D97706', style: 'bezier', arrow: false, width: 2.8, cxOffset: 0, cyOffset: 0 },
+    { id: 'e_root_p3', from: 'root', to: 'point3', color: '#0D9488', style: 'bezier', arrow: false, width: 2.8, cxOffset: 0, cyOffset: 0 },
+    { id: 'e_root_app', from: 'root', to: 'apply', color: '#7C3AED', style: 'bezier', arrow: false, width: 2.8, cxOffset: 0, cyOffset: 0 }
   ];
 
   if (exampleRefs.length > 0) {
@@ -460,29 +669,22 @@ function buildInitialMindMapGraph(safeDay) {
       kind: 'example',
       badge: '예시구절',
       text: exampleRefs.join(', '),
-      x: 1000,
-      y: 630,
+      x: 1080,
+      y: 660,
       color: '#0284C7',
       shape: 'card',
       collapsed: false
     });
-    edges.push({
-      id: 'e_root_ex',
-      from: 'root',
-      to: 'example',
-      color: '#0284C7',
-      style: 'bezier',
-      arrow: false,
-      width: 2.4,
-      cxOffset: 0,
-      cyOffset: 0
-    });
+    edges.push({ id: 'e_root_ex', from: 'root', to: 'example', color: '#0284C7', style: 'bezier', arrow: false, width: 2.4, cxOffset: 0, cyOffset: 0 });
   }
 
   return { nodes: computeProAutoLayout(nodes, edges, 'balanced'), edges };
 }
 
-export default function SermonMindMapPro({
+// =====================================================================
+// 4. 메인 마인드맵 내부 컴포넌트
+// =====================================================================
+function SermonMindMapProInner({
   isDark,
   safeDay = {},
   date,
@@ -502,42 +704,48 @@ export default function SermonMindMapPro({
   const [graph, setGraph] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      if (saved && Array.isArray(saved.nodes) && saved.nodes.length > 0) return saved;
+      const clean = sanitizeGraph(saved);
+      if (clean) return clean;
     } catch (_) {}
     return buildInitialMindMapGraph(safeDay);
   });
 
-  // 캔버스 무한 팬/줌 상태 (XMind / Figma / Miro 엔진)
+  // 캔버스 무한 팬/줌 · 레이아웃 · 전체화면(능동형 사이드바 연동)
   const [viewport, setViewport] = useState({ x: 0, y: 0, scale: 0.85 });
   const [layoutMode, setLayoutMode] = useState('balanced');
+  const [canvasBgStyle, setCanvasBgStyle] = useState('dot');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showPipVideo, setShowPipVideo] = useState(false);
+  const [showMinimap, setShowMinimap] = useState(true);
 
-  // 선택 · 편집 · 히스토리
+  const sidebarOffset = useActiveSidebarOffset(isFullscreen);
+
+  // 검색 · 선택 · 편집 · 히스토리
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [selectedNodeId, setSelectedNodeId] = useState('root');
   const [selectedEdgeId, setSelectedEdgeId] = useState(null);
   const [editingNodeId, setEditingNodeId] = useState(null);
   const [editDraft, setEditDraft] = useState({ badge: '', text: '', scriptureQuery: '', image: '' });
+  const [showSearchBar, setShowSearchBar] = useState(false);
+  const [nodeSearchQuery, setNodeSearchQuery] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
-  // 원어성경 매핑 드로어 상태
+  // 원어성경 매핑 드로어
   const [showInterlinearDrawer, setShowInterlinearDrawer] = useState(false);
   const [interlinearQuery, setInterlinearQuery] = useState(safeDay.sermonReference || '창세기 1:1');
   const [interlinearWords, setInterlinearWords] = useState([]);
-  const [interlinearMeta, setInterlinearMeta] = useState(null);
   const [isLoadingInterlinear, setIsLoadingInterlinear] = useState(false);
 
-  // 노드 크기 측정 & 인터랙션 Refs
+  // 노드 크기 캐시 (무한 리렌더 방지: graph.nodes 변경 시에만 측정)
   const [nodeSizes, setNodeSizes] = useState({});
   const nodeDomRefs = useRef({});
   const viewportElRef = useRef(null);
   const nodeImgInputRef = useRef(null);
   const prevSafeDaySigRef = useRef('');
-  const didInitialFitRef = useRef(false);
+  const saveTimerRef = useRef(null);
 
-  // 드래그 / 핀치줌 상태
+  // 인터랙션 Refs
   const [draggingNode, setDraggingNode] = useState(null);
   const [draggingHandle, setDraggingHandle] = useState(null);
   const [linkingFrom, setLinkingFrom] = useState(null);
@@ -555,23 +763,45 @@ export default function SermonMindMapPro({
     setTimeout(() => setToastMsg(''), 2200);
   }, []);
 
-  // 노드 실제 치수 측정
-  useLayoutEffect(() => {
-    const next = {};
-    let changed = false;
-    graph.nodes.forEach((n) => {
-      const el = nodeDomRefs.current[n.id];
-      if (el) {
-        const w = el.offsetWidth;
-        const h = el.offsetHeight;
-        next[n.id] = { w, h };
-        if (!nodeSizes[n.id] || nodeSizes[n.id].w !== w || nodeSizes[n.id].h !== h) changed = true;
-      }
-    });
-    if (changed) setNodeSizes(next);
-  });
+  // 안전한 디바운스 저장 (드래그 중 localStorage 과부하 및 용량 초과 크래시 방지)
+  const schedulePersist = useCallback(
+    (nextGraph) => {
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(() => {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(nextGraph));
+        } catch (_) {}
+      }, 250);
+    },
+    [storageKey]
+  );
 
-  // 전체 노드가 현재 화면 중앙에 딱 들어오도록 자동 맞춤 (Fit to Screen)
+  useEffect(() => () => saveTimerRef.current && clearTimeout(saveTimerRef.current), []);
+
+  // 노드 치수 안전 측정 (의존성 배열 명시로 무한 루프 완전 제거!)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      setNodeSizes((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        graph.nodes.forEach((n) => {
+          const el = nodeDomRefs.current[n.id];
+          if (el) {
+            const w = Math.round(el.offsetWidth);
+            const h = Math.round(el.offsetHeight);
+            if (w > 20 && h > 20 && (!prev[n.id] || Math.abs(prev[n.id].w - w) > 2 || Math.abs(prev[n.id].h - h) > 2)) {
+              next[n.id] = { w, h };
+              changed = true;
+            }
+          }
+        });
+        return changed ? next : prev;
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [graph.nodes, editingNodeId, isFullscreen]);
+
+  // 전체 화면 맞춤 (Fit to Screen)
   const fitToScreen = useCallback(
     (targetNodes = null) => {
       const box = viewportElRef.current;
@@ -588,73 +818,92 @@ export default function SermonMindMapPro({
       let maxY = -Infinity;
 
       visible.forEach((n) => {
-        const sz = nodeSizes[n.id] || { w: 210, h: 72 };
-        minX = Math.min(minX, n.x);
-        minY = Math.min(minY, n.y);
-        maxX = Math.max(maxX, n.x + sz.w);
-        maxY = Math.max(maxY, n.y + sz.h);
+        const sz = nodeSizes[n.id] || { w: 215, h: 76 };
+        minX = Math.min(minX, safeNum(n.x, 700));
+        minY = Math.min(minY, safeNum(n.y, 440));
+        maxX = Math.max(maxX, safeNum(n.x, 700) + sz.w);
+        maxY = Math.max(maxY, safeNum(n.y, 440) + sz.h);
       });
 
-      const contentW = Math.max(200, maxX - minX);
-      const contentH = Math.max(140, maxY - minY);
-      const pad = box.clientWidth < 640 ? 28 : 56;
-      const availW = Math.max(120, box.clientWidth - pad * 2);
-      const availH = Math.max(120, box.clientHeight - pad * 2);
+      const contentW = Math.max(220, maxX - minX);
+      const contentH = Math.max(150, maxY - minY);
+      const pad = box.clientWidth < 640 ? 28 : 64;
+      const availW = Math.max(140, box.clientWidth - pad * 2);
+      const availH = Math.max(140, box.clientHeight - pad * 2);
 
-      const scale = Math.max(0.38, Math.min(1.15, Math.min(availW / contentW, availH / contentH)));
+      const scale = Math.max(0.35, Math.min(1.15, Math.min(availW / contentW, availH / contentH)));
       const x = (box.clientWidth - contentW * scale) / 2 - minX * scale;
       const y = (box.clientHeight - contentH * scale) / 2 - minY * scale;
 
-      setViewport({ x, y, scale: Number(scale.toFixed(3)) });
+      if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(scale)) {
+        setViewport({ x, y, scale: Number(scale.toFixed(3)) });
+      }
     },
     [graph.nodes, graph.edges, nodeSizes]
   );
 
-  // 최초 마운트 및 전체화면 전환 시 자동 화면 맞춤
+  // 특정 노드로 부드럽게 포커스 이동
+  const focusNodeInView = useCallback(
+    (nodeId) => {
+      const box = viewportElRef.current;
+      const node = graph.nodes.find((n) => n.id === nodeId);
+      if (!box || !node) return;
+      const sz = nodeSizes[node.id] || { w: 215, h: 76 };
+      setViewport((prev) => ({
+        ...prev,
+        x: box.clientWidth / 2 - (node.x + sz.w / 2) * prev.scale,
+        y: box.clientHeight / 2 - (node.y + sz.h / 2) * prev.scale
+      }));
+      setSelectedNodeId(node.id);
+    },
+    [graph.nodes, nodeSizes]
+  );
+
+  // 최초 로드 · 전체화면 전환 · 사이드바 폭 변경 시 자동 화면 맞춤
   useEffect(() => {
-    const t = setTimeout(() => {
-      fitToScreen();
-      didInitialFitRef.current = true;
-    }, 90);
+    const t = setTimeout(() => fitToScreen(), 110);
     return () => clearTimeout(t);
-  }, [isFullscreen]);
+  }, [isFullscreen, sidebarOffset]);
 
   const commitGraph = useCallback(
     (updater, recordHistory = true) => {
       setGraph((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater;
+        const rawNext = typeof updater === 'function' ? updater(prev) : updater;
+        const next = sanitizeGraph(rawNext) || prev;
         if (recordHistory) {
           setUndoStack((u) => [...u.slice(-24), prev]);
           setRedoStack([]);
         }
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(next));
-        } catch (_) {}
+        schedulePersist(next);
         return next;
       });
     },
-    [storageKey]
+    [schedulePersist]
   );
 
-  const handleUndo = () => {
-    if (undoStack.length === 0) return;
-    const prev = undoStack[undoStack.length - 1];
-    setUndoStack((u) => u.slice(0, -1));
-    setRedoStack((r) => [...r, graph]);
-    setGraph(prev);
-    try { localStorage.setItem(storageKey, JSON.stringify(prev)); } catch (_) {}
-  };
+  const handleUndo = useCallback(() => {
+    setUndoStack((u) => {
+      if (u.length === 0) return u;
+      const prev = u[u.length - 1];
+      setRedoStack((r) => [...r.slice(-24), graph]);
+      setGraph(prev);
+      schedulePersist(prev);
+      return u.slice(0, -1);
+    });
+  }, [graph, schedulePersist]);
 
-  const handleRedo = () => {
-    if (redoStack.length === 0) return;
-    const next = redoStack[redoStack.length - 1];
-    setRedoStack((r) => r.slice(0, -1));
-    setUndoStack((u) => [...u, graph]);
-    setGraph(next);
-    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch (_) {}
-  };
+  const handleRedo = useCallback(() => {
+    setRedoStack((r) => {
+      if (r.length === 0) return r;
+      const next = r[r.length - 1];
+      setUndoStack((u) => [...u.slice(-24), graph]);
+      setGraph(next);
+      schedulePersist(next);
+      return r.slice(0, -1);
+    });
+  }, [graph, schedulePersist]);
 
-  // 외부 safeDay 변경 시 기존 노드 자동 동기화
+  // 외부 safeDay 변경 시 루트·대지 자동 동기화
   useEffect(() => {
     const sig = JSON.stringify([
       safeDay.sermonTitle,
@@ -679,20 +928,23 @@ export default function SermonMindMapPro({
         return n;
       });
       const updated = { ...prev, nodes: nextNodes };
-      try { localStorage.setItem(storageKey, JSON.stringify(updated)); } catch (_) {}
+      schedulePersist(updated);
       return updated;
     });
-  }, [safeDay, storageKey]);
+  }, [safeDay, schedulePersist]);
 
-  const handleApplyLayout = (mode) => {
-    setLayoutMode(mode);
-    const laidOutNodes = computeProAutoLayout(graph.nodes, graph.edges, mode, nodeSizes);
-    commitGraph((prev) => ({
-      nodes: laidOutNodes,
-      edges: prev.edges.map((e) => ({ ...e, cxOffset: 0, cyOffset: 0 }))
-    }));
-    setTimeout(() => fitToScreen(laidOutNodes), 60);
-  };
+  const handleApplyLayout = useCallback(
+    (mode) => {
+      setLayoutMode(mode);
+      const laidOutNodes = computeProAutoLayout(graph.nodes, graph.edges, mode, nodeSizes);
+      commitGraph((prev) => ({
+        nodes: laidOutNodes,
+        edges: prev.edges.map((e) => ({ ...e, cxOffset: 0, cyOffset: 0 }))
+      }));
+      setTimeout(() => fitToScreen(laidOutNodes), 70);
+    },
+    [graph.nodes, graph.edges, nodeSizes, commitGraph, fitToScreen]
+  );
 
   const handleToggleCollapse = (nodeId) => {
     commitGraph((prev) => ({
@@ -717,7 +969,7 @@ export default function SermonMindMapPro({
         kind: customPayload?.kind || 'custom',
         badge: customPayload?.badge || (parent.id === 'root' ? `가지 ${siblingCount + 1}` : '세부 가지'),
         text: customPayload?.text || '새 가지 내용',
-        x: Math.round(parent.x + 260),
+        x: Math.round(parent.x + 280),
         y: Math.round(parent.y + (siblingCount - 0.5) * 90),
         color: branchColor,
         shape: customPayload?.shape || 'card',
@@ -733,7 +985,7 @@ export default function SermonMindMapPro({
         color: branchColor,
         style: 'bezier',
         arrow: false,
-        width: parent.id === 'root' ? 2.6 : 2.1,
+        width: parent.id === 'root' ? 2.8 : 2.2,
         cxOffset: 0,
         cyOffset: 0
       };
@@ -757,29 +1009,59 @@ export default function SermonMindMapPro({
     [graph, layoutMode, nodeSizes, commitGraph, onQuickAddNode]
   );
 
-  // PC 키보드 단축키 (Tab: 하위 가지 추가, Delete: 선택 노드 삭제)
+  // 형제 가지 추가 (Enter 키 — XMind 핵심 워크플로우)
+  const handleAddSiblingBranch = useCallback(
+    (nodeId) => {
+      if (!nodeId || nodeId === 'root') {
+        handleAddChildBranch('root');
+        return;
+      }
+      const pMap = buildParentMap(graph.edges);
+      const parentId = pMap[nodeId] || 'root';
+      handleAddChildBranch(parentId);
+    },
+    [graph.edges, handleAddChildBranch]
+  );
+
+  // 프로 키보드 단축키 (Tab 하위 · Enter 형제 · Del 삭제 · Ctrl+Z/Y · Ctrl+F 검색)
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (editingNodeId || showInterlinearDrawer) return;
+      if (editingNodeId) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
-      if (e.key === 'Tab' && selectedNodeId) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setShowSearchBar((v) => !v);
+      } else if (e.key === 'Tab' && selectedNodeId) {
         e.preventDefault();
         handleAddChildBranch(selectedNodeId);
+      } else if (e.key === 'Enter' && selectedNodeId) {
+        e.preventDefault();
+        handleAddSiblingBranch(selectedNodeId);
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedNodeId && selectedNodeId !== 'root') {
+        e.preventDefault();
         commitGraph((prev) => ({
           nodes: prev.nodes.filter((n) => n.id !== selectedNodeId),
           edges: prev.edges.filter((ed) => ed.from !== selectedNodeId && ed.to !== selectedNodeId)
         }));
         setSelectedNodeId('root');
+      } else if (e.key === 'Escape' && isFullscreen) {
+        setIsFullscreen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editingNodeId, showInterlinearDrawer, selectedNodeId, handleAddChildBranch, commitGraph]);
+  }, [editingNodeId, selectedNodeId, isFullscreen, handleUndo, handleRedo, handleAddChildBranch, handleAddSiblingBranch, commitGraph]);
 
-  // 원어성경 실시간 조회 (Supabase interlinear_bible + strongs_korean_master.json)
+  // 원어성경 실시간 조회
   const fetchInterlinearWords = useCallback(async (refStr) => {
     const parsed = parseRefForLookup(refStr);
     if (!parsed) {
@@ -787,7 +1069,6 @@ export default function SermonMindMapPro({
       return;
     }
     setIsLoadingInterlinear(true);
-    setInterlinearMeta(parsed);
     setInterlinearWords([]);
     try {
       const masterDict = await ensureStrongsMasterLoaded();
@@ -891,35 +1172,46 @@ export default function SermonMindMapPro({
     }
   };
 
-  // 줌 인/아웃 헬퍼 (뷰포트 중심 기준)
+  // 줌 인/아웃 헬퍼
   const adjustZoom = useCallback((deltaOrFactor, isMultiplier = false) => {
     const box = viewportElRef.current;
     setViewport((prev) => {
+      const baseScale = safeNum(prev.scale, 0.85) || 0.85;
       const nextScale = Math.max(
-        0.35,
-        Math.min(2.0, Number((isMultiplier ? prev.scale * deltaOrFactor : prev.scale + deltaOrFactor).toFixed(3)))
+        0.32,
+        Math.min(2.2, Number((isMultiplier ? baseScale * deltaOrFactor : baseScale + deltaOrFactor).toFixed(3)))
       );
       if (!box) return { ...prev, scale: nextScale };
       const cx = box.clientWidth / 2;
       const cy = box.clientHeight / 2;
-      const ratio = nextScale / prev.scale;
+      const ratio = nextScale / baseScale;
       return {
         scale: nextScale,
-        x: cx - (cx - prev.x) * ratio,
-        y: cy - (cy - prev.y) * ratio
+        x: cx - (cx - safeNum(prev.x, 0)) * ratio,
+        y: cy - (cy - safeNum(prev.y, 0)) * ratio
       };
     });
   }, []);
 
-  // PC 휠 줌 & 모바일 핀치 줌 + 배경 드래그 패닝
-  const handleViewportWheel = (e) => {
-    if (e.ctrlKey || e.metaKey) {
+  // non-passive 네이티브 휠 리스너 (크래시·경고 없는 부드러운 핀치/휠 줌)
+  useEffect(() => {
+    const el = viewportElRef.current;
+    if (!el) return;
+    const onNativeWheel = (e) => {
       e.preventDefault();
-      adjustZoom(e.deltaY < 0 ? 1.1 : 0.9, true);
-    } else {
-      setViewport((prev) => ({ ...prev, x: prev.x - e.deltaX, y: prev.y - e.deltaY }));
-    }
-  };
+      if (e.ctrlKey || e.metaKey) {
+        adjustZoom(e.deltaY < 0 ? 1.1 : 0.91, true);
+      } else {
+        setViewport((prev) => ({
+          ...prev,
+          x: safeNum(prev.x, 0) - safeNum(e.deltaX, 0),
+          y: safeNum(prev.y, 0) - safeNum(e.deltaY, 0)
+        }));
+      }
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [adjustZoom]);
 
   const handleViewportPointerDown = (e) => {
     activeTouchesRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -927,7 +1219,7 @@ export default function SermonMindMapPro({
     if (activeTouchesRef.current.size === 2) {
       const pts = Array.from(activeTouchesRef.current.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      pinchStartRef.current = { dist, startScale: viewport.scale };
+      pinchStartRef.current = { dist: Math.max(10, dist), startScale: viewport.scale };
       panDragRef.current = null;
       return;
     }
@@ -944,14 +1236,16 @@ export default function SermonMindMapPro({
     if (activeTouchesRef.current.size === 2 && pinchStartRef.current) {
       const pts = Array.from(activeTouchesRef.current.values());
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      const nextScale = Math.max(0.35, Math.min(2.0, pinchStartRef.current.startScale * (dist / Math.max(1, pinchStartRef.current.dist))));
+      const nextScale = Math.max(0.32, Math.min(2.2, pinchStartRef.current.startScale * (dist / pinchStartRef.current.dist)));
       setViewport((prev) => ({ ...prev, scale: Number(nextScale.toFixed(3)) }));
       return;
     }
 
+    const scale = Math.max(0.2, safeNum(viewport.scale, 0.85));
+
     if (draggingNode) {
-      const dx = (e.clientX - draggingNode.startX) / viewport.scale;
-      const dy = (e.clientY - draggingNode.startY) / viewport.scale;
+      const dx = (e.clientX - draggingNode.startX) / scale;
+      const dy = (e.clientY - draggingNode.startY) / scale;
       setGraph((prev) => ({
         ...prev,
         nodes: prev.nodes.map((n) =>
@@ -962,8 +1256,8 @@ export default function SermonMindMapPro({
     }
 
     if (draggingHandle) {
-      const dx = ((e.clientX - draggingHandle.startX) / viewport.scale) * 2;
-      const dy = ((e.clientY - draggingHandle.startY) / viewport.scale) * 2;
+      const dx = ((e.clientX - draggingHandle.startX) / scale) * 2;
+      const dy = ((e.clientY - draggingHandle.startY) / scale) * 2;
       setGraph((prev) => ({
         ...prev,
         edges: prev.edges.map((ed) =>
@@ -981,8 +1275,8 @@ export default function SermonMindMapPro({
         prev
           ? {
               ...prev,
-              curX: (e.clientX - rect.left - viewport.x) / viewport.scale,
-              curY: (e.clientY - rect.top - viewport.y) / viewport.scale
+              curX: (e.clientX - rect.left - viewport.x) / scale,
+              curY: (e.clientY - rect.top - viewport.y) / scale
             }
           : null
       );
@@ -1018,7 +1312,7 @@ export default function SermonMindMapPro({
 
   const startPortLinking = (e, node, dir) => {
     e.stopPropagation();
-    const sz = nodeSizes[node.id] || { w: 210, h: 72 };
+    const sz = nodeSizes[node.id] || { w: 215, h: 76 };
     let px = node.x + sz.w / 2;
     let py = node.y + sz.h / 2;
     if (dir === 'right') px = node.x + sz.w;
@@ -1056,19 +1350,149 @@ export default function SermonMindMapPro({
     e.target.value = '';
   };
 
-  const handleCopyTree = () => {
-    const root = graph.nodes.find((n) => n.id === 'root');
-    let out = `[설교 마인드맵] ${root?.text || ''} (${root?.badge || ''})\n`;
-    graph.edges.forEach((ed) => {
-      const f = graph.nodes.find((n) => n.id === ed.from);
-      const t = graph.nodes.find((n) => n.id === ed.to);
-      if (f && t) {
-        const interStr = t.interlinear ? ` [${t.interlinear.original} ${t.interlinear.strongs}]` : '';
-        out += `• ${f.badge} → [${t.badge}] ${t.text}${interStr}\n`;
-      }
-    });
-    navigator.clipboard?.writeText?.(out);
-    showToast('마인드맵 구조가 클립보드에 복사되었습니다.');
+  // 마크다운 계층형 아웃라인 복사
+  const handleCopyMarkdownOutline = () => {
+    const root = graph.nodes.find((n) => n.id === 'root') || graph.nodes[0];
+    if (!root) return;
+    const cMap = buildChildrenMap(graph.edges);
+    const lines = [`# ${root.text} (${root.badge})`];
+    const visited = new Set([root.id]);
+
+    const walk = (id, depth) => {
+      if (depth > 12) return;
+      (cMap[id] || []).forEach((cid) => {
+        if (visited.has(cid)) return;
+        visited.add(cid);
+        const nd = graph.nodes.find((x) => x.id === cid);
+        if (!nd) return;
+        const indent = '  '.repeat(Math.max(0, depth - 1));
+        const interStr = nd.interlinear ? ` \`${nd.interlinear.original} ${nd.interlinear.strongs}\`` : '';
+        lines.push(`${indent}- **[${nd.badge}]** ${nd.text.replace(/\n/g, ' ')}${interStr}`);
+        walk(cid, depth + 1);
+      });
+    };
+    walk(root.id, 1);
+    navigator.clipboard?.writeText?.(lines.join('\n'));
+    showToast('마크다운 계층 구조가 클립보드에 복사되었습니다.');
+  };
+
+  // 고해상도 2x PNG 이미지 내보내기
+  const handleExportPng = () => {
+    try {
+      const hidden = getHiddenNodeIds(graph.nodes, graph.edges);
+      const vNodes = graph.nodes.filter((n) => !hidden.has(n.id));
+      const vEdges = graph.edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to));
+      if (vNodes.length === 0) return;
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      vNodes.forEach((n) => {
+        const sz = nodeSizes[n.id] || { w: 215, h: 76 };
+        minX = Math.min(minX, n.x);
+        minY = Math.min(minY, n.y);
+        maxX = Math.max(maxX, n.x + sz.w);
+        maxY = Math.max(maxY, n.y + sz.h);
+      });
+
+      const pad = 64;
+      const dpr = 2;
+      const cw = Math.max(480, maxX - minX + pad * 2);
+      const ch = Math.max(320, maxY - minY + pad * 2);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(cw * dpr);
+      canvas.height = Math.round(ch * dpr);
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      ctx.fillStyle = isDark ? '#0E1117' : '#F8FAFC';
+      ctx.fillRect(0, 0, cw, ch);
+
+      const ox = pad - minX;
+      const oy = pad - minY;
+
+      // 1) 연결선 렌더
+      vEdges.forEach((ed) => {
+        const fromN = vNodes.find((n) => n.id === ed.from);
+        const toN = vNodes.find((n) => n.id === ed.to);
+        if (!fromN || !toN) return;
+        const sz1 = nodeSizes[fromN.id] || { w: 215, h: 76 };
+        const sz2 = nodeSizes[toN.id] || { w: 215, h: 76 };
+        const anc = getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode);
+        const sx = anc.sx + ox;
+        const sy = anc.sy + oy;
+        const tx = anc.tx + ox;
+        const ty = anc.ty + oy;
+        const dist = Math.hypot(tx - sx, ty - sy);
+        const bend = Math.min(110, Math.max(36, dist * 0.4));
+
+        ctx.save();
+        ctx.strokeStyle = ed.color || '#2563EB';
+        ctx.lineWidth = ed.width || 2.6;
+        ctx.lineCap = 'round';
+        if (ed.style === 'dashed') ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        if (ed.style === 'straight') {
+          ctx.lineTo(tx, ty);
+        } else if (ed.style === 'elbow') {
+          const midX = (sx + tx) / 2 + (ed.cxOffset || 0);
+          ctx.lineTo(midX, sy);
+          ctx.lineTo(midX, ty);
+          ctx.lineTo(tx, ty);
+        } else {
+          ctx.bezierCurveTo(
+            sx + anc.nx1 * bend + (ed.cxOffset || 0),
+            sy + anc.ny1 * bend + (ed.cyOffset || 0),
+            tx + anc.nx2 * bend + (ed.cxOffset || 0),
+            ty + anc.ny2 * bend + (ed.cyOffset || 0),
+            tx,
+            ty
+          );
+        }
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // 2) 노드 카드 렌더
+      vNodes.forEach((n) => {
+        const sz = nodeSizes[n.id] || { w: 215, h: 76 };
+        const x = n.x + ox;
+        const y = n.y + oy;
+        const isSolid = (n.shape || (n.id === 'root' ? 'solid' : 'card')) === 'solid';
+
+        ctx.save();
+        ctx.fillStyle = isSolid ? n.color : isDark ? '#14171F' : '#FFFFFF';
+        ctx.strokeStyle = isSolid ? n.color : isDark ? '#2E3440' : '#CBD5E1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(x, y, sz.w, sz.h, n.shape === 'pill' ? sz.h / 2 : 14);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isSolid ? 'rgba(255,255,255,0.82)' : n.color;
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(String(n.badge || '').slice(0, 26), x + 12, y + 22);
+
+        ctx.fillStyle = isSolid ? '#FFFFFF' : isDark ? '#F8FAFC' : '#0F172A';
+        ctx.font = 'bold 13px sans-serif';
+        const lines = String(n.text || '').split('\n').slice(0, 3);
+        lines.forEach((ln, li) => {
+          ctx.fillText(ln.slice(0, 24), x + 12, y + 44 + li * 17);
+        });
+        ctx.restore();
+      });
+
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/png');
+      a.download = `예배노트_마인드맵_${date || 'export'}.png`;
+      a.click();
+      showToast('고해상도 마인드맵 이미지(.png)가 저장되었습니다.');
+    } catch (_) {
+      showToast('이미지 저장 중 오류가 발생했습니다.');
+    }
   };
 
   const hiddenNodeIds = useMemo(() => getHiddenNodeIds(graph.nodes, graph.edges), [graph.nodes, graph.edges]);
@@ -1079,6 +1503,39 @@ export default function SermonMindMapPro({
     [graph.edges, hiddenNodeIds]
   );
 
+  const matchedSearchNodes = useMemo(() => {
+    const q = nodeSearchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return visibleNodes.filter(
+      (n) =>
+        (n.text || '').toLowerCase().includes(q) ||
+        (n.badge || '').toLowerCase().includes(q) ||
+        (n.interlinear?.original || '').toLowerCase().includes(q)
+    );
+  }, [visibleNodes, nodeSearchQuery]);
+
+  const matchedSearchIdSet = useMemo(() => new Set(matchedSearchNodes.map((n) => n.id)), [matchedSearchNodes]);
+
+  // 우측 하단 실시간 미니맵 좌표 계산
+  const minimapData = useMemo(() => {
+    if (visibleNodes.length === 0) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    visibleNodes.forEach((n) => {
+      const sz = nodeSizes[n.id] || { w: 215, h: 76 };
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + sz.w);
+      maxY = Math.max(maxY, n.y + sz.h);
+    });
+    const pad = 80;
+    const spanW = Math.max(400, maxX - minX + pad * 2);
+    const spanH = Math.max(260, maxY - minY + pad * 2);
+    return { minX: minX - pad, minY: minY - pad, spanW, spanH };
+  }, [visibleNodes, nodeSizes]);
+
   const selectedNode = graph.nodes.find((n) => n.id === selectedNodeId) || null;
   const selectedEdge = graph.edges.find((e) => e.id === selectedEdgeId) || null;
 
@@ -1088,35 +1545,67 @@ export default function SermonMindMapPro({
   const textMain = isDark ? 'text-[#F8FAFC]' : 'text-[#0F172A]';
   const textSub = isDark ? 'text-[#94A3B8]' : 'text-[#64748B]';
 
+  const canvasBgInline = useMemo(() => {
+    if (canvasBgStyle === 'clean') return {};
+    const step = Math.max(12, 22 * viewport.scale);
+    if (canvasBgStyle === 'grid') {
+      const col = isDark ? 'rgba(255,255,255,0.05)' : 'rgba(148,163,184,0.22)';
+      return {
+        backgroundImage: `linear-gradient(to right, ${col} 1px, transparent 1px), linear-gradient(to bottom, ${col} 1px, transparent 1px)`,
+        backgroundSize: `${step}px ${step}px`,
+        backgroundPosition: `${viewport.x}px ${viewport.y}px`
+      };
+    }
+    return {
+      backgroundImage: isDark
+        ? 'radial-gradient(#2A303E 1.25px, transparent 1.25px)'
+        : 'radial-gradient(#CBD5E1 1.25px, transparent 1.25px)',
+      backgroundSize: `${step}px ${step}px`,
+      backgroundPosition: `${viewport.x}px ${viewport.y}px`
+    };
+  }, [canvasBgStyle, isDark, viewport.scale, viewport.x, viewport.y]);
+
   return (
     <div
-      className={`${
+      style={isFullscreen ? { left: `${sidebarOffset}px`, right: 0 } : undefined}
+      className={`mindmap-pro-root ${
         isFullscreen
-          ? `fixed inset-0 z-[99999] flex flex-col ${surfaceBg} ${textMain}`
+          ? `fixed top-0 bottom-0 z-[130] h-[100dvh] flex flex-col ${surfaceBg} ${textMain} transition-[left] duration-150`
           : `relative flex flex-col rounded-2xl border ${borderCol} ${surfaceBg} ${textMain} overflow-hidden`
       } select-none`}
     >
       {/* 토스트 알림 */}
       {toastMsg && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[100005] bg-[#18181B] text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap">
+        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[160] bg-[#18181B] text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
           <Check className="w-3.5 h-3.5 text-emerald-400" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* 1. 상단 XMind 프로 툴바 (모바일 가로 스크롤 / PC 풀 바) */}
+      {/* 1. 상단 XMind 프로 툴바 */}
       <div className={`px-2.5 py-2 border-b ${borderCol} ${surfaceBg} flex items-center justify-between gap-2 shrink-0 overflow-x-auto hide-scrollbar`}>
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => handleAddChildBranch(selectedNodeId || 'root')}
             className="px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            title="하위 가지 추가 (Tab)"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>가지</span>
+            <span>하위 가지</span>
           </button>
 
-          {/* 4종 프로 레이아웃 스위처 */}
+          <button
+            type="button"
+            onClick={() => handleAddSiblingBranch(selectedNodeId || 'root')}
+            className={`px-2 py-1.5 rounded-lg border ${borderCol} ${subBg} ${textMain} text-[11.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap`}
+            title="형제 가지 추가 (Enter)"
+          >
+            <Sparkles className="w-3 h-3 text-[#2563EB]" />
+            <span className="hidden md:inline">형제</span>
+          </button>
+
+          {/* 4종 프로 자동 정렬 레이아웃 */}
           <div className={`flex items-center p-0.5 rounded-lg border ${borderCol} ${subBg}`}>
             {[
               { id: 'balanced', label: '밸런스', icon: Network },
@@ -1159,7 +1648,7 @@ export default function SermonMindMapPro({
             <span>원어 매핑</span>
           </button>
 
-          {/* 예배 영상 PiP 동시 시청 버튼 */}
+          {/* 예배 영상 PiP */}
           {activeYoutubeId && (
             <button
               type="button"
@@ -1169,20 +1658,55 @@ export default function SermonMindMapPro({
               }`}
             >
               {showPipVideo ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
-              <span>영상 시청</span>
+              <span className="hidden sm:inline">영상</span>
             </button>
           )}
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          <button type="button" onClick={handleUndo} disabled={undoStack.length === 0} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} disabled:opacity-35 cursor-pointer`} title="실행 취소">
+          {/* 캔버스 배경 전환 (도트/모눈/클린) */}
+          <div className={`hidden xl:flex items-center p-0.5 rounded-lg border ${borderCol} ${subBg}`}>
+            {CANVAS_BG_STYLES.map((bg) => (
+              <button
+                key={bg.id}
+                type="button"
+                onClick={() => setCanvasBgStyle(bg.id)}
+                className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer ${
+                  canvasBgStyle === bg.id ? `${surfaceBg} text-[#2563EB] shadow-2xs` : textSub
+                }`}
+              >
+                {bg.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowSearchBar((v) => !v)}
+            className={`p-1.5 rounded-lg border cursor-pointer ${showSearchBar ? 'bg-[#2563EB] border-[#2563EB] text-white' : `${borderCol} ${subBg}`}`}
+            title="노드 검색 (Ctrl+F)"
+          >
+            <Search className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={handleUndo} disabled={undoStack.length === 0} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} disabled:opacity-35 cursor-pointer`} title="실행 취소 (Ctrl+Z)">
             <Undo2 className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={handleRedo} disabled={redoStack.length === 0} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} disabled:opacity-35 cursor-pointer`} title="다시 실행">
+          <button type="button" onClick={handleRedo} disabled={redoStack.length === 0} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} disabled:opacity-35 cursor-pointer`} title="다시 실행 (Ctrl+Y)">
             <Redo2 className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={handleCopyTree} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} cursor-pointer`} title="트리 복사">
+          <button type="button" onClick={handleCopyMarkdownOutline} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} cursor-pointer`} title="마크다운 복사">
             <Copy className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={handleExportPng} className={`p-1.5 rounded-lg border ${borderCol} ${subBg} cursor-pointer`} title="고해상도 PNG 저장">
+            <Download className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowMinimap((v) => !v)}
+            className={`hidden sm:flex p-1.5 rounded-lg border cursor-pointer ${showMinimap ? 'border-[#2563EB] text-[#2563EB]' : `${borderCol} ${subBg}`}`}
+            title="미니맵 켜기/끄기"
+          >
+            <MapIcon className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -1348,7 +1872,7 @@ export default function SermonMindMapPro({
                     setSelectedNodeId('root');
                   }}
                   className="p-1 rounded bg-rose-500/15 text-rose-500 cursor-pointer"
-                  title="노드 삭제"
+                  title="노드 삭제 (Del)"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -1358,23 +1882,64 @@ export default function SermonMindMapPro({
         </div>
       )}
 
-      {/* 3. 무한 캔버스 + 원어성경 드로어 + 예배 영상 PiP 영역 */}
+      {/* 3. 무한 캔버스 + 원어성경 드로어 + 예배 영상 PiP + 미니맵 */}
       <div className={`relative flex-1 flex overflow-hidden ${isFullscreen ? 'min-h-0' : 'h-[480px] sm:h-[540px]'}`}>
-        {/* 무한 캔버스 뷰포트 (배경 드래그 패닝 · 핀치 줌 · Ctrl+휠 줌) */}
+        {/* 노드 검색 플로팅 바 */}
+        {showSearchBar && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            className={`absolute top-3 left-3 z-40 w-[260px] sm:w-[300px] p-2 rounded-xl border ${borderCol} ${surfaceBg} shadow-xl space-y-1.5`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Search className={`w-3.5 h-3.5 ${textSub} shrink-0`} />
+              <input
+                type="text"
+                autoFocus
+                value={nodeSearchQuery}
+                onChange={(e) => setNodeSearchQuery(e.target.value)}
+                placeholder="노드·말씀·원어 검색..."
+                className={`flex-1 min-w-0 bg-transparent text-[12px] font-bold outline-none ${textMain} select-text`}
+              />
+              {nodeSearchQuery && (
+                <span className="text-[10.5px] font-mono text-[#2563EB] font-bold shrink-0">{matchedSearchNodes.length}건</span>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSearchBar(false);
+                  setNodeSearchQuery('');
+                }}
+                className={`p-0.5 rounded ${subBg} cursor-pointer`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {matchedSearchNodes.length > 0 && (
+              <div className="max-h-36 overflow-y-auto space-y-1 hide-scrollbar pt-1 border-t border-inherit">
+                {matchedSearchNodes.map((mn) => (
+                  <button
+                    key={mn.id}
+                    type="button"
+                    onClick={() => focusNodeInView(mn.id)}
+                    className={`w-full px-2 py-1 rounded-lg ${subBg} hover:bg-[#2563EB]/15 text-left text-[11px] font-bold truncate cursor-pointer flex items-center gap-1.5`}
+                  >
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: mn.color }} />
+                    <span className="truncate">[{mn.badge}] {mn.text}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 무한 캔버스 뷰포트 */}
         <div
           ref={viewportElRef}
-          onWheel={handleViewportWheel}
           onPointerDown={handleViewportPointerDown}
           onPointerMove={handleViewportPointerMove}
           onPointerUp={handleViewportPointerUp}
           onPointerCancel={handleViewportPointerUp}
-          style={{
-            backgroundImage: isDark
-              ? 'radial-gradient(#2A303E 1.2px, transparent 1.2px)'
-              : 'radial-gradient(#CBD5E1 1.2px, transparent 1.2px)',
-            backgroundSize: `${Math.max(12, 20 * viewport.scale)}px ${Math.max(12, 20 * viewport.scale)}px`,
-            backgroundPosition: `${viewport.x}px ${viewport.y}px`
-          }}
+          style={canvasBgInline}
           className={`flex-1 relative overflow-hidden touch-none cursor-grab active:cursor-grabbing ${
             isDark ? 'bg-[#0E1117]' : 'bg-[#F8FAFC]'
           }`}
@@ -1387,7 +1952,7 @@ export default function SermonMindMapPro({
             }}
             className="absolute top-0 left-0 will-change-transform"
           >
-            {/* SVG 360도 박스 테두리 연결선 레이어 */}
+            {/* SVG 유기적 방향 인식 브랜치 레이어 (카드 뒤 관통 0%) */}
             <svg width={2400} height={1600} className="absolute top-0 left-0 overflow-visible pointer-events-none">
               <defs>
                 {MINDMAP_PALETTE.map((c) => (
@@ -1411,24 +1976,15 @@ export default function SermonMindMapPro({
                 const toN = graph.nodes.find((n) => n.id === ed.to);
                 if (!fromN || !toN) return null;
 
-                const sz1 = nodeSizes[fromN.id] || { w: 205, h: 70 };
-                const sz2 = nodeSizes[toN.id] || { w: 205, h: 70 };
-                const cx1 = fromN.x + sz1.w / 2;
-                const cy1 = fromN.y + sz1.h / 2;
-                const cx2 = toN.x + sz2.w / 2;
-                const cy2 = toN.y + sz2.h / 2;
-
-                const pStart = getRectPerimeterPoint(cx1, cy1, sz1.w, sz1.h, cx2, cy2);
-                const pEnd = getRectPerimeterPoint(cx2, cy2, sz2.w, sz2.h, cx1, cy1);
-                const sx = pStart.x;
-                const sy = pStart.y;
-                const tx = pEnd.x;
-                const ty = pEnd.y;
+                const sz1 = nodeSizes[fromN.id] || { w: 215, h: 76 };
+                const sz2 = nodeSizes[toN.id] || { w: 215, h: 76 };
+                const anc = getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode);
+                const { sx, sy, tx, ty, nx1, ny1, nx2, ny2 } = anc;
 
                 const midX = (sx + tx) / 2;
                 const midY = (sy + ty) / 2;
                 const dist = Math.hypot(tx - sx, ty - sy);
-                const bend = Math.min(95, Math.max(32, dist * 0.36));
+                const bend = Math.min(115, Math.max(38, dist * 0.42));
 
                 let pathD = '';
                 let handleX = midX + (ed.cxOffset || 0);
@@ -1442,10 +1998,10 @@ export default function SermonMindMapPro({
                   handleX = elbowX;
                   handleY = midY;
                 } else {
-                  const cp1x = sx + pStart.nx * bend + (ed.cxOffset || 0);
-                  const cp1y = sy + pStart.ny * bend + (ed.cyOffset || 0);
-                  const cp2x = tx + pEnd.nx * bend + (ed.cxOffset || 0);
-                  const cp2y = ty + pEnd.ny * bend + (ed.cyOffset || 0);
+                  const cp1x = sx + nx1 * bend + (ed.cxOffset || 0);
+                  const cp1y = sy + ny1 * bend + (ed.cyOffset || 0);
+                  const cp2x = tx + nx2 * bend + (ed.cxOffset || 0);
+                  const cp2y = ty + ny2 * bend + (ed.cyOffset || 0);
                   pathD = `M ${sx} ${sy} C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${tx} ${ty}`;
                   handleX = 0.125 * sx + 0.375 * cp1x + 0.375 * cp2x + 0.125 * tx;
                   handleY = 0.125 * sy + 0.375 * cp1y + 0.375 * cp2y + 0.125 * ty;
@@ -1472,14 +2028,14 @@ export default function SermonMindMapPro({
                       d={pathD}
                       fill="none"
                       stroke={edgeColor}
-                      strokeWidth={isEdgeSel ? (ed.width || 2.5) + 1.5 : ed.width || 2.5}
+                      strokeWidth={isEdgeSel ? (ed.width || 2.6) + 1.6 : ed.width || 2.6}
                       strokeDasharray={ed.style === 'dashed' ? '7 5' : undefined}
                       strokeLinecap="round"
                       markerEnd={ed.arrow ? `url(#xpro_arrow_${edgeColor.replace('#', '')})` : undefined}
                       className="pointer-events-none"
                     />
-                    <circle cx={sx} cy={sy} r={3} fill={edgeColor} className="pointer-events-none" />
-                    <circle cx={tx} cy={ty} r={3} fill={edgeColor} className="pointer-events-none" />
+                    <circle cx={sx} cy={sy} r={3.2} fill={edgeColor} className="pointer-events-none" />
+                    <circle cx={tx} cy={ty} r={3.2} fill={edgeColor} className="pointer-events-none" />
 
                     {isEdgeSel && ed.style !== 'straight' && (
                       <g
@@ -1521,6 +2077,7 @@ export default function SermonMindMapPro({
             {visibleNodes.map((node) => {
               const isSel = selectedNodeId === node.id;
               const isEditing = editingNodeId === node.id;
+              const isSearchHit = matchedSearchIdSet.has(node.id);
               const shape = node.shape || (node.id === 'root' ? 'solid' : 'card');
               const isSolid = shape === 'solid';
               const isPill = shape === 'pill';
@@ -1533,7 +2090,7 @@ export default function SermonMindMapPro({
                   style={{
                     left: node.x,
                     top: node.y,
-                    borderColor: isSel ? node.color : isSolid ? node.color : undefined,
+                    borderColor: isSearchHit ? '#F59E0B' : isSel ? node.color : isSolid ? node.color : undefined,
                     backgroundColor: isSolid ? node.color : undefined
                   }}
                   onPointerDown={(e) => {
@@ -1557,7 +2114,9 @@ export default function SermonMindMapPro({
                           (ed.from === linkingFrom.nodeId && ed.to === node.id) ||
                           (ed.from === node.id && ed.to === linkingFrom.nodeId)
                       );
-                      if (!exists) {
+                      if (wouldCreateCycle(graph.edges, linkingFrom.nodeId, node.id)) {
+                        showToast('순환 연결(자기 자신으로 되돌아오는 구조)은 생성할 수 없습니다.');
+                      } else if (!exists) {
                         commitGraph((prev) => ({
                           ...prev,
                           edges: [
@@ -1569,7 +2128,7 @@ export default function SermonMindMapPro({
                               color: node.color,
                               style: 'bezier',
                               arrow: false,
-                              width: 2.3,
+                              width: 2.4,
                               cxOffset: 0,
                               cyOffset: 0
                             }
@@ -1589,13 +2148,15 @@ export default function SermonMindMapPro({
                       image: node.image || ''
                     });
                   }}
-                  className={`group absolute w-[205px] p-2.5 border-2 transition-shadow touch-none ${
+                  className={`group absolute w-[212px] p-2.5 border-2 transition-shadow touch-none ${
                     isPill ? 'rounded-full px-4' : 'rounded-2xl'
                   } ${
                     isSolid
                       ? 'text-white shadow-lg'
-                      : `${surfaceBg} ${textMain} shadow-sm ${isSel ? 'ring-2 ring-offset-1' : borderCol}`
-                  } ${isEditing ? 'z-40 cursor-default w-[265px] rounded-2xl' : 'z-10 cursor-grab active:cursor-grabbing'}`}
+                      : `${surfaceBg} ${textMain} shadow-sm ${isSel ? 'ring-2 ring-offset-1 ring-blue-400/50' : borderCol}`
+                  } ${isSearchHit ? 'ring-4 ring-amber-400/60' : ''} ${
+                    isEditing ? 'z-40 cursor-default w-[270px] rounded-2xl' : 'z-10 cursor-grab active:cursor-grabbing'
+                  }`}
                 >
                   {isEditing ? (
                     <div className="space-y-1.5" onPointerDown={(e) => e.stopPropagation()}>
@@ -1696,14 +2257,13 @@ export default function SermonMindMapPro({
                             className={`p-0.5 rounded cursor-pointer ${
                               isSolid ? 'bg-white/15 text-white' : `${subBg} ${textSub} hover:text-[#2563EB]`
                             }`}
-                            title="하위 가지 추가"
+                            title="하위 가지 추가 (Tab)"
                           >
                             <Plus className="w-3 h-3" />
                           </button>
                         </div>
                       </div>
 
-                      {/* 원어성경 매핑 칩 */}
                       {node.interlinear && (
                         <div
                           className={`my-1 px-2 py-1 rounded-lg text-[11px] flex items-center justify-between gap-1.5 ${
@@ -1721,7 +2281,6 @@ export default function SermonMindMapPro({
                     </>
                   )}
 
-                  {/* 4방향 연결 포트 */}
                   {!isEditing && (
                     <>
                       {['top', 'bottom', 'left', 'right'].map((dir) => (
@@ -1747,7 +2306,49 @@ export default function SermonMindMapPro({
             })}
           </div>
 
-          {/* 우측 하단 플로팅 줌 & 화면 맞춤(Fit) 캡슐 (모바일/태블릿/PC 최적) */}
+          {/* 우측 하단 실시간 미니맵 (클릭 시 해당 노드로 즉시 포커스) */}
+          {showMinimap && minimapData && (
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`hidden sm:block absolute bottom-14 right-3 z-30 w-[164px] h-[106px] rounded-xl border ${borderCol} ${surfaceBg}/95 backdrop-blur-md shadow-lg p-1.5 overflow-hidden`}
+            >
+              <svg viewBox={`0 0 ${minimapData.spanW} ${minimapData.spanH}`} className="w-full h-full">
+                {visibleEdges.map((ed) => {
+                  const f = visibleNodes.find((n) => n.id === ed.from);
+                  const t = visibleNodes.find((n) => n.id === ed.to);
+                  if (!f || !t) return null;
+                  return (
+                    <line
+                      key={ed.id}
+                      x1={f.x - minimapData.minX + 100}
+                      y1={f.y - minimapData.minY + 36}
+                      x2={t.x - minimapData.minX + 100}
+                      y2={t.y - minimapData.minY + 36}
+                      stroke={ed.color || '#94A3B8'}
+                      strokeWidth={14}
+                      opacity={0.7}
+                    />
+                  );
+                })}
+                {visibleNodes.map((n) => (
+                  <rect
+                    key={n.id}
+                    x={n.x - minimapData.minX}
+                    y={n.y - minimapData.minY}
+                    width={210}
+                    height={72}
+                    rx={18}
+                    fill={n.id === selectedNodeId ? '#2563EB' : n.color}
+                    opacity={n.id === selectedNodeId ? 1 : 0.85}
+                    className="cursor-pointer"
+                    onClick={() => focusNodeInView(n.id)}
+                  />
+                ))}
+              </svg>
+            </div>
+          )}
+
+          {/* 우측 하단 플로팅 줌 & 화면 맞춤 캡슐 */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
             className={`absolute bottom-3 right-3 z-30 flex items-center gap-1 px-2 py-1 rounded-full border ${borderCol} ${surfaceBg} shadow-md`}
@@ -1770,11 +2371,22 @@ export default function SermonMindMapPro({
             </button>
           </div>
 
-          {/* 예배 영상 플로팅 PiP 미니 플레이어 (영상 보며 실시간 마인드맵 작성) */}
+          {/* 좌측 하단 단축키 힌트 (PC 전용) */}
+          <div className={`hidden lg:flex absolute bottom-3 left-3 z-20 items-center gap-2 px-2.5 py-1 rounded-full border ${borderCol} ${surfaceBg}/90 text-[10.5px] ${textSub} pointer-events-none`}>
+            <span><b>Tab</b> 하위</span>
+            <span>·</span>
+            <span><b>Enter</b> 형제</span>
+            <span>·</span>
+            <span><b>더블클릭</b> 수정</span>
+            <span>·</span>
+            <span><b>Ctrl+휠</b> 줌</span>
+          </div>
+
+          {/* 예배 영상 플로팅 PiP 미니 플레이어 */}
           {showPipVideo && activeYoutubeId && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="absolute bottom-3 left-3 z-30 w-[220px] sm:w-[300px] rounded-2xl overflow-hidden bg-black border-2 border-white/20 shadow-2xl"
+              className="absolute bottom-12 left-3 z-30 w-[220px] sm:w-[300px] rounded-2xl overflow-hidden bg-black border-2 border-white/20 shadow-2xl"
             >
               <div className="px-2.5 py-1 bg-black/80 text-white flex items-center justify-between text-[11px] font-bold">
                 <span className="truncate">예배 영상 동시 시청</span>
@@ -1877,5 +2489,13 @@ export default function SermonMindMapPro({
         )}
       </div>
     </div>
+  );
+}
+
+export default function SermonMindMapPro(props) {
+  return (
+    <MindMapErrorBoundary>
+      <SermonMindMapProInner {...props} />
+    </MindMapErrorBoundary>
   );
 }

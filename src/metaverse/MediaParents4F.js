@@ -1,10 +1,25 @@
-// src/metaverse/MediaParents4F.js (전 층 동일 캐릭터/표정 · 소품 디테일 · 모바일 최적화 완성본)
+// src/metaverse/MediaParents4F.js
+// 4F LEGO Modular Infant & Parents Worship Hall (Studio HDRI · ABS Clearcoat PBR · Sculpted Minifigure · Crisp 2x DPR)
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { PerspectiveCamera, OrbitControls, RoundedBox, ContactShadows, Billboard } from '@react-three/drei';
+import {
+  PerspectiveCamera,
+  OrbitControls,
+  RoundedBox,
+  ContactShadows,
+  Billboard,
+  Environment,
+  Lightformer
+} from '@react-three/drei';
 import * as THREE from 'three';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
+import {
+  SharedChibiAvatar,
+  LegoStudGrid,
+  SafeLegoGlb,
+  BotanicalMultiLeafPlant
+} from '../pages/VirtualChurchLobby';
 
 const BLESSING_PASTORS = ['이성현', '방희곤', '최수경'];
 
@@ -17,16 +32,23 @@ const isAuthorizedPastor = (name = '', office = '') => {
 
 const DEFAULT_AVATAR_CONFIG = {
   gender: 'male',
-  hairStyle: 'parted',
+  hairStyle: 'm_classic',
   isSkirt: false,
-  shirtColor: '#FACC15',
-  pantsColor: '#0284C7',
+  shirtColor: '#F2CD37',
+  pantsColor: '#0055BF',
   hairColor: '#27272A',
   hasSunglasses: false
 };
 
+const ABS_PLASTIC = {
+  roughness: 0.16,
+  metalness: 0.02,
+  clearcoat: 0.86,
+  clearcoatRoughness: 0.12
+};
+
 // =====================================================================
-// 🎵 싱글톤 사운드 엔진 (모바일 오디오 안정화)
+// 1. 싱글톤 사운드 엔진 (레고 스냅 · 엘리베이터 · 축도)
 // =====================================================================
 let sharedAudio4F = null;
 function getAudio4F() {
@@ -41,14 +63,29 @@ function getAudio4F() {
   return sharedAudio4F;
 }
 
+const playLegoSnapSound = () => {
+  try {
+    const ctx = getAudio4F();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(560, now);
+    osc.frequency.exponentialRampToValueAtTime(195, now + 0.045);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.055);
+  } catch (_) {}
+};
+
 const playElevatorDingSound = () => {
   try {
     const ctx = getAudio4F();
     if (!ctx) return;
     const now = ctx.currentTime;
     [659.25, 523.25].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now + idx * 0.22);
       gain.gain.setValueAtTime(0.075, now + idx * 0.22);
@@ -65,8 +102,7 @@ const playHolyBlessingSound = () => {
     if (!ctx) return;
     const now = ctx.currentTime;
     [349.23, 440.0, 523.25, 659.25, 698.46, 880.0, 1046.5].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now + idx * 0.11);
       gain.gain.setValueAtTime(0.055, now + idx * 0.11);
@@ -78,7 +114,7 @@ const playHolyBlessingSound = () => {
 };
 
 // =====================================================================
-// 🔗 유튜브 ID 추출 & 설교/찬양 듀얼 연동
+// 2. 유튜브 ID 추출 & 설교/찬양 듀얼 연동
 // =====================================================================
 const parseYoutubeId = (url) => {
   if (!url || typeof url !== 'string') return '';
@@ -131,7 +167,7 @@ const getSyncedPraiseVideo = (storeDailyData = null) => {
 };
 
 // =====================================================================
-// 🎨 프로시저럴 텍스처 (모바일 경량화 + 유아 그림책장 텍스처 추가)
+// 3. 고해상도 512px 정품 LEGO ABS 텍스처 생성기
 // =====================================================================
 function makeCanvasTexture(drawFn, width = 512, height = 256) {
   const canvas = document.createElement('canvas');
@@ -140,49 +176,56 @@ function makeCanvasTexture(drawFn, width = 512, height = 256) {
   drawFn(ctx, width, height);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
 
-function makeOndolWoodTexture(baseHex = '#F3DFC1', lineHex = '#D4B483') {
+function makeLegoOndolTileTexture() {
   return makeCanvasTexture((ctx, w, h) => {
-    ctx.fillStyle = baseHex; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = lineHex; ctx.lineWidth = 2;
-    const plankH = h / 8;
-    for (let r = 0; r <= 8; r++) {
-      ctx.beginPath(); ctx.moveTo(0, r * plankH); ctx.lineTo(w, r * plankH); ctx.stroke();
-      const offset = (r % 2) * (w / 4);
-      for (let c = 0; c <= 4; c++) {
-        ctx.beginPath(); ctx.moveTo((c * w) / 2 + offset, r * plankH); ctx.lineTo((c * w) / 2 + offset, (r + 1) * plankH); ctx.stroke();
-      }
+    ctx.fillStyle = '#D9B98B'; ctx.fillRect(0, 0, w, h);
+    const rows = 8, rh = h / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rh;
+      ctx.fillStyle = r % 2 === 0 ? '#F4E3C8' : '#EEDAB9';
+      ctx.fillRect(0, y + 3, w, rh - 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(0, y + 3, w, 3);
+      const off = (r % 2) * (w / 4);
+      ctx.fillStyle = '#CFA975';
+      for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 3, rh);
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
-function makeOakWoodTexture(baseHex = '#D49552', lineHex = '#9C5E26') {
+function makeLegoWoodBrickTexture(baseHex = '#C67B42', lineHex = '#8C4D20') {
   return makeCanvasTexture((ctx, w, h) => {
     ctx.fillStyle = baseHex; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = lineHex; ctx.globalAlpha = 0.16;
-    for (let i = 0; i < 64; i++) {
-      ctx.lineWidth = 1 + (i % 3);
-      ctx.beginPath();
-      const y = (i / 64) * h;
-      ctx.moveTo(0, y);
-      ctx.bezierCurveTo(w * 0.35, y + 5, w * 0.65, y - 5, w, y);
-      ctx.stroke();
+    const rows = 8, rh = h / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = r * rh;
+      ctx.fillStyle = r % 2 === 0 ? baseHex : '#B86D36';
+      ctx.fillRect(0, y + 3, w, rh - 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(0, y + 3, w, 3);
+      ctx.fillStyle = lineHex; ctx.fillRect(0, y, w, 3);
+      const off = (r % 2) * (w / 4);
+      for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 3, rh);
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
-function makePastelFolderMatTexture() {
+function makePastelLegoMatTexture() {
   return makeCanvasTexture((ctx, w, h) => {
-    const colors = ['#FEF9C3', '#FCE7F3', '#E0F2FE', '#DCFCE7'];
+    const colors = ['#FEF08A', '#FBCFE8', '#BAE6FD', '#BBF7D0'];
     const bandH = h / 4;
     for (let i = 0; i < 4; i++) {
       ctx.fillStyle = colors[i]; ctx.fillRect(0, i * bandH, w, bandH);
-      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 5; ctx.strokeRect(4, i * bandH + 2, w - 8, bandH - 4);
+      ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 8; ctx.strokeRect(5, i * bandH + 4, w - 10, bandH - 8);
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillRect(8, i * bandH + 8, w - 16, 6);
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeKidsBookshelfTexture() {
@@ -191,55 +234,47 @@ function makeKidsBookshelfTexture() {
     const palette = ['#F43F5E', '#38BDF8', '#FACC15', '#4ADE80', '#A78BFA', '#FB923C', '#EC4899'];
     const rows = 3, rowH = h / rows;
     for (let r = 0; r < rows; r++) {
-      const baseY = (r + 1) * rowH - 10;
-      let x = 10, idx = r * 11;
-      while (x < w - 16) {
-        const bw = 14 + ((idx * 5) % 14);
+      const baseY = (r + 1) * rowH - 12;
+      let x = 12, idx = r * 11;
+      while (x < w - 18) {
+        const bw = 18 + ((idx * 5) % 16);
         const bh = rowH * (0.62 + ((idx * 11) % 22) * 0.01);
         ctx.fillStyle = palette[idx % palette.length];
         ctx.fillRect(x, baseY - bh, bw, bh);
         ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        ctx.fillRect(x + 2, baseY - bh + 8, bw - 4, 5);
-        x += bw + 3; idx++;
+        ctx.fillRect(x + 3, baseY - bh + 10, bw - 6, 6);
+        x += bw + 4; idx++;
       }
       ctx.fillStyle = '#B87E46';
-      ctx.fillRect(0, baseY, w, 12);
+      ctx.fillRect(0, baseY, w, 14);
     }
-  }, 384, 256);
+  }, 512, 340);
 }
 
 function makeBrushedSteelTexture() {
   return makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#CBD5E1'); grad.addColorStop(0.3, '#F8FAFC');
-    grad.addColorStop(0.5, '#94A3B8'); grad.addColorStop(0.75, '#E2E8F0'); grad.addColorStop(1, '#CBD5E1');
+    grad.addColorStop(0, '#CBD5E1'); grad.addColorStop(0.35, '#F8FAFC');
+    grad.addColorStop(0.65, '#94A3B8'); grad.addColorStop(1, '#E2E8F0');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
-    for (let i = 0; i < 100; i++) {
-      const y = (i / 100) * h;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-    }
   }, 256, 256);
 }
 
 function makeClearGlassTexture() {
   return makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(186, 230, 253, 0.42)');
-    grad.addColorStop(0.5, 'rgba(240, 249, 255, 0.22)');
-    grad.addColorStop(1, 'rgba(125, 211, 252, 0.45)');
+    grad.addColorStop(0, 'rgba(138, 216, 245, 0.44)');
+    grad.addColorStop(0.5, 'rgba(240, 249, 255, 0.20)');
+    grad.addColorStop(1, 'rgba(138, 216, 245, 0.46)');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.36)';
-    for (let x = -80; x < w + 80; x += 150) {
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 36, 0); ctx.lineTo(x - 48, h); ctx.lineTo(x - 84, h); ctx.closePath(); ctx.fill();
-    }
   }, 512, 128);
 }
 
 function makeBrightMirrorTexture() {
   return makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#E0F2FE'); grad.addColorStop(0.45, '#FFFFFF'); grad.addColorStop(0.75, '#BAE6FD'); grad.addColorStop(1, '#F0F9FF');
+    grad.addColorStop(0, '#E0F2FE'); grad.addColorStop(0.45, '#FFFFFF');
+    grad.addColorStop(0.75, '#BAE6FD'); grad.addColorStop(1, '#F0F9FF');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
     for (let x = -60; x < w + 60; x += 120) {
@@ -248,16 +283,19 @@ function makeBrightMirrorTexture() {
   }, 256, 128);
 }
 
-function makeTileGridTexture(bgHex = '#8E939B', lineHex = '#6C717A', gridCount = 8) {
+function makeLegoTileTexture(baseHex = '#94A3B8', altHex = '#8594A8', seamHex = '#64748B', grid = 8) {
   return makeCanvasTexture((ctx, w, h) => {
-    ctx.fillStyle = bgHex; ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = lineHex; ctx.lineWidth = 3;
-    const step = w / gridCount;
-    for (let i = 0; i <= gridCount; i++) {
-      ctx.beginPath(); ctx.moveTo(i * step, 0); ctx.lineTo(i * step, h); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i * step); ctx.lineTo(w, i * step); ctx.stroke();
+    ctx.fillStyle = seamHex; ctx.fillRect(0, 0, w, h);
+    const step = w / grid;
+    for (let r = 0; r < grid; r++) {
+      for (let c = 0; c < grid; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? baseHex : altHex;
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, step - 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.20)';
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, 3);
+      }
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeRoomSignTexture(title, subTitle, badgeColor = '#10B981') {
@@ -273,16 +311,16 @@ function makeRoomSignTexture(title, subTitle, badgeColor = '#10B981') {
 }
 
 // =====================================================================
-// 📍 4층 7대 인터랙션 존 & 충돌 & 네비게이션 (원본 좌표 100% 보존)
+// 4. 4층 7대 인터랙션 존 · 물리 충돌 · 스마트 길찾기 · 성별 분리 NPC
 // =====================================================================
 const ZONES_4F = [
-  { id: 'zone_4f_elev', code: '01', subCode: '엘베', name: '4F 엘리베이터 홀', pos: [-0.2, 0, 4.3], isElevator: true, badge: '01 4F 엘리베이터', title: '🛗 4층 영유아 예배실 엘리베이터', desc: '스테인리스 양문이 열리며 1층~7층으로 이동합니다.' },
-  { id: 'zone_4f_stairs', code: '02', subCode: '계단', name: '4F 계단실', pos: [-2.8, 0, 4.1], isElevator: true, badge: '02 4F 계단실', title: '🪜 3층 대예배당 연결 계단실', desc: '바로 아래층 3층 본당과 위층 교육관으로 연결됩니다.' },
-  { id: 'zone_4f_left_ondol', code: '03', subCode: '좌측마루', name: '좌측 온돌 마루', pos: [-2.6, 0, 0.2], seatTarget: { x: -2.25, z: 0.45, rotY: Math.PI, rowLabel: '4F 좌측 온돌 마루 예배석' }, isSeatZone: true, badge: '03 좌측 온돌 마루', title: '👶 좌측 온돌 마루 & 수유·낮잠 케어존', desc: '파스텔 폴더매트와 좌식 방석, 아기 침대, 수유 소파, 젖병 소독기가 완비되어 있습니다.' },
-  { id: 'zone_4f_right_ondol', code: '04', subCode: '우측마루', name: '우측 온돌 마루', pos: [2.2, 0, 0.2], seatTarget: { x: 1.75, z: 0.45, rotY: Math.PI, rowLabel: '4F 우측 온돌 마루 예배석' }, isSeatZone: true, badge: '04 우측 온돌 마루', title: '🧸 우측 온돌 마루 & 유아 플레이존', desc: '파스텔 미끄럼틀, 흔들목마, 그림책 교구장이 있어 유아들과 편안히 예배드릴 수 있습니다.' },
-  { id: 'zone_4f_front_glass', code: '05', subCode: '통유리·TV', name: '전면 통유리창 & TV', pos: [-1.2, 0, -2.6], isTvZone: true, badge: '05 전면 통유리·TV', title: '🪟 전면 방음 통유리창 & 실시간 중계 TV', desc: '아래쪽 3층 대예배당 강단이 내려다보이며 코너 TV로 말씀과 찬양이 중계됩니다.' },
-  { id: 'zone_4f_partition', code: '06', subCode: '파티션·축도', name: '중앙 파티션 & 축도', pos: [-0.15, 0, 1.1], isBlessingZone: true, badge: '06 자녀축도·파티션', title: '✨ 영유아부 자녀·가정 축도(홀리라이트)', desc: '최수경·이성현·방희곤 목사님께 우리 아기와 가정을 위한 축도를 받을 수 있습니다.' },
-  { id: 'zone_4f_restroom', code: '07', subCode: '기저귀·화장실', name: '기저귀 교환 & 화장실', pos: [3.2, 0, 3.5], roomTarget: [3.5, 3.5], badge: '07 화장실·기저귀교환', title: '🍼 기저귀 교환대 & 전용 화장실', desc: '안전벨트 기저귀 교환대, 옐로우 세면대, 큐비클 부스 2칸, 핸드드라이어가 완비되어 있습니다.' }
+  { id: 'zone_4f_elev', code: '01', subCode: '엘베', name: '4F 엘리베이터 홀', pos: [-0.2, 0, 4.3], isElevator: true, badge: '01 4F 엘리베이터', title: '4층 LEGO 영유아 예배실 엘리베이터', desc: '실버 브릭 자동문이 열리며 1층~7층으로 이동합니다.' },
+  { id: 'zone_4f_stairs', code: '02', subCode: '계단', name: '4F 계단실', pos: [-2.8, 0, 4.1], isElevator: true, badge: '02 4F 계단실', title: '3층 대예배당 연결 계단실', desc: '바로 아래층 3층 본당과 위층 교육관으로 연결됩니다.' },
+  { id: 'zone_4f_left_ondol', code: '03', subCode: '좌측마루', name: '좌측 온돌 마루', pos: [-2.6, 0, 0.2], seatTarget: { x: -2.25, z: 0.45, rotY: Math.PI, rowLabel: '4F 좌측 온돌 마루 예배석' }, isSeatZone: true, badge: '03 좌측 온돌 마루', title: '좌측 온돌 마루 & 수유·낮잠 케어존', desc: '파스텔 폴더매트와 좌식 방석, 회전 모빌 레고 아기침대, 수유 소파, 젖병 소독기가 완비되어 있습니다.' },
+  { id: 'zone_4f_right_ondol', code: '04', subCode: '우측마루', name: '우측 온돌 마루', pos: [2.2, 0, 0.2], seatTarget: { x: 1.75, z: 0.45, rotY: Math.PI, rowLabel: '4F 우측 온돌 마루 예배석' }, isSeatZone: true, badge: '04 우측 온돌 마루', title: '우측 온돌 마루 & 유아 플레이존', desc: '레고 파스텔 미끄럼틀, 흔들목마, 놀이 블록, 그림책 교구장이 있어 유아들과 편안히 예배드릴 수 있습니다.' },
+  { id: 'zone_4f_front_glass', code: '05', subCode: '통유리·TV', name: '전면 통유리창 & TV', pos: [-1.2, 0, -2.6], isTvZone: true, badge: '05 전면 통유리·TV', title: '전면 방음 통유리창 & 실시간 중계 TV', desc: '아래쪽 3층 대예배당 강단이 내려다보이며 코너 TV로 말씀과 찬양이 중계됩니다.' },
+  { id: 'zone_4f_partition', code: '06', subCode: '파티션·축도', name: '중앙 파티션 & 축도', pos: [-0.15, 0, 1.1], isBlessingZone: true, badge: '06 자녀축도·파티션', title: '영유아부 자녀·가정 축도(홀리라이트)', desc: '최수경·이성현·방희곤 목사님께 우리 아기와 가정을 위한 축도를 받을 수 있습니다.' },
+  { id: 'zone_4f_restroom', code: '07', subCode: '기저귀·화장실', name: '기저귀 교환 & 화장실', pos: [3.2, 0, 3.5], roomTarget: [3.5, 3.5], badge: '07 화장실·기저귀교환', title: '기저귀 교환대 & 전용 화장실', desc: '기저귀 교환대, 옐로우 세면대, 큐비클 부스 2칸, 핸드드라이어가 완비되어 있습니다.' }
 ];
 
 const SOLID_WALL_BOXES_4F = [
@@ -306,8 +344,8 @@ function resolveCollision4F(nx, nz, radius = 0.26) {
     const distSq = dx * dx + dz * dz;
     if (distSq < radius * radius) {
       const dist = Math.sqrt(distSq) || 0.001;
-      const overlap = radius - dist;
-      x += (dx / dist) * overlap; z += (dz / dist) * overlap;
+      x += (dx / dist) * (radius - dist);
+      z += (dz / dist) * (radius - dist);
     }
   }
   return [x, z];
@@ -328,23 +366,20 @@ function computeSmartPath4F(sx, sz, rawEx, rawEz) {
 }
 
 const NPCS_4F = [
-  { id: 'pastor_choi_4f', name: '최수경 목사님 (영유아부)', role: '영유아부 담당목사 · 자녀 축복기도', isPastor: true, canBless: true, x: -0.65, y: 0.04, z: -2.15, rotY: 0.15, gender: 'female', hairStyle: 'bob', isSkirt: true, autoWave: true, shirt: '#8B5CF6', pants: '#EDE9FE', hair: '#3F2305', dialogues: ['사랑하는 아기와 부모님들 축복합니다! 따뜻한 온돌 마루 자모실에 오신 걸 환영해요 🥰', '저를 클릭하시면 우리 아이와 가정을 위한 [✨ 거룩한 축도(홀리라이트)]를 받으실 수 있어요 🙏'] },
-  { id: 'mom_left_1', name: '김집사 (아기엄마)', role: '영아부 자모실 성도', x: -3.55, y: 0.04, z: -0.55, rotY: Math.PI, seated: true, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#F472B6', pants: '#FCE7F3', hair: '#5C3A21', dialogues: ['통유리창 너머로 3층 본당 강대상이랑 우물천장이 한눈에 내려다보여서 현장감이 최고예요 😊'] },
-  { id: 'dad_left_1', name: '이성도 (아기아빠)', role: '새가족 젊은부부 성도', x: -2.25, y: 0.04, z: -1.55, rotY: Math.PI, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#38BDF8', pants: '#1E293B', hair: '#18181B', dialogues: ['아기가 울어도 방음 통유리창 덕분에 마음 편히 코너 중계 TV로 말씀에 집중할 수 있네요 🙏'] },
-  { id: 'mom_right_1', name: '박자매 (유아엄마)', role: '유아부 자모실 성도', x: 1.75, y: 0.04, z: -1.55, rotY: Math.PI, seated: true, gender: 'female', hairStyle: 'bob', isSkirt: true, shirt: '#FACC15', pants: '#FEF08A', hair: '#78350F', dialogues: ['우측 마루는 놀이매트랑 미끄럼틀, 흔들목마가 있어서 아이가 놀면서 예배드리기 딱 좋아요 🧸'] },
-  { id: 'usher_4f', name: '최권사 (자모실 섬김이)', role: '4층 영유아 자모실 안내위원', x: -0.95, y: 0.04, z: 1.35, patrolZ: [0.4, 2.2], gender: 'female', hairStyle: 'bun', isSkirt: true, autoWave: true, shirt: '#10B981', pants: '#D1FAE5', hair: '#451A03', dialogues: ['오른쪽 아래 화장실에 기저귀 교환대와 핸드드라이어, 유아 세면대가 깨끗하게 준비되어 있어요!'] },
-  { id: 'baby_left', name: '하은이 (영아)', role: '예수님의 사랑받는 아기', x: -3.05, y: 0.04, z: -0.45, rotY: 0.4, isBaby: true, seated: true, gender: 'female', hairStyle: 'bob', isSkirt: true, shirt: '#FDE047', pants: '#FFFFFF', hair: '#5C3A21', dialogues: ['까르르~ 엄마 아빠랑 따뜻한 온돌 매트 위에서 찬양 들으니까 너무 좋아요 🍼✨'] },
-  { id: 'baby_right', name: '하준이 (유아)', role: '예수님의 꿈나무 유아', x: 2.35, y: 0.04, z: 1.15, rotY: -0.6, isBaby: true, autoWave: true, gender: 'male', hairStyle: 'short', shirt: '#60A5FA', pants: '#FEF08A', hair: '#451A03', dialogues: ['미끄럼틀이랑 흔들목마도 타고 그림책도 보면서 예수님 사랑 배워요 🧸🎵'] }
+  { id: 'pastor_choi_4f', name: '최수경 목사님 (영유아부)', role: '영유아부 담당목사 · 자녀 축복기도', isPastor: true, canBless: true, x: -0.65, y: 0.08, z: -2.15, rotY: 0.15, gender: 'female', hairStyle: 'f_bob', isSkirt: true, autoWave: true, shirt: '#8B5CF6', pants: '#EDE9FE', hair: '#3F2305', dialogues: ['사랑하는 아기와 부모님들 축복합니다! 따뜻한 레고 온돌 자모실에 오신 걸 환영해요', '저를 클릭하시면 우리 아이와 가정을 위한 [거룩한 축도]를 받으실 수 있어요'] },
+  { id: 'mom_left_1', name: '김집사 (아기엄마)', role: '영아부 자모실 성도', x: -3.55, y: 0.08, z: -0.55, rotY: Math.PI, seated: true, gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#F472B6', pants: '#FCE7F3', hair: '#5C3A21', dialogues: ['통유리창 너머로 3층 본당 강대상이랑 우물천장이 한눈에 내려다보여서 현장감이 최고예요'] },
+  { id: 'dad_left_1', name: '이성도 (아기아빠)', role: '새가족 젊은부부 성도', x: -2.25, y: 0.08, z: -1.55, rotY: Math.PI, seated: true, gender: 'male', hairStyle: 'm_classic', shirt: '#38BDF8', pants: '#1E293B', hair: '#18181B', dialogues: ['아기가 울어도 방음 통유리창 덕분에 마음 편히 코너 중계 TV로 말씀에 집중할 수 있네요'] },
+  { id: 'mom_right_1', name: '박자매 (유아엄마)', role: '유아부 자모실 성도', x: 1.75, y: 0.08, z: -1.55, rotY: Math.PI, seated: true, gender: 'female', hairStyle: 'f_ponytail', isSkirt: true, shirt: '#FACC15', pants: '#FEF08A', hair: '#78350F', dialogues: ['우측 마루는 레고 놀이매트랑 미끄럼틀, 흔들목마가 있어서 아이가 놀면서 예배드리기 딱 좋아요'] },
+  { id: 'usher_4f', name: '최권사 (자모실 섬김이)', role: '4층 영유아 자모실 안내위원', x: -0.95, y: 0.08, z: 1.35, patrolZ: [0.4, 2.0], gender: 'female', hairStyle: 'f_bun', isSkirt: true, autoWave: true, shirt: '#10B981', pants: '#D1FAE5', hair: '#451A03', dialogues: ['오른쪽 아래 화장실에 기저귀 교환대와 핸드드라이어, 유아 세면대가 깨끗하게 준비되어 있어요!'] },
+  { id: 'baby_left', name: '하은이 (영아)', role: '예수님의 사랑받는 아기', x: -3.05, y: 0.08, z: -0.45, rotY: 0.4, isBaby: true, seated: true, gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#FDE047', pants: '#FFFFFF', hair: '#5C3A21', dialogues: ['까르르~ 엄마 아빠랑 따뜻한 온돌 매트 위에서 찬양 들으니까 너무 좋아요'] },
+  { id: 'baby_right', name: '하준이 (유아)', role: '예수님의 꿈나무 유아', x: 2.35, y: 0.08, z: 1.15, rotY: -0.6, isBaby: true, autoWave: true, gender: 'male', hairStyle: 'm_crop', shirt: '#60A5FA', pants: '#FEF08A', hair: '#451A03', dialogues: ['레고 미끄럼틀이랑 흔들목마도 타고 그림책도 보면서 예수님 사랑 배워요'] }
 ];
 
 // =====================================================================
-// ✨ 축도 홀리라이트 · 스마트 컷어웨이 · 홀로그램 마커
+// 5. 축도 홀리라이트 · 스마트 컷어웨이 · 홀로그램 마커 · 원격 성도
 // =====================================================================
 function HolyLightBeamEffect4F({ targetPos, pastorName, targetName }) {
-  const beamRef = useRef();
-  const ring1Ref = useRef();
-  const ring2Ref = useRef();
-  const particlesRef = useRef();
+  const beamRef = useRef(), ring1Ref = useRef(), ring2Ref = useRef(), particlesRef = useRef();
 
   const blessingBannerTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
@@ -353,21 +388,16 @@ function HolyLightBeamEffect4F({ targetPos, pastorName, targetName }) {
     ctx.fillStyle = grad; ctx.beginPath(); ctx.roundRect(10, 10, w - 20, h - 20, 32); ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = '#FEF08A'; ctx.stroke();
     ctx.fillStyle = '#FEF08A'; ctx.font = '900 22px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText(`✝️ ${pastorName || '최수경 목사님'}의 영유아·가정 축도`, w / 2, 46);
+    ctx.fillText(`${pastorName || '최수경 목사님'}의 영유아·가정 축도`, w / 2, 46);
     ctx.fillStyle = '#FFFFFF'; ctx.font = '900 26px serif';
     ctx.fillText(`${targetName} 가정과 아기 위에 지혜와 키가 자라가는`, w / 2, 88);
-    ctx.fillText(`하늘의 신령한 복이 영원히 함께할지어다! 아멘 🙏`, w / 2, 126);
+    ctx.fillText(`하늘의 신령한 복이 영원히 함께할지어다! 아멘`, w / 2, 126);
   }, 600, 150), [pastorName, targetName]);
 
   useEffect(() => () => blessingBannerTex.dispose(), [blessingBannerTex]);
-
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    if (beamRef.current) {
-      const pulse = 1 + Math.sin(t * 5) * 0.08;
-      beamRef.current.scale.set(pulse, 1, pulse);
-      beamRef.current.material.opacity = 0.36 + Math.sin(t * 4) * 0.08;
-    }
+    if (beamRef.current) { const p = 1 + Math.sin(t * 5) * 0.08; beamRef.current.scale.set(p, 1, p); }
     if (ring1Ref.current) ring1Ref.current.rotation.z = t * 1.8;
     if (ring2Ref.current) { ring2Ref.current.rotation.z = -t * 2.2; ring2Ref.current.position.y = 0.5 + ((t * 0.8) % 2.2); }
     if (particlesRef.current) { particlesRef.current.rotation.y = t * 1.2; particlesRef.current.position.y = (t * 0.9) % 2.0; }
@@ -382,7 +412,7 @@ function HolyLightBeamEffect4F({ targetPos, pastorName, targetName }) {
       <group ref={particlesRef}>
         {Array.from({ length: 10 }).map((_, i) => {
           const ang = (i / 10) * Math.PI * 2;
-          return <mesh key={i} position={[Math.cos(ang) * 0.42, (i / 10) * 2.0, Math.sin(ang) * 0.42]}><sphereGeometry args={[0.04, 6, 6]} /><meshBasicMaterial color={i % 2 === 0 ? '#FFFFFF' : '#FDE047'} /></mesh>;
+          return <mesh key={i} position={[Math.cos(ang) * 0.42, (i / 10) * 2.0, Math.sin(ang) * 0.42]}><boxGeometry args={[0.07, 0.07, 0.07]} /><meshBasicMaterial color={i % 2 === 0 ? '#FFFFFF' : '#FDE047'} /></mesh>;
         })}
       </group>
       <pointLight position={[0, 2.4, 0]} intensity={4.5} distance={6.0} color="#FDE047" />
@@ -432,292 +462,10 @@ function HologramMarker4F({ zone, isSelected, onSelect }) {
   useFrame(({ clock }) => { if (pulseRef.current) { const s = 1 + Math.sin(clock.elapsedTime * 3.2) * 0.05; pulseRef.current.scale.set(s, s, 1); } });
 
   return (
-    <group position={zone.pos} onClick={(e) => { e.stopPropagation(); onSelect(zone); }}>
-      <mesh ref={pulseRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}><ringGeometry args={[0.42, 0.52, 24]} /><meshBasicMaterial color="#34D399" /></mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.018, 0]}><circleGeometry args={[0.42, 24]} /><meshBasicMaterial color="#10B981" transparent opacity={isSelected ? 0.45 : 0.24} /></mesh>
-      <Billboard position={[0.06, 0.38, 0]}><mesh><planeGeometry args={[0.76, 0.44]} /><meshBasicMaterial map={badgeTex} transparent depthWrite={false} /></mesh></Billboard>
-    </group>
-  );
-}
-
-// =====================================================================
-// 🥰 전 층 동일 2.5등신 치비 아바타 (실시간 표정 · 눈 깜빡임 · 아기/어르기)
-// =====================================================================
-function wrapKoreanSpeechText(text, maxCharsPerLine = 19) {
-  if (!text) return [];
-  const words = text.split(' ');
-  const lines = [];
-  let current = '';
-  words.forEach((word) => {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxCharsPerLine) {
-      if (current) lines.push(current);
-      if (word.length > maxCharsPerLine) { lines.push(word.slice(0, maxCharsPerLine)); current = word.slice(maxCharsPerLine); }
-      else current = word;
-    } else current = candidate;
-  });
-  if (current) lines.push(current);
-  return lines.slice(0, 3);
-}
-
-function CharacterHairStyle4F({ style = 'short', hairColor = '#27272A' }) {
-  if (style === 'long_wave') {
-    return (
-      <group>
-        <mesh position={[0, 0.06, -0.02]} scale={[1.08, 0.98, 1.08]} castShadow><sphereGeometry args={[0.235, 14, 12]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0, 0.10, 0.14]} scale={[1.05, 0.42, 0.55]}><sphereGeometry args={[0.19, 10, 10]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[-0.18, -0.09, -0.02]} rotation={[0, 0, 0.12]}><capsuleGeometry args={[0.065, 0.25, 5, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0.18, -0.09, -0.02]} rotation={[0, 0, -0.12]}><capsuleGeometry args={[0.065, 0.25, 5, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0, -0.11, -0.14]} scale={[1.28, 1.0, 0.65]}><capsuleGeometry args={[0.13, 0.25, 5, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-      </group>
-    );
-  }
-  if (style === 'bob') {
-    return (
-      <group>
-        <mesh position={[0, 0.06, -0.01]} scale={[1.10, 0.98, 1.08]} castShadow><sphereGeometry args={[0.238, 14, 12]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0, 0.10, 0.14]} scale={[1.05, 0.42, 0.55]}><sphereGeometry args={[0.19, 10, 10]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[-0.17, -0.05, 0.02]} rotation={[0, 0, -0.08]}><capsuleGeometry args={[0.058, 0.14, 5, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0.17, -0.05, 0.02]} rotation={[0, 0, 0.08]}><capsuleGeometry args={[0.058, 0.14, 5, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-      </group>
-    );
-  }
-  if (style === 'bun') {
-    return (
-      <group>
-        <mesh position={[0, 0.06, -0.02]} scale={[1.06, 0.96, 1.06]} castShadow><sphereGeometry args={[0.235, 14, 12]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0, 0.10, 0.14]} scale={[1.02, 0.40, 0.52]}><sphereGeometry args={[0.18, 10, 10]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0, 0.24, -0.14]}><sphereGeometry args={[0.105, 10, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-      </group>
-    );
-  }
-  if (style === 'parted') {
-    return (
-      <group>
-        <mesh position={[0, 0.06, -0.02]} scale={[1.06, 0.94, 1.06]} castShadow><sphereGeometry args={[0.235, 14, 12]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[-0.08, 0.11, 0.13]} rotation={[0, 0, 0.35]} scale={[1.1, 0.55, 0.65]}><sphereGeometry args={[0.13, 8, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-        <mesh position={[0.09, 0.11, 0.13]} rotation={[0, 0, -0.25]} scale={[1.0, 0.52, 0.65]}><sphereGeometry args={[0.12, 8, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-      </group>
-    );
-  }
-  return (
-    <group>
-      <mesh position={[0, 0.06, -0.02]} scale={[1.06, 0.94, 1.06]} castShadow><sphereGeometry args={[0.235, 14, 12]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-      <mesh position={[0, 0.10, 0.08]} scale={[0.98, 0.65, 0.85]}><sphereGeometry args={[0.21, 10, 8]} /><meshStandardMaterial color={hairColor} roughness={0.45} /></mesh>
-    </group>
-  );
-}
-
-function SmoothChibiAvatar4F({
-  position = [0, 0, 0], targetPosition = null, patrolZ = null, rotationY = 0,
-  isWalking = false, isSeated = false, isBaby = false, gender = 'male', hairStyle = 'short',
-  isSkirt = false, autoWave = false, hasSunglasses = false, emote = null,
-  shirtColor = '#FACC15', pantsColor = '#2563EB', hairColor = '#B45309', skinColor = '#FFE4C4',
-  nameTagTexture = null, speechBubbleText = null, onClick = null, seedOffset = 0
-}) {
-  const outerGroupRef = useRef();
-  const rootRef = useRef();
-  const headGroupRef = useRef();
-  const eyesOpenGroupRef = useRef();
-  const mouthRef = useRef();
-  const leftArmRef = useRef();
-  const rightArmRef = useRef();
-  const leftLegRef = useRef();
-  const rightLegRef = useRef();
-
-  const isFemale = gender === 'female' || isSkirt;
-  const patrolState = useRef({ z: position[2], dir: 1, pauseTimer: 0 });
-  const isPraying = emote === 'pray';
-  const isHappyEyes = emote === 'dance' || emote === 'lullaby' || isBaby;
-  const isTalking = Boolean(speechBubbleText);
-
-  const bubbleData = useMemo(() => {
-    if (!speechBubbleText) return null;
-    const colonIdx = speechBubbleText.indexOf(':');
-    const speakerName = colonIdx > -1 ? speechBubbleText.slice(0, colonIdx).trim() : '';
-    const bodyText = colonIdx > -1 ? speechBubbleText.slice(colonIdx + 1).trim() : speechBubbleText;
-    const wrappedLines = wrapKoreanSpeechText(bodyText, 19);
-
-    const tex = makeCanvasTexture((ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
-      ctx.beginPath(); ctx.roundRect(14, 10, w - 28, h - 34, 28); ctx.fill();
-      ctx.lineWidth = 5; ctx.strokeStyle = '#10B981'; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(w / 2 - 14, h - 24); ctx.lineTo(w / 2 + 14, h - 24); ctx.lineTo(w / 2, h - 4); ctx.closePath();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.98)'; ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'center';
-      let startY = speakerName ? 44 : 54;
-      if (speakerName) { ctx.fillStyle = '#059669'; ctx.font = '900 22px sans-serif'; ctx.fillText(speakerName, w / 2, startY); startY += 32; }
-      ctx.fillStyle = '#0F172A'; ctx.font = '800 24px sans-serif';
-      wrappedLines.forEach((line, idx) => ctx.fillText(line, w / 2, startY + idx * 30));
-    }, 500, 165);
-    return { tex, planeW: 1.82, planeH: 0.59 };
-  }, [speechBubbleText]);
-
-  useEffect(() => () => { if (bubbleData?.tex) bubbleData.tex.dispose(); }, [bubbleData]);
-
-  useFrame(({ clock }, delta) => {
-    const t = clock.elapsedTime + seedOffset;
-    let walkingNow = isWalking;
-
-    if (targetPosition && outerGroupRef.current) {
-      const curX = outerGroupRef.current.position.x, curZ = outerGroupRef.current.position.z;
-      if (Math.hypot(targetPosition[0] - curX, targetPosition[2] - curZ) > 0.03) {
-        walkingNow = true;
-        outerGroupRef.current.position.x = THREE.MathUtils.lerp(curX, targetPosition[0], delta * 7.5);
-        outerGroupRef.current.position.z = THREE.MathUtils.lerp(curZ, targetPosition[2], delta * 7.5);
-        outerGroupRef.current.position.y = targetPosition[1] || 0;
-      }
-      outerGroupRef.current.rotation.y = THREE.MathUtils.lerp(outerGroupRef.current.rotation.y, rotationY, delta * 8.0);
-    } else if (patrolZ && outerGroupRef.current) {
-      const st = patrolState.current;
-      if (st.pauseTimer > 0) { st.pauseTimer -= delta; walkingNow = false; }
-      else {
-        walkingNow = true;
-        st.z += st.dir * delta * 0.65;
-        if (st.z > patrolZ[1]) { st.z = patrolZ[1]; st.dir = -1; st.pauseTimer = 2.5; }
-        else if (st.z < patrolZ[0]) { st.z = patrolZ[0]; st.dir = 1; st.pauseTimer = 2.5; }
-        outerGroupRef.current.position.z = st.z;
-        outerGroupRef.current.rotation.y = st.dir > 0 ? 0.2 : Math.PI - 0.2;
-      }
-    }
-
-    if (eyesOpenGroupRef.current) {
-      const blinkCycle = t % 3.6;
-      eyesOpenGroupRef.current.scale.y = THREE.MathUtils.lerp(eyesOpenGroupRef.current.scale.y, blinkCycle > 3.46 ? 0.08 : 1.0, 0.45);
-    }
-    if (mouthRef.current) {
-      mouthRef.current.scale.y = isTalking ? 0.8 + Math.abs(Math.sin(t * 14)) * 1.1 : isHappyEyes ? 1.4 : 1.0;
-    }
-
-    if (leftLegRef.current && rightLegRef.current) {
-      if (isSeated) {
-        leftLegRef.current.rotation.x = -Math.PI / 2.05; rightLegRef.current.rotation.x = -Math.PI / 2.05;
-        leftLegRef.current.position.set(-0.085, 0.20, 0.10); rightLegRef.current.position.set(0.085, 0.20, 0.10);
-      } else if (emote === 'dance') {
-        const kick = Math.sin(t * 13.0) * 0.6;
-        leftLegRef.current.rotation.x = kick; rightLegRef.current.rotation.x = -kick;
-        leftLegRef.current.position.set(-0.085, 0.20, 0); rightLegRef.current.position.set(0.085, 0.20, 0);
-      } else if (walkingNow) {
-        const sw = Math.sin(t * 10.0) * 0.56;
-        leftLegRef.current.rotation.x = sw; rightLegRef.current.rotation.x = -sw;
-        leftLegRef.current.position.set(-0.085, 0.20, 0); rightLegRef.current.position.set(0.085, 0.20, 0);
-      } else {
-        leftLegRef.current.rotation.x = 0; rightLegRef.current.rotation.x = 0;
-        leftLegRef.current.position.set(-0.085, 0.20, 0); rightLegRef.current.position.set(0.085, 0.20, 0);
-      }
-    }
-
-    if (leftArmRef.current && rightArmRef.current) {
-      if (emote === 'bless') { leftArmRef.current.rotation.set(-2.1, 0, 0.35); rightArmRef.current.rotation.set(-2.1, 0, -0.35); }
-      else if (isPraying) { leftArmRef.current.rotation.set(-1.15, 0, -0.42); rightArmRef.current.rotation.set(-1.15, 0, 0.42); }
-      else if (emote === 'lullaby') { leftArmRef.current.rotation.set(-1.0 + Math.sin(t * 5) * 0.14, 0, -0.35); rightArmRef.current.rotation.set(-1.0 - Math.sin(t * 5) * 0.14, 0, 0.35); }
-      else if (emote === 'dance') { leftArmRef.current.rotation.set(0.2, 0, 2.4 + Math.sin(t * 12) * 0.45); rightArmRef.current.rotation.set(0.2, 0, -2.4 + Math.cos(t * 12) * 0.45); }
-      else if (emote === 'wave' || autoWave || (patrolZ && !walkingNow)) { rightArmRef.current.rotation.set(0.3, 0, -2.35 + Math.sin(t * 10) * 0.32); leftArmRef.current.rotation.set(Math.sin(t * 2) * 0.08, 0, 0.18); }
-      else if (isSeated) { leftArmRef.current.rotation.set(-0.35, 0, 0.1); rightArmRef.current.rotation.set(-0.35, 0, -0.1); }
-      else if (walkingNow) { const sw = Math.sin(t * 10.0) * 0.48; leftArmRef.current.rotation.set(-sw, 0, 0.16); rightArmRef.current.rotation.set(sw, 0, -0.16); }
-      else { leftArmRef.current.rotation.set(Math.sin(t * 2) * 0.06, 0, 0.18); rightArmRef.current.rotation.set(-Math.sin(t * 2) * 0.06, 0, -0.18); }
-    }
-
-    if (headGroupRef.current) {
-      if (isPraying) headGroupRef.current.rotation.set(0.32, 0, 0);
-      else headGroupRef.current.rotation.set(Math.sin(t * 2.6) * 0.05, Math.cos(t * 1.4) * 0.07, Math.sin(t * 1.8) * 0.03);
-    }
-    if (rootRef.current) {
-      const jump = emote === 'dance' ? Math.abs(Math.sin(t * 12)) * 0.15 : 0;
-      const bounce = walkingNow && !isSeated ? Math.abs(Math.sin(t * 10.0)) * 0.045 : Math.sin(t * 2.6) * 0.008;
-      rootRef.current.position.y = (isSeated ? -0.05 : 0) + bounce + jump;
-      rootRef.current.position.z = isSeated ? 0.02 : 0;
-    }
-  });
-
-  const avatarScale = isBaby ? 0.64 : 1.0;
-
-  return (
-    <group ref={outerGroupRef} position={position} rotation={[0, rotationY, 0]} scale={[avatarScale, avatarScale, avatarScale]} onClick={onClick}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}><circleGeometry args={[0.25, 14]} /><meshBasicMaterial color="#0F172A" transparent opacity={0.22} /></mesh>
-      <group ref={rootRef}>
-        <group ref={leftLegRef} position={[-0.085, 0.20, 0]}>
-          <mesh position={[0, -0.07, 0]} castShadow><capsuleGeometry args={[0.056, 0.10, 5, 8]} /><meshStandardMaterial color={isFemale ? skinColor : pantsColor} roughness={0.45} /></mesh>
-          <mesh position={[0, -0.15, 0.025]} scale={[1.05, 0.75, 1.35]}><sphereGeometry args={[0.058, 8, 8]} /><meshStandardMaterial color="#FFFFFF" roughness={0.4} /></mesh>
-        </group>
-        <group ref={rightLegRef} position={[0.085, 0.20, 0]}>
-          <mesh position={[0, -0.07, 0]} castShadow><capsuleGeometry args={[0.056, 0.10, 5, 8]} /><meshStandardMaterial color={isFemale ? skinColor : pantsColor} roughness={0.45} /></mesh>
-          <mesh position={[0, -0.15, 0.025]} scale={[1.05, 0.75, 1.35]}><sphereGeometry args={[0.058, 8, 8]} /><meshStandardMaterial color="#FFFFFF" roughness={0.4} /></mesh>
-        </group>
-
-        {isFemale ? (
-          <group>
-            <mesh position={[0, 0.42, 0]} castShadow><cylinderGeometry args={[0.13, 0.115, 0.22, 12]} /><meshStandardMaterial color={shirtColor} roughness={0.42} /></mesh>
-            <mesh position={[0, 0.50, 0]} scale={[1.15, 0.55, 0.90]}><sphereGeometry args={[0.135, 10, 8]} /><meshStandardMaterial color={shirtColor} roughness={0.42} /></mesh>
-            <mesh position={[0, 0.26, 0]} castShadow><cylinderGeometry args={[0.125, 0.24, 0.22, 14]} /><meshStandardMaterial color={pantsColor || shirtColor} roughness={0.45} /></mesh>
-            <mesh position={[0, 0.51, 0.10]} rotation={[0.2, 0, 0]}><torusGeometry args={[0.06, 0.016, 5, 10]} /><meshStandardMaterial color="#FFFFFF" /></mesh>
-          </group>
-        ) : (
-          <group>
-            <mesh position={[0, 0.37, 0]} scale={[1.22, 0.95, 0.92]} castShadow><capsuleGeometry args={[0.145, 0.14, 6, 12]} /><meshStandardMaterial color={shirtColor} roughness={0.40} /></mesh>
-            <mesh position={[0, 0.49, 0.115]} rotation={[0.15, 0, 0]}><coneGeometry args={[0.05, 0.10, 3]} /><meshStandardMaterial color="#FFFFFF" /></mesh>
-          </group>
-        )}
-
-        <group ref={leftArmRef} position={[-0.20, 0.47, 0]}>
-          <mesh position={[0, -0.08, 0]} castShadow><capsuleGeometry args={[0.048, 0.13, 5, 8]} /><meshStandardMaterial color={shirtColor} roughness={0.42} /></mesh>
-          <mesh position={[0, -0.19, 0]}><sphereGeometry args={[0.052, 8, 8]} /><meshStandardMaterial color={skinColor} roughness={0.35} /></mesh>
-        </group>
-        <group ref={rightArmRef} position={[0.20, 0.47, 0]}>
-          <mesh position={[0, -0.08, 0]} castShadow><capsuleGeometry args={[0.048, 0.13, 5, 8]} /><meshStandardMaterial color={shirtColor} roughness={0.42} /></mesh>
-          <mesh position={[0, -0.19, 0]}><sphereGeometry args={[0.052, 8, 8]} /><meshStandardMaterial color={skinColor} roughness={0.35} /></mesh>
-        </group>
-
-        <group ref={headGroupRef} position={[0, 0.76, 0]}>
-          <mesh scale={[1.08, 1.0, 1.04]} castShadow><sphereGeometry args={[0.228, 14, 14]} /><meshStandardMaterial color={skinColor} roughness={0.34} /></mesh>
-          <mesh position={[-0.23, -0.01, 0]}><sphereGeometry args={[0.044, 6, 6]} /><meshStandardMaterial color={skinColor} roughness={0.38} /></mesh>
-          <mesh position={[0.23, -0.01, 0]}><sphereGeometry args={[0.044, 6, 6]} /><meshStandardMaterial color={skinColor} roughness={0.38} /></mesh>
-
-          <CharacterHairStyle4F style={hairStyle || (isFemale ? 'bob' : 'short')} hairColor={hairColor} />
-
-          {hasSunglasses ? (
-            <group position={[0, 0.01, 0.225]}>
-              <RoundedBox args={[0.145, 0.082, 0.025]} position={[-0.082, 0, 0]} radius={0.025}><meshStandardMaterial color="#18181B" roughness={0.15} metalness={0.5} /></RoundedBox>
-              <RoundedBox args={[0.145, 0.082, 0.025]} position={[0.082, 0, 0]} radius={0.025}><meshStandardMaterial color="#18181B" roughness={0.15} metalness={0.5} /></RoundedBox>
-            </group>
-          ) : isPraying ? (
-            <group position={[0, -0.005, 0.226]}>
-              <mesh position={[-0.082, 0, 0]} rotation={[Math.PI, 0, 0]}><torusGeometry args={[0.028, 0.006, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-              <mesh position={[0.082, 0, 0]} rotation={[Math.PI, 0, 0]}><torusGeometry args={[0.028, 0.006, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-            </group>
-          ) : isHappyEyes ? (
-            <group position={[0, -0.008, 0.226]}>
-              <mesh position={[-0.082, 0, 0]}><torusGeometry args={[0.030, 0.0065, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-              <mesh position={[0.082, 0, 0]}><torusGeometry args={[0.030, 0.0065, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-            </group>
-          ) : (
-            <group ref={eyesOpenGroupRef}>
-              {[-0.082, 0.082].map((ex, ei) => (
-                <group key={ei} position={[ex, -0.005, 0.222]}>
-                  <mesh scale={[1.0, 1.15, 0.6]}><sphereGeometry args={[0.032, 8, 8]} /><meshBasicMaterial color="#18181B" /></mesh>
-                  <mesh position={[0.010, 0.012, 0.016]}><sphereGeometry args={[0.011, 5, 5]} /><meshBasicMaterial color="#FFFFFF" /></mesh>
-                </group>
-              ))}
-            </group>
-          )}
-
-          <mesh position={[0, -0.028, 0.238]}><sphereGeometry args={[0.014, 6, 6]} /><meshStandardMaterial color="#FDBA74" /></mesh>
-          <mesh position={[-0.132, -0.045, 0.198]} rotation={[0, -0.38, 0]} scale={[1.25, 0.85, 1]}><circleGeometry args={[0.032, 10]} /><meshBasicMaterial color="#FB7185" transparent opacity={isHappyEyes ? 0.78 : 0.58} /></mesh>
-          <mesh position={[0.132, -0.045, 0.198]} rotation={[0, 0.38, 0]} scale={[1.25, 0.85, 1]}><circleGeometry args={[0.032, 10]} /><meshBasicMaterial color="#FB7185" transparent opacity={isHappyEyes ? 0.78 : 0.58} /></mesh>
-
-          <group ref={mouthRef} position={[0, -0.062, 0.228]}>
-            {isHappyEyes || isTalking ? (
-              <mesh scale={[1.2, 0.9, 0.5]}><circleGeometry args={[0.022, 10, Math.PI, Math.PI]} /><meshBasicMaterial color="#E11D48" side={THREE.DoubleSide} /></mesh>
-            ) : (
-              <mesh rotation={[Math.PI, 0, 0]}><torusGeometry args={[0.022, 0.0045, 5, 10, Math.PI]} /><meshBasicMaterial color="#E11D48" /></mesh>
-            )}
-          </group>
-        </group>
-
-        {nameTagTexture && <Billboard position={[0, 1.28, 0]}><mesh renderOrder={12}><planeGeometry args={[1.52, 0.34]} /><meshBasicMaterial map={nameTagTexture} transparent depthTest={false} /></mesh></Billboard>}
-        {bubbleData && <Billboard position={[0, 1.58, 0]}><mesh renderOrder={15}><planeGeometry args={[bubbleData.planeW, bubbleData.planeH]} /><meshBasicMaterial map={bubbleData.tex} transparent depthTest={false} /></mesh></Billboard>}
-      </group>
+    <group position={zone.pos} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSelect(zone); }}>
+      <mesh ref={pulseRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.095, 0]}><ringGeometry args={[0.40, 0.50, 24]} /><meshBasicMaterial color="#34D399" /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.090, 0]}><circleGeometry args={[0.40, 24]} /><meshBasicMaterial color="#10B981" transparent opacity={isSelected ? 0.45 : 0.22} /></mesh>
+      <Billboard position={[0.06, 0.42, 0]}><mesh><planeGeometry args={[0.74, 0.42]} /><meshBasicMaterial map={badgeTex} transparent depthWrite={false} /></mesh></Billboard>
     </group>
   );
 }
@@ -732,7 +480,7 @@ function RemoteMultiplayerAvatar4F({ peer, onClickPeer }) {
       ctx.fillStyle = isPastor ? '#FACC15' : '#34D399';
       ctx.beginPath(); ctx.arc(48, h / 2, 14, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#FFFFFF'; ctx.font = '900 34px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`${isPastor ? '✝️ ' : ''}${peer.name || '성도'}`, w / 2 + 16, h / 2 + 2);
+      ctx.fillText(`${isPastor ? '✝ ' : ''}${peer.name || '성도'}`, w / 2 + 16, h / 2 + 2);
     }, 440, 96);
   }, [peer.name, peer.office]);
 
@@ -740,16 +488,16 @@ function RemoteMultiplayerAvatar4F({ peer, onClickPeer }) {
 
   const py = (peer.z ?? 0.45) < 2.2 ? 0.08 : 0.0;
   return (
-    <SmoothChibiAvatar4F
+    <SharedChibiAvatar
       position={[peer.x || -2.25, py, peer.z || 0.45]}
       targetPosition={[peer.x || -2.25, py, peer.z || 0.45]}
       rotationY={peer.rotY || Math.PI}
       gender={peer.avatar?.gender || 'male'}
-      hairStyle={peer.avatar?.hairStyle || 'parted'}
+      hairStyle={peer.avatar?.hairStyle || 'm_classic'}
       isSkirt={Boolean(peer.avatar?.isSkirt)}
       hasSunglasses={Boolean(peer.avatar?.hasSunglasses)}
       isSeated={Boolean(peer.seated)}
-      emote={peer.emote || null}
+      emote={peer.emote === 'lullaby' ? 'pray' : (peer.emote || null)}
       shirtColor={peer.avatar?.shirtColor || '#38BDF8'}
       pantsColor={peer.avatar?.pantsColor || '#1E293B'}
       hairColor={peer.avatar?.hairColor || '#27272A'}
@@ -761,45 +509,45 @@ function RemoteMultiplayerAvatar4F({ peer, onClickPeer }) {
 }
 
 // =====================================================================
-// 🧸 자모실 전용 소품 (좌식 방석 · 아기 침대 · 미끄럼틀 · 고도화 화장실 · 엘리베이터)
+// 6. 4층 전용 정품 LEGO 소품 (좌식 방석 · 모빌 아기침대 · 미끄럼틀 · 흔들목마 · 엘리베이터)
 // =====================================================================
-function CushionOnlyOndolSet({ position, cushionColor = '#F472B6', isSelected, onClick }) {
+function LegoCushionOndolSet({ position, cushionColor = '#F472B6', isSelected, onClick }) {
   return (
     <group position={position} onClick={onClick}>
       <group position={[0, 0, -0.38]}>
-        <mesh position={[-0.12, 0.035, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.14, 0.045, 8, 16]} /><meshStandardMaterial color="#FEF3C7" roughness={0.5} /></mesh>
-        <mesh position={[0.20, 0.05, 0.04]}><cylinderGeometry args={[0.026, 0.03, 0.10, 8]} /><meshStandardMaterial color="#FFFFFF" /></mesh>
-        <mesh position={[0.20, 0.11, 0.04]}><sphereGeometry args={[0.022, 6, 6]} /><meshStandardMaterial color="#FDE047" /></mesh>
+        <mesh position={[-0.12, 0.035, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.14, 0.045, 8, 16]} /><meshPhysicalMaterial color="#FEF3C7" {...ABS_PLASTIC} /></mesh>
+        <mesh position={[0.20, 0.05, 0.04]}><cylinderGeometry args={[0.028, 0.032, 0.10, 10]} /><meshPhysicalMaterial color="#FFFFFF" {...ABS_PLASTIC} /></mesh>
+        <mesh position={[0.20, 0.11, 0.04]}><sphereGeometry args={[0.022, 8, 8]} /><meshPhysicalMaterial color="#F2CD37" {...ABS_PLASTIC} /></mesh>
       </group>
-      <RoundedBox args={[0.64, 0.08, 0.56]} position={[0, 0.04, 0]} radius={0.03} castShadow receiveShadow><meshStandardMaterial color={isSelected ? '#FACC15' : cushionColor} roughness={0.48} /></RoundedBox>
-      <RoundedBox args={[0.62, 0.34, 0.08]} position={[0, 0.22, 0.24]} rotation={[0.15, 0, 0]} radius={0.03} castShadow><meshStandardMaterial color={isSelected ? '#FACC15' : cushionColor} roughness={0.48} /></RoundedBox>
+      <RoundedBox args={[0.64, 0.08, 0.56]} position={[0, 0.04, 0]} radius={0.025} castShadow receiveShadow><meshPhysicalMaterial color={isSelected ? '#FACC15' : cushionColor} {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.62, 0.34, 0.08]} position={[0, 0.22, 0.24]} rotation={[0.15, 0, 0]} radius={0.025} castShadow><meshPhysicalMaterial color={isSelected ? '#FACC15' : cushionColor} {...ABS_PLASTIC} /></RoundedBox>
     </group>
   );
 }
 
-function DetailedBabyCrib({ position, oakTex }) {
+function LegoBabyCrib4F({ position, oakTex }) {
   const mobileRef = useRef();
-  useFrame((_, delta) => { if (mobileRef.current) mobileRef.current.rotation.y += delta * 0.8; });
+  useFrame((_, delta) => { if (mobileRef.current) mobileRef.current.rotation.y += delta * 0.85; });
 
   return (
     <group position={position}>
-      <RoundedBox args={[1.15, 0.14, 1.65]} position={[0, 0.22, 0]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={oakTex} roughness={0.35} /></RoundedBox>
-      <RoundedBox args={[1.02, 0.10, 1.52]} position={[0, 0.32, 0]} radius={0.03}><meshStandardMaterial color="#FFFFFF" /></RoundedBox>
-      <RoundedBox args={[0.98, 0.05, 0.95]} position={[0, 0.36, 0.22]} radius={0.02}><meshStandardMaterial color="#A7F3D0" roughness={0.5} /></RoundedBox>
-      <RoundedBox args={[0.46, 0.06, 0.28]} position={[0, 0.38, -0.46]} radius={0.03}><meshStandardMaterial color="#FEF08A" /></RoundedBox>
-      {[-0.80, 0.80].map((cz, ci) => (<RoundedBox key={ci} args={[1.15, 0.78, 0.06]} position={[0, 0.45, cz]} radius={0.02} castShadow><meshStandardMaterial map={oakTex} roughness={0.35} /></RoundedBox>))}
+      <RoundedBox args={[1.15, 0.14, 1.65]} position={[0, 0.22, 0]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[1.02, 0.10, 1.52]} position={[0, 0.32, 0]} radius={0.025}><meshPhysicalMaterial color="#FFFFFF" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.98, 0.05, 0.95]} position={[0, 0.36, 0.22]} radius={0.02}><meshPhysicalMaterial color="#A7F3D0" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.46, 0.06, 0.28]} position={[0, 0.38, -0.46]} radius={0.025}><meshPhysicalMaterial color="#FEF08A" {...ABS_PLASTIC} /></RoundedBox>
+      {[-0.80, 0.80].map((cz, ci) => (<RoundedBox key={ci} args={[1.15, 0.78, 0.06]} position={[0, 0.45, cz]} radius={0.02} castShadow><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>))}
       {[-0.54, 0.54].map((cx, side) => (
         <group key={side} position={[cx, 0, 0]}>
-          <RoundedBox args={[0.05, 0.06, 1.60]} position={[0, 0.78, 0]} radius={0.015}><meshStandardMaterial map={oakTex} /></RoundedBox>
-          {[-0.6, -0.3, 0, 0.3, 0.6].map((sz, si) => (<mesh key={si} position={[0, 0.52, sz]}><cylinderGeometry args={[0.014, 0.014, 0.52, 6]} /><meshStandardMaterial color="#FDFBF7" /></mesh>))}
+          <RoundedBox args={[0.05, 0.06, 1.60]} position={[0, 0.78, 0]} radius={0.015}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
+          {[-0.6, -0.3, 0, 0.3, 0.6].map((sz, si) => (<mesh key={si} position={[0, 0.52, sz]}><cylinderGeometry args={[0.016, 0.016, 0.52, 8]} /><meshPhysicalMaterial color="#FDFBF7" {...ABS_PLASTIC} /></mesh>))}
         </group>
       ))}
       <group position={[-0.52, 0.78, -0.25]}>
-        <mesh position={[0, 0.28, 0]}><cylinderGeometry args={[0.015, 0.015, 0.56, 6]} /><meshStandardMaterial color="#FFFFFF" /></mesh>
+        <mesh position={[0, 0.28, 0]}><cylinderGeometry args={[0.016, 0.016, 0.56, 8]} /><meshPhysicalMaterial color="#FFFFFF" {...ABS_PLASTIC} /></mesh>
         <group ref={mobileRef} position={[0.25, 0.52, 0]}>
-          <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.01, 0.01, 0.38, 6]} /><meshStandardMaterial color="#FACC15" /></mesh>
-          {[[-0.16, -0.14, 0, '#F472B6'], [0.16, -0.14, 0, '#38BDF8'], [0, -0.16, 0.16, '#FDE047'], [0, -0.16, -0.16, '#4ADE80']].map(([mx, my, mz, mcol], mi) => (
-            <mesh key={mi} position={[mx, my, mz]}><sphereGeometry args={[0.045, 8, 8]} /><meshStandardMaterial color={mcol} /></mesh>
+          <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.012, 0.012, 0.38, 8]} /><meshPhysicalMaterial color="#F2CD37" {...ABS_PLASTIC} /></mesh>
+          {[[-0.16, -0.14, 0, '#F472B6'], [0.16, -0.14, 0, '#38BDF8'], [0, -0.16, 0.16, '#F2CD37'], [0, -0.16, -0.16, '#2ECC71']].map(([mx, my, mz, mcol], mi) => (
+            <RoundedBox key={mi} args={[0.08, 0.08, 0.08]} position={[mx, my, mz]} radius={0.015}><meshPhysicalMaterial color={mcol} {...ABS_PLASTIC} /></RoundedBox>
           ))}
         </group>
       </group>
@@ -807,44 +555,23 @@ function DetailedBabyCrib({ position, oakTex }) {
   );
 }
 
-function ToddlerPastelSlide4F({ position, rotationY = 0 }) {
+function LegoToddlerSlide4F({ position, rotationY = 0 }) {
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      {[-0.24, 0.24].map((sx, si) => (<RoundedBox key={si} args={[0.05, 0.62, 1.15]} position={[sx, 0.31, 0]} radius={0.06} castShadow><meshStandardMaterial color="#F9A8D4" roughness={0.35} /></RoundedBox>))}
-      {[0.16, 0.32, 0.48].map((sy, idx) => (<RoundedBox key={idx} args={[0.42, 0.04, 0.14]} position={[0, sy, -0.44 + idx * 0.12]} radius={0.01}><meshStandardMaterial color="#FDE047" /></RoundedBox>))}
-      <RoundedBox args={[0.42, 0.04, 0.96]} position={[0, 0.31, 0.16]} rotation={[0.48, 0, 0]} radius={0.015} castShadow><meshStandardMaterial color="#38BDF8" roughness={0.2} /></RoundedBox>
-    </group>
-  );
-}
-
-function DetailedMiniatureToilet4F({ position, rotationY = 0 }) {
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh position={[0, 0.14, 0.04]} castShadow><cylinderGeometry args={[0.14, 0.10, 0.28, 14]} /><meshStandardMaterial color="#FFFFFF" roughness={0.14} /></mesh>
-      <mesh position={[0, 0.26, 0.06]} scale={[1.0, 0.55, 1.25]} castShadow><sphereGeometry args={[0.15, 14, 10]} /><meshStandardMaterial color="#FFFFFF" roughness={0.14} /></mesh>
-      <mesh position={[0, 0.295, 0.07]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.095, 12]} /><meshBasicMaterial color="#BAE6FD" /></mesh>
-      <mesh position={[0, 0.31, 0.07]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.125, 0.026, 8, 16]} /><meshStandardMaterial color="#F8FAFC" roughness={0.2} /></mesh>
-      <RoundedBox args={[0.32, 0.36, 0.15]} position={[0, 0.46, -0.14]} radius={0.035} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.14} /></RoundedBox>
-      <RoundedBox args={[0.34, 0.035, 0.17]} position={[0, 0.65, -0.14]} radius={0.015}><meshStandardMaterial color="#F1F5F9" /></RoundedBox>
-      <RoundedBox args={[0.06, 0.02, 0.02]} position={[-0.17, 0.56, -0.10]} radius={0.005}><meshStandardMaterial color="#CBD5E1" metalness={0.9} /></RoundedBox>
-      <group position={[0.26, 0.48, 0.06]}>
-        <mesh rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.055, 0.055, 0.10, 10]} /><meshStandardMaterial color="#FFFFFF" roughness={0.85} /></mesh>
-        <RoundedBox args={[0.12, 0.015, 0.09]} position={[0, 0.06, 0]} radius={0.005}><meshStandardMaterial color="#94A3B8" metalness={0.85} /></RoundedBox>
-      </group>
+      {[-0.24, 0.24].map((sx, si) => (<RoundedBox key={si} args={[0.06, 0.62, 1.15]} position={[sx, 0.31, 0]} radius={0.025} castShadow><meshPhysicalMaterial color="#F472B6" {...ABS_PLASTIC} /></RoundedBox>))}
+      {[0.16, 0.32, 0.48].map((sy, idx) => (<RoundedBox key={idx} args={[0.42, 0.05, 0.14]} position={[0, sy, -0.44 + idx * 0.12]} radius={0.012}><meshPhysicalMaterial color="#F2CD37" {...ABS_PLASTIC} /></RoundedBox>))}
+      <RoundedBox args={[0.42, 0.05, 0.96]} position={[0, 0.31, 0.16]} rotation={[0.48, 0, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#38BDF8" {...ABS_PLASTIC} /></RoundedBox>
     </group>
   );
 }
 
 function AnimatedStainlessElevator4F({ position, playerIdxRef, forceOpen, onClickElevator, signTex, showRoomSigns }) {
-  const leftDoorRef = useRef();
-  const rightDoorRef = useRef();
-  const wasOpenRef = useRef(false);
+  const leftDoorRef = useRef(), rightDoorRef = useRef(), wasOpenRef = useRef(false);
   const steelTex = useMemo(() => makeBrushedSteelTexture(), []);
   const mirrorTex = useMemo(() => makeBrightMirrorTexture(), []);
-  const oakTex = useMemo(() => makeOakWoodTexture('#D49552', '#9C5E26'), []);
+  const oakTex = useMemo(() => makeLegoWoodBrickTexture('#C67B42', '#8C4D20'), []);
 
   useEffect(() => () => { steelTex.dispose(); mirrorTex.dispose(); oakTex.dispose(); }, [steelTex, mirrorTex, oakTex]);
-
   useFrame((_, delta) => {
     if (!leftDoorRef.current || !rightDoorRef.current) return;
     const [px, , pz] = playerIdxRef.current || [0, 0, 0];
@@ -858,96 +585,124 @@ function AnimatedStainlessElevator4F({ position, playerIdxRef, forceOpen, onClic
   return (
     <group position={position} onClick={(e) => { e.stopPropagation(); if (onClickElevator) onClickElevator(); }}>
       <group position={[0, 0, 0.38]}>
-        <RoundedBox args={[1.65, 0.06, 0.72]} position={[0, 0.03, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[1.65, 0.06, 0.72]} position={[0, 0.03, 0]} radius={0.01}><meshPhysicalMaterial color="#F8FAFC" {...ABS_PLASTIC} /></RoundedBox>
         <RoundedBox args={[1.65, 0.06, 0.72]} position={[0, 2.08, 0]} radius={0.01}><meshBasicMaterial color="#FFFBEB" /></RoundedBox>
-        <RoundedBox args={[1.65, 2.12, 0.06]} position={[0, 1.06, 0.32]} radius={0.01}><meshStandardMaterial map={oakTex} roughness={0.35} /></RoundedBox>
+        <RoundedBox args={[1.65, 2.12, 0.06]} position={[0, 1.06, 0.32]} radius={0.01}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
         <mesh position={[0, 1.38, 0.28]} rotation={[0, Math.PI, 0]}><planeGeometry args={[1.25, 0.95]} /><meshBasicMaterial map={mirrorTex} /></mesh>
       </group>
       <group position={[0, 1.02, 0.04]}>
-        <RoundedBox ref={leftDoorRef} args={[0.67, 2.02, 0.05]} position={[-0.34, 0, 0]} radius={0.008} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.85} roughness={0.2} /></RoundedBox>
-        <RoundedBox ref={rightDoorRef} args={[0.67, 2.02, 0.05]} position={[0.34, 0, 0]} radius={0.008} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.85} roughness={0.2} /></RoundedBox>
+        <RoundedBox ref={leftDoorRef} args={[0.67, 2.02, 0.05]} position={[-0.34, 0, 0]} radius={0.01} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial map={steelTex} color="#CBD5E1" metalness={0.68} roughness={0.16} clearcoat={0.85} /></RoundedBox>
+        <RoundedBox ref={rightDoorRef} args={[0.67, 2.02, 0.05]} position={[0.34, 0, 0]} radius={0.01} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial map={steelTex} color="#CBD5E1" metalness={0.68} roughness={0.16} clearcoat={0.85} /></RoundedBox>
       </group>
-      <RoundedBox args={[0.28, 2.28, 0.24]} position={[-0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#F1F5F9" metalness={0.88} roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.28, 2.28, 0.24]} position={[0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#F1F5F9" metalness={0.88} roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[1.92, 0.26, 0.25]} position={[0, 2.15, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial map={steelTex} color="#F1F5F9" metalness={0.88} roughness={0.18} /></RoundedBox>
-      <RoundedBox args={[0.75, 2.28, 0.20]} position={[-1.32, 1.14, 0.02]} radius={0.015}><meshStandardMaterial color="#F8FAFC" roughness={0.3} /></RoundedBox>
-      <RoundedBox args={[0.75, 2.28, 0.20]} position={[1.32, 1.14, 0.02]} radius={0.015}><meshStandardMaterial color="#F8FAFC" roughness={0.3} /></RoundedBox>
+      <RoundedBox args={[0.28, 2.28, 0.24]} position={[-0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#94A3B8" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.28, 2.28, 0.24]} position={[0.82, 1.14, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#94A3B8" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[1.92, 0.26, 0.25]} position={[0, 2.15, 0]} radius={0.015} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#94A3B8" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.75, 2.28, 0.20]} position={[-1.32, 1.14, 0.02]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.75, 2.28, 0.20]} position={[1.32, 1.14, 0.02]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
       {showRoomSigns && <Billboard position={[0, 2.55, 0]}><mesh><planeGeometry args={[1.15, 0.52]} /><meshBasicMaterial map={signTex} transparent /></mesh></Billboard>}
     </group>
   );
 }
 
 // =====================================================================
-// 🏛️ 4층 영유아 예배실(자모실) 전체 디오라마 씬
+// 7. 4층 LEGO 모듈러 영유아 예배실(자모실) 전체 디오라마
 // =====================================================================
 function FourFloorMasterpieceDiorama({
   activeZoneId, onSelectZone, seatedInfo, onSitOnMat, onOpenSermonTv, onSelectNpcForChat,
   sermonTitle, activeNpcChatIdx, showRoomSigns, playerIdxRef, isElevatorModalOpen, remotePeers, onSelectRemotePeer, holyLightEvent
 }) {
-  const ondolTex = useMemo(() => makeOndolWoodTexture('#F4E2C6', '#D9BA8C'), []);
-  const oakTex = useMemo(() => makeOakWoodTexture('#D49552', '#9C5E26'), []);
-  const folderMatTex = useMemo(() => makePastelFolderMatTexture(), []);
+  const ondolTex = useMemo(() => makeLegoOndolTileTexture(), []);
+  const oakTex = useMemo(() => makeLegoWoodBrickTexture('#C67B42', '#8C4D20'), []);
+  const folderMatTex = useMemo(() => makePastelLegoMatTexture(), []);
   const kidsBooksTex = useMemo(() => makeKidsBookshelfTexture(), []);
   const glassTex = useMemo(() => makeClearGlassTexture(), []);
   const mirrorTex = useMemo(() => makeBrightMirrorTexture(), []);
-  const greyRestroomTileTex = useMemo(() => makeTileGridTexture('#8E939B', '#6C717A', 8), []);
+  const greyRestroomTileTex = useMemo(() => makeLegoTileTexture('#94A3B8', '#8594A8', '#64748B', 8), []);
+  const hallTileTex = useMemo(() => makeLegoTileTexture('#F4F6F8', '#E9EEF4', '#CBD5E1', 8), []);
+
+  const wallTopStuds = useMemo(() => {
+    const pts = [];
+    for (let z = -5.2; z <= 5.6; z += 0.48) {
+      pts.push([-6.4, 2.53, z]);
+      pts.push([6.2, 2.53, z]);
+    }
+    return pts;
+  }, []);
+
+  const interiorStuds = useMemo(() => {
+    const pts = [];
+    for (let x = 2.4; x <= 5.8; x += 0.42) pts.push([x, 1.25, 2.25]);
+    for (let x = -6.0; x <= -4.0; x += 0.42) pts.push([x, 1.25, 2.50]);
+    return pts;
+  }, []);
 
   const liveTvTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#1E3A8A'); grad.addColorStop(1, '#090D16');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#38BDF8'; ctx.lineWidth = 6; ctx.strokeRect(10, 10, w - 20, h - 20);
-    ctx.fillStyle = '#F43F5E'; ctx.beginPath(); ctx.roundRect(w / 2 - 110, 28, 220, 36, 12); ctx.fill();
+    ctx.fillStyle = '#F43F5E'; ctx.beginPath(); ctx.roundRect(w / 2 - 115, 28, 230, 36, 12); ctx.fill();
     ctx.fillStyle = '#FFFFFF'; ctx.font = '900 20px sans-serif'; ctx.textAlign = 'center';
-    ctx.fillText('● LIVE · 3F 본당 예배 중계', w / 2, 52);
+    ctx.fillText('LIVE · 3F 본당 예배 중계', w / 2, 52);
     ctx.font = '900 38px serif'; ctx.fillText(sermonTitle || '주일 대예배 실황', w / 2, 130);
-    ctx.fillStyle = '#FDE047'; ctx.font = 'bold 20px sans-serif'; ctx.fillText('▶ TV 또는 방석을 클릭하면 예배 영상이 켜집니다', w / 2, 195);
+    ctx.fillStyle = '#FDE047'; ctx.font = 'bold 20px sans-serif'; ctx.fillText('TV 또는 방석을 클릭하면 예배 영상이 켜집니다', w / 2, 195);
   }, 512, 256), [sermonTitle]);
 
   const signs = useMemo(() => ({
-    frontGlass: makeRoomSignTexture('전면 통유리창 (↓3F본당)', '아래층 3F 대예배당 실시간 조망', '#0284C7'),
+    frontGlass: makeRoomSignTexture('전면 통유리창 (3F 본당)', '아래층 3F 대예배당 실시간 조망', '#0284C7'),
     leftOndol: makeRoomSignTexture('좌측 온돌 마루', '영아 안전매트 · 아기침대 · 수유존', '#EC4899'),
     rightOndol: makeRoomSignTexture('우측 온돌 마루', '유아 안전매트 · 미끄럼틀 · 놀이존', '#F59E0B'),
     partition: makeRoomSignTexture('중앙 유리 파티션', '좌·우 마루 방음 분리 도어', '#10B981'),
-    restroom: makeRoomSignTexture('화장실 · 기저귀교환 🍼', '큐비클 부스 · 핸드드라이어 · 세면대', '#6366F1'),
+    restroom: makeRoomSignTexture('화장실 · 기저귀교환', '큐비클 부스 · 핸드드라이어 · 세면대', '#6366F1'),
     stairs: makeRoomSignTexture('4F 계단실', '3F 대예배당 직결 계단', '#64748B'),
-    elevator: makeRoomSignTexture('4F 엘리베이터 🛗', '자동문 개폐 · 전 층(1F~7F) 이동', '#10B981')
+    elevator: makeRoomSignTexture('4F 엘리베이터', '자동문 개폐 · 전 층(1F~7F) 이동', '#10B981')
   }), []);
 
   useEffect(() => () => {
-    [ondolTex, oakTex, folderMatTex, kidsBooksTex, glassTex, mirrorTex, greyRestroomTileTex, liveTvTex].forEach((t) => t.dispose());
+    [ondolTex, oakTex, folderMatTex, kidsBooksTex, glassTex, mirrorTex, greyRestroomTileTex, hallTileTex, liveTvTex].forEach((t) => t.dispose());
     Object.values(signs).forEach((t) => t.dispose());
-  }, [ondolTex, oakTex, folderMatTex, kidsBooksTex, glassTex, mirrorTex, greyRestroomTileTex, liveTvTex, signs]);
+  }, [ondolTex, oakTex, folderMatTex, kidsBooksTex, glassTex, mirrorTex, greyRestroomTileTex, hallTileTex, liveTvTex, signs]);
 
   return (
     <group>
-      <RoundedBox args={[14.4, 0.2, 13.6]} position={[0, -0.1, 0]} radius={0.02} receiveShadow><meshStandardMaterial color="#475569" roughness={0.65} /></RoundedBox>
-      <RoundedBox args={[12.8, 0.08, 6.2]} position={[0, 0.04, -0.9]} radius={0.02} receiveShadow><meshStandardMaterial map={ondolTex} roughness={0.38} /></RoundedBox>
-      <RoundedBox args={[12.8, 0.09, 0.18]} position={[0, 0.045, 2.2]} radius={0.01} castShadow><meshStandardMaterial map={oakTex} /></RoundedBox>
+      {/* 0. 유광 블랙 레고 모듈러 베이스 · 복도 바닥 · 온돌 마루 */}
+      <RoundedBox args={[14.8, 0.34, 14.2]} position={[0, -0.19, 0]} radius={0.04} receiveShadow>
+        <meshPhysicalMaterial color="#18181B" roughness={0.18} metalness={0.10} clearcoat={0.85} clearcoatRoughness={0.14} />
+      </RoundedBox>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, 3.8]} receiveShadow>
+        <planeGeometry args={[12.8, 3.6]} />
+        <meshPhysicalMaterial map={hallTileTex} roughness={0.16} clearcoat={0.82} />
+      </mesh>
+      <RoundedBox args={[12.8, 0.08, 6.2]} position={[0, 0.04, -0.9]} radius={0.02} receiveShadow>
+        <meshPhysicalMaterial map={ondolTex} roughness={0.18} clearcoat={0.78} />
+      </RoundedBox>
+      <RoundedBox args={[12.8, 0.09, 0.18]} position={[0, 0.045, 2.2]} radius={0.01} castShadow>
+        <meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} />
+      </RoundedBox>
 
-      {/* 북쪽 전면 방음 통유리창 & 3층 본당 입체 조망 & 코너 TV 2대 */}
+      {/* 1. 북쪽 전면 방음 통유리창 & 아래층 3F 본당 입체 조망 & 코너 TV 2대 */}
       <group position={[0, 0, -4.05]}>
         <group position={[0, 0, -1.65]}>
-          <RoundedBox args={[13.6, 4.4, 0.2]} position={[0, 0.6, -1.1]} radius={0.02}><meshStandardMaterial color="#452712" roughness={0.6} /></RoundedBox>
+          <RoundedBox args={[13.6, 4.4, 0.2]} position={[0, 0.6, -1.1]} radius={0.02}><meshPhysicalMaterial color="#452712" {...ABS_PLASTIC} /></RoundedBox>
           {Array.from({ length: 18 }).map((_, i) => (
-            <RoundedBox key={`b3_${i}`} args={[0.14, 4.2, 0.08]} position={[-5.1 + i * 0.6, 0.6, -0.98]} radius={0.01}><meshStandardMaterial map={oakTex} /></RoundedBox>
+            <RoundedBox key={`b3_${i}`} args={[0.14, 4.2, 0.08]} position={[-5.1 + i * 0.6, 0.6, -0.98]} radius={0.01}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
           ))}
           <RoundedBox args={[3.8, 1.75, 0.08]} position={[0, 1.15, -0.88]} radius={0.02}><meshBasicMaterial map={liveTvTex} /></RoundedBox>
-          <RoundedBox args={[8.4, 0.25, 1.4]} position={[0, -0.95, -0.3]} radius={0.02}><meshStandardMaterial map={oakTex} /></RoundedBox>
-          <RoundedBox args={[0.95, 0.75, 0.5]} position={[0, -0.45, -0.2]} radius={0.02}><meshStandardMaterial map={oakTex} /></RoundedBox>
+          <RoundedBox args={[8.4, 0.25, 1.4]} position={[0, -0.95, -0.3]} radius={0.02}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.95, 0.75, 0.5]} position={[0, -0.45, -0.2]} radius={0.02}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
           <mesh position={[0, 2.55, -0.2]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[2.6, 0.12, 10, 28]} /><meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={1.6} /></mesh>
         </group>
 
-        <RoundedBox args={[12.8, 0.58, 0.36]} position={[0, 0.32, 0.12]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={oakTex} roughness={0.38} /></RoundedBox>
-        <RoundedBox args={[12.9, 0.06, 0.44]} position={[0, 0.62, 0.12]} radius={0.015}><meshStandardMaterial color="#9C5E26" /></RoundedBox>
+        <RoundedBox args={[12.8, 0.58, 0.36]} position={[0, 0.32, 0.12]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[12.9, 0.06, 0.44]} position={[0, 0.62, 0.12]} radius={0.015}><meshPhysicalMaterial color="#9C5E26" {...ABS_PLASTIC} /></RoundedBox>
 
-        {[-6.3, -3.15, -0.15, 3.15, 6.3].map((gx, gi) => (<RoundedBox key={gi} args={[0.14, 2.15, 0.16]} position={[gx, 1.68, 0]} radius={0.01}><meshStandardMaterial color="#1E293B" metalness={0.6} /></RoundedBox>))}
-        <RoundedBox args={[12.8, 0.14, 0.18]} position={[0, 2.72, 0]} radius={0.01}><meshStandardMaterial color="#1E293B" metalness={0.6} /></RoundedBox>
-        <mesh position={[0, 1.68, 0]}><planeGeometry args={[12.6, 1.98]} /><meshBasicMaterial map={glassTex} transparent opacity={0.78} /></mesh>
+        {[-6.3, -3.15, -0.15, 3.15, 6.3].map((gx, gi) => (<RoundedBox key={gi} args={[0.14, 2.15, 0.16]} position={[gx, 1.68, 0]} radius={0.01}><meshPhysicalMaterial color="#1E293B" {...ABS_PLASTIC} /></RoundedBox>))}
+        <RoundedBox args={[12.8, 0.14, 0.18]} position={[0, 2.72, 0]} radius={0.01}><meshPhysicalMaterial color="#1E293B" {...ABS_PLASTIC} /></RoundedBox>
+        <mesh position={[0, 1.68, 0]}><planeGeometry args={[12.6, 1.98]} /><meshBasicMaterial map={glassTex} transparent opacity={0.76} /></mesh>
 
         {[[-4.85, 1.62, 0.55, 0.38], [1.45, 1.62, 0.55, 0.35]].map(([tvX, tvY, tvZ, tvRot], ti) => (
-          <group key={`corner_tv_${ti}`} position={[tvX, tvY, tvZ]} rotation={[0.08, tvRot, 0]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonTv) onOpenSermonTv(); }}>
-            <RoundedBox args={[1.85, 1.02, 0.07]} radius={0.02} castShadow><meshStandardMaterial color="#090A0F" roughness={0.2} /></RoundedBox>
+          <group key={`corner_tv_${ti}`} position={[tvX, tvY, tvZ]} rotation={[0.08, tvRot, 0]} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); if (onOpenSermonTv) onOpenSermonTv(); }}>
+            <RoundedBox args={[1.85, 1.02, 0.07]} radius={0.02} castShadow><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></RoundedBox>
             <mesh position={[0, 0, 0.04]}><planeGeometry args={[1.74, 0.92]} /><meshBasicMaterial map={liveTvTex} /></mesh>
           </group>
         ))}
@@ -955,173 +710,183 @@ function FourFloorMasterpieceDiorama({
         {showRoomSigns && <Billboard position={[-1.6, 2.55, 0.2]}><mesh onClick={(e) => { e.stopPropagation(); if (onOpenSermonTv) onOpenSermonTv(); }}><planeGeometry args={[1.25, 0.52]} /><meshBasicMaterial map={signs.frontGlass} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 중앙 방음 유리 파티션 */}
+      {/* 2. 중앙 방음 유리 파티션 */}
       <group position={[-0.15, 0.08, 0]}>
-        <RoundedBox args={[0.14, 0.95, 4.6]} position={[0, 0.48, -1.6]} radius={0.015} castShadow><meshStandardMaterial color="#F8FAFC" /></RoundedBox>
-        <RoundedBox args={[0.16, 1.45, 0.14]} position={[0, 1.68, -3.85]} radius={0.01}><meshStandardMaterial color="#1E293B" /></RoundedBox>
-        <RoundedBox args={[0.16, 1.45, 0.14]} position={[0, 1.68, 0.68]} radius={0.01}><meshStandardMaterial color="#1E293B" /></RoundedBox>
-        <RoundedBox args={[0.16, 0.12, 4.6]} position={[0, 2.38, -1.6]} radius={0.01}><meshStandardMaterial color="#1E293B" /></RoundedBox>
+        <RoundedBox args={[0.14, 0.95, 4.6]} position={[0, 0.48, -1.6]} radius={0.015} castShadow><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[0.16, 1.45, 0.14]} position={[0, 1.68, -3.85]} radius={0.01}><meshPhysicalMaterial color="#1E293B" {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[0.16, 1.45, 0.14]} position={[0, 1.68, 0.68]} radius={0.01}><meshPhysicalMaterial color="#1E293B" {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[0.16, 0.12, 4.6]} position={[0, 2.38, -1.6]} radius={0.01}><meshPhysicalMaterial color="#1E293B" {...ABS_PLASTIC} /></RoundedBox>
         <mesh position={[0, 1.66, -1.6]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[4.4, 1.38]} /><meshBasicMaterial map={glassTex} transparent opacity={0.72} /></mesh>
-        <RoundedBox args={[0.08, 1.85, 0.92]} position={[0.22, 0.92, 1.15]} rotation={[0, 0.48, 0]} radius={0.015} castShadow><meshStandardMaterial map={oakTex} /></RoundedBox>
+        <RoundedBox args={[0.08, 1.85, 0.92]} position={[0.22, 0.92, 1.15]} rotation={[0, 0.48, 0]} radius={0.015} castShadow><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
         {showRoomSigns && <Billboard position={[0, 2.05, -0.5]}><mesh><planeGeometry args={[1.18, 0.50]} /><meshBasicMaterial map={signs.partition} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 좌측 온돌 마루 */}
+      {/* 3. 좌측 온돌 마루 (영아 안전매트 · 모빌 아기침대 · 수유 소파 · 젖병 소독기) */}
       <group position={[0, 0.08, 0]}>
-        <RoundedBox args={[3.4, 0.025, 3.6]} position={[-2.9, 0.012, -0.55]} radius={0.015} receiveShadow><meshStandardMaterial map={folderMatTex} roughness={0.45} /></RoundedBox>
+        <RoundedBox args={[3.4, 0.025, 3.6]} position={[-2.9, 0.012, -0.55]} radius={0.015} receiveShadow><meshPhysicalMaterial map={folderMatTex} roughness={0.22} clearcoat={0.65} /></RoundedBox>
         {[-1.55, -0.55, 0.45].map((rz, rIdx) =>
           [-3.55, -2.25].map((cx, cIdx) => {
-            const colors = ['#F472B6', '#38BDF8', '#4ADE80', '#FACC15', '#A78BFA', '#FB923C'];
+            const colors = ['#F472B6', '#38BDF8', '#2ECC71', '#F2CD37', '#A78BFA', '#FE8A18'];
             return (
-              <CushionOnlyOndolSet
+              <LegoCushionOndolSet
                 key={`lm_${rIdx}_${cIdx}`}
                 position={[cx, 0.02, rz]}
                 cushionColor={colors[(rIdx * 2 + cIdx) % colors.length]}
                 isSelected={seatedInfo && Math.hypot(seatedInfo.x - cx, seatedInfo.z - rz) < 0.3}
-                onClick={(e) => { e.stopPropagation(); onSitOnMat({ x: cx, z: rz, rotY: Math.PI, rowLabel: `4F 좌측 온돌마루 ${rIdx + 1}열 방석` }); }}
+                onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSitOnMat({ x: cx, z: rz, rotY: Math.PI, rowLabel: `4F 좌측 온돌마루 ${rIdx + 1}열 방석` }); }}
               />
             );
           })
         )}
-        <DetailedBabyCrib position={[-5.35, 0, 0.95]} oakTex={oakTex} />
-        <group position={[-5.45, 0, -2.55]} rotation={[0, Math.PI / 4, 0]} onClick={(e) => { e.stopPropagation(); onSitOnMat({ x: -5.45, z: -2.55, rotY: Math.PI / 4, rowLabel: '4F 좌측 마루 수유 소파' }); }}>
-          <RoundedBox args={[0.76, 0.24, 0.70]} position={[0, 0.18, 0]} radius={0.08} castShadow><meshStandardMaterial color="#FFFBEB" roughness={0.45} /></RoundedBox>
-          <RoundedBox args={[0.72, 0.50, 0.16]} position={[0, 0.48, -0.25]} rotation={[-0.15, 0, 0]} radius={0.08} castShadow><meshStandardMaterial color="#FFFBEB" roughness={0.45} /></RoundedBox>
+        <LegoBabyCrib4F position={[-5.35, 0, 0.95]} oakTex={oakTex} />
+        <group position={[-5.45, 0, -2.55]} rotation={[0, Math.PI / 4, 0]} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSitOnMat({ x: -5.45, z: -2.55, rotY: Math.PI / 4, rowLabel: '4F 좌측 마루 수유 소파' }); }}>
+          <RoundedBox args={[0.76, 0.24, 0.70]} position={[0, 0.18, 0]} radius={0.04} castShadow><meshPhysicalMaterial color="#FFFBEB" {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.72, 0.50, 0.16]} position={[0, 0.48, -0.25]} rotation={[-0.15, 0, 0]} radius={0.04} castShadow><meshPhysicalMaterial color="#FFFBEB" {...ABS_PLASTIC} /></RoundedBox>
         </group>
         <group position={[-5.65, 0, -1.15]}>
-          <RoundedBox args={[0.58, 0.82, 1.55]} position={[0, 0.41, 0]} radius={0.02} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.25} /></RoundedBox>
-          <RoundedBox args={[0.62, 0.06, 1.62]} position={[0, 0.84, 0]} radius={0.015}><meshStandardMaterial map={oakTex} /></RoundedBox>
-          <RoundedBox args={[0.36, 0.42, 0.38]} position={[0.04, 1.08, -0.35]} radius={0.02}><meshStandardMaterial color="#A7F3D0" roughness={0.3} /></RoundedBox>
-          <mesh position={[0.04, 1.02, 0.32]}><cylinderGeometry args={[0.10, 0.12, 0.28, 12]} /><meshStandardMaterial color="#FEF08A" /></mesh>
+          <RoundedBox args={[0.58, 0.82, 1.55]} position={[0, 0.41, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#FFFFFF" {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.62, 0.06, 1.62]} position={[0, 0.84, 0]} radius={0.015}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.36, 0.42, 0.38]} position={[0.04, 1.08, -0.35]} radius={0.02}><meshPhysicalMaterial color="#A7F3D0" {...ABS_PLASTIC} /></RoundedBox>
+          <mesh position={[0.04, 1.02, 0.32]}><cylinderGeometry args={[0.10, 0.12, 0.28, 12]} /><meshPhysicalMaterial color="#FEF08A" {...ABS_PLASTIC} /></mesh>
         </group>
+        <BotanicalMultiLeafPlant position={[-5.65, 0, -3.25]} variant="ficus_tree" scale={0.85} />
         {showRoomSigns && <Billboard position={[-2.9, 1.55, 0.2]}><mesh><planeGeometry args={[1.18, 0.50]} /><meshBasicMaterial map={signs.leftOndol} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 우측 온돌 마루 & 동화책장 디테일 */}
+      {/* 4. 우측 온돌 마루 (유아 플레이매트 · 레고 미끄럼틀 · 흔들목마 · 레고 블록 · 동화책장) */}
       <group position={[0, 0.08, 0]}>
-        <RoundedBox args={[3.4, 0.025, 3.6]} position={[2.4, 0.012, -0.55]} radius={0.015} receiveShadow><meshStandardMaterial map={folderMatTex} roughness={0.45} /></RoundedBox>
+        <RoundedBox args={[3.4, 0.025, 3.6]} position={[2.4, 0.012, -0.55]} radius={0.015} receiveShadow><meshPhysicalMaterial map={folderMatTex} roughness={0.22} clearcoat={0.65} /></RoundedBox>
         {[-1.55, -0.55, 0.45].map((rz, rIdx) =>
           [1.75, 3.05].map((cx, cIdx) => {
-            const colors = ['#FACC15', '#F472B6', '#34D399', '#38BDF8', '#FB923C', '#A78BFA'];
+            const colors = ['#F2CD37', '#F472B6', '#2ECC71', '#38BDF8', '#FE8A18', '#A78BFA'];
             return (
-              <CushionOnlyOndolSet
+              <LegoCushionOndolSet
                 key={`rm_${rIdx}_${cIdx}`}
                 position={[cx, 0.02, rz]}
                 cushionColor={colors[(rIdx * 2 + cIdx) % colors.length]}
                 isSelected={seatedInfo && Math.hypot(seatedInfo.x - cx, seatedInfo.z - rz) < 0.3}
-                onClick={(e) => { e.stopPropagation(); onSitOnMat({ x: cx, z: rz, rotY: Math.PI, rowLabel: `4F 우측 온돌마루 ${rIdx + 1}열 방석` }); }}
+                onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); onSitOnMat({ x: cx, z: rz, rotY: Math.PI, rowLabel: `4F 우측 온돌마루 ${rIdx + 1}열 방석` }); }}
               />
             );
           })
         )}
-        <ToddlerPastelSlide4F position={[4.55, 0, -2.15]} rotationY={-Math.PI / 4} />
+        <LegoToddlerSlide4F position={[4.55, 0, -2.15]} rotationY={-Math.PI / 4} />
         <group position={[2.35, 0, 1.35]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow><circleGeometry args={[0.92, 24]} /><meshStandardMaterial color="#FEF9C3" roughness={0.6} /></mesh>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}><circleGeometry args={[0.62, 20]} /><meshStandardMaterial color="#F472B6" roughness={0.5} /></mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow><circleGeometry args={[0.92, 24]} /><meshPhysicalMaterial color="#FEF9C3" roughness={0.25} clearcoat={0.6} /></mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]}><circleGeometry args={[0.62, 20]} /><meshPhysicalMaterial color="#F472B6" roughness={0.25} clearcoat={0.6} /></mesh>
+          {/* 레고 브릭 흔들목마 */}
           <group position={[-0.35, 0.02, 0.1]} rotation={[0, 0.5, 0]}>
-            {[-0.10, 0.10].map((rx, i) => (<RoundedBox key={i} args={[0.035, 0.04, 0.54]} position={[rx, 0.03, 0]} radius={0.015}><meshStandardMaterial color="#F59E0B" /></RoundedBox>))}
-            <mesh position={[0, 0.18, 0]} rotation={[Math.PI / 2, 0, 0]}><capsuleGeometry args={[0.075, 0.18, 6, 10]} /><meshStandardMaterial color="#38BDF8" /></mesh>
-            <mesh position={[0, 0.30, 0.12]} rotation={[-0.35, 0, 0]}><capsuleGeometry args={[0.055, 0.14, 6, 10]} /><meshStandardMaterial color="#38BDF8" /></mesh>
+            {[-0.10, 0.10].map((rx, i) => (<RoundedBox key={i} args={[0.035, 0.04, 0.54]} position={[rx, 0.03, 0]} radius={0.012}><meshPhysicalMaterial color="#FE8A18" {...ABS_PLASTIC} /></RoundedBox>))}
+            <RoundedBox args={[0.14, 0.14, 0.32]} position={[0, 0.18, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#38BDF8" {...ABS_PLASTIC} /></RoundedBox>
+            <RoundedBox args={[0.12, 0.18, 0.14]} position={[0, 0.31, 0.12]} rotation={[-0.25, 0, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#38BDF8" {...ABS_PLASTIC} /></RoundedBox>
           </group>
+          {/* 바닥 놀이용 2×2 레고 브릭 3개 */}
+          {[
+            [0.32, 0.05, 0.22, '#D01012', 0.3],
+            [0.44, 0.05, -0.10, '#F2CD37', -0.4],
+            [0.18, 0.05, -0.32, '#2ECC71', 0.8]
+          ].map(([bx, by, bz, col, rot], bi) => (
+            <RoundedBox key={bi} args={[0.14, 0.09, 0.14]} position={[bx, by, bz]} rotation={[0, rot, 0]} radius={0.012} castShadow>
+              <meshPhysicalMaterial color={col} {...ABS_PLASTIC} />
+            </RoundedBox>
+          ))}
         </group>
 
-        {/* 동쪽 벽면 유아 그림책장 (알록달록한 동화책등 텍스처 적용) */}
+        {/* 동쪽 벽면 유아 그림책장 */}
         <group position={[5.65, 0, -0.4]}>
-          <RoundedBox args={[0.42, 1.05, 2.25]} position={[0, 0.525, 0]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={oakTex} /></RoundedBox>
+          <RoundedBox args={[0.42, 1.05, 2.25]} position={[0, 0.525, 0]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
           <mesh position={[-0.215, 0.54, 0]} rotation={[0, -Math.PI / 2, 0]}>
             <planeGeometry args={[2.10, 0.92]} />
-            <meshStandardMaterial map={kidsBooksTex} roughness={0.6} />
+            <meshStandardMaterial map={kidsBooksTex} roughness={0.3} />
           </mesh>
         </group>
+        <BotanicalMultiLeafPlant position={[5.45, 0, -3.15]} variant="ficus_tree" scale={0.85} />
         {showRoomSigns && <Billboard position={[3.0, 1.55, 0.2]}><mesh><planeGeometry args={[1.18, 0.50]} /><meshBasicMaterial map={signs.rightOndol} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 우측 하단 기저귀 교환대 & 고도화 화장실 */}
+      {/* 5. 우측 하단 기저귀 교환대 & GLB 화장실 */}
       <group position={[4.15, 0, 3.85]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow><planeGeometry args={[3.9, 3.2]} /><meshStandardMaterial map={greyRestroomTileTex} roughness={0.32} /></mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow><planeGeometry args={[3.9, 3.2]} /><meshPhysicalMaterial map={greyRestroomTileTex} roughness={0.18} clearcoat={0.78} /></mesh>
 
+        {/* 기저귀 교환대 + GLB 세면대 & 밝은 거울 */}
         <group position={[-0.45, 0, -1.22]}>
-          <RoundedBox args={[0.92, 0.76, 0.58]} position={[-0.55, 0.38, 0]} radius={0.02} castShadow><meshStandardMaterial color="#FEF9C3" /></RoundedBox>
-          <RoundedBox args={[0.84, 0.08, 0.52]} position={[-0.55, 0.80, 0]} radius={0.03}><meshStandardMaterial color="#FBCFE8" /></RoundedBox>
-          <RoundedBox args={[0.18, 0.07, 0.12]} position={[-0.82, 0.86, -0.1]} radius={0.015}><meshStandardMaterial color="#38BDF8" /></RoundedBox>
+          <RoundedBox args={[0.92, 0.76, 0.58]} position={[-0.55, 0.38, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#FEF9C3" {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.84, 0.08, 0.52]} position={[-0.55, 0.80, 0]} radius={0.025}><meshPhysicalMaterial color="#FBCFE8" {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.18, 0.07, 0.12]} position={[-0.82, 0.86, -0.1]} radius={0.015}><meshPhysicalMaterial color="#38BDF8" {...ABS_PLASTIC} /></RoundedBox>
 
-          <RoundedBox args={[1.35, 0.74, 0.54]} position={[0.68, 0.37, 0]} radius={0.02} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[1.18, 0.03, 0.38]} position={[0.68, 0.75, 0.02]} radius={0.01}><meshStandardMaterial color="#FACC15" roughness={0.25} /></RoundedBox>
-          <RoundedBox args={[1.30, 0.82, 0.03]} position={[0.68, 1.20, -0.24]} radius={0.015}><meshStandardMaterial color="#334155" /></RoundedBox>
-          <mesh position={[0.68, 1.20, -0.22]}><planeGeometry args={[1.24, 0.76]} /><meshBasicMaterial map={mirrorTex} /></mesh>
-          {[0.35, 1.0].map((sx, si) => (
-            <group key={si} position={[sx, 0.76, 0.04]}>
-              <mesh><cylinderGeometry args={[0.15, 0.12, 0.06, 14]} /><meshStandardMaterial color="#FFFFFF" roughness={0.12} /></mesh>
-              <mesh position={[0, 0.07, -0.14]}><cylinderGeometry args={[0.015, 0.015, 0.14, 8]} /><meshStandardMaterial color="#CBD5E1" metalness={0.9} /></mesh>
-              <mesh position={[0, 0.13, -0.09]} rotation={[Math.PI / 2.5, 0, 0]}><cylinderGeometry args={[0.012, 0.013, 0.10, 8]} /><meshStandardMaterial color="#CBD5E1" metalness={0.9} /></mesh>
-            </group>
-          ))}
+          <group position={[0.68, 0, 0]}>
+            <SafeLegoGlb url="/models/lego_restroom_sink.glb" scale={0.95} />
+            <mesh position={[0, 1.26, 0.175]}>
+              <planeGeometry args={[0.78, 0.72]} />
+              <meshBasicMaterial map={mirrorTex} side={THREE.DoubleSide} />
+            </mesh>
+          </group>
         </group>
 
         {[-0.45, 0.55].map((bz, bi) => (
           <group key={bi} position={[1.15, 0, bz]}>
-            <RoundedBox args={[1.15, 1.58, 0.04]} position={[0, 0.79, -0.46]} radius={0.01} castShadow><meshStandardMaterial color="#C8BFA8" roughness={0.4} /></RoundedBox>
-            <RoundedBox args={[0.05, 1.58, 0.16]} position={[-0.55, 0.79, -0.38]} radius={0.008}><meshStandardMaterial color="#9CA3AF" metalness={0.3} /></RoundedBox>
+            <RoundedBox args={[1.15, 1.58, 0.04]} position={[0, 0.79, -0.46]} radius={0.015} castShadow><meshPhysicalMaterial color="#C8BFA8" {...ABS_PLASTIC} /></RoundedBox>
             <group position={[-0.55, 0.78, 0.05]} rotation={[0, 0.32, 0]}>
-              <RoundedBox args={[0.04, 1.52, 0.72]} radius={0.008} castShadow><meshStandardMaterial color="#FAF8F5" roughness={0.25} /></RoundedBox>
-              <RoundedBox args={[0.045, 0.10, 0.725]} position={[0, -0.05, 0]} radius={0.004}><meshStandardMaterial color="#CBD5E1" metalness={0.75} /></RoundedBox>
-              <mesh position={[-0.03, -0.05, 0.26]}><sphereGeometry args={[0.025, 8, 8]} /><meshStandardMaterial color="#27272A" metalness={0.8} /></mesh>
-              <mesh position={[-0.025, 0.04, 0.26]} rotation={[0, -Math.PI / 2, 0]}><circleGeometry args={[0.018, 8]} /><meshBasicMaterial color={bi === 0 ? '#22C55E' : '#EF4444'} /></mesh>
+              <RoundedBox args={[0.04, 1.52, 0.72]} radius={0.015} castShadow><meshPhysicalMaterial color="#FAF8F5" {...ABS_PLASTIC} /></RoundedBox>
+              <RoundedBox args={[0.045, 0.10, 0.725]} position={[0, -0.05, 0]} radius={0.005}><meshPhysicalMaterial color="#CBD5E1" metalness={0.75} roughness={0.18} /></RoundedBox>
             </group>
-            <DetailedMiniatureToilet4F position={[0.20, 0, 0]} rotationY={-Math.PI / 2} />
+            <SafeLegoGlb url="/models/lego_toilet.glb" position={[0.20, 0, 0]} rotation={[0, -Math.PI / 2, 0]} scale={0.92} />
           </group>
         ))}
 
-        <group position={[-1.82, 1.05, 0.85]} rotation={[0, Math.PI / 2, 0]}>
-          <RoundedBox args={[0.30, 0.34, 0.16]} radius={0.08} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></RoundedBox>
-          <mesh position={[0, 0.02, 0.085]}><circleGeometry args={[0.03, 10]} /><meshBasicMaterial color="#38BDF8" /></mesh>
-        </group>
+        <SafeLegoGlb url="/models/lego_hand_dryer.glb" position={[-1.82, 1.05, 0.85]} rotation={[0, Math.PI / 2, 0]} scale={0.95} />
 
-        <RoundedBox args={[3.9, 1.22, 0.16]} position={[0, 0.61, -1.6]} radius={0.01}><meshStandardMaterial color="#F1F5F9" /></RoundedBox>
-        <RoundedBox args={[0.16, 1.22, 0.9]} position={[-1.95, 0.61, -1.15]} radius={0.01}><meshStandardMaterial color="#F1F5F9" /></RoundedBox>
-        <RoundedBox args={[0.16, 1.22, 1.2]} position={[-1.95, 0.61, 0.95]} radius={0.01}><meshStandardMaterial color="#F1F5F9" /></RoundedBox>
+        <RoundedBox args={[3.9, 1.22, 0.16]} position={[0, 0.61, -1.6]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[0.16, 1.22, 0.9]} position={[-1.95, 0.61, -1.15]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[0.16, 1.22, 1.2]} position={[-1.95, 0.61, 0.95]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
         {showRoomSigns && <Billboard position={[-0.6, 1.75, -1.5]}><mesh><planeGeometry args={[1.22, 0.52]} /><meshBasicMaterial map={signs.restroom} transparent /></mesh></Billboard>}
       </group>
 
-      {/* 계단실 & 엘리베이터 & 외벽 */}
+      {/* 6. 계단실 · 엘리베이터 · 외벽 · ABS 스터드 */}
       <group position={[-4.5, 0, 3.95]}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow><planeGeometry args={[3.4, 2.8]} /><meshStandardMaterial color="#CBD5E1" roughness={0.5} /></mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} receiveShadow><planeGeometry args={[3.4, 2.8]} /><meshPhysicalMaterial color="#CBD5E1" roughness={0.18} clearcoat={0.78} /></mesh>
         {Array.from({ length: 6 }).map((_, i) => (
-          <RoundedBox key={`st4_${i}`} args={[0.32, 0.10 + i * 0.08, 1.2]} position={[0.65 - i * 0.30, (0.10 + i * 0.08) / 2, 0]} radius={0.01} castShadow onClick={(e) => { e.stopPropagation(); onSelectZone(ZONES_4F[1]); }}>
-            <meshStandardMaterial color={i % 2 === 0 ? '#F8FAFC' : '#94A3B8'} />
+          <RoundedBox key={`st4_${i}`} args={[0.32, 0.10 + i * 0.08, 1.2]} position={[0.65 - i * 0.30, (0.10 + i * 0.08) / 2, 0]} radius={0.015} castShadow onClick={(e) => { e.stopPropagation(); onSelectZone(ZONES_4F[1]); }}>
+            <meshPhysicalMaterial color={i % 2 === 0 ? '#F4F6F8' : '#A0A5A9'} {...ABS_PLASTIC} />
           </RoundedBox>
         ))}
-        <RoundedBox args={[2.2, 1.22, 0.16]} position={[-0.6, 0.61, -1.45]} radius={0.01}><meshStandardMaterial color="#F1F5F9" /></RoundedBox>
+        <RoundedBox args={[2.2, 1.22, 0.16]} position={[-0.6, 0.61, -1.45]} radius={0.015}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox>
         {showRoomSigns && <Billboard position={[0, 1.65, -0.5]}><mesh><planeGeometry args={[1.1, 0.48]} /><meshBasicMaterial map={signs.stairs} transparent /></mesh></Billboard>}
       </group>
 
       <AnimatedStainlessElevator4F position={[-0.2, 0, 5.25]} playerIdxRef={playerIdxRef} forceOpen={isElevatorModalOpen} onClickElevator={() => onSelectZone(ZONES_4F[0])} signTex={signs.elevator} showRoomSigns={showRoomSigns} />
 
-      <SmartCutawayWall4F wallSide="west"><RoundedBox args={[0.24, 2.5, 11.6]} position={[-6.4, 1.25, 0.2]} radius={0.02}><meshStandardMaterial color="#F1F5F9" /></RoundedBox></SmartCutawayWall4F>
-      <SmartCutawayWall4F wallSide="east"><RoundedBox args={[0.24, 2.5, 11.6]} position={[6.2, 1.25, 0.2]} radius={0.02}><meshStandardMaterial color="#F1F5F9" /></RoundedBox></SmartCutawayWall4F>
+      <SmartCutawayWall4F wallSide="west"><RoundedBox args={[0.24, 2.5, 11.6]} position={[-6.4, 1.25, 0.2]} radius={0.02}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox></SmartCutawayWall4F>
+      <SmartCutawayWall4F wallSide="east"><RoundedBox args={[0.24, 2.5, 11.6]} position={[6.2, 1.25, 0.2]} radius={0.02}><meshPhysicalMaterial color="#F4F6F8" {...ABS_PLASTIC} /></RoundedBox></SmartCutawayWall4F>
 
-      {/* NPC · 원격 성도 · 홀리라이트 · 마커 */}
-      {NPCS_4F.map((npc, idx) => (
-        <SmoothChibiAvatar4F
-          key={npc.id}
-          position={[npc.x, npc.y || 0.04, npc.z]}
-          patrolZ={npc.patrolZ || null}
-          rotationY={npc.rotY || 0}
-          isSeated={Boolean(npc.seated)}
-          isBaby={Boolean(npc.isBaby)}
-          emote={holyLightEvent && holyLightEvent.pastorName === npc.name ? 'bless' : null}
-          gender={npc.gender}
-          hairStyle={npc.hairStyle}
-          isSkirt={Boolean(npc.isSkirt)}
-          autoWave={Boolean(npc.autoWave)}
-          shirtColor={npc.shirt}
-          pantsColor={npc.pants}
-          hairColor={npc.hair}
-          speechBubbleText={idx === activeNpcChatIdx % NPCS_4F.length && npc.dialogues?.length > 0 ? `${npc.name}: ${npc.dialogues[activeNpcChatIdx % npc.dialogues.length]}` : null}
-          seedOffset={idx * 1.5}
-          onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(npc); }}
-        />
-      ))}
+      <LegoStudGrid positions={wallTopStuds} color="#E2E8F0" radius={0.095} height={0.06} />
+      <LegoStudGrid positions={interiorStuds} color="#CBD5E1" radius={0.075} height={0.05} />
+
+      {/* 7. 성형 레고 미니피규어 NPC · 아기 피규어 · 원격 성도 · 홀리라이트 · 마커 */}
+      {NPCS_4F.map((npc, idx) => {
+        const sc = npc.isBaby ? 0.64 : 1.0;
+        return (
+          <group key={npc.id} position={[npc.x, npc.y || 0.08, npc.z]} scale={[sc, sc, sc]}>
+            <SharedChibiAvatar
+              position={[0, 0, 0]}
+              patrolZ={npc.patrolZ ? [npc.patrolZ[0] - npc.z, npc.patrolZ[1] - npc.z] : null}
+              rotationY={npc.rotY || 0}
+              isSeated={Boolean(npc.seated)}
+              emote={holyLightEvent && holyLightEvent.pastorName === npc.name ? 'bless' : null}
+              gender={npc.gender}
+              hairStyle={npc.hairStyle}
+              isSkirt={Boolean(npc.isSkirt)}
+              autoWave={Boolean(npc.autoWave)}
+              shirtColor={npc.shirt}
+              pantsColor={npc.pants}
+              hairColor={npc.hair}
+              speechBubbleText={idx === activeNpcChatIdx % NPCS_4F.length && npc.dialogues?.length > 0 ? `${npc.name}: ${npc.dialogues[activeNpcChatIdx % npc.dialogues.length]}` : null}
+              seedOffset={idx * 1.5}
+              onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); if (onSelectNpcForChat) onSelectNpcForChat(npc); }}
+            />
+          </group>
+        );
+      })}
 
       {(remotePeers || []).map((peer) => <RemoteMultiplayerAvatar4F key={peer.clientId} peer={peer} onClickPeer={onSelectRemotePeer} />)}
       {holyLightEvent && <HolyLightBeamEffect4F targetPos={holyLightEvent.targetPos} pastorName={holyLightEvent.pastorName} targetName={holyLightEvent.targetName} />}
@@ -1144,7 +909,7 @@ function FourFloorMasterpieceDiorama({
 }
 
 // =====================================================================
-// 🚶‍♂️ 모바일 최적화 플레이어 컨트롤러 (useFrame 내 setState 병목 제거!)
+// 8. 플레이어 컨트롤러 & 초기 카메라 세팅
 // =====================================================================
 function PlayerController4F({
   waypoints, playerIdxRef, seatedInfo, playerName, playerOffice, avatarConfig,
@@ -1166,7 +931,7 @@ function PlayerController4F({
       ctx.fillStyle = isPastor ? '#FACC15' : '#38BDF8';
       ctx.beginPath(); ctx.arc(48, h / 2, 15, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#FFFFFF'; ctx.font = '900 35px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(`나 · ${isPastor ? '✝️' : ''}${playerName}`, w / 2 + 18, h / 2 + 2);
+      ctx.fillText(`나 · ${isPastor ? '✝' : ''}${playerName}`, w / 2 + 18, h / 2 + 2);
     }, 460, 96);
   }, [playerName, playerOffice]);
 
@@ -1193,8 +958,7 @@ function PlayerController4F({
 
     const [cx, , cz] = playerIdxRef.current;
     const [tx, tz] = currentTarget;
-    const dx = tx - cx, dz = tz - cz;
-    const dist = Math.hypot(dx, dz);
+    const dx = tx - cx, dz = tz - cz, dist = Math.hypot(dx, dz);
 
     if (dist > 0.08) {
       const step = Math.min(dist, delta * 4.2);
@@ -1221,7 +985,7 @@ function PlayerController4F({
 
   return (
     <group ref={playerGroupRef} position={[-2.25, 0.08, 0.45]} rotation={[0, Math.PI, 0]}>
-      <SmoothChibiAvatar4F
+      <SharedChibiAvatar
         position={[0, 0, 0]}
         rotationY={0}
         gender={avatarConfig.gender}
@@ -1230,7 +994,7 @@ function PlayerController4F({
         hasSunglasses={Boolean(avatarConfig.hasSunglasses)}
         isWalking={isWalkingState}
         isSeated={Boolean(seatedInfo)}
-        emote={emote}
+        emote={emote === 'lullaby' ? 'pray' : emote}
         shirtColor={avatarConfig.shirtColor}
         pantsColor={avatarConfig.pantsColor}
         hairColor={avatarConfig.hairColor}
@@ -1257,7 +1021,7 @@ function InitialCameraSetup4F({ controlsRef }) {
 }
 
 // =====================================================================
-// 🌟 메인 MediaParents4F 컴포넌트 (슬림 접이식 UI + 모바일 최적화)
+// 9. 메인 MediaParents4F (2F·3F 통일 슬림 HUD + 스튜디오 HDRI)
 // =====================================================================
 export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitHome }) {
   const authUser = useAppStore((state) => state.authUser);
@@ -1298,10 +1062,9 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
   const [selectedChatNpc, setSelectedChatNpc] = useState(null);
   const [chatReplyText, setChatReplyText] = useState('');
 
-  const [isMapDrawerOpen, setIsMapDrawerOpen] = useState(false);
-  const [showTopTools, setShowTopTools] = useState(!isMobile);
-  const [showRoomSigns, setShowRoomSigns] = useState(true);
-  const [showBottomDock, setShowBottomDock] = useState(!isMobile);
+  const [isMenuDrawerOpen, setIsMenuDrawerOpen] = useState(false);
+  const [showRoomSigns, setShowRoomSigns] = useState(false);
+  const [isBottomBarExpanded, setIsBottomBarExpanded] = useState(false);
 
   const [mediaMode, setMediaMode] = useState('sermon');
   const [sermonVideo, setSermonVideo] = useState(initialSermon);
@@ -1370,7 +1133,7 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
     const eventPayload = { pastorName: pastorDisplayName, targetName: targetDisplayName, targetPos: targetCoords || [playerIdxRef.current[0], 0.08, playerIdxRef.current[2]], ts: Date.now() };
     playHolyBlessingSound();
     setHolyLightEvent(eventPayload);
-    triggerSocialAction('pray', `아멘! ${pastorDisplayName}의 자녀·가정 축도를 감사히 받습니다 🙏`);
+    triggerSocialAction('pray', `아멘! ${pastorDisplayName}의 자녀·가정 축도를 감사히 받습니다`);
     channelRef.current?.send({ type: 'broadcast', event: 'holy_blessing_4f', payload: eventPayload }).catch(() => {});
     setTimeout(() => setHolyLightEvent(null), 7000);
   }, [triggerSocialAction]);
@@ -1389,13 +1152,13 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
   }, [seatedInfo]);
 
   const handleSelectNpcForChat = useCallback((npc) => {
-    setChatReplyText((npc.dialogues && npc.dialogues[0]) || '할렐루야! 4층 온돌 자모실에서 함께 예배드리게 되어 반갑습니다 😊');
+    setChatReplyText((npc.dialogues && npc.dialogues[0]) || '할렐루야! 4층 온돌 자모실에서 함께 예배드리게 되어 반갑습니다');
     setSelectedChatNpc(npc);
     triggerSocialAction('wave');
   }, [triggerSocialAction]);
 
   useEffect(() => {
-    if (!isMapDrawerOpen) return;
+    if (!isMenuDrawerOpen) return;
     const mini = minimapRef.current; if (!mini) return;
     const ctx = mini.getContext('2d'); const w = mini.width, h = mini.height;
     ctx.clearRect(0, 0, w, h); ctx.fillStyle = '#1E2026'; ctx.fillRect(0, 0, w, h);
@@ -1407,7 +1170,7 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
     const [cx, , cz] = playerIdxRef.current;
     ctx.beginPath(); ctx.arc(((cx + 6.5) / 13.0) * w, ((cz + 4.5) / 10.5) * h, 4.2, 0, Math.PI * 2);
     ctx.fillStyle = '#FACC15'; ctx.fill();
-  }, [waypoints, seatedInfo, isMapDrawerOpen, remotePeers]);
+  }, [waypoints, seatedInfo, isMenuDrawerOpen, remotePeers]);
 
   const handleOpenLinkEditModal = () => {
     const activeMedia = mediaMode === 'praise' ? praiseVideo : sermonVideo;
@@ -1436,71 +1199,76 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
   }, [broadcastMyState]);
 
   const activeMedia = mediaMode === 'praise' ? praiseVideo : sermonVideo;
-  const darkPillStyle = { backgroundColor: 'rgba(30, 32, 38, 0.92)', color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.16)' };
+  const darkPillStyle = { backgroundColor: 'rgba(24, 24, 27, 0.90)', color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.16)' };
 
   return (
-    <div translate="no" style={{ backgroundColor: '#2B2C30' }} className="notranslate w-full h-full relative overflow-hidden select-none font-sans">
+    <div translate="no" style={{ backgroundColor: '#ECEFF4' }} className="notranslate w-full h-full relative overflow-hidden select-none font-sans">
       {/* 1. 슬림 상단 HUD */}
-      <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1.5 pointer-events-auto max-w-[74vw]">
-        <div className="flex items-center gap-1.5">
-          <button onClick={onExitHome} style={darkPillStyle} className="px-3 py-1.5 rounded-xl border shadow-lg text-xs font-black cursor-pointer">◀ 4F 영유아 자모실</button>
-          <span style={darkPillStyle} className="px-2.5 py-1.5 rounded-xl border text-[11px] font-black text-emerald-300 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />{remotePeers.length + 1}명
+      <header className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-2 pointer-events-none">
+        <button type="button" onClick={onExitHome} style={darkPillStyle} className="h-8 px-3 rounded-xl backdrop-blur-md border shadow-lg text-xs font-black flex items-center gap-2 pointer-events-auto cursor-pointer whitespace-nowrap shrink-0">
+          <span>◀ 4F LEGO 자모실</span>
+          <span className="flex items-center gap-1 text-[10.5px] text-emerald-300 border-l border-white/15 pl-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+            {remotePeers.length + 1}명
           </span>
-          <button onClick={() => setShowTopTools((v) => !v)} style={darkPillStyle} className="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold cursor-pointer">
-            {showTopTools ? '▲ 접기' : '⚙️ 도구'}
-          </button>
-        </div>
-
-        {showTopTools && (
-          <div className="flex flex-wrap items-center gap-1">
-            <button onClick={() => setIsScreenPlaying((p) => !p)} style={{ backgroundColor: '#F59E0B', color: '#030712' }} className="px-2.5 py-1 rounded-full text-[10.5px] font-black cursor-pointer">📺 {isScreenPlaying ? 'TV 닫기' : '중계 TV'}</button>
-            <button onClick={() => triggerHolyBenediction4F('최수경 목사님', playerName, playerIdxRef.current)} style={{ backgroundColor: '#8B5CF6', color: '#FFFFFF' }} className="px-2.5 py-1 rounded-full text-[10.5px] font-black cursor-pointer">✨ 자녀축도</button>
-            <button onClick={() => onChangeFloor && onChangeFloor('3F')} style={darkPillStyle} className="px-2.5 py-1 rounded-full text-[10.5px] font-bold border text-amber-300 cursor-pointer">⛪ 3F 본당</button>
-            <button onClick={() => setFollowCamEnabled((p) => !p)} style={darkPillStyle} className="px-2.5 py-1 rounded-full text-[10.5px] font-bold border cursor-pointer">{followCamEnabled ? '🎥 추적' : '🎥 자유'}</button>
-            <button onClick={() => setShowRoomSigns((p) => !p)} style={darkPillStyle} className="px-2.5 py-1 rounded-full text-[10.5px] font-bold border cursor-pointer">{showRoomSigns ? '🏷️ ON' : '🏷️ OFF'}</button>
-          </div>
-        )}
-      </div>
-
-      {/* 2. 우측 상단 미니맵 드로어 */}
-      <div className="absolute top-2.5 right-2.5 z-20 flex flex-col items-end gap-1.5 pointer-events-auto">
-        <button onClick={() => setIsMapDrawerOpen((p) => !p)} style={darkPillStyle} className="px-3 py-1.5 rounded-xl border shadow-lg text-xs font-black cursor-pointer">
-          {isMapDrawerOpen ? '✕ 닫기' : '🗺️ 4F 맵'}
         </button>
 
-        {isMapDrawerOpen && (
-          <div style={darkPillStyle} className="p-2.5 rounded-2xl border shadow-2xl flex flex-col items-center gap-2 w-48 animate-fade-in">
-            <canvas ref={minimapRef} width={114} height={94} className="rounded-xl border border-white/10" />
-            <div className="w-full flex flex-col gap-1 max-h-[36vh] overflow-y-auto hide-scrollbar">
+        <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
+          <button type="button" onClick={() => setIsScreenPlaying((p) => !p)} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 shadow-lg text-[11px] font-black cursor-pointer whitespace-nowrap">
+            {isScreenPlaying ? 'TV 닫기' : '중계 TV'}
+          </button>
+          <button type="button" onClick={() => setIsMenuDrawerOpen((p) => !p)} style={darkPillStyle} className="h-8 px-3 rounded-xl backdrop-blur-md border shadow-lg text-[11.5px] font-black cursor-pointer whitespace-nowrap">
+            {isMenuDrawerOpen ? '닫기' : '메뉴'}
+          </button>
+        </div>
+      </header>
+
+      {/* 2. 통합 메뉴 드로어 */}
+      {isMenuDrawerOpen && (
+        <div onClick={() => setIsMenuDrawerOpen(false)} className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[1px] flex justify-end pt-12 pr-2.5">
+          <div onClick={(e) => e.stopPropagation()} style={darkPillStyle} className="w-[252px] max-h-[80vh] backdrop-blur-xl rounded-2xl border shadow-2xl p-3 space-y-2.5 overflow-y-auto hide-scrollbar">
+            <div className="flex justify-center"><canvas ref={minimapRef} width={114} height={94} className="rounded-xl border border-white/10" /></div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button type="button" onClick={() => { setIsMenuDrawerOpen(false); triggerHolyBenediction4F('최수경 목사님', playerName, playerIdxRef.current); }} className="py-2 px-2 rounded-xl bg-purple-600 text-white text-[11px] font-black cursor-pointer">자녀 축도</button>
+              <button type="button" onClick={() => { setIsMenuDrawerOpen(false); if (onChangeFloor) onChangeFloor('3F'); }} className="py-2 px-2 rounded-xl bg-amber-400 text-stone-950 text-[11px] font-black cursor-pointer">3F 본당</button>
+              <button type="button" onClick={() => setFollowCamEnabled((p) => !p)} className={`py-2 px-2 rounded-xl text-[11px] font-bold cursor-pointer ${followCamEnabled ? 'bg-sky-500 text-stone-950' : 'bg-white/10 text-white'}`}>{followCamEnabled ? '추적뷰 ON' : '자유 시점'}</button>
+              <button type="button" onClick={() => setShowRoomSigns((p) => !p)} className={`py-2 px-2 rounded-xl text-[11px] font-bold cursor-pointer ${showRoomSigns ? 'bg-blue-600 text-white' : 'bg-white/10 text-zinc-300'}`}>{showRoomSigns ? '간판 ON' : '간판 OFF'}</button>
+            </div>
+            <div className="border-t border-white/10 pt-2 space-y-1">
+              <span className="text-[10px] font-bold text-zinc-400 block">4층 7대 구역 이동</span>
               {ZONES_4F.map((z) => (
-                <button key={z.id} onClick={() => {
-                  if (z.isSeatZone && z.seatTarget) handleSitOnMat(z.seatTarget);
-                  else if (z.isTvZone) setIsScreenPlaying(true);
-                  else if (z.isBlessingZone) { handleWalkTo(z.pos[0], z.pos[2]); setSelectedChatNpc(NPCS_4F[0]); setChatReplyText(NPCS_4F[0].dialogues[0]); }
-                  else { const dest = z.roomTarget || [z.pos[0], z.pos[2]]; handleWalkTo(dest[0], dest[1]); setActiveZone(z); setModalZone(z); }
-                  setIsMapDrawerOpen(false);
-                }} className="px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-emerald-600/40 text-left text-[11px] font-bold cursor-pointer truncate">
+                <button
+                  key={z.id}
+                  type="button"
+                  onClick={() => {
+                    if (z.isSeatZone && z.seatTarget) handleSitOnMat(z.seatTarget);
+                    else if (z.isTvZone) setIsScreenPlaying(true);
+                    else if (z.isBlessingZone) { handleWalkTo(z.pos[0], z.pos[2]); setSelectedChatNpc(NPCS_4F[0]); setChatReplyText(NPCS_4F[0].dialogues[0]); }
+                    else { const dest = z.roomTarget || [z.pos[0], z.pos[2]]; handleWalkTo(dest[0], dest[1]); setActiveZone(z); setModalZone(z); }
+                    setIsMenuDrawerOpen(false);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-emerald-600/40 text-left text-[11px] font-bold text-white truncate cursor-pointer"
+                >
                   {z.badge}
                 </button>
               ))}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* 3. 중계 TV 플레이어 */}
       {isScreenPlaying && (
-        <div style={{ backgroundColor: '#090D16', borderColor: mediaMode === 'praise' ? '#EC4899' : '#F59E0B', color: '#FFFFFF' }} className="absolute top-14 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-[460px] border-2 rounded-2xl overflow-hidden shadow-2xl">
-          <div style={{ backgroundColor: '#111827' }} className="px-3 py-2 border-b border-white/10 flex items-center justify-between gap-2">
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-30 w-[92vw] max-w-[460px] bg-[#0F172A] border border-white/15 rounded-2xl overflow-hidden shadow-2xl text-white">
+          <div className="px-3 py-2 bg-[#1E293B] border-b border-white/10 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
-              <button onClick={() => setMediaMode('sermon')} className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${mediaMode === 'sermon' ? 'bg-amber-400 text-stone-950' : 'bg-white/10 text-zinc-300'}`}>설교</button>
-              <button onClick={() => setMediaMode('praise')} className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${mediaMode === 'praise' ? 'bg-pink-500 text-white' : 'bg-white/10 text-zinc-300'}`}>찬양</button>
-              <span className="text-xs font-bold truncate ml-1">{activeMedia.title}</span>
+              <button type="button" onClick={() => setMediaMode('sermon')} className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer ${mediaMode === 'sermon' ? 'bg-amber-400 text-slate-950' : 'bg-white/10 text-white/75'}`}>설교</button>
+              <button type="button" onClick={() => setMediaMode('praise')} className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer ${mediaMode === 'praise' ? 'bg-pink-500 text-white' : 'bg-white/10 text-white/75'}`}>찬양</button>
+              <span className="text-[12px] font-bold truncate ml-1">{activeMedia.title}</span>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button onClick={handleOpenLinkEditModal} className="text-[11px] font-bold text-amber-300 cursor-pointer">링크변경</button>
-              <button onClick={() => setIsScreenPlaying(false)} className="text-xs font-bold px-1 cursor-pointer">✕</button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button type="button" onClick={handleOpenLinkEditModal} className="text-[11px] font-bold text-amber-300 cursor-pointer">링크변경</button>
+              <button type="button" onClick={() => setIsScreenPlaying(false)} className="text-xs font-bold px-1 cursor-pointer">✕</button>
             </div>
           </div>
           <div className="w-full aspect-video bg-black">
@@ -1509,53 +1277,56 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
         </div>
       )}
 
-      {/* 4. 하단 슬림 접이식 메뉴 */}
-      <div className="absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-col gap-1.5 pointer-events-none">
-        {showBottomDock ? (
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pointer-events-auto">
-            <div style={darkPillStyle} className="p-1 rounded-xl border shadow-xl flex items-center gap-1 shrink-0">
+      {/* 4. 하단 접이식 미니 바 */}
+      <div className="absolute bottom-2.5 left-2.5 z-20 flex flex-col gap-1.5 max-w-[calc(100vw-20px)] sm:max-w-[440px]">
+        {isBottomBarExpanded ? (
+          <div style={darkPillStyle} className="p-2 rounded-2xl backdrop-blur-md border shadow-2xl space-y-1.5">
+            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
               {[
-                { label: '🍼 어르기', emote: 'lullaby', msg: '우리 아기 착하지~ 토닥토닥 👶🍼' },
-                { label: '💃 율동', emote: 'dance', msg: '짝짝꿍 기쁨으로 찬양 율동해요! 💃🎶' },
-                { label: '🙏 기도', emote: 'pray', msg: '우리 자녀들이 믿음으로 자라나게 하소서 🙏' },
-                { label: '👋 인사', emote: 'wave', msg: '집사님 반갑습니다! 🥰👋' }
+                { label: '어르기', emote: 'lullaby', msg: '우리 아기 착하지~ 토닥토닥' },
+                { label: '율동', emote: 'dance', msg: '짝짝꿍 기쁨으로 찬양 율동해요!' },
+                { label: '기도', emote: 'pray', msg: '우리 자녀들이 믿음으로 자라나게 하소서' },
+                { label: '인사', emote: 'wave', msg: '집사님 반갑습니다!' }
               ].map((act, idx) => (
-                <button key={idx} onClick={() => triggerSocialAction(act.emote, act.msg)} className="px-2 py-1 rounded-lg bg-white/5 hover:bg-pink-500/30 text-[11px] font-black text-white whitespace-nowrap cursor-pointer">
+                <button key={idx} type="button" onClick={() => triggerSocialAction(act.emote, act.msg)} className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-amber-500/30 text-[11px] font-bold text-white whitespace-nowrap cursor-pointer">
                   {act.label}
                 </button>
               ))}
+              {seatedInfo && <button type="button" onClick={handleStandUp} className="px-2.5 py-1 rounded-full bg-amber-400 text-stone-950 text-[11px] font-black whitespace-nowrap cursor-pointer">일어나기</button>}
+              <button type="button" onClick={() => setIsBottomBarExpanded(false)} className="ml-auto px-2 py-1 rounded-full bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer shrink-0">접기</button>
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); if (!quickChatInput.trim()) return; triggerSocialAction('wave', quickChatInput.trim()); setQuickChatInput(''); }} style={darkPillStyle} className="flex items-center gap-1 px-2 py-1 rounded-xl border shadow-xl min-w-[180px] flex-1 max-w-xs">
-              <input type="text" value={quickChatInput} onChange={(e) => setQuickChatInput(e.target.value)} placeholder="말풍선 대화..." className="flex-1 bg-transparent text-xs font-bold text-white outline-none placeholder:text-zinc-400" />
-              <button type="submit" className="px-2 py-1 rounded-lg bg-emerald-500 text-stone-950 text-[10.5px] font-black cursor-pointer">전송</button>
+            <form onSubmit={(e) => { e.preventDefault(); if (!quickChatInput.trim()) return; triggerSocialAction('wave', quickChatInput.trim()); setQuickChatInput(''); }} className="flex items-center gap-1.5">
+              <input type="text" value={quickChatInput} onChange={(e) => setQuickChatInput(e.target.value)} placeholder="말풍선 대화 입력..." className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white/10 text-xs text-white outline-none placeholder:text-zinc-400" />
+              <button type="submit" className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 text-[11px] font-black cursor-pointer shrink-0">전송</button>
             </form>
-            <button onClick={() => setShowBottomDock(false)} style={darkPillStyle} className="px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer shrink-0">✕</button>
           </div>
         ) : (
-          <div className="flex items-center gap-1.5 pointer-events-auto">
-            <button onClick={() => setShowBottomDock(true)} style={darkPillStyle} className="px-3 py-1.5 rounded-full border shadow-xl text-xs font-black cursor-pointer">👶 대화·모션 ▲</button>
-            {seatedInfo && <button onClick={handleStandUp} className="px-3 py-1.5 rounded-full bg-amber-500 text-stone-950 text-xs font-black shadow-xl cursor-pointer">🚶 일어나기</button>}
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3.5 rounded-full backdrop-blur-md border shadow-xl text-xs font-black cursor-pointer whitespace-nowrap">채팅 · 모션</button>
+            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-400 text-stone-950 shadow-xl text-xs font-black cursor-pointer whitespace-nowrap">일어나기</button>}
           </div>
         )}
       </div>
 
-      {/* 5. 모바일 최적화 메인 3D 캔버스 */}
+      {/* 5. 스튜디오 HDRI 유광 반사 + 선명 2x DPR 3D 캔버스 */}
       <Canvas
         shadows
-        dpr={isMobile ? [1, 1.25] : [1, 1.75]}
-        gl={{
-          antialias: !isMobile,
-          powerPreference: 'high-performance',
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.06
-        }}
+        dpr={[1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
+        <color attach="background" args={['#E9EDF2']} />
         <PerspectiveCamera makeDefault position={[0, 10.8, 10.6]} fov={36} near={0.1} far={220} />
         <InitialCameraSetup4F controlsRef={controlsRef} />
 
-        <ambientLight intensity={1.12} color="#FFFDF9" />
-        <hemisphereLight args={['#FFFBEB', '#94A3B8', 0.92]} />
-        <directionalLight position={[-6, 14, 10]} intensity={1.32} color="#FFF7ED" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
+        <Environment resolution={256} frames={1}>
+          <Lightformer form="rect" intensity={2.4} position={[0, 10, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[22, 22, 1]} color="#FFFFFF" />
+          <Lightformer form="rect" intensity={1.7} position={[-12, 6, 10]} rotation={[0, Math.PI / 4, 0]} scale={[14, 10, 1]} color="#FFF7E6" />
+          <Lightformer form="rect" intensity={1.3} position={[12, 4, -8]} rotation={[0, -Math.PI / 3, 0]} scale={[14, 10, 1]} color="#E0F2FE" />
+        </Environment>
+
+        <ambientLight intensity={0.74} color="#FFFFFF" />
+        <hemisphereLight args={['#FFFDF7', '#CBD5E1', 0.65]} />
+        <directionalLight position={[-6, 14, 10]} intensity={1.55} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} onClick={(e) => { e.stopPropagation(); handleWalkTo(e.point.x, e.point.z); }}>
           <planeGeometry args={[14.2, 13.4]} />
@@ -1593,27 +1364,27 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
           onPositionUpdate={handlePositionUpdate}
         />
 
-        {!isMobile && <ContactShadows frames={1} resolution={256} position={[0, 0.01, 0]} opacity={0.32} scale={22} blur={2.0} far={4} />}
-        <OrbitControls ref={controlsRef} enableRotate={true} enablePan={true} enableZoom={true} screenSpacePanning={true} enableDamping={true} dampingFactor={0.07} minDistance={2.8} maxDistance={32} maxPolarAngle={Math.PI / 2.02} />
+        {!isMobile && <ContactShadows frames={1} resolution={256} position={[0, -0.35, 0]} opacity={0.34} scale={24} blur={1.8} far={4} />}
+        <OrbitControls ref={controlsRef} enableRotate={true} enablePan={true} enableZoom={true} screenSpacePanning={true} enableDamping={true} dampingFactor={0.07} minDistance={2.5} maxDistance={32} maxPolarAngle={Math.PI / 2.02} />
       </Canvas>
 
       {/* 6~9. 원격 성도 · NPC 대화 · 유튜브 링크 · 엘리베이터 층 이동 모달 */}
       {selectedRemotePeer && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setSelectedRemotePeer(null)}>
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4" onClick={() => setSelectedRemotePeer(null)}>
           <div style={{ backgroundColor: '#111827', color: '#FFFFFF' }} className="w-full max-w-sm border border-pink-500/40 rounded-3xl p-5 shadow-2xl space-y-3.5 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div><span className="text-[10px] font-bold text-pink-400 block">4층 온돌 자모실 성도 교제</span><h3 className="text-base font-black">{selectedRemotePeer.name} ({selectedRemotePeer.office || '성도'})</h3></div>
-              <button onClick={() => setSelectedRemotePeer(null)} className="text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
+              <button type="button" onClick={() => setSelectedRemotePeer(null)} className="text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <button onClick={() => { triggerSocialAction('lullaby', `${selectedRemotePeer.name}님! 아기가 정말 사랑스러워요 👶🍼`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-pink-500/20 border border-pink-500/40 text-xs font-black text-pink-200 cursor-pointer">🍼 아기 축복</button>
-              <button onClick={() => { triggerSocialAction('wave', `${selectedRemotePeer.name}님 반갑습니다! 👋`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold cursor-pointer">👋 인사하기</button>
-              <button onClick={() => { triggerSocialAction('pray', `${selectedRemotePeer.name}님 가정을 위해 기도합니다 🙏`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold cursor-pointer">🙏 중보기도</button>
-              <button onClick={() => { triggerSocialAction('dance', `${selectedRemotePeer.name}님과 신나는 율동! 💃🎶`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold cursor-pointer">💃 함께 율동</button>
+              <button type="button" onClick={() => { triggerSocialAction('lullaby', `${selectedRemotePeer.name}님! 아기가 정말 사랑스러워요`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-pink-500/20 border border-pink-500/40 text-xs font-black text-pink-200 cursor-pointer">아기 축복</button>
+              <button type="button" onClick={() => { triggerSocialAction('wave', `${selectedRemotePeer.name}님 반갑습니다!`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold cursor-pointer">인사하기</button>
+              <button type="button" onClick={() => { triggerSocialAction('pray', `${selectedRemotePeer.name}님 가정을 위해 기도합니다`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold cursor-pointer">중보기도</button>
+              <button type="button" onClick={() => { triggerSocialAction('dance', `${selectedRemotePeer.name}님과 신나는 율동!`); setSelectedRemotePeer(null); }} className="p-2.5 rounded-xl bg-white/10 text-xs font-bold cursor-pointer">함께 율동</button>
             </div>
             {canPlayerBless && (
-              <button onClick={() => { triggerHolyBenediction4F(`${playerName} 목사님`, selectedRemotePeer.name, [selectedRemotePeer.x || -2.25, 0.08, selectedRemotePeer.z || 0.45]); setSelectedRemotePeer(null); }} style={{ backgroundColor: '#F59E0B', color: '#030712' }} className="w-full py-3 rounded-2xl font-black text-xs cursor-pointer">
-                ✨ [{selectedRemotePeer.name}] 가정에 축도 내리기
+              <button type="button" onClick={() => { triggerHolyBenediction4F(`${playerName} 목사님`, selectedRemotePeer.name, [selectedRemotePeer.x || -2.25, 0.08, selectedRemotePeer.z || 0.45]); setSelectedRemotePeer(null); }} style={{ backgroundColor: '#F59E0B', color: '#030712' }} className="w-full py-3 rounded-2xl font-black text-xs cursor-pointer">
+                [{selectedRemotePeer.name}] 가정에 축도 내리기
               </button>
             )}
           </div>
@@ -1621,64 +1392,64 @@ export default function MediaParents4F({ setActiveScreen, onChangeFloor, onExitH
       )}
 
       {selectedChatNpc && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-4" onClick={() => setSelectedChatNpc(null)}>
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-end sm:items-center justify-center p-3 sm:p-4" onClick={() => setSelectedChatNpc(null)}>
           <div style={{ backgroundColor: '#111827', color: '#FFFFFF' }} className="w-full max-w-md border border-emerald-500/40 rounded-3xl p-5 shadow-2xl space-y-3.5 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div><span className="text-[10.5px] font-bold text-emerald-400 block">{selectedChatNpc.role}</span><h3 className="text-sm sm:text-base font-black">{selectedChatNpc.name}</h3></div>
-              <button onClick={() => setSelectedChatNpc(null)} className="text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
+              <button type="button" onClick={() => setSelectedChatNpc(null)} className="text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
             </div>
             <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs leading-relaxed text-emerald-100">"{chatReplyText}"</div>
             {selectedChatNpc.canBless && (
-              <button onClick={() => { const pn = selectedChatNpc.name; setSelectedChatNpc(null); triggerHolyBenediction4F(pn, playerName, playerIdxRef.current); }} style={{ backgroundColor: '#F59E0B', color: '#030712' }} className="w-full py-3 rounded-2xl font-black text-xs cursor-pointer">
-                ✨ [{selectedChatNpc.name}]께 자녀·가정 축도 받기 🙏
+              <button type="button" onClick={() => { const pn = selectedChatNpc.name; setSelectedChatNpc(null); triggerHolyBenediction4F(pn, playerName, playerIdxRef.current); }} style={{ backgroundColor: '#F59E0B', color: '#030712' }} className="w-full py-3 rounded-2xl font-black text-xs cursor-pointer">
+                [{selectedChatNpc.name}]께 자녀·가정 축도 받기
               </button>
             )}
             <div className="flex gap-2">
-              <button onClick={() => { handleSitOnMat({ x: selectedChatNpc.x < 0 ? -2.25 : 3.05, z: 0.45, rotY: Math.PI, rowLabel: `${selectedChatNpc.name} 옆 온돌석` }); setSelectedChatNpc(null); }} className="flex-1 py-2.5 rounded-xl bg-emerald-500 text-stone-950 font-black text-xs cursor-pointer">🪑 옆 온돌석 앉기</button>
-              <button onClick={() => { setSelectedChatNpc(null); setIsScreenPlaying(true); }} className="py-2.5 px-3 rounded-xl bg-amber-500 text-stone-950 font-black text-xs cursor-pointer">📺 TV 켜기</button>
+              <button type="button" onClick={() => { handleSitOnMat({ x: selectedChatNpc.x < 0 ? -2.25 : 3.05, z: 0.45, rotY: Math.PI, rowLabel: `${selectedChatNpc.name} 옆 온돌석` }); setSelectedChatNpc(null); }} className="flex-1 py-2.5 rounded-xl bg-emerald-500 text-stone-950 font-black text-xs cursor-pointer">옆 온돌석 앉기</button>
+              <button type="button" onClick={() => { setSelectedChatNpc(null); setIsScreenPlaying(true); }} className="py-2.5 px-3 rounded-xl bg-amber-500 text-stone-950 font-black text-xs cursor-pointer">TV 켜기</button>
             </div>
           </div>
         </div>
       )}
 
       {showVideoModal && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setShowVideoModal(false)}>
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4" onClick={() => setShowVideoModal(false)}>
           <div style={{ backgroundColor: '#111827', color: '#FFFFFF' }} className="w-full max-w-md border border-white/20 rounded-3xl p-5 shadow-2xl space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <span className="text-sm font-black text-amber-300">{mediaMode === 'praise' ? '🎤 찬양 중계 링크 설정' : '✝️ 설교 중계 링크 설정'}</span>
-              <button onClick={() => setShowVideoModal(false)} className="text-xs text-zinc-400 cursor-pointer">✕ 닫기</button>
+              <span className="text-sm font-black text-amber-300">{mediaMode === 'praise' ? '찬양 중계 링크 설정' : '설교 중계 링크 설정'}</span>
+              <button type="button" onClick={() => setShowVideoModal(false)} className="text-xs text-zinc-400 cursor-pointer">✕ 닫기</button>
             </div>
             <input type="text" value={editTitleInput} onChange={(e) => setEditTitleInput(e.target.value)} placeholder="영상 제목" className="w-full px-3 py-2 rounded-xl bg-black border border-white/20 text-xs text-white outline-none" />
             <input type="text" value={editUrlInput} onChange={(e) => setEditUrlInput(e.target.value)} placeholder="https://youtu.be/..." className="w-full px-3 py-2 rounded-xl bg-black border border-white/20 text-xs text-white outline-none" />
             <div className="flex gap-2">
-              <button onClick={() => setShowVideoModal(false)} className="flex-1 py-2.5 rounded-xl bg-white/10 text-zinc-300 font-bold text-xs cursor-pointer">취소</button>
-              <button onClick={handleSaveYoutubeLink} className="flex-1 py-2.5 rounded-xl bg-emerald-500 text-stone-950 font-black text-xs cursor-pointer">연동하기</button>
+              <button type="button" onClick={() => setShowVideoModal(false)} className="flex-1 py-2.5 rounded-xl bg-white/10 text-zinc-300 font-bold text-xs cursor-pointer">취소</button>
+              <button type="button" onClick={handleSaveYoutubeLink} className="flex-1 py-2.5 rounded-xl bg-emerald-500 text-stone-950 font-black text-xs cursor-pointer">연동하기</button>
             </div>
           </div>
         </div>
       )}
 
       {modalZone && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setModalZone(null)}>
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4" onClick={() => setModalZone(null)}>
           <div style={{ backgroundColor: '#111827', color: '#FFFFFF' }} className="w-full max-w-md border border-white/20 rounded-3xl p-5 shadow-2xl space-y-4 text-left" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-stone-950 font-black text-xs">{modalZone.badge}</span>
-              <button onClick={() => setModalZone(null)} className="text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
+              <button type="button" onClick={() => setModalZone(null)} className="text-xs font-bold text-zinc-400 cursor-pointer">✕ 닫기</button>
             </div>
             <h3 className="text-base font-black">{modalZone.title}</h3>
             <p className="text-xs text-zinc-300 leading-relaxed">{modalZone.desc}</p>
             {modalZone.isElevator && onChangeFloor && (
               <div className="space-y-1.5 pt-1">
                 {[
-                  { fl: '1F', label: '1F 메인 로비 & 필로티 주차장' },
-                  { fl: '2F', label: '2F 좋은나무 북카페 · 목양실 · 사무실' },
-                  { fl: '3F', label: '3F 대예배당 본당' },
-                  { fl: '4F', label: '4F 영유아 예배실 · 온돌 자모실 (현재)' },
-                  { fl: '5F', label: '5F 소예배·찬양홀 · 조리실 · 댄스실' },
+                  { fl: '1F', label: '1F LEGO 메인 로비 & 필로티 주차장' },
+                  { fl: '2F', label: '2F LEGO 북카페 · 목양실 · 사무실' },
+                  { fl: '3F', label: '3F LEGO 대예배당 본당' },
+                  { fl: '4F', label: '4F LEGO 영유아 예배실 · 온돌 자모실 (현재)' },
+                  { fl: '5F', label: '5F LEGO 소예배·찬양홀 · 조리실 · 댄스실' },
                   { fl: '6F', label: '6F 다음세대 교육관 · 새가족반' },
-                  { fl: '7F', label: '7F 루프탑 하늘정원 · 좋은나무 빌리지' }
+                  { fl: '7F', label: '7F LEGO 좋은나무 브릭월드' }
                 ].map((item) => (
-                  <button key={item.fl} onClick={() => { setModalZone(null); onChangeFloor(item.fl); }} className="w-full p-2.5 rounded-xl bg-white/10 hover:bg-emerald-600 text-left text-xs font-black flex justify-between cursor-pointer">
+                  <button key={item.fl} type="button" onClick={() => { setModalZone(null); onChangeFloor(item.fl); }} className="w-full p-2.5 rounded-xl bg-white/10 hover:bg-emerald-600 text-left text-xs font-black flex justify-between cursor-pointer">
                     <span>{item.label}</span><span>이동 ➔</span>
                   </button>
                 ))}

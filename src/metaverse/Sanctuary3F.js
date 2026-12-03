@@ -1,4 +1,4 @@
-// src/metaverse/Sanctuary3F.js (PART 1 — High-Res LEGO GLB + Studio HDRI + 35 Minifigures)
+// src/metaverse/Sanctuary3F.js (PART 1 — Sculpted LEGO Minifigure 35 NPCs · ABS Clearcoat PBR · 8 Zones · Quests & Builder)
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
 import {
+  SharedChibiAvatar,
   LegoStudGrid,
   SafeLegoGlb,
   BotanicalMultiLeafPlant
@@ -45,8 +46,15 @@ const SANCTUARY_BUILD_CATALOG = [
   { id: 'goldcross', label: '황금 십자가등', cost: 25, icon: '✝️' }
 ];
 
+const ABS_PLASTIC = {
+  roughness: 0.16,
+  metalness: 0.02,
+  clearcoat: 0.86,
+  clearcoatRoughness: 0.12
+};
+
 // =====================================================================
-// 싱글톤 사운드 엔진 (엘리베이터 · 축도 · 하트 · 레고 딸깍음)
+// 1. 싱글톤 사운드 엔진 (엘리베이터 · 축도 · 하트 · 레고 딸깍음)
 // =====================================================================
 let sharedAudio3F = null;
 function getAudio3F() {
@@ -68,8 +76,8 @@ const playLegoSnapSound = () => {
     const now = ctx.currentTime;
     const osc = ctx.createOscillator(), gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(540, now);
-    osc.frequency.exponentialRampToValueAtTime(185, now + 0.045);
+    osc.frequency.setValueAtTime(560, now);
+    osc.frequency.exponentialRampToValueAtTime(190, now + 0.045);
     gain.gain.setValueAtTime(0.06, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
     osc.connect(gain); gain.connect(ctx.destination);
@@ -129,7 +137,7 @@ const playGraceHeartSound = () => {
 };
 
 // =====================================================================
-// 유튜브 ID 추출 & 설교/찬양 듀얼 연동
+// 2. 유튜브 ID 추출 & 설교/찬양 듀얼 연동
 // =====================================================================
 const parseYoutubeId = (url) => {
   if (!url || typeof url !== 'string') return '';
@@ -182,7 +190,7 @@ const getSyncedPraiseVideo = (storeDailyData = null) => {
 };
 
 // =====================================================================
-// 고해상도 선명 텍스처 생성기 (anisotropy 적용으로 비스듬한 각도도 선명)
+// 3. 고해상도 512px LEGO ABS 텍스처 생성기 (anisotropy = 8)
 // =====================================================================
 function makeCanvasTexture(drawFn, width = 512, height = 256) {
   const canvas = document.createElement('canvas');
@@ -191,7 +199,7 @@ function makeCanvasTexture(drawFn, width = 512, height = 256) {
   drawFn(ctx, width, height);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
@@ -203,12 +211,12 @@ function makeLegoWoodBrickTexture(baseHex = '#B86B2E', lineHex = '#7C4218') {
     for (let r = 0; r < rows; r++) {
       const y = r * rh;
       ctx.fillStyle = r % 2 === 0 ? baseHex : '#AA5F26';
-      ctx.fillRect(0, y + 2, w, rh - 3);
-      ctx.fillStyle = 'rgba(255,255,255,0.10)';
-      ctx.fillRect(0, y + 2, w, 2);
-      ctx.fillStyle = lineHex; ctx.fillRect(0, y, w, 2);
+      ctx.fillRect(0, y + 3, w, rh - 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(0, y + 3, w, 3);
+      ctx.fillStyle = lineHex; ctx.fillRect(0, y, w, 3);
       const off = (r % 2) * (w / 4);
-      for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 2, rh);
+      for (let x = off; x < w; x += w / 2) ctx.fillRect(x, y, 3, rh);
     }
   }, 512, 512);
 }
@@ -220,9 +228,9 @@ function makeLegoSanctuaryTileTexture() {
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         ctx.fillStyle = (r + c) % 2 === 0 ? '#3B4554' : '#333D4B';
-        ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4);
-        ctx.fillStyle = 'rgba(255,255,255,0.08)';
-        ctx.fillRect(c * step + 2, r * step + 2, step - 4, 3);
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, step - 6);
+        ctx.fillStyle = 'rgba(255,255,255,0.10)';
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, 3);
       }
     }
   }, 512, 512);
@@ -273,10 +281,10 @@ function makeHallwayMarbleTexture() {
     for (let r = 0; r < 4; r++) {
       for (let c = 0; c < 4; c++) {
         ctx.fillStyle = (r + c) % 2 === 0 ? '#F4E5C2' : '#EFE0B8';
-        ctx.fillRect(c * step + 2, r * step + 2, step - 4, step - 4);
+        ctx.fillRect(c * step + 3, r * step + 3, step - 6, step - 6);
       }
     }
-  }, 256, 256);
+  }, 512, 512);
 }
 
 function makeCrystalClearGlassTexture() {
@@ -302,7 +310,7 @@ function makeRoomSignTexture(title, subTitle, badgeColor = '#10B981') {
 }
 
 // =====================================================================
-// 통로 & 장의자 물리 충돌(AABB)
+// 4. 통로 & 장의자 물리 충돌(AABB) & 스마트 길찾기
 // =====================================================================
 const PEW_ROWS = [-2.2, -0.8, 0.6, 2.0, 3.4, 4.8];
 const PEW_COLS = [
@@ -370,7 +378,7 @@ function computeSmartPath3F(sx, sz, rawEx, rawEz) {
 }
 
 // =====================================================================
-// 3층 8대 인터랙션 존 & 35명 NPC 데이터
+// 5. 3층 8대 인터랙션 존 & 성별 분리 헤어 35명 레고 미니피규어 NPC
 // =====================================================================
 const ZONES_3F = [
   { id: 'zone_3f_offering', code: '01', subCode: '감사/기도함', name: '감사/기도함', pos: [4.25, 0, 6.25], isOfferingBox: true, badge: '01 레고 감사/기도함', title: '좋은나무교회 감사/기도함', desc: '본당 십자가 현관문 오른편 벽면에 비치된 레고 원목 감사/기도함입니다.' },
@@ -385,7 +393,7 @@ const ZONES_3F = [
 
 const PASTOR_NPC = {
   id: 'pastor_main', name: '이성현 담임목사님', role: '좋은나무교회 담임목사 · 설교 및 축도', canBless: true,
-  x: -0.2, y: 0.86, z: -5.72, rotY: 0, gender: 'male', hairStyle: 'parted', shirt: '#1E293B', pants: '#0F172A', hair: '#18181B',
+  x: -0.2, y: 0.86, z: -5.72, rotY: 0, gender: 'male', hairStyle: 'm_classic', shirt: '#1E293B', pants: '#0F172A', hair: '#18181B',
   dialogues: [
     '할렐루야! 레고 모듈러로 새로 단장한 좋은나무교회 대예배당에 오신 성도님들을 축복합니다',
     '정면 건너편 4층 투명 통유리 앞 중앙 TV로 찬양 가사와 말씀 요약이 선명하게 잘 보이네요!',
@@ -395,59 +403,59 @@ const PASTOR_NPC = {
 
 const REP_PRAYER_NPC = {
   id: 'rep_prayer_elder', name: '최장로 (대표기도)', role: '주일예배 대표기도 위원',
-  x: -4.65, y: 0.82, z: -4.88, rotY: 0.12, gender: 'male', hairStyle: 'short', shirt: '#1E3A8A', pants: '#0F172A', hair: '#64748B',
+  x: -4.65, y: 0.82, z: -4.88, rotY: 0.12, gender: 'male', hairStyle: 'm_slick', shirt: '#1E3A8A', pants: '#0F172A', hair: '#64748B',
   dialogues: ['거룩하신 하나님 아버지, 강단 왼편 미니 강대상에서 온 성도를 대표하여 간절히 기도드립니다', '담임목사님께 성령의 갑절의 능력을 부어주시고 선포되는 말씀마다 생명이 넘치게 하옵소서!']
 };
 
 const BROADCAST_ENGINEER_NPC = {
   id: 'broadcast_engineer', name: '박간사 (방송실 컨트롤)', role: '예배 미디어·음향 엔지니어',
-  x: -7.50, y: 2.96, z: 4.15, rotY: Math.PI / 2, gender: 'male', hairStyle: 'short', shirt: '#0284C7', pants: '#1E293B', hair: '#18181B',
+  x: -7.50, y: 2.96, z: 4.15, rotY: Math.PI / 2, gender: 'male', hairStyle: 'm_crop', shirt: '#0284C7', pants: '#1E293B', hair: '#18181B',
   dialogues: ['좌측 테라스 끝 레고 방송실 콘솔에서 트리플 모니터 3대와 믹서 완벽 세팅했습니다', '따뜻한 본당 조명과 4층 통유리가 어우러져 예배 실황 화면이 아주 선명하게 잘 나오네요!']
 };
 
 const PRAISE_TEAM_5_NPCS = [
-  { id: 'praise_leader', name: '전도사님 (찬양인도·통기타)', role: '좋은나무 찬양단 인도자', isLeader: true, hasAcousticGuitar: true, x: -0.95, y: 0.48, z: -3.75, rotY: 0, gender: 'male', hairStyle: 'parted', isSkirt: false, shirt: '#2563EB', pants: '#1E293B', hair: '#18181B', dialogues: ['다 함께 두 손을 높이 들고 전심으로 주님을 찬양합시다!', '저를 클릭하시면 매일예배 찬양 유튜브 영상이 바로 재생됩니다!'] },
-  { id: 'singer_m1', name: '이형제 (싱어)', role: '찬양단 테너 싱어', x: -2.55, y: 0.48, z: -3.88, rotY: 0.14, gender: 'male', hairStyle: 'short', isSkirt: false, shirt: '#38BDF8', pants: '#0F172A', hair: '#18181B', dialogues: ['주님 다시 오실 날을 소망하며 전심으로 찬양합니다'] },
-  { id: 'singer_f1', name: '박자매 (싱어)', role: '찬양단 알토 싱어', x: -1.75, y: 0.48, z: -3.85, rotY: 0.08, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#F472B6', pants: '#FBCFE8', hair: '#5C3A21', dialogues: ['주님 한 분만으로 나는 만족해~ 기쁨으로 찬양해요'] },
-  { id: 'singer_f2', name: '최자매 (싱어)', role: '찬양단 소프라노 싱어', x: 0.65, y: 0.48, z: -3.85, rotY: -0.08, gender: 'female', hairStyle: 'bob', isSkirt: true, shirt: '#FACC15', pants: '#FEF08A', hair: '#78350F', dialogues: ['소프라노 파트로 하나님의 아름다우심을 노래합니다'] },
-  { id: 'singer_m2', name: '정형제 (싱어)', role: '찬양단 베이스 싱어', x: 1.55, y: 0.48, z: -3.88, rotY: -0.14, gender: 'male', hairStyle: 'parted', isSkirt: false, shirt: '#10B981', pants: '#1E293B', hair: '#451A03', dialogues: ['드럼과 건반 반주에 맞춰 온 맘 다해 주님을 찬양합니다'] }
+  { id: 'praise_leader', name: '전도사님 (찬양인도·통기타)', role: '좋은나무 찬양단 인도자', isLeader: true, hasAcousticGuitar: true, x: -0.95, y: 0.48, z: -3.75, rotY: 0, gender: 'male', hairStyle: 'm_natural', isSkirt: false, shirt: '#2563EB', pants: '#1E293B', hair: '#18181B', dialogues: ['다 함께 두 손을 높이 들고 전심으로 주님을 찬양합시다!', '저를 클릭하시면 매일예배 찬양 유튜브 영상이 바로 재생됩니다!'] },
+  { id: 'singer_m1', name: '이형제 (싱어)', role: '찬양단 테너 싱어', x: -2.55, y: 0.48, z: -3.88, rotY: 0.14, gender: 'male', hairStyle: 'm_crop', isSkirt: false, shirt: '#38BDF8', pants: '#0F172A', hair: '#18181B', dialogues: ['주님 다시 오실 날을 소망하며 전심으로 찬양합니다'] },
+  { id: 'singer_f1', name: '박자매 (싱어)', role: '찬양단 알토 싱어', x: -1.75, y: 0.48, z: -3.85, rotY: 0.08, gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#F472B6', pants: '#FBCFE8', hair: '#5C3A21', dialogues: ['주님 한 분만으로 나는 만족해~ 기쁨으로 찬양해요'] },
+  { id: 'singer_f2', name: '최자매 (싱어)', role: '찬양단 소프라노 싱어', x: 0.65, y: 0.48, z: -3.85, rotY: -0.08, gender: 'female', hairStyle: 'f_ponytail', isSkirt: true, shirt: '#FACC15', pants: '#FEF08A', hair: '#78350F', dialogues: ['소프라노 파트로 하나님의 아름다우심을 노래합니다'] },
+  { id: 'singer_m2', name: '정형제 (싱어)', role: '찬양단 베이스 싱어', x: 1.55, y: 0.48, z: -3.88, rotY: -0.14, gender: 'male', hairStyle: 'm_classic', isSkirt: false, shirt: '#10B981', pants: '#1E293B', hair: '#451A03', dialogues: ['드럼과 건반 반주에 맞춰 온 맘 다해 주님을 찬양합니다'] }
 ];
 
 const BAND_INSTRUMENT_NPCS = [
-  { id: 'sanctuary_pianist', name: '이자매 (듀얼 키보드·신디사이저)', role: '예배 메인 건반 반주자', x: 4.15, y: 0.0, z: -2.42, rotY: Math.PI, isPianist: true, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#A855F7', pants: '#F3E8FF', hair: '#451A03', dialogues: ['우측 회중석 맨 앞 듀얼 신디사이저 자리에서 연주합니다'] },
-  { id: 'sanctuary_drummer', name: '최형제 (ATV 드럼)', role: '찬양단 메인 드러머', x: 5.25, y: 0.48, z: -5.45, rotY: -0.25, isDrummer: true, gender: 'male', hairStyle: 'short', isSkirt: false, shirt: '#EF4444', pants: '#1E293B', hair: '#18181B', dialogues: ['강단 우측 레고 드럼 매트 위에서 찬양의 리듬을 이끕니다'] }
+  { id: 'sanctuary_pianist', name: '이자매 (듀얼 키보드·신디사이저)', role: '예배 메인 건반 반주자', x: 4.15, y: 0.0, z: -2.42, rotY: Math.PI, isPianist: true, gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#A855F7', pants: '#F3E8FF', hair: '#451A03', dialogues: ['우측 회중석 맨 앞 듀얼 신디사이저 자리에서 연주합니다'] },
+  { id: 'sanctuary_drummer', name: '최형제 (ATV 드럼)', role: '찬양단 메인 드러머', x: 5.25, y: 0.48, z: -5.45, rotY: -0.25, isDrummer: true, gender: 'male', hairStyle: 'm_crop', isSkirt: false, shirt: '#EF4444', pants: '#1E293B', hair: '#18181B', dialogues: ['강단 우측 레고 드럼 매트 위에서 찬양의 리듬을 이끕니다'] }
 ];
 
 const CONGREGATION_NPCS = [
-  { id: 'elder_1', name: '김장로 (시무장로)', role: '예배위원회 시무장로', x: -5.45, z: -2.28, seated: true, gender: 'male', hairStyle: 'short', shirt: '#1E293B', pants: '#0F172A', hair: '#94A3B8', dialogues: ['아멘! 바로 앞 왼편 발판 위 대표기도석에서 올려드린 기도에 큰 은혜를 받습니다'] },
-  { id: 'elder_2', name: '이장로 (수석장로)', role: '당회 서기·수석장로', x: -4.15, z: -2.28, seated: true, gender: 'male', hairStyle: 'short', shirt: '#334155', pants: '#0F172A', hair: '#E2E8F0', dialogues: ['레고 브릭으로 꾸며진 좋은나무교회 본당이 더욱 경건하고 아늑하군요'] },
-  { id: 'elder_3', name: '박장로 (예배위원장)', role: '예배위원장 장로', x: -5.45, z: -0.88, seated: true, gender: 'male', hairStyle: 'short', shirt: '#1E3A8A', pants: '#0F172A', hair: '#CBD5E1', dialogues: ['은색 철제 십자가 현관문을 열고 들어올 때마다 마음이 경건해집니다'] },
-  { id: 'elder_4', name: '정장로 (선교위원장)', role: '국내외 선교위원장', x: -4.15, z: -0.88, seated: true, gender: 'male', hairStyle: 'short', shirt: '#27272A', pants: '#18181B', hair: '#9CA3AF', dialogues: ['아멘! 할렐루야~ 선포되는 말씀마다 생명의 역사가 일어납니다!'] },
-  { id: 'left_f1', name: '최권사', role: '마리아 여전도회 권사', x: -5.45, z: 0.52, seated: true, gender: 'female', hairStyle: 'bun', isSkirt: true, shirt: '#EC4899', pants: '#FBCFE8', hair: '#451A03', dialogues: ['주님, 우리 자녀들과 다음세대에 믿음의 복을 내려주옵소서'] },
-  { id: 'left_m1', name: '강집사 (남성도)', role: '남선교회 총무집사', x: -4.15, z: 0.52, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#0284C7', pants: '#1E293B', hair: '#1C1917', dialogues: ['왼쪽 위 4층 테라스 끝 방송실 장비들이 정말 멋지게 갖춰져 있네요'] },
-  { id: 'left_f2', name: '윤권사', role: '권사회 부회장', x: -5.35, z: 1.92, seated: true, gender: 'female', hairStyle: 'bob', isSkirt: true, shirt: '#0D9488', pants: '#CCFBF1', hair: '#18181B', dialogues: ['성경책을 펴고 오늘 주실 말씀의 은혜를 사모합니다'] },
-  { id: 'left_m2', name: '장집사', role: '안수집사회 회원', x: -4.20, z: 3.32, seated: true, gender: 'male', hairStyle: 'short', shirt: '#4F46E5', pants: '#1E293B', hair: '#27272A', dialogues: ['할렐루야! 주일마다 성도님들과 함께 예배드림이 가장 큰 기쁨입니다.'] },
-  { id: 'center_f1', name: '한권사 (여전도회)', role: '루디아 여전도회 회장', x: -1.05, z: -2.28, seated: true, gender: 'female', hairStyle: 'bun', isSkirt: true, shirt: '#A855F7', pants: '#E9D5FF', hair: '#5C3A21', dialogues: ['아멘! 강대상 바로 앞 중앙 1열에서 말씀을 들으니 은혜가 배가 되네요'] },
-  { id: 'center_m1', name: '윤안수집사 (남선교회)', role: '안수집사회 부회장', x: 0.85, z: -2.28, seated: true, gender: 'male', hairStyle: 'short', shirt: '#0D9488', pants: '#1E293B', hair: '#27272A', dialogues: ['할렐루야! 온 가족이 함께 본당에서 예배드리니 참 기쁩니다.'] },
-  { id: 'center_f2', name: '서자매 (청년부)', role: '여호수아 청년부 리더', x: -0.95, z: -0.88, seated: true, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#F43F5E', pants: '#FECDD3', hair: '#78350F', dialogues: ['찬양 인도 따라 부르는데 마음이 뜨거워져요'] },
-  { id: 'center_m2', name: '조형제 (청년부)', role: '청년부 새가족팀', x: 0.95, z: -0.88, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#22C55E', pants: '#1E293B', hair: '#18181B', dialogues: ['찬양팀과 목사님 말씀에 청년부 모두가 큰 힘을 얻습니다!'] },
-  { id: 'center_f3', name: '김집사 (새가족환영)', role: '새가족부 섬김이', x: -1.15, z: 0.52, seated: true, gender: 'female', hairStyle: 'bob', isSkirt: true, shirt: '#F59E0B', pants: '#FDE68A', hair: '#5C3A21', dialogues: ['새가족 환영석 바로 옆자리라 새가족분들과 반갑게 인사 나눴어요'] },
-  { id: 'center_f4', name: '임집사 (여성도)', role: '3교구 구역장', x: -0.95, z: 1.92, seated: true, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#EC4899', pants: '#FCE7F3', hair: '#451A03', dialogues: ['오른편 뒤쪽 벽 감사/기도함에 넣은 가정의 기도제목이 꼭 응답되길 소망합니다'] },
-  { id: 'center_m3', name: '송성도 (남성도)', role: '좋은나무 성도', x: 0.95, z: 1.92, seated: true, gender: 'male', hairStyle: 'short', shirt: '#3B82F6', pants: '#1E293B', hair: '#27272A', dialogues: ['아멘! 한 주간 세상에서 지친 마음이 말씀으로 새 힘을 얻습니다'] },
-  { id: 'center_m4', name: '백집사', role: '찬양대원', x: -0.85, z: 3.32, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#0284C7', pants: '#1E293B', hair: '#18181B', dialogues: ['4층 통유리가 투명한 크리스탈 글라스라 위층 자모실까지 훤히 다 보이네요!'] },
-  { id: 'center_f5', name: '노권사', role: '중보기도팀', x: 0.90, z: 4.72, seated: true, gender: 'female', hairStyle: 'bun', isSkirt: true, shirt: '#8B5CF6', pants: '#EDE9FE', hair: '#451A03', dialogues: ['뒤쪽 자리에서도 목사님 말씀이 귀에 쏙쏙 들어옵니다'] },
-  { id: 'right_f1', name: '오권사', role: '중보기도팀 권사', x: 4.05, z: -0.88, seated: true, gender: 'female', hairStyle: 'bun', isSkirt: true, shirt: '#14B8A6', pants: '#CCFBF1', hair: '#451A03', dialogues: ['오른쪽 앞자리는 듀얼 신디사이저 반주자랑 드럼 연주가 한눈에 보여요'] },
-  { id: 'right_m1', name: '신집사 (남성도)', role: '찬양위원회 집사', x: 5.35, z: -0.88, seated: true, gender: 'male', hairStyle: 'parted', shirt: '#6366F1', pants: '#1E293B', hair: '#18181B', dialogues: ['따뜻한 벽면 랜턴과 트러스 조명이 은은하게 퍼지니 성전이 더욱 거룩합니다'] },
-  { id: 'right_f2', name: '유자매 (여성도)', role: '주일학교 교사', x: 4.15, z: 0.52, seated: true, gender: 'female', hairStyle: 'long_wave', isSkirt: true, shirt: '#EC4899', pants: '#FCE7F3', hair: '#5C3A21', dialogues: ['아멘! 목사님 말씀 한 구절 한 구절이 제게 주시는 음성 같습니다.'] },
-  { id: 'right_m2', name: '황성도 (남성도)', role: '새가족부 성도', x: 5.35, z: 1.92, seated: true, gender: 'male', hairStyle: 'short', shirt: '#EAB308', pants: '#1E293B', hair: '#451A03', dialogues: ['할렐루야! 우리 좋은나무교회 공동체가 날마다 부흥하길 기도합니다.'] },
-  { id: 'right_f3', name: '배집사 (여성도)', role: '친교봉사팀 집사', x: 4.05, z: 3.32, seated: true, gender: 'female', hairStyle: 'bob', isSkirt: true, shirt: '#8B5CF6', pants: '#EDE9FE', hair: '#27272A', dialogues: ['예배 끝나고 2층 북카페에서 성도님들과 시원한 아메리카노 마시며 교제해요'] },
-  { id: 'pastor_choi_3f', name: '최수경 목사님 (축도·중보)', role: '좋은나무교회 목사 · 예배 및 축도 사역', canBless: true, x: AISLE_X_RIGHT, z: 5.85, rotY: Math.PI, seated: false, gender: 'female', hairStyle: 'bob', isSkirt: true, autoWave: true, shirt: '#4F46E5', pants: '#E0E7FF', hair: '#3F2305', dialogues: ['사랑하는 성도님! 3층 레고 대예배당에 오신 것을 주님의 이름으로 축복합니다'] },
-  { id: 'usher_door_left', name: '홍권사 (현관 안내위원)', role: '본당 십자가 현관문 안내팀장', x: -1.75, z: 6.55, rotY: Math.PI, seated: false, gender: 'female', hairStyle: 'bob', isSkirt: true, autoWave: true, shirt: '#E11D48', pants: '#FFE4E6', hair: '#451A03', dialogues: ['할렐루야! 은색 스틸 십자가 현관문을 열고 들어오시는 성도님들 환영합니다'] },
-  { id: 'usher_door_right', name: '구집사 (현관 안내위원)', role: '본당 예배 안내위원', x: 1.75, z: 6.55, rotY: Math.PI, seated: false, gender: 'male', hairStyle: 'parted', autoWave: true, shirt: '#1E3A8A', pants: '#0F172A', hair: '#18181B', dialogues: ['현관문 너머 복도 중앙에 전 층(1F~7F)으로 이동하는 스테인리스 엘리베이터가 있습니다!'] }
+  { id: 'elder_1', name: '김장로 (시무장로)', role: '예배위원회 시무장로', x: -5.45, z: -2.28, seated: true, gender: 'male', hairStyle: 'm_slick', shirt: '#1E293B', pants: '#0F172A', hair: '#94A3B8', dialogues: ['아멘! 바로 앞 왼편 발판 위 대표기도석에서 올려드린 기도에 큰 은혜를 받습니다'] },
+  { id: 'elder_2', name: '이장로 (수석장로)', role: '당회 서기·수석장로', x: -4.15, z: -2.28, seated: true, gender: 'male', hairStyle: 'm_classic', shirt: '#334155', pants: '#0F172A', hair: '#E2E8F0', dialogues: ['레고 브릭으로 꾸며진 좋은나무교회 본당이 더욱 경건하고 아늑하군요'] },
+  { id: 'elder_3', name: '박장로 (예배위원장)', role: '예배위원장 장로', x: -5.45, z: -0.88, seated: true, gender: 'male', hairStyle: 'm_crop', shirt: '#1E3A8A', pants: '#0F172A', hair: '#CBD5E1', dialogues: ['은색 철제 십자가 현관문을 열고 들어올 때마다 마음이 경건해집니다'] },
+  { id: 'elder_4', name: '정장로 (선교위원장)', role: '국내외 선교위원장', x: -4.15, z: -0.88, seated: true, gender: 'male', hairStyle: 'm_slick', shirt: '#27272A', pants: '#18181B', hair: '#9CA3AF', dialogues: ['아멘! 할렐루야~ 선포되는 말씀마다 생명의 역사가 일어납니다!'] },
+  { id: 'left_f1', name: '최권사', role: '마리아 여전도회 권사', x: -5.45, z: 0.52, seated: true, gender: 'female', hairStyle: 'f_bun', isSkirt: true, shirt: '#EC4899', pants: '#FBCFE8', hair: '#451A03', dialogues: ['주님, 우리 자녀들과 다음세대에 믿음의 복을 내려주옵소서'] },
+  { id: 'left_m1', name: '강집사 (남성도)', role: '남선교회 총무집사', x: -4.15, z: 0.52, seated: true, gender: 'male', hairStyle: 'm_classic', shirt: '#0284C7', pants: '#1E293B', hair: '#1C1917', dialogues: ['왼쪽 위 4층 테라스 끝 방송실 장비들이 정말 멋지게 갖춰져 있네요'] },
+  { id: 'left_f2', name: '윤권사', role: '권사회 부회장', x: -5.35, z: 1.92, seated: true, gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#0D9488', pants: '#CCFBF1', hair: '#18181B', dialogues: ['성경책을 펴고 오늘 주실 말씀의 은혜를 사모합니다'] },
+  { id: 'left_m2', name: '장집사', role: '안수집사회 회원', x: -4.20, z: 3.32, seated: true, gender: 'male', hairStyle: 'm_natural', shirt: '#4F46E5', pants: '#1E293B', hair: '#27272A', dialogues: ['할렐루야! 주일마다 성도님들과 함께 예배드림이 가장 큰 기쁨입니다.'] },
+  { id: 'center_f1', name: '한권사 (여전도회)', role: '루디아 여전도회 회장', x: -1.05, z: -2.28, seated: true, gender: 'female', hairStyle: 'f_bun', isSkirt: true, shirt: '#A855F7', pants: '#E9D5FF', hair: '#5C3A21', dialogues: ['아멘! 강대상 바로 앞 중앙 1열에서 말씀을 들으니 은혜가 배가 되네요'] },
+  { id: 'center_m1', name: '윤안수집사 (남선교회)', role: '안수집사회 부회장', x: 0.85, z: -2.28, seated: true, gender: 'male', hairStyle: 'm_crop', shirt: '#0D9488', pants: '#1E293B', hair: '#27272A', dialogues: ['할렐루야! 온 가족이 함께 본당에서 예배드리니 참 기쁩니다.'] },
+  { id: 'center_f2', name: '서자매 (청년부)', role: '여호수아 청년부 리더', x: -0.95, z: -0.88, seated: true, gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#F43F5E', pants: '#FECDD3', hair: '#78350F', dialogues: ['찬양 인도 따라 부르는데 마음이 뜨거워져요'] },
+  { id: 'center_m2', name: '조형제 (청년부)', role: '청년부 새가족팀', x: 0.95, z: -0.88, seated: true, gender: 'male', hairStyle: 'm_natural', shirt: '#22C55E', pants: '#1E293B', hair: '#18181B', dialogues: ['찬양팀과 목사님 말씀에 청년부 모두가 큰 힘을 얻습니다!'] },
+  { id: 'center_f3', name: '김집사 (새가족환영)', role: '새가족부 섬김이', x: -1.15, z: 0.52, seated: true, gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#F59E0B', pants: '#FDE68A', hair: '#5C3A21', dialogues: ['새가족 환영석 바로 옆자리라 새가족분들과 반갑게 인사 나눴어요'] },
+  { id: 'center_f4', name: '임집사 (여성도)', role: '3교구 구역장', x: -0.95, z: 1.92, seated: true, gender: 'female', hairStyle: 'f_ponytail', isSkirt: true, shirt: '#EC4899', pants: '#FCE7F3', hair: '#451A03', dialogues: ['오른편 뒤쪽 벽 감사/기도함에 넣은 가정의 기도제목이 꼭 응답되길 소망합니다'] },
+  { id: 'center_m3', name: '송성도 (남성도)', role: '좋은나무 성도', x: 0.95, z: 1.92, seated: true, gender: 'male', hairStyle: 'm_crop', shirt: '#3B82F6', pants: '#1E293B', hair: '#27272A', dialogues: ['아멘! 한 주간 세상에서 지친 마음이 말씀으로 새 힘을 얻습니다'] },
+  { id: 'center_m4', name: '백집사', role: '찬양대원', x: -0.85, z: 3.32, seated: true, gender: 'male', hairStyle: 'm_classic', shirt: '#0284C7', pants: '#1E293B', hair: '#18181B', dialogues: ['4층 통유리가 투명한 크리스탈 글라스라 위층 자모실까지 훤히 다 보이네요!'] },
+  { id: 'center_f5', name: '노권사', role: '중보기도팀', x: 0.90, z: 4.72, seated: true, gender: 'female', hairStyle: 'f_bun', isSkirt: true, shirt: '#8B5CF6', pants: '#EDE9FE', hair: '#451A03', dialogues: ['뒤쪽 자리에서도 목사님 말씀이 귀에 쏙쏙 들어옵니다'] },
+  { id: 'right_f1', name: '오권사', role: '중보기도팀 권사', x: 4.05, z: -0.88, seated: true, gender: 'female', hairStyle: 'f_bob', isSkirt: true, shirt: '#14B8A6', pants: '#CCFBF1', hair: '#451A03', dialogues: ['오른쪽 앞자리는 듀얼 신디사이저 반주자랑 드럼 연주가 한눈에 보여요'] },
+  { id: 'right_m1', name: '신집사 (남성도)', role: '찬양위원회 집사', x: 5.35, z: -0.88, seated: true, gender: 'male', hairStyle: 'm_classic', shirt: '#6366F1', pants: '#1E293B', hair: '#18181B', dialogues: ['따뜻한 벽면 랜턴과 트러스 조명이 은은하게 퍼지니 성전이 더욱 거룩합니다'] },
+  { id: 'right_f2', name: '유자매 (여성도)', role: '주일학교 교사', x: 4.15, z: 0.52, seated: true, gender: 'female', hairStyle: 'f_long', isSkirt: true, shirt: '#EC4899', pants: '#FCE7F3', hair: '#5C3A21', dialogues: ['아멘! 목사님 말씀 한 구절 한 구절이 제게 주시는 음성 같습니다.'] },
+  { id: 'right_m2', name: '황성도 (남성도)', role: '새가족부 성도', x: 5.35, z: 1.92, seated: true, gender: 'male', hairStyle: 'm_crop', shirt: '#EAB308', pants: '#1E293B', hair: '#451A03', dialogues: ['할렐루야! 우리 좋은나무교회 공동체가 날마다 부흥하길 기도합니다.'] },
+  { id: 'right_f3', name: '배집사 (여성도)', role: '친교봉사팀 집사', x: 4.05, z: 3.32, seated: true, gender: 'female', hairStyle: 'f_ponytail', isSkirt: true, shirt: '#8B5CF6', pants: '#EDE9FE', hair: '#27272A', dialogues: ['예배 끝나고 2층 북카페에서 성도님들과 시원한 아메리카노 마시며 교제해요'] },
+  { id: 'pastor_choi_3f', name: '최수경 목사님 (축도·중보)', role: '좋은나무교회 목사 · 예배 및 축도 사역', canBless: true, x: AISLE_X_RIGHT, z: 5.85, rotY: Math.PI, seated: false, gender: 'female', hairStyle: 'f_bob', isSkirt: true, autoWave: true, shirt: '#4F46E5', pants: '#E0E7FF', hair: '#3F2305', dialogues: ['사랑하는 성도님! 3층 레고 대예배당에 오신 것을 주님의 이름으로 축복합니다'] },
+  { id: 'usher_door_left', name: '홍권사 (현관 안내위원)', role: '본당 십자가 현관문 안내팀장', x: -1.75, z: 6.55, rotY: Math.PI, seated: false, gender: 'female', hairStyle: 'f_bun', isSkirt: true, autoWave: true, shirt: '#E11D48', pants: '#FFE4E6', hair: '#451A03', dialogues: ['할렐루야! 은색 스틸 십자가 현관문을 열고 들어오시는 성도님들 환영합니다'] },
+  { id: 'usher_door_right', name: '구집사 (현관 안내위원)', role: '본당 예배 안내위원', x: 1.75, z: 6.55, rotY: Math.PI, seated: false, gender: 'male', hairStyle: 'm_classic', autoWave: true, shirt: '#1E3A8A', pants: '#0F172A', hair: '#18181B', dialogues: ['현관문 너머 복도 중앙에 전 층(1F~7F)으로 이동하는 스테인리스 엘리베이터가 있습니다!'] }
 ];
 
 // =====================================================================
-// 일일 퀘스트(!) 마커 & GLB 연동 레고 성전 꾸미기 소품 6종
+// 6. 퀘스트(!) 마커 · 레고 성전 꾸미기 소품 6종 · 통기타 소품 · 홀리라이트
 // =====================================================================
 function QuestExclamationMarker({ position, completed = false }) {
   const ref = useRef();
@@ -480,8 +488,8 @@ function SanctuaryPlacedProp3D({ prop, isBuilderMode, onRemove }) {
           scale={0.75}
           fallback={
             <group>
-              <RoundedBox args={[0.32, 0.10, 0.32]} position={[0, 0.05, 0]} radius={0.015}><meshStandardMaterial color="#27272A" roughness={0.2} /></RoundedBox>
-              <mesh position={[0, 0.56, 0]}><cylinderGeometry args={[0.05, 0.05, 0.96, 8]} /><meshStandardMaterial color="#78350F" roughness={0.2} /></mesh>
+              <RoundedBox args={[0.32, 0.10, 0.32]} position={[0, 0.05, 0]} radius={0.015}><meshPhysicalMaterial color="#27272A" {...ABS_PLASTIC} /></RoundedBox>
+              <mesh position={[0, 0.56, 0]}><cylinderGeometry args={[0.05, 0.05, 0.96, 8]} /><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></mesh>
               <RoundedBox args={[0.28, 0.32, 0.28]} position={[0, 1.16, 0]} radius={0.02}><meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={1.4} /></RoundedBox>
             </group>
           }
@@ -495,9 +503,20 @@ function SanctuaryPlacedProp3D({ prop, isBuilderMode, onRemove }) {
   );
 }
 
-// =====================================================================
-// 축도 홀리라이트 · 스마트 컷어웨이 · 홀로그램 마커
-// =====================================================================
+function LegoAcousticGuitarAccessory({ position = [0.02, 0.48, 0.16], rotation = [0, 0, -0.45] }) {
+  return (
+    <group position={position} rotation={rotation}>
+      <RoundedBox args={[0.30, 0.21, 0.06]} position={[0, 0, 0]} radius={0.02} castShadow>
+        <meshPhysicalMaterial color="#D97706" {...ABS_PLASTIC} />
+      </RoundedBox>
+      <mesh position={[0.04, 0, 0.032]}><circleGeometry args={[0.042, 10]} /><meshBasicMaterial color="#18181B" /></mesh>
+      <RoundedBox args={[0.40, 0.04, 0.025]} position={[0.27, 0.0, 0.01]} radius={0.008} castShadow>
+        <meshPhysicalMaterial color="#5C3418" {...ABS_PLASTIC} />
+      </RoundedBox>
+    </group>
+  );
+}
+
 function HolyLightBeamEffect3F({ targetPos, pastorName, targetName }) {
   const beamRef = useRef(), ring1Ref = useRef(), ring2Ref = useRef(), particlesRef = useRef();
   const blessingBannerTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
@@ -592,294 +611,8 @@ function HologramZoneMarker({ zone, isSelected, onSelect }) {
 // ==================== PART 2 시작 ====================
 
 // =====================================================================
-// 3층 본당 전용 정통 레고 미니피겨 (35명 NPC · 찬양/연주/설교/기도 모션)
+// 7. 원격 멀티플레이어 성형 레고 미니피규어 · 십자가 현관문 · 엘리베이터 · 조명 트러스
 // =====================================================================
-function HighQualityAcousticGuitar({ position = [0.02, 0.44, 0.14], rotation = [0, 0, -0.52] }) {
-  return (
-    <group position={position} rotation={rotation}>
-      <RoundedBox args={[0.32, 0.22, 0.06]} position={[0, -0.02, 0]} radius={0.02} castShadow>
-        <meshStandardMaterial color="#D97706" roughness={0.16} />
-      </RoundedBox>
-      <mesh position={[0.04, -0.02, 0.032]}><circleGeometry args={[0.045, 10]} /><meshBasicMaterial color="#18181B" /></mesh>
-      <RoundedBox args={[0.42, 0.04, 0.025]} position={[0.28, 0.0, 0.01]} radius={0.008} castShadow>
-        <meshStandardMaterial color="#5C3418" roughness={0.2} />
-      </RoundedBox>
-    </group>
-  );
-}
-
-function wrapKoreanSpeechText(text, maxCharsPerLine = 19) {
-  if (!text) return [];
-  const words = text.split(' ');
-  const lines = [];
-  let current = '';
-  words.forEach((word) => {
-    const candidate = current ? `${current} ${word}` : word;
-    if (candidate.length > maxCharsPerLine) {
-      if (current) lines.push(current);
-      if (word.length > maxCharsPerLine) { lines.push(word.slice(0, maxCharsPerLine)); current = word.slice(maxCharsPerLine); }
-      else current = word;
-    } else current = candidate;
-  });
-  if (current) lines.push(current);
-  return lines.slice(0, 3);
-}
-
-function CharacterHairStyle({ style = 'short', hairColor = '#27272A' }) {
-  if (style === 'long_wave') {
-    return (
-      <group>
-        <RoundedBox args={[0.38, 0.14, 0.36]} position={[0, 0.15, -0.02]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.10, 0.36, 0.24]} position={[-0.17, -0.04, -0.04]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.10, 0.36, 0.24]} position={[0.17, -0.04, -0.04]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.36, 0.38, 0.12]} position={[0, -0.05, -0.16]} radius={0.04} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-      </group>
-    );
-  }
-  if (style === 'bob') {
-    return (
-      <group>
-        <RoundedBox args={[0.38, 0.14, 0.36]} position={[0, 0.15, -0.01]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.09, 0.24, 0.22]} position={[-0.17, 0.01, -0.02]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.09, 0.24, 0.22]} position={[0.17, 0.01, -0.02]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.36, 0.24, 0.11]} position={[0, 0.01, -0.15]} radius={0.03} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-      </group>
-    );
-  }
-  if (style === 'bun') {
-    return (
-      <group>
-        <RoundedBox args={[0.36, 0.13, 0.35]} position={[0, 0.15, -0.02]} radius={0.05} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <mesh position={[0, 0.26, -0.10]} castShadow><sphereGeometry args={[0.11, 10, 10]} /><meshStandardMaterial color={hairColor} roughness={0.16} /></mesh>
-      </group>
-    );
-  }
-  if (style === 'parted') {
-    return (
-      <group>
-        <RoundedBox args={[0.36, 0.13, 0.34]} position={[0, 0.15, -0.02]} radius={0.045} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.20, 0.08, 0.12]} position={[-0.07, 0.16, 0.13]} rotation={[0, 0, 0.18]} radius={0.025}><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-        <RoundedBox args={[0.16, 0.07, 0.12]} position={[0.09, 0.16, 0.13]} rotation={[0, 0, -0.15]} radius={0.025}><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-      </group>
-    );
-  }
-  return (
-    <group>
-      <RoundedBox args={[0.36, 0.12, 0.34]} position={[0, 0.145, -0.02]} radius={0.04} castShadow><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-      <RoundedBox args={[0.34, 0.12, 0.10]} position={[0, 0.06, -0.15]} radius={0.02}><meshStandardMaterial color={hairColor} roughness={0.16} /></RoundedBox>
-    </group>
-  );
-}
-
-function SmoothChibiAvatar({
-  position = [0, 0, 0], targetPosition = null, rotationY = 0,
-  isWalking = false, isSeated = false, isPraiseTeam = false, isPastor = false, isDrummer = false,
-  isPianist = false, isGuitarist = false, gender = 'male', hairStyle = 'short', isSkirt = false,
-  autoWave = false, hasSunglasses = false, emote = null, shirtColor = '#F2CD37', pantsColor = '#0055BF',
-  hairColor = '#B45309', nameTagTexture = null, speechBubbleText = null,
-  onClick = null, seedOffset = 0
-}) {
-  const outerGroupRef = useRef();
-  const rootRef = useRef();
-  const headGroupRef = useRef();
-  const eyesOpenGroupRef = useRef();
-  const mouthRef = useRef();
-  const leftArmRef = useRef();
-  const rightArmRef = useRef();
-  const leftLegRef = useRef();
-  const rightLegRef = useRef();
-
-  const isFemale = gender === 'female' || isSkirt;
-  const legoYellow = '#F2CD37';
-  const isPraying = emote === 'pray';
-  const isHappyEyes = emote === 'dance' || emote === 'praise' || isPraiseTeam;
-  const isTalking = Boolean(speechBubbleText);
-
-  const bubbleData = useMemo(() => {
-    if (!speechBubbleText) return null;
-    const colonIdx = speechBubbleText.indexOf(':');
-    const speakerName = colonIdx > -1 ? speechBubbleText.slice(0, colonIdx).trim() : '';
-    const bodyText = colonIdx > -1 ? speechBubbleText.slice(colonIdx + 1).trim() : speechBubbleText;
-    const wrappedLines = wrapKoreanSpeechText(bodyText, 19);
-
-    const tex = makeCanvasTexture((ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
-      ctx.beginPath(); ctx.roundRect(14, 10, w - 28, h - 34, 28); ctx.fill();
-      ctx.lineWidth = 5; ctx.strokeStyle = '#10B981'; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(w / 2 - 14, h - 24); ctx.lineTo(w / 2 + 14, h - 24); ctx.lineTo(w / 2, h - 4); ctx.closePath();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.98)'; ctx.fill(); ctx.stroke();
-      ctx.textAlign = 'center';
-      let startY = speakerName ? 44 : 54;
-      if (speakerName) { ctx.fillStyle = '#059669'; ctx.font = '900 22px sans-serif'; ctx.fillText(speakerName, w / 2, startY); startY += 32; }
-      ctx.fillStyle = '#0F172A'; ctx.font = '800 24px sans-serif';
-      wrappedLines.forEach((line, idx) => ctx.fillText(line, w / 2, startY + idx * 30));
-    }, 500, 165);
-    return { tex, planeW: 1.82, planeH: 0.59 };
-  }, [speechBubbleText]);
-
-  useEffect(() => () => { if (bubbleData?.tex) bubbleData.tex.dispose(); }, [bubbleData]);
-
-  useFrame(({ clock }, delta) => {
-    const t = clock.elapsedTime + seedOffset;
-    let walkingNow = isWalking;
-
-    if (targetPosition && outerGroupRef.current) {
-      const curX = outerGroupRef.current.position.x, curZ = outerGroupRef.current.position.z;
-      if (Math.hypot(targetPosition[0] - curX, targetPosition[2] - curZ) > 0.03) {
-        walkingNow = true;
-        outerGroupRef.current.position.x = THREE.MathUtils.lerp(curX, targetPosition[0], delta * 7.5);
-        outerGroupRef.current.position.z = THREE.MathUtils.lerp(curZ, targetPosition[2], delta * 7.5);
-      }
-      outerGroupRef.current.rotation.y = THREE.MathUtils.lerp(outerGroupRef.current.rotation.y, rotationY, delta * 8.0);
-    }
-
-    if (isPraiseTeam && outerGroupRef.current) outerGroupRef.current.position.x = position[0] + Math.sin(t * 2.8) * 0.05;
-
-    if (eyesOpenGroupRef.current) {
-      const blinkCycle = t % 3.6;
-      eyesOpenGroupRef.current.scale.y = THREE.MathUtils.lerp(eyesOpenGroupRef.current.scale.y, blinkCycle > 3.46 ? 0.08 : 1.0, 0.45);
-    }
-    if (mouthRef.current) {
-      mouthRef.current.scale.y = isTalking ? 0.8 + Math.abs(Math.sin(t * 14)) * 1.1 : isHappyEyes ? 1.4 : 1.0;
-    }
-
-    const seatedNow = isSeated || isDrummer || isPianist;
-
-    if (leftLegRef.current && rightLegRef.current) {
-      if (seatedNow) {
-        leftLegRef.current.rotation.x = -Math.PI / 2; rightLegRef.current.rotation.x = -Math.PI / 2;
-        leftLegRef.current.position.set(-0.085, 0.26, 0.12); rightLegRef.current.position.set(0.085, 0.26, 0.12);
-      } else if (emote === 'dance') {
-        const kick = Math.sin(t * 14) * 0.65;
-        leftLegRef.current.rotation.x = kick; rightLegRef.current.rotation.x = -kick;
-        leftLegRef.current.position.set(-0.085, 0.28, 0); rightLegRef.current.position.set(0.085, 0.28, 0);
-      } else if (walkingNow) {
-        const sw = Math.sin(t * 10.0) * 0.60;
-        leftLegRef.current.rotation.x = sw; rightLegRef.current.rotation.x = -sw;
-        leftLegRef.current.position.set(-0.085, 0.28, 0); rightLegRef.current.position.set(0.085, 0.28, 0);
-      } else {
-        leftLegRef.current.rotation.x = 0; rightLegRef.current.rotation.x = 0;
-        leftLegRef.current.position.set(-0.085, 0.28, 0); rightLegRef.current.position.set(0.085, 0.28, 0);
-      }
-    }
-
-    if (leftArmRef.current && rightArmRef.current) {
-      if (emote === 'bless') { leftArmRef.current.rotation.set(-2.1, 0, 0.25); rightArmRef.current.rotation.set(-2.1, 0, -0.25); }
-      else if (isPraying) { leftArmRef.current.rotation.set(-1.15, 0, -0.35); rightArmRef.current.rotation.set(-1.15, 0, 0.35); }
-      else if (emote === 'dance') { leftArmRef.current.rotation.set(0, 0, 2.4 + Math.sin(t * 12) * 0.45); rightArmRef.current.rotation.set(0, 0, -2.4 + Math.cos(t * 12) * 0.45); }
-      else if (emote === 'praise') { leftArmRef.current.rotation.set(0.15, 0, 2.75); rightArmRef.current.rotation.set(0.15, 0, -2.75); }
-      else if (isPastor) { rightArmRef.current.rotation.set(0.35, 0, -1.9 + Math.sin(t * 3.2) * 0.25); leftArmRef.current.rotation.set(-0.35 + Math.cos(t * 2.4) * 0.12, 0, 0.12); }
-      else if (isDrummer) { leftArmRef.current.rotation.set(-1.05 + Math.sin(t * 15) * 0.42, 0, 0.15); rightArmRef.current.rotation.set(-1.05 + Math.cos(t * 15) * 0.42, 0, -0.15); }
-      else if (isPianist) { leftArmRef.current.rotation.set(-0.82 + Math.sin(t * 8.5) * 0.16, 0, 0.15); rightArmRef.current.rotation.set(-0.82 + Math.cos(t * 8.5) * 0.16, 0, -0.15); }
-      else if (isGuitarist) { leftArmRef.current.rotation.set(-0.85, 0, 0.35); rightArmRef.current.rotation.set(-0.78 + Math.sin(t * 12) * 0.22, 0, -0.22); }
-      else if (isPraiseTeam) { leftArmRef.current.rotation.set(0.25, 0, 2.35 + Math.sin(t * 4.5) * 0.28); rightArmRef.current.rotation.set(-0.65 + Math.cos(t * 4.5) * 0.12, 0, -0.12); }
-      else if (emote === 'wave' || autoWave) { rightArmRef.current.rotation.set(0.2, 0, -2.35 + Math.sin(t * 10) * 0.32); leftArmRef.current.rotation.set(0, 0, 0.12); }
-      else if (seatedNow) { leftArmRef.current.rotation.set(-0.48, 0, 0.1); rightArmRef.current.rotation.set(-0.48, 0, -0.1); }
-      else if (walkingNow) { const sw = Math.sin(t * 10.0) * 0.50; leftArmRef.current.rotation.set(-sw, 0, 0.12); rightArmRef.current.rotation.set(sw, 0, -0.12); }
-      else { leftArmRef.current.rotation.set(0, 0, 0.12); rightArmRef.current.rotation.set(0, 0, -0.12); }
-    }
-
-    if (headGroupRef.current) {
-      if (isPraying) headGroupRef.current.rotation.set(0.28, 0, 0);
-      else headGroupRef.current.rotation.set(0, Math.cos(t * 1.5) * 0.08, 0);
-    }
-
-    if (rootRef.current) {
-      const jump = emote === 'dance' ? Math.abs(Math.sin(t * 12)) * 0.16 : 0;
-      const bounce = (walkingNow || isPraiseTeam) && !seatedNow ? Math.abs(Math.sin(t * (isPraiseTeam ? 5.2 : 10.0))) * 0.042 : 0;
-      rootRef.current.position.y = (seatedNow ? 0.17 : 0) + bounce + jump;
-      rootRef.current.position.z = isSeated ? 0.05 : 0;
-      rootRef.current.rotation.y = emote === 'dance' ? Math.sin(t * 6) * 0.45 : 0;
-    }
-  });
-
-  const seatedNow = isSeated || isDrummer || isPianist;
-
-  return (
-    <group ref={outerGroupRef} position={position} rotation={[0, rotationY, 0]} onClick={onClick}>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]}><circleGeometry args={[0.25, 14]} /><meshBasicMaterial color="#0F172A" transparent opacity={0.22} /></mesh>
-      <group ref={rootRef}>
-        <RoundedBox args={[0.31, 0.08, 0.17]} position={[0, 0.30, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
-
-        {isFemale && !seatedNow ? (
-          <mesh position={[0, 0.14, 0]} castShadow><cylinderGeometry args={[0.16, 0.21, 0.28, 4]} rotation={[0, Math.PI / 4, 0]} /><meshStandardMaterial color={pantsColor} roughness={0.18} /></mesh>
-        ) : (
-          <>
-            <group ref={leftLegRef} position={[-0.085, 0.28, 0]}>
-              <RoundedBox args={[0.135, 0.28, 0.15]} position={[0, -0.14, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.135, 0.07, 0.19]} position={[0, -0.245, 0.025]} radius={0.012} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
-            </group>
-            <group ref={rightLegRef} position={[0.085, 0.28, 0]}>
-              <RoundedBox args={[0.135, 0.28, 0.15]} position={[0, -0.14, 0]} radius={0.015} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.135, 0.07, 0.19]} position={[0, -0.245, 0.025]} radius={0.012} castShadow><meshStandardMaterial color={pantsColor} roughness={0.18} /></RoundedBox>
-            </group>
-          </>
-        )}
-
-        <RoundedBox args={[0.32, 0.33, 0.18]} position={[0, 0.50, 0]} radius={0.025} castShadow receiveShadow><meshStandardMaterial color={shirtColor} roughness={0.16} /></RoundedBox>
-        <mesh position={[0, 0.62, 0.092]} rotation={[0, 0, Math.PI]}><coneGeometry args={[0.055, 0.09, 3]} /><meshStandardMaterial color="#FFFFFF" roughness={0.18} /></mesh>
-        {!isFemale && <mesh position={[0, 0.50, 0.094]}><boxGeometry args={[0.026, 0.14, 0.01]} /><meshStandardMaterial color={isPastor ? '#DC2626' : '#38BDF8'} roughness={0.18} /></mesh>}
-        <mesh position={[0, 0.69, 0]}><cylinderGeometry args={[0.065, 0.065, 0.08, 10]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
-
-        {isGuitarist && <HighQualityAcousticGuitar />}
-
-        <group ref={leftArmRef} position={[-0.21, 0.60, 0]}>
-          <RoundedBox args={[0.09, 0.24, 0.09]} position={[0, -0.10, 0]} radius={0.025} castShadow><meshStandardMaterial color={shirtColor} roughness={0.16} /></RoundedBox>
-          <mesh position={[0, -0.26, 0.02]} rotation={[0, Math.PI / 2, 0.4]} castShadow><torusGeometry args={[0.048, 0.018, 6, 10, Math.PI * 1.45]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
-        </group>
-        <group ref={rightArmRef} position={[0.21, 0.60, 0]}>
-          <RoundedBox args={[0.09, 0.24, 0.09]} position={[0, -0.10, 0]} radius={0.025} castShadow><meshStandardMaterial color={shirtColor} roughness={0.16} /></RoundedBox>
-          <mesh position={[0, -0.26, 0.02]} rotation={[0, Math.PI / 2, 0.4]} castShadow><torusGeometry args={[0.048, 0.018, 6, 10, Math.PI * 1.45]} /><meshStandardMaterial color={legoYellow} roughness={0.16} /></mesh>
-        </group>
-
-        <group ref={headGroupRef} position={[0, 0.85, 0]}>
-          <mesh castShadow receiveShadow><cylinderGeometry args={[0.175, 0.175, 0.26, 16]} /><meshStandardMaterial color={legoYellow} roughness={0.15} /></mesh>
-          <mesh position={[0, 0.16, 0]} castShadow><cylinderGeometry args={[0.085, 0.085, 0.07, 12]} /><meshStandardMaterial color={legoYellow} roughness={0.15} /></mesh>
-          <CharacterHairStyle style={hairStyle || (isFemale ? 'bob' : 'short')} hairColor={hairColor} />
-
-          {hasSunglasses ? (
-            <group position={[0, 0.02, 0.175]}>
-              <RoundedBox args={[0.12, 0.065, 0.02]} position={[-0.068, 0, 0]} radius={0.015}><meshStandardMaterial color="#18181B" roughness={0.12} /></RoundedBox>
-              <RoundedBox args={[0.12, 0.065, 0.02]} position={[0.068, 0, 0]} radius={0.015}><meshStandardMaterial color="#18181B" roughness={0.12} /></RoundedBox>
-            </group>
-          ) : isPraying ? (
-            <group position={[0, 0.01, 0.176]}>
-              <mesh position={[-0.062, 0, 0]} rotation={[Math.PI, 0, 0]}><torusGeometry args={[0.024, 0.0055, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-              <mesh position={[0.062, 0, 0]} rotation={[Math.PI, 0, 0]}><torusGeometry args={[0.024, 0.0055, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-            </group>
-          ) : isHappyEyes ? (
-            <group position={[0, 0.01, 0.176]}>
-              <mesh position={[-0.062, 0, 0]}><torusGeometry args={[0.024, 0.0055, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-              <mesh position={[0.062, 0, 0]}><torusGeometry args={[0.024, 0.0055, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-            </group>
-          ) : (
-            <group ref={eyesOpenGroupRef}>
-              {[-0.062, 0.062].map((ex, ei) => (
-                <group key={ei} position={[ex, 0.018, 0.172]}>
-                  <mesh><sphereGeometry args={[0.022, 8, 8]} /><meshBasicMaterial color="#18181B" /></mesh>
-                  <mesh position={[0.007, 0.008, 0.014]}><sphereGeometry args={[0.008, 5, 5]} /><meshBasicMaterial color="#FFFFFF" /></mesh>
-                </group>
-              ))}
-            </group>
-          )}
-
-          <group ref={mouthRef} position={[0, -0.048, 0.174]}>
-            {isHappyEyes || isTalking ? (
-              <mesh scale={[1.15, 0.9, 0.5]}><circleGeometry args={[0.022, 10, Math.PI, Math.PI]} /><meshBasicMaterial color="#18181B" side={THREE.DoubleSide} /></mesh>
-            ) : (
-              <mesh rotation={[Math.PI, 0, 0]}><torusGeometry args={[0.032, 0.005, 5, 10, Math.PI]} /><meshBasicMaterial color="#18181B" /></mesh>
-            )}
-          </group>
-        </group>
-
-        {nameTagTexture && <Billboard position={[0, 1.35, 0]}><mesh renderOrder={12}><planeGeometry args={[1.55, 0.34]} /><meshBasicMaterial map={nameTagTexture} transparent depthTest={false} /></mesh></Billboard>}
-        {bubbleData && <Billboard position={[0, 1.65, 0]}><mesh renderOrder={15}><planeGeometry args={[bubbleData.planeW, bubbleData.planeH]} /><meshBasicMaterial map={bubbleData.tex} transparent depthTest={false} /></mesh></Billboard>}
-      </group>
-    </group>
-  );
-}
-
 function RemoteMultiplayerAvatar3F({ peer, onClickPeer }) {
   const nameTagTex = useMemo(() => {
     const isPastor = isAuthorizedPastor(peer.name, peer.office);
@@ -897,12 +630,12 @@ function RemoteMultiplayerAvatar3F({ peer, onClickPeer }) {
   useEffect(() => () => nameTagTex.dispose(), [nameTagTex]);
 
   return (
-    <SmoothChibiAvatar
+    <SharedChibiAvatar
       position={[peer.x || 0.35, 0, peer.z || 0.52]}
       targetPosition={[peer.x || 0.35, 0, peer.z || 0.52]}
       rotationY={peer.rotY || Math.PI}
       gender={peer.avatar?.gender || 'male'}
-      hairStyle={peer.avatar?.hairStyle || 'short'}
+      hairStyle={peer.avatar?.hairStyle || 'm_classic'}
       isSkirt={Boolean(peer.avatar?.isSkirt)}
       hasSunglasses={Boolean(peer.avatar?.hasSunglasses)}
       isSeated={Boolean(peer.seated)}
@@ -917,9 +650,6 @@ function RemoteMultiplayerAvatar3F({ peer, onClickPeer }) {
   );
 }
 
-// =====================================================================
-// 십자가 현관문 · 엘리베이터 · 트러스 조명 (GLB 스피커 적용)
-// =====================================================================
 function SanctuaryRearCrossDoubleDoor({ position, playerIdxRef, forceOpen, onClickDoor }) {
   const leftLeafPivotRef = useRef(), rightLeafPivotRef = useRef();
   const slatDoorTex = useMemo(() => makeVerticalSlatDoorTexture(), []);
@@ -936,29 +666,29 @@ function SanctuaryRearCrossDoubleDoor({ position, playerIdxRef, forceOpen, onCli
 
   return (
     <group position={position} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); if (onClickDoor) onClickDoor(); }}>
-      <RoundedBox args={[0.16, 2.54, 0.28]} position={[-1.36, 1.27, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[0.16, 2.54, 0.28]} position={[1.36, 1.27, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[2.88, 0.16, 0.28]} position={[0, 2.46, 0]} radius={0.015} castShadow><meshStandardMaterial color="#334155" roughness={0.2} /></RoundedBox>
+      <RoundedBox args={[0.16, 2.54, 0.28]} position={[-1.36, 1.27, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#334155" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.16, 2.54, 0.28]} position={[1.36, 1.27, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#334155" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[2.88, 0.16, 0.28]} position={[0, 2.46, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#334155" {...ABS_PLASTIC} /></RoundedBox>
       <group ref={leftLeafPivotRef} position={[-1.28, 0, 0]}>
         <group position={[0.63, 1.20, 0]}>
-          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshStandardMaterial map={slatDoorTex} roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshPhysicalMaterial map={slatDoorTex} {...ABS_PLASTIC} /></RoundedBox>
           {[-0.086, 0.086].map((cz, sideIdx) => (
             <group key={sideIdx} position={[0.63, -1.20, cz]}>
-              <RoundedBox args={[0.084, 0.44, 0.042]} position={[-0.068, 1.68, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
-              <RoundedBox args={[0.40, 0.084, 0.042]} position={[-0.22, 1.42, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
-              <RoundedBox args={[0.084, 1.10, 0.042]} position={[-0.068, 0.83, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
+              <RoundedBox args={[0.084, 0.44, 0.042]} position={[-0.068, 1.68, 0]} radius={0.008}><meshPhysicalMaterial map={steelTex} color="#FFFFFF" metalness={0.8} roughness={0.14} clearcoat={0.9} /></RoundedBox>
+              <RoundedBox args={[0.40, 0.084, 0.042]} position={[-0.22, 1.42, 0]} radius={0.008}><meshPhysicalMaterial map={steelTex} color="#FFFFFF" metalness={0.8} roughness={0.14} clearcoat={0.9} /></RoundedBox>
+              <RoundedBox args={[0.084, 1.10, 0.042]} position={[-0.068, 0.83, 0]} radius={0.008}><meshPhysicalMaterial map={steelTex} color="#FFFFFF" metalness={0.8} roughness={0.14} clearcoat={0.9} /></RoundedBox>
             </group>
           ))}
         </group>
       </group>
       <group ref={rightLeafPivotRef} position={[1.28, 0, 0]}>
         <group position={[-0.63, 1.20, 0]}>
-          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshStandardMaterial map={slatDoorTex} roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[1.26, 2.36, 0.12]} radius={0.015} castShadow><meshPhysicalMaterial map={slatDoorTex} {...ABS_PLASTIC} /></RoundedBox>
           {[-0.086, 0.086].map((cz, sideIdx) => (
             <group key={sideIdx} position={[-0.63, -1.20, cz]}>
-              <RoundedBox args={[0.084, 0.44, 0.042]} position={[0.068, 1.68, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
-              <RoundedBox args={[0.40, 0.084, 0.042]} position={[0.22, 1.42, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
-              <RoundedBox args={[0.084, 1.10, 0.042]} position={[0.068, 0.83, 0]} radius={0.008}><meshStandardMaterial map={steelTex} color="#FFFFFF" metalness={0.78} roughness={0.16} /></RoundedBox>
+              <RoundedBox args={[0.084, 0.44, 0.042]} position={[0.068, 1.68, 0]} radius={0.008}><meshPhysicalMaterial map={steelTex} color="#FFFFFF" metalness={0.8} roughness={0.14} clearcoat={0.9} /></RoundedBox>
+              <RoundedBox args={[0.40, 0.084, 0.042]} position={[0.22, 1.42, 0]} radius={0.008}><meshPhysicalMaterial map={steelTex} color="#FFFFFF" metalness={0.8} roughness={0.14} clearcoat={0.9} /></RoundedBox>
+              <RoundedBox args={[0.084, 1.10, 0.042]} position={[0.068, 0.83, 0]} radius={0.008}><meshPhysicalMaterial map={steelTex} color="#FFFFFF" metalness={0.8} roughness={0.14} clearcoat={0.9} /></RoundedBox>
             </group>
           ))}
         </group>
@@ -986,17 +716,17 @@ function AnimatedStainlessElevator3F({ position, playerIdxRef, forceOpen, onClic
   return (
     <group position={position} onClick={(e) => { e.stopPropagation(); if (onClickElevator) onClickElevator(); }}>
       <group position={[0, 0, 0.42]}>
-        <RoundedBox args={[1.72, 0.06, 0.78]} position={[0, 0.03, 0]} radius={0.01}><meshStandardMaterial color="#F8FAFC" roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[1.72, 0.06, 0.78]} position={[0, 0.03, 0]} radius={0.01}><meshPhysicalMaterial color="#F8FAFC" {...ABS_PLASTIC} /></RoundedBox>
         <RoundedBox args={[1.72, 0.06, 0.78]} position={[0, 2.18, 0]} radius={0.01}><meshBasicMaterial color="#FFFBEB" /></RoundedBox>
-        <RoundedBox args={[1.72, 2.24, 0.06]} position={[0, 1.12, 0.36]} radius={0.01}><meshStandardMaterial map={oakTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[1.72, 2.24, 0.06]} position={[0, 1.12, 0.36]} radius={0.01}><meshPhysicalMaterial map={oakTex} {...ABS_PLASTIC} /></RoundedBox>
       </group>
       <group position={[0, 1.06, 0.04]}>
-        <RoundedBox ref={leftDoorRef} args={[0.67, 2.08, 0.05]} position={[-0.34, 0, 0]} radius={0.01}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.7} roughness={0.18} /></RoundedBox>
-        <RoundedBox ref={rightDoorRef} args={[0.67, 2.08, 0.05]} position={[0.34, 0, 0]} radius={0.01}><meshStandardMaterial map={steelTex} color="#E2E8F0" metalness={0.7} roughness={0.18} /></RoundedBox>
+        <RoundedBox ref={leftDoorRef} args={[0.67, 2.08, 0.05]} position={[-0.34, 0, 0]} radius={0.01}><meshPhysicalMaterial map={steelTex} color="#E2E8F0" metalness={0.72} roughness={0.16} clearcoat={0.85} /></RoundedBox>
+        <RoundedBox ref={rightDoorRef} args={[0.67, 2.08, 0.05]} position={[0.34, 0, 0]} radius={0.01}><meshPhysicalMaterial map={steelTex} color="#E2E8F0" metalness={0.72} roughness={0.16} clearcoat={0.85} /></RoundedBox>
       </group>
-      <RoundedBox args={[0.28, 2.36, 0.24]} position={[-0.82, 1.18, 0]} radius={0.015}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[0.28, 2.36, 0.24]} position={[0.82, 1.18, 0]} radius={0.015}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
-      <RoundedBox args={[1.92, 0.26, 0.25]} position={[0, 2.23, 0]} radius={0.015}><meshStandardMaterial color="#94A3B8" roughness={0.2} /></RoundedBox>
+      <RoundedBox args={[0.28, 2.36, 0.24]} position={[-0.82, 1.18, 0]} radius={0.015}><meshPhysicalMaterial color="#94A3B8" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[0.28, 2.36, 0.24]} position={[0.82, 1.18, 0]} radius={0.015}><meshPhysicalMaterial color="#94A3B8" {...ABS_PLASTIC} /></RoundedBox>
+      <RoundedBox args={[1.92, 0.26, 0.25]} position={[0, 2.23, 0]} radius={0.015}><meshPhysicalMaterial color="#94A3B8" {...ABS_PLASTIC} /></RoundedBox>
       {showRoomSigns && <Billboard position={[0, 2.62, 0]}><mesh><planeGeometry args={[1.22, 0.52]} /><meshBasicMaterial map={signTex} transparent /></mesh></Billboard>}
     </group>
   );
@@ -1006,11 +736,16 @@ function SanctuaryStageLightingTruss() {
   const spotlightPositions = [-3.6, -2.4, -1.2, 0, 1.2, 2.4, 3.6];
   return (
     <group position={[-0.2, 4.42, -3.15]}>
-      {[-3.4, -1.2, 1.2, 3.4].map((hx, idx) => (<mesh key={`hanger_${idx}`} position={[hx, 0.52, 0]}><cylinderGeometry args={[0.02, 0.02, 1.04, 6]} /><meshStandardMaterial color="#334155" roughness={0.25} /></mesh>))}
-      <RoundedBox args={[9.2, 0.08, 0.08]} position={[0, 0.14, 0]} radius={0.01}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>
+      {[-3.4, -1.2, 1.2, 3.4].map((hx, idx) => (
+        <mesh key={`hanger_${idx}`} position={[hx, 0.52, 0]}>
+          <cylinderGeometry args={[0.02, 0.02, 1.04, 6]} />
+          <meshStandardMaterial color="#334155" roughness={0.25} />
+        </mesh>
+      ))}
+      <RoundedBox args={[9.2, 0.08, 0.08]} position={[0, 0.14, 0]} radius={0.01}><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></RoundedBox>
       {spotlightPositions.map((sx, sIdx) => (
         <group key={`spot_${sIdx}`} position={[sx, -0.14, 0]} rotation={[0.42, (sIdx % 3 - 1) * 0.15, 0]}>
-          <mesh><cylinderGeometry args={[0.085, 0.07, 0.22, 10]} /><meshStandardMaterial color="#18181B" roughness={0.2} /></mesh>
+          <mesh><cylinderGeometry args={[0.085, 0.07, 0.22, 10]} /><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></mesh>
           <mesh position={[0, -0.112, 0]} rotation={[Math.PI / 2, 0, 0]}><circleGeometry args={[0.075, 10]} /><meshBasicMaterial color={sIdx % 2 === 0 ? '#FEF08A' : '#FFFBEB'} /></mesh>
         </group>
       ))}
@@ -1021,7 +756,7 @@ function SanctuaryStageLightingTruss() {
           position={[spkX, -0.92, 0.08]}
           rotation={[0.22, 0, 0]}
           scale={1.0}
-          fallback={<RoundedBox args={[0.68, 0.78, 0.48]} position={[spkX, -0.58, 0.08]} rotation={[0.24, 0, 0]} radius={0.02}><meshStandardMaterial color="#18181B" roughness={0.2} /></RoundedBox>}
+          fallback={<RoundedBox args={[0.68, 0.78, 0.48]} position={[spkX, -0.58, 0.08]} rotation={[0.24, 0, 0]} radius={0.02}><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></RoundedBox>}
         />
       ))}
     </group>
@@ -1029,7 +764,7 @@ function SanctuaryStageLightingTruss() {
 }
 
 // =====================================================================
-// 3층 레고 모듈러 대예배당 디오라마 (GLB 풀 연동 + 고해상도 텍스처)
+// 8. 3층 레고 모듈러 대예배당 디오라마 (성형 LegoMinifigure 35명 · ABS PBR)
 // =====================================================================
 function SanctuaryMasterpieceDiorama({
   activeZoneId, onSelectZone, seatedInfo, onSitOnPew, onOpenSermonVideo, onOpenPraiseVideo,
@@ -1044,7 +779,6 @@ function SanctuaryMasterpieceDiorama({
   const hallwayMarbleTex = useMemo(() => makeHallwayMarbleTexture(), []);
   const crystalGlassTex = useMemo(() => makeCrystalClearGlassTexture(), []);
 
-  // 단일 드로우콜 레고 스터드 (정밀 비율)
   const wallTopStuds = useMemo(() => {
     const pts = [];
     for (let x = -8.0; x <= 8.0; x += 0.50) pts.push([x, 5.23, -6.85]);
@@ -1085,12 +819,12 @@ function SanctuaryMasterpieceDiorama({
   useEffect(() => {
     if (bannerConfig?.leftImgUrl) {
       const img = new Image(); img.crossOrigin = 'anonymous';
-      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true; setCustomLeftBannerTex(tex); };
+      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true; setCustomLeftBannerTex(tex); };
       img.src = bannerConfig.leftImgUrl;
     } else setCustomLeftBannerTex(null);
     if (bannerConfig?.rightImgUrl) {
       const img = new Image(); img.crossOrigin = 'anonymous';
-      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true; setCustomRightBannerTex(tex); };
+      img.onload = () => { const tex = new THREE.Texture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; tex.needsUpdate = true; setCustomRightBannerTex(tex); };
       img.src = bannerConfig.rightImgUrl;
     } else setCustomRightBannerTex(null);
   }, [bannerConfig?.leftImgUrl, bannerConfig?.rightImgUrl]);
@@ -1116,7 +850,6 @@ function SanctuaryMasterpieceDiorama({
     lines.forEach((ln, i) => ctx.fillText(ln, w / 2, 215 + i * 72));
   }, 320, 600), [bannerConfig?.rightText]);
 
-  // 고해상도 1024x420 대형 설교 스크린 텍스처
   const bigScreenTex = useMemo(() => makeCanvasTexture((ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
     grad.addColorStop(0, '#1E3A8A'); grad.addColorStop(1, '#0F172A');
@@ -1146,13 +879,13 @@ function SanctuaryMasterpieceDiorama({
     <group>
       {/* 0. 유광 블랙 레고 모듈러 베이스 & 본당 바닥 */}
       <RoundedBox args={[19.8, 0.36, 20.6]} position={[0, -0.22, 1.4]} radius={0.04} receiveShadow>
-        <meshStandardMaterial color="#18181B" roughness={0.2} metalness={0.14} />
+        <meshPhysicalMaterial color="#18181B" roughness={0.18} metalness={0.10} clearcoat={0.85} clearcoatRoughness={0.14} />
       </RoundedBox>
       <RoundedBox args={[18.8, 0.14, 18.2]} position={[0, -0.07, -0.2]} radius={0.02} receiveShadow>
-        <meshStandardMaterial map={floorTileTex} roughness={0.2} />
+        <meshPhysicalMaterial map={floorTileTex} roughness={0.18} clearcoat={0.75} />
       </RoundedBox>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_LEFT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshStandardMaterial color="#475569" roughness={0.22} /></mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_RIGHT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshStandardMaterial color="#475569" roughness={0.22} /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_LEFT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshPhysicalMaterial color="#475569" roughness={0.2} clearcoat={0.65} /></mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[AISLE_X_RIGHT, 0.006, 1.3]} receiveShadow><planeGeometry args={[1.15, 9.6]} /><meshPhysicalMaterial color="#475569" roughness={0.2} clearcoat={0.65} /></mesh>
 
       {(placedProps || []).map((prop) => <SanctuaryPlacedProp3D key={prop.id} prop={prop} isBuilderMode={isBuilderMode} onRemove={onRemovePlacedProp} />)}
 
@@ -1161,21 +894,21 @@ function SanctuaryMasterpieceDiorama({
         <React.Fragment key={`wall_lan_${i}`}>
           {[-7.95, 7.95].map((lx, sIdx) => (
             <group key={`lan_${i}_${sIdx}`} position={[lx, 2.25, lz]}>
-              <RoundedBox args={[0.18, 0.06, 0.18]} position={[0, 0.16, 0]} radius={0.01}><meshStandardMaterial color="#451A03" roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[0.18, 0.06, 0.18]} position={[0, 0.16, 0]} radius={0.01}><meshPhysicalMaterial color="#451A03" {...ABS_PLASTIC} /></RoundedBox>
               <RoundedBox args={[0.20, 0.26, 0.20]} radius={0.02}><meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={1.3} roughness={0.15} /></RoundedBox>
-              <RoundedBox args={[0.22, 0.05, 0.22]} position={[0, -0.15, 0]} radius={0.01}><meshStandardMaterial color="#451A03" roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[0.22, 0.05, 0.22]} position={[0, -0.15, 0]} radius={0.01}><meshPhysicalMaterial color="#451A03" {...ABS_PLASTIC} /></RoundedBox>
             </group>
           ))}
         </React.Fragment>
       ))}
 
-      {/* 레고 감사/기도함 (GLB 연동) */}
+      {/* 레고 감사/기도함 */}
       <group position={[4.25, 0, 6.95]} rotation={[0, Math.PI, 0]} onClick={(e) => { e.stopPropagation(); playLegoSnapSound(); if (onOpenOfferingModal) onOpenOfferingModal(); }}>
         <SafeLegoGlb url="/models/lego_offering_box.glb" position={[-0.36, 0, 0]} scale={1.05} />
         <group position={[0.36, 0, 0]}>
-          <RoundedBox args={[0.68, 0.78, 0.44]} position={[0, 0.39, 0]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[0.68, 0.78, 0.44]} position={[0, 0.39, 0]} radius={0.02} castShadow><meshPhysicalMaterial map={oakWoodTex} {...ABS_PLASTIC} /></RoundedBox>
           {[[-0.18, '#FFFFFF'], [-0.06, '#FEF08A'], [0.06, '#FBCFE8'], [0.18, '#BAE6FD']].map(([ex, ecol], ei) => (
-            <RoundedBox key={ei} args={[0.10, 0.20, 0.03]} position={[ex, 0.88, 0]} rotation={[0.18, 0, 0]} radius={0.005}><meshStandardMaterial color={ecol} roughness={0.18} /></RoundedBox>
+            <RoundedBox key={ei} args={[0.10, 0.20, 0.03]} position={[ex, 0.88, 0]} rotation={[0.18, 0, 0]} radius={0.005}><meshPhysicalMaterial color={ecol} {...ABS_PLASTIC} /></RoundedBox>
           ))}
         </group>
         <QuestExclamationMarker position={[0, 1.52, 0]} completed={Boolean(completedQuests?.submit_offering)} />
@@ -1184,49 +917,49 @@ function SanctuaryMasterpieceDiorama({
 
       {/* 2. 레고 강단 + 고해상도 스크린 + 표어 배너 + GLB 강대상/악기 */}
       <group position={[-0.6, 0, -5.2]}>
-        <RoundedBox args={[14.8, 0.48, 3.4]} position={[1.0, 0.24, 0.15]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={stageWoodTex} roughness={0.18} /></RoundedBox>
-        <RoundedBox args={[14.8, 0.24, 0.34]} position={[1.0, 0.12, 1.98]} radius={0.02} castShadow receiveShadow><meshStandardMaterial map={stageWoodTex} roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[14.8, 0.48, 3.4]} position={[1.0, 0.24, 0.15]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial map={stageWoodTex} {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[14.8, 0.24, 0.34]} position={[1.0, 0.12, 1.98]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial map={stageWoodTex} {...ABS_PLASTIC} /></RoundedBox>
 
         <SmartCutawayWall wallSide="north">
-          <RoundedBox args={[18.8, 5.2, 0.26]} position={[0.6, 2.6, -1.65]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[4.4, 1.65, 0.12]} position={[0.4, 1.30, -1.52]} radius={0.015}><meshStandardMaterial color="#1E3A5F" roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[18.8, 5.2, 0.26]} position={[0.6, 2.6, -1.65]} radius={0.02} receiveShadow><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[4.4, 1.65, 0.12]} position={[0.4, 1.30, -1.52]} radius={0.015}><meshPhysicalMaterial color="#1E3A5F" {...ABS_PLASTIC} /></RoundedBox>
           <group position={[0.4, 3.22, -1.46]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonVideo) onOpenSermonVideo(); }}>
-            <RoundedBox args={[5.05, 2.22, 0.10]} radius={0.02} castShadow><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>
+            <RoundedBox args={[5.05, 2.22, 0.10]} radius={0.02} castShadow><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></RoundedBox>
             <mesh position={[0, 0, 0.055]}><planeGeometry args={[4.90, 2.08]} /><meshBasicMaterial map={bigScreenTex} /></mesh>
           </group>
         </SmartCutawayWall>
 
         {[{ bx: -2.35, tex: customLeftBannerTex || defaultLeftBannerTex }, { bx: 3.15, tex: customRightBannerTex || defaultRightBannerTex }].map((bItem, bIdx) => (
           <group key={`banner_${bIdx}`} position={[bItem.bx, 1.42, -1.25]} onClick={(e) => { e.stopPropagation(); if (onOpenBannerEditModal) onOpenBannerEditModal(); }}>
-            <RoundedBox args={[0.84, 1.92, 0.05]} radius={0.015} castShadow><meshStandardMaterial color="#FFFFFF" roughness={0.16} /></RoundedBox>
+            <RoundedBox args={[0.84, 1.92, 0.05]} radius={0.015} castShadow><meshPhysicalMaterial color="#FFFFFF" {...ABS_PLASTIC} /></RoundedBox>
             <mesh position={[0, 0, 0.03]}><planeGeometry args={[0.78, 1.85]} /><meshBasicMaterial map={bItem.tex} /></mesh>
           </group>
         ))}
 
-        {/* 중앙 레고 강대상 (GLB) + 2단 발판 */}
+        {/* 중앙 레고 강대상 + 2단 발판 */}
         <group position={[0.4, 0.48, -0.05]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonVideo) onOpenSermonVideo(); }}>
-          <RoundedBox args={[1.18, 0.20, 0.72]} position={[0, 0.10, -0.47]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.96, 0.18, 0.56]} position={[0, 0.29, -0.47]} radius={0.02} castShadow><meshStandardMaterial color="#8C1515" roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[1.18, 0.20, 0.72]} position={[0, 0.10, -0.47]} radius={0.02} castShadow><meshPhysicalMaterial map={oakWoodTex} {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.96, 0.18, 0.56]} position={[0, 0.29, -0.47]} radius={0.02} castShadow><meshPhysicalMaterial color="#8C1515" {...ABS_PLASTIC} /></RoundedBox>
           <SafeLegoGlb url="/models/lego_pulpit.glb" position={[0, 0, 0]} scale={0.92} />
         </group>
 
-        {/* 좌측 대표기도 미니 강대상 (GLB) + 황금 십자가 스탠드 */}
+        {/* 좌측 대표기도 미니 강대상 + 황금 십자가 스탠드 */}
         <group position={[-4.05, 0.48, 0.80]} rotation={[0, 0.12, 0]}>
-          <RoundedBox args={[0.88, 0.18, 0.56]} position={[0, 0.09, -0.48]} radius={0.02} castShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
-          <RoundedBox args={[0.72, 0.16, 0.44]} position={[0, 0.26, -0.48]} radius={0.02} castShadow><meshStandardMaterial color="#8C1515" roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[0.88, 0.18, 0.56]} position={[0, 0.09, -0.48]} radius={0.02} castShadow><meshPhysicalMaterial map={oakWoodTex} {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[0.72, 0.16, 0.44]} position={[0, 0.26, -0.48]} radius={0.02} castShadow><meshPhysicalMaterial color="#8C1515" {...ABS_PLASTIC} /></RoundedBox>
           <SafeLegoGlb url="/models/lego_pulpit.glb" position={[0, 0, 0]} scale={0.68} />
         </group>
 
         <SafeLegoGlb url="/models/lego_cross_stand.glb" position={[-5.35, 0.48, -0.65]} scale={0.92} />
 
-        {/* 우측 GLB 듀얼 신디사이저 & 그랜드 피아노 & 드럼 세트 */}
+        {/* 우측 듀얼 신디사이저 · 그랜드 피아노 · 드럼 세트 */}
         <group position={[4.75, 0.0, 2.35]}>
           <SafeLegoGlb url="/models/lego_dual_synth.glb" position={[0, 0, 0]} scale={1.0} />
           <SafeLegoGlb url="/models/lego_grand_piano.glb" position={[1.55, 0, 0.15]} rotation={[0, Math.PI, 0]} scale={1.0} />
         </group>
 
         <group position={[5.85, 0.48, -0.25]}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow><circleGeometry args={[1.18, 20]} /><meshStandardMaterial color="#1E293B" roughness={0.22} /></mesh>
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]} receiveShadow><circleGeometry args={[1.18, 20]} /><meshPhysicalMaterial color="#1E293B" roughness={0.2} clearcoat={0.7} /></mesh>
           <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]}><ringGeometry args={[1.05, 1.12, 20]} /><meshBasicMaterial color="#FACC15" /></mesh>
           <SafeLegoGlb url="/models/lego_drum_kit.glb" position={[0, 0.02, 0]} scale={1.15} />
         </group>
@@ -1234,11 +967,11 @@ function SanctuaryMasterpieceDiorama({
 
       <SanctuaryStageLightingTruss />
 
-      {/* 3. 좌측 레고 벽 & 테라스 방송실 (GLB 3모니터 방송 콘솔) */}
+      {/* 3. 좌측 레고 벽 & 테라스 방송실 */}
       <SmartCutawayWall wallSide="west" minOpacity={0.12}>
         <group>
-          <RoundedBox args={[0.26, 4.8, 21.0]} position={[-8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
-          <RoundedBox args={[1.75, 0.42, 12.6]} position={[-7.15, 2.75, 0.6]} radius={0.02} castShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+          <RoundedBox args={[0.26, 4.8, 21.0]} position={[-8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[1.75, 0.42, 12.6]} position={[-7.15, 2.75, 0.6]} radius={0.02} castShadow><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
           <mesh position={[-6.30, 3.24, 0.6]}><boxGeometry args={[0.04, 0.68, 12.4]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.62} /></mesh>
           <SafeLegoGlb url="/models/lego_broadcast_console.glb" position={[-6.95, 2.96, 4.15]} rotation={[0, -Math.PI / 2, 0]} scale={1.08} />
         </group>
@@ -1246,26 +979,26 @@ function SanctuaryMasterpieceDiorama({
 
       {/* 4. 우측 벽 · 십자가 현관문 · 외부 복도 엘리베이터 · 4층 통유리 & 양면 TV */}
       <SmartCutawayWall wallSide="east" minOpacity={0.12}>
-        <RoundedBox args={[0.26, 4.8, 21.0]} position={[8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[0.26, 4.8, 21.0]} position={[8.2, 2.4, 1.5]} radius={0.02} receiveShadow><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
       </SmartCutawayWall>
 
       <SanctuaryRearCrossDoubleDoor position={[0, 0, 7.45]} playerIdxRef={playerIdxRef} forceOpen={isCrossDoorForcedOpen} onClickDoor={() => onSelectZone(ZONES_3F[6])} />
       {showRoomSigns && <Billboard position={[0, 2.75, 7.25]}><mesh onClick={(e) => { e.stopPropagation(); onSelectZone(ZONES_3F[6]); }}><planeGeometry args={[1.28, 0.54]} /><meshBasicMaterial map={signs.rearDoor} transparent /></mesh></Billboard>}
 
       <group position={[0, 0, 9.25]}>
-        <RoundedBox args={[16.4, 0.22, 3.8]} position={[0, -0.09, 0]} radius={0.02} receiveShadow><meshStandardMaterial map={hallwayMarbleTex} roughness={0.18} /></RoundedBox>
+        <RoundedBox args={[16.4, 0.22, 3.8]} position={[0, -0.09, 0]} radius={0.02} receiveShadow><meshPhysicalMaterial map={hallwayMarbleTex} {...ABS_PLASTIC} /></RoundedBox>
         <AnimatedStainlessElevator3F position={[0, 0.02, 1.35]} playerIdxRef={playerIdxRef} forceOpen={isElevatorModalOpen} onClickElevator={() => onSelectZone(ZONES_3F[7])} signTex={signs.elevator3F} showRoomSigns={showRoomSigns} />
       </group>
 
       <SmartCutawayWall wallSide="south" minOpacity={0.16}>
-        <RoundedBox args={[6.8, 2.7, 0.26]} position={[-4.8, 1.35, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
-        <RoundedBox args={[6.8, 2.7, 0.26]} position={[4.8, 1.35, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
-        <RoundedBox args={[2.6, 2.5, 0.26]} position={[-6.9, 3.95, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
-        <RoundedBox args={[2.6, 2.5, 0.26]} position={[6.9, 3.95, 7.45]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
-        <RoundedBox args={[16.4, 0.38, 2.1]} position={[0, 2.75, 6.4]} radius={0.02}><meshStandardMaterial map={blockWallTex} roughness={0.2} /></RoundedBox>
+        <RoundedBox args={[6.8, 2.7, 0.26]} position={[-4.8, 1.35, 7.45]} radius={0.02}><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[6.8, 2.7, 0.26]} position={[4.8, 1.35, 7.45]} radius={0.02}><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[2.6, 2.5, 0.26]} position={[-6.9, 3.95, 7.45]} radius={0.02}><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[2.6, 2.5, 0.26]} position={[6.9, 3.95, 7.45]} radius={0.02}><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
+        <RoundedBox args={[16.4, 0.38, 2.1]} position={[0, 2.75, 6.4]} radius={0.02}><meshPhysicalMaterial map={blockWallTex} {...ABS_PLASTIC} /></RoundedBox>
         <mesh position={[0, 3.24, 5.38]} userData={{ keepOpaque: true }}><planeGeometry args={[15.8, 0.68]} /><meshBasicMaterial map={crystalGlassTex} transparent opacity={0.62} side={THREE.DoubleSide} /></mesh>
         <group position={[0, 2.92, 5.26]} onClick={(e) => { e.stopPropagation(); if (onOpenSermonVideo) onOpenSermonVideo(); }}>
-          <RoundedBox args={[2.05, 1.12, 0.12]} radius={0.02} castShadow userData={{ keepOpaque: true }}><meshStandardMaterial color="#18181B" roughness={0.18} /></RoundedBox>
+          <RoundedBox args={[2.05, 1.12, 0.12]} radius={0.02} castShadow userData={{ keepOpaque: true }}><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></RoundedBox>
           <mesh position={[0, 0, -0.065]} rotation={[0, Math.PI, 0]} userData={{ keepOpaque: true }}><planeGeometry args={[1.92, 0.98]} /><meshBasicMaterial map={bigScreenTex} /></mesh>
           <mesh position={[0, 0, 0.065]} userData={{ keepOpaque: true }}><planeGeometry args={[1.92, 0.98]} /><meshBasicMaterial map={bigScreenTex} /></mesh>
         </group>
@@ -1291,23 +1024,23 @@ function SanctuaryMasterpieceDiorama({
                 onSitOnPew({ x: clickX, z: rz - 0.08, rowLabel: `${rIdx + 1}열 ${col.name}` });
               }}
             >
-              <RoundedBox args={[col.width - 0.10, 0.09, 0.44]} position={[0, 0.36, -0.04]} radius={0.015} castShadow receiveShadow><meshStandardMaterial map={oakWoodTex} roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[col.width - 0.16, 0.05, 0.38]} position={[0, 0.42, -0.05]} radius={0.015} receiveShadow><meshStandardMaterial color="#8C1515" roughness={0.2} /></RoundedBox>
-              <RoundedBox args={[col.width - 0.14, 0.28, 0.06]} position={[0, 0.18, 0.10]} radius={0.015}><meshStandardMaterial map={oakWoodTex} roughness={0.2} /></RoundedBox>
+              <RoundedBox args={[col.width - 0.10, 0.09, 0.44]} position={[0, 0.36, -0.04]} radius={0.015} castShadow receiveShadow><meshPhysicalMaterial map={oakWoodTex} {...ABS_PLASTIC} /></RoundedBox>
+              <RoundedBox args={[col.width - 0.16, 0.05, 0.38]} position={[0, 0.42, -0.05]} radius={0.015} receiveShadow><meshPhysicalMaterial color="#8C1515" {...ABS_PLASTIC} /></RoundedBox>
+              <RoundedBox args={[col.width - 0.14, 0.28, 0.06]} position={[0, 0.18, 0.10]} radius={0.015}><meshPhysicalMaterial map={oakWoodTex} {...ABS_PLASTIC} /></RoundedBox>
 
               <group position={[0, 0.64, 0.20]}>
-                <RoundedBox args={[col.width, 0.56, 0.09]} radius={0.018} castShadow receiveShadow><meshStandardMaterial map={oakWoodTex} color={isCurrentSeatedPew ? '#FEF08A' : '#FFFFFF'} roughness={0.18} /></RoundedBox>
-                <RoundedBox args={[col.width - 0.28, 0.03, 0.11]} position={[0, -0.14, 0.09]} radius={0.008}><meshStandardMaterial color="#78350F" roughness={0.18} /></RoundedBox>
+                <RoundedBox args={[col.width, 0.56, 0.09]} radius={0.018} castShadow receiveShadow><meshPhysicalMaterial map={oakWoodTex} color={isCurrentSeatedPew ? '#FEF08A' : '#FFFFFF'} {...ABS_PLASTIC} /></RoundedBox>
+                <RoundedBox args={[col.width - 0.28, 0.03, 0.11]} position={[0, -0.14, 0.09]} radius={0.008}><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></RoundedBox>
                 {hasWelcomeCover && (
                   <group position={[col.colId === 'C' ? 0.65 : -0.25, 0.16, 0]}>
-                    <RoundedBox args={[0.86, 0.24, 0.12]} radius={0.015}><meshStandardMaterial color="#FFFFFF" roughness={0.16} /></RoundedBox>
+                    <RoundedBox args={[0.86, 0.24, 0.12]} radius={0.015}><meshPhysicalMaterial color="#FFFFFF" {...ABS_PLASTIC} /></RoundedBox>
                     <mesh position={[0, 0, 0.065]}><planeGeometry args={[0.82, 0.21]} /><meshBasicMaterial map={welcomeCoverTex} /></mesh>
                     <mesh position={[0, 0, -0.065]} rotation={[0, Math.PI, 0]}><planeGeometry args={[0.82, 0.21]} /><meshBasicMaterial map={welcomeCoverTex} /></mesh>
                   </group>
                 )}
               </group>
-              <RoundedBox args={[0.10, 0.56, 0.48]} position={[-col.width / 2 + 0.05, 0.28, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.18} /></RoundedBox>
-              <RoundedBox args={[0.10, 0.56, 0.48]} position={[col.width / 2 - 0.05, 0.28, 0]} radius={0.015} castShadow><meshStandardMaterial color="#78350F" roughness={0.18} /></RoundedBox>
+              <RoundedBox args={[0.10, 0.56, 0.48]} position={[-col.width / 2 + 0.05, 0.28, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></RoundedBox>
+              <RoundedBox args={[0.10, 0.56, 0.48]} position={[col.width / 2 - 0.05, 0.28, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></RoundedBox>
             </group>
           );
         })
@@ -1318,24 +1051,103 @@ function SanctuaryMasterpieceDiorama({
       <LegoStudGrid positions={pewTopStuds} color="#B45309" radius={0.07} height={0.05} />
       <LegoStudGrid positions={stageEdgeStuds} color="#D4924F" radius={0.09} height={0.055} />
 
-      {/* 6. 35명 레고 미니피겨 NPC + 퀘스트 마커 */}
+      {/* 6. 35명 정품 성형 레고 미니피규어 NPC + 퀘스트 마커 */}
       <QuestExclamationMarker position={[PASTOR_NPC.x, PASTOR_NPC.y + 1.52, PASTOR_NPC.z]} completed={Boolean(completedQuests?.receive_blessing)} />
       <QuestExclamationMarker position={[PRAISE_TEAM_5_NPCS[0].x, PRAISE_TEAM_5_NPCS[0].y + 1.46, PRAISE_TEAM_5_NPCS[0].z]} completed={Boolean(completedQuests?.watch_praise)} />
 
-      <SmoothChibiAvatar position={[BROADCAST_ENGINEER_NPC.x, BROADCAST_ENGINEER_NPC.y, BROADCAST_ENGINEER_NPC.z]} rotationY={BROADCAST_ENGINEER_NPC.rotY} gender={BROADCAST_ENGINEER_NPC.gender} hairStyle={BROADCAST_ENGINEER_NPC.hairStyle} isPianist={true} shirtColor={BROADCAST_ENGINEER_NPC.shirt} pantsColor={BROADCAST_ENGINEER_NPC.pants} hairColor={BROADCAST_ENGINEER_NPC.hair} speechBubbleText={activeNpcChatIdx % 8 === 6 ? `${BROADCAST_ENGINEER_NPC.name}: ${BROADCAST_ENGINEER_NPC.dialogues[activeNpcChatIdx % BROADCAST_ENGINEER_NPC.dialogues.length]}` : null} onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(BROADCAST_ENGINEER_NPC); }} />
-      <SmoothChibiAvatar position={[PASTOR_NPC.x, PASTOR_NPC.y, PASTOR_NPC.z]} rotationY={PASTOR_NPC.rotY} gender={PASTOR_NPC.gender} hairStyle={PASTOR_NPC.hairStyle} isPastor={true} emote={holyLightEvent ? 'bless' : null} shirtColor={PASTOR_NPC.shirt} pantsColor={PASTOR_NPC.pants} hairColor={PASTOR_NPC.hair} speechBubbleText={activeNpcChatIdx % 6 === 0 ? `${PASTOR_NPC.name}: ${PASTOR_NPC.dialogues[((activeNpcChatIdx / 6) | 0) % PASTOR_NPC.dialogues.length]}` : null} onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat({ ...PASTOR_NPC, isPastorAction: true }); }} />
-      <SmoothChibiAvatar position={[REP_PRAYER_NPC.x, REP_PRAYER_NPC.y, REP_PRAYER_NPC.z]} rotationY={REP_PRAYER_NPC.rotY} gender={REP_PRAYER_NPC.gender} hairStyle={REP_PRAYER_NPC.hairStyle} shirtColor={REP_PRAYER_NPC.shirt} pantsColor={REP_PRAYER_NPC.pants} hairColor={REP_PRAYER_NPC.hair} speechBubbleText={activeNpcChatIdx % 7 === 3 ? `${REP_PRAYER_NPC.name}: ${REP_PRAYER_NPC.dialogues[activeNpcChatIdx % REP_PRAYER_NPC.dialogues.length]}` : null} onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(REP_PRAYER_NPC); }} />
+      <SharedChibiAvatar
+        position={[BROADCAST_ENGINEER_NPC.x, BROADCAST_ENGINEER_NPC.y, BROADCAST_ENGINEER_NPC.z]}
+        rotationY={BROADCAST_ENGINEER_NPC.rotY}
+        gender={BROADCAST_ENGINEER_NPC.gender}
+        hairStyle={BROADCAST_ENGINEER_NPC.hairStyle}
+        isSeated={true}
+        shirtColor={BROADCAST_ENGINEER_NPC.shirt}
+        pantsColor={BROADCAST_ENGINEER_NPC.pants}
+        hairColor={BROADCAST_ENGINEER_NPC.hair}
+        speechBubbleText={activeNpcChatIdx % 8 === 6 ? `${BROADCAST_ENGINEER_NPC.name}: ${BROADCAST_ENGINEER_NPC.dialogues[activeNpcChatIdx % BROADCAST_ENGINEER_NPC.dialogues.length]}` : null}
+        onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(BROADCAST_ENGINEER_NPC); }}
+      />
+
+      <SharedChibiAvatar
+        position={[PASTOR_NPC.x, PASTOR_NPC.y, PASTOR_NPC.z]}
+        rotationY={PASTOR_NPC.rotY}
+        gender={PASTOR_NPC.gender}
+        hairStyle={PASTOR_NPC.hairStyle}
+        emote={holyLightEvent ? 'bless' : 'wave'}
+        shirtColor={PASTOR_NPC.shirt}
+        pantsColor={PASTOR_NPC.pants}
+        hairColor={PASTOR_NPC.hair}
+        speechBubbleText={activeNpcChatIdx % 6 === 0 ? `${PASTOR_NPC.name}: ${PASTOR_NPC.dialogues[((activeNpcChatIdx / 6) | 0) % PASTOR_NPC.dialogues.length]}` : null}
+        onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat({ ...PASTOR_NPC, isPastorAction: true }); }}
+      />
+
+      <SharedChibiAvatar
+        position={[REP_PRAYER_NPC.x, REP_PRAYER_NPC.y, REP_PRAYER_NPC.z]}
+        rotationY={REP_PRAYER_NPC.rotY}
+        gender={REP_PRAYER_NPC.gender}
+        hairStyle={REP_PRAYER_NPC.hairStyle}
+        emote="pray"
+        shirtColor={REP_PRAYER_NPC.shirt}
+        pantsColor={REP_PRAYER_NPC.pants}
+        hairColor={REP_PRAYER_NPC.hair}
+        speechBubbleText={activeNpcChatIdx % 7 === 3 ? `${REP_PRAYER_NPC.name}: ${REP_PRAYER_NPC.dialogues[activeNpcChatIdx % REP_PRAYER_NPC.dialogues.length]}` : null}
+        onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(REP_PRAYER_NPC); }}
+      />
 
       {PRAISE_TEAM_5_NPCS.map((pt, pIdx) => (
-        <SmoothChibiAvatar key={pt.id} position={[pt.x, pt.y, pt.z]} rotationY={pt.rotY} gender={pt.gender} hairStyle={pt.hairStyle} isPraiseTeam={true} isGuitarist={Boolean(pt.hasAcousticGuitar)} isSkirt={pt.isSkirt} shirtColor={pt.shirt} pantsColor={pt.pants} hairColor={pt.hair} speechBubbleText={activeNpcChatIdx % 9 === pIdx + 1 && pIdx < 2 ? `${pt.name}: ${pt.dialogues[activeNpcChatIdx % pt.dialogues.length]}` : null} seedOffset={pIdx * 1.3} onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat({ ...pt, isPraiseAction: true }); }} />
+        <group key={pt.id} position={[pt.x, pt.y, pt.z]} rotation={[0, pt.rotY, 0]}>
+          <SharedChibiAvatar
+            position={[0, 0, 0]}
+            rotationY={0}
+            gender={pt.gender}
+            hairStyle={pt.hairStyle}
+            isSkirt={pt.isSkirt}
+            emote={pt.hasAcousticGuitar ? null : pIdx % 2 === 1 ? 'praise' : 'wave'}
+            shirtColor={pt.shirt}
+            pantsColor={pt.pants}
+            hairColor={pt.hair}
+            speechBubbleText={activeNpcChatIdx % 9 === pIdx + 1 && pIdx < 2 ? `${pt.name}: ${pt.dialogues[activeNpcChatIdx % pt.dialogues.length]}` : null}
+            seedOffset={pIdx * 1.3}
+            onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat({ ...pt, isPraiseAction: true }); }}
+          />
+          {pt.hasAcousticGuitar && <LegoAcousticGuitarAccessory />}
+        </group>
       ))}
 
       {BAND_INSTRUMENT_NPCS.map((instNpc, bIdx) => (
-        <SmoothChibiAvatar key={instNpc.id} position={[instNpc.x, instNpc.y, instNpc.z]} rotationY={instNpc.rotY} gender={instNpc.gender} hairStyle={instNpc.hairStyle} isPianist={Boolean(instNpc.isPianist)} isDrummer={Boolean(instNpc.isDrummer)} isSkirt={Boolean(instNpc.isSkirt)} shirtColor={instNpc.shirt} pantsColor={instNpc.pants} hairColor={instNpc.hair} seedOffset={bIdx * 2.1} onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat({ ...instNpc, isPraiseAction: true }); }} />
+        <SharedChibiAvatar
+          key={instNpc.id}
+          position={[instNpc.x, instNpc.y, instNpc.z]}
+          rotationY={instNpc.rotY}
+          gender={instNpc.gender}
+          hairStyle={instNpc.hairStyle}
+          isSeated={true}
+          isSkirt={Boolean(instNpc.isSkirt)}
+          shirtColor={instNpc.shirt}
+          pantsColor={instNpc.pants}
+          hairColor={instNpc.hair}
+          seedOffset={bIdx * 2.1}
+          onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat({ ...instNpc, isPraiseAction: true }); }}
+        />
       ))}
 
       {CONGREGATION_NPCS.map((npc, idx) => (
-        <SmoothChibiAvatar key={npc.id} position={[npc.x, 0, npc.z]} rotationY={npc.seated ? Math.PI : (npc.rotY || 0)} gender={npc.gender} hairStyle={npc.hairStyle} isSeated={npc.seated} isSkirt={Boolean(npc.isSkirt)} autoWave={Boolean(npc.autoWave)} shirtColor={npc.shirt} pantsColor={npc.pants} hairColor={npc.hair} speechBubbleText={idx === activeNpcChatIdx % CONGREGATION_NPCS.length && npc.dialogues?.length > 0 ? `${npc.name}: ${npc.dialogues[activeNpcChatIdx % npc.dialogues.length]}` : null} seedOffset={idx * 1.3} onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(npc); }} />
+        <SharedChibiAvatar
+          key={npc.id}
+          position={[npc.x, 0, npc.z]}
+          rotationY={npc.seated ? Math.PI : (npc.rotY || 0)}
+          gender={npc.gender}
+          hairStyle={npc.hairStyle}
+          isSeated={npc.seated}
+          isSkirt={Boolean(npc.isSkirt)}
+          autoWave={Boolean(npc.autoWave)}
+          shirtColor={npc.shirt}
+          pantsColor={npc.pants}
+          hairColor={npc.hair}
+          speechBubbleText={idx === activeNpcChatIdx % CONGREGATION_NPCS.length && npc.dialogues?.length > 0 ? `${npc.name}: ${npc.dialogues[activeNpcChatIdx % npc.dialogues.length]}` : null}
+          seedOffset={idx * 1.3}
+          onClick={(e) => { e.stopPropagation(); if (onSelectNpcForChat) onSelectNpcForChat(npc); }}
+        />
       ))}
 
       {(remotePeers || []).map((peer) => <RemoteMultiplayerAvatar3F key={peer.clientId} peer={peer} onClickPeer={onSelectRemotePeer} />)}
@@ -1369,7 +1181,7 @@ function SanctuaryMasterpieceDiorama({
 }
 
 // =====================================================================
-// 플레이어 컨트롤러 & 메인 Sanctuary3F 컴포넌트
+// 9. 플레이어 컨트롤러 & 메인 Sanctuary3F 컴포넌트
 // =====================================================================
 function PlayerController3F({
   waypoints, playerIdxRef, seatedInfo, playerName, playerOffice, avatarConfig,
@@ -1439,7 +1251,7 @@ function PlayerController3F({
 
   return (
     <group ref={playerGroupRef} position={[0.35, 0, 0.52]} rotation={[0, Math.PI, 0]}>
-      <SmoothChibiAvatar
+      <SharedChibiAvatar
         position={[0, 0, 0]}
         rotationY={0}
         gender={avatarConfig.gender}
@@ -1475,12 +1287,13 @@ function InitialCameraSetup({ controlsRef }) {
 }
 
 const DEFAULT_AVATAR_3F = {
-  gender: 'male', hairStyle: 'parted', isSkirt: false,
+  gender: 'male', hairStyle: 'm_classic', isSkirt: false,
   shirtColor: '#F2CD37', pantsColor: '#0055BF', hairColor: '#27272A', hasSunglasses: false
 };
 
 export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome }) {
   const authUser = useAppStore((state) => state.authUser);
+  const dailyData = useAppStore((state) => state.dailyData);
   const isMobile = useMemo(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false), []);
   const playerName = authUser?.name || localStorage.getItem('login_user_name') || '정신동';
   const playerOffice = authUser?.office || localStorage.getItem('login_user_office') || '성도';
@@ -1547,8 +1360,8 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
     playLegoSnapSound();
   }, []);
 
-  const initialSermon = useMemo(() => getSyncedSermonVideo(), []);
-  const initialPraise = useMemo(() => getSyncedPraiseVideo(), []);
+  const initialSermon = useMemo(() => getSyncedSermonVideo(dailyData), [dailyData]);
+  const initialPraise = useMemo(() => getSyncedPraiseVideo(dailyData), [dailyData]);
 
   const [waypoints, setWaypoints] = useState([[0.35, 0.52]]);
   const [seatedInfo, setSeatedInfo] = useState({ x: 0.35, z: 0.52, rowLabel: '중앙 새가족 환영석 (3열)' });
@@ -1760,20 +1573,20 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
         </div>
       )}
 
-      {/* 1. 슬림 상단 HUD */}
+      {/* 1. 슬림 상단 HUD (줄바꿈 방지) */}
       <header className="absolute top-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-1.5 pointer-events-none">
         <div className="flex items-center gap-1.5 pointer-events-auto min-w-0">
-          <button type="button" onClick={onExitHome} style={darkPillStyle} className="h-8 px-2.5 rounded-xl backdrop-blur-md border shadow-lg text-[12px] font-black cursor-pointer shrink-0">◀ 3F LEGO 본당</button>
-          <button type="button" onClick={() => setShowQuestModal(true)} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 shadow-lg text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0">
+          <button type="button" onClick={onExitHome} style={darkPillStyle} className="h-8 px-2.5 rounded-xl backdrop-blur-md border shadow-lg text-[12px] font-black cursor-pointer shrink-0 whitespace-nowrap">◀ 3F LEGO 본당</button>
+          <button type="button" onClick={() => setShowQuestModal(true)} className="h-8 px-2.5 rounded-xl bg-amber-400 text-stone-950 shadow-lg text-[11px] font-black flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap">
             <span>❤️ {graceHearts}</span>
             <span className="text-[10px] bg-black/15 px-1.5 py-0.5 rounded-md">{completedCount}/{DAILY_QUESTS_3F.length}</span>
           </button>
         </div>
         <div className="flex items-center gap-1.5 pointer-events-auto shrink-0">
-          <button type="button" onClick={() => setIsBuilderMode((v) => !v)} className={`h-8 px-2.5 rounded-xl shadow-lg text-[11px] font-black cursor-pointer ${isBuilderMode ? 'bg-emerald-500 text-stone-950 ring-2 ring-emerald-300' : 'bg-[#18181B]/90 text-white border border-white/15'}`}>
+          <button type="button" onClick={() => setIsBuilderMode((v) => !v)} className={`h-8 px-2.5 rounded-xl shadow-lg text-[11px] font-black cursor-pointer whitespace-nowrap ${isBuilderMode ? 'bg-emerald-500 text-stone-950 ring-2 ring-emerald-300' : 'bg-[#18181B]/90 text-white border border-white/15'}`}>
             {isBuilderMode ? '꾸미기 ON' : '꾸미기'}
           </button>
-          <button type="button" onClick={() => setIsMenuDrawerOpen((p) => !p)} style={darkPillStyle} className="h-8 px-2.5 rounded-xl border shadow-lg text-[11px] font-black cursor-pointer">
+          <button type="button" onClick={() => setIsMenuDrawerOpen((p) => !p)} style={darkPillStyle} className="h-8 px-2.5 rounded-xl border shadow-lg text-[11px] font-black cursor-pointer whitespace-nowrap">
             {isMenuDrawerOpen ? '닫기' : '메뉴'}
           </button>
         </div>
@@ -1787,7 +1600,7 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
             {SANCTUARY_BUILD_CATALOG.map((item) => (
-              <button key={item.id} type="button" onClick={() => setSelectedBuildItem(item)} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap cursor-pointer border ${selectedBuildItem.id === item.id ? 'bg-emerald-500 border-emerald-300 text-stone-950 font-black' : 'bg-white/10 border-white/10 text-slate-200'}`}>
+              <button key={item.id} type="button" onClick={() => setSelectedBuildItem(item)} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap cursor-pointer border shrink-0 ${selectedBuildItem.id === item.id ? 'bg-emerald-500 border-emerald-300 text-stone-950 font-black' : 'bg-white/10 border-white/10 text-slate-200'}`}>
                 {item.icon} {item.label} (❤️{item.cost})
               </button>
             ))}
@@ -1873,32 +1686,31 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
-            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3 rounded-full backdrop-blur-md border shadow-xl text-[11.5px] font-black cursor-pointer">채팅 · 리액션</button>
-            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-400 text-stone-950 shadow-xl text-[11.5px] font-black cursor-pointer">일어나기</button>}
+            <button type="button" onClick={() => setIsBottomBarExpanded(true)} style={darkPillStyle} className="h-9 px-3 rounded-full backdrop-blur-md border shadow-xl text-[11.5px] font-black cursor-pointer whitespace-nowrap">채팅 · 리액션</button>
+            {seatedInfo && <button type="button" onClick={handleStandUp} className="h-9 px-3 rounded-full bg-amber-400 text-stone-950 shadow-xl text-[11.5px] font-black cursor-pointer whitespace-nowrap">일어나기</button>}
           </div>
         )}
       </div>
 
-      {/* 5. 스튜디오 HDRI 유광 반사 + 기기별 DPR 최적화 3D 캔버스 */}
+      {/* 5. 스튜디오 HDRI 유광 반사 + 선명 2x DPR 3D 캔버스 */}
       <Canvas
         shadows
-        dpr={isMobile ? [1, 1.35] : [1, 2]}
-        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08 }}
+        dpr={[1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
         <color attach="background" args={['#E9EDF2']} />
         <PerspectiveCamera makeDefault position={[0, 10.2, 11.4]} fov={36} near={0.1} far={220} />
         <InitialCameraSetup controlsRef={controlsRef} />
 
-        {/* 오프라인 스튜디오 HDRI 환경 반사 (1프레임 베이킹 -> 35명 미니피겨 & 원목 장의자 유광 하이라이트) */}
         <Environment resolution={256} frames={1}>
-          <Lightformer form="rect" intensity={2.2} position={[0, 12, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[22, 22, 1]} color="#FFFFFF" />
+          <Lightformer form="rect" intensity={2.4} position={[0, 12, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[24, 24, 1]} color="#FFFFFF" />
           <Lightformer form="rect" intensity={1.7} position={[-12, 6, 10]} rotation={[0, Math.PI / 4, 0]} scale={[14, 10, 1]} color="#FFF7E6" />
-          <Lightformer form="rect" intensity={1.2} position={[12, 5, -8]} rotation={[0, -Math.PI / 3, 0]} scale={[14, 10, 1]} color="#E0F2FE" />
+          <Lightformer form="rect" intensity={1.3} position={[12, 5, -8]} rotation={[0, -Math.PI / 3, 0]} scale={[14, 10, 1]} color="#E0F2FE" />
         </Environment>
 
-        <ambientLight intensity={0.78} color="#FFFFFF" />
+        <ambientLight intensity={0.74} color="#FFFFFF" />
         <hemisphereLight args={['#FFFDF7', '#CBD5E1', 0.65]} />
-        <directionalLight position={[-6, 15, 11]} intensity={1.48} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
+        <directionalLight position={[-6, 15, 11]} intensity={1.55} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
         <pointLight position={[-0.2, 4.4, -3.5]} intensity={1.6} distance={18} color="#FEF3C7" />
 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 1.0]} onClick={(e) => { e.stopPropagation(); if (isBuilderMode) handlePlacePropAt(e.point.x, e.point.z); else handleWalkToPoint(e.point.x, e.point.z); }}>
@@ -2082,8 +1894,8 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
                   { fl: '1F', label: '1F LEGO 메인 로비 & 필로티 주차장' },
                   { fl: '2F', label: '2F LEGO 북카페 · 담임목사 목양실 · 행정사무실' },
                   { fl: '3F', label: '3F LEGO 대예배당 본당 (현재 층)' },
-                  { fl: '4F', label: '4F 영유아 예배실 (온돌 마루 자모실)' },
-                  { fl: '5F', label: '5F 소예배·찬양홀 · 조리실 · 워십댄스실' },
+                  { fl: '4F', label: '4F LEGO 영유아 예배실 (온돌 마루 자모실)' },
+                  { fl: '5F', label: '5F LEGO 소예배·찬양홀 · 조리실 · 워십댄스실' },
                   { fl: '6F', label: '6F 다음세대 교육관 · 새가족반' },
                   { fl: '7F', label: '7F LEGO 좋은나무 브릭월드' }
                 ].map((item) => (

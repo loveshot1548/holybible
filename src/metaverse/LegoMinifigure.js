@@ -1,12 +1,44 @@
 // src/metaverse/LegoMinifigure.js
-// True Sculpted LEGO Minifigure (Lathe Head · Extruded Trapezoid Torso · Curved Arms & C-Claw Hands · Freestyle Swimming · Shared GPU Buffers)
+// True Authentic LEGO Minifigure (Separated M/F Hair · Chunky Extruded C-Claw Hands · Zero-Clip X-Axis Arms · Pleated Skirt + Shoes)
 import React, { useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Billboard } from '@react-three/drei';
 import * as THREE from 'three';
 
 // =====================================================================
-// 1. 공용 GPU 싱글톤 지오메트리 (전 층 수십 명 동시 렌더링 시 60FPS 방어)
+// 1. 성별 완전 분리 헤어 카탈로그 (Avatar Studio 공용 export)
+// =====================================================================
+export const MALE_HAIR_STYLES = [
+  { id: 'm_classic', label: '가르마' },
+  { id: 'm_crop', label: '숏컷' },
+  { id: 'm_slick', label: '포마드' },
+  { id: 'm_natural', label: '볼륨컷' }
+];
+
+export const FEMALE_HAIR_STYLES = [
+  { id: 'f_bob', label: 'C컬단발' },
+  { id: 'f_long', label: '긴생머리' },
+  { id: 'f_ponytail', label: '포니테일' },
+  { id: 'f_bun', label: '올림머리' }
+];
+
+// 기존 저장 데이터/NPC 호환성 매핑
+export function normalizeHairStyleByGender(style, isFemale) {
+  if (isFemale) {
+    if (['f_bob', 'f_long', 'f_ponytail', 'f_bun'].includes(style)) return style;
+    if (style === 'long_wave') return 'f_long';
+    if (style === 'bun') return 'f_bun';
+    if (style === 'ponytail') return 'f_ponytail';
+    return 'f_bob';
+  }
+  if (['m_classic', 'm_crop', 'm_slick', 'm_natural'].includes(style)) return style;
+  if (style === 'short') return 'm_crop';
+  if (style === 'parted') return 'm_classic';
+  return 'm_classic';
+}
+
+// =====================================================================
+// 2. 정품 레고 공용 GPU 싱글톤 지오메트리 (머리 · 사다리꼴 몸통 · 두툼한 C-클로우 손 · 주름 스커트)
 // =====================================================================
 const LEGO_HEAD_GEO = (() => {
   const pts = [
@@ -36,41 +68,74 @@ const LEGO_TORSO_GEO = (() => {
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.135,
+    depth: 0.136,
     bevelEnabled: true,
     bevelSegments: 4,
     steps: 1,
-    bevelSize: 0.015,
-    bevelThickness: 0.016
+    bevelSize: 0.014,
+    bevelThickness: 0.015
   });
-  geo.translate(0, 0, -0.0675);
+  geo.translate(0, 0, -0.068);
   geo.computeVertexNormals();
   return geo;
 })();
 
-const LEGO_SKIRT_GEO = (() => {
+// 정품 레고 C-클로우 손 (얇은 와이어 제거 -> 두툼한 평면 측면 + 정품 말굽형 압출)
+const LEGO_HAND_GEO = (() => {
+  const outerR = 0.056;
+  const innerR = 0.029;
+  const startA = -0.30 * Math.PI; // 하단 우측 집게 끝
+  const endA = 1.30 * Math.PI;    // 상단 넘어 하단 좌측 집게 끝 (아래가 열려있는 정품 C형)
   const shape = new THREE.Shape();
-  shape.moveTo(-0.172, 0.0);
-  shape.lineTo(0.172, 0.0);
-  shape.lineTo(0.152, 0.285);
-  shape.lineTo(-0.152, 0.285);
+
+  const midR = (outerR + innerR) / 2;
+  const tipR = (outerR - innerR) / 2;
+
+  shape.absarc(0, 0, outerR, startA, endA, false);
+  // 좌측 둥근 집게 끝단
+  shape.absarc(
+    Math.cos(endA) * midR,
+    Math.sin(endA) * midR,
+    tipR,
+    endA,
+    endA + Math.PI,
+    false
+  );
+  shape.absarc(0, 0, innerR, endA, startA, true);
+  // 우측 둥근 집게 끝단
+  shape.absarc(
+    Math.cos(startA) * midR,
+    Math.sin(startA) * midR,
+    tipR,
+    startA + Math.PI,
+    startA + Math.PI * 2,
+    false
+  );
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.17,
+    depth: 0.052,
     bevelEnabled: true,
     bevelSegments: 3,
     steps: 1,
-    bevelSize: 0.012,
-    bevelThickness: 0.014
+    bevelSize: 0.006,
+    bevelThickness: 0.006
   });
-  geo.translate(0, 0, -0.085);
+  geo.translate(0, 0, -0.026);
+  geo.computeVertexNormals();
+  return geo;
+})();
+
+// 여성 전용 플레어 A라인 스커트 (통짜 사각 벽돌 제거 -> 허리~무릎 우아한 곡선 플레어)
+const LEGO_FLARED_SKIRT_GEO = (() => {
+  const geo = new THREE.CylinderGeometry(0.148, 0.195, 0.175, 20, 1, false);
+  geo.scale(1.06, 1.0, 0.66);
   geo.computeVertexNormals();
   return geo;
 })();
 
 // =====================================================================
-// 2. 고해상도 캔버스 텍스처 (얼굴 표정 프린팅 · 의상 프린팅 · 말풍선)
+// 3. 고해상도 캔버스 텍스처 (얼굴 · 의상 · 말풍선)
 // =====================================================================
 function createCanvasTex(drawFn, width = 512, height = 256) {
   const canvas = document.createElement('canvas');
@@ -91,130 +156,111 @@ function makeLegoFaceTexture({ isFemale = false, expression = 'normal', hasSungl
 
     const lx = w * 0.35;
     const rx = w * 0.65;
-    const ey = h * 0.44;
+    const ey = h * 0.46;
 
     // 눈썹
     ctx.strokeStyle = '#18181B';
     ctx.lineCap = 'round';
-    ctx.lineWidth = isFemale ? 8 : 11;
-    if (expression === 'happy') {
-      ctx.beginPath();
-      ctx.moveTo(lx - 26, ey - 36);
-      ctx.quadraticCurveTo(lx, ey - 48, lx + 24, ey - 36);
-      ctx.moveTo(rx - 24, ey - 36);
-      ctx.quadraticCurveTo(rx, ey - 48, rx + 26, ey - 36);
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(lx - 26, ey - 34);
-      ctx.quadraticCurveTo(lx, ey - 42, lx + 24, ey - 32);
-      ctx.moveTo(rx - 24, ey - 32);
-      ctx.quadraticCurveTo(rx, ey - 42, rx + 26, ey - 34);
-      ctx.stroke();
-    }
+    ctx.lineWidth = isFemale ? 7 : 10;
+    ctx.beginPath();
+    ctx.moveTo(lx - 24, ey - 32);
+    ctx.quadraticCurveTo(lx, ey - 42, lx + 22, ey - 32);
+    ctx.moveTo(rx - 22, ey - 32);
+    ctx.quadraticCurveTo(rx, ey - 42, rx + 24, ey - 32);
+    ctx.stroke();
 
-    // 선글라스 모드
     if (hasSunglasses) {
       ctx.fillStyle = '#111827';
       ctx.beginPath();
-      ctx.roundRect(lx - 48, ey - 28, 96, 56, 16);
-      ctx.roundRect(rx - 48, ey - 28, 96, 56, 16);
+      ctx.roundRect(lx - 48, ey - 26, 96, 54, 15);
+      ctx.roundRect(rx - 48, ey - 26, 96, 54, 15);
       ctx.fill();
-      ctx.fillRect(lx + 42, ey - 10, rx - lx - 84, 14);
-      // 렌즈 사선 반사광
+      ctx.fillRect(lx + 42, ey - 8, rx - lx - 84, 12);
       ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-      ctx.lineWidth = 8;
+      ctx.lineWidth = 7;
       ctx.beginPath();
-      ctx.moveTo(lx - 28, ey + 14);
-      ctx.lineTo(lx + 6, ey - 16);
-      ctx.moveTo(rx - 28, ey + 14);
-      ctx.lineTo(rx + 6, ey - 16);
+      ctx.moveTo(lx - 26, ey + 14);
+      ctx.lineTo(lx + 6, ey - 14);
+      ctx.moveTo(rx - 26, ey + 14);
+      ctx.lineTo(rx + 6, ey - 14);
       ctx.stroke();
     } else if (expression === 'pray') {
-      // 경건하게 감은 눈
       ctx.strokeStyle = '#18181B';
       ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.arc(lx, ey - 2, 22, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.arc(lx, ey - 2, 20, 0.15 * Math.PI, 0.85 * Math.PI);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(rx, ey - 2, 22, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.arc(rx, ey - 2, 20, 0.15 * Math.PI, 0.85 * Math.PI);
       ctx.stroke();
     } else if (expression === 'happy') {
-      // 반달 웃는 눈
       ctx.strokeStyle = '#18181B';
-      ctx.lineWidth = 11;
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.arc(lx, ey + 10, 22, 1.15 * Math.PI, 1.85 * Math.PI);
+      ctx.arc(lx, ey + 10, 20, 1.15 * Math.PI, 1.85 * Math.PI);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(rx, ey + 10, 22, 1.15 * Math.PI, 1.85 * Math.PI);
+      ctx.arc(rx, ey + 10, 20, 1.15 * Math.PI, 1.85 * Math.PI);
       ctx.stroke();
     } else {
-      // 정통 레고 눈동자 + 하이라이트 캐치라이트
       [lx, rx].forEach((cx, i) => {
         ctx.fillStyle = '#18181B';
         ctx.beginPath();
-        ctx.ellipse(cx, ey, 17, 21, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, ey, 16, 20, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // 상단 흰 캐치라이트
         ctx.fillStyle = '#FFFFFF';
         ctx.beginPath();
-        ctx.arc(cx - 5, ey - 7, 6.2, 0, Math.PI * 2);
+        ctx.arc(cx - 5, ey - 6, 5.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.beginPath();
-        ctx.arc(cx + 5, ey + 6, 3.0, 0, Math.PI * 2);
+        ctx.arc(cx + 5, ey + 6, 2.8, 0, Math.PI * 2);
         ctx.fill();
 
-        // 여성 피규어 속눈썹
         if (isFemale) {
           ctx.strokeStyle = '#18181B';
-          ctx.lineWidth = 6;
+          ctx.lineWidth = 5.5;
           const dir = i === 0 ? -1 : 1;
           ctx.beginPath();
-          ctx.moveTo(cx + dir * 14, ey - 8);
-          ctx.lineTo(cx + dir * 27, ey - 16);
-          ctx.moveTo(cx + dir * 15, ey - 1);
-          ctx.lineTo(cx + dir * 26, ey - 4);
+          ctx.moveTo(cx + dir * 13, ey - 8);
+          ctx.lineTo(cx + dir * 26, ey - 16);
+          ctx.moveTo(cx + dir * 14, ey - 1);
+          ctx.lineTo(cx + dir * 25, ey - 4);
           ctx.stroke();
         }
       });
     }
 
-    // 은은한 볼터치 (여성/웃음)
     if (isFemale || expression === 'happy') {
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.34)';
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.32)';
       ctx.beginPath();
-      ctx.ellipse(lx - 26, ey + 34, 18, 10, 0, 0, Math.PI * 2);
-      ctx.ellipse(rx + 26, ey + 34, 18, 10, 0, 0, Math.PI * 2);
+      ctx.ellipse(lx - 24, ey + 32, 17, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(rx + 24, ey + 32, 17, 9, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 입 표현
-    const my = h * 0.72;
+    const my = h * 0.73;
     if (expression === 'happy' || expression === 'talk') {
       ctx.fillStyle = '#7F1D1D';
       ctx.beginPath();
-      ctx.arc(w / 2, my - 8, 30, 0, Math.PI);
+      ctx.arc(w / 2, my - 8, 28, 0, Math.PI);
       ctx.closePath();
       ctx.fill();
-      // 치아 하이라이트
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(w / 2 - 22, my - 8, 44, 9);
+      ctx.fillRect(w / 2 - 20, my - 8, 40, 8);
       ctx.strokeStyle = '#18181B';
-      ctx.lineWidth = 7;
+      ctx.lineWidth = 6.5;
       ctx.beginPath();
-      ctx.arc(w / 2, my - 8, 30, 0, Math.PI);
+      ctx.arc(w / 2, my - 8, 28, 0, Math.PI);
       ctx.closePath();
       ctx.stroke();
     } else {
       ctx.strokeStyle = '#18181B';
-      ctx.lineWidth = 9;
+      ctx.lineWidth = 8.5;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(w / 2 - 34, my - 4);
-      ctx.quadraticCurveTo(w / 2, my + 18, w / 2 + 34, my - 4);
+      ctx.moveTo(w / 2 - 30, my - 4);
+      ctx.quadraticCurveTo(w / 2, my + 16, w / 2 + 30, my - 4);
       ctx.stroke();
     }
   }, 512, 256);
@@ -224,72 +270,68 @@ function makeLegoTorsoPrintTexture({ shirtColor = '#0055BF', isFemale = false })
   return createCanvasTex((ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
 
-    // 셔츠 목선 & 화이트 카라
+    // 셔츠 카라
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.moveTo(w * 0.34, 0);
-    ctx.lineTo(w * 0.50, h * 0.27);
+    ctx.lineTo(w * 0.50, h * 0.25);
     ctx.lineTo(w * 0.66, 0);
     ctx.closePath();
     ctx.fill();
 
-    // 카라 외곽선
-    ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)';
-    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(w * 0.28, 0);
-    ctx.lineTo(w * 0.44, h * 0.29);
-    ctx.lineTo(w * 0.50, h * 0.20);
-    ctx.lineTo(w * 0.56, h * 0.29);
-    ctx.lineTo(w * 0.72, 0);
+    ctx.moveTo(w * 0.29, 0);
+    ctx.lineTo(w * 0.44, h * 0.27);
+    ctx.lineTo(w * 0.50, h * 0.19);
+    ctx.lineTo(w * 0.56, h * 0.27);
+    ctx.lineTo(w * 0.71, 0);
     ctx.stroke();
 
     if (isFemale) {
-      // 여성 피규어: 부드러운 진주 목걸이 & 가디건/블라우스 허리선
+      // 여성 블라우스·가디건 핏 & 진주 포인트
       ctx.fillStyle = '#FEF3C7';
       for (let i = -2; i <= 2; i++) {
         ctx.beginPath();
-        ctx.arc(w * 0.5 + i * 24, h * 0.20 + Math.abs(i) * -4, 7, 0, Math.PI * 2);
+        ctx.arc(w * 0.5 + i * 22, h * 0.21 + Math.abs(i) * -4, 6.5, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(w * 0.16, h * 0.35);
+      ctx.moveTo(w * 0.16, h * 0.34);
       ctx.quadraticCurveTo(w * 0.24, h * 0.68, w * 0.14, h * 0.96);
-      ctx.moveTo(w * 0.84, h * 0.35);
+      ctx.moveTo(w * 0.84, h * 0.34);
       ctx.quadraticCurveTo(w * 0.76, h * 0.68, w * 0.86, h * 0.96);
       ctx.stroke();
     } else {
-      // 남성 피규어: 재킷 라펠 + 포인트 타이 + 가슴 배지/포켓
       const isDarkShirt = shirtColor.toLowerCase() === '#1e293b' || shirtColor.toLowerCase() === '#1e3a8a';
       ctx.fillStyle = isDarkShirt ? '#E11D48' : '#1E293B';
       ctx.beginPath();
-      ctx.moveTo(w * 0.46, h * 0.16);
-      ctx.lineTo(w * 0.54, h * 0.16);
-      ctx.lineTo(w * 0.56, h * 0.68);
-      ctx.lineTo(w * 0.50, h * 0.78);
-      ctx.lineTo(w * 0.44, h * 0.68);
+      ctx.moveTo(w * 0.46, h * 0.15);
+      ctx.lineTo(w * 0.54, h * 0.15);
+      ctx.lineTo(w * 0.555, h * 0.66);
+      ctx.lineTo(w * 0.50, h * 0.76);
+      ctx.lineTo(w * 0.445, h * 0.66);
       ctx.closePath();
       ctx.fill();
 
-      // 재킷 중앙 여밈선 & 단추 2개
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.30)';
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(w * 0.50, h * 0.78);
+      ctx.moveTo(w * 0.50, h * 0.76);
       ctx.lineTo(w * 0.50, h);
       ctx.stroke();
 
       ctx.fillStyle = '#FACC15';
       ctx.beginPath();
-      ctx.arc(w * 0.68, h * 0.36, 9, 0, Math.PI * 2);
+      ctx.arc(w * 0.68, h * 0.36, 8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 하단 벨트라인 힌트
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
-    ctx.fillRect(w * 0.08, h * 0.90, w * 0.84, h * 0.08);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.20)';
+    ctx.fillRect(w * 0.08, h * 0.91, w * 0.84, h * 0.07);
   }, 256, 256);
 }
 
@@ -317,156 +359,228 @@ function wrapKoreanSpeechText(text, maxCharsPerLine = 19) {
 }
 
 // =====================================================================
-// 3. 성형 곡면 레고 헤어 파츠 5종 (사각 박스 완전 제거)
+// 4. 성별 완전 분리 성형 레고 헤어 (앞머리 뿔/돌기 전면 제거 · 스터드 완전 커버)
 // =====================================================================
-export function LegoHairPiece({ style = 'short', hairColor = '#27272A' }) {
+export function LegoHairPiece({ style = 'm_classic', gender = 'male', isSkirt = false, hairColor = '#27272A' }) {
+  const isFemale = gender === 'female' || isSkirt;
+  const resolved = normalizeHairStyleByGender(style, isFemale);
+
+  // 무광에 가까운 세미매트 레고 헤어 질감 (과한 광택 반사 방지)
   const hairMat = {
     color: hairColor,
-    roughness: 0.22,
-    metalness: 0.03,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.18
+    roughness: 0.34,
+    metalness: 0.02,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.28
   };
 
-  // 공통 돔형 헤어 캡
-  const baseDome = (
-    <mesh position={[0, 0.065, -0.008]} castShadow>
-      <sphereGeometry args={[0.178, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+  // 머리 윗부분 스터드(y=0.186)까지 틈 없이 감싸는 기본 크라운 쉘
+  const crownCap = (
+    <mesh position={[0, 0.095, -0.01]} scale={[1.0, 0.72, 1.02]} castShadow>
+      <sphereGeometry args={[0.182, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
       <meshPhysicalMaterial {...hairMat} />
     </mesh>
   );
 
-  if (style === 'long_wave') {
+  // 뒤통수 깔끔한 네이프 커버
+  const backShell = (
+    <mesh position={[0, 0.015, -0.02]} rotation={[0, Math.PI, 0]} castShadow>
+      <cylinderGeometry args={[0.178, 0.172, 0.16, 20, 1, false, -Math.PI * 0.44, Math.PI * 0.88]} />
+      <meshPhysicalMaterial {...hairMat} />
+    </mesh>
+  );
+
+  // ==================== 남성 전용 헤어 4종 ====================
+  if (resolved === 'm_classic') {
+    // 1. 클래식 가르마 (매끈한 비대칭 사이드 파트, 뿔 없음)
     return (
       <group>
-        {baseDome}
-        {/* 가르마 앞머리 웨이브 */}
-        <mesh position={[-0.08, 0.115, 0.115]} rotation={[0.25, 0.3, 0.45]} castShadow>
-          <capsuleGeometry args={[0.048, 0.10, 6, 10]} />
+        {crownCap}
+        {backShell}
+        {/* 왼쪽에서 오른쪽으로 자연스럽게 빗어 넘긴 윗볼륨 */}
+        <mesh position={[-0.032, 0.155, 0.02]} rotation={[0.06, 0, 0.14]} scale={[1.12, 0.46, 0.98]} castShadow>
+          <sphereGeometry args={[0.142, 20, 14]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0.08, 0.115, 0.115]} rotation={[0.25, -0.3, -0.45]} castShadow>
-          <capsuleGeometry args={[0.048, 0.10, 6, 10]} />
+        <mesh position={[0.075, 0.142, 0.015]} rotation={[0.04, 0, -0.18]} scale={[0.78, 0.40, 0.94]} castShadow>
+          <sphereGeometry args={[0.115, 16, 12]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        {/* 좌우 긴 웨이브 사이드 */}
-        <mesh position={[-0.165, -0.055, -0.015]} rotation={[0.08, 0, 0.12]} castShadow>
-          <capsuleGeometry args={[0.056, 0.26, 6, 12]} />
+        {/* 단정한 구레나룻 */}
+        <RoundedBox args={[0.028, 0.11, 0.075]} position={[-0.162, 0.035, 0.005]} radius={0.01} castShadow>
+          <meshPhysicalMaterial {...hairMat} />
+        </RoundedBox>
+        <RoundedBox args={[0.028, 0.11, 0.075]} position={[0.162, 0.035, 0.005]} radius={0.01} castShadow>
+          <meshPhysicalMaterial {...hairMat} />
+        </RoundedBox>
+      </group>
+    );
+  }
+
+  if (resolved === 'm_crop') {
+    // 2. 단정 숏컷 (군더더기 없는 클래식 레고 숏컷)
+    return (
+      <group>
+        {crownCap}
+        {backShell}
+        {/* 이마 라인을 일자로 정리하는 매끈한 앞밴드 (돌출 0) */}
+        <mesh position={[0, 0.095, 0.004]} castShadow>
+          <cylinderGeometry args={[0.175, 0.172, 0.046, 24, 1, false, -0.78, 1.56]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0.165, -0.055, -0.015]} rotation={[0.08, 0, -0.12]} castShadow>
-          <capsuleGeometry args={[0.056, 0.26, 6, 12]} />
+        <RoundedBox args={[0.024, 0.085, 0.068]} position={[-0.162, 0.045, 0.0]} radius={0.009}>
+          <meshPhysicalMaterial {...hairMat} />
+        </RoundedBox>
+        <RoundedBox args={[0.024, 0.085, 0.068]} position={[0.162, 0.045, 0.0]} radius={0.009}>
+          <meshPhysicalMaterial {...hairMat} />
+        </RoundedBox>
+      </group>
+    );
+  }
+
+  if (resolved === 'm_slick') {
+    // 3. 포마드 올백 (뒤로 깔끔하게 넘긴 스타일)
+    return (
+      <group>
+        {crownCap}
+        {backShell}
+        <mesh position={[0, 0.168, -0.015]} rotation={[-0.18, 0, 0]} scale={[0.96, 0.48, 1.12]} castShadow>
+          <sphereGeometry args={[0.155, 20, 14]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        {/* 뒷머리 볼륨 */}
-        <mesh position={[0, -0.06, -0.145]} rotation={[-0.1, 0, 0]} castShadow>
-          <capsuleGeometry args={[0.135, 0.22, 6, 14]} />
+        <RoundedBox args={[0.026, 0.10, 0.07]} position={[-0.162, 0.04, -0.005]} radius={0.01}>
+          <meshPhysicalMaterial {...hairMat} />
+        </RoundedBox>
+        <RoundedBox args={[0.026, 0.10, 0.07]} position={[0.162, 0.04, -0.005]} radius={0.01}>
+          <meshPhysicalMaterial {...hairMat} />
+        </RoundedBox>
+      </group>
+    );
+  }
+
+  if (resolved === 'm_natural') {
+    // 4. 내추럴 볼륨컷 (부드러운 댄디 스타일)
+    return (
+      <group>
+        {crownCap}
+        {backShell}
+        <mesh position={[0, 0.145, 0.015]} scale={[1.05, 0.56, 1.06]} castShadow>
+          <sphereGeometry args={[0.175, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
+          <meshPhysicalMaterial {...hairMat} />
+        </mesh>
+        <mesh position={[0, 0.088, 0.008]} castShadow>
+          <cylinderGeometry args={[0.179, 0.176, 0.056, 24, 1, false, -0.95, 1.9]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
       </group>
     );
   }
 
-  if (style === 'bob') {
+  // ==================== 여성 전용 헤어 4종 ====================
+  if (resolved === 'f_bob') {
+    // 1. 여성 C컬 단발 (턱선까지 부드럽게 안으로 감싸는 실루엣)
     return (
       <group>
-        {baseDome}
-        {/* 부드러운 일자/곡선 앞머리 */}
-        <mesh position={[0, 0.118, 0.118]} rotation={[0.15, 0, Math.PI / 2]} castShadow>
-          <capsuleGeometry args={[0.046, 0.19, 6, 12]} />
+        <mesh position={[0, 0.10, -0.008]} scale={[1.04, 0.78, 1.05]} castShadow>
+          <sphereGeometry args={[0.184, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        {/* 양옆 C컬 단발 */}
-        <mesh position={[-0.165, 0.0, 0.0]} rotation={[0, 0, 0.12]} castShadow>
-          <capsuleGeometry args={[0.055, 0.16, 6, 12]} />
+        {/* 좌우 부드러운 C컬 사이드 커튼 */}
+        <mesh position={[-0.162, -0.025, 0.005]} rotation={[0, 0, 0.08]} scale={[0.42, 1.0, 0.85]} castShadow>
+          <cylinderGeometry args={[0.115, 0.098, 0.25, 16]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0.165, 0.0, 0.0]} rotation={[0, 0, -0.12]} castShadow>
-          <capsuleGeometry args={[0.055, 0.16, 6, 12]} />
+        <mesh position={[0.162, -0.025, 0.005]} rotation={[0, 0, -0.08]} scale={[0.42, 1.0, 0.85]} castShadow>
+          <cylinderGeometry args={[0.115, 0.098, 0.25, 16]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0, -0.005, -0.138]} castShadow>
-          <capsuleGeometry args={[0.13, 0.13, 6, 14]} />
+        {/* 뒷머리 둥근 단발 커튼 */}
+        <mesh position={[0, -0.025, -0.025]} rotation={[0, Math.PI, 0]} castShadow>
+          <cylinderGeometry args={[0.186, 0.172, 0.255, 22, 1, false, -Math.PI * 0.48, Math.PI * 0.96]} />
+          <meshPhysicalMaterial {...hairMat} />
+        </mesh>
+        {/* 자연스러운 사이드 뱅 (이마에 밀착, 돌기 없음) */}
+        <mesh position={[0, 0.092, 0.006]} castShadow>
+          <cylinderGeometry args={[0.180, 0.178, 0.052, 24, 1, false, -0.92, 1.84]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
       </group>
     );
   }
 
-  if (style === 'bun') {
+  if (resolved === 'f_long') {
+    // 2. 여성 긴 생머리 (어깨 아래 등 뒤까지 우아하게 흐르는 롱헤어)
     return (
       <group>
-        {baseDome}
-        {/* 슬릭 앞머리 */}
-        <mesh position={[-0.07, 0.12, 0.11]} rotation={[0.2, 0.2, 0.35]} castShadow>
-          <capsuleGeometry args={[0.042, 0.09, 6, 10]} />
+        <mesh position={[0, 0.10, -0.01]} scale={[1.04, 0.78, 1.05]} castShadow>
+          <sphereGeometry args={[0.184, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0.07, 0.12, 0.11]} rotation={[0.2, -0.2, -0.35]} castShadow>
-          <capsuleGeometry args={[0.042, 0.09, 6, 10]} />
+        {/* 좌우 긴 페이스 프레이밍 헤어 */}
+        <mesh position={[-0.164, -0.095, -0.005]} rotation={[0.04, 0, 0.05]} scale={[0.40, 1.0, 0.82]} castShadow>
+          <cylinderGeometry args={[0.115, 0.095, 0.39, 16]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        {/* 상단 올림머리 번 + 헤어밴드 */}
-        <mesh position={[0, 0.245, -0.09]} castShadow>
-          <sphereGeometry args={[0.095, 16, 14]} />
+        <mesh position={[0.164, -0.095, -0.005]} rotation={[0.04, 0, -0.05]} scale={[0.40, 1.0, 0.82]} castShadow>
+          <cylinderGeometry args={[0.115, 0.095, 0.39, 16]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0, 0.185, -0.075]} rotation={[0.45, 0, 0]}>
-          <torusGeometry args={[0.068, 0.015, 8, 16]} />
-          <meshPhysicalMaterial color="#F472B6" roughness={0.18} clearcoat={0.85} />
-        </mesh>
-      </group>
-    );
-  }
-
-  if (style === 'parted') {
-    return (
-      <group>
-        {baseDome}
-        {/* 입체 볼륨 가르마 웨이브 (IMG_4279 스타일) */}
-        <mesh position={[-0.055, 0.15, 0.105]} rotation={[0.18, 0.15, 0.28]} castShadow>
-          <capsuleGeometry args={[0.056, 0.12, 6, 12]} />
+        {/* 등 뒤로 길게 내려오는 롱헤어 커튼 */}
+        <mesh position={[0, -0.115, -0.142]} rotation={[-0.08, 0, 0]} scale={[1.05, 1.0, 0.42]} castShadow>
+          <cylinderGeometry args={[0.168, 0.182, 0.42, 18]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
-        <mesh position={[0.088, 0.135, 0.105]} rotation={[0.15, -0.25, -0.38]} castShadow>
-          <capsuleGeometry args={[0.046, 0.08, 6, 10]} />
-          <meshPhysicalMaterial {...hairMat} />
-        </mesh>
-        {/* 구레나룻 & 뒷머리 곡면 */}
-        <mesh position={[-0.162, 0.045, -0.02]} castShadow>
-          <capsuleGeometry args={[0.036, 0.08, 6, 10]} />
-          <meshPhysicalMaterial {...hairMat} />
-        </mesh>
-        <mesh position={[0.162, 0.045, -0.02]} castShadow>
-          <capsuleGeometry args={[0.036, 0.08, 6, 10]} />
-          <meshPhysicalMaterial {...hairMat} />
-        </mesh>
-        <mesh position={[0, 0.035, -0.145]} castShadow>
-          <capsuleGeometry args={[0.115, 0.07, 6, 12]} />
+        <mesh position={[0, 0.094, 0.005]} castShadow>
+          <cylinderGeometry args={[0.178, 0.176, 0.042, 24, 1, false, -0.82, 1.64]} />
           <meshPhysicalMaterial {...hairMat} />
         </mesh>
       </group>
     );
   }
 
-  // 기본 숏컷
+  if (resolved === 'f_ponytail') {
+    // 3. 여성 포니테일 (깔끔한 올림 + 뒤로 흐르는 묶음머리 + 헤어끈)
+    return (
+      <group>
+        {crownCap}
+        {backShell}
+        {/* 헤어끈 리본 링 */}
+        <mesh position={[0, 0.085, -0.185]} rotation={[0.42, 0, 0]} castShadow>
+          <torusGeometry args={[0.046, 0.015, 10, 18]} />
+          <meshPhysicalMaterial color="#F472B6" roughness={0.2} clearcoat={0.85} />
+        </mesh>
+        {/* 포니테일 묶음 (자연스러운 S곡선) */}
+        <mesh position={[0, 0.045, -0.225]} rotation={[-0.55, 0, 0]} scale={[0.85, 1.0, 0.85]} castShadow>
+          <sphereGeometry args={[0.068, 14, 12]} />
+          <meshPhysicalMaterial {...hairMat} />
+        </mesh>
+        <mesh position={[0, -0.075, -0.248]} rotation={[-0.12, 0, 0]} castShadow>
+          <coneGeometry args={[0.066, 0.24, 14]} />
+          <meshPhysicalMaterial {...hairMat} />
+        </mesh>
+      </group>
+    );
+  }
+
+  // 4. 여성 올림머리 (f_bun: 깔끔한 업두 번 + 리본 링)
   return (
     <group>
-      {baseDome}
-      <mesh position={[0, 0.13, 0.112]} rotation={[0.15, 0, Math.PI / 2]} castShadow>
-        <capsuleGeometry args={[0.046, 0.16, 6, 12]} />
+      {crownCap}
+      {backShell}
+      <mesh position={[0, 0.225, -0.075]} scale={[1.05, 0.92, 1.0]} castShadow>
+        <sphereGeometry args={[0.095, 18, 14]} />
         <meshPhysicalMaterial {...hairMat} />
       </mesh>
-      <mesh position={[0, 0.04, -0.142]} castShadow>
-        <capsuleGeometry args={[0.112, 0.06, 6, 12]} />
-        <meshPhysicalMaterial {...hairMat} />
+      <mesh position={[0, 0.172, -0.062]} rotation={[0.38, 0, 0]}>
+        <torusGeometry args={[0.072, 0.015, 10, 18]} />
+        <meshPhysicalMaterial color="#F472B6" roughness={0.2} clearcoat={0.85} />
       </mesh>
     </group>
   );
 }
 
 // =====================================================================
-// 4. 정품 성형 레고 미니피규어 (전 층 100% 호환 + 수영 애니메이션 탑재)
+// 5. 정품 성형 레고 미니피규어 (팔 관통 0% · 정품 C-클로우 손 · 플레어 스커트 + 슈즈)
 // =====================================================================
 export default function LegoMinifigure({
   position = [0, 0, 0],
@@ -477,7 +591,7 @@ export default function LegoMinifigure({
   isSeated = false,
   isSwimming = false,
   gender = 'male',
-  hairStyle = 'short',
+  hairStyle = 'm_classic',
   isSkirt = false,
   autoWave = false,
   hasSunglasses = false,
@@ -502,11 +616,11 @@ export default function LegoMinifigure({
   const isFemale = gender === 'female' || isSkirt;
   const patrolState = useRef({ z: position[2], dir: 1, pauseTimer: 0 });
   const legoYellow = '#F5CD2F';
+  const shoeColor = isSkirt ? '#1E293B' : '#18181B';
 
   const isPraying = emote === 'pray';
   const isHappy = emote === 'dance' || emote === 'praise' || emote === 'heart';
   const isTalking = Boolean(speechBubbleText);
-
   const faceExpression = isPraying ? 'pray' : isHappy ? 'happy' : isTalking ? 'talk' : 'normal';
 
   const faceTex = useMemo(
@@ -575,102 +689,114 @@ export default function LegoMinifigure({
       }
     }
 
-    // 1. 다리 애니메이션 (수영 발차기 · 착석 · 댄스 · 보행)
+    // 1. 다리 관절 애니메이션 (치마 착용 시에도 다리가 자연스럽게 움직임)
     if (leftLegRef.current && rightLegRef.current) {
       if (isSwimming) {
         const kickFreq = walkingNow ? 14.0 : 5.5;
         const kickAmp = walkingNow ? 0.52 : 0.22;
         leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, Math.sin(t * kickFreq) * kickAmp, dt * 14);
         rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -Math.sin(t * kickFreq) * kickAmp, dt * 14);
-        leftLegRef.current.position.set(-0.082, 0.30, 0);
-        rightLegRef.current.position.set(0.082, 0.30, 0);
+        leftLegRef.current.position.set(-0.080, 0.30, 0);
+        rightLegRef.current.position.set(0.080, 0.30, 0);
       } else if (isSeated) {
         leftLegRef.current.rotation.x = -Math.PI / 2;
         rightLegRef.current.rotation.x = -Math.PI / 2;
-        leftLegRef.current.position.set(-0.082, 0.29, 0.09);
-        rightLegRef.current.position.set(0.082, 0.29, 0.09);
+        leftLegRef.current.position.set(-0.080, 0.29, 0.085);
+        rightLegRef.current.position.set(0.080, 0.29, 0.085);
       } else if (emote === 'dance') {
-        const kick = Math.sin(t * 14.0) * 0.62;
+        const kick = Math.sin(t * 13.0) * (isSkirt ? 0.38 : 0.58);
         leftLegRef.current.rotation.x = kick;
         rightLegRef.current.rotation.x = -kick;
-        leftLegRef.current.position.set(-0.082, 0.30, 0);
-        rightLegRef.current.position.set(0.082, 0.30, 0);
+        leftLegRef.current.position.set(-0.080, 0.30, 0);
+        rightLegRef.current.position.set(0.080, 0.30, 0);
       } else if (walkingNow) {
-        const sw = Math.sin(t * 10.5) * 0.62;
+        const sw = Math.sin(t * 10.5) * (isSkirt ? 0.42 : 0.62);
         leftLegRef.current.rotation.x = sw;
         rightLegRef.current.rotation.x = -sw;
-        leftLegRef.current.position.set(-0.082, 0.30, 0);
-        rightLegRef.current.position.set(0.082, 0.30, 0);
+        leftLegRef.current.position.set(-0.080, 0.30, 0);
+        rightLegRef.current.position.set(0.080, 0.30, 0);
       } else {
         leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, 0, dt * 12);
         rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, 0, dt * 12);
-        leftLegRef.current.position.set(-0.082, 0.30, 0);
-        rightLegRef.current.position.set(0.082, 0.30, 0);
+        leftLegRef.current.position.set(-0.080, 0.30, 0);
+        rightLegRef.current.position.set(0.080, 0.30, 0);
       }
     }
 
-    // 2. 팔 애니메이션 (자유형 스트로크 · 물 위 부유 · 이모트 · 보행)
+    // 2. 팔 관절 애니메이션 — X축(앞·위) 중심 회전 + 바깥쪽 Z벌림 (머리/몸통 관통 0%)
+    // 주의: 왼팔(x<0) 바깥쪽은 rz < 0, 오른팔(x>0) 바깥쪽은 rz > 0
     if (leftArmRef.current && rightArmRef.current) {
+      let lx = 0, ly = 0, lz = -0.10;
+      let rx = 0, ry = 0, rz = 0.10;
+
       if (isSwimming) {
         if (walkingNow) {
-          // 자유형 교대 팔 젓기
-          leftArmRef.current.rotation.set(-t * 7.8, 0, -0.22);
-          rightArmRef.current.rotation.set(-t * 7.8 + Math.PI, 0, 0.22);
+          lx = -t * 7.6; lz = -0.24;
+          rx = -t * 7.6 + Math.PI; rz = 0.24;
         } else {
-          // 물 위에서 부드럽게 헤엄치며 떠 있기
-          const scull = Math.sin(t * 4.2) * 0.42;
-          leftArmRef.current.rotation.set(-0.85, 0, -0.65 - scull);
-          rightArmRef.current.rotation.set(-0.85, 0, 0.65 + scull);
+          const scull = Math.sin(t * 4.2) * 0.32;
+          lx = -0.95; lz = -0.58 - scull;
+          rx = -0.95; rz = 0.58 + scull;
         }
       } else if (emote === 'bless') {
-        leftArmRef.current.rotation.set(-2.05, 0, 0.22);
-        rightArmRef.current.rotation.set(-2.05, 0, -0.22);
+        lx = -2.05; ly = 0.08; lz = -0.22;
+        rx = -2.05; ry = -0.08; rz = 0.22;
       } else if (emote === 'pray') {
-        leftArmRef.current.rotation.set(-1.15, 0, -0.32);
-        rightArmRef.current.rotation.set(-1.15, 0, 0.32);
+        // 가슴 앞 두 손 모으기 (몸통 관통 없이 앞쪽에서 모임)
+        lx = -1.18; ly = 0.30; lz = -0.08;
+        rx = -1.18; ry = -0.30; rz = 0.08;
       } else if (emote === 'dance') {
-        leftArmRef.current.rotation.set(0, 0, 2.4 + Math.sin(t * 12) * 0.38);
-        rightArmRef.current.rotation.set(0, 0, -2.4 + Math.cos(t * 12) * 0.38);
+        lx = -2.25 + Math.sin(t * 11) * 0.45; lz = -0.34;
+        rx = -2.25 - Math.sin(t * 11) * 0.45; rz = 0.34;
       } else if (emote === 'praise' || emote === 'heart') {
-        leftArmRef.current.rotation.set(0.1, 0, 2.65);
-        rightArmRef.current.rotation.set(0.1, 0, -2.65);
+        // 만세: 양팔을 앞·위(X = -2.72)로 번쩍 들고 바깥쪽으로 살짝 벌려 머리 관통 0%
+        lx = -2.72; lz = -0.28;
+        rx = -2.72; rz = 0.28;
       } else if (emote === 'wave' || autoWave || (patrolZ && !walkingNow)) {
-        rightArmRef.current.rotation.set(0.15, 0, -2.35 + Math.sin(t * 10) * 0.35);
-        leftArmRef.current.rotation.set(0, 0, 0.08);
+        // 인사: 오른팔을 위로 올려 바깥쪽에서 좌우로 흔듦
+        lx = 0; lz = -0.10;
+        rx = -2.52; rz = 0.38 + Math.sin(t * 10) * 0.24;
       } else if (isSeated) {
-        leftArmRef.current.rotation.set(-0.52, 0, 0.08);
-        rightArmRef.current.rotation.set(-0.52, 0, -0.08);
+        lx = -0.55; lz = -0.10;
+        rx = -0.55; rz = 0.10;
       } else if (walkingNow) {
         const sw = Math.sin(t * 10.5) * 0.55;
-        leftArmRef.current.rotation.set(-sw, 0, 0.08);
-        rightArmRef.current.rotation.set(sw, 0, -0.08);
+        lx = -sw; lz = -0.10;
+        rx = sw; rz = 0.10;
+      }
+
+      if (isSwimming && walkingNow) {
+        leftArmRef.current.rotation.set(lx, ly, lz);
+        rightArmRef.current.rotation.set(rx, ry, rz);
       } else {
-        leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, 0, dt * 10);
-        leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, 0.06, dt * 10);
-        rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, 0, dt * 10);
-        rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, -0.06, dt * 10);
+        leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, lx, dt * 12);
+        leftArmRef.current.rotation.y = THREE.MathUtils.lerp(leftArmRef.current.rotation.y, ly, dt * 12);
+        leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, lz, dt * 12);
+        rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rx, dt * 12);
+        rightArmRef.current.rotation.y = THREE.MathUtils.lerp(rightArmRef.current.rotation.y, ry, dt * 12);
+        rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rz, dt * 12);
       }
     }
 
-    // 3. 머리 회전 (수영 시 앞을 보기 위해 고개를 들어 올림)
+    // 3. 머리 회전
     if (headGroupRef.current) {
-      const targetHeadX = isSwimming ? (walkingNow ? -0.88 : -0.35) : isPraying ? 0.28 : 0;
-      const targetHeadY = isSwimming ? Math.sin(t * 3.8) * 0.14 : Math.cos(t * 1.4) * 0.07;
+      const targetHeadX = isSwimming ? (walkingNow ? -0.88 : -0.32) : isPraying ? 0.24 : 0;
+      const targetHeadY = isSwimming ? Math.sin(t * 3.8) * 0.14 : Math.cos(t * 1.4) * 0.06;
       headGroupRef.current.rotation.x = THREE.MathUtils.lerp(headGroupRef.current.rotation.x, targetHeadX, dt * 10);
       headGroupRef.current.rotation.y = THREE.MathUtils.lerp(headGroupRef.current.rotation.y, targetHeadY, dt * 10);
     }
 
-    // 4. 루트 몸통 자세 (수평 수영 전환 · 부력 롤링 · 보행 바운스)
+    // 4. 루트 몸통 자세
     if (rootRef.current) {
-      const targetPitchX = isSwimming ? (walkingNow ? Math.PI / 2.25 : 0.42) : 0;
-      const targetRollZ = isSwimming && walkingNow ? Math.sin(t * 7.8) * 0.15 : 0;
-      const jump = emote === 'dance' ? Math.abs(Math.sin(t * 12)) * 0.16 : 0;
-      const bounce = walkingNow && !isSeated && !isSwimming ? Math.abs(Math.sin(t * 10.5)) * 0.042 : 0;
-      const swimY = isSwimming ? (walkingNow ? 0.26 : 0.12) : 0;
+      const targetPitchX = isSwimming ? (walkingNow ? Math.PI / 2.25 : 0.40) : 0;
+      const targetRollZ = isSwimming && walkingNow ? Math.sin(t * 7.8) * 0.14 : 0;
+      const jump = emote === 'dance' ? Math.abs(Math.sin(t * 12)) * 0.15 : 0;
+      const bounce = walkingNow && !isSeated && !isSwimming ? Math.abs(Math.sin(t * 10.5)) * 0.04 : 0;
+      const swimY = isSwimming ? (walkingNow ? 0.24 : 0.12) : 0;
 
       rootRef.current.rotation.x = THREE.MathUtils.lerp(rootRef.current.rotation.x, targetPitchX, dt * 9);
       rootRef.current.rotation.z = THREE.MathUtils.lerp(rootRef.current.rotation.z, targetRollZ, dt * 9);
-      rootRef.current.rotation.y = emote === 'dance' ? Math.sin(t * 6) * 0.45 : 0;
+      rootRef.current.rotation.y = emote === 'dance' ? Math.sin(t * 6) * 0.42 : 0;
       rootRef.current.position.y = THREE.MathUtils.lerp(
         rootRef.current.position.y,
         (isSeated ? 0.15 : 0) + bounce + jump + swimY,
@@ -679,59 +805,54 @@ export default function LegoMinifigure({
     }
   });
 
-  const absPlastic = { roughness: 0.16, metalness: 0.02, clearcoat: 0.9, clearcoatRoughness: 0.1 };
+  const absPlastic = { roughness: 0.17, metalness: 0.02, clearcoat: 0.85, clearcoatRoughness: 0.12 };
 
+  // 정품 레고 곡선 팔 + 두툼한 압출 C-클로우 손
   const renderArm = (side) => {
     const isLeft = side === 'left';
     const dir = isLeft ? -1 : 1;
     return (
-      <group ref={isLeft ? leftArmRef : rightArmRef} position={[dir * 0.165, 0.655, 0]}>
-        {/* 둥근 어깨 볼 조인트 */}
+      <group ref={isLeft ? leftArmRef : rightArmRef} position={[dir * 0.172, 0.652, 0]}>
         <mesh castShadow>
           <sphereGeometry args={[0.048, 12, 12]} />
           <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
         </mesh>
-        {/* 상완 (바깥쪽으로 살짝 벌어진 레고 곡선 팔) */}
-        <group rotation={[0, 0, dir * 0.16]}>
-          <mesh position={[0, -0.068, 0]} castShadow>
-            <cylinderGeometry args={[0.044, 0.041, 0.135, 12]} />
+        <group rotation={[0, 0, dir * 0.12]}>
+          <mesh position={[0, -0.065, 0]} castShadow>
+            <cylinderGeometry args={[0.044, 0.042, 0.13, 12]} />
             <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
           </mesh>
-          {/* 팔꿈치 관절 & 앞으로 굽은 전완 */}
-          <group position={[0, -0.132, 0]} rotation={[-0.28, 0, 0]}>
+          <group position={[0, -0.128, 0]} rotation={[-0.24, 0, 0]}>
             <mesh castShadow>
-              <sphereGeometry args={[0.041, 10, 10]} />
+              <sphereGeometry args={[0.042, 10, 10]} />
               <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
             </mesh>
-            <mesh position={[0, -0.058, 0]} castShadow>
-              <cylinderGeometry args={[0.040, 0.036, 0.115, 12]} />
+            <mesh position={[0, -0.056, 0]} castShadow>
+              <cylinderGeometry args={[0.041, 0.038, 0.112, 12]} />
               <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
             </mesh>
-            {/* 노란 손목 핀 */}
-            <mesh position={[0, -0.125, 0]} castShadow>
-              <cylinderGeometry args={[0.026, 0.026, 0.036, 10]} />
+            {/* 두툼한 노란 손목 핀 */}
+            <mesh position={[0, -0.122, 0]} castShadow>
+              <cylinderGeometry args={[0.030, 0.030, 0.038, 12]} />
               <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
             </mesh>
-            {/* 정통 레고 C자형 집게손 (앞쪽 개방 + 라운드 끝단) */}
-            <group position={[0, -0.175, 0.014]} rotation={[0, -Math.PI / 2, 0.9]}>
-              <mesh castShadow>
-                <torusGeometry args={[0.044, 0.017, 10, 16, Math.PI * 1.38]} />
-                <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
-              </mesh>
-              <mesh position={[0.044, 0, 0]}>
-                <sphereGeometry args={[0.017, 8, 8]} />
-                <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
-              </mesh>
-              <mesh position={[Math.cos(Math.PI * 1.38) * 0.044, Math.sin(Math.PI * 1.38) * 0.044, 0]}>
-                <sphereGeometry args={[0.017, 8, 8]} />
-                <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
-              </mesh>
-            </group>
+            {/* 정품 압출 C-클로우 손 (안쪽으로 살짝 틀어진 레고 고유 각도) */}
+            <mesh
+              geometry={LEGO_HAND_GEO}
+              position={[0, -0.176, 0.012]}
+              rotation={[0.18, -dir * 0.35, 0]}
+              castShadow
+            >
+              <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
+            </mesh>
           </group>
         </group>
       </group>
     );
   };
+
+  // 정품 레고 관절 다리 (치마 착용 시 상단은 치마색/하단은 피부+슈즈로 자연스럽게 듀얼몰드)
+  const legMainColor = isSkirt && !isSwimming ? legoYellow : pantsColor;
 
   return (
     <group ref={outerGroupRef} position={position} rotation={[0, rotationY, 0]} onClick={onClick}>
@@ -743,86 +864,101 @@ export default function LegoMinifigure({
       )}
 
       <group ref={rootRef}>
-        {/* 1. 골반 벨트 블록 */}
-        <RoundedBox args={[0.315, 0.068, 0.165]} position={[0, 0.345, 0]} radius={0.014} castShadow>
+        {/* 1. 골반 벨트 블록 & 중앙 T-브리지 */}
+        <RoundedBox args={[0.312, 0.066, 0.166]} position={[0, 0.346, 0]} radius={0.014} castShadow>
           <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
         </RoundedBox>
-        <RoundedBox args={[0.048, 0.09, 0.15]} position={[0, 0.295, 0]} radius={0.01}>
+        <RoundedBox args={[0.044, 0.095, 0.152]} position={[0, 0.295, 0]} radius={0.01}>
           <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
         </RoundedBox>
 
-        {/* 2. 다리 또는 레고 경사 스커트 브릭 */}
-        {isFemale && !isSeated && !isSwimming ? (
-          <mesh geometry={LEGO_SKIRT_GEO} position={[0, 0.015, 0]} castShadow receiveShadow>
-            <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-          </mesh>
-        ) : (
-          <>
-            <group ref={leftLegRef} position={[-0.082, 0.30, 0]}>
-              <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.072, 0.072, 0.132, 14]} />
-                <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-              </mesh>
-              <RoundedBox args={[0.132, 0.245, 0.145]} position={[0, -0.14, 0]} radius={0.014} castShadow>
-                <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-              </RoundedBox>
-              <RoundedBox args={[0.132, 0.072, 0.188]} position={[0, -0.262, 0.022]} radius={0.012} castShadow>
-                <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-              </RoundedBox>
-            </group>
-
-            <group ref={rightLegRef} position={[0.082, 0.30, 0]}>
-              <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.072, 0.072, 0.132, 14]} />
-                <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-              </mesh>
-              <RoundedBox args={[0.132, 0.245, 0.145]} position={[0, -0.14, 0]} radius={0.014} castShadow>
-                <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-              </RoundedBox>
-              <RoundedBox args={[0.132, 0.072, 0.188]} position={[0, -0.262, 0.022]} radius={0.012} castShadow>
-                <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
-              </RoundedBox>
-            </group>
-          </>
+        {/* 2. 여성 전용 플레어 스커트 오버레이 (허리~무릎 우아한 A라인 + 허리 벨트) */}
+        {isSkirt && !isSwimming && (
+          <group position={[0, isSeated ? 0.25 : 0.245, isSeated ? 0.04 : 0]} rotation={[isSeated ? -0.35 : 0, 0, 0]}>
+            <mesh geometry={LEGO_FLARED_SKIRT_GEO} castShadow receiveShadow>
+              <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
+            </mesh>
+            {/* 허리선 포인트 라인 */}
+            <RoundedBox args={[0.322, 0.028, 0.182]} position={[0, 0.082, 0]} radius={0.008}>
+              <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
+            </RoundedBox>
+          </group>
         )}
 
-        {/* 3. 사다리꼴 베벨 레고 몸통 + 고해상도 의상 프린팅 */}
+        {/* 3. 양쪽 정품 관절 다리 + 단차 슈즈 (남·여 공통 관절 동작) */}
+        <group ref={leftLegRef} position={[-0.080, 0.30, 0]}>
+          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.072, 0.072, 0.128, 14]} />
+            <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
+          </mesh>
+          <RoundedBox args={[0.128, 0.215, 0.146]} position={[0, -0.125, 0]} radius={0.013} castShadow>
+            <meshPhysicalMaterial color={legMainColor} {...absPlastic} />
+          </RoundedBox>
+          {/* 정품 레고 발등 돌출 슈즈 */}
+          <RoundedBox args={[0.130, 0.072, 0.192]} position={[0, -0.264, 0.024]} radius={0.012} castShadow>
+            <meshPhysicalMaterial color={isSkirt ? shoeColor : pantsColor} {...absPlastic} />
+          </RoundedBox>
+          {/* 신발 밑창/포인트 띠 */}
+          <RoundedBox args={[0.132, 0.020, 0.196]} position={[0, -0.292, 0.024]} radius={0.005}>
+            <meshPhysicalMaterial color={shoeColor} {...absPlastic} />
+          </RoundedBox>
+        </group>
+
+        <group ref={rightLegRef} position={[0.080, 0.30, 0]}>
+          <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.072, 0.072, 0.128, 14]} />
+            <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
+          </mesh>
+          <RoundedBox args={[0.128, 0.215, 0.146]} position={[0, -0.125, 0]} radius={0.013} castShadow>
+            <meshPhysicalMaterial color={legMainColor} {...absPlastic} />
+          </RoundedBox>
+          <RoundedBox args={[0.130, 0.072, 0.192]} position={[0, -0.264, 0.024]} radius={0.012} castShadow>
+            <meshPhysicalMaterial color={isSkirt ? shoeColor : pantsColor} {...absPlastic} />
+          </RoundedBox>
+          <RoundedBox args={[0.132, 0.020, 0.196]} position={[0, -0.292, 0.024]} radius={0.005}>
+            <meshPhysicalMaterial color={shoeColor} {...absPlastic} />
+          </RoundedBox>
+        </group>
+
+        {/* 4. 사다리꼴 베벨 레고 몸통 + 고해상도 의상 프린팅 */}
         <group position={[0, 0.382, 0]}>
           <mesh geometry={LEGO_TORSO_GEO} castShadow receiveShadow>
             <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
           </mesh>
           <mesh position={[0, 0.155, 0.086]}>
             <planeGeometry args={[0.22, 0.285]} />
-            <meshStandardMaterial map={torsoPrintTex} transparent roughness={0.2} depthWrite={false} />
+            <meshStandardMaterial map={torsoPrintTex} transparent roughness={0.22} depthWrite={false} />
           </mesh>
         </group>
 
-        {/* 4. 목 핀 */}
+        {/* 5. 목 핀 */}
         <mesh position={[0, 0.728, 0]} castShadow>
           <cylinderGeometry args={[0.068, 0.068, 0.075, 14]} />
           <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
         </mesh>
 
-        {/* 5. 양팔 & C자형 집게손 */}
+        {/* 6. 양팔 & 정품 두툼한 C-클로우 손 */}
         {renderArm('left')}
         {renderArm('right')}
 
-        {/* 6. 베벨 원통 레고 머리 + 곡면 얼굴 프린팅 + 성형 헤어 */}
+        {/* 7. 베벨 원통 레고 머리 + 곡면 얼굴 프린팅 + 성별 분리 성형 헤어 */}
         <group ref={headGroupRef} position={[0, 0.875, 0]}>
           <mesh geometry={LEGO_HEAD_GEO} castShadow receiveShadow>
             <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
           </mesh>
-
-          {/* 곡면 얼굴 프린팅 데칼 (실제 레고 프린트처럼 원통 표면에 밀착) */}
           <mesh position={[0, -0.005, 0]}>
             <cylinderGeometry args={[0.166, 0.166, 0.20, 24, 1, true, -0.72, 1.44]} />
             <meshStandardMaterial map={faceTex} transparent roughness={0.18} depthWrite={false} />
           </mesh>
-
-          <LegoHairPiece style={hairStyle || (isFemale ? 'bob' : 'short')} hairColor={hairColor} />
+          <LegoHairPiece
+            style={hairStyle}
+            gender={gender}
+            isSkirt={isSkirt}
+            hairColor={hairColor}
+          />
         </group>
 
-        {/* 7. 이름표 & 말풍선 */}
+        {/* 8. 이름표 & 말풍선 */}
         {nameTagTexture && (
           <Billboard position={[0, 1.38, 0]}>
             <mesh renderOrder={12}>
