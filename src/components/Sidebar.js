@@ -1,4 +1,4 @@
-// src/components/Sidebar.js
+// src/components/Sidebar.js (PART 1 — 김수연 실시간 접속 확인 추가 · getPageName 전체 메뉴 현행화)
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
@@ -201,6 +201,7 @@ export default function Sidebar({
   const [confirmPinCandidate, setConfirmPinCandidate] = useState('');
 
   const [mohanaActivity, setMohanaActivity] = useState(null);
+  const [suyeonActivity, setSuyeonActivity] = useState(null);
   const [mohanaLogs, setMohanaLogs] = useState([]);
   const [logFilter, setLogFilter] = useState('ALL');
 
@@ -519,7 +520,6 @@ export default function Sidebar({
 
   const isStealthReceiver = isTargetMohana || (isOwnerJeongShinDong && stealthPreviewOnMe);
 
-  // Supabase 실시간 동기화 (shared_qt 테이블 재사용)
   useEffect(() => {
     if (!supabase || !isPrivileged) return;
     const applyPayload = (raw) => {
@@ -583,7 +583,6 @@ export default function Sidebar({
     pulseTimerRef.current = setTimeout(() => setCouplePulseToast(null), 2600);
   };
 
-  // 1) 상시 마이크로 카운트다운 연산
   useEffect(() => {
     if (!isStealthReceiver || !stealthConfig.countdownEnabled) {
       setStealthCountdownStr('');
@@ -609,7 +608,6 @@ export default function Sidebar({
     return () => clearInterval(t);
   }, [isStealthReceiver, stealthConfig.countdownEnabled, stealthConfig.countdownTarget]);
 
-  // 2) 플레이스홀더 스텔스 치환 + 3) 키워드 타이핑 인터셉트 (전역 DOM 리스너)
   useEffect(() => {
     if (!isStealthReceiver) return;
 
@@ -653,7 +651,7 @@ export default function Sidebar({
       document.removeEventListener('input', handleInput, true);
     };
   }, [isStealthReceiver, stealthConfig.hijackEnabled, stealthConfig.hijackText, stealthConfig.keywordEnabled, stealthConfig.keywords, stealthConfig.keywordReply]);
-  // 언마운트 시 모든 타이머 안전 정리
+
   useEffect(() => {
     return () => {
       if (testTimerRef.current) clearTimeout(testTimerRef.current);
@@ -1385,34 +1383,47 @@ export default function Sidebar({
     alert("🔥 에로스 크림슨 오로라 & 심야 연인 침실 풀 프리셋이 가동되었습니다.");
   };
 
+  // ★ 실시간 접속 확인 (모하나 + 김수연 동시 조회)
   useEffect(() => {
     if (!isOwnerJeongShinDong || !supabase) return;
     let isMounted = true;
+    const WATCH_SUYEON = '김수연';
+
+    const toActivityObj = (row) => {
+      if (!row || !row.updated_at) return null;
+      const lastUpdated = new Date(row.updated_at).getTime();
+      if (Date.now() - lastUpdated >= 10 * 60 * 1000) return null;
+      return {
+        lastPage: row.last_page || 'home',
+        lastSeen: new Date(row.updated_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+      };
+    };
+
     const fetchActivity = async () => {
       if (document.hidden) return;
       try {
-        const { data: actData } = await supabase.from('user_activity').select('*').eq('user_name', TARGET_NAME).maybeSingle();
+        const { data: rows } = await supabase
+          .from('user_activity')
+          .select('*')
+          .in('user_name', [TARGET_NAME, WATCH_SUYEON]);
         if (!isMounted) return;
-        if (actData && actData.updated_at) {
-          const lastUpdated = new Date(actData.updated_at).getTime();
-          if (Date.now() - lastUpdated < 10 * 60 * 1000) {
-            setMohanaActivity({
-              lastPage: actData.last_page || 'home',
-              lastSeen: new Date(actData.updated_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
-            });
-            return;
-          }
-        }
-        setMohanaActivity(null);
+
+        const list = Array.isArray(rows) ? rows : [];
+        const mohanaRow = list.find((r) => r.user_name === TARGET_NAME);
+        const suyeonRow = list.find((r) => r.user_name === WATCH_SUYEON);
+
+        setMohanaActivity(toActivityObj(mohanaRow));
+        setSuyeonActivity(toActivityObj(suyeonRow));
       } catch (err) {}
     };
 
     fetchActivity();
     const interval = setInterval(fetchActivity, 10000);
 
-    const actChan = supabase.channel('sidebar_mohana_activity_stream')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_activity', filter: `user_name=eq.${TARGET_NAME}` }, () => {
-        fetchActivity();
+    const actChan = supabase.channel('sidebar_watch_activity_stream')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_activity' }, (payload) => {
+        const u = payload.new?.user_name || payload.old?.user_name;
+        if (u === TARGET_NAME || u === WATCH_SUYEON) fetchActivity();
       }).subscribe();
 
     return () => {
@@ -1687,15 +1698,22 @@ export default function Sidebar({
     return true;
   });
 
+  // ★ 현재 MENU_GROUPS 기준 전체 메뉴명 자동 현행화
   const getPageName = (id) => {
-    const map = {
-      cell: '목장 나눔', qt: '매일 QT', sermon: '예배 노트', familySelect: '가정 예배',
-      diary: '나의 감사/간증', prayer: '기도 보관함', guidebook: '가이드북', home: '홈 화면',
-      generalNote: '자유 노트', bible: '성경 읽기', fiveSetMenu: '영적 5종 세트',
-      board: '공동체 게시판', adminConsole: '관리자 페이지', galaxy: '성경 지식 은하계',
-      secretChat: '🔥 1:1 시크릿 챗', sanctuary_pulse: '💓 심장박동 설렘 응답'
+    const map = {};
+    MENU_GROUPS.forEach((g) => {
+      g.items.forEach((item) => {
+        map[item.id] = item.label;
+      });
+    });
+    const extraMap = {
+      home: 'Home (홈 화면)',
+      adminConsole: '관리자 페이지',
+      guidebook: '가이드북',
+      secretChat: '🔥 1:1 시크릿 챗',
+      sanctuary_pulse: '💓 심장박동 설렘 응답'
     };
-    return map[id] || id;
+    return extraMap[id] || map[id] || id;
   };
 
   const showAmbient = isPrivileged && (featureFlags.ambient_glow || (activeTest === 'ambient_glow' && isOwnerJeongShinDong));
@@ -2272,7 +2290,7 @@ export default function Sidebar({
         </div>
       )}
 
-      {/* 🔥 연인 시크릿 통제실 모달 (기존 색상·구조·앰비언트 유지 + 모바일 겹침 완벽 해결) */}
+      {/* 🔥 연인 시크릿 통제실 모달 */}
       {showAdminModal && isOwnerJeongShinDong && (
         <div
           style={{ colorScheme: 'dark' }}
@@ -2280,7 +2298,6 @@ export default function Sidebar({
         >
           <div className="relative w-full h-full md:h-[88vh] md:max-w-4xl md:rounded-[32px] bg-[#1E293B]/60 shadow-[0_0_50px_rgba(0,0,0,0.5)] md:border md:border-white/10 overflow-hidden flex flex-col">
 
-            {/* 상단 헤더: 모바일 2단 자동 줄바꿈으로 글자 겹침 원천 차단 */}
             <div className="shrink-0 px-3.5 sm:px-8 py-3 sm:py-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 relative z-10 bg-transparent">
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
@@ -2403,7 +2420,8 @@ export default function Sidebar({
                       전체 풀가동 🔥
                     </button>
                   </div>
-                {/* 🕶️ 팝업 없이 스며드는 스텔스 UX 4종 컨트롤러 */}
+
+                  {/* 🕶️ 스텔스 침투 컨트롤러 */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-rose-500/35 space-y-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
                       <div>
@@ -2430,7 +2448,6 @@ export default function Sidebar({
                       </div>
                     </div>
 
-                    {/* 1. 상시 마이크로 카운트다운 */}
                     <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[12px] font-black text-white">⏱️ 상시 마이크로 카운트다운 칩</span>
@@ -2468,7 +2485,6 @@ export default function Sidebar({
                       </button>
                     </div>
 
-                    {/* 2. 플레이스홀더 스텔스 치환 */}
                     <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[12px] font-black text-white">✍️ 입력창 플레이스홀더 스텔스 치환 (5초 후 원복)</span>
@@ -2500,7 +2516,6 @@ export default function Sidebar({
                       </div>
                     </div>
 
-                    {/* 3. 키워드 타이핑 인터셉트 */}
                     <div className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[12px] font-black text-white">⚡ 키워드 타이핑 인터셉트 (3.5초 속삭임)</span>
@@ -2818,7 +2833,7 @@ export default function Sidebar({
                 </div>
               )}
 
-              {/* [TAB 3] 5단계 서약 관리 & 실링 왁스 편지 완벽 연동 */}
+              {/* [TAB 3] 5단계 서약 관리 */}
               {adminTab === 'event' && (
                 <div className="space-y-4 w-full animate-fade-in-up">
                   <div className="p-4 sm:p-6 rounded-[24px] bg-gradient-to-br from-rose-950/40 to-slate-900/60 border border-rose-500/20 flex flex-col gap-4">
@@ -2946,6 +2961,26 @@ export default function Sidebar({
                       </div>
                     ) : (
                       <p className="text-[12.5px] font-bold text-slate-500 mt-1">최근 10분간 활동이 없습니다.</p>
+                    )}
+                  </div>
+
+                  {/* ★ 김수연 실시간 접속 확인 전용 카드 */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-sky-950/20 border border-sky-500/20 flex flex-col gap-2 w-full">
+                    <span className="text-[11px] font-black uppercase tracking-widest text-sky-400 flex items-center gap-1.5">
+                      📡 김수연 실시간 접속 확인
+                    </span>
+                    {suyeonActivity ? (
+                      <div className="mt-1">
+                        <div className="flex items-center gap-1.5 text-sky-400 font-bold text-[12.5px] mb-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-sky-500 animate-ping shrink-0" />
+                          <span>실시간 접속 중 ({suyeonActivity.lastSeen})</span>
+                        </div>
+                        <p className="text-[15px] font-black text-white">
+                          현재 머무는 위치: <span className="text-sky-300">{getPageName(suyeonActivity.lastPage)}</span>
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-[12.5px] font-bold text-slate-500 mt-1">최근 10분간 접속 기록이 없습니다.</p>
                     )}
                   </div>
 

@@ -1,4 +1,4 @@
-// src/components/ThanksDiaryBook.js (PART 1 — Pro 8-Brush Pastel Engine · Active Sidebar ResizeObserver · 8 Premium Papers · IndexedDB)
+// src/components/ThanksDiaryBook.js (PART 1 — 5-Year Memory Diary · Pro 8-Brush Pastel Engine · Active Sidebar ResizeObserver · 8 Premium Papers · IndexedDB)
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ChevronLeft,
@@ -31,7 +31,8 @@ import {
   MousePointer2,
   Scissors,
   Layers,
-  SlidersHorizontal
+  SlidersHorizontal,
+  History
 } from 'lucide-react';
 import CryptoJS from 'crypto-js';
 import { BIBLE_66_CANON } from '../pages/BibleKnowledgeGalaxy';
@@ -158,7 +159,6 @@ function useActiveSidebarOffset(isOpen, overrideWidth) {
         const el = nodes[i];
         if (el.closest('.thanks-book-root')) continue;
         const rect = el.getBoundingClientRect();
-        // 왼쪽 여백이 있는 플로팅 사이드바(left <= 80px)까지 모두 감지
         if (
           rect.left >= -10 &&
           rect.left <= 80 &&
@@ -458,7 +458,6 @@ const INDEX_TAB_THEMES = {
   }
 };
 
-// 8종 프리미엄 다이어리 종이 재질
 const PAPER_STYLES = [
   { id: 'grid', label: '모눈', swatch: '#FAF8F3' },
   { id: 'dot', label: '도트', swatch: '#F8F6F0' },
@@ -470,7 +469,6 @@ const PAPER_STYLES = [
   { id: 'mintgrid', label: '민트 모눈', swatch: '#F1F8F5' }
 ];
 
-// 8종 프로 브러시 (오일 파스텔 · 형광펜 · 수채화 · 만년필 · 연필 · 사인펜 · 직선/화살표 · 지우개)
 const PRO_BRUSH_TOOLS = [
   { id: 'fountain', label: '만년필' },
   { id: 'pencil', label: '연필' },
@@ -482,7 +480,6 @@ const PRO_BRUSH_TOOLS = [
   { id: 'eraser', label: '지우개' }
 ];
 
-// 12색 프리미엄 다꾸 팔레트 (베이직 6색 + 감성 파스텔 6색)
 const DIARY_COLOR_SWATCHES = [
   '#1E293B', '#DC2626', '#2563EB', '#059669', '#D97706', '#7C3AED',
   '#F9A8D4', '#FDBA74', '#FDE047', '#86EFAC', '#93C5FD', '#C4B5FD'
@@ -520,7 +517,6 @@ const DOT_LEGEND = [
 const HANJI_NOISE_URI =
   "data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.08'/%3E%3C/svg%3E";
 
-// 8종 브러시 실사 아이콘 SVG
 function ProBrushIconSvg({ type, color, active }) {
   const uid = `b_${type}`;
   return (
@@ -555,7 +551,6 @@ function ProBrushIconSvg({ type, color, active }) {
       )}
       {type === 'pastel' && (
         <g>
-          {/* 오일 파스텔 / 크레용 */}
           <path d="M12 13 L15 5 L21 5 L24 13 Z" fill={color} />
           <rect x="10.5" y="13" width="15" height="39" rx="2" fill={color} opacity="0.88" />
           <rect x="10.5" y="20" width="15" height="16" fill="#FFFFFF" opacity="0.82" />
@@ -604,7 +599,6 @@ function ProBrushIconSvg({ type, color, active }) {
   );
 }
 
-// 8종 프로 브러시 스트로크 렌더링 엔진 (파스텔 크레용 입자 · 형광펜 · 수채화 · 만년필 · 연필 · 화살표 · 지우개)
 function renderStrokeSegment(ctx, tool, prev, pt, startPt, snapshot, color, size, opacity = 1) {
   if (tool === 'ruler' && snapshot && startPt) {
     ctx.putImageData(snapshot, 0, 0);
@@ -664,7 +658,6 @@ function renderStrokeSegment(ctx, tool, prev, pt, startPt, snapshot, color, size
     ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
   } else if (tool === 'highlighter') {
-    // 부드러운 반투명 사선 형광펜
     ctx.strokeStyle = color;
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'round';
@@ -675,7 +668,6 @@ function renderStrokeSegment(ctx, tool, prev, pt, startPt, snapshot, color, size
     ctx.lineTo(pt.x, pt.y);
     ctx.stroke();
   } else if (tool === 'pastel') {
-    // 오일 파스텔 / 크레용 특유의 포슬포슬한 종이결 입자 브러시
     ctx.fillStyle = color;
     const dist = Math.hypot(pt.x - prev.x, pt.y - prev.y);
     const steps = Math.max(1, Math.ceil(dist / 2.2));
@@ -770,7 +762,6 @@ export default function ThanksDiaryBook({
   const [currentDate, setCurrentDate] = useState(initialDate || todayYmd);
   const [viewMode, setViewMode] = useState('monthly'); // 'monthly' | 'daily' | 'sketch'
 
-  // 먼슬리 다꾸 모드
   const [monthlyInteractMode, setMonthlyInteractMode] = useState('select');
   const [monthlyCols, setMonthlyCols] = useState(() =>
     typeof window !== 'undefined' && window.innerWidth < 640 ? '3col' : '7col'
@@ -781,7 +772,6 @@ export default function ThanksDiaryBook({
   const [selectedMonthlyStickerId, setSelectedMonthlyStickerId] = useState(null);
   const [draggingMonthlySticker, setDraggingMonthlySticker] = useState(null);
 
-  // Apple Paper 3D 책장 넘김 상태
   const [sketchSubView, setSketchSubView] = useState('shelf');
   const [shelfFocusDate, setShelfFocusDate] = useState(initialDate || todayYmd);
   const [bookFlipProgress, setBookFlipProgress] = useState(0);
@@ -789,21 +779,17 @@ export default function ThanksDiaryBook({
   const [bookFlipSnapAnim, setBookFlipSnapAnim] = useState(false);
   const bookDragRef = useRef({ active: false, startX: 0, startY: 0, width: 260, moved: false });
 
-  // 모바일 데일리/먼슬리 가로 스와이프 ref
   const pageSwipeRef = useRef({ active: false, startX: 0, startY: 0 });
 
-  // 8색 달 인덱스 테마 & 8종 종이 팝오버
   const [tabThemeId, setTabThemeId] = useState(() => {
     try { return localStorage.getItem('thanks_book_tab_theme_v1') || 'candy'; } catch { return 'candy'; }
   });
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [showPaperPicker, setShowPaperPicker] = useState(false);
 
-  // 미디어 비동기 캐시 (IndexedDB)
   const [mediaCache, setMediaCache] = useState({});
   const [saveState, setSaveState] = useState('saved');
 
-  // 큰 글씨 · 종이 스타일 · 토스트
   const [largeFont, setLargeFont] = useState(() => {
     try { return localStorage.getItem('thanks_book_large_font') === '1'; } catch { return false; }
   });
@@ -814,26 +800,26 @@ export default function ThanksDiaryBook({
   const [purposeFilter, setPurposeFilter] = useState('all');
   const [toastMsg, setToastMsg] = useState('');
 
-  // 모달 & 드로어 상태
   const [showStickerDrawer, setShowStickerDrawer] = useState(false);
   const [showRecurringModal, setShowRecurringModal] = useState(false);
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWordCard, setSelectedWordCard] = useState(null);
 
-  // 한 칸 다꾸 확장 팝업
+  // ★ 5년 감사 다이어리 (과거의 오늘 타임라인) 상태
+  const [showFiveYearModal, setShowFiveYearModal] = useState(false);
+  const [fiveYearMedia, setFiveYearMedia] = useState({});
+
   const [dayPopupYmd, setDayPopupYmd] = useState(null);
   const [popupEventInput, setPopupEventInput] = useState('');
   const [popupEventType, setPopupEventType] = useState('special');
   const [popupThanksInput, setPopupThanksInput] = useState('');
   const [popupCaptionDraft, setPopupCaptionDraft] = useState('');
 
-  // 일정 데이터
   const [dayEvents, setDayEvents] = useState([]);
   const [dailyEventInput, setDailyEventInput] = useState('');
   const [dailyEventType, setDailyEventType] = useState('special');
 
-  // 프로 화방 공용 상태 (8종 브러시 · 색상 · 굵기 · 투명도)
   const [sketchTool, setSketchTool] = useState('pastel');
   const [sketchColor, setSketchColor] = useState('#1E293B');
   const [sketchSize, setSketchSize] = useState(4);
@@ -847,7 +833,6 @@ export default function ThanksDiaryBook({
   const [dayPhotoUrl, setDayPhotoUrl] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
 
-  // 데일리 데이터
   const [diaryData, setDiaryData] = useState({
     thanksItems: [
       { id: 't1', text: '', purpose: 'family' },
@@ -864,7 +849,6 @@ export default function ThanksDiaryBook({
     mcheyneDone: [false, false, false, false]
   });
 
-  // 고정 기도·감사
   const [recurringData, setRecurringData] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem('thanks_book_recurring_v1') || 'null');
@@ -878,7 +862,6 @@ export default function ThanksDiaryBook({
   const [newRecInput, setNewRecInput] = useState('');
   const [newRecType, setNewRecType] = useState('prayers');
 
-  // 일일 기도 & 원어 단어카드 & 영적 연동
   const [personalPrayers, setPersonalPrayers] = useState([]);
   const [newPrayerInput, setNewPrayerInput] = useState('');
   const [newPrayerPurpose, setNewPrayerPurpose] = useState('spirit');
@@ -889,7 +872,6 @@ export default function ThanksDiaryBook({
     routines: []
   });
 
-  // 데일리/화방 커스텀 스티커
   const [stickerLibrary, setStickerLibrary] = useState(() => {
     try { return JSON.parse(localStorage.getItem('diary_custom_sticker_lib_v1') || '[]'); } catch { return []; }
   });
@@ -897,7 +879,6 @@ export default function ThanksDiaryBook({
   const [selectedStickerId, setSelectedStickerId] = useState(null);
   const [draggingSticker, setDraggingSticker] = useState(null);
 
-  // Refs
   const spreadContainerRef = useRef(null);
   const monthlyBoardRef = useRef(null);
   const monthlyCanvasRef = useRef(null);
@@ -1011,7 +992,6 @@ export default function ThanksDiaryBook({
     setRefreshTick((t) => t + 1);
   }, [currentDate, loadEventsForDate]);
 
-  // IndexedDB 월별 & 책장 미디어 프리로드
   useEffect(() => {
     if (!isOpen) return;
     let alive = true;
@@ -1059,7 +1039,6 @@ export default function ThanksDiaryBook({
     return () => { alive = false; };
   }, [isOpen, currentYm, shelfFocusDate, currentDate, refreshTick]);
 
-  // 먼슬리 직접 다꾸 오버레이 캔버스 로드
   useEffect(() => {
     if (!isOpen || viewMode !== 'monthly') return;
     let alive = true;
@@ -1083,7 +1062,6 @@ export default function ThanksDiaryBook({
     return () => { alive = false; };
   }, [isOpen, viewMode, currentYm, monthlyCols]);
 
-  // 날짜 변경 시 데일리 데이터 로드
   useEffect(() => {
     if (!isOpen) return;
     loadPersonalPrayers();
@@ -1177,7 +1155,6 @@ export default function ThanksDiaryBook({
     ctx.drawImage(img, dx, dy, dw, dh);
   }, []);
 
-  // 전체 그림일기 캔버스 로드
   useEffect(() => {
     if (!isOpen || viewMode !== 'sketch' || sketchSubView !== 'canvas') return;
     let alive = true;
@@ -1199,7 +1176,6 @@ export default function ThanksDiaryBook({
     return () => { alive = false; };
   }, [isOpen, viewMode, sketchSubView, currentDate, drawImageContain]);
 
-  // 한 칸 다꾸 팝업 미니 캔버스 로드
   useEffect(() => {
     if (!dayPopupYmd) return;
     let alive = true;
@@ -1375,7 +1351,6 @@ export default function ThanksDiaryBook({
     }
   }, [showToast]);
 
-  // (A) 먼슬리 직접 다꾸 캔버스
   const handleMonthlyPointerDown = (e) => {
     const c = monthlyCanvasRef.current;
     if (!c || monthlyInteractMode !== 'draw') return;
@@ -1461,7 +1436,6 @@ export default function ThanksDiaryBook({
     showToast('먼슬리 손그림 레이어를 깨끗이 지웠습니다.');
   };
 
-  // (B) 전체 그림일기 화방 캔버스
   const handleSketchPointerDown = (e) => {
     const c = sketchCanvasRef.current;
     if (!c) return;
@@ -1552,7 +1526,6 @@ export default function ThanksDiaryBook({
     showToast('그림일기를 깨끗이 비웠습니다.');
   };
 
-  // (C) 일자 확대 한 칸 다꾸 미니 캔버스
   const handleMiniPointerDown = (e) => {
     const c = miniCanvasRef.current;
     if (!c || !dayPopupYmd) return;
@@ -1669,7 +1642,7 @@ export default function ThanksDiaryBook({
   };
 
   // =====================================================================
-  // 8. 모바일 완벽 대응 3D 책장 넘김 제스처 핸들러 (Pointer + Touch 동시 지원)
+  // 8. 모바일 완벽 대응 3D 책장 넘김 제스처 핸들러
   // =====================================================================
   const triggerBookPageTurn = useCallback((dir) => {
     if (bookFlipSnapAnim) return;
@@ -1808,7 +1781,7 @@ export default function ThanksDiaryBook({
 // ==================== PART 2 시작 ====================
 
   // =====================================================================
-  // 10. 네비게이션 · 성경/기도/일정 · 8종 종이 질감 · 모바일 스와이프
+  // 10. 네비게이션 · 성경/기도/일정 · 5년 기록 조회 · 8종 종이 질감 · 모바일 스와이프
   // =====================================================================
   const handleFlipPage = useCallback(
     (deltaOrYmd) => {
@@ -2115,6 +2088,87 @@ export default function ThanksDiaryBook({
     next: getBookPageMeta(addDaysToYmd(shelfFocusDate, 1))
   }), [shelfFocusDate, getBookPageMeta]);
 
+  // ★ 5년 감사 다이어리: 과거 1~4년 전 같은 월·일(MM-DD) 미디어 프리로드
+  useEffect(() => {
+    if (!isOpen) return;
+    let alive = true;
+    const [curY] = currentDate.split('-').map(Number);
+    const mmdd = currentDate.slice(5);
+    const pastDates = [1, 2, 3, 4].map((offset) => `${curY - offset}-${mmdd}`);
+
+    Promise.all(
+      pastDates.map(async (ymd) => {
+        const [sk, ph] = await Promise.all([
+          diaryMediaGet(`thanks_book_sketch_${ymd}`),
+          diaryMediaGet(`thanks_book_photo_${ymd}`)
+        ]);
+        return { ymd, sk, ph };
+      })
+    ).then((rows) => {
+      if (!alive) return;
+      const nextMap = {};
+      rows.forEach(({ ymd, sk, ph }) => {
+        if (sk || ph) nextMap[ymd] = { sketch: sk || '', photo: ph || '' };
+      });
+      setFiveYearMedia(nextMap);
+    });
+
+    return () => { alive = false; };
+  }, [isOpen, currentDate, refreshTick]);
+
+  // ★ 5년 감사 다이어리: 과거 동일 월·일(MM-DD) 기록 집계
+  const fiveYearRecords = useMemo(() => {
+    const [curY] = currentDate.split('-').map(Number);
+    const mmdd = currentDate.slice(5);
+    const list = [];
+
+    for (let offset = 1; offset <= 4; offset++) {
+      const targetYear = curY - offset;
+      const targetYmd = `${targetYear}-${mmdd}`;
+      let pg = null;
+      try {
+        pg = JSON.parse(localStorage.getItem(`thanks_book_page_${targetYmd}`) || 'null');
+      } catch (_) {}
+
+      const thanks = (pg?.thanksItems || [])
+        .map((x) => (typeof x === 'object' ? x.text : String(x)))
+        .filter((t) => t && t.trim());
+      const graceQuote = (pg?.graceQuote || '').trim();
+      const freeMemo = (pg?.freeMemo || '').trim();
+      const mood = pg?.mood || '';
+      const sketchTitle = pg?.sketchTitle || '';
+      const prayers = personalPrayers.filter((p) => p.date === targetYmd);
+      const events = loadEventsForDate(targetYmd);
+      const media = fiveYearMedia[targetYmd] || {};
+
+      const hasAny =
+        thanks.length > 0 ||
+        Boolean(graceQuote) ||
+        Boolean(freeMemo) ||
+        prayers.length > 0 ||
+        events.length > 0 ||
+        Boolean(media.sketch || media.photo);
+
+      if (hasAny) {
+        list.push({
+          year: targetYear,
+          yearsAgo: offset,
+          ymd: targetYmd,
+          mood,
+          thanks,
+          graceQuote,
+          freeMemo,
+          sketchTitle,
+          prayers,
+          events,
+          sketch: media.sketch || '',
+          photo: media.photo || ''
+        });
+      }
+    }
+    return list;
+  }, [currentDate, personalPrayers, loadEventsForDate, fiveYearMedia, refreshTick]);
+
   // 통합 검색
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2191,7 +2245,6 @@ export default function ThanksDiaryBook({
         backgroundSize: '20px 20px'
       };
     }
-    // default: grid (모눈)
     const c = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(130,118,100,0.15)';
     return {
       backgroundColor: isDark ? '#17181C' : '#FAF8F3',
@@ -2227,7 +2280,6 @@ export default function ThanksDiaryBook({
 
   const isCustomColorActive = sketchTool !== 'eraser' && !DIARY_COLOR_SWATCHES.includes(sketchColor);
 
-  // Apple Paper 책장 페이지 내부 렌더 헬퍼
   const renderBookFaceContent = (pg, side) => (
     <div className="w-full h-full flex flex-col justify-between p-3 sm:p-5 overflow-hidden select-none">
       <div className={`flex items-center justify-between pb-1.5 border-b ${hairline} text-[10px] sm:text-[11px] font-mono`}>
@@ -2257,10 +2309,6 @@ export default function ThanksDiaryBook({
     </div>
   );
 
-  // =====================================================================
-  // ★ 상용 SaaS 프로 화방 독 (8종 브러시 · 파스텔 포함 · 12색+컬러피커 · 굵기/투명도 슬라이더)
-  //   먼슬리 직접 그리기 · 한 칸 다꾸 팝업 · 전체 그림일기 화방 3곳 모두 동일 적용
-  // =====================================================================
   const renderProBrushStudio = ({
     compact = false,
     undoCount,
@@ -2276,7 +2324,6 @@ export default function ThanksDiaryBook({
         isDark ? 'bg-[#1A1C22]/96 border-white/12' : 'bg-white/96 border-black/10'
       } backdrop-blur-xl shadow-lg ${compact ? 'p-2.5 space-y-2' : 'p-2.5 sm:p-3 space-y-2.5'} select-none`}
     >
-      {/* 1행: 8종 프로 브러시(파스텔·형광펜·수채화·만년필·연필·사인펜·화살표·지우개) + 실행취소/저장 */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-end gap-1 overflow-x-auto hide-scrollbar flex-1 pb-0.5">
           {PRO_BRUSH_TOOLS.map((tool) => {
@@ -2341,9 +2388,7 @@ export default function ThanksDiaryBook({
         </div>
       </div>
 
-      {/* 2행: 12색(베이직 6 + 파스텔 6) + 커스텀 컬러피커 + 굵기(Size) & 투명도(Opacity) 슬라이더 */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-black/8 dark:border-white/8">
-        {/* 12색 팔레트 + 커스텀 컬러휠 */}
         <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
           {DIARY_COLOR_SWATCHES.map((hex) => {
             const selected = sketchColor === hex && sketchTool !== 'eraser';
@@ -2383,7 +2428,6 @@ export default function ThanksDiaryBook({
           </label>
         </div>
 
-        {/* 굵기(Size) & 투명도(Opacity) 슬라이더 */}
         <div className="flex items-center gap-3 shrink-0 text-[10.5px] font-bold">
           <label className="flex items-center gap-1.5">
             <SlidersHorizontal className={`w-3 h-3 ${txtSub}`} />
@@ -2517,7 +2561,6 @@ export default function ThanksDiaryBook({
       {/* ================================================================= */}
       <header className={`shrink-0 pt-[env(safe-area-inset-top)] border-b ${hairline} ${barBg} z-30 relative`}>
         <div className="px-2.5 sm:px-5 h-12 flex items-center justify-between gap-1.5">
-          {/* 좌측: 날짜 이동 */}
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
@@ -2547,7 +2590,6 @@ export default function ThanksDiaryBook({
             </button>
           </div>
 
-          {/* 중앙: 태블릿·PC 3대 뷰 스위처 */}
           <div className={`hidden sm:flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[12px] font-bold`}>
             {[
               { id: 'monthly', label: '먼슬리 다꾸', icon: CalendarIcon },
@@ -2572,9 +2614,7 @@ export default function ThanksDiaryBook({
             })}
           </div>
 
-          {/* 우측: 8종 종이 · 8색 탭 테마 · 큰글씨 · 스티커 · 검색 · 닫기 */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            {/* 8종 종이 재질 선택기 (모바일·태블릿·PC 모두 사용 가능) */}
             <button
               type="button"
               onClick={() => {
@@ -2588,7 +2628,6 @@ export default function ThanksDiaryBook({
               <span className="hidden md:inline">{activePaperMeta.label}</span>
             </button>
 
-            {/* 8색 달 인덱스 테마 선택기 */}
             <button
               type="button"
               onClick={() => {
@@ -2645,7 +2684,6 @@ export default function ThanksDiaryBook({
           </div>
         </div>
 
-        {/* 8종 종이 재질 팝오버 */}
         {showPaperPicker && (
           <div className={`absolute right-3 top-12 z-50 p-2.5 rounded-2xl border ${hairline} ${barBg} shadow-2xl w-[268px]`}>
             <div className="flex items-center justify-between mb-2">
@@ -2677,7 +2715,6 @@ export default function ThanksDiaryBook({
           </div>
         )}
 
-        {/* 8색 달 인덱스 테마 팝오버 */}
         {showThemePicker && (
           <div className={`absolute right-3 top-12 z-50 p-2.5 rounded-2xl border ${hairline} ${barBg} shadow-2xl w-[260px]`}>
             <div className="flex items-center justify-between mb-2">
@@ -2710,7 +2747,6 @@ export default function ThanksDiaryBook({
           </div>
         )}
 
-        {/* 모바일 전용 2행 컨트롤 바 */}
         <div className={`sm:hidden px-3 py-1.5 border-t ${hairline} flex items-center justify-between gap-2`}>
           <div className={`flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[11.5px] font-bold`}>
             {[
@@ -2742,7 +2778,7 @@ export default function ThanksDiaryBook({
       </header>
 
       {/* ================================================================= */}
-      {/* 2. 메인 뷰포트 (능동형 사이드바 회피 · 모바일 스와이프 · JAN~DEC 인덱스 탭) */}
+      {/* 2. 메인 뷰포트 */}
       {/* ================================================================= */}
       <div
         onTouchStart={handlePageTouchStart}
@@ -2756,7 +2792,6 @@ export default function ThanksDiaryBook({
         } desktop-book-perspective`}
       >
         <div className="relative w-full max-w-[1520px] flex items-stretch lg:h-full">
-          {/* 실제 다이어리 종이 시트 */}
           <div
             ref={spreadContainerRef}
             onPointerMove={(e) => {
@@ -3007,7 +3042,6 @@ export default function ThanksDiaryBook({
                       </>
                     )}
 
-                    {/* 먼슬리 자유 배치 오려붙이기 사진·스티커 */}
                     {monthlyStickers.map((stk) => {
                       const isSel = selectedMonthlyStickerId === stk.id && monthlyInteractMode === 'select';
                       const frameClass =
@@ -3069,7 +3103,6 @@ export default function ThanksDiaryBook({
                       );
                     })}
 
-                    {/* 먼슬리 전체 위 직접 그리기·지우기 투명 캔버스 */}
                     <canvas
                       ref={monthlyCanvasRef}
                       width={1400}
@@ -3085,7 +3118,6 @@ export default function ThanksDiaryBook({
                   </div>
                 </div>
 
-                {/* 먼슬리 직접 그리기 모드: 프로 8종 화방 독 */}
                 {monthlyInteractMode === 'draw' && (
                   <div className="shrink-0 px-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-1">
                     {renderProBrushStudio({
@@ -3108,7 +3140,7 @@ export default function ThanksDiaryBook({
             )}
 
             {/* =========================================================== */}
-            {/* VIEW B: 에디토리얼 데일리 */}
+            {/* VIEW B: 에디토리얼 데일리 (+ 5년 기록 버튼) */}
             {/* =========================================================== */}
             {viewMode === 'daily' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 lg:flex-1 lg:overflow-hidden relative pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pb-0">
@@ -3177,9 +3209,22 @@ export default function ThanksDiaryBook({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <button type="button" onClick={() => dayPhotoInputRef.current?.click()} className={`px-2.5 py-1 rounded-md border ${hairline} text-[11px] font-semibold flex items-center gap-1 cursor-pointer`}>
                         <Camera className="w-3.5 h-3.5" /> 사진
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowFiveYearModal(true)}
+                        className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                          fiveYearRecords.length > 0
+                            ? 'bg-[#B45309] text-white shadow-2xs'
+                            : `border ${hairline} ${subtleBg} ${txtMain}`
+                        }`}
+                        title="과거 같은 날짜의 5년 기록 보기"
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        <span>5년 기록{fiveYearRecords.length > 0 ? ` (${fiveYearRecords.length})` : ''}</span>
                       </button>
                       <button type="button" onClick={handleAutoFillFromSchedule} className="px-2.5 py-1 rounded-md bg-[#0F766E]/12 text-[#0F766E] text-[11px] font-bold flex items-center gap-1 cursor-pointer">
                         <CalendarCheck className="w-3.5 h-3.5" /> 일정 연동
@@ -3436,7 +3481,7 @@ export default function ThanksDiaryBook({
             )}
 
             {/* =========================================================== */}
-            {/* VIEW C-1: Apple Paper 3D 양면 책장 넘김 (모바일 터치 완벽 대응) */}
+            {/* VIEW C-1: Apple Paper 3D 양면 책장 넘김 */}
             {/* =========================================================== */}
             {viewMode === 'sketch' && sketchSubView === 'shelf' && (
               <div className="flex-1 flex flex-col justify-between p-3 sm:p-6 text-white overflow-hidden select-none">
@@ -3449,7 +3494,6 @@ export default function ThanksDiaryBook({
                   </h2>
                 </div>
 
-                {/* 중앙 책등 3D 페이지 넘김 스테이지 (Pointer + Touch 동시 바인딩) */}
                 <div
                   onPointerDown={(e) => {
                     if (e.pointerType === 'touch') return;
@@ -3592,7 +3636,7 @@ export default function ThanksDiaryBook({
             )}
 
             {/* =========================================================== */}
-            {/* VIEW C-2: 프로 8종 브러시 그림일기 화방 */}
+            {/* VIEW C-2: 프로 8종 브러시 그림일기 화방 (4:3 고정 비율) */}
             {/* =========================================================== */}
             {viewMode === 'sketch' && sketchSubView === 'canvas' && (
               <div className="flex-1 flex flex-col relative overflow-hidden">
@@ -3774,7 +3818,7 @@ export default function ThanksDiaryBook({
       </div>
 
       {/* ================================================================= */}
-      {/* 3. 한 칸 다꾸 확장 팝업 (프로 8종 브러시 + 파스텔/12색 + 굵기·농도 슬라이더 완비) */}
+      {/* 3. 한 칸 다꾸 확장 팝업 */}
       {/* ================================================================= */}
       {popupDayData && (
         <div onClick={() => setDayPopupYmd(null)} className="fixed inset-0 z-[155] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -3800,7 +3844,6 @@ export default function ThanksDiaryBook({
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-3 hide-scrollbar">
-              {/* 한 칸 다꾸 캔버스 + 프로 8종 브러시(파스텔·12색·굵기·농도) */}
               <div className="space-y-2">
                 <div style={paperInlineStyle} className={`w-full aspect-[4/3] rounded-2xl border ${hairline} overflow-hidden relative touch-none shadow-inner`}>
                   <canvas
@@ -4009,6 +4052,136 @@ export default function ThanksDiaryBook({
             <button type="button" onClick={() => handleRemoveWordCard(selectedWordCard.id)} className="w-full py-2 rounded-xl border border-rose-500/30 text-rose-500 text-[12px] font-bold cursor-pointer">
               이 단어카드 삭제
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ★ 5년 감사 다이어리: 과거의 오늘 타임라인 모달 */}
+      {showFiveYearModal && (
+        <div onClick={() => setShowFiveYearModal(false)} className="fixed inset-0 z-[165] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border ${hairline} ${barBg} ${txtMain} p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 max-h-[88dvh] flex flex-col shadow-2xl`}
+          >
+            <div className={`flex items-center justify-between pb-2.5 border-b ${hairline}`}>
+              <div>
+                <span className="text-[11px] font-mono font-bold text-[#B45309] block">
+                  5-YEAR MEMORY · {dateInfo.monthNum}월 {dateInfo.day}일
+                </span>
+                <h3 className="text-[15.5px] font-bold">과거의 오늘 (5년 기록)</h3>
+              </div>
+              <button type="button" onClick={() => setShowFiveYearModal(false)} className={`p-1.5 rounded-lg ${subtleBg} cursor-pointer`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 hide-scrollbar">
+              {fiveYearRecords.length === 0 ? (
+                <div className={`py-8 px-4 rounded-2xl border border-dashed ${hairline} text-center space-y-2.5`}>
+                  <History className="w-7 h-7 mx-auto text-[#B45309] opacity-70" />
+                  <p className="text-[13.5px] font-bold">
+                    과거 {dateInfo.monthNum}월 {dateInfo.day}일에 남겨진 기록이 아직 없습니다.
+                  </p>
+                  <p className={`text-[12px] leading-relaxed ${txtSub}`}>
+                    오늘 작성한 감사·기도·그림일기는 내년({dateInfo.year + 1}년 {dateInfo.monthNum}월 {dateInfo.day}일)에 이곳에서 자동으로 불러와 돌아볼 수 있습니다.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextYearYmd = `${dateInfo.year + 1}-${currentDate.slice(5)}`;
+                      setShowFiveYearModal(false);
+                      setViewMode('daily');
+                      handleFlipPage(nextYearYmd);
+                    }}
+                    className="mt-1 px-3.5 py-1.5 rounded-xl bg-[#B45309]/12 text-[#B45309] text-[12px] font-bold cursor-pointer hover:bg-[#B45309]/20"
+                  >
+                    내년 오늘({dateInfo.year + 1}.{dateInfo.month}.{dateInfo.day})로 미리보기 →
+                  </button>
+                </div>
+              ) : (
+                fiveYearRecords.map((rec) => (
+                  <article key={rec.ymd} className={`p-3.5 rounded-2xl border ${hairline} ${subtleBg} space-y-2.5`}>
+                    <div className={`flex items-center justify-between pb-1.5 border-b ${hairline}`}>
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-full bg-[#B45309] text-white text-[11px] font-mono font-bold">
+                          {rec.year}년
+                        </span>
+                        <span className={`text-[11.5px] font-bold ${txtSub}`}>{rec.yearsAgo}년 전 오늘</span>
+                        {rec.mood && (
+                          <span className="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[10.5px] font-semibold">
+                            {rec.mood}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowFiveYearModal(false);
+                          setViewMode('daily');
+                          handleFlipPage(rec.ymd);
+                        }}
+                        className="text-[11.5px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                      >
+                        그날 열기 →
+                      </button>
+                    </div>
+
+                    {(rec.sketch || rec.photo) && (
+                      <div className="rounded-xl overflow-hidden border border-black/10 max-h-40 bg-white/60 dark:bg-black/20 flex items-center justify-center">
+                        <img
+                          src={rec.sketch || rec.photo}
+                          alt={`${rec.year}년 기록`}
+                          className={`w-full max-h-40 ${rec.sketch ? 'object-contain' : 'object-cover'}`}
+                        />
+                      </div>
+                    )}
+
+                    {rec.thanks.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-[10.5px] font-bold text-[#B45309] block">감사 기록</span>
+                        {rec.thanks.map((t, i) => (
+                          <p key={i} className="text-[12.5px] leading-relaxed">• {t}</p>
+                        ))}
+                      </div>
+                    )}
+
+                    {rec.prayers.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-[10.5px] font-bold text-[#0F766E] block">당시 기도제목 (클릭하여 응답 체크)</span>
+                        {rec.prayers.map((pr) => {
+                          const isAns = pr.status === 'answered';
+                          return (
+                            <button
+                              key={pr.id}
+                              type="button"
+                              onClick={() => handleTogglePrayerAnswered(pr.id)}
+                              className="w-full py-0.5 flex items-start gap-1.5 text-left cursor-pointer"
+                            >
+                              <CheckCircle2 className={`w-4 h-4 mt-0.5 shrink-0 ${isAns ? 'text-[#0F766E]' : `${txtSub} opacity-45`}`} />
+                              <span className={`text-[12.5px] leading-relaxed ${isAns ? `${txtSub} line-through` : txtMain}`}>
+                                {pr.text}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {rec.graceQuote && (
+                      <p className="text-[12px] italic px-2.5 py-1.5 rounded-lg border-l-2 border-[#0F766E] bg-black/5 dark:bg-white/5">
+                        &ldquo;{rec.graceQuote}&rdquo;
+                      </p>
+                    )}
+
+                    {rec.freeMemo && (
+                      <p className={`text-[12px] leading-relaxed whitespace-pre-wrap ${txtSub}`}>
+                        {rec.freeMemo}
+                      </p>
+                    )}
+                  </article>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
