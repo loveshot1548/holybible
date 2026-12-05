@@ -1,6 +1,6 @@
-// src/data/bibleWikiData.js
+// src/data/bibleWikiData.js (PART 1)
 
-// 💡 1. 쪼개놓은 개별 성경책 파일 11개 가져오기 
+// 1. 개별 성경책 및 유니버스 데이터 가져오기
 import { Genesis } from './books/Genesis';
 import { Exodus } from './books/Exodus';
 import { Leviticus } from './books/Leviticus';
@@ -8,6 +8,7 @@ import { Numbers } from './books/Numbers';
 import { Deuteronomy } from './books/Deuteronomy';
 import { Pentateuch } from './books/Pentateuch';
 import { GospelsOverview } from './books/GospelsOverview';
+import { CharacterUniverse } from './books/CharacterUniverse';
 import { Joshua } from './books/Joshua';
 import { Judges } from './books/Judges';
 import { Ruth } from './books/Ruth';
@@ -19,20 +20,20 @@ import { Luke } from './books/Luke';
 import { John } from './books/John';
 import { Psalms } from './books/Psalms';
 
-// 💡 2. 성경 약어 맵
+// 2. 성경 약어 맵
 export const BIBLE_ABBREV_MAP = {
-  "창": "Genesis", "출": "Exodus", "레": "Leviticus", "민": "Numbers", "신": "Deuteronomy", "수": "Joshua", "삿": "Judges", "룻": "Ruth", 
-  "삼상": "1 Samuel", "삼하": "2 Samuel", "왕상": "1 Kings", "왕하": "2 Kings", "대상": "1 Chronicles", "대하": "2 Chronicles", 
-  "스": "Ezra", "느": "Nehemiah", "에": "Esther", "욥": "Job", "시": "Psalms", "잠": "Proverbs", "전": "Ecclesiastes", "아": "Song of Solomon", 
-  "사": "Isaiah", "렘": "Jeremiah", "애": "Lamentations", "겔": "Ezekiel", "단": "Daniel", "호": "Hosea", "욜": "Joel", 
-  "암": "Amos", "옵": "Obadiah", "욘": "Jonah", "미": "Micah", "나": "Nahum", "합": "Habakkuk", "습": "Zephaniah", "학": "Haggai", "슥": "Zechariah", "말": "Malachi", 
-  "마": "Matthew", "막": "Mark", "눅": "Luke", "요": "John", "행": "Acts", "롬": "Romans", 
-  "고전": "1 Corinthians", "고후": "2 Corinthians", "갈": "Galatians", "엡": "Ephesians", "빌": "Philippians", "골": "Colossians", 
-  "살전": "1 Thessalonians", "살후": "2 Thessalonians", "딤전": "1 Timothy", "딤후": "2 Timothy", "딛": "Titus", "몬": "Philemon", 
+  "창": "Genesis", "출": "Exodus", "레": "Leviticus", "민": "Numbers", "신": "Deuteronomy", "수": "Joshua", "삿": "Judges", "룻": "Ruth",
+  "삼상": "1 Samuel", "삼하": "2 Samuel", "왕상": "1 Kings", "왕하": "2 Kings", "대상": "1 Chronicles", "대하": "2 Chronicles",
+  "스": "Ezra", "느": "Nehemiah", "에": "Esther", "욥": "Job", "시": "Psalms", "잠": "Proverbs", "전": "Ecclesiastes", "아": "Song of Solomon",
+  "사": "Isaiah", "렘": "Jeremiah", "애": "Lamentations", "겔": "Ezekiel", "단": "Daniel", "호": "Hosea", "욜": "Joel",
+  "암": "Amos", "옵": "Obadiah", "욘": "Jonah", "미": "Micah", "나": "Nahum", "합": "Habakkuk", "습": "Zephaniah", "학": "Haggai", "슥": "Zechariah", "말": "Malachi",
+  "마": "Matthew", "막": "Mark", "눅": "Luke", "요": "John", "행": "Acts", "롬": "Romans",
+  "고전": "1 Corinthians", "고후": "2 Corinthians", "갈": "Galatians", "엡": "Ephesians", "빌": "Philippians", "골": "Colossians",
+  "살전": "1 Thessalonians", "살후": "2 Thessalonians", "딤전": "1 Timothy", "딤후": "2 Timothy", "딛": "Titus", "몬": "Philemon",
   "히": "Hebrews", "약": "James", "벧전": "1 Peter", "벧후": "2 Peter", "요일": "1 John", "요이": "2 John", "요삼": "3 John", "유": "Jude", "계": "Revelation"
 };
 
-// 💡 3. 성경 심층 분석 데이터
+// 3. 성경 심층 분석 데이터
 export const bookAnalysisData = {
   NamesOfGod: {
     meta: {
@@ -108,6 +109,7 @@ export const bookAnalysisData = {
       ]
     }
   },
+  CharacterUniverse: CharacterUniverse,
   "Genesis": Genesis,
   "Exodus": Exodus,
   "Leviticus": Leviticus,
@@ -127,13 +129,8 @@ export const bookAnalysisData = {
   "John": John
 };
 
-// src/data/bibleWikiData.js (인물 대백과 및 66권 관통 옵시디언 네트워크 확장)
-
-// 💡 4. 성경 66권 관통 인물 대백과 (원어·스트롱 코드·모형론 학술 인스펙터 연동)
+// 4. 성경 66권 관통 인물 대백과 (원어·스트롱 코드·모형론 학술 인스펙터 연동)
 export const masterCharacterDictionary = {
-  // ===================================================================
-  // 👑 삼위일체 하나님 & 구속사의 중심
-  // ===================================================================
   "예수 그리스도": {
     "원어 표기": "יֵשׁוּעַ (Yeshua) / Ἰησοῦς Χριστός (Iēsous Christos)",
     "스트롱 코드": "H3442 (여호와의 구원) / G2424 (예수), G5547 (그리스도)",
@@ -170,10 +167,6 @@ export const masterCharacterDictionary = {
     "언약 및 관계망": "하와를 미혹하여 타락을 유발 • 가롯 유다를 충동질하여 배반케 함 • 십자가에서 머리가 상함",
     "그리스도 모형론": "창세기 3:15의 예언대로 '여자의 후손'이신 그리스도의 발꿈치를 상하게 했으나, 십자가와 부활로 머리가 완전히 박살 남."
   },
-
-  // ===================================================================
-  // 📜 창조, 원역사 및 족장 시대 (Genesis)
-  // ===================================================================
   "아담": {
     "원어 표기": "אָדָם (Adam)",
     "스트롱 코드": "H120 (흙에서 난 자, 사람)",
@@ -276,7 +269,7 @@ export const masterCharacterDictionary = {
   "사라": {
     "원어 표기": "שָׂרָה (Sarah)",
     "스트롱 코드": "H8283 (열국의 어머니, 공주)",
-    "이름 of 어원": "'사래(나의 공주)'에서 '열국의 어머니'로 개명됨.",
+    "이름의 어원": "'사래(나의 공주)'에서 '열국의 어머니'로 개명됨.",
     "구속사적 직분": "자유하는 여자의 표상, 약속의 아들을 낳은 믿음의 여인",
     "핵심 성경 본문": "창 17:15-16, 창 21:1-7, 갈 4:22-31, 벧전 3:6",
     "언약 및 관계망": "아브라함의 본처 • 이삭의 어머니 • 하갈과 대조되는 은혜 언약의 상징",
@@ -372,10 +365,6 @@ export const masterCharacterDictionary = {
     "언약 및 관계망": "야곱의 사랑받는 아들 • 형들에게 팔림 • 에브라임과 므낫세의 아버지",
     "그리스도 모형론": "형제들에게 버림받고 노예로 팔려 낮아졌으나, 만민을 구원하는 자리에 오른 그리스도의 비하와 승귀의 완전한 모형."
   },
-
-  // ===================================================================
-  // ⚔️ 출애굽, 광야, 사사 시대 (Exodus to Judges)
-  // ===================================================================
   "모세": {
     "원어 표기": "מֹשֶׁה (Mosheh)",
     "스트롱 코드": "H4872 (물에서 건져냄)",
@@ -556,10 +545,7 @@ export const masterCharacterDictionary = {
     "언약 및 관계망": "법궤를 부적처럼 들고 전쟁에 나갔다가 전사함 • 이가봇(영광이 떠남)의 비극",
     "그리스도 모형론": "형식주의 종교와 부패한 제사장의 종말을 심판으로 선언함."
   },
-
-  // ===================================================================
-  // 👑 통일왕국 & 왕정 시대 (United Monarchy)
-  // ===================================================================
+// ==================== PART 2 시작 ====================
   "사무엘": {
     "원어 표기": "שְׁמוּאֵל (Shemuel)",
     "스트롱 코드": "H8050 (하나님이 들으셨다)",
@@ -686,10 +672,6 @@ export const masterCharacterDictionary = {
     "언약 및 관계망": "다윗과 밧세바의 아들 • 성전을 봉헌함 • 말년에 이방 첩들로 우상에 빠짐",
     "그리스도 모형론": "지상 성전을 세우고 평화의 왕국을 다스렸으나 타락함으로, 솔로몬보다 더 큰 지혜와 완전한 영원한 평화의 왕 그리스도를 바라보게 함."
   },
-
-  // ===================================================================
-  // ⚔️ 분열왕국 & 선지자 시대 (Divided Kingdom & Prophets)
-  // ===================================================================
   "여로보암": {
     "원어 표기": "יָרָבְעָם (Yaroveam)",
     "스트롱 코드": "H3379 (백성이 많아짐, 백성이 다툼)",
@@ -807,10 +789,6 @@ export const masterCharacterDictionary = {
     "언약 및 관계망": "모르드개의 사촌 동생 • 아하수에로의 왕비 • 부림절 제정",
     "그리스도 모형론": "\"죽으면 죽으리이다\" 자신의 목숨을 걸고 백성을 위해 왕 앞에 나아간 중보자로서, 십자가에서 목숨을 내놓으신 그리스도의 중보 사역을 예표함."
   },
-
-  // ===================================================================
-  // ✝️ 복음서 시대 (Gospels)
-  // ===================================================================
   "세례 요한": {
     "원어 표기": "Ἰωάννης ὁ Βαπτιστής (Ioannes ho Baptistes)",
     "스트롱 코드": "G2491 (여호와는 은혜로우시다)",
@@ -982,10 +960,6 @@ export const masterCharacterDictionary = {
     "언약 및 관계망": "동방 박사를 속이려 함 • 성전을 화려하게 증축하여 유대인 환심을 사려 함",
     "그리스도 모형론": "메시아의 탄생을 막으려 발악한 뱀의 후손의 표상."
   },
-
-  // ===================================================================
-  // 🏛️ 사도행전 & 서신서 시대 (Acts & Epistles)
-  // ===================================================================
   "바울 (사울)": {
     "원어 표기": "Παῦλος (Paulos) / שָׁאוּל (Shaul)",
     "스트롱 코드": "G3972 (작은 자) / H7586",
@@ -1132,7 +1106,7 @@ export const masterCharacterDictionary = {
   }
 };
 
-// 💡 5. 심층 연대기
+// 5. 심층 연대기
 export const deepChronoData = [
   { id: "era_1", title: "1. 창조와 족장 시대", scope: "창세기 1장 - 50장", summary: "우주의 기원과 인류의 타락, 그리고 이스라엘 민족을 통한 구원 계획(언약)의 시작.", figures: ["아담", "노아", "아브라함", "이삭", "야곱", "요셉"], events: [{ name: "천지 창조와 타락", refs: "창 1:1 - 3:24" }, { name: "노아의 홍수와 무지개 언약", refs: "창 6:1 - 9:17" }, { name: "아브라함의 부르심과 횃불 언약", refs: "창 12:1, 15:1-21" }, { name: "요셉의 섭리와 애굽 이주", refs: "창 37장, 45장" }], uiTheme: { color: "#5E5CE6" } },
   { id: "era_2", title: "2. 출애굽과 광야 시대", scope: "출애굽기, 레위기, 민수기, 신명기", summary: "노예 된 백성을 구원하여 율법을 수여하고 '제사장 나라'로 세우는 훈련기.", figures: ["모세", "아론", "미리암", "여호수아", "갈렙"], events: [{ name: "10가지 재앙과 유월절", refs: "출 7:1 - 12:36" }, { name: "홍해 도하 사건", refs: "출 14:1-31" }, { name: "시내산 율법 및 성막 수여", refs: "출 19장 - 40장" }, { name: "가데스 바네아 정탐과 40년 방황", refs: "민 13:1 - 14:38" }], uiTheme: { color: "#30B0C7" } },
@@ -1144,7 +1118,7 @@ export const deepChronoData = [
   { id: "era_8", title: "8. 초대 교회와 종말", scope: "사도행전, 바울 서신, 공동 서신, 요한계시록", summary: "성령 강림으로 시작된 교회의 확장과 만물을 새롭게 하실 그리스도의 재림 소망.", figures: ["베드로 (시몬)", "스데반", "바울 (사울)", "바나바", "디모데", "사도 요한"], events: [{ name: "오순절 성령 강림", refs: "행 2:1-13" }, { name: "스데반의 순교와 이방 선교 시작", refs: "행 7:54 - 8:3" }, { name: "바울의 다메섹 회심 및 전도 여행", refs: "행 9:1-22, 13장-28장" }, { name: "새 하늘과 새 땅 (구속사 완성)", refs: "계 21:1 - 22:5" }], uiTheme: { color: "#64748B" } }
 ];
 
-// 💡 6. 예언 성취 분석
+// 6. 예언 성취 분석
 export const prophecyReportData = {
   intro: {
     title: "1. 서론: 구속사의 유기적 통일성과 메시아 예언의 방대성",
@@ -1264,98 +1238,84 @@ export const prophecyReportData = {
   }
 };
 
-// 💡 7. 절기 인포그래픽 데이터
+// 7. 절기 인포그래픽 데이터
 export const holyWeekData = {
-  // 1. 종려주일 (Palm Sunday)
   palmSunday: {
-    title: "왕의 입성, 가장 겸손한 걸음 🌿",
+    title: "왕의 입성, 가장 겸손한 걸음",
     subtitle: "고난주간의 시작, 종려주일(Palm Sunday)의 의미와 상징",
     intro: "부활절을 앞둔 사순절의 절정, 예수님께서 십자가를 지기 위해 예루살렘으로 향하신 그날의 이야기를 살펴봅니다.",
     symbols: [
-      { 
-        icon: "🐴", 
-        title: "나귀 새끼 (겸손과 평화)", 
+      {
+        title: "나귀 새끼 (겸손과 평화)",
         situation: "당시 정복자나 왕들은 전쟁을 상징하는 크고 화려한 군마를 탔습니다. 하지만 예수님은 한 번도 사람을 태워본 적 없는 작고 초라한 '나귀 새끼'를 타셨습니다.",
         meaning: "무력으로 군림하는 정치적 왕이 아니라, 겸손과 평화로 다스리시는 메시아임을 보여줍니다.",
-        verse: "마태복음 21:5 - \"시온 딸에게 이르기를 네 왕이 네게 임하시나니 그는 겸손하여 나귀, 곧 멍에 메는 짐승의 새끼를 탔도다 하라 하니라\"" 
+        verse: "마태복음 21:5"
       },
-      { 
-        icon: "🌿", 
-        title: "종려나무 가지 (승리와 환영)", 
+      {
+        title: "종려나무 가지 (승리와 환영)",
         situation: "수많은 무리가 자신의 겉옷을 길에 펴고, 종려나무 가지를 꺾어 흔들며 예수님을 열렬히 환영했습니다.",
         meaning: "고대 근동에서 종려나무는 '승리', '기쁨', '번영'을 상징합니다. 백성들은 승리의 왕을 맞이하는 마음으로 가지를 흔들었습니다.",
-        verse: "요한복음 12:13 - \"종려나무 가지를 가지고 맞으러 나가 외치되 호산나 찬송하리로다...\"" 
+        verse: "요한복음 12:13"
       },
-      { 
-        icon: "🗣️", 
-        title: "\"호산나!\" (구원의 요청)", 
+      {
+        title: "\"호산나!\" (구원의 요청)",
         situation: "사람들은 \"호산나! 주의 이름으로 오시는 이여!\"라고 환호했습니다.",
         meaning: "'호산나'는 '이제 구원하소서'라는 뜻입니다. 백성들은 로마의 압제에서 해방시켜 줄 '정치적 구원자'를 기대하며 외쳤지만, 예수님은 인류를 죄와 사망에서 건져낼 '영적 구원자'로 그곳에 계셨습니다.",
-        verse: "요한복음 12:13 (호산나 구절)" 
+        verse: "요한복음 12:13"
       }
     ],
     reflection: {
-      expectation: "백성들의 기대: 정치적 해방을 줄 강력한 왕 👑",
-      purpose: "예수님의 목적: 죄와 사망에서 인류를 구원할 십자가 ✝️"
+      expectation: "백성들의 기대: 정치적 해방을 줄 강력한 왕",
+      purpose: "예수님의 목적: 죄와 사망에서 인류를 구원할 십자가"
     }
   },
-
-  // 2. 고난주간 (Holy Week)
   holyWeek: {
-    title: "십자가의 길, 고난주간 ✝️",
+    title: "십자가의 길, 고난주간",
     subtitle: "나를 향한 가장 위대한 사랑의 여정",
     intro: "종려주일의 환호는 곧 십자가의 고난으로 이어집니다. 예수님의 마지막 일주일을 따라가며 그 크신 사랑을 묵상합니다.",
     timeline: [
-      { 
-        day: "월요일 ~ 수요일", 
-        title: "성전 정결과 가르침", 
-        icon: "🌿", 
-        verse: "마가복음 11:15-19, 마태복음 21-25장", 
+      {
+        day: "월요일 ~ 수요일",
+        title: "성전 정결과 가르침",
+        verse: "마가복음 11:15-19",
         detail: "성전에서 장사하는 자들을 내쫓으시고(성전 정결), 감람산에서 마지막 가르침을 주셨으며, 베다니에서 한 여인이 예수님께 향유를 붓는 헌신이 있었습니다.",
-        theology: "**'옛 언약 제도의 한계와 심판'**을 상징합니다. 외식만 남고 본질을 잃어버린 타락한 종교에 대한 심판이며, 단번의 제사로 영원한 속죄를 이루실 예수 그리스도 자신이 참된 '새 성전'이 되실 것을 암시합니다." 
+        theology: "**'옛 언약 제도의 한계와 심판'**을 상징합니다. 외식만 남고 본질을 잃어버린 타락한 종교에 대한 심판이며, 단번의 제사로 영원한 속죄를 이루실 예수 그리스도 자신이 참된 '새 성전'이 되실 것을 암시합니다."
       },
-      { 
-        day: "목요일", 
-        title: "세족식과 최후의 만찬", 
-        icon: "🍞", 
-        verse: "누가복음 22:7-23, 요한복음 13:1-17", 
+      {
+        day: "목요일",
+        title: "세족식과 최후의 만찬",
+        verse: "누가복음 22:7-23",
         detail: "제자들의 발을 직접 씻겨주시며 섬김의 본을 보여주셨고, 유월절 만찬(성찬식의 기원)을 나누신 후 겟세마네 동산에서 피땀 흘려 기도하셨습니다.",
-        theology: "**'새 언약(New Covenant)의 체결'**입니다. 그리스도께서 십자가에서 흘리실 피로 단번의 속죄를 이루실 것을 성례로 제정하셨으며, 오늘날 교회의 핵심 은혜의 방편이 됩니다." 
+        theology: "**'새 언약(New Covenant)의 체결'**입니다. 그리스도께서 십자가에서 흘리실 피로 단번의 속죄를 이루실 것을 성례로 제정하셨으며, 오늘날 교회의 핵심 은혜의 방편이 됩니다."
       },
-      { 
-        day: "금요일 (성금요일)", 
-        title: "십자가 고난과 죽음", 
-        icon: "✝️", 
-        verse: "마태복음 27장, 요한복음 19장, 이사야 53장", 
+      {
+        day: "금요일 (성금요일)",
+        title: "십자가 고난과 죽음",
+        verse: "요한복음 19:17-30",
         detail: "빌라도에게 재판을 받으시고, 온갖 조롱과 채찍질을 당하신 후 골고다 언덕에서 십자가에 못 박혀 돌아가셨습니다.",
-        theology: "**'대속적 형벌(Penal Substitutionary Atonement)'**의 완전한 성취입니다. 우리의 모든 죄책을 대신 짊어지시고 하나님의 진노를 온전히 받아내셨으며, 성소 휘장이 찢어져 하나님께 나아갈 '새롭고 산 길'이 열렸습니다." 
+        theology: "**'대속적 형벌(Penal Substitutionary Atonement)'**의 완전한 성취입니다. 우리의 모든 죄책을 대신 짊어지시고 하나님의 진노를 온전히 받아내셨으며, 성소 휘장이 찢어져 하나님께 나아갈 '새롭고 산 길'이 열렸습니다."
       }
     ]
   },
-
-  // 3. 부활절 (Easter)
   easter: {
-    title: "사망을 이기신 생명의 빛, 부활! ☀️",
+    title: "사망을 이기신 생명의 빛, 부활",
     subtitle: "빈 무덤이 증명하는 가장 위대한 기적",
     intro: "슬픔의 금요일을 지나, 찬란한 주일의 아침이 밝았습니다. 우리에게 영원한 생명을 주신 부활의 주님을 찬양합니다.",
     symbols: [
-      { 
-        icon: "🪨", 
-        title: "절망을 밀어낸 '빈 무덤'", 
-        text: "무덤을 막고 있던 무거운 돌이 굴려져 있었고, 예수님의 시신은 온데간데없으며 오직 세마포(수의)만 개켜져 있었습니다.", 
-        verse: "마태복음 28:6 - \"그가 여기 계시지 않고 그가 말씀하시던 대로 살아나셨느니라 와서 그가 누우셨던 곳을 보라\"" 
+      {
+        title: "절망을 밀어낸 '빈 무덤'",
+        text: "무덤을 막고 있던 무거운 돌이 굴려져 있었고, 예수님의 시신은 온데간데없으며 오직 세마포(수의)만 개켜져 있었습니다.",
+        verse: "마태복음 28:6"
       },
-      { 
-        icon: "🕊️", 
-        title: "슬픔이 변하여 '기쁨'으로", 
-        text: "슬픔에 잠겨 무덤을 찾아온 여인들과 제자들에게 부활하신 주님이 나타나사 참된 평안과 기쁨을 전하셨습니다.", 
-        verse: "누가복음 24:5-6 - \"어찌하여 살아 있는 자를 죽은 자 가운데서 찾느냐 여기 계시지 않고 살아나셨느니라\"" 
+      {
+        title: "슬픔이 변하여 '기쁨'으로",
+        text: "슬픔에 잠겨 무덤을 찾아온 여인들과 제자들에게 부활하신 주님이 나타나사 참된 평안과 기쁨을 전하셨습니다.",
+        verse: "누가복음 24:5-6"
       },
-      { 
-        icon: "🌱", 
-        title: "영원한 생명의 '첫 열매'", 
-        text: "예수님의 부활은 단회적인 기적이 아니라, 믿는 모든 자들도 죽음을 이기고 영원한 생명을 얻게 될 것을 보여주는 '첫 열매'가 되셨습니다.", 
-        verse: "고린도전서 15:20 - \"그러나 이제 그리스도께서 죽은 자 가운데서 다시 살아나사 잠자는 자들의 첫 열매가 되셨도다\"" 
+      {
+        title: "영원한 생명의 '첫 열매'",
+        text: "예수님의 부활은 단회적인 기적이 아니라, 믿는 모든 자들도 죽음을 이기고 영원한 생명을 얻게 될 것을 보여주는 '첫 열매'가 되셨습니다.",
+        verse: "고린도전서 15:20"
       }
     ],
     reflection: {
@@ -1364,13 +1324,10 @@ export const holyWeekData = {
   }
 };
 
-// 💡 8. 통합된 네트워크 데이터 및 지도 데이터
-// 💡 8. 통합된 네트워크 노드 및 66권 구속사 링크 (상호 연결 완전체)
+// 8. 통합된 네트워크 노드 및 66권 구속사 링크
 export const wikiData = {
-  // ... 기존 mapRoutes는 손상 없이 온전히 유지 ...
   network: {
     nodes: [
-      // ── 1. 신격 및 구속의 원천 (Center Core) ──
       { id: "예수 그리스도", group: "신/구원자", era: "신약", val: 34, strongs: "G2424" },
       { id: "하나님(엘로힘)", group: "신", era: "영원", val: 30, strongs: "H430" },
       { id: "성령님", group: "신", era: "신약", val: 22, strongs: "H7307" },
@@ -1383,8 +1340,6 @@ export const wikiData = {
       { id: "바벨탑 사건", group: "사건", era: "원역사", val: 14, strongs: "H894" },
       { id: "방주(구원)", group: "사물", era: "원역사", val: 14, strongs: "H8392" },
       { id: "에덴동산", group: "장소", era: "원역사", val: 12, strongs: "H5731" },
-
-      // ── 2. 원역사 및 족장 가계 ──
       { id: "아담", group: "족장", era: "원역사", val: 16, strongs: "H120" },
       { id: "하와", group: "족장", era: "원역사", val: 12, strongs: "H2332" },
       { id: "가인", group: "족장", era: "원역사", val: 10, strongs: "H7014" },
@@ -1408,8 +1363,6 @@ export const wikiData = {
       { id: "유다", group: "족장", era: "족장", val: 18, strongs: "H3063" },
       { id: "요셉", group: "족장", era: "족장", val: 18, strongs: "H3130" },
       { id: "이신칭의", group: "개념", era: "구속사", val: 16, strongs: "H6666" },
-
-      // ── 3. 출애굽, 광야, 가나안 정복, 사사 ──
       { id: "모세", group: "출애굽", era: "광야", val: 24, strongs: "H4872" },
       { id: "아론", group: "출애굽", era: "광야", val: 14, strongs: "H175" },
       { id: "미리암", group: "출애굽", era: "광야", val: 12, strongs: "H4813" },
@@ -1435,8 +1388,6 @@ export const wikiData = {
       { id: "한나", group: "사사", era: "사사말기", val: 12, strongs: "H2584" },
       { id: "엘리", group: "사사", era: "사사말기", val: 10, strongs: "H5941" },
       { id: "홉니와 비느하스", group: "사사", era: "사사말기", val: 8, strongs: "H2652" },
-
-      // ── 4. 통일왕국, 분열왕국, 선지자, 포로귀환 ──
       { id: "사무엘", group: "선지자", era: "왕정초", val: 18, strongs: "H8050" },
       { id: "사울", group: "왕", era: "왕정", val: 14, strongs: "H7586" },
       { id: "다윗", group: "왕", era: "왕정", val: 26, strongs: "H1732" },
@@ -1465,8 +1416,6 @@ export const wikiData = {
       { id: "느헤미야", group: "포로귀환", era: "귀환", val: 14, strongs: "H5166" },
       { id: "에스더", group: "포로귀환", era: "귀환", val: 12, strongs: "H635" },
       { id: "예루살렘", group: "장소", era: "왕정", val: 16, strongs: "H3389" },
-
-      // ── 5. 신약 복음서 & 사도 & 초대교회 ──
       { id: "세례 요한", group: "신약인물", era: "복음서", val: 16, strongs: "G2491" },
       { id: "마리아 (예수의 어머니)", group: "신약인물", era: "복음서", val: 14, strongs: "G3137" },
       { id: "요셉 (마리아의 남편)", group: "신약인물", era: "복음서", val: 12, strongs: "G2501" },
@@ -1505,9 +1454,7 @@ export const wikiData = {
       { id: "고넬료", group: "로마관료", era: "사도", val: 11, strongs: "G2883" },
       { id: "아나니아", group: "초대교회", era: "사도", val: 10, strongs: "G367" }
     ],
-
     links: [
-      // ── [1] 영원한 창조 & 원역사 언약 파이프라인 ──
       { source: "하나님(엘로힘)", target: "에덴동산", label: "창조와 동산 조성" },
       { source: "하나님(엘로힘)", target: "아담", label: "생기를 불어넣으심(생령)" },
       { source: "하나님(엘로힘)", target: "은혜 언약", label: "영원한 구속 작정" },
@@ -1532,8 +1479,6 @@ export const wikiData = {
       { source: "노아", target: "셈", label: "언약의 장자 축복" },
       { source: "셈", target: "바벨탑 사건", label: "인본주의와 흩어짐" },
       { source: "바벨탑 사건", target: "아브라함", label: "갈대아 우르에서 부르심" },
-
-      // ── [2] 족장 시대와 은혜 언약의 전개 ──
       { source: "하나님(엘로힘)", target: "아브라함", label: "횃불 언약(창 15장)" },
       { source: "아브라함", target: "이신칭의", label: "믿으니 의로 여기심" },
       { source: "이신칭의", target: "바울 (사울)", label: "로마서/갈라디아서 확증" },
@@ -1557,136 +1502,122 @@ export const wikiData = {
       { source: "야곱", target: "요셉", label: "채색옷과 생명 보존 위임" },
       { source: "유다", target: "요셉", label: "베냐민을 위해 대신 담보" },
       { source: "요셉", target: "예수 그리스도", label: "버림받아 구원자가 된 모형" },
-
-      // ── [3] 출애굽과 율법, 가나안 정복 ──
       { source: "하나님(엘로힘)", target: "모세", label: "떨기나무 소명(출 3장)" },
       { source: "모세", target: "아론", label: "입술이자 대제사장 세움" },
       { source: "모세", target: "미리암", label: "출애굽 영적 동역 남매" },
-          { source: "모세", target: "바로(파라오)", label: "10대 재앙 심판 대결" },
-          { source: "모세", target: "출애굽", label: "유월절 어린양의 피로 해방" },
-          { source: "출애굽", target: "시내산", label: "홍해 건너 도착한 성산" },
-          { source: "시내산", target: "율법", label: "십계명과 언약서 수여" },
-          { source: "시내산", target: "성막", label: "하늘 식양대로 세운 임재 처소" },
-          { source: "율법", target: "예수 그리스도", label: "율법의 마침이자 완성" },
-          { source: "성막", target: "예수 그리스도", label: "참 장막이자 육신이 되심(요 1:14)" },
-          { source: "아론", target: "예수 그리스도", label: "피로 속죄하는 대제사장 모형" },
-          { source: "모세", target: "여호수아", label: "후계자 안수 및 리더십 이양" },
-          { source: "모세", target: "예수 그리스도", label: "나와 같은 선지자 하나 예언" },
-          { source: "여호수아", target: "갈렙", label: "가나안 정탐 동역자" },
-          { source: "여호수아", target: "가나안", label: "요단강 건너 정복 전쟁" },
-          { source: "여호수아", target: "라합", label: "여리고 성벽 붉은 줄 구원" },
-          { source: "라합", target: "보아스", label: "살몬과 결혼하여 출산" },
-          { source: "가나안", target: "예수 그리스도", label: "영원한 안식의 땅 성취" },
-
-          // ── [4] 사사 시대와 룻기 ──
-          { source: "여호수아", target: "옷니엘", label: "첫 번째 사사로 신앙 계승" },
-          { source: "옷니엘", target: "에훗", label: "사사 시대 구원 계승" },
-          { source: "에훗", target: "드보라", label: "사사 시대 영적 회복" },
-          { source: "드보라", target: "기드온", label: "바알 우상 타파 사역" },
-          { source: "기드온", target: "입다", label: "암몬 격파 사사 계승" },
-          { source: "입다", target: "삼손", label: "블레셋 대적 사사 계승" },
-          { source: "삼손", target: "예수 그리스도", label: "죽음으로 원수를 멸한 모형" },
-          { source: "나오미", target: "룻", label: "모압에서 베들레헴으로 인도" },
-          { source: "나오미", target: "오르파", label: "모압 신에게로 돌아섬" },
-          { source: "보아스", target: "룻", label: "기업 무를 자(고엘) 사랑" },
-          { source: "보아스", target: "예수 그리스도", label: "자기 손해 감수하고 사신 구속주" },
-          { source: "룻", target: "다윗", label: "증조모와 증손자의 메시아 혈통" },
-          { source: "한나", target: "엘리", label: "통곡의 기도로 사무엘 잉태" },
-          { source: "한나", target: "사무엘", label: "나실인으로 성막에 바침" },
-          { source: "엘리", target: "홉니와 비느하스", label: "자식 훈계 실패로 가문 파멸" },
-
-          // ── [5] 통일왕국 & 다윗 언약 ──
-          { source: "사무엘", target: "사울", label: "초대 왕 기름 부음" },
-          { source: "사무엘", target: "다윗", label: "차기 왕 베들레헴 기름 부음" },
-          { source: "사울", target: "골리앗", label: "골리앗의 모욕 앞에 두려워함" },
-          { source: "다윗", target: "골리앗", label: "만군의 여호와의 이름으로 격파" },
-          { source: "사울", target: "다윗", label: "시기와 끝없는 암살 추격" },
-          { source: "다윗", target: "요나단", label: "생명을 건 영혼의 우정 언약" },
-          { source: "사울", target: "아브넬", label: "군대 장관으로 권력 유지" },
-          { source: "사울", target: "리스바", label: "처형된 자식 지킨 첩" },
-          { source: "다윗", target: "예루살렘", label: "시온 산성 정복 및 수도 확립" },
-          { source: "하나님(엘로힘)", target: "다윗", label: "다윗 언약 체결(삼하 7장)" },
-          { source: "다윗", target: "나단", label: "언약 계시 및 죄악 책망 직면" },
-          { source: "다윗", target: "우리아", label: "살인교사로 전장 전사" },
-          { source: "다윗", target: "밧세바", label: "간음 범죄 후 솔로몬 출산" },
-          { source: "다윗", target: "압살롬", label: "반역으로 피난 및 통곡" },
-          { source: "압살롬", target: "아히도벨", label: "다윗을 배반하고 모사로 삼음" },
-          { source: "다윗", target: "후새", label: "아히도벨 모략을 무너뜨린 충신" },
-          { source: "다윗", target: "솔로몬", label: "성전 건축 준비 위임" },
-          { source: "다윗", target: "예수 그리스도", label: "영원한 다윗의 자손 메시아" },
-          { source: "솔로몬", target: "예루살렘", label: "성전 완공 봉헌(왕상 8장)" },
-          { source: "솔로몬", target: "예수 그리스도", label: "더 큰 지혜와 평화의 왕" },
-
-          // ── [6] 분열왕국, 선지자, 포로 및 귀환 ──
-          { source: "솔로몬", target: "르호보암", label: "왕위 계승 및 남유다 통치" },
-          { source: "솔로몬", target: "여로보암", label: "반역하여 북이스라엘 건국" },
-          { source: "여로보암", target: "엘리야", label: "북왕국 우상 숭배의 뿌리" },
-          { source: "엘리야", target: "엘리사", label: "갑절의 영감과 회오리바람 승천" },
-          { source: "엘리야", target: "세례 요한", label: "오리라 한 엘리야의 사역 성취" },
-          { source: "엘리야", target: "예수 그리스도", label: "변화산에서 별세를 논함" },
-          { source: "히스기야", target: "이사야", label: "앗수르 위기 때 기도로 동역" },
-          { source: "요시야", target: "예루살렘", label: "성전 수리 중 율법책 발견 개혁" },
-          { source: "이사야", target: "예수 그리스도", label: "처녀 탄생·고난받는 종(사 53장) 예언" },
-          { source: "에스겔", target: "예수 그리스도", label: "마른 뼈 살리는 성령과 성전 생명수" },
-          { source: "다니엘", target: "예수 그리스도", label: "뜨인 돌이자 영원한 인자(단 7장)" },
-          { source: "스룹바벨", target: "예루살렘", label: "1차 귀환 제2성전 재건" },
-          { source: "스룹바벨", target: "예수 그리스도", label: "학개서의 인장 반지 모형" },
-          { source: "에스라", target: "느헤미야", label: "율법 학사와 총독의 개혁 동역" },
-          { source: "느헤미야", target: "예루살렘", label: "52일 만에 성벽 기적적 재건" },
-          { source: "에스더", target: "예수 그리스도", label: "목숨 걸고 백성을 살린 중보 모형" },
-
-          // ── [7] 복음서: 메시아의 성육신과 십자가 ──
-          { source: "유다", target: "예수 그리스도", label: "유다 지파의 사자로 오심" },
-          { source: "세례 요한", target: "예수 그리스도", label: "어린양 선포 및 세례 베풂" },
-          { source: "마리아 (예수의 어머니)", target: "예수 그리스도", label: "성령 잉태와 순종 출산" },
-          { source: "요셉 (마리아의 남편)", target: "예수 그리스도", label: "다윗 왕통의 법적 부여" },
-          { source: "헤롯 대왕", target: "예수 그리스도", label: "유아 학살로 죽이려 함" },
-          { source: "가야바", target: "안나스", label: "장인과 사위 종교 권력 야합" },
-          { source: "가야바", target: "예수 그리스도", label: "신성모독 죄목 십자가 정죄" },
-          { source: "가야바", target: "본디오 빌라도", label: "로마 사형 집행권 청구" },
-          { source: "본디오 빌라도", target: "예수 그리스도", label: "무죄 알면서도 십자가 언도" },
-          { source: "예수 그리스도", target: "골고다", label: "대속의 십자가를 지고 오르심" },
-          { source: "예수 그리스도", target: "십자가 사건", label: "단번의 완전한 속죄 제사" },
-          { source: "십자가 사건", target: "부활", label: "사흘 만에 사망 권세를 깨뜨리심" },
-          { source: "부활", target: "성령님", label: "승천하사 보혜사 성령을 파송" },
-          { source: "성령님", target: "오순절 성령 강림", label: "불의 혀처럼 마가의 다락방에 임재" },
-          { source: "오순절 성령 강림", target: "베드로 (시몬)", label: "담대한 설교로 3천 명 회개" },
-
-          // ── [8] 12사도단 및 초대교회 사역 ──
-          { source: "예수 그리스도", target: "베드로 (시몬)", label: "내 양을 먹이라(수제자 회복)" },
-          { source: "예수 그리스도", target: "사도 요한", label: "사랑하시는 제자에게 모친 위탁" },
-          { source: "예수 그리스도", target: "야고보 (세베대의 아들)", label: "사도 중 첫 순교의 잔 마심" },
-          { source: "베드로 (시몬)", target: "안드레", label: "형제 사도" },
-          { source: "사도 요한", target: "야고보 (세베대의 아들)", label: "보아너게 형제 사도" },
-          { source: "빌립 (사도)", target: "바돌로매", label: "\"와서 보라\" 친구 전도" },
-          { source: "예수 그리스도", target: "도마", label: "부활 상흔을 만지게 하심" },
-          { source: "예수 그리스도", target: "마태", label: "세관에서 부르사 제자 삼음" },
-          { source: "예수 그리스도", target: "야고보 (알패오의 아들)", label: "12사도로 세우심" },
-          { source: "예수 그리스도", target: "다대오", label: "12사도로 세우심" },
-          { source: "예수 그리스도", target: "시몬 (셀롯인)", label: "이념을 넘어 사랑으로 묶으심" },
-          { source: "예수 그리스도", target: "유다 이스카리옷", label: "떡 한 조각을 건네시며 경고" },
-          { source: "유다 이스카리옷", target: "십자가 사건", label: "은 삼십에 스승을 넘김" },
-          { source: "스데반", target: "예수 그리스도", label: "하나님 우편에 서신 주를 봄" },
-          { source: "스데반", target: "바울 (사울)", label: "순교의 피가 회심의 씨앗이 됨" },
-          { source: "빌립 (집사)", target: "고넬료", label: "이방 선교의 지경을 넓힘" },
-
-          // ── [9] 사도 바울의 전도여행과 교회 형성 ──
-          { source: "예수 그리스도", target: "바울 (사울)", label: "다메섹 도상에서 친히 부르심" },
-          { source: "바울 (사울)", target: "아나니아", label: "안수로 비늘이 벗겨지고 세례 받음" },
-          { source: "바나바", target: "바울 (사울)", label: "안디옥 교회로 이끌고 1차 선교 동역" },
-          { source: "바울 (사울)", target: "실라", label: "2차 전도여행 빌립보 감옥 찬양" },
-          { source: "바울 (사울)", target: "디모데", label: "믿음 안에서 낳은 참 아들 양육" },
-          { source: "바울 (사울)", target: "디도", label: "그레데 목회 동역자로 파송" },
-          { source: "바울 (사울)", target: "누가", label: "마지막까지 감옥에 함께한 주치의" },
-          { source: "바울 (사울)", target: "마가 (요한)", label: "화해하고 사역에 유익한 자로 인정" },
-          { source: "바울 (사울)", target: "브리스길라와 아굴라", label: "천막 메이킹 및 목숨 건 동역" },
-          { source: "브리스길라와 아굴라", target: "아볼로", label: "성경의 도를 더 정확히 지도" },
-          { source: "바울 (사울)", target: "빌레몬", label: "도망친 노예를 형제로 받으라 권면" },
-          { source: "바울 (사울)", target: "오네시모", label: "갇힌 중에서 낳은 복음의 아들" },
-          { source: "오네시모", target: "빌레몬", label: "종에서 주 안의 형제로 회복" },
-          { source: "베드로 (시몬)", target: "고넬료", label: "환상 보고 이방 가정에 세례" },
-          { source: "바울 (사울)", target: "야고보 (예수의 형제)", label: "예루살렘 공의회 이방 이신칭의 확립" },
-          { source: "사도 요한", target: "예수 그리스도", label: "\"아멘 주 예수여 오시옵소서\"(계 22장)" }
-        ]
-      }
-    };
+      { source: "모세", target: "바로(파라오)", label: "10대 재앙 심판 대결" },
+      { source: "모세", target: "출애굽", label: "유월절 어린양의 피로 해방" },
+      { source: "출애굽", target: "시내산", label: "홍해 건너 도착한 성산" },
+      { source: "시내산", target: "율법", label: "십계명과 언약서 수여" },
+      { source: "시내산", target: "성막", label: "하늘 식양대로 세운 임재 처소" },
+      { source: "율법", target: "예수 그리스도", label: "율법의 마침이자 완성" },
+      { source: "성막", target: "예수 그리스도", label: "참 장막이자 육신이 되심(요 1:14)" },
+      { source: "아론", target: "예수 그리스도", label: "피로 속죄하는 대제사장 모형" },
+      { source: "모세", target: "여호수아", label: "후계자 안수 및 리더십 이양" },
+      { source: "모세", target: "예수 그리스도", label: "나와 같은 선지자 하나 예언" },
+      { source: "여호수아", target: "갈렙", label: "가나안 정탐 동역자" },
+      { source: "여호수아", target: "가나안", label: "요단강 건너 정복 전쟁" },
+      { source: "여호수아", target: "라합", label: "여리고 성벽 붉은 줄 구원" },
+      { source: "라합", target: "보아스", label: "살몬과 결혼하여 출산" },
+      { source: "가나안", target: "예수 그리스도", label: "영원한 안식의 땅 성취" },
+      { source: "여호수아", target: "옷니엘", label: "첫 번째 사사로 신앙 계승" },
+      { source: "옷니엘", target: "에훗", label: "사사 시대 구원 계승" },
+      { source: "에훗", target: "드보라", label: "사사 시대 영적 회복" },
+      { source: "드보라", target: "기드온", label: "바알 우상 타파 사역" },
+      { source: "기드온", target: "입다", label: "암몬 격파 사사 계승" },
+      { source: "입다", target: "삼손", label: "블레셋 대적 사사 계승" },
+      { source: "삼손", target: "예수 그리스도", label: "죽음으로 원수를 멸한 모형" },
+      { source: "나오미", target: "룻", label: "모압에서 베들레헴으로 인도" },
+      { source: "나오미", target: "오르파", label: "모압 신에게로 돌아섬" },
+      { source: "보아스", target: "룻", label: "기업 무를 자(고엘) 사랑" },
+      { source: "보아스", target: "예수 그리스도", label: "자기 손해 감수하고 사신 구속주" },
+      { source: "룻", target: "다윗", label: "증조모와 증손자의 메시아 혈통" },
+      { source: "한나", target: "엘리", label: "통곡의 기도로 사무엘 잉태" },
+      { source: "한나", target: "사무엘", label: "나실인으로 성막에 바침" },
+      { source: "엘리", target: "홉니와 비느하스", label: "자식 훈계 실패로 가문 파멸" },
+      { source: "사무엘", target: "사울", label: "초대 왕 기름 부음" },
+      { source: "사무엘", target: "다윗", label: "차기 왕 베들레헴 기름 부음" },
+      { source: "사울", target: "골리앗", label: "골리앗의 모욕 앞에 두려워함" },
+      { source: "다윗", target: "골리앗", label: "만군의 여호와의 이름으로 격파" },
+      { source: "사울", target: "다윗", label: "시기와 끝없는 암살 추격" },
+      { source: "다윗", target: "요나단", label: "생명을 건 영혼의 우정 언약" },
+      { source: "사울", target: "아브넬", label: "군대 장관으로 권력 유지" },
+      { source: "사울", target: "리스바", label: "처형된 자식 지킨 첩" },
+      { source: "다윗", target: "예루살렘", label: "시온 산성 정복 및 수도 확립" },
+      { source: "하나님(엘로힘)", target: "다윗", label: "다윗 언약 체결(삼하 7장)" },
+      { source: "다윗", target: "나단", label: "언약 계시 및 죄악 책망 직면" },
+      { source: "다윗", target: "우리아", label: "살인교사로 전장 전사" },
+      { source: "다윗", target: "밧세바", label: "간음 범죄 후 솔로몬 출산" },
+      { source: "다윗", target: "압살롬", label: "반역으로 피난 및 통곡" },
+      { source: "압살롬", target: "아히도벨", label: "다윗을 배반하고 모사로 삼음" },
+      { source: "다윗", target: "후새", label: "아히도벨 모략을 무너뜨린 충신" },
+      { source: "다윗", target: "솔로몬", label: "성전 건축 준비 위임" },
+      { source: "다윗", target: "예수 그리스도", label: "영원한 다윗의 자손 메시아" },
+      { source: "솔로몬", target: "예루살렘", label: "성전 완공 봉헌(왕상 8장)" },
+      { source: "솔로몬", target: "예수 그리스도", label: "더 큰 지혜와 평화의 왕" },
+      { source: "솔로몬", target: "르호보암", label: "왕위 계승 및 남유다 통치" },
+      { source: "솔로몬", target: "여로보암", label: "반역하여 북이스라엘 건국" },
+      { source: "여로보암", target: "엘리야", label: "북왕국 우상 숭배의 뿌리" },
+      { source: "엘리야", target: "엘리사", label: "갑절의 영감과 회오리바람 승천" },
+      { source: "엘리야", target: "세례 요한", label: "오리라 한 엘리야의 사역 성취" },
+      { source: "엘리야", target: "예수 그리스도", label: "변화산에서 별세를 논함" },
+      { source: "히스기야", target: "이사야", label: "앗수르 위기 때 기도로 동역" },
+      { source: "요시야", target: "예루살렘", label: "성전 수리 중 율법책 발견 개혁" },
+      { source: "이사야", target: "예수 그리스도", label: "처녀 탄생·고난받는 종(사 53장) 예언" },
+      { source: "에스겔", target: "예수 그리스도", label: "마른 뼈 살리는 성령과 성전 생명수" },
+      { source: "다니엘", target: "예수 그리스도", label: "뜨인 돌이자 영원한 인자(단 7장)" },
+      { source: "스룹바벨", target: "예루살렘", label: "1차 귀환 제2성전 재건" },
+      { source: "스룹바벨", target: "예수 그리스도", label: "학개서의 인장 반지 모형" },
+      { source: "에스라", target: "느헤미야", label: "율법 학사와 총독의 개혁 동역" },
+      { source: "느헤미야", target: "예루살렘", label: "52일 만에 성벽 기적적 재건" },
+      { source: "에스더", target: "예수 그리스도", label: "목숨 걸고 백성을 살린 중보 모형" },
+      { source: "유다", target: "예수 그리스도", label: "유다 지파의 사자로 오심" },
+      { source: "세례 요한", target: "예수 그리스도", label: "어린양 선포 및 세례 베풂" },
+      { source: "마리아 (예수의 어머니)", target: "예수 그리스도", label: "성령 잉태와 순종 출산" },
+      { source: "요셉 (마리아의 남편)", target: "예수 그리스도", label: "다윗 왕통의 법적 부여" },
+      { source: "헤롯 대왕", target: "예수 그리스도", label: "유아 학살로 죽이려 함" },
+      { source: "가야바", target: "안나스", label: "장인과 사위 종교 권력 야합" },
+      { source: "가야바", target: "예수 그리스도", label: "신성모독 죄목 십자가 정죄" },
+      { source: "가야바", target: "본디오 빌라도", label: "로마 사형 집행권 청구" },
+      { source: "본디오 빌라도", target: "예수 그리스도", label: "무죄 알면서도 십자가 언도" },
+      { source: "예수 그리스도", target: "골고다", label: "대속의 십자가를 지고 오르심" },
+      { source: "예수 그리스도", target: "십자가 사건", label: "단번의 완전한 속죄 제사" },
+      { source: "십자가 사건", target: "부활", label: "사흘 만에 사망 권세를 깨뜨리심" },
+      { source: "부활", target: "성령님", label: "승천하사 보혜사 성령을 파송" },
+      { source: "성령님", target: "오순절 성령 강림", label: "불의 혀처럼 마가의 다락방에 임재" },
+      { source: "오순절 성령 강림", target: "베드로 (시몬)", label: "담대한 설교로 3천 명 회개" },
+      { source: "예수 그리스도", target: "베드로 (시몬)", label: "내 양을 먹이라(수제자 회복)" },
+      { source: "예수 그리스도", target: "사도 요한", label: "사랑하시는 제자에게 모친 위탁" },
+      { source: "예수 그리스도", target: "야고보 (세베대의 아들)", label: "사도 중 첫 순교의 잔 마심" },
+      { source: "베드로 (시몬)", target: "안드레", label: "형제 사도" },
+      { source: "사도 요한", target: "야고보 (세베대의 아들)", label: "보아너게 형제 사도" },
+      { source: "빌립 (사도)", target: "바돌로매", label: "\"와서 보라\" 친구 전도" },
+      { source: "예수 그리스도", target: "도마", label: "부활 상흔을 만지게 하심" },
+      { source: "예수 그리스도", target: "마태", label: "세관에서 부르사 제자 삼음" },
+      { source: "예수 그리스도", target: "야고보 (알패오의 아들)", label: "12사도로 세우심" },
+      { source: "예수 그리스도", target: "다대오", label: "12사도로 세우심" },
+      { source: "예수 그리스도", target: "시몬 (셀롯인)", label: "이념을 넘어 사랑으로 묶으심" },
+      { source: "예수 그리스도", target: "유다 이스카리옷", label: "떡 한 조각을 건네시며 경고" },
+      { source: "유다 이스카리옷", target: "십자가 사건", label: "은 삼십에 스승을 넘김" },
+      { source: "스데반", target: "예수 그리스도", label: "하나님 우편에 서신 주를 봄" },
+      { source: "스데반", target: "바울 (사울)", label: "순교의 피가 회심의 씨앗이 됨" },
+      { source: "빌립 (집사)", target: "고넬료", label: "이방 선교의 지경을 넓힘" },
+      { source: "예수 그리스도", target: "바울 (사울)", label: "다메섹 도상에서 친히 부르심" },
+      { source: "바울 (사울)", target: "아나니아", label: "안수로 비늘이 벗겨지고 세례 받음" },
+      { source: "바나바", target: "바울 (사울)", label: "안디옥 교회로 이끌고 1차 선교 동역" },
+      { source: "바울 (사울)", target: "실라", label: "2차 전도여행 빌립보 감옥 찬양" },
+      { source: "바울 (사울)", target: "디모데", label: "믿음 안에서 낳은 참 아들 양육" },
+      { source: "바울 (사울)", target: "디도", label: "그레데 목회 동역자로 파송" },
+      { source: "바울 (사울)", target: "누가", label: "마지막까지 감옥에 함께한 주치의" },
+      { source: "바울 (사울)", target: "마가 (요한)", label: "화해하고 사역에 유익한 자로 인정" },
+      { source: "바울 (사울)", target: "브리스길라와 아굴라", label: "천막 메이킹 및 목숨 건 동역" },
+      { source: "브리스길라와 아굴라", target: "아볼로", label: "성경의 도를 더 정확히 지도" },
+      { source: "바울 (사울)", target: "빌레몬", label: "도망친 노예를 형제로 받으라 권면" },
+      { source: "바울 (사울)", target: "오네시모", label: "갇힌 중에서 낳은 복음의 아들" },
+      { source: "오네시모", target: "빌레몬", label: "종에서 주 안의 형제로 회복" },
+      { source: "베드로 (시몬)", target: "고넬료", label: "환상 보고 이방 가정에 세례" },
+      { source: "바울 (사울)", target: "야고보 (예수의 형제)", label: "예루살렘 공의회 이방 이신칭의 확립" },
+      { source: "사도 요한", target: "예수 그리스도", label: "\"아멘 주 예수여 오시옵소서\"(계 22장)" }
+    ]
+  }
+};

@@ -204,6 +204,7 @@ export default function Sidebar({
   const [suyeonActivity, setSuyeonActivity] = useState(null);
   const [mohanaLogs, setMohanaLogs] = useState([]);
   const [logFilter, setLogFilter] = useState('ALL');
+  const [logUserFilter, setLogUserFilter] = useState('ALL'); // 'ALL' | '모하나' | '김수연'
 
   const [injectionType, setInjectionType] = useState('prayer');
   const [injectionSlot] = useState('all');
@@ -1439,7 +1440,12 @@ export default function Sidebar({
     const fetchLogs = async () => {
       if (document.hidden) return;
       try {
-        const { data } = await supabase.from('user_activity_log').select('*').eq('user_name', TARGET_NAME).order('created_at', { ascending: false }).limit(60);
+        const { data } = await supabase
+          .from('user_activity_log')
+          .select('*')
+          .in('user_name', [TARGET_NAME, '김수연'])
+          .order('created_at', { ascending: false })
+          .limit(80);
         if (data && isMounted) setMohanaLogs(data);
       } catch (e) {}
     };
@@ -1691,6 +1697,7 @@ export default function Sidebar({
   }, [activeScreen]);
 
   const filteredLogs = mohanaLogs.filter(log => {
+    if (logUserFilter !== 'ALL' && log.user_name !== logUserFilter) return false;
     if (logFilter === 'ALL') return true;
     if (logFilter === 'WRITE') return log.action_type === 'write';
     const content = (log.page_visited + ' ' + (log.action_detail || '')).toLowerCase();
@@ -2182,7 +2189,7 @@ export default function Sidebar({
         className={`fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-[140] md:hidden transition-opacity duration-300 ${isSidebarOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}
         onClick={() => setIsSidebarOpen(false)}
       />
-      <aside className={`fixed inset-y-0 left-0 z-[150] h-full flex flex-col transition-all duration-300 ease-in-out border-r md:relative ${ui.bg} ${ui.border} ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'} ${isSlim ? 'w-[72px]' : 'w-[220px] md:w-[260px]'}`}>
+      <aside id="app-sidebar" className={`fixed inset-y-0 left-0 z-[150] h-full flex flex-col transition-all duration-300 ease-in-out border-r md:relative ${ui.bg} ${ui.border} ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'} ${isSlim ? 'w-[72px]' : 'w-[220px] md:w-[260px]'}`}>
         <button onClick={() => setIsSlim(!isSlim)} className={`hidden md:flex absolute top-5 -right-3 w-6 h-6 rounded-full border shadow-sm items-center justify-center z-[160] transition-transform ${isDark ? 'bg-[#1C1C1E] border-white/10 text-white' : 'bg-white border-slate-200 text-slate-700'}`}>
           <ChevronRight className={`w-3.5 h-3.5 transition-transform ${!isSlim ? 'rotate-180' : ''}`} />
         </button>
@@ -3030,6 +3037,30 @@ export default function Sidebar({
                   </div>
 
                   <div className="flex flex-col gap-3">
+                    {/* 대상자 필터 (전체 / 모하나 / 김수연) */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[
+                        { id: 'ALL', label: '전체 대상' },
+                        { id: TARGET_NAME, label: '💋 모하나만' },
+                        { id: '김수연', label: '📡 김수연만' }
+                      ].map(u => (
+                        <button
+                          key={u.id}
+                          onClick={() => setLogUserFilter(u.id)}
+                          className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
+                            logUserFilter === u.id
+                              ? u.id === '김수연'
+                                ? 'bg-sky-500 text-white'
+                                : 'bg-rose-500 text-white'
+                              : 'border border-white/10 text-slate-400 bg-white/5'
+                          }`}
+                        >
+                          {u.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 활동 유형 필터 */}
                     <div className="flex flex-wrap gap-1.5">
                       {['ALL', 'WRITE', '목장', 'QT', '예배', '간증'].map(f => (
                         <button key={f} onClick={() => setLogFilter(f)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${logFilter === f ? 'bg-white text-black' : 'border border-white/10 text-slate-400 bg-white/5'}`}>
@@ -3037,6 +3068,7 @@ export default function Sidebar({
                         </button>
                       ))}
                     </div>
+
                     <div className="rounded-2xl border border-white/10 bg-slate-900/50 overflow-hidden max-h-[300px] overflow-y-auto hide-scrollbar">
                       <div className="divide-y divide-white/5">
                         {filteredLogs.length === 0 ? (
@@ -3044,19 +3076,36 @@ export default function Sidebar({
                         ) : (
                           filteredLogs.map(log => {
                             const isWrite = log.action_type === 'write';
+                            const isSuyeonLog = log.user_name === '김수연';
                             return (
                               <div key={log.id} className="p-3.5 flex flex-col gap-1.5 w-full hover:bg-white/5 transition-colors">
                                 <div className="flex justify-between items-center gap-2 w-full">
                                   <div className="flex items-center gap-2 min-w-0">
-                                    <span className="px-2 py-0.5 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-md text-[10px] font-black shrink-0">
-                                      💋 모하나
+                                    <span
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 border ${
+                                        isSuyeonLog
+                                          ? 'bg-sky-500/10 border-sky-500/20 text-sky-400'
+                                          : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+                                      }`}
+                                    >
+                                      {isSuyeonLog ? '📡 김수연' : '💋 모하나'}
                                     </span>
-                                    <span className="text-[12.5px] font-black text-slate-200 truncate">{isWrite ? '작성/응답 ✍️' : '머무름 ✨'} {getPageName(log.page_visited)}</span>
+                                    <span className="text-[12.5px] font-black text-slate-200 truncate">
+                                      {isWrite ? '작성/응답 ✍️' : '머무름 ✨'} {getPageName(log.page_visited)}
+                                    </span>
                                   </div>
-                                  <span className="text-[10.5px] font-bold text-slate-500 shrink-0">{log.created_at ? new Date(log.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                                  <span className="text-[10.5px] font-bold text-slate-500 shrink-0">
+                                    {log.created_at ? new Date(log.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''}
+                                  </span>
                                 </div>
                                 {log.action_detail && (
-                                  <p className="text-[11.5px] font-medium leading-[1.6] text-slate-400 pl-2.5 border-l-2 border-rose-500/40 mt-1 break-keep">{decryptSecret(log.action_detail)}</p>
+                                  <p
+                                    className={`text-[11.5px] font-medium leading-[1.6] text-slate-400 pl-2.5 border-l-2 mt-1 break-keep ${
+                                      isSuyeonLog ? 'border-sky-500/40' : 'border-rose-500/40'
+                                    }`}
+                                  >
+                                    {decryptSecret(log.action_detail)}
+                                  </p>
                                 )}
                               </div>
                             );

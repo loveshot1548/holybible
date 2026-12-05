@@ -1,31 +1,31 @@
 // src/components/SermonDetail.jsx
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
 
 // =====================================================================
 // 전역 성경 약어 사전 및 캐논 66권 매핑
 // =====================================================================
 const BIBLE_ABBREV_MAP = {
-  "창세기": "창세기", "창": "창세기", "출애굽기": "출애굽기", "출": "출애굽기", "레위기": "레위기", "레": "레위기", 
-  "민수기": "민수기", "민": "민수기", "신명기": "신명기", "신": "신명기", "여호수아": "여호수아", "수": "여호수아", 
-  "사사기": "사사기", "삿": "사사기", "룻기": "룻기", "룻": "룻기", "사무엘상": "사무엘상", "삼상": "사무엘상", 
-  "사무엘하": "사무엘하", "삼하": "사무엘하", "열왕기상": "열왕기상", "왕상": "열왕기상", "열왕기하": "열왕기하", "왕하": "열왕기하", 
-  "역대상": "역대상", "대상": "역대상", "역대하": "역대하", "대하": "역대하", "에스라": "에스라", "스": "에스라", 
-  "느헤미야": "느헤미야", "느": "느헤미야", "에스더": "에스더", "에": "에스더", "욥기": "욥기", "욥": "욥기", 
-  "시편": "시편", "시": "시편", "잠언": "잠언", "잠": "잠언", "전도서": "전도서", "전": "전도서", "아가": "아가", "아": "아가", 
-  "이사야": "이사야", "사": "이사야", "예레미야": "예레미야", "렘": "예레미야", "예레미야애가": "예레미야애가", "애": "예레미야애가", 
-  "에스겔": "에스겔", "겔": "에스겔", "다니엘": "다니엘", "단": "다니엘", "호세아": "호세아", "호": "호세아", 
-  "요엘": "요엘", "욜": "요엘", "아모스": "아모스", "암": "아모스", "오바댜": "오바댜", "옵": "오바댜", "요나": "요나", "욘": "요나", 
-  "미가": "미가", "미": "미가", "나훔": "나훔", "나": "나훔", "하박국": "하박국", "합": "하박국", "스바냐": "스바냐", "습": "스바냐", 
-  "학개": "학개", "학": "학개", "스가랴": "스가랴", "슥": "스가랴", "말라기": "말라기", "말": "말라기", 
-  "마태복음": "마태복음", "마": "마태복음", "마가복음": "마가복음", "막": "마가복음", "누가복음": "누가복음", "눅": "누가복음", 
-  "요한복음": "요한복음", "요": "요한복음", "사도행전": "사도행전", "행": "사도행전", "로마서": "로마서", "롬": "로마서", 
-  "고린도전서": "고린도전서", "고전": "고린도전서", "고린도후서": "고린도후서", "고후": "고린도후서", "갈라디아서": "갈라디아서", "갈": "갈라디아서", 
-  "에베소서": "에베소서", "엡": "에베소서", "빌립보서": "빌립보서", "빌": "빌립보서", "골로새서": "골로새서", "골": "골로새서", 
-  "데살로니가전서": "데살로니가전서", "살전": "데살로니가전서", "데살로니가후서": "데살로니가후서", "살후": "데살로니가후서", 
-  "디모데전서": "디모데전서", "딤전": "디모데전서", "디모데후서": "디모데후서", "딤후": "디모데후서", "디도서": "디도서", "딛": "디도서", 
-  "빌레몬서": "빌레몬서", "몬": "빌레몬서", "히브리서": "히브리서", "히": "히브리서", "야고보서": "야고보서", "약": "야고보서", 
-  "베드로전서": "베드로전서", "벧전": "베드로전서", "베드로후서": "베드로후서", "벧후": "베드로후서", "요한일서": "요한일서", "요일": "요한일서", 
+  "창세기": "창세기", "창": "창세기", "출애굽기": "출애굽기", "출": "출애굽기", "레위기": "레위기", "레": "레위기",
+  "민수기": "민수기", "민": "민수기", "신명기": "신명기", "신": "신명기", "여호수아": "여호수아", "수": "여호수아",
+  "사사기": "사사기", "삿": "사사기", "룻기": "룻기", "룻": "룻기", "사무엘상": "사무엘상", "삼상": "사무엘상",
+  "사무엘하": "사무엘하", "삼하": "사무엘하", "열왕기상": "열왕기상", "왕상": "열왕기상", "열왕기하": "열왕기하", "왕하": "열왕기하",
+  "역대상": "역대상", "대상": "역대상", "역대하": "역대하", "대하": "역대하", "에스라": "에스라", "스": "에스라",
+  "느헤미야": "느헤미야", "느": "느헤미야", "에스더": "에스더", "에": "에스더", "욥기": "욥기", "욥": "욥기",
+  "시편": "시편", "시": "시편", "잠언": "잠언", "잠": "잠언", "전도서": "전도서", "전": "전도서", "아가": "아가", "아": "아가",
+  "이사야": "이사야", "사": "이사야", "예레미야": "예레미야", "렘": "예레미야", "예레미야애가": "예레미야애가", "애": "예레미야애가",
+  "에스겔": "에스겔", "겔": "에스겔", "다니엘": "다니엘", "단": "다니엘", "호세아": "호세아", "호": "호세아",
+  "요엘": "요엘", "욜": "요엘", "아모스": "아모스", "암": "아모스", "오바댜": "오바댜", "옵": "오바댜", "요나": "요나", "욘": "요나",
+  "미가": "미가", "미": "미가", "나훔": "나훔", "나": "나훔", "하박국": "하박국", "합": "하박국", "스바냐": "스바냐", "습": "스바냐",
+  "학개": "학개", "학": "학개", "스가랴": "스가랴", "슥": "스가랴", "말라기": "말라기", "말": "말라기",
+  "마태복음": "마태복음", "마": "마태복음", "마가복음": "마가복음", "막": "마가복음", "누가복음": "누가복음", "눅": "누가복음",
+  "요한복음": "요한복음", "요": "요한복음", "사도행전": "사도행전", "행": "사도행전", "로마서": "로마서", "롬": "로마서",
+  "고린도전서": "고린도전서", "고전": "고린도전서", "고린도후서": "고린도후서", "고후": "고린도후서", "갈라디아서": "갈라디아서", "갈": "갈라디아서",
+  "에베소서": "에베소서", "엡": "에베소서", "빌립보서": "빌립보서", "빌": "빌립보서", "골로새서": "골로새서", "골": "골로새서",
+  "데살로니가전서": "데살로니가전서", "살전": "데살로니가전서", "데살로니가후서": "데살로니가후서", "살후": "데살로니가후서",
+  "디모데전서": "디모데전서", "딤전": "디모데전서", "디모데후서": "디모데후서", "딤후": "디모데후서", "디도서": "디도서", "딛": "디도서",
+  "빌레몬서": "빌레몬서", "몬": "빌레몬서", "히브리서": "히브리서", "히": "히브리서", "야고보서": "야고보서", "약": "야고보서",
+  "베드로전서": "베드로전서", "벧전": "베드로전서", "베드로후서": "베드로후서", "벧후": "베드로후서", "요한일서": "요한일서", "요일": "요한일서",
   "요한이서": "요한이서", "요이": "요한이서", "요한삼서": "요한삼서", "요삼": "요한삼서", "유다서": "유다서", "유": "유다서", "요한계시록": "요한계시록", "계": "요한계시록"
 };
 
@@ -97,14 +97,29 @@ function decodeHtmlEntities(str) {
     .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(parseInt(dec, 10)));
 }
 
+// 키워드 하이라이트 헬퍼
+function renderHighlightedText(text, keyword) {
+  const kw = (keyword || '').trim();
+  if (!kw || !text) return text;
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const parts = String(text).split(new RegExp(`(${escaped})`, 'gi'));
+  return parts.map((part, i) =>
+    part.toLowerCase() === kw.toLowerCase() ? (
+      <mark key={i} className="bg-amber-300/90 text-slate-950 px-0.5 rounded-xs font-bold">
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
+
 // =====================================================================
 // 🎨 모던 시스템 아이콘
 // =====================================================================
 const IconArrowLeft = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>;
-const IconCheck = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4"><polyline points="20 6 9 17 4 12" /></svg>;
 const IconX = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>;
 const IconBook = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25" /></svg>;
-const IconCopy = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-4 h-4"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>;
 const IconShare = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-4 h-4"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>;
 const IconVolume = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5"><path strokeLinecap="round" strokeLinejoin="round" d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.757 3.63 8.25 4.51 8.25H6.75z" /></svg>;
 const IconSearch = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>;
@@ -175,7 +190,7 @@ const InterlinearQuickModal = ({ target, onClose, getBibleText, isDark, onJumpSt
 
   return (
     <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 select-none">
-      <div className={`w-full max-w-2xl rounded-2xl border shadow-2xl flex flex-col max-h-[85vh] overflow-hidden ${
+      <div className={`w-full max-w-2xl rounded-2xl border shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden ${
         isDark ? 'bg-[#0F141F] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
       }`}>
         <div className="px-4 py-3 border-b flex justify-between items-center shrink-0 border-slate-200 dark:border-slate-800">
@@ -303,7 +318,7 @@ const InterlinearQuickModal = ({ target, onClose, getBibleText, isDark, onJumpSt
 const BibleVerseModal = ({ verseQuery, verseText, onClose, onOpenInterlinear, isDark }) => {
   return (
     <div className="fixed inset-0 bg-black/75 backdrop-blur-xs z-[1150] flex items-center justify-center p-3 select-none">
-      <div className={`w-full max-w-md rounded-2xl border shadow-2xl flex flex-col max-h-[75vh] overflow-hidden ${
+      <div className={`w-full max-w-md rounded-2xl border shadow-2xl flex flex-col max-h-[75dvh] overflow-hidden ${
         isDark ? 'bg-[#111827] border-[#1f2937] text-gray-100' : 'bg-white border-slate-200 text-slate-900'
       }`}>
         <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex justify-between items-center shrink-0">
@@ -338,30 +353,26 @@ const BibleVerseModal = ({ verseQuery, verseText, onClose, onOpenInterlinear, is
 };
 
 // =====================================================================
-// 🏛️ 메인 컴포넌트: SermonDetail (설교 심층 강해 분석 스튜디오)
+// 🏛️ 메인 컴포넌트: SermonDetail (설교 심층 강해 분석 + 예배노트/마인드맵 연동)
 // =====================================================================
-export default function SermonDetail({ 
-  t = {}, 
-  sermon, 
-  onBack, 
-  bibles, 
-  dailyData = {}, 
-  updateDay, 
-  setActiveScreen 
+export default function SermonDetail({
+  t = {},
+  sermon,
+  onBack,
+  bibles,
+  dailyData = {},
+  updateDay,
+  setActiveScreen
 }) {
   if (!sermon) return null;
 
   const isDark = t?.appBg?.includes('dark') || t?.appBg?.includes('121212') || false;
 
-  // 4대 뷰 모드 ('full': 전체 전문, 'outline': 대지별 구조, 'questions': 적용 질문, 'scriptures': 인용 성경/원어 색인)
   const [activeTab, setActiveTab] = useState('full');
   const [searchTerm, setSearchTerm] = useState('');
-  
-  // 팝업 상태
   const [popupVerseQuery, setPopupVerseQuery] = useState(null);
-  const [interlinearTarget, setInterlinearTarget] = useState(null); // { book, chapter, verse }
-  
-  // 실천 메모 상태
+  const [interlinearTarget, setInterlinearTarget] = useState(null);
+
   const [actionMemos, setActionMemos] = useState(() => {
     try {
       const saved = localStorage.getItem(`sermon_memos_${sermon.date || sermon.title}`);
@@ -375,7 +386,6 @@ export default function SermonDetail({
     setTimeout(() => setToastMsg(null), 2200);
   }, []);
 
-  // 성경 본문 텍스트 로더
   const getBibleText = useCallback((verseQuery) => {
     if (!bibles || !verseQuery) return "";
     const parsed = parseBibleReference(verseQuery);
@@ -397,10 +407,17 @@ export default function SermonDetail({
     return res.join('\n\n');
   }, [bibles]);
 
-  // 원문 100% 무결점 보존 및 메타 데이터 정밀 정규화
   const cleanRawText = useMemo(() => {
     return decodeHtmlEntities(sermon.raw_text || '')?.replace(/#말씀묵상/g, '').trim();
   }, [sermon.raw_text]);
+
+  const searchMatchCount = useMemo(() => {
+    const kw = searchTerm.trim();
+    if (!kw) return 0;
+    const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const matches = cleanRawText.match(new RegExp(escaped, 'gi'));
+    return matches ? matches.length : 0;
+  }, [cleanRawText, searchTerm]);
 
   const activeReference = useMemo(() => {
     const combined = `${sermon.title || ''} ${sermon.mappedVerse || ''} ${cleanRawText.slice(0, 300)}`;
@@ -410,47 +427,28 @@ export default function SermonDetail({
     return { book, chapter: 1, startVerse: 1, endVerse: 1, raw: `${book} 1장` };
   }, [sermon, cleanRawText]);
 
-  // 설교 내 인용된 성경 구절 전체 추출
-  const allCitedVerses = useMemo(() => {
-    return extractVerses(cleanRawText);
-  }, [cleanRawText]);
+  const allCitedVerses = useMemo(() => extractVerses(cleanRawText), [cleanRawText]);
 
-  // 감지된 신학적 구속사 테마
   const theologicalTags = useMemo(() => {
     const tags = extractTheologicalTags(cleanRawText);
     return tags.length > 0 ? tags : (sermon.tags || ['말씀묵상']).filter(t => t !== '말씀묵상');
   }, [cleanRawText, sermon.tags]);
 
-  // 💡 [핵심] 원문 텍스트를 한 글자도 누락 없이 대지별 구조(Outlines)로 청킹
   const parsedSections = useMemo(() => {
     const lines = cleanRawText.split('\n');
     const sections = [];
-    let currentSection = {
-      id: 0,
-      title: "들어가며 (서론)",
-      lines: [],
-      questions: []
-    };
+    let currentSection = { id: 0, title: "들어가며 (서론)", lines: [], questions: [] };
 
     lines.forEach((line) => {
       const trimmed = line.trim();
-      
-      // 대지 소제목 감지 (예: 1. 첫째, 2. 둘째, I. II. 결론 등)
       const isHeader = (
         trimmed.match(/^(\d+\.\s*|첫째|둘째|셋째|넷째|들어가며|결론|결어)/) ||
         (trimmed.endsWith(':') && trimmed.length < 35 && !trimmed.includes('http'))
       );
 
       if (isHeader && trimmed.length < 50) {
-        if (currentSection.lines.length > 0 || currentSection.id > 0) {
-          sections.push(currentSection);
-        }
-        currentSection = {
-          id: sections.length + 1,
-          title: trimmed,
-          lines: [],
-          questions: []
-        };
+        if (currentSection.lines.length > 0 || currentSection.id > 0) sections.push(currentSection);
+        currentSection = { id: sections.length + 1, title: trimmed, lines: [], questions: [] };
       } else {
         currentSection.lines.push(line);
         if (trimmed.match(/^(적용:|적용 질문|Q\.|질문:|적용 포인트)/) || (trimmed.endsWith('?') && trimmed.length < 90 && !trimmed.match(/^\d+/))) {
@@ -459,14 +457,10 @@ export default function SermonDetail({
       }
     });
 
-    if (currentSection.lines.length > 0) {
-      sections.push(currentSection);
-    }
-
+    if (currentSection.lines.length > 0) sections.push(currentSection);
     return sections;
   }, [cleanRawText]);
 
-  // 통합 적용 질문 (텍스트 내 질문 + sermon.application_questions)
   const combinedQuestions = useMemo(() => {
     const fromText = [];
     parsedSections.forEach(s => s.questions.forEach(q => fromText.push(q)));
@@ -474,7 +468,6 @@ export default function SermonDetail({
     return Array.from(new Set([...fromProp, ...fromText])).filter(q => q && q.trim().length > 0);
   }, [parsedSections, sermon.application_questions]);
 
-  // 적용 메모 저장
   const handleSaveMemo = (qIdx, text) => {
     const newMemos = { ...actionMemos, [qIdx]: text };
     setActionMemos(newMemos);
@@ -483,7 +476,6 @@ export default function SermonDetail({
     } catch {}
   };
 
-  // 실천 목표로 전송 (ApplyTracker 연동)
   const handleExportToApplyTracker = (qText) => {
     try {
       const saved = JSON.parse(localStorage.getItem('apply_tracker_items') || '[]');
@@ -503,7 +495,36 @@ export default function SermonDetail({
     }
   };
 
-  // 목장 나눔 텍스트 복사
+  // ★ 아카이브 설교 -> 내 예배노트 / 마인드맵으로 자동 가져오기
+  const handleImportToSermonNote = (openMindMap = false) => {
+    try {
+      const mainSections = parsedSections.filter((s) => s.id > 0);
+      const p1 = mainSections[0]?.title || parsedSections[0]?.title || '';
+      const p2 = mainSections[1]?.title || '';
+      const p3 = mainSections[2]?.title || '';
+      const summaryHtml = `<div style="margin:10px 0; padding:12px; border-left:3px solid #2563EB; background:rgba(37,99,235,0.05); border-radius:8px;"><p><b>[강해 아카이브 요약] ${sermon.title} (${activeReference.raw})</b></p><p>${parsedSections.map((s) => `• ${s.title}`).join('<br/>')}</p></div><p><br/></p>`;
+
+      const draft = {
+        sermonTitle: sermon.title || '',
+        sermonPreacher: sermon.preacher || '담임목사',
+        sermonReference: activeReference.raw || '',
+        sermonPoint1: p1,
+        sermonPoint2: p2,
+        sermonPoint3: p3,
+        applyQuestions: combinedQuestions.slice(0, 5),
+        sermonNotes: summaryHtml,
+        openMindMap
+      };
+      localStorage.setItem('sermon_import_draft', JSON.stringify(draft));
+      showToast(openMindMap ? '마인드맵 자동 생성을 위해 예배노트로 이동합니다.' : '내 예배노트로 가져옵니다.');
+      if (setActiveScreen) {
+        setTimeout(() => setActiveScreen('sermon'), 350);
+      }
+    } catch (_) {
+      showToast('가져오기 중 오류가 발생했습니다.');
+    }
+  };
+
   const handleCopyCellShare = () => {
     const questionsText = combinedQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n');
     const shareStr = `[주일 설교 말씀 나눔]
@@ -521,23 +542,21 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
   };
 
   return (
-    <div className={`flex flex-col h-full pointer-events-auto select-none ${isDark ? 'bg-[#0B0F19] text-gray-100' : 'bg-[#F8FAFC] text-slate-900'} w-full overflow-hidden text-left`}>
-      
-      {/* 토스트 피드백 */}
+    <div className={`flex flex-col h-[100dvh] pointer-events-auto select-none ${isDark ? 'bg-[#0B0F19] text-gray-100' : 'bg-[#F8FAFC] text-slate-900'} w-full overflow-hidden text-left`}>
       {toastMsg && (
-        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[300] px-4 py-2 rounded-full bg-slate-900/95 text-white text-[12px] font-bold border border-white/20 shadow-xl backdrop-blur-md flex items-center gap-2">
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[300] px-4 py-2 rounded-full bg-slate-900/95 text-white text-[12px] font-bold border border-white/20 shadow-xl backdrop-blur-md flex items-center gap-2 whitespace-nowrap">
           <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
           {toastMsg}
         </div>
       )}
 
       {/* 1. 상단 글로벌 헤더 & 뒤로가기 */}
-      <header className={`px-4 sm:px-6 py-3 border-b shrink-0 flex items-center justify-between z-20 backdrop-blur-md ${
+      <header className={`px-4 sm:px-6 py-3 border-b shrink-0 flex items-center justify-between gap-2 z-20 backdrop-blur-md ${
         isDark ? 'border-slate-800 bg-[#111827]/90' : 'border-slate-200 bg-white/95'
       }`}>
         <div className="flex items-center gap-3 truncate">
-          <button 
-            onClick={onBack} 
+          <button
+            onClick={onBack}
             className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             title="목록으로 복귀"
           >
@@ -571,42 +590,66 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
         </div>
       </header>
 
-      {/* 2. 4대 뷰 모드 탭 바 */}
-      <nav className={`px-3 sm:px-6 py-1.5 border-b shrink-0 flex items-center gap-1 overflow-x-auto hide-scrollbar z-10 ${
+      {/* 2. 4대 뷰 모드 탭 바 + 본문 내 키워드 검색 */}
+      <nav className={`px-3 sm:px-6 py-1.5 border-b shrink-0 flex flex-wrap items-center justify-between gap-2 z-10 ${
         isDark ? 'border-slate-800 bg-slate-900/60' : 'border-slate-200 bg-slate-100/70'
       }`}>
-        {[
-          { id: 'full', label: '📖 전체 강해 전문', count: null },
-          { id: 'outline', label: '📑 대지별 구조 분석', count: parsedSections.length },
-          { id: 'questions', label: '🎯 적용 질문 & 실천', count: combinedQuestions.length },
-          { id: 'scriptures', label: '🔬 인용 성경 & 원어 색인', count: allCitedVerses.length }
-        ].map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border shrink-0 ${
-              activeTab === tab.id
-                ? (isDark ? 'bg-blue-600 text-white border-blue-500 shadow-xs' : 'bg-slate-900 text-white border-slate-800 shadow-xs')
-                : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <span>{tab.label}</span>
-            {tab.count !== null && (
-              <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-mono ${
-                activeTab === tab.id ? 'bg-white/20 text-white' : 'bg-black/10 dark:bg-white/10'
-              }`}>
-                {tab.count}
-              </span>
-            )}
-          </button>
-        ))}
+        <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+          {[
+            { id: 'full', label: '📖 전체 강해 전문', count: null },
+            { id: 'outline', label: '📑 대지별 구조 분석', count: parsedSections.length },
+            { id: 'questions', label: '🎯 적용 질문 & 실천', count: combinedQuestions.length },
+            { id: 'scriptures', label: '🔬 인용 성경 & 원어 색인', count: allCitedVerses.length }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 border shrink-0 ${
+                activeTab === tab.id
+                  ? (isDark ? 'bg-blue-600 text-white border-blue-500 shadow-xs' : 'bg-slate-900 text-white border-slate-800 shadow-xs')
+                  : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.count !== null && (
+                <span className={`text-[9.5px] px-1.5 py-0.2 rounded-full font-mono ${
+                  activeTab === tab.id ? 'bg-white/20 text-white' : 'bg-black/10 dark:bg-white/10'
+                }`}>
+                  {tab.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+
+        {/* ★ 본문 내 키워드 실시간 검색창 */}
+        <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border w-full sm:w-56 ${
+          isDark ? 'bg-[#0B0F19] border-slate-700' : 'bg-white border-slate-300'
+        }`}>
+          <span className="text-slate-400 shrink-0"><IconSearch /></span>
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="본문 내 단어 검색..."
+            className="flex-1 min-w-0 bg-transparent text-[12px] font-bold outline-none select-text"
+          />
+          {searchTerm && (
+            <>
+              <span className="text-[10.5px] font-mono font-bold text-amber-500 shrink-0">{searchMatchCount}건</span>
+              <button type="button" onClick={() => setSearchTerm('')} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <IconX />
+              </button>
+            </>
+          )}
+        </div>
       </nav>
 
       {/* 3. 메인 콘텐츠 뷰포트 */}
       <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-5 pb-36 max-w-4xl mx-auto w-full hide-scrollbar space-y-4">
 
-        {/* 상단 통합 메타 정보 카드 */}
-        <div className={`p-4 sm:p-5 rounded-2xl border space-y-2.5 ${
+        {/* 상단 통합 메타 정보 카드 + 예배노트/마인드맵 가져오기 바 */}
+        <div className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${
           isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-2xs'
         }`}>
           <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2 border-slate-100 dark:border-slate-800">
@@ -619,9 +662,7 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
               </span>
             </div>
             <button
-              onClick={() => {
-                setPopupVerseQuery(activeReference.raw);
-              }}
+              onClick={() => setPopupVerseQuery(activeReference.raw)}
               className="px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex items-center gap-1 cursor-pointer"
             >
               <IconBook /> 성경 본문 열기
@@ -632,22 +673,39 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
             {sermon.title}
           </h1>
 
-          {/* 구속사 신학 테마 태그 */}
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {theologicalTags.map((tag, idx) => (
-              <span key={idx} className="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-                #{tag}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap gap-1.5">
+              {theologicalTags.map((tag, idx) => (
+                <span key={idx} className="px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
+                  #{tag}
+                </span>
+              ))}
+              <span className="px-2 py-0.5 rounded-md text-[10.5px] font-mono text-slate-400 border border-slate-200 dark:border-slate-800">
+                대지 {parsedSections.length}개 분석
               </span>
-            ))}
-            <span className="px-2 py-0.5 rounded-md text-[10.5px] font-mono text-slate-400 border border-slate-200 dark:border-slate-800">
-              대지 {parsedSections.length}개 분석
-            </span>
+            </div>
+
+            {/* ★ 내 예배노트 / 마인드맵으로 가져오기 버튼 */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => handleImportToSermonNote(false)}
+                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11.5px] font-bold cursor-pointer transition-all active:scale-95"
+              >
+                내 예배노트로 가져오기
+              </button>
+              <button
+                type="button"
+                onClick={() => handleImportToSermonNote(true)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11.5px] font-bold cursor-pointer transition-all active:scale-95"
+              >
+                마인드맵 자동 생성
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* ========================================================================= */}
-        {/* 뷰 1: [전체 전문] 원문 100% 무결점 보존 + 라인별 인라인 구조화              */}
-        {/* ========================================================================= */}
+        {/* 뷰 1: 전체 전문 */}
         {activeTab === 'full' && (
           <div className={`p-5 sm:p-7 rounded-2xl border space-y-4 ${
             isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-2xs'
@@ -662,17 +720,15 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                 const trimmed = line.trim();
                 if (!trimmed) return <div key={idx} className="h-2" />;
 
-                // 1. 대지 소제목 라인
                 if (trimmed.match(/^(\d+\.\s*|첫째|둘째|셋째|넷째|들어가며|결론)/) || (trimmed.endsWith(':') && trimmed.length < 35)) {
                   return (
                     <h3 key={idx} className="mt-5 mb-2 text-[15px] sm:text-[16.5px] font-black text-amber-600 dark:text-amber-400 flex items-center gap-2 pt-2 border-t border-dashed border-slate-100 dark:border-slate-800">
                       <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                      {trimmed}
+                      {renderHighlightedText(trimmed, searchTerm)}
                     </h3>
                   );
                 }
 
-                // 2. 적용 질문 라인
                 if (trimmed.match(/^(적용:|적용 질문|Q\.|질문:|적용 포인트)/) || (trimmed.endsWith('?') && trimmed.length < 90 && !trimmed.match(/^\d+/))) {
                   return (
                     <div key={idx} className={`my-3 p-3 rounded-xl border-l-4 border-l-rose-500 ${
@@ -680,13 +736,12 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                     }`}>
                       <span className="text-[9.5px] font-mono tracking-widest text-rose-500 font-bold block mb-0.5 uppercase">APPLICATION QUESTION</span>
                       <p className="text-[13px] sm:text-[14px] font-bold leading-relaxed break-keep text-rose-950 dark:text-rose-200">
-                        {trimmed.replace(/^(적용:|적용 질문:|Q\.|질문:|적용 포인트)\s*/, '')}
+                        {renderHighlightedText(trimmed.replace(/^(적용:|적용 질문:|Q\.|질문:|적용 포인트)\s*/, ''), searchTerm)}
                       </p>
                     </div>
                   );
                 }
 
-                // 3. 성경 절 라인 (예: "1내가 너희에게...", "2. 그러므로...")
                 const versePrefix = trimmed.match(/^(\d{1,3})(?:[\.\s]|(?=[가-힣]))(.*)/);
                 if (versePrefix && !trimmed.includes('~') && !trimmed.includes(':') && versePrefix[2].length > 10) {
                   const vNum = parseInt(versePrefix[1], 10);
@@ -701,7 +756,7 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                           {vNum}절
                         </span>
                         <p className="text-[13.5px] font-medium leading-[1.8] break-keep">
-                          {vContent}
+                          {renderHighlightedText(vContent, searchTerm)}
                         </p>
                       </div>
 
@@ -717,7 +772,6 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                   );
                 }
 
-                // 4. 독립된 인용 성경 라인 (예: "갈라디아서 3:1-14")
                 const verseMatch = trimmed.match(BIBLE_VERSE_SINGLE_REGEX);
                 if (verseMatch && trimmed.length < 60) {
                   return (
@@ -726,16 +780,15 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                         onClick={() => setPopupVerseQuery(verseMatch[0].trim())}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12px] font-bold border transition-colors cursor-pointer bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-sky-600 dark:text-sky-400 border-slate-200 dark:border-slate-700"
                       >
-                        <IconBook /> {trimmed}
+                        <IconBook /> {renderHighlightedText(trimmed, searchTerm)}
                       </button>
                     </div>
                   );
                 }
 
-                // 5. 일반 강해 본문 텍스트
                 return (
                   <p key={idx} className="text-[13.5px] sm:text-[14px] leading-[2.1] font-normal break-keep text-slate-800 dark:text-slate-200">
-                    {trimmed}
+                    {renderHighlightedText(trimmed, searchTerm)}
                   </p>
                 );
               })}
@@ -743,26 +796,24 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
           </div>
         )}
 
-        {/* ========================================================================= */}
-        {/* 뷰 2: [대지별 구조 분석] 서론 ➔ 1대지 ➔ 2대지 ➔ 결론 분리 청킹               */}
-        {/* ========================================================================= */}
+        {/* 뷰 2: 대지별 구조 분석 */}
         {activeTab === 'outline' && (
           <div className="space-y-3.5">
-            {parsedSections.map((sec, idx) => (
+            {parsedSections.map((sec) => (
               <div key={sec.id} className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${
                 isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-2xs'
               }`}>
                 <div className="flex justify-between items-center border-b pb-2 border-slate-100 dark:border-slate-800">
                   <h3 className="text-[14.5px] font-black text-amber-600 dark:text-amber-400 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    {sec.title}
+                    {renderHighlightedText(sec.title, searchTerm)}
                   </h3>
                   <span className="text-[10.5px] font-mono text-slate-400">{sec.lines.length}행</span>
                 </div>
 
                 <div className="text-[13px] leading-[2.0] space-y-1.5 text-slate-700 dark:text-slate-300">
                   {sec.lines.map((l, lIdx) => (
-                    <p key={lIdx} className="break-keep">{l}</p>
+                    <p key={lIdx} className="break-keep">{renderHighlightedText(l, searchTerm)}</p>
                   ))}
                 </div>
 
@@ -773,7 +824,7 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                     </span>
                     {sec.questions.map((q, qIdx) => (
                       <div key={qIdx} className="p-2.5 rounded-xl bg-rose-50/60 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/30 text-xs font-bold text-rose-900 dark:text-rose-200">
-                        {q}
+                        {renderHighlightedText(q, searchTerm)}
                       </div>
                     ))}
                   </div>
@@ -783,9 +834,7 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
           </div>
         )}
 
-        {/* ========================================================================= */}
-        {/* 뷰 3: [적용 질문 & 실천] 질문별 결단 작성 & 트래커 이관                     */}
-        {/* ========================================================================= */}
+        {/* 뷰 3: 적용 질문 & 실천 */}
         {activeTab === 'questions' && (
           <div className="space-y-3">
             <div className={`p-4 rounded-xl border flex justify-between items-center ${
@@ -816,11 +865,10 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
                       {qIdx + 1}
                     </span>
                     <p className="text-[13.5px] font-bold leading-relaxed break-keep text-slate-900 dark:text-white flex-1">
-                      {qText}
+                      {renderHighlightedText(qText, searchTerm)}
                     </p>
                   </div>
 
-                  {/* 결단 메모 입력창 */}
                   <div className="space-y-1.5 pt-1">
                     <textarea
                       rows={2}
@@ -848,9 +896,7 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
           </div>
         )}
 
-        {/* ========================================================================= */}
-        {/* 뷰 4: [인용 성경 & 원어 색인] 구절 클라우드 & 1:1 형태론 전수 연결          */}
-        {/* ========================================================================= */}
+        {/* 뷰 4: 인용 성경 & 원어 색인 */}
         {activeTab === 'scriptures' && (
           <div className="space-y-3.5">
             <div className={`p-4 rounded-xl border flex justify-between items-center ${
@@ -911,10 +957,8 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
             )}
           </div>
         )}
-
       </main>
 
-      {/* 4. 성경 구절 본문 팝업 모달 */}
       {popupVerseQuery && (
         <BibleVerseModal
           verseQuery={popupVerseQuery}
@@ -925,7 +969,6 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
         />
       )}
 
-      {/* 5. 원어 성경 형태론 분해 팝업 모달 */}
       {interlinearTarget && (
         <InterlinearQuickModal
           target={interlinearTarget}
@@ -935,7 +978,6 @@ ${questionsText || '설교 본문을 통해 주신 마음을 함께 나눕니다
           onJumpStudio={(b, c, v) => setInterlinearTarget({ book: b, chapter: c, verse: v })}
         />
       )}
-
     </div>
   );
 }

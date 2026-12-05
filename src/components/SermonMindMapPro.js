@@ -1,4 +1,4 @@
-// src/components/SermonMindMapPro.js (PART 1 — Crash-Free ErrorBoundary · Active Sidebar · Organic XMind Branches · Auto-Sanitizer)
+// src/components/SermonMindMapPro.js (PART 1 — IndexedDB 저장 · 경량 사이드바 감지 · 고해상도 PNG 줄바꿈/이미지/원어 렌더 · 노트삽입 & GTC GRAM 공유)
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
   Plus,
@@ -32,7 +32,9 @@ import {
   Search,
   Download,
   Map as MapIcon,
-  Sparkles
+  Sparkles,
+  FilePlus2,
+  Share2
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { BIBLE_66_CANON, extractBibleRefInfo } from '../pages/BibleKnowledgeGalaxy';
@@ -44,7 +46,52 @@ import {
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
-// 0. 크래시 제로 전용 ErrorBoundary (예기치 못한 오류 시 화면 백지화 원천 차단)
+// 0. IndexedDB 대용량 안전 저장소 (5MB localStorage 초과 크래시 원천 차단)
+// =====================================================================
+const MM_IDB_NAME = 'GtcSermonMindMapDB';
+const MM_IDB_STORE = 'graphs';
+
+function openMindMapIdb() {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !window.indexedDB) return reject(new Error('No IDB'));
+    const req = window.indexedDB.open(MM_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(MM_IDB_STORE)) db.createObjectStore(MM_IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGetGraph(key) {
+  try {
+    const db = await openMindMapIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(MM_IDB_STORE, 'readonly');
+      const req = tx.objectStore(MM_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbSetGraph(key, val) {
+  try {
+    const db = await openMindMapIdb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(MM_IDB_STORE, 'readwrite');
+      tx.objectStore(MM_IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+}
+
+// =====================================================================
+// 1. 크래시 제로 전용 ErrorBoundary
 // =====================================================================
 class MindMapErrorBoundary extends React.Component {
   constructor(props) {
@@ -77,7 +124,7 @@ class MindMapErrorBoundary extends React.Component {
 }
 
 // =====================================================================
-// 1. 태블릿·PC 능동형 사이드바 실시간 감지 Hook (접힘/펼침 1px 오차 없이 대응)
+// 2. 초경량 사이드바 폭 감지 Hook (CPU 과부하 완전 제거)
 // =====================================================================
 function useActiveSidebarOffset(enabled) {
   const [leftOffset, setLeftOffset] = useState(0);
@@ -88,84 +135,49 @@ function useActiveSidebarOffset(enabled) {
       return;
     }
 
-    let observedEl = null;
-    let ro = null;
-
-    const findSidebarElement = () => {
+    const findSidebar = () => {
       if (window.innerWidth < 768) return null;
-      const vh = window.innerHeight;
-      let bestEl = null;
-      let bestRight = 0;
-
-      const nodes = document.querySelectorAll('aside, nav, div');
-      for (let i = 0; i < nodes.length; i++) {
-        const el = nodes[i];
+      const byId = document.getElementById('app-sidebar');
+      if (byId) return byId;
+      const asides = document.querySelectorAll('aside');
+      for (let i = 0; i < asides.length; i++) {
+        const el = asides[i];
         if (el.closest('.mindmap-pro-root')) continue;
-        const rect = el.getBoundingClientRect();
-        if (
-          rect.left >= -10 &&
-          rect.left <= 80 &&
-          rect.top <= 60 &&
-          rect.width >= 44 &&
-          rect.width <= 360 &&
-          rect.height >= vh * 0.55
-        ) {
-          const st = window.getComputedStyle(el);
-          if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
-          const hasSurface =
-            (st.backgroundColor && st.backgroundColor !== 'rgba(0, 0, 0, 0)' && st.backgroundColor !== 'transparent') ||
-            el.tagName === 'ASIDE' ||
-            el.tagName === 'NAV';
-          if (!hasSurface) continue;
-
-          if (rect.right > bestRight) {
-            bestRight = Math.ceil(rect.right);
-            bestEl = el;
-          }
+        const r = el.getBoundingClientRect();
+        if (r.left <= 40 && r.width >= 44 && r.width <= 360 && r.height >= window.innerHeight * 0.55) {
+          return el;
         }
       }
-      return bestEl ? { el: bestEl, width: bestRight } : null;
+      return null;
     };
 
+    let ro = null;
     const measure = () => {
       if (window.innerWidth < 768) {
         setLeftOffset(0);
         return;
       }
-      const found = findSidebarElement();
-      if (found) {
-        setLeftOffset(found.width);
-        if (found.el !== observedEl && typeof ResizeObserver !== 'undefined') {
-          if (ro) ro.disconnect();
-          observedEl = found.el;
-          ro = new ResizeObserver(() => {
-            if (window.innerWidth < 768) {
-              setLeftOffset(0);
-              return;
-            }
-            const r = observedEl.getBoundingClientRect();
-            setLeftOffset(r.width >= 44 && r.width <= 360 ? Math.ceil(r.right) : 0);
-          });
-          ro.observe(observedEl);
-        }
-      } else {
+      const el = findSidebar();
+      if (!el) {
         setLeftOffset(0);
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      setLeftOffset(r.width >= 44 && r.width <= 360 ? Math.ceil(r.right) : 0);
+      if (!ro && typeof ResizeObserver !== 'undefined') {
+        ro = new ResizeObserver(() => {
+          if (window.innerWidth < 768) return setLeftOffset(0);
+          const nr = el.getBoundingClientRect();
+          setLeftOffset(nr.width >= 44 && nr.width <= 360 ? Math.ceil(nr.right) : 0);
+        });
+        ro.observe(el);
       }
     };
 
     measure();
-    const intervalId = setInterval(measure, 350);
     window.addEventListener('resize', measure);
-    document.addEventListener('transitionend', measure, true);
-
-    const mo = new MutationObserver(measure);
-    mo.observe(document.body, { attributes: true, childList: true, subtree: true, attributeFilter: ['class', 'style'] });
-
     return () => {
-      clearInterval(intervalId);
       window.removeEventListener('resize', measure);
-      document.removeEventListener('transitionend', measure, true);
-      mo.disconnect();
       if (ro) ro.disconnect();
     };
   }, [enabled]);
@@ -174,7 +186,7 @@ function useActiveSidebarOffset(enabled) {
 }
 
 // =====================================================================
-// 2. 성경 약어 · 개역개정 4판 자동 호출 & 원어 사전 로더
+// 3. 성경 약어 · 개역개정 4판 자동 호출 & 원어 사전 로더
 // =====================================================================
 const MM_BIBLE_ABBR = {
   창: '창세기', 출: '출애굽기', 레: '레위기', 민: '민수기', 신: '신명기',
@@ -329,7 +341,7 @@ const compressThumb = (file, maxW = 420) =>
   });
 
 // =====================================================================
-// 3. 그래프 무결성 보정 · 선 겹침 없는 유기적 앵커 · 4종 프로 자동 레이아웃
+// 4. 그래프 무결성 보정 · 방향 인식 앵커 · 4종 프로 자동 레이아웃
 // =====================================================================
 const MINDMAP_PALETTE = [
   { name: '차콜', hex: '#1E293B' },
@@ -352,7 +364,6 @@ const CANVAS_BG_STYLES = [
 
 const safeNum = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
-// 깨진 좌표(NaN), 고아 연결선, 자기 참조(self-loop)를 자동 정화
 function sanitizeGraph(raw) {
   if (!raw || !Array.isArray(raw.nodes) || raw.nodes.length === 0) return null;
   const nodeMap = new Map();
@@ -451,7 +462,6 @@ function getHiddenNodeIds(nodes, edges) {
   return hidden;
 }
 
-// XMind 스타일 방향 인식 연결 앵커 (카드를 가로지르지 않고 좌/우 또는 상/하 테두리에서 자연스럽게 출발)
 function getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode) {
   const cx1 = fromN.x + sz1.w / 2;
   const cy1 = fromN.y + sz1.h / 2;
@@ -460,7 +470,6 @@ function getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode) {
   const dx = cx2 - cx1;
   const dy = cy2 - cy1;
 
-  // 조직도(상하) 모드이거나 수직 거리가 수평 거리보다 훨씬 큰 경우: 상하 앵커
   if (layoutMode === 'org' || (layoutMode === 'radial' && Math.abs(dy) > Math.abs(dx) * 1.35)) {
     const goDown = dy >= 0;
     return {
@@ -475,7 +484,6 @@ function getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode) {
     };
   }
 
-  // 밸런스 / 논리 트리 / 일반 좌우 배치: 좌·우 앵커 (절대 형제 카드 뒤를 관통하지 않음)
   const goRight = dx >= 0;
   return {
     sx: goRight ? fromN.x + sz1.w : fromN.x,
@@ -489,7 +497,6 @@ function getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode) {
   };
 }
 
-// 4종 프로 자동 레이아웃 (무한 재귀 방지 + 넉넉한 여백으로 겹침 0%)
 function computeProAutoLayout(nodes, edges, mode = 'balanced', nodeSizes = {}) {
   const root = nodes.find((n) => n.id === 'root') || nodes[0];
   if (!root) return nodes;
@@ -608,7 +615,6 @@ function computeProAutoLayout(nodes, edges, mode = 'balanced', nodeSizes = {}) {
     const rootW = calcSubtreeW(root.id);
     layoutOrg(root.id, Math.max(100, 780 - rootW / 2), rootW, 120);
   } else {
-    // 360° 방사형
     const cx = 760;
     const cy = 480;
     posMap[root.id] = { x: cx, y: cy };
@@ -681,8 +687,30 @@ function buildInitialMindMapGraph(safeDay) {
   return { nodes: computeProAutoLayout(nodes, edges, 'balanced'), edges };
 }
 
+// 캔버스 한글 자동 줄바꿈 헬퍼
+function wrapCanvasText(ctx, text, maxWidth, maxLines = 4) {
+  const result = [];
+  const paragraphs = String(text || '').split('\n');
+  for (const para of paragraphs) {
+    let line = '';
+    for (let i = 0; i < para.length; i++) {
+      const testLine = line + para[i];
+      if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+        result.push(line);
+        line = para[i];
+        if (result.length >= maxLines) return result;
+      } else {
+        line = testLine;
+      }
+    }
+    if (line) result.push(line);
+    if (result.length >= maxLines) return result.slice(0, maxLines);
+  }
+  return result.slice(0, maxLines);
+}
+
 // =====================================================================
-// 4. 메인 마인드맵 내부 컴포넌트
+// 5. 메인 마인드맵 내부 컴포넌트
 // =====================================================================
 function SermonMindMapProInner({
   isDark,
@@ -690,6 +718,8 @@ function SermonMindMapProInner({
   date,
   updateDay,
   onQuickAddNode,
+  onInsertMindMapToNote,
+  onShareToGtcGram,
   videoId
 }) {
   const storageKey = `sermon_mindmap_xpro_v3_${date || 'active'}`;
@@ -710,7 +740,17 @@ function SermonMindMapProInner({
     return buildInitialMindMapGraph(safeDay);
   });
 
-  // 캔버스 무한 팬/줌 · 레이아웃 · 전체화면(능동형 사이드바 연동)
+  // IndexedDB에서 대용량 이미지 포함 그래프 우선 복원
+  useEffect(() => {
+    let mounted = true;
+    idbGetGraph(storageKey).then((saved) => {
+      if (!mounted || !saved) return;
+      const clean = sanitizeGraph(saved);
+      if (clean) setGraph(clean);
+    });
+    return () => { mounted = false; };
+  }, [storageKey]);
+
   const [viewport, setViewport] = useState({ x: 0, y: 0, scale: 0.85 });
   const [layoutMode, setLayoutMode] = useState('balanced');
   const [canvasBgStyle, setCanvasBgStyle] = useState('dot');
@@ -720,7 +760,6 @@ function SermonMindMapProInner({
 
   const sidebarOffset = useActiveSidebarOffset(isFullscreen);
 
-  // 검색 · 선택 · 편집 · 히스토리
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [selectedNodeId, setSelectedNodeId] = useState('root');
@@ -731,13 +770,11 @@ function SermonMindMapProInner({
   const [nodeSearchQuery, setNodeSearchQuery] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
-  // 원어성경 매핑 드로어
   const [showInterlinearDrawer, setShowInterlinearDrawer] = useState(false);
   const [interlinearQuery, setInterlinearQuery] = useState(safeDay.sermonReference || '창세기 1:1');
   const [interlinearWords, setInterlinearWords] = useState([]);
   const [isLoadingInterlinear, setIsLoadingInterlinear] = useState(false);
 
-  // 노드 크기 캐시 (무한 리렌더 방지: graph.nodes 변경 시에만 측정)
   const [nodeSizes, setNodeSizes] = useState({});
   const nodeDomRefs = useRef({});
   const viewportElRef = useRef(null);
@@ -745,7 +782,6 @@ function SermonMindMapProInner({
   const prevSafeDaySigRef = useRef('');
   const saveTimerRef = useRef(null);
 
-  // 인터랙션 Refs
   const [draggingNode, setDraggingNode] = useState(null);
   const [draggingHandle, setDraggingHandle] = useState(null);
   const [linkingFrom, setLinkingFrom] = useState(null);
@@ -763,13 +799,18 @@ function SermonMindMapProInner({
     setTimeout(() => setToastMsg(''), 2200);
   }, []);
 
-  // 안전한 디바운스 저장 (드래그 중 localStorage 과부하 및 용량 초과 크래시 방지)
+  // IndexedDB 우선 저장 + localStorage에는 가벼운 텍스트 버전만 백업
   const schedulePersist = useCallback(
     (nextGraph) => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
+        idbSetGraph(storageKey, nextGraph);
         try {
-          localStorage.setItem(storageKey, JSON.stringify(nextGraph));
+          const lightGraph = {
+            ...nextGraph,
+            nodes: nextGraph.nodes.map((n) => (n.image && n.image.length > 8000 ? { ...n, image: '' } : n))
+          };
+          localStorage.setItem(storageKey, JSON.stringify(lightGraph));
         } catch (_) {}
       }, 250);
     },
@@ -778,7 +819,6 @@ function SermonMindMapProInner({
 
   useEffect(() => () => saveTimerRef.current && clearTimeout(saveTimerRef.current), []);
 
-  // 노드 치수 안전 측정 (의존성 배열 명시로 무한 루프 완전 제거!)
   useEffect(() => {
     const raf = requestAnimationFrame(() => {
       setNodeSizes((prev) => {
@@ -801,7 +841,6 @@ function SermonMindMapProInner({
     return () => cancelAnimationFrame(raf);
   }, [graph.nodes, editingNodeId, isFullscreen]);
 
-  // 전체 화면 맞춤 (Fit to Screen)
   const fitToScreen = useCallback(
     (targetNodes = null) => {
       const box = viewportElRef.current;
@@ -842,7 +881,6 @@ function SermonMindMapProInner({
     [graph.nodes, graph.edges, nodeSizes]
   );
 
-  // 특정 노드로 부드럽게 포커스 이동
   const focusNodeInView = useCallback(
     (nodeId) => {
       const box = viewportElRef.current;
@@ -859,7 +897,6 @@ function SermonMindMapProInner({
     [graph.nodes, nodeSizes]
   );
 
-  // 최초 로드 · 전체화면 전환 · 사이드바 폭 변경 시 자동 화면 맞춤
   useEffect(() => {
     const t = setTimeout(() => fitToScreen(), 110);
     return () => clearTimeout(t);
@@ -903,7 +940,6 @@ function SermonMindMapProInner({
     });
   }, [graph, schedulePersist]);
 
-  // 외부 safeDay 변경 시 루트·대지 자동 동기화
   useEffect(() => {
     const sig = JSON.stringify([
       safeDay.sermonTitle,
@@ -953,6 +989,7 @@ function SermonMindMapProInner({
     }));
   };
 
+  // ★ 수정: 생성 시점에는 더미 텍스트("새 가지 내용")를 safeDay에 오염시키지 않음
   const handleAddChildBranch = useCallback(
     (parentId, customPayload = null) => {
       const parent = graph.nodes.find((n) => n.id === parentId) || graph.nodes[0];
@@ -968,7 +1005,7 @@ function SermonMindMapProInner({
         id: newId,
         kind: customPayload?.kind || 'custom',
         badge: customPayload?.badge || (parent.id === 'root' ? `가지 ${siblingCount + 1}` : '세부 가지'),
-        text: customPayload?.text || '새 가지 내용',
+        text: customPayload?.text || '',
         x: Math.round(parent.x + 280),
         y: Math.round(parent.y + (siblingCount - 0.5) * 90),
         color: branchColor,
@@ -1000,16 +1037,12 @@ function SermonMindMapProInner({
 
       if (!customPayload) {
         setEditingNodeId(newId);
-        setEditDraft({ badge: newNode.badge, text: newNode.text, scriptureQuery: '', image: '' });
-      }
-      if (onQuickAddNode && !customPayload && ['point1', 'point2', 'point3', 'apply'].includes(parent.id)) {
-        onQuickAddNode(parent.id, newNode.text);
+        setEditDraft({ badge: newNode.badge, text: '', scriptureQuery: '', image: '' });
       }
     },
-    [graph, layoutMode, nodeSizes, commitGraph, onQuickAddNode]
+    [graph, layoutMode, nodeSizes, commitGraph]
   );
 
-  // 형제 가지 추가 (Enter 키 — XMind 핵심 워크플로우)
   const handleAddSiblingBranch = useCallback(
     (nodeId) => {
       if (!nodeId || nodeId === 'root') {
@@ -1023,7 +1056,6 @@ function SermonMindMapProInner({
     [graph.edges, handleAddChildBranch]
   );
 
-  // 프로 키보드 단축키 (Tab 하위 · Enter 형제 · Del 삭제 · Ctrl+Z/Y · Ctrl+F 검색)
   useEffect(() => {
     const onKeyDown = (e) => {
       if (editingNodeId) return;
@@ -1061,7 +1093,6 @@ function SermonMindMapProInner({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [editingNodeId, selectedNodeId, isFullscreen, handleUndo, handleRedo, handleAddChildBranch, handleAddSiblingBranch, commitGraph]);
 
-  // 원어성경 실시간 조회
   const fetchInterlinearWords = useCallback(async (refStr) => {
     const parsed = parseRefForLookup(refStr);
     if (!parsed) {
@@ -1124,7 +1155,7 @@ function SermonMindMapProInner({
     }
   };
 
-  // 노드 편집 저장 + 설교 노트 양방향 동기화
+  // ★ 수정 완료 시점에만 설교 노트 양방향 동기화
   const commitNodeEdit = () => {
     if (!editingNodeId) return;
     const targetId = editingNodeId;
@@ -1147,6 +1178,12 @@ function SermonMindMapProInner({
         const cur = Array.isArray(safeDay.applyQuestions) ? [...safeDay.applyQuestions] : [''];
         cur[0] = cleanText;
         updateDay({ applyQuestions: cur });
+      } else if (onQuickAddNode && cleanText !== '내용 입력') {
+        const pMap = buildParentMap(graph.edges);
+        const parentId = pMap[targetId];
+        if (['point1', 'point2', 'point3', 'apply'].includes(parentId)) {
+          onQuickAddNode(parentId, cleanText);
+        }
       }
     }
     setEditingNodeId(null);
@@ -1172,7 +1209,6 @@ function SermonMindMapProInner({
     }
   };
 
-  // 줌 인/아웃 헬퍼
   const adjustZoom = useCallback((deltaOrFactor, isMultiplier = false) => {
     const box = viewportElRef.current;
     setViewport((prev) => {
@@ -1193,7 +1229,6 @@ function SermonMindMapProInner({
     });
   }, []);
 
-  // non-passive 네이티브 휠 리스너 (크래시·경고 없는 부드러운 핀치/휠 줌)
   useEffect(() => {
     const el = viewportElRef.current;
     if (!el) return;
@@ -1376,122 +1411,202 @@ function SermonMindMapProInner({
     showToast('마크다운 계층 구조가 클립보드에 복사되었습니다.');
   };
 
-  // 고해상도 2x PNG 이미지 내보내기
-  const handleExportPng = () => {
+  // ★ 고도화 2x PNG 렌더러 (자동 줄바꿈 · 원어 배지 · 첨부 사진까지 완벽 출력)
+  const renderMindMapToPngDataUrl = useCallback(async () => {
+    const hidden = getHiddenNodeIds(graph.nodes, graph.edges);
+    const vNodes = graph.nodes.filter((n) => !hidden.has(n.id));
+    const vEdges = graph.edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to));
+    if (vNodes.length === 0) return null;
+
+    // 첨부 이미지 사전 로드
+    const loadedImgs = {};
+    await Promise.all(
+      vNodes
+        .filter((n) => n.image)
+        .map(
+          (n) =>
+            new Promise((resolve) => {
+              const img = new Image();
+              img.crossOrigin = 'anonymous';
+              img.onload = () => {
+                loadedImgs[n.id] = img;
+                resolve();
+              };
+              img.onerror = () => resolve();
+              img.src = n.image;
+            })
+        )
+    );
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    vNodes.forEach((n) => {
+      const sz = nodeSizes[n.id] || { w: 215, h: 76 };
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + sz.w);
+      maxY = Math.max(maxY, n.y + sz.h);
+    });
+
+    const pad = 64;
+    const dpr = 2;
+    const cw = Math.max(480, maxX - minX + pad * 2);
+    const ch = Math.max(320, maxY - minY + pad * 2);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(cw * dpr);
+    canvas.height = Math.round(ch * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+
+    ctx.fillStyle = isDark ? '#0E1117' : '#F8FAFC';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const ox = pad - minX;
+    const oy = pad - minY;
+
+    // 1) 연결선 렌더
+    vEdges.forEach((ed) => {
+      const fromN = vNodes.find((n) => n.id === ed.from);
+      const toN = vNodes.find((n) => n.id === ed.to);
+      if (!fromN || !toN) return;
+      const sz1 = nodeSizes[fromN.id] || { w: 215, h: 76 };
+      const sz2 = nodeSizes[toN.id] || { w: 215, h: 76 };
+      const anc = getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode);
+      const sx = anc.sx + ox;
+      const sy = anc.sy + oy;
+      const tx = anc.tx + ox;
+      const ty = anc.ty + oy;
+      const dist = Math.hypot(tx - sx, ty - sy);
+      const bend = Math.min(110, Math.max(36, dist * 0.4));
+
+      ctx.save();
+      ctx.strokeStyle = ed.color || '#2563EB';
+      ctx.lineWidth = ed.width || 2.6;
+      ctx.lineCap = 'round';
+      if (ed.style === 'dashed') ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      if (ed.style === 'straight') {
+        ctx.lineTo(tx, ty);
+      } else if (ed.style === 'elbow') {
+        const midX = (sx + tx) / 2 + (ed.cxOffset || 0);
+        ctx.lineTo(midX, sy);
+        ctx.lineTo(midX, ty);
+        ctx.lineTo(tx, ty);
+      } else {
+        ctx.bezierCurveTo(
+          sx + anc.nx1 * bend + (ed.cxOffset || 0),
+          sy + anc.ny1 * bend + (ed.cyOffset || 0),
+          tx + anc.nx2 * bend + (ed.cxOffset || 0),
+          ty + anc.ny2 * bend + (ed.cyOffset || 0),
+          tx,
+          ty
+        );
+      }
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // 2) 노드 카드 + 첨부 사진 + 원어 배지 + 자동 줄바꿈 텍스트 렌더
+    vNodes.forEach((n) => {
+      const sz = nodeSizes[n.id] || { w: 215, h: 76 };
+      const x = n.x + ox;
+      const y = n.y + oy;
+      const isSolid = (n.shape || (n.id === 'root' ? 'solid' : 'card')) === 'solid';
+
+      ctx.save();
+      ctx.fillStyle = isSolid ? n.color : isDark ? '#14171F' : '#FFFFFF';
+      ctx.strokeStyle = isSolid ? n.color : isDark ? '#2E3440' : '#CBD5E1';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, sz.w, sz.h, n.shape === 'pill' ? Math.min(28, sz.h / 2) : 14);
+      ctx.fill();
+      ctx.stroke();
+
+      let curY = y + 10;
+
+      // 첨부 사진 렌더
+      if (loadedImgs[n.id]) {
+        const imgH = Math.min(72, sz.h * 0.42);
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(x + 10, curY, sz.w - 20, imgH, 8);
+        ctx.clip();
+        ctx.drawImage(loadedImgs[n.id], x + 10, curY, sz.w - 20, imgH);
+        ctx.restore();
+        curY += imgH + 8;
+      }
+
+      // 배지
+      ctx.fillStyle = isSolid ? 'rgba(255,255,255,0.85)' : n.color;
+      ctx.font = 'bold 10.5px sans-serif';
+      ctx.fillText(String(n.badge || '').slice(0, 28), x + 12, curY + 10);
+      curY += 16;
+
+      // 원어 배지
+      if (n.interlinear) {
+        ctx.fillStyle = isSolid ? '#FDE68A' : '#0D9488';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(`${n.interlinear.original || ''} (${n.interlinear.strongs || ''})`, x + 12, curY + 11);
+        curY += 18;
+      }
+
+      // 자동 줄바꿈 본문
+      ctx.fillStyle = isSolid ? '#FFFFFF' : isDark ? '#F8FAFC' : '#0F172A';
+      ctx.font = 'bold 12.5px sans-serif';
+      const lines = wrapCanvasText(ctx, n.text || '', sz.w - 24, 5);
+      lines.forEach((ln, li) => {
+        ctx.fillText(ln, x + 12, curY + 13 + li * 16);
+      });
+      ctx.restore();
+    });
+
+    return canvas.toDataURL('image/png');
+  }, [graph.nodes, graph.edges, nodeSizes, isDark, layoutMode]);
+
+  const handleExportPng = async () => {
     try {
-      const hidden = getHiddenNodeIds(graph.nodes, graph.edges);
-      const vNodes = graph.nodes.filter((n) => !hidden.has(n.id));
-      const vEdges = graph.edges.filter((e) => !hidden.has(e.from) && !hidden.has(e.to));
-      if (vNodes.length === 0) return;
-
-      let minX = Infinity;
-      let minY = Infinity;
-      let maxX = -Infinity;
-      let maxY = -Infinity;
-      vNodes.forEach((n) => {
-        const sz = nodeSizes[n.id] || { w: 215, h: 76 };
-        minX = Math.min(minX, n.x);
-        minY = Math.min(minY, n.y);
-        maxX = Math.max(maxX, n.x + sz.w);
-        maxY = Math.max(maxY, n.y + sz.h);
-      });
-
-      const pad = 64;
-      const dpr = 2;
-      const cw = Math.max(480, maxX - minX + pad * 2);
-      const ch = Math.max(320, maxY - minY + pad * 2);
-
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(cw * dpr);
-      canvas.height = Math.round(ch * dpr);
-      const ctx = canvas.getContext('2d');
-      ctx.scale(dpr, dpr);
-
-      ctx.fillStyle = isDark ? '#0E1117' : '#F8FAFC';
-      ctx.fillRect(0, 0, cw, ch);
-
-      const ox = pad - minX;
-      const oy = pad - minY;
-
-      // 1) 연결선 렌더
-      vEdges.forEach((ed) => {
-        const fromN = vNodes.find((n) => n.id === ed.from);
-        const toN = vNodes.find((n) => n.id === ed.to);
-        if (!fromN || !toN) return;
-        const sz1 = nodeSizes[fromN.id] || { w: 215, h: 76 };
-        const sz2 = nodeSizes[toN.id] || { w: 215, h: 76 };
-        const anc = getSmartBranchAnchors(fromN, toN, sz1, sz2, layoutMode);
-        const sx = anc.sx + ox;
-        const sy = anc.sy + oy;
-        const tx = anc.tx + ox;
-        const ty = anc.ty + oy;
-        const dist = Math.hypot(tx - sx, ty - sy);
-        const bend = Math.min(110, Math.max(36, dist * 0.4));
-
-        ctx.save();
-        ctx.strokeStyle = ed.color || '#2563EB';
-        ctx.lineWidth = ed.width || 2.6;
-        ctx.lineCap = 'round';
-        if (ed.style === 'dashed') ctx.setLineDash([7, 5]);
-        ctx.beginPath();
-        ctx.moveTo(sx, sy);
-        if (ed.style === 'straight') {
-          ctx.lineTo(tx, ty);
-        } else if (ed.style === 'elbow') {
-          const midX = (sx + tx) / 2 + (ed.cxOffset || 0);
-          ctx.lineTo(midX, sy);
-          ctx.lineTo(midX, ty);
-          ctx.lineTo(tx, ty);
-        } else {
-          ctx.bezierCurveTo(
-            sx + anc.nx1 * bend + (ed.cxOffset || 0),
-            sy + anc.ny1 * bend + (ed.cyOffset || 0),
-            tx + anc.nx2 * bend + (ed.cxOffset || 0),
-            ty + anc.ny2 * bend + (ed.cyOffset || 0),
-            tx,
-            ty
-          );
-        }
-        ctx.stroke();
-        ctx.restore();
-      });
-
-      // 2) 노드 카드 렌더
-      vNodes.forEach((n) => {
-        const sz = nodeSizes[n.id] || { w: 215, h: 76 };
-        const x = n.x + ox;
-        const y = n.y + oy;
-        const isSolid = (n.shape || (n.id === 'root' ? 'solid' : 'card')) === 'solid';
-
-        ctx.save();
-        ctx.fillStyle = isSolid ? n.color : isDark ? '#14171F' : '#FFFFFF';
-        ctx.strokeStyle = isSolid ? n.color : isDark ? '#2E3440' : '#CBD5E1';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(x, y, sz.w, sz.h, n.shape === 'pill' ? sz.h / 2 : 14);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = isSolid ? 'rgba(255,255,255,0.82)' : n.color;
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText(String(n.badge || '').slice(0, 26), x + 12, y + 22);
-
-        ctx.fillStyle = isSolid ? '#FFFFFF' : isDark ? '#F8FAFC' : '#0F172A';
-        ctx.font = 'bold 13px sans-serif';
-        const lines = String(n.text || '').split('\n').slice(0, 3);
-        lines.forEach((ln, li) => {
-          ctx.fillText(ln.slice(0, 24), x + 12, y + 44 + li * 17);
-        });
-        ctx.restore();
-      });
-
+      const dataUrl = await renderMindMapToPngDataUrl();
+      if (!dataUrl) return;
       const a = document.createElement('a');
-      a.href = canvas.toDataURL('image/png');
+      a.href = dataUrl;
       a.download = `예배노트_마인드맵_${date || 'export'}.png`;
       a.click();
       showToast('고해상도 마인드맵 이미지(.png)가 저장되었습니다.');
     } catch (_) {
       showToast('이미지 저장 중 오류가 발생했습니다.');
+    }
+  };
+
+  const handleInsertToNote = async () => {
+    try {
+      const dataUrl = await renderMindMapToPngDataUrl();
+      if (!dataUrl) return;
+      if (onInsertMindMapToNote) {
+        onInsertMindMapToNote(dataUrl);
+      } else {
+        showToast('노트 삽입 핸들러가 연결되지 않았습니다.');
+      }
+    } catch (_) {
+      showToast('노트 삽입 중 오류가 발생했습니다.');
+    }
+  };
+
+  const handleShareGram = async () => {
+    try {
+      const dataUrl = await renderMindMapToPngDataUrl();
+      if (!dataUrl) return;
+      const root = graph.nodes.find((n) => n.id === 'root');
+      if (onShareToGtcGram) {
+        onShareToGtcGram(dataUrl, root?.text || safeDay.sermonTitle || '주일 예배 마인드맵');
+      } else {
+        showToast('GTC GRAM 공유 기능이 준비되었습니다.');
+      }
+    } catch (_) {
+      showToast('GTC GRAM 공유 중 오류가 발생했습니다.');
     }
   };
 
@@ -1516,7 +1631,6 @@ function SermonMindMapProInner({
 
   const matchedSearchIdSet = useMemo(() => new Set(matchedSearchNodes.map((n) => n.id)), [matchedSearchNodes]);
 
-  // 우측 하단 실시간 미니맵 좌표 계산
   const minimapData = useMemo(() => {
     if (visibleNodes.length === 0) return null;
     let minX = Infinity;
@@ -1574,7 +1688,6 @@ function SermonMindMapProInner({
           : `relative flex flex-col rounded-2xl border ${borderCol} ${surfaceBg} ${textMain} overflow-hidden`
       } select-none`}
     >
-      {/* 토스트 알림 */}
       {toastMsg && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[160] bg-[#18181B] text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
           <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1605,7 +1718,6 @@ function SermonMindMapProInner({
             <span className="hidden md:inline">형제</span>
           </button>
 
-          {/* 4종 프로 자동 정렬 레이아웃 */}
           <div className={`flex items-center p-0.5 rounded-lg border ${borderCol} ${subBg}`}>
             {[
               { id: 'balanced', label: '밸런스', icon: Network },
@@ -1630,7 +1742,6 @@ function SermonMindMapProInner({
             })}
           </div>
 
-          {/* 원어성경 매핑 토글 */}
           <button
             type="button"
             onClick={() => {
@@ -1648,7 +1759,6 @@ function SermonMindMapProInner({
             <span>원어 매핑</span>
           </button>
 
-          {/* 예배 영상 PiP */}
           {activeYoutubeId && (
             <button
               type="button"
@@ -1664,7 +1774,29 @@ function SermonMindMapProInner({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {/* 캔버스 배경 전환 (도트/모눈/클린) */}
+          {onInsertMindMapToNote && (
+            <button
+              type="button"
+              onClick={handleInsertToNote}
+              className="px-2 py-1.5 rounded-lg bg-[#0D9488] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="마인드맵 이미지를 설교 노트에 바로 삽입"
+            >
+              <FilePlus2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">노트삽입</span>
+            </button>
+          )}
+          {onShareToGtcGram && (
+            <button
+              type="button"
+              onClick={handleShareGram}
+              className="px-2 py-1.5 rounded-lg bg-[#E11D48] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              title="GTC GRAM에 마인드맵 바로 공유"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">GRAM공유</span>
+            </button>
+          )}
+
           <div className={`hidden xl:flex items-center p-0.5 rounded-lg border ${borderCol} ${subBg}`}>
             {CANVAS_BG_STYLES.map((bg) => (
               <button
@@ -1884,7 +2016,6 @@ function SermonMindMapProInner({
 
       {/* 3. 무한 캔버스 + 원어성경 드로어 + 예배 영상 PiP + 미니맵 */}
       <div className={`relative flex-1 flex overflow-hidden ${isFullscreen ? 'min-h-0' : 'h-[480px] sm:h-[540px]'}`}>
-        {/* 노드 검색 플로팅 바 */}
         {showSearchBar && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
@@ -1932,7 +2063,6 @@ function SermonMindMapProInner({
           </div>
         )}
 
-        {/* 무한 캔버스 뷰포트 */}
         <div
           ref={viewportElRef}
           onPointerDown={handleViewportPointerDown}
@@ -1944,7 +2074,6 @@ function SermonMindMapProInner({
             isDark ? 'bg-[#0E1117]' : 'bg-[#F8FAFC]'
           }`}
         >
-          {/* 변환 레이어 */}
           <div
             style={{
               transform: `translate3d(${viewport.x}px, ${viewport.y}px, 0) scale(${viewport.scale})`,
@@ -1952,7 +2081,6 @@ function SermonMindMapProInner({
             }}
             className="absolute top-0 left-0 will-change-transform"
           >
-            {/* SVG 유기적 방향 인식 브랜치 레이어 (카드 뒤 관통 0%) */}
             <svg width={2400} height={1600} className="absolute top-0 left-0 overflow-visible pointer-events-none">
               <defs>
                 {MINDMAP_PALETTE.map((c) => (
@@ -2073,7 +2201,6 @@ function SermonMindMapProInner({
               )}
             </svg>
 
-            {/* 노드 카드 레이어 */}
             {visibleNodes.map((node) => {
               const isSel = selectedNodeId === node.id;
               const isEditing = editingNodeId === node.id;
@@ -2277,7 +2404,7 @@ function SermonMindMapProInner({
                         </div>
                       )}
 
-                      <p className="text-[12.5px] font-bold leading-snug break-keep whitespace-pre-wrap">{node.text}</p>
+                      <p className="text-[12.5px] font-bold leading-snug break-keep whitespace-pre-wrap">{node.text || '내용 입력'}</p>
                     </>
                   )}
 
@@ -2306,7 +2433,6 @@ function SermonMindMapProInner({
             })}
           </div>
 
-          {/* 우측 하단 실시간 미니맵 (클릭 시 해당 노드로 즉시 포커스) */}
           {showMinimap && minimapData && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
@@ -2348,7 +2474,6 @@ function SermonMindMapProInner({
             </div>
           )}
 
-          {/* 우측 하단 플로팅 줌 & 화면 맞춤 캡슐 */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
             className={`absolute bottom-3 right-3 z-30 flex items-center gap-1 px-2 py-1 rounded-full border ${borderCol} ${surfaceBg} shadow-md`}
@@ -2371,7 +2496,6 @@ function SermonMindMapProInner({
             </button>
           </div>
 
-          {/* 좌측 하단 단축키 힌트 (PC 전용) */}
           <div className={`hidden lg:flex absolute bottom-3 left-3 z-20 items-center gap-2 px-2.5 py-1 rounded-full border ${borderCol} ${surfaceBg}/90 text-[10.5px] ${textSub} pointer-events-none`}>
             <span><b>Tab</b> 하위</span>
             <span>·</span>
@@ -2382,7 +2506,6 @@ function SermonMindMapProInner({
             <span><b>Ctrl+휠</b> 줌</span>
           </div>
 
-          {/* 예배 영상 플로팅 PiP 미니 플레이어 */}
           {showPipVideo && activeYoutubeId && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
@@ -2409,7 +2532,6 @@ function SermonMindMapProInner({
           )}
         </div>
 
-        {/* 원어성경 실시간 매핑 사이드 드로어 */}
         {showInterlinearDrawer && (
           <aside
             onPointerDown={(e) => e.stopPropagation()}

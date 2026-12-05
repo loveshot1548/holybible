@@ -1,4 +1,4 @@
-// src/components/CommunityQtFeed.js (PART 1 — GTC Gram Pro: Instagram Wordmark · X Quick Filters & Pray Sync · TikTok Fullscreen Card View)
+// src/components/CommunityQtFeed.js (PART 1 — GTC GRAM Pro Max: TikTok 세로 스냅 숏폼 · 프로필 풀 커스텀 · 예배노트/마인드맵 자동 연동)
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Home,
@@ -17,12 +17,18 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Trash2,
   Edit3,
   Hash,
   Compass,
   HandHeart,
-  Play
+  Play,
+  Camera,
+  Sparkles,
+  Flame,
+  Palette
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
@@ -76,13 +82,14 @@ const parseIgPostPayload = (rawMeditation) => {
         category: p.category || 'meditation',
         tags: Array.isArray(p.tags) ? p.tags : [],
         blessing: p.blessing || '',
-        cardTheme: p.cardTheme || 'ivory'
+        cardTheme: p.cardTheme || 'ivory',
+        authorAvatar: p.authorAvatar || ''
       };
     } catch {
-      return { text: dec, images: [], category: 'meditation', tags: [], blessing: '', cardTheme: 'ivory' };
+      return { text: dec, images: [], category: 'meditation', tags: [], blessing: '', cardTheme: 'ivory', authorAvatar: '' };
     }
   }
-  return { text: dec, images: [], category: 'meditation', tags: [], blessing: '', cardTheme: 'ivory' };
+  return { text: dec, images: [], category: 'meditation', tags: [], blessing: '', cardTheme: 'ivory', authorAvatar: '' };
 };
 
 const compressImageToDataUrl = (file, maxWidth = 1080, quality = 0.82) =>
@@ -123,7 +130,7 @@ const formatRelativeDate = (isoStr, fallbackDate) => {
   return fallbackDate || new Date(isoStr).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 };
 
-// 에디토리얼 매거진 톤 6종 (원형 스와치 지원)
+// 에디토리얼 매거진 톤 8종
 const EDITORIAL_THEMES = [
   {
     id: 'ivory',
@@ -139,7 +146,7 @@ const EDITORIAL_THEMES = [
     id: 'slate',
     label: '옵시디언',
     swatch: '#181A20',
-    style: { background: 'linear-gradient(150deg, #22252E 0%, #101216 100%)' },
+    style: { background: 'linear-gradient(150deg, #22252E 0%, #0D0F14 100%)' },
     text: 'text-[#F8FAFC]',
     sub: 'text-[#94A3B8]',
     badge: 'bg-white/10 text-[#E2E8F0]',
@@ -149,7 +156,7 @@ const EDITORIAL_THEMES = [
     id: 'forest',
     label: '포레스트',
     swatch: '#1B382F',
-    style: { background: 'linear-gradient(150deg, #1E3D33 0%, #10231D 100%)' },
+    style: { background: 'linear-gradient(150deg, #1E3D33 0%, #0D1F19 100%)' },
     text: 'text-[#ECFDF5]',
     sub: 'text-[#A7F3D0]',
     badge: 'bg-emerald-300/15 text-[#A7F3D0]',
@@ -169,7 +176,7 @@ const EDITORIAL_THEMES = [
     id: 'midnight',
     label: '미드나잇',
     swatch: '#1A2742',
-    style: { background: 'linear-gradient(150deg, #1D2B47 0%, #0F172A 100%)' },
+    style: { background: 'linear-gradient(150deg, #1D2B47 0%, #0B1222 100%)' },
     text: 'text-[#F1F5F9]',
     sub: 'text-[#93C5FD]',
     badge: 'bg-sky-300/15 text-[#BAE6FD]',
@@ -184,7 +191,46 @@ const EDITORIAL_THEMES = [
     sub: 'text-[#9A5B65]',
     badge: 'bg-[#4A1D24]/10 text-[#4A1D24]',
     border: 'border-[#E2C7C7]'
+  },
+  {
+    id: 'aurora',
+    label: '오로라',
+    swatch: '#6366F1',
+    style: { background: 'linear-gradient(135deg, #312E81 0%, #4C1D95 50%, #831843 100%)' },
+    text: 'text-white',
+    sub: 'text-indigo-200',
+    badge: 'bg-white/15 text-amber-200',
+    border: 'border-white/15'
+  },
+  {
+    id: 'sunset',
+    label: '노을빛',
+    swatch: '#F97316',
+    style: { background: 'linear-gradient(135deg, #7C2D12 0%, #C2410C 55%, #EA580C 100%)' },
+    text: 'text-white',
+    sub: 'text-amber-100',
+    badge: 'bg-black/25 text-amber-200',
+    border: 'border-white/15'
   }
+];
+
+// 프로필 커버 배너 프리셋 6종
+const PROFILE_COVER_PRESETS = [
+  { id: 'indigo_glow', label: '미드나잇', css: 'linear-gradient(135deg, #1E1B4B 0%, #312E81 50%, #0F172A 100%)' },
+  { id: 'emerald_hill', label: '초원', css: 'linear-gradient(135deg, #064E3B 0%, #0D9488 60%, #115E59 100%)' },
+  { id: 'sunset_gold', label: '노을', css: 'linear-gradient(135deg, #7C2D12 0%, #D97706 60%, #F59E0B 100%)' },
+  { id: 'rose_blossom', label: '블라썸', css: 'linear-gradient(135deg, #881337 0%, #E11D48 55%, #FB7185 100%)' },
+  { id: 'ocean_sky', label: '오션', css: 'linear-gradient(135deg, #0C4A6E 0%, #0284C7 55%, #38BDF8 100%)' },
+  { id: 'minimal_dark', label: '모노', css: 'linear-gradient(135deg, #18181B 0%, #27272A 55%, #3F3F46 100%)' }
+];
+
+const STATUS_BADGE_PRESETS = [
+  '말씀 묵상 중',
+  '감사 가득한 하루',
+  '기도로 승리',
+  '주일 예배 은혜',
+  '목장 교제 중',
+  '성경 통독 도전'
 ];
 
 const CATEGORY_LABELS = {
@@ -196,10 +242,10 @@ const CATEGORY_LABELS = {
 };
 
 export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGalaxyPopup }) {
-  const [navTab, setNavTab] = useState('feed'); // 'feed' | 'explore' | 'pastor' | 'profile'
-  const [feedCategoryFilter, setFeedCategoryFilter] = useState('all'); // X 스타일 퀵 필터
+  const [navTab, setNavTab] = useState('feed'); // 'feed' | 'shorts' | 'explore' | 'pastor' | 'profile'
+  const [feedCategoryFilter, setFeedCategoryFilter] = useState('all');
   const [profileTargetUser, setProfileTargetUser] = useState(null);
-  const [profileSubTab, setProfileSubTab] = useState('posts'); // 'posts' | 'saved'
+  const [profileSubTab, setProfileSubTab] = useState('posts'); // 'posts' | 'saved' | 'prayed'
 
   const [posts, setPosts] = useState([]);
   const [comments, setComments] = useState({});
@@ -210,30 +256,54 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
   const [searchQuery, setSearchQuery] = useState('');
   const [toastMsg, setToastMsg] = useState('');
 
-  // 모달 & TikTok 스타일 풀스크린 숏폼 뷰어 상태
+  // 모달 & 숏폼 상태
   const [activeCommentPost, setActiveCommentPost] = useState(null);
   const [commentInput, setCommentInput] = useState('');
   const [replyTarget, setReplyTarget] = useState(null);
-  const [storyIndex, setStoryIndex] = useState(null);
-  const [storyReply, setStoryReply] = useState('');
   const [showWriteModal, setShowWriteModal] = useState(false);
   const [editingPostId, setEditingPostId] = useState(null);
   const [showProfileEditModal, setShowProfileEditModal] = useState(false);
+
   const photoInputRef = useRef(null);
+  const avatarInputRef = useRef(null);
+  const coverInputRef = useRef(null);
+  const shortsContainerRef = useRef(null);
+  const [activeShortIdx, setActiveShortIdx] = useState(0);
 
   const userName = authUser?.name || '성도';
   const userRole = authUser?.role || '목원';
   const isPastor = userRole === '목사' || userRole === '운영자' || userName === '정신동';
   const isDark = Boolean(isDarkMode);
 
-  const [myBio, setMyBio] = useState(() => {
+  // ★ 자유로운 프로필 커스텀 상태 (아바타 사진 · 커버 배너/사진 · 상태뱃지 · 인생말씀 · 소속목장 · 소개)
+  const profileStorageKey = `gtc_gram_profile_v2_${userName}`;
+  const [myProfile, setMyProfile] = useState(() => {
     try {
-      return localStorage.getItem(`qt_ig_bio_${userName}`) || '매일 말씀과 함께 걷는 은혜의 기록';
+      const saved = JSON.parse(localStorage.getItem(profileStorageKey) || 'null');
+      if (saved) return saved;
+      const legacyBio = localStorage.getItem(`qt_ig_bio_${userName}`) || '매일 말씀과 함께 걷는 은혜의 기록';
+      return {
+        bio: legacyBio,
+        avatarUrl: '',
+        coverPreset: 'indigo_glow',
+        coverImageUrl: '',
+        statusBadge: '말씀 묵상 중',
+        lifeVerse: '여호와는 나의 목자시니 내게 부족함이 없으리로다 (시 23:1)',
+        cellName: authUser?.cell_name || '좋은나무교회'
+      };
     } catch {
-      return '매일 말씀과 함께 걷는 은혜의 기록';
+      return {
+        bio: '매일 말씀과 함께 걷는 은혜의 기록',
+        avatarUrl: '',
+        coverPreset: 'indigo_glow',
+        coverImageUrl: '',
+        statusBadge: '말씀 묵상 중',
+        lifeVerse: '',
+        cellName: authUser?.cell_name || '좋은나무교회'
+      };
     }
   });
-  const [bioDraft, setBioDraft] = useState(myBio);
+  const [profileDraft, setProfileDraft] = useState(myProfile);
 
   const [likedIds, setLikedIds] = useState(() => {
     try { return JSON.parse(localStorage.getItem('qt_ig_likes_v1') || '[]'); } catch { return []; }
@@ -258,7 +328,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2100);
+    setTimeout(() => setToastMsg(''), 2200);
   }, []);
 
   const todayQtData = useMemo(() => {
@@ -269,6 +339,31 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
       return {};
     }
   }, [date]);
+
+  // ★ 예배노트/마인드맵/QT에서 넘어온 GTC GRAM 공유 초안 자동 감지!
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('gtc_gram_draft');
+      if (!raw) return;
+      localStorage.removeItem('gtc_gram_draft');
+      const draft = JSON.parse(raw);
+      if (draft) {
+        setEditingPostId(null);
+        setForm({
+          category: draft.source === 'sermon' ? 'meditation' : 'thanks',
+          hardPart: draft.reference ? `본문: ${draft.reference}` : '',
+          meditationText: draft.caption || '',
+          blessing: '',
+          tagsInput: draft.source === 'sermon' ? '예배노트 마인드맵 주일예배' : '매일QT 은혜나눔',
+          images: draft.imageDataUrl ? [draft.imageDataUrl] : [],
+          cardTheme: 'aurora',
+          isPastorNotice: false
+        });
+        setShowWriteModal(true);
+        showToast('공유할 은혜 초안을 불러왔습니다! 바로 게시해 보세요.');
+      }
+    } catch (_) {}
+  }, [showToast]);
 
   const fetchAllCumulativePosts = useCallback(async () => {
     if (!supabase) return;
@@ -289,7 +384,8 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
           category: p.is_pastor_notice ? 'pastor' : parsed.category,
           tags: parsed.tags,
           blessing: parsed.blessing,
-          cardTheme: parsed.cardTheme || 'ivory'
+          cardTheme: parsed.cardTheme || 'ivory',
+          authorAvatar: parsed.authorAvatar || ''
         };
       });
       setPosts(enriched);
@@ -329,6 +425,17 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
     };
   }, [fetchAllCumulativePosts]);
 
+  // 작성자 아바타 조회 (내 프로필 사진 우선 반영)
+  const getAuthorAvatar = useCallback(
+    (authorName, postAvatar = '') => {
+      if (authorName === userName && myProfile.avatarUrl) return myProfile.avatarUrl;
+      if (postAvatar) return postAvatar;
+      const found = posts.find((p) => p.author_name === authorName && p.authorAvatar);
+      return found?.authorAvatar || '';
+    },
+    [userName, myProfile.avatarUrl, posts]
+  );
+
   const openComposeModal = (asPastor = false) => {
     setEditingPostId(null);
     setForm({
@@ -362,6 +469,42 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
     e.target.value = '';
   };
 
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 320, 0.8);
+      setProfileDraft((p) => ({ ...p, avatarUrl: dataUrl }));
+    } catch {
+      showToast('프로필 사진을 불러올 수 없습니다.');
+    }
+    e.target.value = '';
+  };
+
+  const handleCoverUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 960, 0.78);
+      setProfileDraft((p) => ({ ...p, coverImageUrl: dataUrl }));
+    } catch {
+      showToast('커버 사진을 불러올 수 없습니다.');
+    }
+    e.target.value = '';
+  };
+
+  const handleSaveProfile = () => {
+    setMyProfile(profileDraft);
+    try {
+      localStorage.setItem(profileStorageKey, JSON.stringify(profileDraft));
+      localStorage.setItem(`qt_ig_bio_${userName}`, profileDraft.bio || '');
+    } catch (_) {
+      showToast('사진 용량이 커서 일부 저장이 제한되었습니다.');
+    }
+    setShowProfileEditModal(false);
+    showToast('프로필 커스텀이 저장되었습니다.');
+  };
+
   const handlePublishPost = async () => {
     const isWritingAsPastor = isPastor && form.isPastorNotice;
     if (!form.meditationText.trim() && !form.hardPart.trim() && form.images.length === 0) {
@@ -382,7 +525,8 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
         category: isWritingAsPastor ? 'pastor' : form.category,
         tags,
         blessing: isWritingAsPastor ? form.blessing.trim() : '',
-        cardTheme: form.cardTheme || 'ivory'
+        cardTheme: form.cardTheme || 'ivory',
+        authorAvatar: myProfile.avatarUrl || ''
       });
 
     const payload = {
@@ -434,7 +578,6 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
     }
   };
 
-  // ★ X/커뮤니티 연계: "함께 기도" → 내 개인기도함(globalPrayers)에 원터치 저장
   const handlePrayTogether = (post) => {
     const already = prayedIds.includes(post.id);
     if (!already) {
@@ -503,13 +646,18 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
       setCommentInput('');
       setReplyTarget(null);
     } else {
-      setStoryReply('');
       setInlineCommentDrafts((prev) => ({ ...prev, [postId]: '' }));
       showToast('댓글이 등록되었습니다.');
     }
   };
 
-  // 스토리 & 트렌딩 태그 & 필터링
+  // TikTok 세로 숏폼 스크롤 이동
+  const scrollShortBy = (delta) => {
+    const el = shortsContainerRef.current;
+    if (!el) return;
+    el.scrollBy({ top: delta * el.clientHeight, behavior: 'smooth' });
+  };
+
   const stories = useMemo(() => {
     const seen = new Set();
     return posts
@@ -533,8 +681,6 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
       .slice(0, 8);
   }, [posts]);
 
-  const activeStoryPost = storyIndex !== null ? stories[storyIndex] || null : null;
-
   const visibleFeedPosts = useMemo(() => {
     if (navTab === 'pastor') return posts.filter((p) => p.is_pastor_notice);
     if (feedCategoryFilter === 'all') return posts;
@@ -555,12 +701,12 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
   const isMyProfile = activeProfileName === userName;
   const profilePosts = useMemo(() => posts.filter((p) => p.author_name === activeProfileName), [posts, activeProfileName]);
   const profileSavedPosts = useMemo(() => posts.filter((p) => savedIds.includes(p.id)), [posts, savedIds]);
+  const profilePrayedPosts = useMemo(() => posts.filter((p) => prayedIds.includes(p.id)), [posts, prayedIds]);
   const profileTotalLikes = useMemo(() => profilePosts.reduce((sum, p) => sum + (p.likes_count || 0), 0), [profilePosts]);
   const profileUniqueDays = useMemo(() => new Set(profilePosts.map((p) => p.date)).size, [profilePosts]);
 // ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
 // ==================== PART 2 시작 ====================
 
-  // 인스타그램 프로 테마 토큰
   const bgPage = isDark ? 'bg-[#090A0D]' : 'bg-[#FAFAFA]';
   const bgCard = isDark ? 'bg-[#111318]' : 'bg-white';
   const bgSub = isDark ? 'bg-[#1B1E26]' : 'bg-[#F3F4F6]';
@@ -568,7 +714,20 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
   const txtMain = isDark ? 'text-[#FAFAFA]' : 'text-[#111827]';
   const txtMuted = isDark ? 'text-[#8E93A0]' : 'text-[#6B7280]';
 
-  // 에디토리얼 말씀 카드 렌더러 (피드 + 글쓰기 실시간 프리뷰 공용)
+  // 작성자 아바타 렌더 헬퍼 (커스텀 사진 우선)
+  const renderAvatarCircle = (name, avatarUrl = '', sizeCls = 'w-9 h-9', textCls = 'text-[13px]') => {
+    const src = getAuthorAvatar(name, avatarUrl);
+    if (src) {
+      return <img src={src} alt={name} className={`${sizeCls} rounded-full object-cover`} />;
+    }
+    return (
+      <div className={`${sizeCls} rounded-full ${bgSub} flex items-center justify-center ${textCls} font-bold ${txtMain}`}>
+        {(name || '성').charAt(0)}
+      </div>
+    );
+  };
+
+  // 에디토리얼 말씀 카드 렌더러
   const renderEditorialCard = (cardData, isPreview = false) => {
     const themeObj = EDITORIAL_THEMES.find((t) => t.id === cardData.cardTheme) || EDITORIAL_THEMES[0];
     const bodyText = cardData.text || '오늘 말씀을 통해 받은 은혜를 기록해보세요.';
@@ -632,8 +791,8 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                   : 'bg-gradient-to-tr from-[#F59E0B] via-[#EC4899] to-[#8B5CF6]'
               }`}
             >
-              <div className={`w-full h-full rounded-full ${bgCard} flex items-center justify-center text-[13px] font-bold ${txtMain}`}>
-                {post.author_name.charAt(0)}
+              <div className={`w-full h-full rounded-full ${bgCard} p-[1px] overflow-hidden`}>
+                {renderAvatarCircle(post.author_name, post.authorAvatar, 'w-full h-full', 'text-[13px]')}
               </div>
             </div>
             <div className="min-w-0">
@@ -695,7 +854,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
           </div>
         </div>
 
-        {/* 2) 미디어 (사진 캐러셀 or 에디토리얼 말씀 카드) */}
+        {/* 2) 미디어 */}
         {post.images && post.images.length > 0 ? (
           <div
             onDoubleClick={() => handleToggleLike(post, true)}
@@ -762,7 +921,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
           </div>
         )}
 
-        {/* 3) 액션 바 (아멘 · 댓글 · 함께 기도 · 공유 · 저장) */}
+        {/* 3) 액션 바 */}
         <div className="px-4 pt-3 pb-1.5 flex items-center justify-between">
           <div className="flex items-center gap-3.5">
             <button
@@ -901,6 +1060,9 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
     );
   };
 
+  const activeCoverObj =
+    PROFILE_COVER_PRESETS.find((c) => c.id === (isMyProfile ? myProfile.coverPreset : 'indigo_glow')) || PROFILE_COVER_PRESETS[0];
+
   return (
     <div style={{ colorScheme: isDark ? 'dark' : 'light' }} className={`flex-1 flex flex-col lg:flex-row h-full w-full relative overflow-hidden select-none ${bgPage} ${txtMain}`}>
       <style>{`
@@ -919,50 +1081,38 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
       )}
 
       {/* ================================================================= */}
-      {/* [PC/태블릿 좌측] 인스타그램 정석 네비게이션 레일 */}
+      {/* [PC/태블릿 좌측] 네비게이션 레일 */}
       {/* ================================================================= */}
       <aside className={`hidden lg:flex flex-col w-[224px] xl:w-[244px] shrink-0 border-r ${hairline} ${bgCard} px-3 py-5 justify-between`}>
         <div className="space-y-6">
-          <button
-            type="button"
-            onClick={() => setNavTab('feed')}
-            className="px-3 flex items-center gap-2 cursor-pointer text-left"
-          >
-            <span className="gtc-gram-logo text-[31px] leading-none text-[#111827] dark:text-white">
-              GTC Gram
-            </span>
+          <button type="button" onClick={() => setNavTab('feed')} className="px-3 flex items-center gap-2 cursor-pointer text-left">
+            <span className="gtc-gram-logo text-[31px] leading-none text-[#111827] dark:text-white">GTC Gram</span>
           </button>
 
           <nav className="space-y-1">
             {[
               { id: 'feed', label: '홈 피드', icon: Home },
+              { id: 'shorts', label: '숏폼 릴스', icon: Play },
               { id: 'explore', label: '탐색 · 검색', icon: Compass },
-              { id: 'shorts', label: '숏폼 카드', icon: Play },
               { id: 'pastor', label: '목사님 권면', icon: BookOpen },
               { id: 'compose', label: '새 게시물', icon: PlusSquare },
               { id: 'profile', label: '내 프로필', icon: User }
             ].map((item) => {
               const IconC = item.icon;
-              const isAct =
-                item.id === 'profile' ? navTab === 'profile' && isMyProfile : navTab === item.id;
+              const isAct = item.id === 'profile' ? navTab === 'profile' && isMyProfile : navTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => {
                     if (item.id === 'compose') openComposeModal(false);
-                    else if (item.id === 'shorts') {
-                      if (stories.length > 0) setStoryIndex(0);
-                      else showToast('표시할 숏폼 카드가 없습니다.');
-                    } else if (item.id === 'profile') {
+                    else if (item.id === 'profile') {
                       setProfileTargetUser(null);
                       setNavTab('profile');
                     } else setNavTab(item.id);
                   }}
                   className={`w-full px-3 py-2.5 rounded-xl flex items-center gap-3 text-[14px] transition-colors cursor-pointer ${
-                    isAct
-                      ? `${bgSub} font-bold ${txtMain}`
-                      : `font-medium ${txtMuted} hover:${bgSub} hover:${txtMain}`
+                    isAct ? `${bgSub} font-bold ${txtMain}` : `font-medium ${txtMuted} hover:${bgSub} hover:${txtMain}`
                   }`}
                 >
                   <IconC className={`w-5 h-5 ${isAct ? 'stroke-[2.4]' : 'stroke-[1.8]'}`} />
@@ -980,24 +1130,22 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
         </div>
       </aside>
 
-      {/* ================================================================= */}
-      {/* [모바일 상단] 인스타그램 감성 헤더 (프로필 탭에서는 중복 제거) */}
-      {/* ================================================================= */}
-      {navTab !== 'profile' && (
+      {/* [모바일 상단 헤더] (숏폼·프로필 탭에서는 몰입을 위해 숨김) */}
+      {navTab !== 'profile' && navTab !== 'shorts' && (
         <header className={`lg:hidden shrink-0 h-12 px-4 border-b ${hairline} ${bgCard} flex items-center justify-between z-20`}>
           <button type="button" onClick={() => setNavTab('feed')} className="gtc-gram-logo text-[28px] leading-none cursor-pointer">
             GTC Gram
           </button>
-          <div className="flex items-center gap-3.5">
-            {stories.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setStoryIndex(0)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${bgSub} ${txtMain} flex items-center gap-1 cursor-pointer`}
-              >
-                <Play className="w-3 h-3 fill-current" /> 숏폼
-              </button>
-            )}
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setNavTab(navTab === 'pastor' ? 'feed' : 'pastor')}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                navTab === 'pastor' ? 'bg-[#D97706] text-white' : `${bgSub} ${txtMain}`
+              }`}
+            >
+              목사님 권면
+            </button>
             <button type="button" onClick={() => openComposeModal(false)} className="cursor-pointer" title="새 게시물">
               <PlusSquare className="w-[22px] h-[22px] stroke-[1.9]" />
             </button>
@@ -1006,14 +1154,229 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
       )}
 
       {/* ================================================================= */}
-      {/* [중앙] 메인 스크롤 뷰포트 */}
+      {/* [중앙] 메인 뷰포트 */}
       {/* ================================================================= */}
-      <div className="flex-1 overflow-y-auto hide-scrollbar pb-20 lg:pb-8">
-        {/* TAB 1 & 3: 홈 피드 & 목사님 권면 */}
+      <div className={`flex-1 relative ${navTab === 'shorts' ? 'overflow-hidden bg-black' : 'overflow-y-auto hide-scrollbar pb-20 lg:pb-8'}`}>
+        {/* ★ TAB: TikTok 스타일 풀스크린 세로 스냅 숏폼 피드 */}
+        {navTab === 'shorts' && (
+          <div className="relative w-full h-full bg-black flex justify-center">
+            {/* 상단 플로팅 숏폼 헤더 */}
+            <div className="absolute top-3 left-3 right-3 z-30 flex items-center justify-between pointer-events-none max-w-[460px] mx-auto">
+              <div className="px-3 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white text-[12px] font-bold flex items-center gap-1.5 pointer-events-auto">
+                <Flame className="w-3.5 h-3.5 text-amber-400" />
+                <span>GTC 숏폼 ({posts.length})</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => openComposeModal(false)}
+                className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer pointer-events-auto"
+              >
+                <PlusSquare className="w-3.5 h-3.5" />
+                <span>만들기</span>
+              </button>
+            </div>
+
+            {/* PC용 위/아래 스냅 이동 버튼 */}
+            <div className="hidden md:flex flex-col gap-2 absolute right-6 top-1/2 -translate-y-1/2 z-30">
+              <button
+                type="button"
+                onClick={() => scrollShortBy(-1)}
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md text-white flex items-center justify-center cursor-pointer"
+              >
+                <ChevronUp className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollShortBy(1)}
+                className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md text-white flex items-center justify-center cursor-pointer"
+              >
+                <ChevronDown className="w-5 h-5" />
+              </button>
+            </div>
+
+            {posts.length === 0 ? (
+              <div className="h-full flex flex-col items-center justify-center text-white/70 space-y-2">
+                <Play className="w-10 h-10 opacity-40" />
+                <p className="text-sm font-bold">아직 숏폼 은혜 카드가 없습니다.</p>
+              </div>
+            ) : (
+              <div
+                ref={shortsContainerRef}
+                onScroll={(e) => {
+                  const idx = Math.round(e.currentTarget.scrollTop / Math.max(1, e.currentTarget.clientHeight));
+                  if (idx !== activeShortIdx) setActiveShortIdx(idx);
+                }}
+                className="w-full max-w-[460px] h-full overflow-y-scroll snap-y snap-mandatory hide-scrollbar"
+              >
+                {posts.map((post) => {
+                  const themeObj = EDITORIAL_THEMES.find((t) => t.id === post.cardTheme) || EDITORIAL_THEMES[6];
+                  const isLiked = likedIds.includes(post.id);
+                  const isSaved = savedIds.includes(post.id);
+                  const isPrayed = prayedIds.includes(post.id);
+                  const cCount = (comments[post.id] || []).length;
+                  const hasPhoto = post.images && post.images.length > 0;
+
+                  return (
+                    <section
+                      key={post.id}
+                      onDoubleClick={() => handleToggleLike(post, true)}
+                      style={hasPhoto ? undefined : themeObj.style}
+                      className="relative w-full h-full snap-start snap-always flex items-center justify-center overflow-hidden bg-black cursor-pointer"
+                    >
+                      {/* 배경: 사진일 경우 블러 앰비언트 + 중앙 선명 이미지 */}
+                      {hasPhoto ? (
+                        <>
+                          <img src={post.images[0]} alt="" className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45" />
+                          <img src={post.images[0]} alt="" className="relative z-10 max-h-[82%] max-w-full object-contain rounded-xl shadow-2xl" />
+                        </>
+                      ) : (
+                        <div className={`relative z-10 px-7 pr-16 max-w-full space-y-3 ${themeObj.text}`}>
+                          <span className={`px-3 py-1 rounded-full text-[11px] font-bold inline-block ${themeObj.badge}`}>
+                            {CATEGORY_LABELS[post.category] || '말씀 묵상'} · {post.qt_reference}
+                          </span>
+                          <p
+                            style={{ fontFamily: "'Noto Serif KR', Georgia, serif" }}
+                            className="text-[21px] sm:text-[23px] font-bold leading-[1.68] whitespace-pre-wrap break-keep line-clamp-[9]"
+                          >
+                            {post.meditation_text || post.hard_part}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* 하단 어두운 그라데이션 스크림 */}
+                      <div className="absolute inset-x-0 bottom-0 h-56 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none z-10" />
+
+                      {/* 더블탭 하트 버스트 */}
+                      {heartBurstId === post.id && (
+                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30">
+                          <Heart className="w-24 h-24 text-rose-500 fill-rose-500 drop-shadow-2xl animate-ping" />
+                        </div>
+                      )}
+
+                      {/* 우측 TikTok 글래스 세로 액션 레일 */}
+                      <div className="absolute right-3 bottom-20 z-20 flex flex-col items-center gap-4 text-white">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openUserProfile(post.author_name);
+                          }}
+                          className="w-11 h-11 rounded-full p-[2px] bg-gradient-to-tr from-amber-400 via-rose-500 to-indigo-500 cursor-pointer"
+                        >
+                          <div className="w-full h-full rounded-full overflow-hidden bg-black">
+                            {renderAvatarCircle(post.author_name, post.authorAvatar, 'w-full h-full', 'text-[14px]')}
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleLike(post);
+                          }}
+                          className="flex flex-col items-center gap-0.5 cursor-pointer active:scale-125 transition-transform"
+                        >
+                          <div className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center">
+                            <Heart className={`w-6 h-6 ${isLiked ? 'text-rose-500 fill-rose-500' : 'text-white'}`} />
+                          </div>
+                          <span className="text-[11px] font-bold drop-shadow">{post.likes_count || 0}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveCommentPost(post);
+                          }}
+                          className="flex flex-col items-center gap-0.5 cursor-pointer"
+                        >
+                          <div className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center">
+                            <MessageCircle className="w-6 h-6 text-white" />
+                          </div>
+                          <span className="text-[11px] font-bold drop-shadow">{cCount}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePrayTogether(post);
+                          }}
+                          className="flex flex-col items-center gap-0.5 cursor-pointer"
+                        >
+                          <div className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center ${isPrayed ? 'bg-emerald-500/80' : 'bg-black/45'}`}>
+                            <HandHeart className="w-5 h-5 text-white" />
+                          </div>
+                          <span className="text-[10.5px] font-bold drop-shadow">{isPrayed ? '기도중' : '기도'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleSave(post.id);
+                          }}
+                          className="flex flex-col items-center gap-0.5 cursor-pointer"
+                        >
+                          <div className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center">
+                            <Bookmark className={`w-5 h-5 ${isSaved ? 'fill-amber-400 text-amber-400' : 'text-white'}`} />
+                          </div>
+                          <span className="text-[10.5px] font-bold drop-shadow">저장</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSharePost(post);
+                          }}
+                          className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md flex items-center justify-center cursor-pointer"
+                        >
+                          <Send className="w-5 h-5 text-white" />
+                        </button>
+                      </div>
+
+                      {/* 좌하단 작성자 · 말씀 구절 · 태그 정보 */}
+                      <div className="absolute left-4 right-16 bottom-6 z-20 text-white space-y-1.5">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openUserProfile(post.author_name);
+                            }}
+                            className="text-[15px] font-black hover:underline cursor-pointer"
+                          >
+                            @{post.author_name}
+                          </button>
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm">
+                            {formatRelativeDate(post.created_at, post.date)}
+                          </span>
+                        </div>
+                        {hasPhoto && (post.meditation_text || post.hard_part) && (
+                          <p className="text-[13px] text-white/90 line-clamp-2 leading-snug">
+                            {post.meditation_text || post.hard_part}
+                          </p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-amber-300 font-bold">
+                          <span>📖 {post.qt_reference}</span>
+                          {(post.tags || []).slice(0, 3).map((tg, i) => (
+                            <span key={i} className="text-sky-300">#{tg}</span>
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB: 홈 피드 & 목사님 권면 */}
         {(navTab === 'feed' || navTab === 'pastor') && (
           <div className="max-w-[920px] mx-auto px-0 sm:px-5 pt-0 sm:pt-5 flex items-start justify-center gap-7">
             <div className="w-full max-w-[540px] space-y-0 sm:space-y-4">
-              {/* 스토리 바 + X 스타일 카테고리 퀵 필터 */}
               {navTab === 'feed' && (
                 <div className={`${bgCard} sm:rounded-2xl border-b sm:border ${hairline} overflow-hidden`}>
                   <div className="px-3.5 py-3 flex items-center gap-3.5 overflow-x-auto hide-scrollbar">
@@ -1022,8 +1385,10 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                       onClick={() => openComposeModal(false)}
                       className="flex flex-col items-center gap-1 shrink-0 cursor-pointer"
                     >
-                      <div className={`w-[58px] h-[58px] rounded-full border ${hairline} ${bgSub} flex items-center justify-center relative`}>
-                        <span className={`text-[18px] font-bold ${txtMain}`}>{userName.charAt(0)}</span>
+                      <div className={`w-[58px] h-[58px] rounded-full border ${hairline} ${bgSub} flex items-center justify-center relative overflow-visible`}>
+                        <div className="w-full h-full rounded-full overflow-hidden">
+                          {renderAvatarCircle(userName, myProfile.avatarUrl, 'w-full h-full', 'text-[18px]')}
+                        </div>
                         <span className="absolute bottom-0 right-0 w-5 h-5 rounded-full bg-[#3B82F6] text-white flex items-center justify-center text-[13px] font-bold border-2 border-white dark:border-[#111318]">
                           +
                         </span>
@@ -1031,11 +1396,11 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                       <span className={`text-[11px] ${txtMuted} truncate w-16 text-center`}>내 스토리</span>
                     </button>
 
-                    {stories.map((st, idx) => (
+                    {stories.map((st) => (
                       <button
                         key={st.id}
                         type="button"
-                        onClick={() => setStoryIndex(idx)}
+                        onClick={() => setNavTab('shorts')}
                         className="flex flex-col items-center gap-1 shrink-0 cursor-pointer group"
                       >
                         <div
@@ -1045,14 +1410,8 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                               : 'bg-gradient-to-tr from-[#F59E0B] via-[#EC4899] to-[#8B5CF6]'
                           }`}
                         >
-                          <div className={`w-[54px] h-[54px] rounded-full ${bgCard} p-[2px] overflow-hidden flex items-center justify-center`}>
-                            {st.images?.[0] ? (
-                              <img src={st.images[0]} alt="" className="w-full h-full object-cover rounded-full" />
-                            ) : (
-                              <div className={`w-full h-full rounded-full ${bgSub} flex items-center justify-center text-[15px] font-bold ${txtMain}`}>
-                                {st.author_name.charAt(0)}
-                              </div>
-                            )}
+                          <div className={`w-[54px] h-[54px] rounded-full ${bgCard} p-[2px] overflow-hidden`}>
+                            {renderAvatarCircle(st.author_name, st.authorAvatar || st.images?.[0], 'w-full h-full', 'text-[15px]')}
                           </div>
                         </div>
                         <span className={`text-[11px] truncate w-16 text-center ${st.is_pastor_notice ? 'font-bold text-[#D97706]' : txtMuted}`}>
@@ -1062,7 +1421,6 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                     ))}
                   </div>
 
-                  {/* X 스타일 퀵 카테고리 필터 */}
                   <div className={`px-3.5 py-2 border-t ${hairline} flex items-center gap-1.5 overflow-x-auto hide-scrollbar`}>
                     {[
                       { id: 'all', label: '전체' },
@@ -1127,51 +1485,18 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                   }}
                   className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                 >
-                  <div className={`w-11 h-11 rounded-full ${bgSub} border ${hairline} flex items-center justify-center text-[16px] font-bold shrink-0`}>
-                    {userName.charAt(0)}
+                  <div className="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-black/10">
+                    {renderAvatarCircle(userName, myProfile.avatarUrl, 'w-full h-full', 'text-[16px]')}
                   </div>
                   <div className="min-w-0">
                     <span className="text-[13.5px] font-bold block truncate">{userName}</span>
-                    <span className={`text-[11.5px] ${txtMuted} block truncate`}>{myBio}</span>
+                    <span className={`text-[11.5px] ${txtMuted} block truncate`}>{myProfile.bio}</span>
                   </div>
                 </button>
                 <button type="button" onClick={() => openComposeModal(false)} className="text-[12px] font-bold text-[#3B82F6] hover:underline shrink-0 cursor-pointer">
                   글쓰기
                 </button>
               </div>
-
-              {stories.length > 0 && (
-                <div className={`${bgCard} rounded-2xl border ${hairline} p-4 space-y-3`}>
-                  <div className="flex items-center justify-between">
-                    <span className={`text-[12.5px] font-bold ${txtMuted}`}>함께 묵상하는 성도</span>
-                    <button type="button" onClick={() => setNavTab('explore')} className="text-[11.5px] font-bold cursor-pointer">
-                      모두 보기
-                    </button>
-                  </div>
-                  <div className="space-y-2.5">
-                    {stories.slice(0, 5).map((st) => (
-                      <div key={st.id} className="flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openUserProfile(st.author_name)}
-                          className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer group"
-                        >
-                          <div className={`w-8 h-8 rounded-full ${bgSub} flex items-center justify-center text-[12px] font-bold shrink-0`}>
-                            {st.author_name.charAt(0)}
-                          </div>
-                          <div className="min-w-0">
-                            <span className="text-[12.5px] font-bold block truncate group-hover:underline">{st.author_name}</span>
-                            <span className={`text-[11px] ${txtMuted} block truncate`}>{st.qt_reference}</span>
-                          </div>
-                        </button>
-                        <button type="button" onClick={() => openUserProfile(st.author_name)} className="text-[11.5px] font-bold text-[#3B82F6] shrink-0 cursor-pointer">
-                          프로필
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               {trendingTags.length > 0 && (
                 <div className={`${bgCard} rounded-2xl border ${hairline} p-4 space-y-2.5`}>
@@ -1199,7 +1524,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
           </div>
         )}
 
-        {/* TAB 2: 탐색 & 3열 갤러리 */}
+        {/* TAB: 탐색 & 3열 갤러리 */}
         {navTab === 'explore' && (
           <div className="max-w-[900px] mx-auto px-0 sm:px-5 pt-3 space-y-3">
             <div className="px-3 sm:px-0">
@@ -1256,203 +1581,216 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
           </div>
         )}
 
-        {/* TAB 4: 개인 전용 프로필 (중복 헤더 제거) */}
+        {/* ★ TAB: 풀 커스텀 프로필 (커버 배너 · 프로필 사진 · 상태 뱃지 · 인생 말씀 · 3탭) */}
         {navTab === 'profile' && (
           <div className="max-w-[820px] mx-auto px-0 sm:px-5 pt-0 sm:pt-5">
             <div className={`${bgCard} sm:rounded-2xl border-b sm:border ${hairline} overflow-hidden`}>
-              <div className={`px-4 h-12 border-b ${hairline} flex items-center justify-between`}>
+              {/* 커버 배너 영역 */}
+              <div
+                style={
+                  isMyProfile && myProfile.coverImageUrl
+                    ? { backgroundImage: `url(${myProfile.coverImageUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }
+                    : { background: activeCoverObj.css }
+                }
+                className="relative h-32 sm:h-40 w-full flex items-start justify-between p-3.5"
+              >
                 <div className="flex items-center gap-2">
                   {!isMyProfile && (
-                    <button type="button" onClick={() => setNavTab('feed')} className="p-1 cursor-pointer">
-                      <ChevronLeft className="w-5 h-5" />
+                    <button type="button" onClick={() => setNavTab('feed')} className="p-1.5 rounded-full bg-black/45 text-white cursor-pointer">
+                      <ChevronLeft className="w-4 h-4" />
                     </button>
                   )}
-                  <span className="text-[16px] font-bold tracking-tight">{activeProfileName}</span>
+                  <span className="px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md text-white text-[11.5px] font-bold">
+                    {isMyProfile ? (myProfile.cellName || '좋은나무교회') : `${activeProfileName} 성도`}
+                  </span>
                 </div>
+
                 {isMyProfile && (
-                  <button type="button" onClick={() => openComposeModal(false)} className="p-1 cursor-pointer" title="새 게시물">
-                    <PlusSquare className="w-5 h-5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="px-5 py-5 space-y-4">
-                <div className="flex items-center gap-6 sm:gap-10">
-                  <div className={`w-[74px] h-[74px] sm:w-[88px] sm:h-[88px] rounded-full ${bgSub} border ${hairline} flex items-center justify-center text-[26px] font-bold shrink-0`}>
-                    {activeProfileName.charAt(0)}
-                  </div>
-                  <div className="flex-1 grid grid-cols-3 text-center max-w-xs">
-                    <div>
-                      <span className="text-[17px] font-bold block tabular-nums">{profilePosts.length}</span>
-                      <span className={`text-[12px] ${txtMuted}`}>게시물</span>
-                    </div>
-                    <div>
-                      <span className="text-[17px] font-bold block tabular-nums">{profileTotalLikes}</span>
-                      <span className={`text-[12px] ${txtMuted}`}>받은 아멘</span>
-                    </div>
-                    <div>
-                      <span className="text-[17px] font-bold block tabular-nums">{profileUniqueDays}일</span>
-                      <span className={`text-[12px] ${txtMuted}`}>누적 묵상</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-0.5">
-                  <span className="text-[14px] font-bold block">{activeProfileName}</span>
-                  <p className={`text-[13px] leading-snug ${txtMuted} whitespace-pre-wrap`}>
-                    {isMyProfile ? myBio : `${activeProfileName} 성도의 누적 큐티 묵상 아카이브`}
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 max-w-sm">
-                  {isMyProfile ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBioDraft(myBio);
-                        setShowProfileEditModal(true);
-                      }}
-                      className={`py-1.5 rounded-lg text-[13px] font-semibold ${bgSub} ${txtMain} cursor-pointer`}
-                    >
-                      프로필 편집
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setNavTab('feed')}
-                      className={`py-1.5 rounded-lg text-[13px] font-semibold ${bgSub} ${txtMain} cursor-pointer`}
-                    >
-                      전체 피드로
-                    </button>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
-                      navigator.clipboard?.writeText?.(`[GTC Gram] ${activeProfileName}님의 누적 묵상 (${profilePosts.length}편)`);
-                      showToast('프로필 정보가 복사되었습니다.');
+                      setProfileDraft(myProfile);
+                      setShowProfileEditModal(true);
                     }}
-                    className={`py-1.5 rounded-lg text-[13px] font-semibold ${bgSub} ${txtMain} cursor-pointer`}
+                    className="px-3 py-1.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer"
                   >
-                    프로필 공유
-                  </button>
-                </div>
-              </div>
-
-              <div className={`grid ${isMyProfile ? 'grid-cols-2' : 'grid-cols-1'} border-t border-b ${hairline}`}>
-                <button
-                  type="button"
-                  onClick={() => setProfileSubTab('posts')}
-                  className={`py-2.5 flex items-center justify-center border-b-2 cursor-pointer ${
-                    profileSubTab === 'posts' ? `border-current ${txtMain}` : `border-transparent ${txtMuted}`
-                  }`}
-                >
-                  <Grid3X3 className="w-5 h-5" />
-                </button>
-                {isMyProfile && (
-                  <button
-                    type="button"
-                    onClick={() => setProfileSubTab('saved')}
-                    className={`py-2.5 flex items-center justify-center border-b-2 cursor-pointer ${
-                      profileSubTab === 'saved' ? `border-current ${txtMain}` : `border-transparent ${txtMuted}`
-                    }`}
-                  >
-                    <Bookmark className="w-5 h-5" />
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>프로필 꾸미기</span>
                   </button>
                 )}
               </div>
 
-              {(() => {
-                const gridItems = profileSubTab === 'saved' && isMyProfile ? profileSavedPosts : profilePosts;
-                if (gridItems.length === 0) {
+              <div className="px-5 pb-5 space-y-4">
+                {/* 아바타 + 통계 */}
+                <div className="flex items-end justify-between gap-4 -mt-10 sm:-mt-12 relative z-10">
+                  <div className="relative">
+                    <div className={`w-[84px] h-[84px] sm:w-[96px] sm:h-[96px] rounded-full p-1 ${bgCard} shadow-xl`}>
+                      <div className="w-full h-full rounded-full overflow-hidden">
+                        {renderAvatarCircle(activeProfileName, isMyProfile ? myProfile.avatarUrl : '', 'w-full h-full', 'text-[28px]')}
+                      </div>
+                    </div>
+                    {isMyProfile && myProfile.statusBadge && (
+                      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-[#0D9488] text-white text-[10px] font-bold shadow">
+                        {myProfile.statusBadge}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex-1 grid grid-cols-3 text-center max-w-xs pt-10">
+                    <div>
+                      <span className="text-[17px] font-bold block tabular-nums">{profilePosts.length}</span>
+                      <span className={`text-[11.5px] ${txtMuted}`}>게시물</span>
+                    </div>
+                    <div>
+                      <span className="text-[17px] font-bold block tabular-nums">{profileTotalLikes}</span>
+                      <span className={`text-[11.5px] ${txtMuted}`}>받은 아멘</span>
+                    </div>
+                    <div>
+                      <span className="text-[17px] font-bold block tabular-nums">{profileUniqueDays}일</span>
+                      <span className={`text-[11.5px] ${txtMuted}`}>누적 묵상</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 이름 · 소개 · 인생 말씀 카드 */}
+                <div className="space-y-2 pt-1">
+                  <div>
+                    <span className="text-[16px] font-black block">{activeProfileName}</span>
+                    <p className={`text-[13px] leading-snug ${txtMuted} whitespace-pre-wrap mt-0.5`}>
+                      {isMyProfile ? myProfile.bio : `${activeProfileName} 성도의 누적 큐티 묵상 아카이브`}
+                    </p>
+                  </div>
+
+                  {isMyProfile && myProfile.lifeVerse && (
+                    <div className={`p-3 rounded-xl border ${hairline} ${bgSub} text-[12.5px] flex items-start gap-2`}>
+                      <Sparkles className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                      <span className="font-semibold leading-snug">{myProfile.lifeVerse}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* 프로필 3탭 (게시물 / 저장함 / 함께 기도) */}
+                <div className={`grid ${isMyProfile ? 'grid-cols-3' : 'grid-cols-1'} border-t border-b ${hairline} -mx-5`}>
+                  <button
+                    type="button"
+                    onClick={() => setProfileSubTab('posts')}
+                    className={`py-2.5 flex items-center justify-center gap-1.5 text-[12px] font-bold border-b-2 cursor-pointer ${
+                      profileSubTab === 'posts' ? `border-current ${txtMain}` : `border-transparent ${txtMuted}`
+                    }`}
+                  >
+                    <Grid3X3 className="w-4 h-4" />
+                    <span>게시물</span>
+                  </button>
+                  {isMyProfile && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setProfileSubTab('saved')}
+                        className={`py-2.5 flex items-center justify-center gap-1.5 text-[12px] font-bold border-b-2 cursor-pointer ${
+                          profileSubTab === 'saved' ? `border-current ${txtMain}` : `border-transparent ${txtMuted}`
+                        }`}
+                      >
+                        <Bookmark className="w-4 h-4" />
+                        <span>저장함</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setProfileSubTab('prayed')}
+                        className={`py-2.5 flex items-center justify-center gap-1.5 text-[12px] font-bold border-b-2 cursor-pointer ${
+                          profileSubTab === 'prayed' ? `border-current ${txtMain}` : `border-transparent ${txtMuted}`
+                        }`}
+                      >
+                        <HandHeart className="w-4 h-4" />
+                        <span>기도함</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {(() => {
+                  const gridItems =
+                    profileSubTab === 'saved' && isMyProfile
+                      ? profileSavedPosts
+                      : profileSubTab === 'prayed' && isMyProfile
+                      ? profilePrayedPosts
+                      : profilePosts;
+                  if (gridItems.length === 0) {
+                    return (
+                      <div className="py-16 text-center text-[13px] opacity-60">
+                        {profileSubTab === 'saved'
+                          ? '저장한 게시물이 없습니다.'
+                          : profileSubTab === 'prayed'
+                          ? '함께 기도하기로 담은 나눔이 없습니다.'
+                          : '아직 올린 묵상 피드가 없습니다.'}
+                      </div>
+                    );
+                  }
                   return (
-                    <div className="py-16 text-center text-[13px] opacity-60">
-                      {profileSubTab === 'saved' ? '저장한 게시물이 없습니다.' : '아직 올린 묵상 피드가 없습니다.'}
+                    <div className="grid grid-cols-3 gap-[2px] -mx-5">
+                      {gridItems.map((post) => {
+                        const themeObj = EDITORIAL_THEMES.find((t) => t.id === post.cardTheme) || EDITORIAL_THEMES[0];
+                        const cCount = (comments[post.id] || []).length;
+                        return (
+                          <button
+                            key={post.id}
+                            type="button"
+                            onClick={() => setActiveCommentPost(post)}
+                            style={post.images?.[0] ? undefined : themeObj.style}
+                            className={`group aspect-square relative overflow-hidden text-left cursor-pointer ${
+                              post.images?.[0] ? 'bg-black' : themeObj.text
+                            }`}
+                          >
+                            {post.images?.[0] ? (
+                              <img src={post.images[0]} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <div className="p-2.5 sm:p-3.5 h-full flex flex-col justify-between">
+                                <span className={`text-[9.5px] font-semibold truncate ${themeObj.sub}`}>{post.date}</span>
+                                <p className="text-[11px] sm:text-[12.5px] font-bold leading-snug line-clamp-4 break-keep">
+                                  {post.meditation_text || post.hard_part}
+                                </p>
+                              </div>
+                            )}
+                            <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3 text-white text-[12px] font-bold">
+                              <span className="flex items-center gap-1"><Heart className="w-3.5 h-3.5 fill-white" /> {post.likes_count || 0}</span>
+                              <span className="flex items-center gap-1"><MessageCircle className="w-3.5 h-3.5 fill-white" /> {cCount}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
                   );
-                }
-                return (
-                  <div className="grid grid-cols-3 gap-[2px] p-[2px]">
-                    {gridItems.map((post) => {
-                      const themeObj = EDITORIAL_THEMES.find((t) => t.id === post.cardTheme) || EDITORIAL_THEMES[0];
-                      const cCount = (comments[post.id] || []).length;
-                      return (
-                        <button
-                          key={post.id}
-                          type="button"
-                          onClick={() => setActiveCommentPost(post)}
-                          style={post.images?.[0] ? undefined : themeObj.style}
-                          className={`group aspect-square relative overflow-hidden text-left cursor-pointer ${
-                            post.images?.[0] ? 'bg-black' : themeObj.text
-                          }`}
-                        >
-                          {post.images?.[0] ? (
-                            <img src={post.images[0]} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="p-2.5 sm:p-3.5 h-full flex flex-col justify-between">
-                              <span className={`text-[9.5px] font-semibold truncate ${themeObj.sub}`}>{post.date}</span>
-                              <p className="text-[11px] sm:text-[12.5px] font-bold leading-snug line-clamp-4 break-keep">
-                                {post.meditation_text || post.hard_part}
-                              </p>
-                            </div>
-                          )}
-                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-3 text-white text-[12px] font-bold">
-                            <span className="flex items-center gap-1"><Heart className="w-3.5 h-3.5 fill-white" /> {post.likes_count || 0}</span>
-                            <span className="flex items-center gap-1"><MessageCircle className="w-3.5 h-3.5 fill-white" /> {cCount}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
+                })()}
+              </div>
             </div>
           </div>
         )}
       </div>
 
-      {/* ================================================================= */}
-      {/* [모바일 하단] 인스타그램 네이티브 안전영역 글래스 탭바 (아이폰 홈바 겹침 0%) */}
-      {/* ================================================================= */}
+      {/* [모바일 하단] 안전영역 글래스 탭바 */}
       <nav
         className={`lg:hidden shrink-0 border-t ${hairline} ${
-          isDark ? 'bg-[#111318]/92' : 'bg-white/92'
+          isDark || navTab === 'shorts' ? 'bg-[#111318]/92 text-white border-white/10' : 'bg-white/92 text-[#111827]'
         } backdrop-blur-xl pb-[env(safe-area-inset-bottom)] z-30`}
       >
         <div className="h-[54px] grid grid-cols-5 items-center">
-          <button
-            type="button"
-            onClick={() => setNavTab('feed')}
-            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'feed' ? txtMain : txtMuted}`}
-          >
+          <button type="button" onClick={() => setNavTab('feed')} className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'feed' ? 'opacity-100' : 'opacity-55'}`}>
             <Home className={`w-[22px] h-[22px] ${navTab === 'feed' ? 'stroke-[2.5]' : 'stroke-[1.7]'}`} />
             <span className="text-[9.5px] font-semibold">홈</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setNavTab('explore')}
-            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'explore' ? txtMain : txtMuted}`}
-          >
+          <button type="button" onClick={() => setNavTab('shorts')} className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'shorts' ? 'opacity-100 text-amber-400' : 'opacity-55'}`}>
+            <Play className={`w-[22px] h-[22px] ${navTab === 'shorts' ? 'fill-current' : ''}`} />
+            <span className="text-[9.5px] font-semibold">숏폼</span>
+          </button>
+
+          <button type="button" onClick={() => openComposeModal(false)} className="flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer">
+            <PlusSquare className="w-[24px] h-[24px] stroke-[2]" />
+            <span className="text-[9.5px] font-semibold">올리기</span>
+          </button>
+
+          <button type="button" onClick={() => setNavTab('explore')} className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'explore' ? 'opacity-100' : 'opacity-55'}`}>
             <Search className={`w-[22px] h-[22px] ${navTab === 'explore' ? 'stroke-[2.5]' : 'stroke-[1.7]'}`} />
             <span className="text-[9.5px] font-semibold">탐색</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openComposeModal(false)}
-            className="flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer"
-          >
-            <PlusSquare className={`w-[24px] h-[24px] stroke-[2] ${txtMain}`} />
-            <span className={`text-[9.5px] font-semibold ${txtMain}`}>올리기</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setNavTab('pastor')}
-            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'pastor' ? 'text-[#D97706]' : txtMuted}`}
-          >
-            <BookOpen className={`w-[22px] h-[22px] ${navTab === 'pastor' ? 'stroke-[2.5]' : 'stroke-[1.7]'}`} />
-            <span className="text-[9.5px] font-semibold">목양</span>
           </button>
 
           <button
@@ -1461,7 +1799,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
               setProfileTargetUser(null);
               setNavTab('profile');
             }}
-            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'profile' && isMyProfile ? txtMain : txtMuted}`}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'profile' && isMyProfile ? 'opacity-100' : 'opacity-55'}`}
           >
             <User className={`w-[22px] h-[22px] ${navTab === 'profile' && isMyProfile ? 'stroke-[2.5]' : 'stroke-[1.7]'}`} />
             <span className="text-[9.5px] font-semibold">프로필</span>
@@ -1474,7 +1812,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
         <div onClick={() => setActiveCommentPost(null)} className="fixed inset-0 z-[99999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border ${hairline} ${bgCard} ${txtMain} flex flex-col max-h-[84vh] overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom)]`}
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border ${hairline} ${bgCard} ${txtMain} flex flex-col max-h-[84dvh] overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom)]`}
           >
             <div className={`px-4 py-3 border-b ${hairline} flex items-center justify-between`}>
               <span className="text-[14.5px] font-bold">댓글 · {activeCommentPost.author_name}님의 묵상</span>
@@ -1495,8 +1833,8 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                     return (
                       <div key={c.id} className="space-y-2">
                         <div className="flex items-start gap-2.5">
-                          <div className={`w-7 h-7 rounded-full ${bgSub} flex items-center justify-center text-[11px] font-bold shrink-0`}>
-                            {c.author_name.charAt(0)}
+                          <div className="w-7 h-7 rounded-full overflow-hidden shrink-0">
+                            {renderAvatarCircle(c.author_name, '', 'w-full h-full', 'text-[11px]')}
                           </div>
                           <div className="flex-1 min-w-0 space-y-0.5">
                             <div className="flex items-center gap-1.5">
@@ -1560,136 +1898,12 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
         </div>
       )}
 
-      {/* TikTok 스타일 몰입형 풀스크린 숏폼 카드 뷰어 */}
-      {activeStoryPost && (
-        <div onClick={() => setStoryIndex(null)} className="fixed inset-0 z-[99999] bg-black/95 flex items-center justify-center p-2 sm:p-4">
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm h-[88vh] rounded-3xl overflow-hidden bg-[#121318] text-white shadow-2xl flex flex-col relative"
-          >
-            {/* 상단 프로그레스 바 */}
-            <div className="px-3 pt-3 pb-1 flex gap-1 z-20">
-              {stories.map((_, i) => (
-                <div key={i} className={`h-[2.5px] flex-1 rounded-full ${i <= storyIndex ? 'bg-white' : 'bg-white/25'}`} />
-              ))}
-            </div>
-
-            {/* 상단 작성자 바 */}
-            <div className="px-4 py-2 flex items-center justify-between z-20">
-              <button
-                type="button"
-                onClick={() => {
-                  setStoryIndex(null);
-                  openUserProfile(activeStoryPost.author_name);
-                }}
-                className="flex items-center gap-2 cursor-pointer"
-              >
-                <div className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center text-[13px] font-bold">
-                  {activeStoryPost.author_name.charAt(0)}
-                </div>
-                <div className="text-left">
-                  <span className="font-bold text-[13px] block leading-tight">{activeStoryPost.author_name}</span>
-                  <span className="text-[10.5px] text-white/60 block">{activeStoryPost.qt_reference}</span>
-                </div>
-              </button>
-              <button type="button" onClick={() => setStoryIndex(null)} className="p-1.5 rounded-full bg-white/10 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* 중앙 콘텐츠 + 좌우 넘김 + TikTok 스타일 우측 플로팅 액션 */}
-            <div className="flex-1 relative flex items-center justify-center overflow-hidden px-5">
-              {activeStoryPost.images?.[0] ? (
-                <img src={activeStoryPost.images[0]} alt="" className="max-h-full w-full object-contain rounded-xl" />
-              ) : (
-                <div className="my-auto space-y-3 pr-10">
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/10 text-amber-300 inline-block">
-                    {CATEGORY_LABELS[activeStoryPost.category] || '말씀 묵상'}
-                  </span>
-                  <p style={{ fontFamily: "'Noto Serif KR', Georgia, serif" }} className="text-[19px] font-bold leading-[1.7] whitespace-pre-wrap break-keep">
-                    {activeStoryPost.meditation_text || activeStoryPost.hard_part}
-                  </p>
-                </div>
-              )}
-
-              {/* 우측 TikTok 스타일 세로 액션 바 */}
-              <div className="absolute right-3 bottom-6 flex flex-col items-center gap-4 z-20">
-                <button
-                  type="button"
-                  onClick={() => handleToggleLike(activeStoryPost)}
-                  className="flex flex-col items-center gap-0.5 cursor-pointer"
-                >
-                  <Heart className={`w-6 h-6 ${likedIds.includes(activeStoryPost.id) ? 'text-rose-500 fill-rose-500' : 'text-white'}`} />
-                  <span className="text-[10.5px] font-bold">{activeStoryPost.likes_count || 0}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePrayTogether(activeStoryPost)}
-                  className="flex flex-col items-center gap-0.5 cursor-pointer"
-                >
-                  <HandHeart className={`w-6 h-6 ${prayedIds.includes(activeStoryPost.id) ? 'text-emerald-400' : 'text-white'}`} />
-                  <span className="text-[10px] font-bold">기도</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleToggleSave(activeStoryPost.id)}
-                  className="flex flex-col items-center gap-0.5 cursor-pointer"
-                >
-                  <Bookmark className={`w-6 h-6 ${savedIds.includes(activeStoryPost.id) ? 'fill-white text-white' : 'text-white'}`} />
-                  <span className="text-[10px] font-bold">저장</span>
-                </button>
-              </div>
-
-              {storyIndex > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setStoryIndex(storyIndex - 1)}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/10 text-white cursor-pointer"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-              )}
-              {storyIndex < stories.length - 1 && (
-                <button
-                  type="button"
-                  onClick={() => setStoryIndex(storyIndex + 1)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-full bg-white/10 text-white cursor-pointer"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              )}
-            </div>
-
-            {/* 하단 즉시 답글 */}
-            <div className="p-3 border-t border-white/10 flex gap-2 z-20">
-              <input
-                type="text"
-                value={storyReply}
-                onChange={(e) => setStoryReply(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && storyReply.trim()) handleAddComment(activeStoryPost.id, null, storyReply);
-                }}
-                placeholder="은혜의 답글 보내기..."
-                className="flex-1 h-9 px-3.5 rounded-full bg-white/10 text-white placeholder:text-white/50 text-[13px] outline-none select-text"
-              />
-              <button
-                type="button"
-                onClick={() => storyReply.trim() && handleAddComment(activeStoryPost.id, null, storyReply)}
-                className="px-3 text-[13px] font-bold text-sky-400 cursor-pointer"
-              >
-                전송
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 크리에이터 스튜디오 글쓰기 (원형 컬러 스와치 · 안전영역 패딩 완료) */}
+      {/* 크리에이터 스튜디오 글쓰기 모달 */}
       {showWriteModal && (
         <div onClick={() => setShowWriteModal(false)} className="fixed inset-0 z-[99999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-[780px] rounded-t-3xl sm:rounded-2xl border ${hairline} ${bgCard} ${txtMain} flex flex-col max-h-[92vh] overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom)]`}
+            className={`w-full sm:max-w-[780px] rounded-t-3xl sm:rounded-2xl border ${hairline} ${bgCard} ${txtMain} flex flex-col max-h-[92dvh] overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom)]`}
           >
             <div className={`px-4 py-3 border-b ${hairline} flex items-center justify-between`}>
               <button type="button" onClick={() => setShowWriteModal(false)} className={`text-[13.5px] font-medium ${txtMuted} cursor-pointer`}>
@@ -1702,7 +1916,6 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
             </div>
 
             <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 hide-scrollbar">
-              {/* 좌측 실시간 카드/사진 프리뷰 */}
               <div className={`md:col-span-6 p-4 flex items-center justify-center border-b md:border-b-0 md:border-r ${hairline} ${bgSub}`}>
                 {form.images.length > 0 ? (
                   <div className="w-full aspect-square rounded-xl overflow-hidden bg-black relative">
@@ -1730,7 +1943,6 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                 )}
               </div>
 
-              {/* 우측 작성 컨트롤 */}
               <div className="md:col-span-6 p-4 space-y-3.5">
                 {isPastor && (
                   <div className={`grid grid-cols-2 p-1 rounded-xl ${bgSub} text-[12px] font-bold`}>
@@ -1751,8 +1963,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                   </div>
                 )}
 
-                {/* 사진 업로드 + 원형 컬러 스와치 (잘림 0%) */}
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-2">
                   <input ref={photoInputRef} type="file" accept="image/*" multiple onChange={handlePhotoSelect} className="hidden" />
                   <div className="flex items-center gap-2 overflow-x-auto hide-scrollbar">
                     {form.images.length < 4 && (
@@ -1780,7 +1991,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                   </div>
 
                   {form.images.length === 0 && (
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1.5 flex-wrap justify-end">
                       {EDITORIAL_THEMES.map((th) => (
                         <button
                           key={th.id}
@@ -1788,7 +1999,7 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
                           onClick={() => setForm((p) => ({ ...p, cardTheme: th.id }))}
                           style={{ backgroundColor: th.swatch }}
                           title={th.label}
-                          className={`w-6 h-6 rounded-full cursor-pointer border transition-transform ${
+                          className={`w-5 h-5 rounded-full cursor-pointer border transition-transform ${
                             form.cardTheme === th.id ? 'border-[#3B82F6] ring-2 ring-[#3B82F6]/40 scale-115' : 'border-black/15'
                           }`}
                         />
@@ -1855,34 +2066,151 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
         </div>
       )}
 
-      {/* 프로필 편집 모달 */}
+      {/* ★ 풀 커스텀 프로필 편집 모달 */}
       {showProfileEditModal && (
-        <div onClick={() => setShowProfileEditModal(false)} className="fixed inset-0 z-[99999] bg-black/65 flex items-center justify-center p-4">
-          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-sm rounded-2xl border ${hairline} ${bgCard} ${txtMain} p-4 space-y-3`}>
+        <div onClick={() => setShowProfileEditModal(false)} className="fixed inset-0 z-[99999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border ${hairline} ${bgCard} ${txtMain} p-5 space-y-4 max-h-[90dvh] overflow-y-auto hide-scrollbar pb-[env(safe-area-inset-bottom)]`}
+          >
             <div className="flex items-center justify-between">
-              <span className="font-bold text-[15px]">프로필 편집</span>
+              <span className="font-bold text-[15.5px]">내 프로필 자유 커스텀</span>
               <button type="button" onClick={() => setShowProfileEditModal(false)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
-            <textarea
-              rows={3}
-              value={bioDraft}
-              onChange={(e) => setBioDraft(e.target.value)}
-              placeholder="나를 소개하는 한 줄 신앙 고백이나 소개를 적어주세요..."
-              className={`w-full p-3 rounded-xl text-[13.5px] outline-none resize-none ${bgSub} ${txtMain} select-text`}
-            />
+
+            <input ref={avatarInputRef} type="file" accept="image/*" onChange={handleAvatarUpload} className="hidden" />
+            <input ref={coverInputRef} type="file" accept="image/*" onChange={handleCoverUpload} className="hidden" />
+
+            {/* 아바타 사진 업로드 */}
+            <div className="flex items-center gap-3.5">
+              <div className="w-16 h-16 rounded-full overflow-hidden border border-black/15 shrink-0">
+                {profileDraft.avatarUrl ? (
+                  <img src={profileDraft.avatarUrl} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <div className={`w-full h-full ${bgSub} flex items-center justify-center text-xl font-bold`}>{userName.charAt(0)}</div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-[12px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Camera className="w-3.5 h-3.5" /> 프로필 사진 변경
+                </button>
+                {profileDraft.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setProfileDraft((p) => ({ ...p, avatarUrl: '' }))}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 text-rose-500 text-[12px] font-bold cursor-pointer"
+                  >
+                    사진 제거
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* 커버 배너 (사진 업로드 + 6종 그라데이션 프리셋) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className={`text-[12px] font-bold ${txtMuted}`}>커버 배너 꾸미기</span>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => coverInputRef.current?.click()}
+                    className="text-[11.5px] font-bold text-[#3B82F6] cursor-pointer"
+                  >
+                    배경 사진 올리기
+                  </button>
+                  {profileDraft.coverImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setProfileDraft((p) => ({ ...p, coverImageUrl: '' }))}
+                      className="text-[11.5px] font-bold text-rose-500 cursor-pointer"
+                    >
+                      초기화
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-6 gap-1.5">
+                {PROFILE_COVER_PRESETS.map((cp) => (
+                  <button
+                    key={cp.id}
+                    type="button"
+                    onClick={() => setProfileDraft((p) => ({ ...p, coverPreset: cp.id, coverImageUrl: '' }))}
+                    style={{ background: cp.css }}
+                    title={cp.label}
+                    className={`h-8 rounded-lg cursor-pointer border-2 ${
+                      !profileDraft.coverImageUrl && profileDraft.coverPreset === cp.id ? 'border-[#3B82F6] scale-105' : 'border-transparent'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* 상태 뱃지 */}
+            <div className="space-y-1.5">
+              <span className={`text-[12px] font-bold ${txtMuted} block`}>상태 뱃지</span>
+              <div className="flex flex-wrap gap-1.5">
+                {STATUS_BADGE_PRESETS.map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setProfileDraft((p) => ({ ...p, statusBadge: st }))}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                      profileDraft.statusBadge === st ? 'bg-[#0D9488] text-white' : `${bgSub} ${txtMuted}`
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <span className={`text-[12px] font-bold ${txtMuted} block mb-1`}>소속 목장 / 부서</span>
+                <input
+                  type="text"
+                  value={profileDraft.cellName || ''}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, cellName: e.target.value }))}
+                  placeholder="예: 좋은나무 청년부 / 사랑목장"
+                  className={`w-full px-3 py-2 rounded-xl text-[13px] outline-none ${bgSub} ${txtMain} select-text`}
+                />
+              </div>
+
+              <div>
+                <span className={`text-[12px] font-bold ${txtMuted} block mb-1`}>나의 인생 말씀</span>
+                <input
+                  type="text"
+                  value={profileDraft.lifeVerse || ''}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, lifeVerse: e.target.value }))}
+                  placeholder="예: 여호와는 나의 목자시니... (시 23:1)"
+                  className={`w-full px-3 py-2 rounded-xl text-[13px] outline-none ${bgSub} ${txtMain} select-text`}
+                />
+              </div>
+
+              <div>
+                <span className={`text-[12px] font-bold ${txtMuted} block mb-1`}>한 줄 소개</span>
+                <textarea
+                  rows={2}
+                  value={profileDraft.bio || ''}
+                  onChange={(e) => setProfileDraft((p) => ({ ...p, bio: e.target.value }))}
+                  placeholder="나를 소개하는 신앙 고백이나 소개를 적어주세요..."
+                  className={`w-full p-3 rounded-xl text-[13px] outline-none resize-none ${bgSub} ${txtMain} select-text`}
+                />
+              </div>
+            </div>
+
             <button
               type="button"
-              onClick={() => {
-                setMyBio(bioDraft.trim());
-                try { localStorage.setItem(`qt_ig_bio_${userName}`, bioDraft.trim()); } catch {}
-                setShowProfileEditModal(false);
-                showToast('프로필이 업데이트되었습니다.');
-              }}
+              onClick={handleSaveProfile}
               className="w-full py-2.5 rounded-xl bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[13.5px] font-bold cursor-pointer"
             >
-              저장하기
+              프로필 저장하기
             </button>
           </div>
         </div>

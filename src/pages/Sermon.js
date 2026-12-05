@@ -1,10 +1,9 @@
-// src/pages/Sermon.js (PART 1 — Ultra OCR · iOS Dark Mode Fix · Video Overlay · Handwriting & MindMap)
+// src/pages/Sermon.js (PART 1 — IndexedDB 캡처 저장 · 유튜브 타임스탬프 · GTC GRAM 공유 · 마인드맵 노트삽입 · 아카이브 연동)
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import RichTextEditor from '../components/RichTextEditor';
 import {
   createUltraOcrCanvas,
-  HandwritingToTextPad,
-  SermonMindMapView
+  HandwritingToTextPad
 } from '../components/SermonProTools';
 import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
@@ -25,6 +24,7 @@ import {
   Check,
   ChevronDown,
   ClipboardPaste,
+  Clock,
   Compass,
   ExternalLink,
   FileText,
@@ -43,6 +43,7 @@ import {
   Save,
   Search,
   Share2,
+  Sparkles,
   Target,
   Video,
   Volume2,
@@ -50,11 +51,63 @@ import {
 } from 'lucide-react';
 
 // =====================================================================
+// 0. IndexedDB 대용량 캡처 저장소 (5MB localStorage 초과 크래시 원천 차단)
+// =====================================================================
+const CAP_IDB_NAME = 'GtcSermonCapturesDB';
+const CAP_IDB_STORE = 'captures';
+
+function openCapturesIdb() {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined' || !window.indexedDB) return reject(new Error('No IDB'));
+    const req = window.indexedDB.open(CAP_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CAP_IDB_STORE)) db.createObjectStore(CAP_IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGetCaptures(key) {
+  try {
+    const db = await openCapturesIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(CAP_IDB_STORE, 'readonly');
+      const req = tx.objectStore(CAP_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : null);
+      req.onerror = () => resolve(null);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbSetCaptures(key, list) {
+  try {
+    const db = await openCapturesIdb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(CAP_IDB_STORE, 'readwrite');
+      tx.objectStore(CAP_IDB_STORE).put(list, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+}
+
+// 타임스탬프 포맷 유틸 (초 -> mm:ss)
+const formatSecondsToMMSS = (sec) => {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+};
+
+// =====================================================================
 // 암호화 유틸리티 (AES-256 표준 및 구버전 호환)
 // =====================================================================
 const CHAT_SECRET_KEY = process.env.REACT_APP_CHAT_SECRET || 'tree-secret-key-2026';
 const ENC_PREFIX_V2 = 'ENC_GTC_v2::';
-const ENC_PREFIX_V1 = 'ENC_GTC_v1::';
 
 const encryptField = (plainText) => {
   if (!plainText || typeof plainText !== 'string') return plainText;
@@ -576,6 +629,8 @@ export default function Sermon({
   const [showToolbar, setShowToolbar] = useState(false);
   const rootSermonFullscreenRef = useRef(null);
   const ytPlayerBoxRef = useRef(null);
+  const ytIframeRef = useRef(null);
+  const cinemaYtIframeRef = useRef(null);
   const cinemaPlayerBoxRef = useRef(null);
   const captureInputRef = useRef(null);
   const pasteZoneRef = useRef(null);
@@ -597,11 +652,17 @@ export default function Sermon({
     inspector: false
   });
 
-  // 실시간 음성 받아쓰기(STT) 상태
+  // 유튜브 실시간 재생 시간 및 타임스탬프 북마크
+  const [ytCurrentSec, setYtCurrentSec] = useState(0);
+  const [timestampMemoInput, setTimestampMemoInput] = useState('');
+  const videoBookmarks = Array.isArray(safeDay.videoBookmarks) ? safeDay.videoBookmarks : [];
+
+  // 실시간 음성 받아쓰기(STT) 상태 + 자동 재시작 ref
   const [isSpeechRecording, setIsSpeechRecording] = useState(false);
   const [sttTargetField, setSttTargetField] = useState('notes');
   const [sttInterimText, setSttInterimText] = useState('');
   const sermonRecRef = useRef(null);
+  const shouldKeepRecRef = useRef(false);
   const sttTargetRef = useRef('notes');
   useEffect(() => {
     sttTargetRef.current = sttTargetField;
@@ -609,7 +670,7 @@ export default function Sermon({
 
   // 전체화면 시네마 워크스테이션 & 원어·아크·말씀찾기 상태
   const [isLiveCinemaMode, setIsLiveCinemaMode] = useState(false);
-  const [cinemaHudTab, setCinemaHudTab] = useState('outline'); // 'outline' | 'apply' | 'notes' | 'handwriting' | 'mindmap'
+  const [cinemaHudTab, setCinemaHudTab] = useState('outline');
   const [isCinemaUiHidden, setIsCinemaUiHidden] = useState(false);
   const [isArcModalOpen, setIsArcModalOpen] = useState(false);
   const [arcModalInitialMode, setArcModalInitialMode] = useState('arc');
@@ -619,7 +680,7 @@ export default function Sermon({
   // 개역개정 4판 DB 로드 상태 & 본문/예시 구절 전용 조회창 상태
   const [krv4TxtDb, setKrv4TxtDb] = useState(() => (typeof window !== 'undefined' ? window.__GTC_KRV4_DB__ : null));
   const [isBibleFinderOpen, setIsBibleFinderOpen] = useState(false);
-  const [finderPurpose, setFinderPurpose] = useState('main'); // 'main' | 'example'
+  const [finderPurpose, setFinderPurpose] = useState('main');
   const [finderMode, setFinderMode] = useState('ref');
   const [finderRefInput, setFinderRefInput] = useState('');
   const [showFullChapterInFinder, setShowFullChapterInFinder] = useState(false);
@@ -645,41 +706,174 @@ export default function Sermon({
   const [crossRefs, setCrossRefs] = useState([]);
 
   // =====================================================================
-  // 유튜브 자막·적용질문 스마트 OCR 스튜디오 상태
+  // 유튜브 자막·적용질문 스마트 OCR 스튜디오 상태 (IndexedDB 저장)
   // =====================================================================
   const [isOcrStudioOpen, setIsOcrStudioOpen] = useState(false);
   const [studioDraftItem, setStudioDraftItem] = useState(null);
-  const [sermonCaptures, setSermonCaptures] = useState(() => {
-    if (Array.isArray(safeDay.sermonCaptures)) return safeDay.sermonCaptures;
-    try {
-      const saved = JSON.parse(localStorage.getItem(`sermon_captures_${date}`) || '[]');
-      return Array.isArray(saved) ? saved : [];
-    } catch {
-      return [];
-    }
-  });
+  const [sermonCaptures, setSermonCaptures] = useState([]);
   const [isCapturingScreen, setIsCapturingScreen] = useState(false);
   const [ocrLoadingId, setOcrLoadingId] = useState(null);
   const [ocrCropPreset, setOcrCropPreset] = useState('question_box');
 
+  const showToast = useCallback((msg) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast(null), 2600);
+  }, []);
+
+  // IndexedDB에서 캡처 보관함 복원 (구버전 localStorage 자동 마이그레이션 포함)
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(`sermon_captures_${date}`) || '[]');
-      setSermonCaptures(Array.isArray(safeDay.sermonCaptures) ? safeDay.sermonCaptures : saved);
-    } catch {
-      setSermonCaptures([]);
-    }
-  }, [date, safeDay.sermonCaptures]);
+    let mounted = true;
+    const key = `sermon_captures_${date}`;
+    idbGetCaptures(key).then((idbList) => {
+      if (!mounted) return;
+      if (idbList && idbList.length > 0) {
+        setSermonCaptures(idbList);
+      } else {
+        try {
+          const legacy = JSON.parse(localStorage.getItem(key) || '[]');
+          if (Array.isArray(legacy) && legacy.length > 0) {
+            setSermonCaptures(legacy);
+            idbSetCaptures(key, legacy);
+            localStorage.removeItem(key);
+          } else {
+            setSermonCaptures([]);
+          }
+        } catch {
+          setSermonCaptures([]);
+        }
+      }
+    });
+    return () => { mounted = false; };
+  }, [date]);
 
   const syncCapturesToDay = useCallback(
     (nextCaptures) => {
       setSermonCaptures(nextCaptures);
-      try {
-        localStorage.setItem(`sermon_captures_${date}`, JSON.stringify(nextCaptures));
-      } catch (_) {}
-      if (updateDay) updateDay({ sermonCaptures: nextCaptures });
+      idbSetCaptures(`sermon_captures_${date}`, nextCaptures);
+      if (updateDay) {
+        // dailyData에는 이미지 base64를 빼고 가벼운 텍스트 메타만 동기화
+        const lightMeta = nextCaptures.map(({ id, timestamp, label, ocrText }) => ({ id, timestamp, label, ocrText }));
+        updateDay({ sermonCaptureCount: lightMeta.length });
+      }
     },
     [date, updateDay]
+  );
+
+  // ★ SermonDetail(강해 아카이브) -> Sermon.js 자동 가져오기 브릿지
+  useEffect(() => {
+    try {
+      const rawDraft = localStorage.getItem('sermon_import_draft');
+      if (!rawDraft) return;
+      localStorage.removeItem('sermon_import_draft');
+      const draft = JSON.parse(rawDraft);
+      if (draft && updateDay) {
+        updateDay({
+          sermonTitle: draft.sermonTitle || safeDay.sermonTitle || '',
+          sermonPreacher: draft.sermonPreacher || safeDay.sermonPreacher || '',
+          sermonReference: draft.sermonReference || safeDay.sermonReference || '',
+          sermonPoint1: draft.sermonPoint1 || safeDay.sermonPoint1 || '',
+          sermonPoint2: draft.sermonPoint2 || safeDay.sermonPoint2 || '',
+          sermonPoint3: draft.sermonPoint3 || safeDay.sermonPoint3 || '',
+          applyQuestions: draft.applyQuestions?.length ? draft.applyQuestions : safeDay.applyQuestions,
+          sermonNotes: draft.sermonNotes ? `${safeDay.sermonNotes || ''}${draft.sermonNotes}` : safeDay.sermonNotes
+        });
+        if (draft.openMindMap) setNoteWorkspaceTab('mindmap');
+        showToast('강해 아카이브 설교가 예배노트에 자동 반영되었습니다.');
+      }
+    } catch (_) {}
+  }, [updateDay, showToast]);
+
+  // ★ 유튜브 iframe postMessage 실시간 재생 시간 수신
+  useEffect(() => {
+    const onMsg = (e) => {
+      if (typeof e.data !== 'string') return;
+      if (!e.origin.includes('youtube.com')) return;
+      try {
+        const parsed = JSON.parse(e.data);
+        if (parsed?.event === 'infoDelivery' && typeof parsed?.info?.currentTime === 'number') {
+          setYtCurrentSec(Math.floor(parsed.info.currentTime));
+        }
+      } catch (_) {}
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  const registerYoutubeListening = (iframeEl) => {
+    try {
+      iframeEl?.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+    } catch (_) {}
+  };
+
+  const seekYoutubeToSeconds = useCallback((seconds) => {
+    const sec = Math.max(0, Math.floor(Number(seconds) || 0));
+    const targetFrame = isLiveCinemaMode ? cinemaYtIframeRef.current : ytIframeRef.current;
+    try {
+      targetFrame?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func: 'seekTo', args: [sec, true] }),
+        '*'
+      );
+      targetFrame?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+        '*'
+      );
+      showToast(`영상 ${formatSecondsToMMSS(sec)} 구간으로 이동했습니다.`);
+    } catch (_) {}
+  }, [isLiveCinemaMode, showToast]);
+
+  const handleAddVideoBookmark = useCallback(() => {
+    const sec = ytCurrentSec || 0;
+    const label = timestampMemoInput.trim() || `핵심 구간 (${formatSecondsToMMSS(sec)})`;
+    const nextList = [...videoBookmarks, { id: `bm_${Date.now()}`, sec, timeLabel: formatSecondsToMMSS(sec), memo: label }];
+    if (updateDay) {
+      const prevNotes = safeDay.sermonNotes || '';
+      const chipHtml = `<p><b style="color:#2563EB;">[⏱ ${formatSecondsToMMSS(sec)}]</b> ${label}</p>`;
+      updateDay({ videoBookmarks: nextList, sermonNotes: prevNotes + chipHtml });
+    }
+    setTimestampMemoInput('');
+    showToast(`[${formatSecondsToMMSS(sec)}] 타임스탬프 북마크가 저장되었습니다.`);
+  }, [ytCurrentSec, timestampMemoInput, videoBookmarks, safeDay.sermonNotes, updateDay, showToast]);
+
+  // ★ 마인드맵 PNG -> 예배노트 본문(sermonNotes) 직접 삽입
+  const handleInsertMindMapToNote = useCallback(
+    (pngDataUrl) => {
+      if (!pngDataUrl || !updateDay) return;
+      const caption = `${safeDay.sermonTitle || '예배 설교'} 마인드맵 (${date})`;
+      const snippet = `<figure style="margin:14px 0; padding:10px; border:1px solid #cbd5e1; border-radius:12px; background:rgba(37,99,235,0.04);"><img src="${pngDataUrl}" alt="설교 마인드맵" style="max-width:100%; border-radius:8px; display:block; margin-bottom:6px;" /><figcaption style="font-size:12px; opacity:0.8;">[마인드맵 요약] ${caption}</figcaption></figure><p><br/></p>`;
+      updateDay({ sermonNotes: (safeDay.sermonNotes || '') + snippet });
+      setNoteWorkspaceTab('editor');
+      showToast('마인드맵 이미지가 설교 필기장 본문에 삽입되었습니다.');
+    },
+    [safeDay.sermonTitle, safeDay.sermonNotes, date, updateDay, showToast]
+  );
+
+  // ★ 예배노트 / 마인드맵 -> GTC GRAM 1-클릭 직통 공유
+  const handleShareToGtcGram = useCallback(
+    (imageDataUrl = null, customTitle = null) => {
+      try {
+        const title = customTitle || safeDay.sermonTitle || '주일 예배 은혜 나눔';
+        const ref = safeDay.sermonReference || '';
+        const grace = safeDay.sermonGraceLine || safeDay.sermonConviction || safeDay.sermonPoint1 || '';
+        const caption = `[예배노트 은혜 나눔]\n📖 ${title}${ref ? ` (${ref})` : ''}\n${grace ? `\n"${grace}"\n` : ''}\n#좋은나무교회 #예배노트 #말씀묵상`;
+        const draftPayload = {
+          source: 'sermon',
+          date,
+          title,
+          reference: ref,
+          caption,
+          imageDataUrl: imageDataUrl || null,
+          createdAt: Date.now()
+        };
+        localStorage.setItem('gtc_gram_draft', JSON.stringify(draftPayload));
+        showToast('GTC GRAM 공유 초안이 준비되었습니다! 피드로 이동합니다.');
+        if (setActiveScreen) {
+          setTimeout(() => setActiveScreen('gtcGram'), 450);
+        }
+      } catch (_) {
+        showToast('GTC GRAM 공유 준비 중 오류가 발생했습니다.');
+      }
+    },
+    [safeDay, date, setActiveScreen, showToast]
   );
 
   useEffect(() => {
@@ -728,11 +922,6 @@ export default function Sermon({
     if ((safeDay.sermonGraceLine || safeDay.sermonConviction || '').trim()) score += 20;
     return score;
   }, [safeDay, activeTitleStr, activeReferenceStr]);
-
-  const showToast = useCallback((msg) => {
-    setActionToast(msg);
-    setTimeout(() => setActionToast(null), 2600);
-  }, []);
 
   const handleSpacebarVerseAutoCompleteOnInput = useCallback(
     (e, fieldKey, currentVal, customSetter = null) => {
@@ -792,7 +981,7 @@ export default function Sermon({
   );
 
   // =====================================================================
-  // 고도화 OCR 실행 (createUltraOcrCanvas 사용) & 캡처 이미지 노트 직접 삽입
+  // 고도화 OCR 실행 (createUltraOcrCanvas) & 캡처 이미지 노트 삽입
   // =====================================================================
   const [touchCropBox, setTouchCropBox] = useState(null);
   const touchStartRef = useRef(null);
@@ -840,10 +1029,7 @@ export default function Sermon({
         setSermonCaptures((prev) => {
           const exists = prev.some((item) => item.id === updatedItem.id);
           const updated = exists ? prev.map((item) => (item.id === updatedItem.id ? updatedItem : item)) : [updatedItem, ...prev];
-          try {
-            localStorage.setItem(`sermon_captures_${date}`, JSON.stringify(updated));
-          } catch (_) {}
-          if (updateDay) updateDay({ sermonCaptures: updated });
+          idbSetCaptures(`sermon_captures_${date}`, updated);
           return updated;
         });
 
@@ -855,12 +1041,12 @@ export default function Sermon({
         setOcrLoadingId(null);
       }
     },
-    [ocrCropPreset, date, updateDay, showToast]
+    [ocrCropPreset, date, showToast]
   );
 
   const processCapturedCanvasToItem = useCallback(
     async (sourceCanvas, label = '자막 스캔') => {
-      const fullDataUrl = sourceCanvas.toDataURL('image/jpeg', 0.9);
+      const fullDataUrl = sourceCanvas.toDataURL('image/jpeg', 0.88);
       const { preprocessedDataUrl, croppedPreviewUrl } = createUltraOcrCanvas(
         sourceCanvas,
         OCR_CROP_REGIONS[ocrCropPreset] || OCR_CROP_REGIONS.question_box
@@ -938,7 +1124,6 @@ export default function Sermon({
     return () => window.removeEventListener('paste', handleGlobalPaste);
   }, [decodeBlobOrFileToOcr]);
 
-  // 캡처 이미지 자체를 노트에 참조 블록으로 직접 삽입
   const handleInsertCaptureImageToNotes = useCallback(
     (capItem, useFullImage = false) => {
       if (!capItem) return;
@@ -953,7 +1138,6 @@ export default function Sermon({
     [safeDay.sermonNotes, updateDay, showToast]
   );
 
-  // 마인드맵 빠른 노드 추가 핸들러
   const handleQuickAddMindMapNode = useCallback(
     (type, text) => {
       if (!text) return;
@@ -1363,6 +1547,7 @@ export default function Sermon({
   const rawTarget = globalSharedQt?.[date]?.sermon || globalSharedQt?.[date]?.sermonData?.sermon || safeDay?.sermonVideoId || safeDay?.sermonVideoUrl;
   const currentVideoId = extractVideoId ? extractVideoId(rawTarget) : rawTarget;
   const activeYoutubeId = isSp ? gisanVidId || currentVideoId : currentVideoId;
+  const ytOriginParam = typeof window !== 'undefined' ? `&origin=${encodeURIComponent(window.location.origin)}` : '';
 
   const isDark = Boolean(isDarkMode || t?.appBg?.includes('dark') || t?.appBg?.includes('101216') || t?.appBg?.includes('121212'));
 
@@ -1461,12 +1646,13 @@ export default function Sermon({
     }
   };
 
-  // 실시간 STT(음성 필기) 엔진
+  // ★ 실시간 STT(음성 필기) 엔진 — 침묵 시 자동 재시작 안정화
   const toggleSpeechRecognition = useCallback(() => {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return alert('현재 브라우저에서 음성 인식을 지원하지 않습니다.');
 
     if (isSpeechRecording) {
+      shouldKeepRecRef.current = false;
       setIsSpeechRecording(false);
       setSttInterimText('');
       if (sermonRecRef.current) {
@@ -1482,6 +1668,7 @@ export default function Sermon({
       rec.continuous = true;
       rec.interimResults = true;
       sermonRecRef.current = rec;
+      shouldKeepRecRef.current = true;
 
       rec.onresult = (ev) => {
         let finalChunk = '';
@@ -1512,14 +1699,29 @@ export default function Sermon({
         }
       };
 
+      rec.onerror = (ev) => {
+        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+          shouldKeepRecRef.current = false;
+          setIsSpeechRecording(false);
+        }
+      };
+
       rec.onend = () => {
+        if (shouldKeepRecRef.current) {
+          try {
+            rec.start();
+            return;
+          } catch (_) {}
+        }
         setIsSpeechRecording(false);
         setSttInterimText('');
         sermonRecRef.current = null;
       };
+
       rec.start();
       setIsSpeechRecording(true);
     } catch (_) {
+      shouldKeepRecRef.current = false;
       setIsSpeechRecording(false);
       setSttInterimText('');
     }
@@ -1527,13 +1729,13 @@ export default function Sermon({
 
   useEffect(() => {
     return () => {
+      shouldKeepRecRef.current = false;
       if (sermonRecRef.current) {
         try { sermonRecRef.current.stop(); } catch (_) {}
       }
     };
   }, []);
 
-  // 3색 조화 팔레트 (iOS / 저녁 다크모드 완벽 호환)
   const pageBg = isDark ? 'bg-[#0F1115]' : 'bg-[#F5F6F8]';
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
   const subSurfaceBg = isDark ? 'bg-[#20242E]' : 'bg-[#F1F3F6]';
@@ -1633,7 +1835,6 @@ export default function Sermon({
     return finderScriptureData.verses;
   }, [showFullChapterInFinder, finderScriptureData]);
 
-  // 영상 좌측 상단 [제목 · 본문 말씀] 고정 오버레이 배지
   const renderVideoTopLeftOverlay = () => {
     if (!activeTitleStr && !activeReferenceStr) return null;
     return (
@@ -1654,9 +1855,8 @@ export default function Sermon({
     <div
       ref={rootSermonFullscreenRef}
       style={{ colorScheme: isDark ? 'dark' : 'light' }}
-      className={`sermon-root flex-1 flex flex-col h-full relative font-sans overflow-hidden select-none ${pageBg} ${textMain}`}
+      className={`sermon-root flex-1 flex flex-col h-[100dvh] relative font-sans overflow-hidden select-none ${pageBg} ${textMain}`}
     >
-      {/* iOS Safari · 저녁 다크모드 글자색 반전/소실 원천 방어 스타일 */}
       <style>{`
         .sermon-root input,
         .sermon-root textarea,
@@ -1795,7 +1995,7 @@ export default function Sermon({
         >
           <div className="flex-1 overflow-y-auto w-full hide-scrollbar px-2 sm:px-5 lg:px-8 pt-3 sm:pt-5 pb-32 relative z-10 max-w-[1380px] mx-auto">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
-              {/* [좌측 5컬럼] 일자·저장 + 대형 예배 영상(좌상단 제목·본문 오버레이) + OCR 보관함 */}
+              {/* [좌측 5컬럼] 일자·저장 + 예배 영상 + 타임스탬프 북마크 + OCR 보관함 */}
               <div className="lg:col-span-5 space-y-4">
                 <div className={`${surfaceBg} px-4 py-3 rounded-2xl border ${borderClass} flex justify-between items-center gap-2`}>
                   <div className="flex items-center gap-2 min-w-0">
@@ -1888,9 +2088,11 @@ export default function Sermon({
                         {renderVideoTopLeftOverlay()}
                         {activeYoutubeId ? (
                           <iframe
+                            ref={ytIframeRef}
+                            onLoad={(e) => registerYoutubeListening(e.currentTarget)}
                             width="100%"
                             height="100%"
-                            src={`https://www.youtube.com/embed/${activeYoutubeId}?rel=0&enablejsapi=1&playsinline=1`}
+                            src={`https://www.youtube.com/embed/${activeYoutubeId}?rel=0&enablejsapi=1&playsinline=1${ytOriginParam}`}
                             title="Sermon Video"
                             frameBorder="0"
                             allow="autoplay; encrypted-media; picture-in-picture"
@@ -1940,36 +2142,79 @@ export default function Sermon({
                         )}
                       </div>
 
+                      {/* ★ 유튜브 타임스탬프 북마크 바 */}
+                      {activeYoutubeId && (
+                        <div className={`p-2.5 rounded-xl border ${borderClass} ${subSurfaceBg} space-y-2`}>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={timestampMemoInput}
+                              onChange={(e) => setTimestampMemoInput(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && handleAddVideoBookmark()}
+                              placeholder="이 구간 한 줄 메모 (엔터로 저장)"
+                              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[12px] outline-none ${surfaceBg} ${textMain}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddVideoBookmark}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>{formatSecondsToMMSS(ytCurrentSec)} 북마크</span>
+                            </button>
+                          </div>
+
+                          {videoBookmarks.length > 0 && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {videoBookmarks.map((bm) => (
+                                <div key={bm.id} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold ${bluePillClass}`}>
+                                  <button type="button" onClick={() => seekYoutubeToSeconds(bm.sec)} className="cursor-pointer">
+                                    ⏱ {bm.timeLabel} · {bm.memo}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateDay && updateDay({ videoBookmarks: videoBookmarks.filter((x) => x.id !== bm.id) })}
+                                    className="opacity-65 hover:opacity-100 cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       <div className="grid grid-cols-3 gap-1.5">
-  <button
-    type="button"
-    onClick={handleDirectTabCapture}
-    className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${amberPillClass}`}
-  >
-    <Camera className="w-3.5 h-3.5 shrink-0" />
-    <span>자막 캡처</span>
-  </button>
-  <button
-    type="button"
-    onClick={handleToggleOcrStudioModal}
-    className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${subSurfaceBg} ${textMain}`}
-  >
-    <span>{isOcrStudioOpen ? '스캔 닫기' : '스캔창'}</span>
-  </button>
-  <button
-    type="button"
-    onClick={() => enterLiveCinemaFullscreen('outline')}
-    className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${bluePillClass}`}
-  >
-    <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-    <span>워크스테이션</span>
-  </button>
-</div>
+                        <button
+                          type="button"
+                          onClick={handleDirectTabCapture}
+                          className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${amberPillClass}`}
+                        >
+                          <Camera className="w-3.5 h-3.5 shrink-0" />
+                          <span>자막 캡처</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleToggleOcrStudioModal}
+                          className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${subSurfaceBg} ${textMain}`}
+                        >
+                          <span>{isOcrStudioOpen ? '스캔 닫기' : '스캔창'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => enterLiveCinemaFullscreen('outline')}
+                          className={`py-2 px-1.5 rounded-xl text-[11.5px] sm:text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${bluePillClass}`}
+                        >
+                          <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>워크스테이션</span>
+                        </button>
+                      </div>
                     </div>
                   </section>
                 )}
 
-                {/* OCR 스캔 보관함 (캡처 이미지 노트 직접 삽입 지원) */}
+                {/* OCR 스캔 보관함 (IndexedDB 대용량 안전 저장) */}
                 <section
                   onPointerDown={(e) => e.stopPropagation()}
                   className={`${surfaceBg} rounded-2xl border ${borderClass} p-4 space-y-3 ignore-draw`}
@@ -2013,7 +2258,7 @@ export default function Sermon({
                       <ClipboardPaste className="w-4 h-4" />
                       <span>캡처 이미지 붙여넣기 (Ctrl+V) 또는 터치하여 불러오기</span>
                     </div>
-                    <p className="text-[12px] mt-0.5">고도화 Otsu 이진화 엔진으로 글자를 판독하거나 캡처 이미지를 노트에 바로 넣습니다.</p>
+                    <p className="text-[12px] mt-0.5">IndexedDB 대용량 저장으로 용량 걱정 없이 자막을 판독·보관합니다.</p>
                   </div>
 
                   {sermonCaptures.length > 0 && (
@@ -2095,7 +2340,7 @@ export default function Sermon({
                 </section>
               </div>
 
-              {/* [우측 7컬럼] 설교 정보 + 예시 구절 조회 + 3대지 + 적용질문 + 3탭 노트(에디터/펜필기/마인드맵) */}
+              {/* [우측 7컬럼] 설교 정보 + 예시 구절 조회 + 3대지 + 적용질문 + 3탭 노트 */}
               <div className="lg:col-span-7 space-y-4">
                 <section className={`${surfaceBg} rounded-2xl border ${borderClass} p-4 sm:p-5 space-y-3.5`}>
                   <div>
@@ -2154,7 +2399,6 @@ export default function Sermon({
                     </div>
                   </div>
 
-                  {/* 4대 성경 연구 툴바 (예시 성경 구절 별도 조회창 포함!) */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5 ignore-draw" onPointerDown={(e) => e.stopPropagation()}>
                     <button
                       type="button"
@@ -2203,7 +2447,6 @@ export default function Sermon({
                     </button>
                   </div>
 
-                  {/* 등록된 예시 구절 태그 모음 */}
                   {Array.isArray(safeDay.exampleRefs) && safeDay.exampleRefs.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5 ignore-draw">
                       <span className={`text-[11.5px] font-bold ${textSub}`}>예시 구절:</span>
@@ -2292,7 +2535,7 @@ export default function Sermon({
                   className={`${surfaceBg} rounded-2xl border ${borderClass} p-4 sm:p-5 space-y-3.5 ignore-draw`}
                 >
                   <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className={`text-[16px] font-bold ${textMain}`}>설교 적용 질문 & 목장 나눔</span>
+                    <span className={`text-[16px] font-bold ${textMain}`}>설교 적용 질문 &amp; 목장 나눔</span>
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -2365,7 +2608,7 @@ export default function Sermon({
                   </div>
                 </section>
 
-                {/* 4. 통합 설교 노트 워크스페이스 (텍스트 에디터 | 펜 필기 드래그 변환 | 마인드맵) */}
+                {/* 4. 통합 설교 노트 워크스페이스 (텍스트 에디터 | 펜 필기 | 마인드맵) */}
                 <section
                   onPointerDown={(e) => e.stopPropagation()}
                   className={`${surfaceBg} rounded-2xl border ${borderClass} p-4 sm:p-5 space-y-3.5 ignore-draw`}
@@ -2412,7 +2655,7 @@ export default function Sermon({
                           type="button"
                           onClick={toggleSpeechRecognition}
                           className={`px-3 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1.5 cursor-pointer ${
-                            isSpeechRecording ? 'bg-[#D97706] text-white' : 'bg-[#0D9488] text-white'
+                            isSpeechRecording ? 'bg-[#D97706] text-white animate-pulse' : 'bg-[#0D9488] text-white'
                           }`}
                         >
                           <Mic className="w-3.5 h-3.5" />
@@ -2453,16 +2696,18 @@ export default function Sermon({
 
                   {noteWorkspaceTab === 'mindmap' && (
                     <SermonMindMapPro
-  isDark={isDark}
-  safeDay={safeDay}
-  date={date}
-  updateDay={updateDay}
-  onQuickAddNode={handleQuickAddMindMapNode}
-  videoId={activeYoutubeId}
-/>
+                      isDark={isDark}
+                      safeDay={safeDay}
+                      date={date}
+                      updateDay={updateDay}
+                      onQuickAddNode={handleQuickAddMindMapNode}
+                      onInsertMindMapToNote={handleInsertMindMapToNote}
+                      onShareToGtcGram={handleShareToGtcGram}
+                      videoId={activeYoutubeId}
+                    />
                   )}
 
-                  {/* 하단 실천 결단 & 목장/기도함 연동 바 */}
+                  {/* 하단 실천 결단 & 목장/기도함/GTC GRAM 연동 바 */}
                   <div className={`pt-3 border-t ${borderClass} space-y-2.5`}>
                     <input
                       type="text"
@@ -2472,21 +2717,25 @@ export default function Sermon({
                       placeholder="오늘 나에게 주신 한 줄 은혜 고백 및 감사 선포를 입력하세요"
                       className={`w-full px-3.5 py-2.5 rounded-xl text-[14.5px] font-medium outline-none ${subSurfaceBg} ${textMain}`}
                     />
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <button type="button" onClick={inlineActionSendToTracker} className="py-2.5 px-3 rounded-xl bg-[#0D9488] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                        <Target className="w-3.5 h-3.5" />
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                      <button type="button" onClick={inlineActionSendToTracker} className="py-2.5 px-2.5 rounded-xl bg-[#0D9488] text-white text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer">
+                        <Target className="w-3.5 h-3.5 shrink-0" />
                         <span>적용 트래커</span>
                       </button>
-                      <button type="button" onClick={inlineActionSendToPrayer} className="py-2.5 px-3 rounded-xl bg-[#2563EB] text-white text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                        <HandHeart className="w-3.5 h-3.5" />
+                      <button type="button" onClick={inlineActionSendToPrayer} className="py-2.5 px-2.5 rounded-xl bg-[#2563EB] text-white text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer">
+                        <HandHeart className="w-3.5 h-3.5 shrink-0" />
                         <span>나의 기도함</span>
                       </button>
-                      <button type="button" onClick={() => handleSendDeclarationToCell(safeDay.sermonGraceLine || safeDay.sermonConviction)} className={`py-2.5 px-3 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer ${sagePillClass}`}>
-                        <span>목장 감사나눔</span>
+                      <button type="button" onClick={() => handleShareToGtcGram(null, activeTitleStr)} className="py-2.5 px-2.5 rounded-xl bg-[#E11D48] text-white text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer">
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>GTC GRAM</span>
                       </button>
-                      <button type="button" onClick={inlineActionSendToCounseling} className={`py-2.5 px-3 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer ${amberPillClass}`}>
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>1:1 나눔 요청</span>
+                      <button type="button" onClick={() => handleSendDeclarationToCell(safeDay.sermonGraceLine || safeDay.sermonConviction)} className={`py-2.5 px-2.5 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer ${sagePillClass}`}>
+                        <span>목장 감사</span>
+                      </button>
+                      <button type="button" onClick={inlineActionSendToCounseling} className={`col-span-2 sm:col-span-1 py-2.5 px-2.5 rounded-xl text-[12px] font-bold flex items-center justify-center gap-1 cursor-pointer ${amberPillClass}`}>
+                        <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>1:1 상담</span>
                       </button>
                     </div>
                   </div>
@@ -2525,14 +2774,14 @@ export default function Sermon({
         )}
       </div>
 
-      {/* 8. 스마트 OCR 스튜디오 모달 (캡처 이미지 노트 직접 삽입 버튼 포함) */}
+      {/* 8. 스마트 OCR 스튜디오 모달 */}
       {isOcrStudioOpen && !minimizedModals.ocr && (
         <div className="fixed inset-0 z-[999999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsOcrStudioOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[88vh] overflow-hidden`}>
+          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[88dvh] overflow-hidden`}>
             <div className={`flex items-center justify-between border-b ${borderClass} pb-3 shrink-0`}>
               <div>
                 <span className="text-[12px] font-bold text-[#D97706] block">PRO OCR · Otsu 자동 이진화 + 선명화</span>
-                <h3 className="text-[17px] font-bold tracking-tight">캡처 이미지 텍스트 추출 & 노트 삽입</h3>
+                <h3 className="text-[17px] font-bold tracking-tight">캡처 이미지 텍스트 추출 &amp; 노트 삽입</h3>
               </div>
               <div className="flex items-center gap-1.5">
                 <button type="button" onClick={() => setMinimizedModals((prev) => ({ ...prev, ocr: true }))} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>접기</button>
@@ -2693,7 +2942,7 @@ export default function Sermon({
       {/* 9. 본문 및 예시 성경 구절 전용 조회창 모달 */}
       {isBibleFinderOpen && !minimizedModals.finder && (
         <div className="fixed inset-0 z-[999999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => setIsBibleFinderOpen(false)}>
-          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[86vh] overflow-hidden`}>
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[86dvh] overflow-hidden`}>
             <div className={`flex items-center justify-between border-b ${borderClass} pb-3`}>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[17px] font-bold">
@@ -2820,7 +3069,7 @@ export default function Sermon({
       {/* 10. 원어 강해 인스펙터 모달 */}
       {inspectorTarget && !minimizedModals.inspector && (
         <div className="fixed inset-0 z-[999999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none" onClick={() => setInspectorTarget(null)}>
-          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[85vh] overflow-hidden`}>
+          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[85dvh] overflow-hidden`}>
             <div className={`flex justify-between items-center border-b ${borderClass} pb-3`}>
               <span className="text-[15px] font-bold text-[#2563EB]">{inspectorTarget.book} {inspectorTarget.chapter}:{inspectorTarget.verse} 원어 강해</span>
               <div className="flex items-center gap-1.5">
@@ -2900,16 +3149,22 @@ export default function Sermon({
         </div>
       )}
 
-      {/* 12. 태블릿/PC 전체화면 라이브 시네마 워크스테이션 (영상 좌상단 제목·본문 + 5탭 올인원) */}
+      {/* 12. 태블릿/PC 전체화면 라이브 시네마 워크스테이션 (iOS dvh 최적화 + 타임스탬프 연동) */}
       {isLiveCinemaMode && (
-        <div className="fixed inset-0 z-[99998] bg-[#0F1115] text-white flex flex-col lg:flex-row overflow-hidden">
-          <div className="flex-1 flex flex-col relative bg-black min-h-[40vh]">
+        <div className="fixed inset-0 z-[99998] h-[100dvh] bg-[#0F1115] text-white flex flex-col lg:flex-row overflow-hidden">
+          <div className="flex-1 flex flex-col relative bg-black min-h-[38dvh]">
             <div className={`px-4 py-3 ${surfaceBg} border-b ${borderClass} flex flex-wrap items-center justify-between gap-2 z-10`}>
               <span className={`text-[15px] font-bold truncate ${textMain}`}>
                 {activeTitleStr || '예배 설교 전체화면 워크스테이션'}
               </span>
 
               <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                {activeYoutubeId && (
+                  <button type="button" onClick={handleAddVideoBookmark} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold flex items-center gap-1 cursor-pointer ${bluePillClass}`}>
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{formatSecondsToMMSS(ytCurrentSec)}</span>
+                  </button>
+                )}
                 <button type="button" onClick={handleDirectTabCapture} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${amberPillClass}`}>자막 캡처</button>
                 <button type="button" onClick={handleToggleOcrStudioModal} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>스캔창</button>
                 <button type="button" onClick={() => handleOpenKrv4ScriptureView('', 'example')} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${sagePillClass}`}>예시구절</button>
@@ -2923,9 +3178,11 @@ export default function Sermon({
               {renderVideoTopLeftOverlay()}
               {activeYoutubeId ? (
                 <iframe
+                  ref={cinemaYtIframeRef}
+                  onLoad={(e) => registerYoutubeListening(e.currentTarget)}
                   width="100%"
                   height="100%"
-                  src={`https://www.youtube.com/embed/${activeYoutubeId}?autoplay=1&rel=0&playsinline=1`}
+                  src={`https://www.youtube.com/embed/${activeYoutubeId}?autoplay=1&rel=0&enablejsapi=1&playsinline=1${ytOriginParam}`}
                   title="Cinema Sermon Video"
                   frameBorder="0"
                   allow="autoplay; encrypted-media; picture-in-picture"
@@ -2939,7 +3196,7 @@ export default function Sermon({
           </div>
 
           {!isCinemaUiHidden && (
-            <div className={`w-full lg:w-[490px] h-[54vh] lg:h-full ${surfaceBg} border-t lg:border-t-0 lg:border-l ${borderClass} flex flex-col shrink-0`}>
+            <div className={`w-full lg:w-[490px] h-[54dvh] lg:h-full ${surfaceBg} border-t lg:border-t-0 lg:border-l ${borderClass} flex flex-col shrink-0`}>
               <div className={`px-3 py-2.5 border-b ${borderClass} flex items-center gap-1 overflow-x-auto hide-scrollbar`}>
                 {[
                   { id: 'outline', label: '3대지' },
@@ -3046,13 +3303,15 @@ export default function Sermon({
 
                 {cinemaHudTab === 'mindmap' && (
                   <SermonMindMapPro
-  isDark={isDark}
-  safeDay={safeDay}
-  date={date}
-  updateDay={updateDay}
-  onQuickAddNode={handleQuickAddMindMapNode}
-  videoId={activeYoutubeId}
-/>
+                    isDark={isDark}
+                    safeDay={safeDay}
+                    date={date}
+                    updateDay={updateDay}
+                    onQuickAddNode={handleQuickAddMindMapNode}
+                    onInsertMindMapToNote={handleInsertMindMapToNote}
+                    onShareToGtcGram={handleShareToGtcGram}
+                    videoId={activeYoutubeId}
+                  />
                 )}
               </div>
             </div>
