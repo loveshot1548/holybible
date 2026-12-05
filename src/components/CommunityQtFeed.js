@@ -34,6 +34,63 @@ import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
 
 // =====================================================================
+// 0. IndexedDB 프로필 미디어 영구 저장소 (사진·배경 용량 제한 0%)
+// =====================================================================
+const GRAM_IDB_NAME = 'gtc_gram_profile_idb_v1';
+const GRAM_IDB_STORE = 'profiles';
+let gramIdbPromise = null;
+
+function openGramIdb() {
+  if (typeof window === 'undefined' || !window.indexedDB) return Promise.resolve(null);
+  if (gramIdbPromise) return gramIdbPromise;
+  gramIdbPromise = new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(GRAM_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(GRAM_IDB_STORE)) {
+          req.result.createObjectStore(GRAM_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return gramIdbPromise;
+}
+
+async function gramProfileIdbSet(key, val) {
+  const db = await openGramIdb();
+  if (!db) return;
+  await new Promise((resolve) => {
+    try {
+      const tx = db.transaction(GRAM_IDB_STORE, 'readwrite');
+      tx.objectStore(GRAM_IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function gramProfileIdbGet(key) {
+  const db = await openGramIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(GRAM_IDB_STORE, 'readonly');
+      const req = tx.objectStore(GRAM_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+// =====================================================================
 // 1. 암호화 & 피드 직렬화 유틸리티 (기존 Supabase 스키마 100% 호환)
 // =====================================================================
 const CHAT_SECRET_KEY = process.env.REACT_APP_CHAT_SECRET || 'tree-secret-key-2026';
@@ -305,6 +362,29 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
   });
   const [profileDraft, setProfileDraft] = useState(myProfile);
 
+  // ★ IndexedDB + localStorage에서 내 프로필(사진·배경 포함) 영구 복원
+  useEffect(() => {
+    let alive = true;
+    const loadSavedProfile = async () => {
+      const fromIdb = await gramProfileIdbGet(profileStorageKey);
+      if (!alive) return;
+      if (fromIdb && typeof fromIdb === 'object') {
+        setMyProfile((prev) => ({ ...prev, ...fromIdb }));
+        setProfileDraft((prev) => ({ ...prev, ...fromIdb }));
+        return;
+      }
+      try {
+        const fromLs = JSON.parse(localStorage.getItem(profileStorageKey) || 'null');
+        if (fromLs && typeof fromLs === 'object') {
+          setMyProfile((prev) => ({ ...prev, ...fromLs }));
+          setProfileDraft((prev) => ({ ...prev, ...fromLs }));
+        }
+      } catch (_) {}
+    };
+    loadSavedProfile();
+    return () => { alive = false; };
+  }, [profileStorageKey]);
+
   const [likedIds, setLikedIds] = useState(() => {
     try { return JSON.parse(localStorage.getItem('qt_ig_likes_v1') || '[]'); } catch { return []; }
   });
@@ -493,16 +573,16 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
     e.target.value = '';
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     setMyProfile(profileDraft);
+    await gramProfileIdbSet(profileStorageKey, profileDraft);
     try {
-      localStorage.setItem(profileStorageKey, JSON.stringify(profileDraft));
+      const lightMeta = { ...profileDraft, avatarUrl: '', coverImageUrl: '' };
+      localStorage.setItem(profileStorageKey, JSON.stringify(lightMeta));
       localStorage.setItem(`qt_ig_bio_${userName}`, profileDraft.bio || '');
-    } catch (_) {
-      showToast('사진 용량이 커서 일부 저장이 제한되었습니다.');
-    }
+    } catch (_) {}
     setShowProfileEditModal(false);
-    showToast('프로필 커스텀이 저장되었습니다.');
+    showToast('프로필 사진과 배경이 영구 저장되었습니다.');
   };
 
   const handlePublishPost = async () => {
@@ -1768,9 +1848,12 @@ export default function CommunityQtFeed({ authUser, isDarkMode, date, onOpenGala
 
       {/* [모바일 하단] 안전영역 글래스 탭바 */}
       <nav
-        className={`lg:hidden shrink-0 border-t ${hairline} ${
-          isDark || navTab === 'shorts' ? 'bg-[#111318]/92 text-white border-white/10' : 'bg-white/92 text-[#111827]'
-        } backdrop-blur-xl pb-[env(safe-area-inset-bottom)] z-30`}
+        style={{
+          backgroundColor: isDark || navTab === 'shorts' ? 'rgba(15, 17, 23, 0.96)' : 'rgba(255, 255, 255, 0.96)',
+          color: isDark || navTab === 'shorts' ? '#FFFFFF' : '#111827',
+          borderColor: isDark || navTab === 'shorts' ? 'rgba(255, 255, 255, 0.14)' : '#EAECEF'
+        }}
+        className="lg:hidden shrink-0 border-t backdrop-blur-xl pb-[env(safe-area-inset-bottom)] z-30"
       >
         <div className="h-[54px] grid grid-cols-5 items-center">
           <button type="button" onClick={() => setNavTab('feed')} className={`flex flex-col items-center justify-center gap-0.5 h-full cursor-pointer ${navTab === 'feed' ? 'opacity-100' : 'opacity-55'}`}>

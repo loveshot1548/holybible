@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 
 // =====================================================================
-// ✒️ 하이엔드 아카데믹 라인 아이콘
+// 하이엔드 아카데믹 라인 아이콘
 // =====================================================================
 const StrokeW = "2.2";
 const IconArrowLeft = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-5 h-5"><path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" /></svg>;
@@ -13,7 +13,7 @@ const IconTrash = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} s
 const IconDownload = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" /></svg>;
 
 // =====================================================================
-// 🎨 물리 텍스처 기반 리얼 브러시 엔진 (만년필 / 연필 / 목탄 / 붓펜 / 볼펜 / 직선자)
+// 물리 텍스처 기반 리얼 브러시 엔진 (만년필 / 연필 / 목탄 / 붓펜 / 볼펜 / 직선자)
 // =====================================================================
 const resolveAdaptiveColor = (color, isDark) => {
   if (!color) return isDark ? '#F8FAFC' : '#1E293B';
@@ -37,7 +37,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
 
   const resolvedColor = resolveAdaptiveColor(color, isDark);
 
-  // ── 1) 지우개 (Eraser) ──
+  // 1) 지우개
   if (tool === 'eraser') {
     ctx.globalCompositeOperation = 'destination-out';
     ctx.lineWidth = Math.max(12, size * 5.5);
@@ -51,7 +51,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
     return;
   }
 
-  // ── 2) 직선 자 모드 (Ruler Snap Line) ──
+  // 2) 직선 자 모드
   if (isRulerLine && points.length >= 2) {
     const first = points[0];
     const last = points[points.length - 1];
@@ -65,7 +65,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
     return;
   }
 
-  // ── 3) 만년필 (Calligraphy Fountain Pen — 45도 닙 각도 & 필속 감응 굵기) ──
+  // 3) 만년필
   if (tool === 'fountain') {
     ctx.strokeStyle = resolvedColor;
     ctx.fillStyle = resolvedColor;
@@ -101,7 +101,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
     return;
   }
 
-  // ── 4) 미술 연필 (Graphite Pencil — 종이 요철에 긁히는 실제 흑연 입자 텍스처) ──
+  // 4) 미술 연필
   if (tool === 'pencil') {
     ctx.fillStyle = resolvedColor;
     ctx.strokeStyle = resolvedColor;
@@ -143,7 +143,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
     return;
   }
 
-  // ── 5) 목탄 / 크레용 (Charcoal / Crayon — 거친 드라이 브러시 파스텔 질감) ──
+  // 5) 목탄 / 크레용
   if (tool === 'charcoal' || tool === 'marker') {
     ctx.fillStyle = resolvedColor;
     const spreadW = Math.max(4, size * 2.1);
@@ -177,7 +177,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
     return;
   }
 
-  // ── 6) 수채 붓펜 (Watercolor Brush Pen — 필압 테이퍼링 붓터치) ──
+  // 6) 수채 붓펜
   if (tool === 'brush') {
     ctx.strokeStyle = resolvedColor;
     ctx.shadowColor = resolvedColor;
@@ -209,7 +209,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
     return;
   }
 
-  // ── 7) 시그니처 볼펜 (Smooth Ballpoint Pen — 2차 베지에 곡선 스무딩) ──
+  // 7) 시그니처 볼펜
   ctx.strokeStyle = resolvedColor;
   ctx.lineWidth = size;
   ctx.globalAlpha = 1.0;
@@ -237,7 +237,7 @@ export const renderRealTextureStroke = (ctx, stroke, isDark) => {
 };
 
 // =====================================================================
-// 🖍️ [무중첩 형광펜 전용 렌더러]
+// 무중첩 형광펜 전용 렌더러
 // =====================================================================
 export const renderHighlighterPath = (ctx, stroke) => {
   const { color, size = 4, points } = stroke;
@@ -274,8 +274,7 @@ export const renderHighlighterPath = (ctx, stroke) => {
 };
 
 // =====================================================================
-// 🖋️ iPadOS PencilKit 급 초정밀 3D 셰이딩 SVG 필기구 렌더러
-// (원통형 입체 명암, 금속 반사광, 실제 펜촉 디테일 100% 재현)
+// iPadOS PencilKit 급 초정밀 3D 셰이딩 SVG 필기구 렌더러
 // =====================================================================
 const RealisticPencilKitSVG = ({ type, activeColor }) => {
   return (
@@ -284,7 +283,6 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
       className="w-[24px] sm:w-[27px] h-[72px] overflow-visible drop-shadow-[0_3px_5px_rgba(0,0,0,0.16)] select-none pointer-events-none"
     >
       <defs>
-        {/* 공통 3D 원통형 화이트/실버 바디 그라데이션 */}
         <linearGradient id="pkBodyGrad" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#E4E4E7" />
           <stop offset="28%" stopColor="#FFFFFF" />
@@ -293,7 +291,6 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
           <stop offset="100%" stopColor="#A1A1AA" />
         </linearGradient>
 
-        {/* 금속 크롬 닙(만년필/볼펜 캡) 그라데이션 */}
         <linearGradient id="pkChromeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor="#F8FAFC" />
           <stop offset="35%" stopColor="#CBD5E1" />
@@ -301,7 +298,6 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
           <stop offset="100%" stopColor="#334155" />
         </linearGradient>
 
-        {/* 연필 나무 결 원추형 그라데이션 */}
         <linearGradient id="pkWoodGrad" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#D4A373" />
           <stop offset="35%" stopColor="#FAEDCD" />
@@ -309,7 +305,6 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
           <stop offset="100%" stopColor="#BC8A5F" />
         </linearGradient>
 
-        {/* 지우개 핑크 러버 3D 그라데이션 */}
         <linearGradient id="pkPinkRubber" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#F472B6" />
           <stop offset="30%" stopColor="#FBCFE8" />
@@ -317,7 +312,6 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
           <stop offset="100%" stopColor="#BE185D" />
         </linearGradient>
 
-        {/* 반투명 아크릴 자 그라데이션 */}
         <linearGradient id="pkRulerGlass" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="rgba(255,255,255,0.88)" />
           <stop offset="50%" stopColor="rgba(241,245,249,0.95)" />
@@ -325,53 +319,38 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
         </linearGradient>
       </defs>
 
-      {/* 1. 형광펜 (Chisel Tip Highlighter) */}
       {type === 'highlighter' && (
         <g>
-          {/* 사선 치즐 팁 */}
           <path d="M9 14 L19 9 L20 22 L8 22 Z" fill={activeColor} />
           <path d="M9 14 L13 12 L13.5 22 L8 22 Z" fill="rgba(255,255,255,0.35)" />
-          {/* 팁 홀더 넥 */}
           <path d="M7 22 L21 22 L22.5 29 L5.5 29 Z" fill="#D4D4D8" />
-          {/* 두꺼운 원통형 바디 */}
           <rect x="4.5" y="28" width="19" height="56" rx="2" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
-          {/* 컬러 캡슐 링 */}
           <rect x="7.5" y="36" width="13" height="5.5" rx="2.75" fill={activeColor} />
           <rect x="7.5" y="36" width="13" height="2" rx="1" fill="rgba(255,255,255,0.4)" />
         </g>
       )}
 
-      {/* 2. 지우개 (Pink Rubber Eraser) */}
       {type === 'eraser' && (
         <g>
-          {/* 핑크 고무 헤드 */}
           <path d="M5 32 C5 26, 23 26, 23 32 L23 48 L5 48 Z" fill="url(#pkPinkRubber)" />
           <path d="M7 29.5 C10 27.5, 18 27.5, 21 29.5" stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" fill="none" strokeLinecap="round" />
-          {/* 메탈 밴드 */}
           <rect x="4.5" y="46" width="19" height="3" fill="#CBD5E1" />
-          {/* 화이트 슬리브 바디 */}
           <rect x="4.5" y="48" width="19" height="36" rx="1.5" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
           <rect x="8" y="56" width="12" height="2.5" rx="1.2" fill="#E4E4E7" />
         </g>
       )}
 
-      {/* 3. 미술 연필 (Graphite Wood Pencil) */}
       {type === 'pencil' && (
         <g>
-          {/* 깎인 나무 원추 */}
           <path d="M14 9 L21.5 29 L6.5 29 Z" fill="url(#pkWoodGrad)" />
-          {/* 흑연 심 (뾰족한 팁) */}
           <path d="M14 9 L16.8 16.5 C15 17.5, 13 17.5, 11.2 16.5 Z" fill={activeColor} />
           <path d="M14 9 L14.8 16.8 L12.5 16.5 Z" fill="rgba(255,255,255,0.28)" />
-          {/* 물결형 나무 경계선 */}
           <path d="M6.5 29 Q10.2 27.2 14 29 Q17.8 27.2 21.5 29 L21.5 84 L6.5 84 Z" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
-          {/* 컬러 띠 & 실버 링 */}
           <rect x="6.5" y="34" width="15" height="4.5" fill={activeColor} />
           <rect x="6.5" y="40" width="15" height="1.5" fill="#A1A1AA" />
         </g>
       )}
 
-      {/* 4. 직선 자 (Precision Acrylic Ruler) */}
       {type === 'ruler' && (
         <g>
           <rect
@@ -384,9 +363,7 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
             stroke={activeColor === '#FACC15' ? '#F59E0B' : '#94A3B8'}
             strokeWidth={activeColor === '#FACC15' ? '1.5' : '0.8'}
           />
-          {/* 세로 하이라이트 결 */}
           <rect x="6" y="15" width="2.5" height="68" fill="rgba(255,255,255,0.65)" />
-          {/* 정밀 눈금 마킹 */}
           {[22, 27, 32, 37, 42, 47, 52, 57, 62, 67, 72, 77].map((yPos, idx) => (
             <line
               key={yPos}
@@ -402,71 +379,48 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
         </g>
       )}
 
-      {/* 5. 시그니처 볼펜 / 파인라이너 (Precision Ballpoint Pen) */}
       {type === 'pen' && (
         <g>
-          {/* 파인라이너 니들 팁 */}
           <rect x="12.8" y="9" width="2.4" height="5.5" rx="1.2" fill={activeColor} />
-          {/* 메탈 팁 하우징 */}
           <path d="M11.5 14 L16.5 14 L18 22 L10 22 Z" fill="url(#pkChromeGrad)" />
-          {/* 테이퍼드 콘 */}
           <path d="M10 22 L18 22 L21 31 L7 31 Z" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.4" />
-          {/* 메인 원통 바디 */}
           <rect x="7" y="31" width="14" height="53" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
-          {/* 컬러 스트라이프 */}
           <rect x="7" y="36" width="14" height="5" fill={activeColor} />
           <rect x="7" y="42.5" width="14" height="1.5" fill={activeColor} opacity="0.6" />
-          {/* 바디 광택 하이라이트 */}
           <rect x="9.5" y="31" width="2.2" height="53" fill="rgba(255,255,255,0.65)" />
         </g>
       )}
 
-      {/* 6. 목탄 / 크레용 (Artist Crayon / Pastel) */}
       {type === 'charcoal' && (
         <g>
-          {/* 뭉툭하고 부드러운 크레용 팁 */}
           <path d="M11.5 12 C12.5 10.5, 15.5 10.5, 16.5 12 L20.5 26 L7.5 26 Z" fill={activeColor} />
           <path d="M12.2 11.5 L14.5 26 L9.5 26 Z" fill="rgba(255,255,255,0.28)" />
-          {/* 크레용 넥 */}
-          <rect x="7.5" y="26" width="13" height="4" fill={activeColor} brightness="0.9" />
-          {/* 페이퍼 랩 바디 */}
+          <rect x="7.5" y="26" width="13" height="4" fill={activeColor} />
           <rect x="6.5" y="29" width="15" height="55" rx="1" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
-          {/* 크레용 시그니처 이중 줄무늬 */}
           <rect x="6.5" y="34" width="15" height="3.5" fill={activeColor} />
           <rect x="6.5" y="39.5" width="15" height="1.8" fill={activeColor} />
           <rect x="9" y="30" width="2.5" height="54" fill="rgba(255,255,255,0.5)" />
         </g>
       )}
 
-      {/* 7. 만년필 (Classic Fountain Pen) */}
       {type === 'fountain' && (
         <g>
-          {/* 다이아몬드 형태 메탈 만년필 촉(Nib) */}
           <path d="M14 7 L20 18 L17.5 27 L10.5 27 L8 18 Z" fill="url(#pkChromeGrad)" stroke="#475569" strokeWidth="0.5" />
-          {/* 닙 슬릿(Slit) 및 숨구멍(Breather Hole) */}
           <line x1="14" y1="7.5" x2="14" y2="19" stroke="#1E293B" strokeWidth="0.9" />
           <circle cx="14" cy="19.5" r="1.4" fill="#1E293B" />
-          {/* 닙 끝에 맺힌 현재 잉크 컬러 포인트 */}
           <path d="M14 7 L16.2 11.5 L11.8 11.5 Z" fill={activeColor} opacity="0.85" />
-          {/* 메탈 칼라 링 */}
           <rect x="8.5" y="27" width="11" height="3.5" rx="0.8" fill="url(#pkChromeGrad)" />
-          {/* 만년필 배럴 바디 */}
           <rect x="6.5" y="30" width="15" height="54" rx="1" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
-          {/* 잉크 컬러 인디케이터 링 */}
           <rect x="6.5" y="35" width="15" height="4.5" fill={activeColor} />
           <rect x="9" y="30" width="2.5" height="54" fill="rgba(255,255,255,0.6)" />
         </g>
       )}
 
-      {/* 8. 수채 붓펜 (Watercolor Brush Marker) */}
       {type === 'brush' && (
         <g>
-          {/* 유려하게 휘어지는 붓모(Flexible Bristle Tip) */}
           <path d="M14 7 C16.5 12, 19.5 18, 19.5 25 L8.5 25 C8.5 18, 11.5 12, 14 7 Z" fill={activeColor} />
           <path d="M14 7 C14.5 12, 15.5 18, 15.5 25 L11 25 C11 18, 12.5 12, 14 7 Z" fill="rgba(255,255,255,0.3)" />
-          {/* 골드/실버 페룰(Ferrule) 링 */}
           <rect x="7.5" y="25" width="13" height="4.5" fill="url(#pkChromeGrad)" />
-          {/* 붓펜 원통 바디 */}
           <rect x="6.5" y="29" width="15" height="55" rx="1.5" fill="url(#pkBodyGrad)" stroke="#D4D4D8" strokeWidth="0.5" />
           <rect x="6.5" y="34" width="15" height="6" fill={activeColor} />
           <rect x="9" y="29" width="2.5" height="55" fill="rgba(255,255,255,0.6)" />
@@ -476,9 +430,6 @@ const RealisticPencilKitSVG = ({ type, activeColor }) => {
   );
 };
 
-// =====================================================================
-// 🧰 두 번째 캡처(malssumgirok / iPadOS PencilKit) 스타일 입체 브러시 도구 정의
-// =====================================================================
 const PENCILKIT_BRUSHES = [
   { id: 'highlighter', label: '형광펜', defaultColor: '#FACC15' },
   { id: 'eraser', label: '지우개', defaultColor: '#F472B6' },
@@ -491,14 +442,26 @@ const PENCILKIT_BRUSHES = [
 ];
 
 const QUICK_DOT_COLORS = [
-  '#1E293B', // 딥 블랙
-  '#3B82F6', // 로얄 블루
-  '#10B981', // 에메랄드 그린
-  '#FACC15', // 형광 옐로우
-  '#EF4444'  // 코랄 레드
+  '#1E293B',
+  '#3B82F6',
+  '#10B981',
+  '#FACC15',
+  '#EF4444'
 ];
 
-export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSidebarOpen, isSidebarOpen }) {
+export default function GeneralNote({
+  t,
+  isDarkMode,
+  setActiveScreen,
+  setIsSidebarOpen,
+  isSidebarOpen,
+  date,
+  generalNotes = [],
+  setGeneralNotes,
+  currentGenNoteId,
+  setCurrentGenNoteId,
+  openModal
+}) {
   const isDark = t?.appBg?.includes('dark') || t?.appBg?.includes('121212') || isDarkMode;
 
   const ui = {
@@ -514,7 +477,12 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
   const isDrawingRef = useRef(false);
   const currentPointsRef = useRef([]);
 
+  const activeNote = (Array.isArray(generalNotes) ? generalNotes : []).find((n) => n.id === currentGenNoteId) || null;
+  const [noteTitle, setNoteTitle] = useState(activeNote?.title || '');
+  const [toastMsg, setToastMsg] = useState('');
+
   const [strokes, setStrokes] = useState(() => {
+    if (activeNote?.strokes && Array.isArray(activeNote.strokes)) return activeNote.strokes;
     try {
       const saved = localStorage.getItem('gt_general_note_vector_strokes_v3');
       return saved ? JSON.parse(saved) : [];
@@ -531,13 +499,70 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
   const [paperStyle, setPaperStyle] = useState('line');
   const [showSizePopover, setShowSizePopover] = useState(false);
 
+  const showToast = useCallback((msg) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 2200);
+  }, []);
+
   const triggerHaptic = useCallback((pattern = 10) => {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate(pattern); } catch (_) {}
     }
   }, []);
 
-  // 🌟 전체 캔버스 60FPS 렌더링 (형광펜 무중첩 레이어 합성 + 일반 브러시 텍스처 합성)
+  // 목록에서 노트 선택 시 제목·필기 내용 즉시 불러오기
+  useEffect(() => {
+    const found = (Array.isArray(generalNotes) ? generalNotes : []).find((n) => n.id === currentGenNoteId) || null;
+    setNoteTitle(found?.title || '');
+    if (found?.strokes && Array.isArray(found.strokes)) {
+      setStrokes(found.strokes);
+      setRedoStack([]);
+    }
+  }, [currentGenNoteId]);
+
+  const handleSaveToNoteList = () => {
+    if (!setGeneralNotes) return;
+    const nowStr = new Date().toLocaleDateString('ko-KR');
+    const titleToSave = noteTitle.trim() || `${date || nowStr} 자유 말씀 노트`;
+    const previewImg = canvasRef.current ? canvasRef.current.toDataURL('image/png') : '';
+
+    if (activeNote) {
+      const next = generalNotes.map((n) =>
+        n.id === activeNote.id
+          ? { ...n, title: titleToSave, content: `[손필기 ${strokes.length}획]`, strokes, previewImg, updatedAt: nowStr }
+          : n
+      );
+      setGeneralNotes(next);
+      try { localStorage.setItem('general_notes', JSON.stringify(next)); } catch (_) {}
+    } else {
+      const newId = Date.now();
+      const newNote = {
+        id: newId,
+        title: titleToSave,
+        content: `[손필기 ${strokes.length}획]`,
+        strokes,
+        previewImg,
+        updatedAt: nowStr
+      };
+      const next = [newNote, ...(Array.isArray(generalNotes) ? generalNotes : [])];
+      setGeneralNotes(next);
+      if (setCurrentGenNoteId) setCurrentGenNoteId(newId);
+      try { localStorage.setItem('general_notes', JSON.stringify(next)); } catch (_) {}
+    }
+    triggerHaptic(18);
+    showToast('자유 말씀 노트가 목록에 저장되었습니다.');
+  };
+
+  const handleCreateNewNote = () => {
+    if (setCurrentGenNoteId) setCurrentGenNoteId(null);
+    setNoteTitle('');
+    setStrokes([]);
+    setRedoStack([]);
+    try { localStorage.removeItem('gt_general_note_vector_strokes_v3'); } catch (_) {}
+    showToast('새 자유 말씀 노트를 열었습니다.');
+  };
+
+  // 전체 캔버스 60FPS 렌더링
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -559,9 +584,8 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
       });
     }
 
-    // 1단계: 형광펜 스트로크들만 오프스크린 버퍼에 중첩 없이 단일 레이어로 플래트닝
-    const hlStrokes = allStrokes.filter(s => s.tool === 'highlighter' || s.tool === 'eraser');
-    const hasHighlighters = allStrokes.some(s => s.tool === 'highlighter');
+    const hlStrokes = allStrokes.filter((s) => s.tool === 'highlighter' || s.tool === 'eraser');
+    const hasHighlighters = allStrokes.some((s) => s.tool === 'highlighter');
 
     if (hasHighlighters) {
       if (!hlOffscreenRef.current) {
@@ -577,7 +601,7 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
       hlCtx.clearRect(0, 0, hlCanvas.width, hlCanvas.height);
       hlCtx.scale(dpr, dpr);
 
-      hlStrokes.forEach(s => {
+      hlStrokes.forEach((s) => {
         if (s.tool === 'highlighter') {
           renderHighlighterPath(hlCtx, s);
         } else if (s.tool === 'eraser') {
@@ -593,8 +617,7 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
       ctx.restore();
     }
 
-    // 2단계: 일반 필기구를 형광펜 위에 선명하게 렌더링
-    allStrokes.forEach(s => {
+    allStrokes.forEach((s) => {
       if (s.tool === 'highlighter') return;
       renderRealTextureStroke(ctx, s, isDark);
     });
@@ -686,7 +709,7 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
         isRulerLine: isRulerMode,
         points: finalPoints
       };
-      setStrokes(prev => [...prev, newStroke]);
+      setStrokes((prev) => [...prev, newStroke]);
       setRedoStack([]);
     }
     currentPointsRef.current = [];
@@ -696,16 +719,16 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
     if (strokes.length === 0) return;
     triggerHaptic(15);
     const last = strokes[strokes.length - 1];
-    setRedoStack(prev => [...prev, last]);
-    setStrokes(prev => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev, last]);
+    setStrokes((prev) => prev.slice(0, -1));
   };
 
   const handleRedo = () => {
     if (redoStack.length === 0) return;
     triggerHaptic(15);
     const last = redoStack[redoStack.length - 1];
-    setRedoStack(prev => prev.slice(0, -1));
-    setStrokes(prev => [...prev, last]);
+    setRedoStack((prev) => prev.slice(0, -1));
+    setStrokes((prev) => [...prev, last]);
   };
 
   const handleClearAll = () => {
@@ -732,7 +755,7 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
     ctx.drawImage(canvas, 0, 0);
 
     const link = document.createElement('a');
-    link.download = `묵상노트_${new Date().toISOString().slice(0, 10)}.png`;
+    link.download = `${noteTitle.trim() || '묵상노트'}_${new Date().toISOString().slice(0, 10)}.png`;
     link.href = exportCanvas.toDataURL('image/png');
     link.click();
   };
@@ -770,25 +793,60 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
 
   return (
     <div className={`flex-1 flex flex-col h-full pointer-events-auto font-sans relative ${ui.bgApp} overflow-hidden select-none touch-none`}>
-      
-      {/* 1. 상단 심플 헤더 */}
-      <header className={`shrink-0 px-3 sm:px-5 py-2.5 flex items-center justify-between border-b ${ui.border} bg-white/85 dark:bg-[#14161B]/90 backdrop-blur-md z-30`}>
-        <div className="flex items-center gap-2 min-w-0">
-          <button 
-            onClick={() => setActiveScreen('home')} 
+      {toastMsg && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[200] px-4 py-2 rounded-full bg-slate-900 text-white text-[12px] font-bold shadow-lg whitespace-nowrap">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* 1. 상단 헤더 (제목 · 새 노트 · 목록 · 저장 · 용지) */}
+      <header className={`shrink-0 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 border-b ${ui.border} bg-white/85 dark:bg-[#14161B]/90 backdrop-blur-md z-30`}>
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => setActiveScreen('home')}
             className={`p-1.5 rounded-xl ${ui.textSub} hover:${ui.textMain} hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer shrink-0`}
             title="홈으로 돌아가기"
           >
             <IconArrowLeft />
           </button>
-          <h1 className={`text-[15px] sm:text-[16px] font-black tracking-tight ${ui.textMain} truncate`}>
-            자유 말씀 노트
-          </h1>
+
+          <input
+            type="text"
+            value={noteTitle}
+            onChange={(e) => setNoteTitle(e.target.value)}
+            placeholder="자유 말씀 노트 제목..."
+            className={`flex-1 min-w-[110px] max-w-[240px] px-2.5 py-1 rounded-lg text-[13px] font-bold bg-black/5 dark:bg-white/10 outline-none select-text ${ui.textMain}`}
+          />
+
+          <button
+            type="button"
+            onClick={() => openModal && openModal('generalNoteHistory')}
+            className="px-2.5 py-1 rounded-lg bg-blue-600/15 text-blue-600 dark:text-blue-400 text-[11.5px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            목록 ({(generalNotes || []).length})
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSaveToNoteList}
+            className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11.5px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            저장
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCreateNewNote}
+            className={`px-2 py-1 rounded-lg border ${ui.border} ${ui.textSub} hover:${ui.textMain} text-[11.5px] font-bold cursor-pointer whitespace-nowrap shrink-0`}
+          >
+            + 새 노트
+          </button>
         </div>
 
-        {/* 우측: 용지 선택 + 전체삭제 + 저장 + 메뉴 */}
+        {/* 우측: 용지 선택 + 전체삭제 + PNG 저장 + 메뉴 */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center bg-black/5 dark:bg-white/5 p-0.5 rounded-xl border border-black/5 dark:border-white/10 text-[11px] font-bold">
+          <div className="hidden sm:flex items-center bg-black/5 dark:bg-white/5 p-0.5 rounded-xl border border-black/5 dark:border-white/10 text-[11px] font-bold">
             {[
               { id: 'dot', label: '도트' },
               { id: 'line', label: '유선' },
@@ -797,6 +855,7 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
             ].map((p) => (
               <button
                 key={p.id}
+                type="button"
                 onClick={() => { triggerHaptic(10); setPaperStyle(p.id); }}
                 className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
                   paperStyle === p.id
@@ -810,6 +869,7 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
           </div>
 
           <button
+            type="button"
             onClick={handleClearAll}
             disabled={strokes.length === 0}
             className={`p-2 rounded-xl border ${ui.border} ${ui.textSub} hover:text-rose-500 disabled:opacity-30 cursor-pointer`}
@@ -818,7 +878,8 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
             <IconTrash />
           </button>
 
-          <button 
+          <button
+            type="button"
             onClick={handleExportImage}
             className="p-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs flex items-center gap-1 cursor-pointer shadow-xs active:scale-95 transition-all"
             title="이미지로 저장"
@@ -826,8 +887,9 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
             <IconDownload />
           </button>
 
-          <button 
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)} 
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
             className={`p-1.5 rounded-xl ${ui.textSub} hover:${ui.textMain} md:hidden cursor-pointer`}
           >
             <IconMenu />
@@ -837,14 +899,14 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
 
       {/* 2. 메인 뷰포트: 노트북 프레임 + 드로잉 캔버스 */}
       <div className="flex-1 relative w-full h-full p-2 sm:p-4 pb-[98px] overflow-hidden flex flex-col">
-        <div 
-          ref={containerRef} 
+        <div
+          ref={containerRef}
           style={getPaperBackgroundStyle()}
           className={`flex-1 relative w-full h-full rounded-[24px] shadow-inner border ${ui.border} overflow-hidden touch-none cursor-crosshair`}
         >
           {isRulerMode && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-full bg-amber-500/90 text-slate-950 text-[11px] font-black shadow-md pointer-events-none">
-              📏 직선자 반듯하게 긋기 모드 켜짐 (자 아이콘 터치 시 해제)
+              직선자 반듯하게 긋기 모드 켜짐 (자 아이콘 터치 시 해제)
             </div>
           )}
 
@@ -860,24 +922,23 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
         </div>
       </div>
 
-      {/* ===================================================================== */}
-      {/* 🧰 3. 하단 iPadOS PencilKit 스타일 플로팅 3D 브러시 & 컬러 도크 */}
-      {/* ===================================================================== */}
+      {/* 3. 하단 iPadOS PencilKit 스타일 플로팅 3D 브러시 & 컬러 도크 */}
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[130] w-[96vw] max-w-[490px] pointer-events-auto select-none flex flex-col items-center">
-        
-        {/* 굵기(Size) 조절 팝오버 (선택된 펜을 한 번 더 터치하면 열림) */}
         {showSizePopover && (
-          <div className={`mb-2.5 px-4 py-2.5 rounded-2xl shadow-2xl border backdrop-blur-2xl flex items-center gap-3 animate-fade-in ${
+          <div className={`mb-2.5 px-4 py-2.5 rounded-2xl shadow-2xl border backdrop-blur-2xl flex items-center gap-3 ${
             isDark ? 'bg-[#1E2028]/95 border-white/15 text-white' : 'bg-white/95 border-stone-300 text-stone-800'
           }`}>
             <span className="text-[11px] font-black whitespace-nowrap">
-              {PENCILKIT_BRUSHES.find(b => b.id === currentTool)?.label || '브러시'} 굵기
+              {PENCILKIT_BRUSHES.find((b) => b.id === currentTool)?.label || '브러시'} 굵기
             </span>
-            <input 
-              type="range" min="1" max="18" step="0.5"
-              value={strokeWidth} 
-              onChange={(e) => setStrokeWidth(Number(e.target.value))} 
-              className="w-28 accent-slate-900 dark:accent-amber-400 cursor-pointer h-1.5" 
+            <input
+              type="range"
+              min="1"
+              max="18"
+              step="0.5"
+              value={strokeWidth}
+              onChange={(e) => setStrokeWidth(Number(e.target.value))}
+              className="w-28 accent-slate-900 dark:accent-amber-400 cursor-pointer h-1.5"
             />
             <span className="text-[11px] font-mono font-bold w-9 text-right">{strokeWidth.toFixed(1)}</span>
             <button
@@ -890,15 +951,11 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
           </div>
         )}
 
-        {/* 메인 알약형 플로팅 펜슬 케이스 */}
         <div
           className={`w-full h-[72px] px-3 sm:px-4 rounded-full shadow-[0_14px_40px_rgba(0,0,0,0.16)] border backdrop-blur-2xl flex items-center justify-between gap-1.5 sm:gap-2 overflow-hidden ${
-            isDark
-              ? 'bg-[#1D1F27]/95 border-white/15'
-              : 'bg-[#FAF9F5]/95 border-stone-300/80'
+            isDark ? 'bg-[#1D1F27]/95 border-white/15' : 'bg-[#FAF9F5]/95 border-stone-300/80'
           }`}
         >
-          {/* 좌측: Undo & Redo 원형 소프트 버튼 */}
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -924,13 +981,15 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
             </button>
           </div>
 
-          {/* 중앙: 초정밀 3D SVG 펜슬 세트 (선택 시 부드럽게 솟아오름) */}
           <div className="flex items-end justify-center gap-1 sm:gap-1.5 h-full pt-2 flex-1 min-w-0 overflow-x-auto hide-scrollbar">
             {PENCILKIT_BRUSHES.map((bItem) => {
               const isSelected = bItem.id === 'ruler' ? isRulerMode : currentTool === bItem.id;
-              const activeTipHex = isSelected && bItem.id !== 'eraser' && bItem.id !== 'ruler'
-                ? resolveAdaptiveColor(strokeColor, false)
-                : (bItem.id === 'ruler' && isRulerMode ? '#FACC15' : bItem.defaultColor);
+              const activeTipHex =
+                isSelected && bItem.id !== 'eraser' && bItem.id !== 'ruler'
+                  ? resolveAdaptiveColor(strokeColor, false)
+                  : bItem.id === 'ruler' && isRulerMode
+                  ? '#FACC15'
+                  : bItem.defaultColor;
 
               return (
                 <button
@@ -962,7 +1021,6 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
             })}
           </div>
 
-          {/* 우측: 2×3 컬러 팔레트 도트 + 무지개 컬러피커 */}
           <div className="grid grid-cols-3 gap-1.5 pl-2.5 border-l border-stone-300/70 dark:border-white/10 shrink-0 items-center">
             {QUICK_DOT_COLORS.map((hex) => {
               const isSelectedColor = strokeColor.toUpperCase() === hex.toUpperCase();
@@ -977,15 +1035,12 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
                   }}
                   style={{ backgroundColor: hex }}
                   className={`w-[18px] h-[18px] rounded-full cursor-pointer transition-all ${
-                    isSelectedColor
-                      ? 'scale-120 ring-2 ring-offset-2 ring-blue-500 shadow-sm'
-                      : 'opacity-90 hover:opacity-100 hover:scale-110'
+                    isSelectedColor ? 'scale-120 ring-2 ring-offset-2 ring-blue-500 shadow-sm' : 'opacity-90 hover:opacity-100 hover:scale-110'
                   }`}
                 />
               );
             })}
 
-            {/* 6번째 도트: 무지개 커스텀 색상 선택기 */}
             <label
               title="사용자 지정 색상 선택"
               className="w-[18px] h-[18px] rounded-full cursor-pointer relative overflow-hidden shadow-xs ring-1 ring-black/20 hover:scale-110 transition-transform"
@@ -1006,7 +1061,6 @@ export default function GeneralNote({ t, isDarkMode, setActiveScreen, setIsSideb
           </div>
         </div>
       </div>
-
     </div>
   );
 }

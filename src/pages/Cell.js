@@ -1,4 +1,4 @@
-// src/pages/Cell.js (PART 1 — Strict Cell Isolation · Unassigned Block · Auto-Sync Thanks/Prayer · Weekly Auto-Archive)
+// src/pages/Cell.js (PART 1 — Strict Cell Isolation · Owner Shared Feed for 김수연/모하나 · Auto-Sync Thanks/Prayer · Weekly Auto-Archive)
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -100,7 +100,6 @@ export default function Cell({
   copyCellReport,
   getArr
 }) {
-  // iOS 야간 다크모드 자동 감지 + 앱 테마 100% 호환
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -144,7 +143,6 @@ export default function Cell({
   const [myAssignedCells, setMyAssignedCells] = useState([]);
   const [selectedCellIndex, setSelectedCellIndex] = useState(0);
 
-  // ★ [보안 수정 1] 미배정자 임의 목장 배정 제거 -> '목장 미배정' 고정
   useEffect(() => {
     if (!supabase) return;
     let isMounted = true;
@@ -186,7 +184,7 @@ export default function Cell({
     };
   }, [userName, authUser, isShepherd]);
 
-  const [activeGroup, setActiveGroup] = useState('cell'); // 'cell' | 'leadership'
+  const [activeGroup, setActiveGroup] = useState('cell');
   const isLeadershipView = activeGroup === 'leadership' && (isShepherd || isAdminOrSuper || isSuperAdmin);
 
   const [allShepherdList, setAllShepherdList] = useState([]);
@@ -236,15 +234,64 @@ export default function Cell({
     [isLeadershipView, targetCellName]
   );
 
-  // ★ [보안 수정 2] 목장 미배정 여부 판별 플래그
   const isUnassignedCell = !isLeadershipView && (!targetCellName || targetCellName === '목장 미배정');
+  const isSpecialViewer = userName === '김수연' || userName === '모하나';
+  const [ownerSharedFeed, setOwnerSharedFeed] = useState({ prayers: [], gratitudes: [] });
+
+  // 김수연 · 모하나 접속 시 정신동 기도·감사 상시 자연 로드
+  useEffect(() => {
+    if (!supabase || !isSpecialViewer) return;
+    let alive = true;
+    const fetchOwnerShared = async () => {
+      try {
+        const { data } = await supabase
+          .from('cell_groups')
+          .select('data')
+          .eq('group_name', '__shared_owner_feed__')
+          .maybeSingle();
+        if (alive && data?.data) {
+          setOwnerSharedFeed({
+            prayers: Array.isArray(data.data.prayers) ? data.data.prayers : [],
+            gratitudes: Array.isArray(data.data.gratitudes) ? data.data.gratitudes : []
+          });
+        }
+      } catch (_) {}
+    };
+    fetchOwnerShared();
+    return () => {
+      alive = false;
+    };
+  }, [isSpecialViewer, syncTick]);
+
+  // 정신동 작성 시 기도·감사를 공유 피드에 자동 미러링
+  const mirrorOwnerShare = useCallback(
+    async (type, item) => {
+      if (!supabase || userName !== '정신동') return;
+      try {
+        const { data } = await supabase
+          .from('cell_groups')
+          .select('data')
+          .eq('group_name', '__shared_owner_feed__')
+          .maybeSingle();
+        const prev = data?.data || { prayers: [], gratitudes: [] };
+        const next = {
+          prayers: type === 'prayer' ? [item, ...(prev.prayers || [])].slice(0, 40) : prev.prayers || [],
+          gratitudes: type === 'gratitude' ? [item, ...(prev.gratitudes || [])].slice(0, 40) : prev.gratitudes || []
+        };
+        await supabase.from('cell_groups').upsert([{ group_name: '__shared_owner_feed__', data: next }]);
+      } catch (_) {}
+    },
+    [userName]
+  );
 
   // 주차 계산 (월~일 기준)
   const currentWeek = useMemo(() => getWeekRangeForDate(date, 0), [date]);
   const [weekOffset, setWeekOffset] = useState(0);
-  const selectedWeek = useMemo(() => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(date, weekOffset)), [currentWeek, weekOffset, date]);
+  const selectedWeek = useMemo(
+    () => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(date, weekOffset)),
+    [currentWeek, weekOffset, date]
+  );
 
-  // 공간 전환 시 선택 상태 리셋
   const [selectedMemberForPrayer, setSelectedMemberForPrayer] = useState('');
   const [adminPrayerInput, setAdminPrayerInput] = useState('');
   useEffect(() => {
@@ -273,7 +320,6 @@ export default function Cell({
     return list.join('\n').trim();
   }, [currDay]);
 
-  // 주차 단위로 초안 저장 -> 주중 이어쓰기 + 새 주간(월요일) 자동 새 장 열림
   const draftKey = `cell_draft_v3_${userName}_${scopeKey}_${selectedWeek.fullRange}`;
   const [drafts, setDrafts] = useState({ wordShare: '', thanksShare: '', prayerReq: '', shareToBoard: false });
 
@@ -306,7 +352,6 @@ export default function Cell({
     el.style.height = `${Math.max(64, el.scrollHeight)}px`;
   }, []);
 
-  // 목장 멤버 로드
   const [cellMembers, setCellMembers] = useState([]);
   useEffect(() => {
     if (!supabase) return;
@@ -361,7 +406,6 @@ export default function Cell({
     };
   }, [targetCellName, isLeadershipView, syncTick]);
 
-  // 감사 피드 (주차별 분리 + 외부 전송 감사제목 자동 수신!)
   const feedStorageKey = `gratitude_feed_v2_${scopeKey}`;
   const [gratitudeFeed, setGratitudeFeed] = useState([]);
   const [editingFeedId, setEditingFeedId] = useState(null);
@@ -380,7 +424,6 @@ export default function Cell({
     }
   }, [isUnassignedCell, feedStorageKey, syncTick]);
 
-  // 일기장/예배노트/QT에서 전송된 감사제목(cell_shared_thanks) 자동 수신 및 반영
   useEffect(() => {
     if (isUnassignedCell) return;
     try {
@@ -453,7 +496,6 @@ export default function Cell({
     showToast('감사 나눔이 수정되었습니다.');
   };
 
-  // ★ [보안 수정 3] PrayerBox / App.js 기도제목 병합 시 타 목장 scopeKey 강제 덮어쓰기 제거
   const mergedCellData = useMemo(() => {
     let localGlobal = {};
     try {
@@ -490,7 +532,6 @@ export default function Cell({
     };
   }, [globalCellData, date, currentWeek.fullRange, syncTick, safeGetArr]);
 
-  // 공간별 독립 이력 스토리지
   const historyStorageKey = `cell_history_v2_${scopeKey}`;
   const [shepherdHistories, setShepherdHistories] = useState([]);
 
@@ -507,7 +548,6 @@ export default function Cell({
     }
   }, [isUnassignedCell, historyStorageKey, syncTick]);
 
-  // 매주 자동 이력 이관 & 새로운 장 열기 엔진
   useEffect(() => {
     if (isUnassignedCell) return;
     const lastWeekKey = `cell_last_active_week_${scopeKey}`;
@@ -560,7 +600,6 @@ export default function Cell({
     [shepherdHistories, selectedWeek.fullRange]
   );
 
-  // ★ [보안 수정 4] 선택된 주차의 제출 나눔 엄격 격리 (미배정·타 목장 완전 차단)
   const selectedWeekSubmissions = useMemo(() => {
     if (isUnassignedCell) return [];
     const weekSet = new Set(selectedWeek.dates);
@@ -572,17 +611,26 @@ export default function Cell({
     });
   }, [isUnassignedCell, mergedCellData.submissions, selectedWeek.dates, scopeKey, isLeadershipView, targetCellName]);
 
-  // 선택된 주차의 감사 피드
+  // ★ 선택된 주차의 감사 피드 (김수연 · 모하나 상시 병합)
   const selectedWeekGratitudeFeed = useMemo(() => {
-    if (isUnassignedCell) return [];
+    if (isUnassignedCell && !isSpecialViewer) return [];
     const weekSet = new Set(selectedWeek.dates);
-    return gratitudeFeed.filter((f) => {
-      if (f.weekRange) return f.weekRange === selectedWeek.fullRange;
-      return !f.date || weekSet.has(f.date);
-    });
-  }, [isUnassignedCell, gratitudeFeed, selectedWeek.dates, selectedWeek.fullRange]);
+    const baseFeed = isUnassignedCell
+      ? []
+      : gratitudeFeed.filter((f) => (f.weekRange ? f.weekRange === selectedWeek.fullRange : !f.date || weekSet.has(f.date)));
 
-  // 대표 중보기도 (새 주간은 빈칸으로 시작)
+    if (!isSpecialViewer) return baseFeed;
+
+    const sharedGrats = (ownerSharedFeed.gratitudes || []).filter((f) =>
+      f.weekRange ? f.weekRange === selectedWeek.fullRange : !f.date || weekSet.has(f.date)
+    );
+    const mergedMap = new Map();
+    [...sharedGrats, ...baseFeed].forEach((it) => {
+      if (it && it.id) mergedMap.set(it.id, it);
+    });
+    return Array.from(mergedMap.values());
+  }, [isUnassignedCell, isSpecialViewer, gratitudeFeed, ownerSharedFeed.gratitudes, selectedWeek.dates, selectedWeek.fullRange]);
+
   const activeWeekIntercession = useMemo(() => {
     if (isUnassignedCell) return '';
     const weekRange = selectedWeek.fullRange;
@@ -597,25 +645,52 @@ export default function Cell({
     setSyncTick((p) => p + 1);
   };
 
-  // ★ [보안 수정 5] 선택된 주차의 목원 기도제목 엄격 격리 (미배정·타 목장 완전 차단)
+  // ★ 선택된 주차의 목원 기도제목 (김수연 · 모하나 상시 병합)
   const selectedWeekPrayers = useMemo(() => {
-    if (isUnassignedCell) return [];
+    if (isUnassignedCell && !isSpecialViewer) return [];
     const weekSet = new Set(selectedWeek.dates);
     const cellMemberNameSet = new Set(cellMembers.map((m) => m.name));
-    const filtered = mergedCellData.groupPrayers.filter((p) => {
-      if (!p) return false;
-      const inWeek = p.weekRange ? p.weekRange === selectedWeek.fullRange : p.date && weekSet.has(p.date);
-      if (!inWeek) return false;
-      if (p.scopeKey) return p.scopeKey === scopeKey;
-      if (isLeadershipView) return false;
-      return p.name === userName || cellMemberNameSet.has(p.name);
-    });
+    let filtered = isUnassignedCell
+      ? []
+      : mergedCellData.groupPrayers.filter((p) => {
+          if (!p) return false;
+          const inWeek = p.weekRange ? p.weekRange === selectedWeek.fullRange : p.date && weekSet.has(p.date);
+          if (!inWeek) return false;
+          if (p.scopeKey) return p.scopeKey === scopeKey;
+          if (isLeadershipView) return false;
+          return p.name === userName || cellMemberNameSet.has(p.name);
+        });
 
     if (filtered.length === 0 && currentWeekSubmittedReport && safeGetArr(currentWeekSubmittedReport.groupPrayers).length > 0) {
-      return safeGetArr(currentWeekSubmittedReport.groupPrayers).map((gp) => ({ ...gp, text: decryptField(gp.text || '') }));
+      filtered = safeGetArr(currentWeekSubmittedReport.groupPrayers).map((gp) => ({ ...gp, text: decryptField(gp.text || '') }));
     }
+
+    if (isSpecialViewer && (ownerSharedFeed.prayers || []).length > 0) {
+      const sharedPr = ownerSharedFeed.prayers
+        .filter((p) => (p.weekRange ? p.weekRange === selectedWeek.fullRange : p.date && weekSet.has(p.date)))
+        .map((p) => ({ ...p, text: decryptField(p.text || '') }));
+      const pMap = new Map();
+      [...sharedPr, ...filtered].forEach((p) => {
+        if (p && p.id) pMap.set(p.id, p);
+      });
+      return Array.from(pMap.values());
+    }
+
     return filtered;
-  }, [isUnassignedCell, cellMembers, userName, mergedCellData.groupPrayers, selectedWeek.dates, selectedWeek.fullRange, scopeKey, isLeadershipView, currentWeekSubmittedReport, safeGetArr]);
+  }, [
+    isUnassignedCell,
+    isSpecialViewer,
+    ownerSharedFeed.prayers,
+    cellMembers,
+    userName,
+    mergedCellData.groupPrayers,
+    selectedWeek.dates,
+    selectedWeek.fullRange,
+    scopeKey,
+    isLeadershipView,
+    currentWeekSubmittedReport,
+    safeGetArr
+  ]);
 
   const syncGlobalPrayersEverywhere = useCallback(
     (updaterFn) => {
@@ -670,6 +745,7 @@ export default function Cell({
     };
 
     syncGlobalPrayersEverywhere((list) => [newPrayerEntry, ...list]);
+    if (targetMember === '정신동') mirrorOwnerShare('prayer', newPrayerEntry);
     setAdminPrayerInput('');
     showToast(`${targetMember} 님의 기도제목이 추가되었습니다.`);
   };
@@ -851,6 +927,7 @@ export default function Cell({
     const nextFeed = [newFeedItem, ...existingFeed];
     localStorage.setItem(feedStorageKey, JSON.stringify(nextFeed));
     setGratitudeFeed(nextFeed);
+    mirrorOwnerShare('gratitude', newFeedItem);
     showToast(`${targetCellName} 감사 피드로 전송되었습니다.`);
   };
 
@@ -890,6 +967,7 @@ export default function Cell({
         answered: false
       };
       syncGlobalPrayersEverywhere((list) => [prayerEntry, ...list]);
+      mirrorOwnerShare('prayer', prayerEntry);
     }
 
     if (supabase && drafts.shareToBoard) {
@@ -1046,7 +1124,6 @@ export default function Cell({
       style={{ colorScheme: isDark ? 'dark' : 'light' }}
       className={`cell-root flex flex-col h-[100dvh] w-full relative font-sans overflow-hidden select-none ${pageBg} ${textMain}`}
     >
-      {/* iOS Safari · 저녁 다크모드 글자색 반전/소실 원천 방어 */}
       <style>{`
         .cell-root input,
         .cell-root textarea,
@@ -1403,8 +1480,7 @@ export default function Cell({
                       )}
                     </div>
 
-                    {/* ★ [보안 수정 6] 목장 미배정 시 타 목장 데이터 완전 차단 및 안내 표시 */}
-                    {isUnassignedCell ? (
+                    {isUnassignedCell && !isSpecialViewer ? (
                       <div className={`p-8 rounded-xl border border-dashed ${borderClass} text-center space-y-1.5`}>
                         <p className="text-[13.5px] font-bold">목장 배정 후 이용할 수 있습니다</p>
                         <p className={`text-[12px] ${textSub}`}>
@@ -1437,7 +1513,7 @@ export default function Cell({
                           </button>
                         </div>
 
-                        {canViewSharedReports && (
+                        {canViewSharedReports && !isUnassignedCell && (
                           <div className="space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="text-[12.5px] font-bold">제출된 나눔 ({selectedWeekSubmissions.length}건)</span>
@@ -1514,7 +1590,7 @@ export default function Cell({
                               <ChurchSketchIcon name="prayer-hands" className="w-4 h-4" isDarkMode={isDark} />
                               <span>기도 나눔 보드</span>
                             </span>
-                            {canManageNotice && (
+                            {canManageNotice && !isUnassignedCell && (
                               <div className="flex items-center gap-2">
                                 <button type="button" onClick={handleImportPreviousWeekPrayers} className="text-[11.5px] font-bold text-[#2563EB] hover:underline cursor-pointer">
                                   지난주 기도제목 불러오기
@@ -1526,35 +1602,37 @@ export default function Cell({
                             )}
                           </div>
 
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className={`text-[11.5px] font-bold ${textSub}`}>
-                                {isLeadershipView ? '리더십 대표 중보기도' : '목장 대표 중보기도'} ({selectedWeek.shortLabel})
-                              </span>
-                              {canManageNotice && !activeWeekIntercession && (
-                                <button type="button" onClick={handleImportPreviousWeekIntercession} className="text-[11px] font-bold text-[#0D9488] hover:underline cursor-pointer">
-                                  지난주 중보 복사
-                                </button>
+                          {!isUnassignedCell && (
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between">
+                                <span className={`text-[11.5px] font-bold ${textSub}`}>
+                                  {isLeadershipView ? '리더십 대표 중보기도' : '목장 대표 중보기도'} ({selectedWeek.shortLabel})
+                                </span>
+                                {canManageNotice && !activeWeekIntercession && (
+                                  <button type="button" onClick={handleImportPreviousWeekIntercession} className="text-[11px] font-bold text-[#0D9488] hover:underline cursor-pointer">
+                                    지난주 중보 복사
+                                  </button>
+                                )}
+                              </div>
+
+                              {canManageNotice ? (
+                                <textarea
+                                  value={activeWeekIntercession}
+                                  onChange={(e) => handleUpdateIntercessionText(e.target.value)}
+                                  onInput={autoGrow}
+                                  rows={4}
+                                  className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                                  placeholder={`${selectedWeek.shortLabel} 주차 대표 중보기도를 새로 작성하세요.`}
+                                />
+                              ) : (
+                                <p className={`p-3 rounded-xl border ${borderClass} ${subBg} text-[13px] leading-relaxed whitespace-pre-wrap`}>
+                                  {activeWeekIntercession || '이번 주 등록된 대표 중보기도가 없습니다.'}
+                                </p>
                               )}
                             </div>
+                          )}
 
-                            {canManageNotice ? (
-                              <textarea
-                                value={activeWeekIntercession}
-                                onChange={(e) => handleUpdateIntercessionText(e.target.value)}
-                                onInput={autoGrow}
-                                rows={4}
-                                className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                                placeholder={`${selectedWeek.shortLabel} 주차 대표 중보기도를 새로 작성하세요.`}
-                              />
-                            ) : (
-                              <p className={`p-3 rounded-xl border ${borderClass} ${subBg} text-[13px] leading-relaxed whitespace-pre-wrap`}>
-                                {activeWeekIntercession || '이번 주 등록된 대표 중보기도가 없습니다.'}
-                              </p>
-                            )}
-                          </div>
-
-                          {canManageNotice && (
+                          {canManageNotice && !isUnassignedCell && (
                             <div className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2.5`}>
                               <div className="flex items-center justify-between gap-2">
                                 <span className="text-[12px] font-bold text-[#D97706]">
@@ -1592,7 +1670,7 @@ export default function Cell({
                             </div>
                           )}
 
-                          {/* 목원별 기도제목 목록 (응답 체크 토글 포함) */}
+                          {/* 목원별 기도제목 목록 */}
                           <div className="space-y-1.5">
                             {groupedPrayers.length === 0 ? (
                               <p className={`py-4 text-center text-[12.5px] ${textSub}`}>
@@ -1639,7 +1717,7 @@ export default function Cell({
                             )}
                           </div>
 
-                          {canViewSharedReports && (
+                          {canViewSharedReports && !isUnassignedCell && (
                             <button
                               type="button"
                               onClick={handleShepherdSubmitFinalReport}
@@ -1725,10 +1803,10 @@ export default function Cell({
               {selectedWeekGratitudeFeed.length === 0 ? (
                 <div className={`${surfaceBg} rounded-xl border border-dashed ${borderClass} p-10 text-center space-y-1`}>
                   <p className="text-[14px] font-bold">
-                    {isUnassignedCell ? '목장 배정 후 이용할 수 있습니다.' : '이번 주 등록된 감사가 없습니다.'}
+                    {isUnassignedCell && !isSpecialViewer ? '목장 배정 후 이용할 수 있습니다.' : '이번 주 등록된 감사가 없습니다.'}
                   </p>
                   <p className={`text-[12.5px] ${textSub}`}>
-                    {isUnassignedCell
+                    {isUnassignedCell && !isSpecialViewer
                       ? '소속 목장이 배정되면 같은 목장 식구들의 감사 피드가 표시됩니다.'
                       : '감사일기장이나 메인 나눔에서 전송하면 자동으로 이곳에 등록됩니다.'}
                   </p>

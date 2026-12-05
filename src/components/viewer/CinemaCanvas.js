@@ -1,4 +1,4 @@
-// src/components/viewer/CinemaCanvas.js
+// src/components/viewer/CinemaCanvas.js (Commercial SaaS Compositor — Mask · Halation · Optics · Camera Shake · Dynamic Grid · Unified Color/LUT)
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { useNLEStore } from '../../store/useNLEStore';
 import { TRANSITIONS, FILTERS, computeClipMotion } from '../../engine/EffectsLibrary';
@@ -18,6 +18,52 @@ const getTrackZIndex = (trackId = 'V1') => {
   }
   return 10;
 };
+
+// ColorWheels & EffectsInspector 통합 LUT CSS 매핑
+const UNIFIED_LUT_CSS = {
+  kodak_2383: 'contrast(1.16) saturate(1.18) sepia(0.14)',
+  kodak_vision3: 'contrast(1.18) saturate(1.22) sepia(0.12)',
+  kodak_portra: 'contrast(1.06) saturate(1.15) sepia(0.18) brightness(1.03)',
+  fuji_3513: 'contrast(1.05) saturate(1.1) hue-rotate(-6deg)',
+  fuji_eterna: 'contrast(0.96) saturate(1.08) hue-rotate(-4deg)',
+  arri_709: 'contrast(1.12) saturate(1.08)',
+  arri_alexa: 'contrast(1.12) saturate(1.08)',
+  teal_orange: 'contrast(1.18) saturate(1.32) hue-rotate(-10deg)',
+  bleach_bypass: 'contrast(1.42) saturate(0.62) brightness(1.04)',
+  vintage_monochrome: 'grayscale(1) contrast(1.35)',
+  cinema_noir: 'grayscale(1) contrast(1.38) brightness(0.94)'
+};
+
+// 카메라 셰이크 실시간 오프셋 연산
+function computeCameraShakeTransform(dynamics, playhead) {
+  if (!dynamics || !dynamics.shakeType || dynamics.shakeType === 'none' || !dynamics.shakeIntensity) return '';
+  const amp = (dynamics.shakeIntensity / 100) * 14;
+  const spd = dynamics.shakeSpeed || 1.0;
+  const t = playhead * spd;
+
+  if (dynamics.shakeType === 'handheld') {
+    const x = Math.sin(t * 5.2) * amp * 0.6;
+    const y = Math.cos(t * 4.1) * amp * 0.6;
+    const r = Math.sin(t * 2.3) * (amp * 0.12);
+    return `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`;
+  }
+  if (dynamics.shakeType === 'chase') {
+    const x = Math.sin(t * 18) * amp;
+    const y = Math.cos(t * 22) * amp * 0.8;
+    const r = Math.sin(t * 14) * (amp * 0.2);
+    return `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`;
+  }
+  if (dynamics.shakeType === 'heartbeat') {
+    const pulse = Math.pow(Math.max(0, Math.sin(t * 6)), 4) * (amp * 0.008);
+    return `scale(${(1 + pulse).toFixed(3)})`;
+  }
+  if (dynamics.shakeType === 'earthquake') {
+    const x = (Math.sin(t * 45) + Math.cos(t * 31)) * amp * 0.85;
+    const y = (Math.cos(t * 41) - Math.sin(t * 29)) * amp * 0.85;
+    return `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  }
+  return '';
+}
 
 export default function CinemaCanvas() {
   const {
@@ -43,7 +89,6 @@ export default function CinemaCanvas() {
   const viewportRef = useRef(null);
   const lastTapRef = useRef(0);
 
-  // 온스크린 기즈모 상태
   const [gizmoAction, setGizmoAction] = useState(null);
   const [snapGuideX, setSnapGuideX] = useState(false);
   const [snapGuideY, setSnapGuideY] = useState(false);
@@ -63,7 +108,7 @@ export default function CinemaCanvas() {
     [mediaPool, entities]
   );
 
-  // 60FPS 절대 시간 기반 재생 루프 (J-K-L 배속 및 역재생 지원)
+  // 60FPS 절대 시간 기반 재생 루프
   const animate = useCallback(
     (now) => {
       const state = useNLEStore.getState();
@@ -74,21 +119,14 @@ export default function CinemaCanvas() {
       const targetPlayhead = playheadStartRef.current + elapsedSec;
       const maxDur = Math.max(1, state.projectDuration || 10);
 
-      if (targetPlayhead >= maxDur) {
-        setIsPlaying(false);
-        setPlayhead(0);
-        return;
-      }
-      if (targetPlayhead < 0) {
+      if (targetPlayhead >= maxDur || targetPlayhead < 0) {
         setIsPlaying(false);
         setPlayhead(0);
         return;
       }
 
       setPlayhead(Number(targetPlayhead.toFixed(3)));
-      if (Math.random() > 0.65) {
-        setGrainSeed(Math.floor(Math.random() * 100));
-      }
+      if (Math.random() > 0.65) setGrainSeed(Math.floor(Math.random() * 100));
       requestRef.current = requestAnimationFrame(animate);
     },
     [setPlayhead, setIsPlaying]
@@ -114,25 +152,16 @@ export default function CinemaCanvas() {
     };
   }, [isPlaying, playbackRate, animate, setPlayhead]);
 
-  // 모든 비주얼 클립 (숨김 트랙 제외, 조정 레이어 포함)
   const allVisualClips = useMemo(() => {
     if (!entities?.tracks || !entities?.clips) return [];
     return Object.values(entities.tracks).flatMap((track) => {
       if (!track?.clipIds || track.hidden) return [];
       return track.clipIds
         .map((id) => entities.clips[id])
-        .filter(
-          (clip) =>
-            clip &&
-            (clip.type === 'video' ||
-              clip.type === 'image' ||
-              clip.type === 'text' ||
-              clip.type === 'adjustment')
-        );
+        .filter((clip) => clip && ['video', 'image', 'text', 'adjustment'].includes(clip.type));
     });
   }, [entities]);
 
-  // 모든 오디오 클립
   const allAudioClips = useMemo(() => {
     if (!entities?.tracks || !entities?.clips) return [];
     return Object.values(entities.tracks).flatMap((track) => {
@@ -144,7 +173,6 @@ export default function CinemaCanvas() {
     });
   }, [entities]);
 
-  // 현재 활성 클립
   const activeClips = useMemo(() => {
     return allVisualClips.filter((clip) => {
       const start = clip.start || 0;
@@ -153,12 +181,11 @@ export default function CinemaCanvas() {
     });
   }, [allVisualClips, playhead]);
 
-  // OpenCap 3.6초 주기 다이내믹 펀치 줌
   const punchZoom = useMemo(() => {
     return OpenCapReelsEngine.calculateDynamicPunchZoom(playhead, projectDuration);
   }, [playhead, projectDuration]);
 
-  // AudioDSP 48kHz 오디오 동기화 (트랙 뮤트 반영)
+  // AudioDSP 48kHz 오디오 동기화
   useEffect(() => {
     allAudioClips.forEach((clip) => {
       const aRef = audioRefs.current[clip.id];
@@ -183,14 +210,10 @@ export default function CinemaCanvas() {
 
         if (isPlaying && playbackRate > 0) {
           if (aRef.paused) aRef.play().catch(() => {});
-          if (Math.abs(aRef.currentTime - targetTime) > 0.12) {
-            aRef.currentTime = targetTime;
-          }
+          if (Math.abs(aRef.currentTime - targetTime) > 0.12) aRef.currentTime = targetTime;
         } else {
           if (!aRef.paused) aRef.pause();
-          if (Math.abs(aRef.currentTime - targetTime) > 0.04) {
-            aRef.currentTime = targetTime;
-          }
+          if (Math.abs(aRef.currentTime - targetTime) > 0.04) aRef.currentTime = targetTime;
         }
       } else {
         aRef.muted = true;
@@ -202,13 +225,11 @@ export default function CinemaCanvas() {
   const selectedClip = selectedClipId ? entities?.clips?.[selectedClipId] : null;
   const isSelectedClipActive = activeClips.some((c) => c.id === selectedClipId);
 
-  // 선택된 클립의 현재 시점 키프레임 보간 Transform
   const selectedEvaluatedTf = useMemo(() => {
     if (!selectedClip) return null;
     return evaluateClipTransform(selectedClip, playhead);
   }, [selectedClip, playhead]);
 
-  // 통합 Pointer 이벤트 기즈모 시작 (자동 키프레임 연동)
   const startGizmoAction = (e, mode, handleType = null) => {
     e.stopPropagation();
     if (!selectedClip || !viewportRef.current || !selectedEvaluatedTf) return;
@@ -216,7 +237,6 @@ export default function CinemaCanvas() {
     const vpRect = viewportRef.current.getBoundingClientRect();
     const centerX = vpRect.left + vpRect.width / 2 + selectedEvaluatedTf.x;
     const centerY = vpRect.top + vpRect.height / 2 + selectedEvaluatedTf.y;
-
     const initialAngleDeg = (Math.atan2(e.clientY - centerY, e.clientX - centerX) * 180) / Math.PI;
 
     setGizmoAction({
@@ -275,8 +295,7 @@ export default function CinemaCanvas() {
           transform: { ...currentTf, scale: nextScale }
         });
       } else if (gizmoAction.mode === 'rotate') {
-        const currentAngleDeg =
-          (Math.atan2(e.clientY - gizmoAction.centerY, e.clientX - gizmoAction.centerX) * 180) / Math.PI;
+        const currentAngleDeg = (Math.atan2(e.clientY - gizmoAction.centerY, e.clientX - gizmoAction.centerX) * 180) / Math.PI;
         let nextRotate = Math.round((gizmoAction.initialRotate + (currentAngleDeg - gizmoAction.initialAngleDeg)) % 360);
 
         if (Math.abs(nextRotate) < 4 || Math.abs(nextRotate - 360) < 4) nextRotate = 0;
@@ -318,36 +337,77 @@ export default function CinemaCanvas() {
     return false;
   }, []);
 
+  // 동적 N×M 비디오월 그리드 + 단일 미디어 렌더러
   const renderMediaElement = useCallback(
     (clip, sourceUrl, extraClass = '') => {
       const grid = clip.gridConfig || { mode: 'single' };
       const resolvedUrl = resolveClipUrl(clip) || sourceUrl;
       const isVideo = isVideoSource(clip, resolvedUrl);
 
-      if (grid.mode === 'matrix' && (grid.rows > 1 || grid.cols > 1)) {
+      if (grid.mode === 'matrix' && ((grid.rows || 1) > 1 || (grid.cols || 1) > 1)) {
+        const rows = grid.rows || 2;
+        const cols = grid.cols || 2;
+        const isAsym = ['1top_2bot', '2top_1bot', 'center_hero_5'].includes(grid.topologyPreset);
+        const totalSlots = grid.topologyPreset === 'center_hero_5' ? 5 : isAsym ? 3 : rows * cols;
         const cellMedia = grid.cellMedia || {};
-        const urls = [cellMedia[0] || resolvedUrl, cellMedia[1] || resolvedUrl, cellMedia[2] || resolvedUrl];
+        const cellTransforms = grid.cellTransforms || {};
+
         return (
-          <div className="w-full h-full flex flex-col gap-1.5 p-2 bg-[#020305]">
-            <div className="flex-1 w-full rounded-2xl overflow-hidden relative shadow-2xl border border-white/10">
-              {isVideoSource(clip, urls[0]) ? (
-                <video src={urls[0]} className="w-full h-full object-cover" autoPlay loop muted playsInline />
-              ) : (
-                <img src={urls[0]} alt="" className="w-full h-full object-cover" />
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
-            </div>
-            <div className="h-1/3 w-full flex gap-1.5">
-              {[urls[1], urls[2]].map((u, idx) => (
-                <div key={idx} className="flex-1 rounded-xl overflow-hidden relative border border-white/10 shadow-lg">
+          <div
+            className="w-full h-full grid overflow-hidden"
+            style={{
+              backgroundColor: grid.canvasBgColor || '#050507',
+              padding: `${grid.outerMargin ?? 6}px`,
+              gap: `${grid.gap ?? 4}px`,
+              gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`
+            }}
+          >
+            {Array.from({ length: totalSlots }).map((_, idx) => {
+              const u = cellMedia[idx] || resolvedUrl;
+              const ct = cellTransforms[idx] || {};
+              const spanStyle =
+                (grid.topologyPreset === '1top_2bot' && idx === 0) ||
+                (grid.topologyPreset === '2top_1bot' && idx === 2) ||
+                (grid.topologyPreset === 'center_hero_5' && idx === 0)
+                  ? { gridColumn: 'span 2 / span 2' }
+                  : {};
+
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    ...spanStyle,
+                    borderRadius: `${grid.cellRadius ?? 6}px`,
+                    border: `${grid.borderWidth ?? 1}px solid ${grid.borderColor || '#27272A'}`
+                  }}
+                  className="relative overflow-hidden bg-black"
+                >
                   {isVideoSource(clip, u) ? (
-                    <video src={u} className="w-full h-full object-cover" autoPlay loop muted playsInline />
+                    <video
+                      src={u}
+                      className="w-full h-full object-cover"
+                      style={{
+                        transform: `translate(${ct.x || 0}px, ${ct.y || 0}px) scale(${(ct.scale || 100) / 100}) rotate(${ct.rotate || 0}deg) scaleX(${ct.flipX ? -1 : 1})`
+                      }}
+                      autoPlay
+                      loop
+                      muted={idx !== (grid.masterAudioSlot ?? 0)}
+                      playsInline
+                    />
                   ) : (
-                    <img src={u} alt="" className="w-full h-full object-cover" />
+                    <img
+                      src={u}
+                      alt=""
+                      className="w-full h-full object-cover"
+                      style={{
+                        transform: `translate(${ct.x || 0}px, ${ct.y || 0}px) scale(${(ct.scale || 100) / 100}) rotate(${ct.rotate || 0}deg) scaleX(${ct.flipX ? -1 : 1})`
+                      }}
+                    />
                   )}
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         );
       }
@@ -389,7 +449,6 @@ export default function CinemaCanvas() {
     [resolveClipUrl, isVideoSource, entities?.tracks]
   );
 
-  // Immer 동결 객체 안전: clip._wordTokens 직접 변조 제거
   const renderTextClip = (clip) => {
     const style = clip.style || {};
     const fontSize = style.fontSize || 22;
@@ -448,7 +507,6 @@ export default function CinemaCanvas() {
               {style.badgeText || '말씀'}
             </span>
           </div>
-
           <p
             style={{ fontFamily, fontSize: `${Math.min(19, fontSize)}px`, lineHeight: 1.5, fontWeight: 700 }}
             className="break-keep text-left flex flex-wrap gap-x-1.5 gap-y-1"
@@ -531,21 +589,12 @@ export default function CinemaCanvas() {
       className="relative w-full h-full flex items-center justify-center p-2 select-none overflow-hidden"
       onClick={() => selectClip(null)}
     >
-      {/* 백그라운드 오디오 트랙 */}
       <div className="hidden">
         {allAudioClips.map((clip) => (
-          <audio
-            key={clip.id}
-            ref={(el) => {
-              if (el) audioRefs.current[clip.id] = el;
-            }}
-            src={resolveClipUrl(clip)}
-            preload="auto"
-          />
+          <audio key={clip.id} ref={(el) => { if (el) audioRefs.current[clip.id] = el; }} src={resolveClipUrl(clip)} preload="auto" />
         ))}
       </div>
 
-      {/* SVG 필름 그레인 필터 */}
       <svg className="absolute w-0 h-0 pointer-events-none">
         <filter id="cinematic-film-grain" x="0%" y="0%" width="100%" height="100%">
           <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" seed={grainSeed} result="noise" />
@@ -554,7 +603,6 @@ export default function CinemaCanvas() {
         </filter>
       </svg>
 
-      {/* 9:16 모니터 뷰포트 */}
       <div
         ref={viewportRef}
         data-cinema-viewport="true"
@@ -577,11 +625,9 @@ export default function CinemaCanvas() {
           </div>
         )}
 
-        {/* 센터 스냅 가이드라인 */}
         {snapGuideX && <div className="absolute top-0 bottom-0 left-1/2 w-px -translate-x-1/2 bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] pointer-events-none z-[180]" />}
         {snapGuideY && <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] pointer-events-none z-[180]" />}
 
-        {/* 다이내믹 카메라 스테이지 */}
         <div
           className="absolute inset-0 flex items-center justify-center pointer-events-none transition-transform duration-300 ease-out"
           style={{ transform: `translate(${punchZoom.offsetX}px, ${punchZoom.offsetY}px) scale(${punchZoom.scale})` }}
@@ -595,7 +641,6 @@ export default function CinemaCanvas() {
               const isActive = playhead >= start - 0.001 && playhead < start + duration;
               const zIndex = getTrackZIndex(clip.trackId);
 
-              // 조정 레이어(Adjustment Layer) 합성 렌더링
               if (clip.type === 'adjustment') {
                 if (!isActive) return null;
                 const adjColorFilter = generateCSSNativeFilter(clip.color || {});
@@ -605,31 +650,37 @@ export default function CinemaCanvas() {
                 return (
                   <div
                     key={clip.id}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      selectClip(clip.id);
-                    }}
+                    onClick={(e) => { e.stopPropagation(); selectClip(clip.id); }}
                     className="absolute inset-0 pointer-events-none"
-                    style={{
-                      zIndex,
-                      backdropFilter: backdropVal || 'none',
-                      WebkitBackdropFilter: backdropVal || 'none'
-                    }}
+                    style={{ zIndex, backdropFilter: backdropVal || 'none', WebkitBackdropFilter: backdropVal || 'none' }}
                   />
                 );
               }
 
-              // 키프레임 보간 Transform 평가
               const tf = evaluateClipTransform(clip, playhead);
               const crop = clip.crop || { left: 0, right: 0, top: 0, bottom: 0, softness: 0 };
               const fx = clip.fx || {};
-              const color = clip.color || {};
+              const filmic = clip.filmic || {};
+              const optics = clip.optics || {};
+              const dynamics = clip.dynamics || {};
+              const maskCfg = clip.maskConfig || {};
+
+              // ColorWheels(clip.color) + EffectsInspector(clip.colorGrade) 통합
+              const mergedColor = {
+                ...(clip.color || {}),
+                ...(clip.colorGrade ? {
+                  contrast: clip.colorGrade.contrast,
+                  saturation: clip.colorGrade.saturation,
+                  temperature: 6500 + (clip.colorGrade.temperature || 0) * 35,
+                  tint: clip.colorGrade.tint || 0
+                } : {})
+              };
+
               const timeFromStart = Math.max(0, playhead - start);
               const timeToEnd = Math.max(0, start + duration - playhead);
               const currentClipUrl = resolveClipUrl(clip);
               const isVideo = isVideoSource(clip, currentClipUrl);
 
-              // 비디오 하드웨어 싱크
               if (isVideo && mediaRefs.current[clip.id]) {
                 const vRef = mediaRefs.current[clip.id];
                 const targetTime = Math.max(0, inPoint + timeFromStart * (clip.speed || 1.0));
@@ -642,12 +693,7 @@ export default function CinemaCanvas() {
 
                 if (isActive) {
                   if (isPlaying && playbackRate > 0) {
-                    if (vRef.paused) {
-                      vRef.play().catch(() => {
-                        vRef.muted = true;
-                        vRef.play().catch(() => {});
-                      });
-                    }
+                    if (vRef.paused) vRef.play().catch(() => { vRef.muted = true; vRef.play().catch(() => {}); });
                     if (Math.abs(vRef.currentTime - targetTime) > 0.25) vRef.currentTime = targetTime;
                   } else {
                     if (!vRef.paused) vRef.pause();
@@ -658,7 +704,6 @@ export default function CinemaCanvas() {
                 }
               }
 
-              // 트랜지션 & 모션 연산
               let transTransform = '';
               let transOpacity = tf.opacity / 100;
               let transFilter = '';
@@ -677,28 +722,34 @@ export default function CinemaCanvas() {
                 }
               }
 
-              const motionTransform =
-                typeof computeClipMotion === 'function' ? computeClipMotion(clip.animation, timeFromStart, duration) : '';
+              const motionTransform = typeof computeClipMotion === 'function' ? computeClipMotion(clip.animation, timeFromStart, duration) : '';
+              const shakeTransform = computeCameraShakeTransform(dynamics, playhead);
 
               const totalScale = tf.scale / 100;
               const flipScaleX = tf.flipH ? -1 : 1;
               const flipScaleY = tf.flipV ? -1 : 1;
-              const compTransform = `translate(${tf.x}px, ${tf.y}px) scale(${totalScale * flipScaleX}, ${totalScale * flipScaleY}) rotate(${tf.rotate}deg) ${transTransform} ${motionTransform}`.trim();
+              const compTransform = `translate(${tf.x}px, ${tf.y}px) scale(${totalScale * flipScaleX}, ${totalScale * flipScaleY}) rotate(${tf.rotate}deg) ${transTransform} ${motionTransform} ${shakeTransform}`.trim();
 
-              const nativeColorFilter = generateCSSNativeFilter(color);
-              const lutObj = clip.filterPreset && FILTERS?.[clip.filterPreset];
-              const fxBlur = fx.blur ? `blur(${fx.blur}px)` : '';
-              const compFilter = `${nativeColorFilter} ${lutObj?.filter || ''} ${fxBlur} ${transFilter}`.trim();
+              const nativeColorFilter = generateCSSNativeFilter(mergedColor);
+              const lutKey = filmic.stock && filmic.stock !== 'none' ? filmic.stock : mergedColor.lut;
+              const unifiedLutCss = (lutKey && UNIFIED_LUT_CSS[lutKey]) || (clip.filterPreset && FILTERS?.[clip.filterPreset]?.filter) || '';
+              const blurVal = (fx.blur || 0) + (optics.blurRadius || 0);
+              const fxBlur = blurVal > 0 ? `blur(${blurVal}px)` : '';
+              const chromaticDrop = optics.chromatic > 0 ? `drop-shadow(${optics.chromatic * 0.25}px 0 0 rgba(255,0,60,0.45)) drop-shadow(${-optics.chromatic * 0.25}px 0 0 rgba(0,229,255,0.45))` : '';
+              const grainFilter = (filmic.grainAmount > 0 || clip.filmGrain > 0) ? 'url(#cinematic-film-grain)' : '';
+
+              const compFilter = `${nativeColorFilter} ${unifiedLutCss} ${fxBlur} ${chromaticDrop} ${grainFilter} ${transFilter}`.trim();
               const clipPathStyle = transClipPath || `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}% round ${crop.softness || 0}px)`;
               const objectFitClass = clip.scaling === 'fit' ? 'object-contain' : 'object-cover';
+
+              const hasMask = Boolean(maskCfg.enabled && maskCfg.maskDataUrl);
+              const halationStrength = filmic.halationStrength || (fx.halation ? 45 : 0);
+              const vignetteAmt = optics.vignetteAmount ?? 35;
 
               return (
                 <div
                   key={clip.id}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (isActive) selectClip(clip.id);
-                  }}
+                  onClick={(e) => { e.stopPropagation(); if (isActive) selectClip(clip.id); }}
                   className={`absolute inset-0 flex items-center justify-center select-none ${
                     isActive ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none opacity-0'
                   }`}
@@ -706,8 +757,12 @@ export default function CinemaCanvas() {
                     transform: compTransform,
                     filter: clip.type === 'text' ? 'none' : compFilter,
                     clipPath: clip.type === 'text' ? 'none' : clipPathStyle,
+                    maskImage: hasMask ? `url(${maskCfg.maskDataUrl})` : undefined,
+                    WebkitMaskImage: hasMask ? `url(${maskCfg.maskDataUrl})` : undefined,
+                    maskSize: hasMask ? 'cover' : undefined,
+                    WebkitMaskSize: hasMask ? 'cover' : undefined,
                     opacity: isActive ? transOpacity : 0,
-                    mixBlendMode: tf.blendMode,
+                    mixBlendMode: dynamics.blendMode || tf.blendMode,
                     zIndex: isActive ? zIndex : 0
                   }}
                 >
@@ -720,20 +775,37 @@ export default function CinemaCanvas() {
                     </div>
                   )}
 
-                  {fx.halation && clip.type !== 'text' && (
+                  {/* 할레이션 글로우 */}
+                  {halationStrength > 0 && clip.type !== 'text' && (
                     <div
-                      className="absolute inset-0 pointer-events-none z-24 mix-blend-screen opacity-40"
+                      className="absolute inset-0 pointer-events-none z-24 mix-blend-screen"
                       style={{
-                        background: 'radial-gradient(ellipse at center, rgba(239,68,68,0.45) 0%, rgba(245,158,11,0.20) 45%, transparent 75%)',
-                        filter: 'blur(22px)'
+                        opacity: (halationStrength / 100) * 0.65,
+                        background: 'radial-gradient(ellipse at center, rgba(239,68,68,0.5) 0%, rgba(245,158,11,0.22) 45%, transparent 75%)',
+                        filter: `blur(${filmic.halationRadius || 20}px)`
                       }}
                     />
                   )}
 
-                  {clip.type !== 'text' && (
+                  {/* 아나모픽 수평 플레어 스트릭 */}
+                  {optics.anamorphicStreak > 0 && clip.type !== 'text' && (
+                    <div
+                      className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-6 pointer-events-none z-25 mix-blend-screen"
+                      style={{
+                        opacity: (optics.anamorphicStreak / 100) * 0.85,
+                        background: `linear-gradient(90deg, transparent 0%, ${optics.streakColor || '#38BDF8'} 50%, transparent 100%)`,
+                        filter: 'blur(8px)'
+                      }}
+                    />
+                  )}
+
+                  {/* 시네마틱 비네트 */}
+                  {clip.type !== 'text' && vignetteAmt > 0 && (
                     <div
                       className="absolute inset-0 pointer-events-none z-22"
-                      style={{ background: 'radial-gradient(circle, transparent 65%, rgba(0,0,0,0.6) 100%)' }}
+                      style={{
+                        background: `radial-gradient(circle, transparent ${Math.max(25, 95 - vignetteAmt * 0.6)}%, rgba(0,0,0,${(vignetteAmt / 100) * 0.85}) 100%)`
+                      }}
                     />
                   )}
                 </div>
@@ -741,7 +813,7 @@ export default function CinemaCanvas() {
             })}
         </div>
 
-        {/* 선택 클립 통합 기즈모 (Pointer 이벤트 통합 · 키프레임 실시간 반영) */}
+        {/* 선택 클립 통합 기즈모 */}
         {selectedClip && isSelectedClipActive && selectedClip.type !== 'adjustment' && selectedEvaluatedTf && (
           <div
             className="absolute inset-0 z-[170] pointer-events-none border-2 border-[#00E5FF] shadow-[0_0_15px_rgba(0,229,255,0.6)]"
@@ -749,40 +821,23 @@ export default function CinemaCanvas() {
               transform: `translate(${selectedEvaluatedTf.x}px, ${selectedEvaluatedTf.y}px) scale(${selectedEvaluatedTf.scale / 100}) rotate(${selectedEvaluatedTf.rotate}deg)`
             }}
           >
-            <div
-              onPointerDown={(e) => startGizmoAction(e, 'move')}
-              className="absolute inset-4 cursor-move pointer-events-auto bg-[#00E5FF]/5 hover:bg-[#00E5FF]/15 touch-none"
-              title="드래그하여 위치 이동"
-            />
-
+            <div onPointerDown={(e) => startGizmoAction(e, 'move')} className="absolute inset-4 cursor-move pointer-events-auto bg-[#00E5FF]/5 hover:bg-[#00E5FF]/15 touch-none" />
             {gizmoAction && (
               <div className="absolute top-2 left-2 bg-black/90 backdrop-blur-md px-2.5 py-1 rounded font-mono text-[9px] text-[#00E5FF] font-black border border-white/20 pointer-events-none shadow-lg">
                 X: {Math.round(selectedEvaluatedTf.x)}px • Y: {Math.round(selectedEvaluatedTf.y)}px • {Math.round(selectedEvaluatedTf.scale)}% • {Math.round(selectedEvaluatedTf.rotate)}°
               </div>
             )}
-
             {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((pos) => (
               <div
                 key={pos}
                 onPointerDown={(e) => startGizmoAction(e, 'scale', pos)}
                 className={`absolute w-4.5 h-4.5 bg-white border-2 border-[#00E5FF] rounded-xs cursor-nwse-resize pointer-events-auto shadow-md active:scale-125 transition-transform touch-none ${
-                  pos === 'top-left'
-                    ? '-top-2.5 -left-2.5'
-                    : pos === 'top-right'
-                    ? '-top-2.5 -right-2.5'
-                    : pos === 'bottom-left'
-                    ? '-bottom-2.5 -left-2.5'
-                    : '-bottom-2.5 -right-2.5'
+                  pos === 'top-left' ? '-top-2.5 -left-2.5' : pos === 'top-right' ? '-top-2.5 -right-2.5' : pos === 'bottom-left' ? '-bottom-2.5 -left-2.5' : '-bottom-2.5 -right-2.5'
                 }`}
               />
             ))}
-
             <div className="absolute left-1/2 -top-11 -translate-x-1/2 flex flex-col items-center pointer-events-auto">
-              <div
-                onPointerDown={(e) => startGizmoAction(e, 'rotate')}
-                className="w-5.5 h-5.5 rounded-full bg-[#00E5FF] border-2 border-white shadow-2xl cursor-grab active:cursor-grabbing hover:scale-125 transition-transform flex items-center justify-center text-[10px] text-black font-black touch-none"
-                title="회전 조절"
-              >
+              <div onPointerDown={(e) => startGizmoAction(e, 'rotate')} className="w-5.5 h-5.5 rounded-full bg-[#00E5FF] border-2 border-white shadow-2xl cursor-grab active:cursor-grabbing hover:scale-125 transition-transform flex items-center justify-center text-[10px] text-black font-black touch-none">
                 ↻
               </div>
               <div className="w-0.5 h-5.5 bg-[#00E5FF]" />

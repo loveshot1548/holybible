@@ -1,4 +1,4 @@
-// src/components/ThanksDiaryBook.js (PART 1 — Authentic Japanese Hobonichi/Midori Aesthetic · Bug-Free · Adaptive Device Layouts · Hanko Stamp · Monthly Stats · GTC GRAM Share)
+// src/components/ThanksDiaryBook.js (PART 1 — Inline 5-Year Drawer · Weather Fix · Multi-Photo Collage · 360° Rotate/Flip Stickers in IDB · Date-Isolated Prayers)
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   ChevronLeft,
@@ -43,7 +43,8 @@ import {
   Snowflake,
   Edit3,
   BarChart3,
-  Share2
+  Share2,
+  FlipHorizontal2
 } from 'lucide-react';
 import CryptoJS from 'crypto-js';
 import { BIBLE_66_CANON } from '../pages/BibleKnowledgeGalaxy';
@@ -55,7 +56,7 @@ import {
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
-// 1. IndexedDB 대용량 영구 저장소 (그림·사진 저장 누락 0%)
+// 1. IndexedDB 대용량 영구 저장소 (그림·사진·스티커·콜라주 저장 누락 0%)
 // =====================================================================
 const IDB_NAME = 'gtc_thanks_diary_idb_v1';
 const IDB_STORE = 'media_blobs';
@@ -145,7 +146,7 @@ async function diaryMediaDel(key) {
 }
 
 // =====================================================================
-// 2. 초경량 사이드바 폭 감지 Hook (CPU 과부하 완전 제거)
+// 2. 초경량 사이드바 폭 감지 Hook
 // =====================================================================
 function useActiveSidebarOffset(isOpen, overrideWidth) {
   const [leftOffset, setLeftOffset] = useState(0);
@@ -390,11 +391,10 @@ const compressImageFile = (file, maxDim = 640, mime = 'image/jpeg', quality = 0.
   });
 
 // =====================================================================
-// 4. 정통 일본 문구(호보니치·미도리 MD) 절제 팔레트 · 8종 종이 · 8종 브러시
+// 4. 정통 일본 문구 팔레트 · 8종 종이 · 8종 브러시
 // =====================================================================
 const MONTH_ABBRS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-// 절제된 일본 문구 인덱스 테마 (기본: 라떼/뮤티드 감성)
 const INDEX_TAB_THEMES = {
   muted: {
     label: '뮤티드',
@@ -492,10 +492,11 @@ const WEATHER_OPTIONS = [
 ];
 
 const PHOTO_FRAMES = [
-  { id: 'rect', label: '사각' },
-  { id: 'rounded', label: '라운드' },
+  { id: 'none', label: '투명' },
   { id: 'polaroid', label: '폴라로이드' },
-  { id: 'circle', label: '원형' }
+  { id: 'rounded', label: '라운드' },
+  { id: 'circle', label: '원형' },
+  { id: 'rect', label: '사각' }
 ];
 
 const SCHEDULE_TYPES = [
@@ -731,11 +732,17 @@ export default function ThanksDiaryBook({
   isDarkMode,
   initialDate,
   updateDay,
-  currDay = {},
+  currDay,
   sidebarWidth,
   setActiveScreen
 }) {
   const sidebarLeftOffset = useActiveSidebarOffset(isOpen, sidebarWidth);
+
+  // ★ currDay 참조 분리 (날씨/기분 선택 후 원복 버그 원천 차단)
+  const currDayRef = useRef(currDay || {});
+  useEffect(() => {
+    currDayRef.current = currDay || {};
+  }, [currDay]);
 
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -826,7 +833,9 @@ export default function ThanksDiaryBook({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWordCard, setSelectedWordCard] = useState(null);
 
-  const [showFiveYearModal, setShowFiveYearModal] = useState(false);
+  // ★ 인라인 5년 기록 타임캡슐 슬라이드 상태 (팝업 대신 데일리 상단에서 펴고 접기)
+  const [fiveYearExpanded, setFiveYearExpanded] = useState(false);
+  const [selectedFiveYearIdx, setSelectedFiveYearIdx] = useState(0);
   const [fiveYearMedia, setFiveYearMedia] = useState({});
 
   const [dayPopupYmd, setDayPopupYmd] = useState(null);
@@ -849,7 +858,6 @@ export default function ThanksDiaryBook({
   const [miniRedoStack, setMiniRedoStack] = useState([]);
   const [sketchTitle, setSketchTitle] = useState('');
   const [sketchCaption, setSketchCaption] = useState('');
-  const [dayPhotoUrl, setDayPhotoUrl] = useState('');
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [diaryData, setDiaryData] = useState({
@@ -899,6 +907,7 @@ export default function ThanksDiaryBook({
   const [stickerLibrary, setStickerLibrary] = useState(() => {
     try { return JSON.parse(localStorage.getItem('diary_custom_sticker_lib_v1') || '[]'); } catch { return []; }
   });
+  // ★ 데일리·화방 다중 콜라주 사진 & 커스텀 스티커 통합 레이어 (IndexedDB 영구 저장)
   const [placedStickers, setPlacedStickers] = useState([]);
   const [selectedStickerId, setSelectedStickerId] = useState(null);
   const [draggingSticker, setDraggingSticker] = useState(null);
@@ -1044,6 +1053,20 @@ export default function ThanksDiaryBook({
     setRefreshTick((t) => t + 1);
   }, [currentDate, loadEventsForDate]);
 
+  // ★ 데일리 콜라주 사진 & 스티커 IndexedDB 영구 저장 함수
+  const persistPlacedStickers = useCallback(async (nextList, targetDate = currentDate) => {
+    setPlacedStickers(nextList);
+    setSaveState('saving');
+    await diaryMediaSet(`thanks_book_stickers_v2_${targetDate}`, nextList);
+    const firstPhoto = nextList.find((item) => item.kind === 'photo');
+    if (firstPhoto) {
+      await diaryMediaSet(`thanks_book_photo_${targetDate}`, firstPhoto.src);
+      setMediaCache((prev) => ({ ...prev, [`photo_${targetDate}`]: firstPhoto.src }));
+    }
+    setSaveState('saved');
+    setRefreshTick((t) => t + 1);
+  }, [currentDate]);
+
   useEffect(() => {
     if (!isOpen) return;
     let alive = true;
@@ -1114,8 +1137,10 @@ export default function ThanksDiaryBook({
     return () => { alive = false; };
   }, [isOpen, viewMode, currentYm, monthlyCols]);
 
+  // ★ 날짜 변경 시 데이터 로드 (currDay 의존성 제거 → 날씨/기분 원복 버그 완전 해결)
   useEffect(() => {
     if (!isOpen) return;
+    let alive = true;
     loadPersonalPrayers();
     loadWordCardsForDate(currentDate);
     setDayEvents(loadEventsForDate(currentDate));
@@ -1125,7 +1150,7 @@ export default function ThanksDiaryBook({
     let routines = [];
     try {
       const allDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}');
-      dayRec = currentDate === initialDate ? { ...(allDaily[currentDate] || {}), ...currDay } : allDaily[currentDate] || {};
+      dayRec = currentDate === initialDate ? { ...(allDaily[currentDate] || {}), ...(currDayRef.current || {}) } : allDaily[currentDate] || {};
       const tracker = JSON.parse(localStorage.getItem('apply_tracker_items') || '[]');
       routines = tracker.filter((it) => it.date === currentDate).map((it) => it.text).filter(Boolean);
     } catch (_) {}
@@ -1186,15 +1211,36 @@ export default function ThanksDiaryBook({
       }
     } catch (_) {}
 
-    diaryMediaGet(`thanks_book_photo_${currentDate}`).then((ph) => setDayPhotoUrl(ph || ''));
-    try {
-      const savedStk = JSON.parse(localStorage.getItem(`thanks_book_stickers_${currentDate}`) || '[]');
-      setPlacedStickers(Array.isArray(savedStk) ? savedStk : []);
+    // ★ IndexedDB에서 해당 날짜의 콜라주 사진 + 스티커 불러오기 (구버전 호환 마이그레이션 포함)
+    Promise.all([
+      diaryMediaGet(`thanks_book_stickers_v2_${currentDate}`),
+      diaryMediaGet(`thanks_book_photo_${currentDate}`)
+    ]).then(([savedV2, legacyPhoto]) => {
+      if (!alive) return;
+      let list = [];
+      if (savedV2) {
+        try {
+          const parsed = typeof savedV2 === 'string' ? JSON.parse(savedV2) : savedV2;
+          if (Array.isArray(parsed)) list = parsed;
+        } catch (_) {}
+      } else {
+        try {
+          const legacyStk = JSON.parse(localStorage.getItem(`thanks_book_stickers_${currentDate}`) || '[]');
+          if (Array.isArray(legacyStk)) list = legacyStk;
+        } catch (_) {}
+      }
+      if (legacyPhoto && !list.some((x) => x.src === legacyPhoto)) {
+        list = [
+          { id: `ph_legacy_${currentDate}`, kind: 'photo', src: legacyPhoto, x: 74, y: 26, size: 150, rot: -2, flipX: false, frame: 'polaroid' },
+          ...list
+        ];
+      }
+      setPlacedStickers(list);
       setSelectedStickerId(null);
-    } catch {
-      setPlacedStickers([]);
-    }
-  }, [isOpen, currentDate, initialDate, currDay, loadPersonalPrayers, loadWordCardsForDate, loadEventsForDate]);
+    });
+
+    return () => { alive = false; };
+  }, [isOpen, currentDate, initialDate, loadPersonalPrayers, loadWordCardsForDate, loadEventsForDate]);
 
   const drawImageContain = useCallback((canvas, img) => {
     if (!canvas || !img || !img.width || !img.height) return;
@@ -1282,14 +1328,14 @@ export default function ThanksDiaryBook({
           allDaily[currentDate] = { ...(allDaily[currentDate] || {}), thanksText: formattedThanks, checks: nextChecks };
           localStorage.setItem('qt_daily', JSON.stringify(allDaily));
           if (currentDate === initialDate && updateDay) {
-            updateDay({ thanksText: formattedThanks, checks: { ...(currDay?.checks || {}), ...nextChecks } });
+            updateDay({ thanksText: formattedThanks, checks: { ...(currDayRef.current?.checks || {}), ...nextChecks } });
           }
           setRefreshTick((t) => t + 1);
         } catch (_) {}
         return next;
       });
     },
-    [currentDate, initialDate, updateDay, currDay?.checks]
+    [currentDate, initialDate, updateDay]
   );
 
   const handleLoadRoutinesToTop = () => {
@@ -1325,9 +1371,9 @@ export default function ThanksDiaryBook({
     showToast('오늘의 감사 기록이 클립보드에 복사되었습니다.');
   };
 
-  // ★ 오늘의 감사 / 그림일기 -> GTC GRAM 1-클릭 공유
   const handleShareDiaryToGtcGram = (customImage = null) => {
     try {
+      const firstPhoto = placedStickers.find((s) => s.kind === 'photo')?.src || null;
       const thanksList = (diaryData.thanksItems || []).map((x) => x.text.trim()).filter(Boolean);
       const caption = `[${currentDate} 감사 다이어리 · ${diaryData.mood}]\n${
         thanksList.length > 0 ? thanksList.map((t, i) => `${i + 1}. ${t}`).join('\n') : (sketchCaption || diaryData.graceQuote || '오늘 하루도 은혜에 감사합니다.')
@@ -1340,7 +1386,7 @@ export default function ThanksDiaryBook({
           title: sketchTitle || `${currentDate} 감사 기록`,
           reference: diaryData.graceQuote || currentDate,
           caption,
-          imageDataUrl: customImage || dayPhotoUrl || mediaCache[`sketch_${currentDate}`] || null,
+          imageDataUrl: customImage || firstPhoto || mediaCache[`sketch_${currentDate}`] || null,
           createdAt: Date.now()
         })
       );
@@ -1387,14 +1433,33 @@ export default function ThanksDiaryBook({
     } catch (_) {}
   }, [currentDate]);
 
+  // ★ 다중 콜라주 사진 추가 (2~4장 이상 자유 배치 & 폴라로이드/라운드/원형 프레임)
   const handleUploadPhotoForDate = async (file, targetDate) => {
     try {
-      const dataUrl = await compressImageFile(file, 720, 'image/jpeg', 0.84);
-      await diaryMediaSet(`thanks_book_photo_${targetDate}`, dataUrl);
-      setMediaCache((prev) => ({ ...prev, [`photo_${targetDate}`]: dataUrl }));
-      if (targetDate === currentDate) setDayPhotoUrl(dataUrl);
-      setRefreshTick((t) => t + 1);
-      showToast('사진이 다이어리에 영구 저장되었습니다.');
+      const dataUrl = await compressImageFile(file, 680, 'image/jpeg', 0.84);
+      if (targetDate === currentDate) {
+        const photoCount = placedStickers.filter((s) => s.kind === 'photo').length;
+        const offset = (photoCount % 4) * 7;
+        const newPhoto = {
+          id: `ph_${Date.now()}`,
+          kind: 'photo',
+          src: dataUrl,
+          x: Math.min(82, 56 + offset),
+          y: Math.min(78, 28 + offset),
+          size: 148,
+          rot: photoCount % 2 === 0 ? -3 : 3,
+          flipX: false,
+          frame: 'polaroid'
+        };
+        await persistPlacedStickers([...placedStickers, newPhoto], targetDate);
+        setSelectedStickerId(newPhoto.id);
+        showToast('콜라주 사진이 추가되었습니다. 드래그·회전·프레임 변경해보세요.');
+      } else {
+        await diaryMediaSet(`thanks_book_photo_${targetDate}`, dataUrl);
+        setMediaCache((prev) => ({ ...prev, [`photo_${targetDate}`]: dataUrl }));
+        setRefreshTick((t) => t + 1);
+        showToast('사진이 다이어리에 영구 저장되었습니다.');
+      }
     } catch {
       showToast('사진을 불러올 수 없습니다.');
     }
@@ -1417,6 +1482,7 @@ export default function ThanksDiaryBook({
         y: 42,
         size: 118,
         rot: 0,
+        flipX: false,
         frame: 'polaroid',
         label: ''
       };
@@ -1810,21 +1876,19 @@ export default function ThanksDiaryBook({
         if (viewMode === 'monthly') {
           await persistMonthlyStickers([
             ...monthlyStickers,
-            { id: `mp_${Date.now()}`, src: dataUrl, x: 50, y: 42, size: 105, rot: 0, frame: 'rect', label: '' }
+            { id: `mp_${Date.now()}`, src: dataUrl, x: 50, y: 42, size: 105, rot: 0, flipX: false, frame: 'none', label: '' }
           ]);
         } else {
-          setPlacedStickers((prev) => {
-            const next = [...prev, { id: `pl_${Date.now()}`, src: dataUrl, x: 50, y: 40, size: 92, rot: 0 }];
-            try { localStorage.setItem(`thanks_book_stickers_${currentDate}`, JSON.stringify(next)); } catch {}
-            return next;
-          });
+          const newItem = { id: `pl_${Date.now()}`, kind: 'sticker', src: dataUrl, x: 50, y: 40, size: 96, rot: 0, flipX: false, frame: 'none' };
+          await persistPlacedStickers([...placedStickers, newItem], currentDate);
+          setSelectedStickerId(newItem.id);
         }
-        showToast('커스텀 스티커가 다이어리에 붙었습니다.');
+        showToast('커스텀 스티커가 다이어리에 영구 고정되었습니다.');
       } catch {
         showToast('이미지를 불러올 수 없습니다.');
       }
     },
-    [currentDate, viewMode, monthlyStickers, persistMonthlyStickers, showToast]
+    [currentDate, viewMode, monthlyStickers, placedStickers, persistMonthlyStickers, persistPlacedStickers, showToast]
   );
 
   useEffect(() => {
@@ -1847,38 +1911,36 @@ export default function ThanksDiaryBook({
     return () => window.removeEventListener('paste', onPaste);
   }, [isOpen, addImageFileToStickerLib]);
 
-  const placeStickerOnPage = (src) => {
+  const placeStickerOnPage = async (src) => {
     if (viewMode === 'monthly') {
-      const item = { id: `mp_${Date.now()}`, src, x: 50, y: 42, size: 105, rot: 0, frame: 'rect', label: '' };
-      persistMonthlyStickers([...monthlyStickers, item]);
+      const item = { id: `mp_${Date.now()}`, src, x: 50, y: 42, size: 105, rot: 0, flipX: false, frame: 'none', label: '' };
+      await persistMonthlyStickers([...monthlyStickers, item]);
       setSelectedMonthlyStickerId(item.id);
       setMonthlyInteractMode('select');
     } else {
-      const newItem = { id: `pl_${Date.now()}`, src, x: 52, y: 40, size: 92, rot: 0 };
-      setPlacedStickers((prev) => {
-        const next = [...prev, newItem];
-        try { localStorage.setItem(`thanks_book_stickers_${currentDate}`, JSON.stringify(next)); } catch {}
-        return next;
-      });
+      const newItem = { id: `pl_${Date.now()}`, kind: 'sticker', src, x: 52, y: 40, size: 96, rot: 0, flipX: false, frame: 'none' };
+      await persistPlacedStickers([...placedStickers, newItem], currentDate);
       setSelectedStickerId(newItem.id);
     }
     setShowStickerDrawer(false);
   };
 
   const updatePlacedSticker = (id, patch) => {
-    setPlacedStickers((prev) => {
-      const next = prev.map((s) => (s.id === id ? { ...s, ...patch } : s));
-      try { localStorage.setItem(`thanks_book_stickers_${currentDate}`, JSON.stringify(next)); } catch {}
-      return next;
-    });
+    const next = placedStickers.map((s) => (s.id === id ? { ...s, ...patch } : s));
+    persistPlacedStickers(next, currentDate);
   };
 
-  const removePlacedSticker = (id) => {
-    setPlacedStickers((prev) => {
-      const next = prev.filter((s) => s.id !== id);
-      try { localStorage.setItem(`thanks_book_stickers_${currentDate}`, JSON.stringify(next)); } catch {}
-      return next;
-    });
+  const removePlacedSticker = async (id) => {
+    const next = placedStickers.filter((s) => s.id !== id);
+    await persistPlacedStickers(next, currentDate);
+    if (!next.some((s) => s.kind === 'photo')) {
+      await diaryMediaDel(`thanks_book_photo_${currentDate}`);
+      setMediaCache((prev) => {
+        const cp = { ...prev };
+        delete cp[`photo_${currentDate}`];
+        return cp;
+      });
+    }
     setSelectedStickerId(null);
   };
 // ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
@@ -1920,7 +1982,6 @@ export default function ThanksDiaryBook({
     [currentDate, handleFlipPage]
   );
 
-  // PC 방향키(←/→) 페이지 넘김 & ESC 닫기
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e) => {
@@ -1935,6 +1996,8 @@ export default function ThanksDiaryBook({
       } else if (e.key === 'Escape') {
         setShowPaperPicker(false);
         setShowThemePicker(false);
+        setSelectedStickerId(null);
+        setSelectedMonthlyStickerId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -2029,7 +2092,7 @@ export default function ThanksDiaryBook({
       setNewPrayerInput('');
       loadPersonalPrayers();
       setRefreshTick((t) => t + 1);
-      showToast('개인기도함에 연동 저장되었습니다.');
+      showToast(`${currentDate} 개인기도함에 저장되었습니다.`);
     } catch {
       showToast('기도 저장 중 오류가 발생했습니다.');
     }
@@ -2082,7 +2145,7 @@ export default function ThanksDiaryBook({
     [currentDate, showToast]
   );
 
-  // 먼슬리 셀 데이터 + 월간 리포트 통계 계산
+  // 먼슬리 셀 데이터 + 월간 리포트 통계
   const monthlyCells = useMemo(() => {
     const [y, m] = currentDate.split('-').map(Number);
     const firstDay = new Date(y, m - 1, 1).getDay();
@@ -2127,14 +2190,7 @@ export default function ThanksDiaryBook({
       if (hasVisual) dots.push('#7A5468');
 
       cells.push({
-        d,
-        ymd,
-        dowKo: info.dowKo,
-        isWeekend: info.isWeekend,
-        snippet,
-        mood,
-        hasThanks,
-        dots,
+        d, ymd, dowKo: info.dowKo, isWeekend: info.isWeekend, snippet, mood, hasThanks, dots,
         specialTitle: events.find((e) => e.type === 'special')?.text || '',
         thumb: sketchThumb || photoThumb,
         isSketch: Boolean(sketchThumb)
@@ -2143,7 +2199,6 @@ export default function ThanksDiaryBook({
     return cells;
   }, [currentDate, personalPrayers, loadEventsForDate, mediaCache, refreshTick]);
 
-  // ★ 월간 감사 리포트 & 연속 스트릭 계산
   const monthlyStats = useMemo(() => {
     const valid = monthlyCells.filter(Boolean);
     const totalDays = valid.length || 30;
@@ -2162,15 +2217,7 @@ export default function ThanksDiaryBook({
       }
     });
     const topMood = Object.entries(moodCount).sort((a, b) => b[1] - a[1])[0]?.[0] || '감사';
-    return {
-      totalDays,
-      thanksDays,
-      visualDays,
-      maxStreak,
-      rate: Math.round((thanksDays / totalDays) * 100),
-      topMood,
-      moodCount
-    };
+    return { totalDays, thanksDays, visualDays, maxStreak, rate: Math.round((thanksDays / totalDays) * 100), topMood };
   }, [monthlyCells]);
 
   const popupDayData = useMemo(() => {
@@ -2194,17 +2241,9 @@ export default function ThanksDiaryBook({
     } catch (_) {}
     const prayers = personalPrayers.filter((p) => p.date === dayPopupYmd);
     return {
-      ymd: dayPopupYmd,
-      header: formatKoreanDateHeader(dayPopupYmd),
-      thanks,
-      graceQuote,
-      sketchTitle: sketchTitleVal,
-      sketchCaption: sketchCaptionVal,
-      mood,
-      photo: mediaCache[`photo_${dayPopupYmd}`] || '',
-      sketch: mediaCache[`sketch_${dayPopupYmd}`] || '',
-      events,
-      prayers
+      ymd: dayPopupYmd, header: formatKoreanDateHeader(dayPopupYmd), thanks, graceQuote,
+      sketchTitle: sketchTitleVal, sketchCaption: sketchCaptionVal, mood,
+      photo: mediaCache[`photo_${dayPopupYmd}`] || '', sketch: mediaCache[`sketch_${dayPopupYmd}`] || '', events, prayers
     };
   }, [dayPopupYmd, personalPrayers, loadEventsForDate, mediaCache, refreshTick]);
 
@@ -2224,8 +2263,7 @@ export default function ThanksDiaryBook({
         }
       } catch (_) {}
       return {
-        ymd,
-        info,
+        ymd, info,
         title: title || `${info.monthNum}월 ${info.day}일의 기록`,
         caption: caption || thanksFirst || '페이지를 눌러 자유롭게 그려보세요',
         sketch: mediaCache[`sketch_${ymd}`] || '',
@@ -2299,6 +2337,14 @@ export default function ThanksDiaryBook({
     return list;
   }, [currentDate, personalPrayers, loadEventsForDate, fiveYearMedia, refreshTick]);
 
+  // ★ 데일리 진입 시 과거 같은 날짜 기록이 있으면 자동으로 타임캡슐 드로어 펼침
+  useEffect(() => {
+    if (viewMode === 'daily') {
+      setSelectedFiveYearIdx(0);
+      setFiveYearExpanded(fiveYearRecords.length > 0);
+    }
+  }, [currentDate, viewMode, fiveYearRecords.length]);
+
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q || !showSearchModal) return [];
@@ -2324,60 +2370,31 @@ export default function ThanksDiaryBook({
     return results.sort((a, b) => (a.date < b.date ? 1 : -1));
   }, [searchQuery, showSearchModal, loadEventsForDate]);
 
-  // 8종 정통 일본 문구 종이 질감
   const paperInlineStyle = useMemo(() => {
     if (paperStyle === 'white') return { backgroundColor: isDark ? '#16171B' : '#FFFFFF' };
     if (paperStyle === 'ivory') {
-      return {
-        backgroundColor: isDark ? '#1B1916' : '#F8F2E4',
-        backgroundImage: `url("${HANJI_NOISE_URI}")`,
-        backgroundSize: '200px 200px'
-      };
+      return { backgroundColor: isDark ? '#1B1916' : '#F8F2E4', backgroundImage: `url("${HANJI_NOISE_URI}")`, backgroundSize: '200px 200px' };
     }
     if (paperStyle === 'kraft') {
-      return {
-        backgroundColor: isDark ? '#241E18' : '#E7D5B8',
-        backgroundImage: `url("${HANJI_NOISE_URI}")`,
-        backgroundSize: '160px 160px'
-      };
+      return { backgroundColor: isDark ? '#241E18' : '#E7D5B8', backgroundImage: `url("${HANJI_NOISE_URI}")`, backgroundSize: '160px 160px' };
     }
     if (paperStyle === 'hanji') {
-      return {
-        backgroundColor: isDark ? '#1A1816' : '#F3EBDC',
-        backgroundImage: `url("${HANJI_NOISE_URI}")`,
-        backgroundSize: '150px 150px'
-      };
+      return { backgroundColor: isDark ? '#1A1816' : '#F3EBDC', backgroundImage: `url("${HANJI_NOISE_URI}")`, backgroundSize: '150px 150px' };
     }
     if (paperStyle === 'dot') {
       const dotCol = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(130,118,100,0.32)';
-      return {
-        backgroundColor: isDark ? '#17181C' : '#FAF8F2',
-        backgroundImage: `radial-gradient(${dotCol} 1.2px, transparent 1.2px)`,
-        backgroundSize: '20px 20px'
-      };
+      return { backgroundColor: isDark ? '#17181C' : '#FAF8F2', backgroundImage: `radial-gradient(${dotCol} 1.2px, transparent 1.2px)`, backgroundSize: '20px 20px' };
     }
     if (paperStyle === 'lined') {
       const c = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(130,118,100,0.20)';
-      return {
-        backgroundColor: isDark ? '#17181C' : '#FAF8F2',
-        backgroundImage: `linear-gradient(to bottom, transparent 29px, ${c} 30px)`,
-        backgroundSize: '100% 30px'
-      };
+      return { backgroundColor: isDark ? '#17181C' : '#FAF8F2', backgroundImage: `linear-gradient(to bottom, transparent 29px, ${c} 30px)`, backgroundSize: '100% 30px' };
     }
     if (paperStyle === 'mintgrid') {
       const c = isDark ? 'rgba(167,243,208,0.08)' : 'rgba(74,107,83,0.14)';
-      return {
-        backgroundColor: isDark ? '#131C19' : '#F2F7F3',
-        backgroundImage: `linear-gradient(to right, ${c} 1px, transparent 1px), linear-gradient(to bottom, ${c} 1px, transparent 1px)`,
-        backgroundSize: '20px 20px'
-      };
+      return { backgroundColor: isDark ? '#131C19' : '#F2F7F3', backgroundImage: `linear-gradient(to right, ${c} 1px, transparent 1px), linear-gradient(to bottom, ${c} 1px, transparent 1px)`, backgroundSize: '20px 20px' };
     }
     const c = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(130,118,100,0.14)';
-    return {
-      backgroundColor: isDark ? '#17181C' : '#FAF8F2',
-      backgroundImage: `linear-gradient(to right, ${c} 1px, transparent 1px), linear-gradient(to bottom, ${c} 1px, transparent 1px)`,
-      backgroundSize: '20px 20px'
-    };
+    return { backgroundColor: isDark ? '#17181C' : '#FAF8F2', backgroundImage: `linear-gradient(to right, ${c} 1px, transparent 1px), linear-gradient(to bottom, ${c} 1px, transparent 1px)`, backgroundSize: '20px 20px' };
   }, [paperStyle, isDark]);
 
   if (!isOpen) return null;
@@ -2411,6 +2428,11 @@ export default function ThanksDiaryBook({
   const doneTopCount = topItems.filter((x) => x.done && x.text.trim()).length;
   const topProgressPct = filledTopCount > 0 ? Math.round((doneTopCount / filledTopCount) * 100) : 0;
 
+  // ★ 오늘 날짜에 작성된 개인기도만 필터링 (어제 기도가 오늘 화면에 섞이지 않음)
+  const todayPersonalPrayers = personalPrayers.filter(
+    (pr) => pr.date === currentDate && (purposeFilter === 'all' || pr.purpose === purposeFilter)
+  );
+
   const isCustomColorActive = sketchTool !== 'eraser' && !DIARY_COLOR_SWATCHES.includes(sketchColor);
 
   const renderBookFaceContent = (pg, side) => (
@@ -2419,7 +2441,6 @@ export default function ThanksDiaryBook({
         <span className="font-bold text-[#B8523A]">{pg.ymd}</span>
         <span className={txtSub}>{pg.info.dowKo}요일</span>
       </div>
-
       <div className="flex-1 flex items-center justify-center my-2 overflow-hidden relative">
         {pg.sketch ? (
           <img src={pg.sketch} alt="" draggable={false} className="w-full h-full object-contain pointer-events-none" />
@@ -2434,13 +2455,20 @@ export default function ThanksDiaryBook({
           </div>
         )}
       </div>
-
       <div className={`pt-1.5 border-t ${hairline}`}>
         <p className="text-[11px] sm:text-[13px] font-bold truncate">{pg.title}</p>
         <p className={`text-[9.5px] sm:text-[11px] ${txtSub} truncate mt-0.5`}>{pg.caption}</p>
       </div>
     </div>
   );
+
+  const renderStickerFrameClass = (frame) => {
+    if (frame === 'circle') return 'rounded-full aspect-square overflow-hidden shadow-md';
+    if (frame === 'polaroid') return 'bg-white p-1.5 pb-5 shadow-lg rounded-sm border border-black/10';
+    if (frame === 'rounded') return 'rounded-2xl overflow-hidden shadow-md';
+    if (frame === 'rect') return 'rounded-sm overflow-hidden shadow-md';
+    return '';
+  };
 
   const renderProBrushStudio = ({ compact = false, undoCount, redoCount, onUndo, onRedo, onClear, onManualSave }) => (
     <div
@@ -2449,124 +2477,62 @@ export default function ThanksDiaryBook({
         isDark ? 'bg-[#1A1C22]/96 border-white/12' : 'bg-[#FAF8F2]/96 border-[#DFD8CA]'
       } backdrop-blur-xl shadow-lg ${compact ? 'p-2 space-y-1.5' : 'p-2 sm:p-3 space-y-2'} select-none`}
     >
-      {/* 모바일 초슬림 1줄 미니 바 */}
       <div className="flex sm:hidden items-center justify-between gap-1.5">
         <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar flex-1">
           {PRO_BRUSH_TOOLS.map((tool) => {
             const active = sketchTool === tool.id;
             return (
-              <button
-                key={tool.id}
-                type="button"
-                onClick={() => setSketchTool(tool.id)}
-                className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer flex items-center gap-1 ${
-                  active ? 'bg-[#B8523A] text-white' : `${subtleBg} ${txtMain}`
-                }`}
-              >
+              <button key={tool.id} type="button" onClick={() => setSketchTool(tool.id)} className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 cursor-pointer flex items-center gap-1 ${active ? 'bg-[#B8523A] text-white' : `${subtleBg} ${txtMain}`}`}>
                 <ProBrushIconSvg type={tool.id} color={active ? '#FFFFFF' : sketchColor} active={false} small />
                 <span>{tool.label}</span>
               </button>
             );
           })}
         </div>
-
         <div className="flex items-center gap-1 shrink-0 pl-1 border-l border-black/10 dark:border-white/10">
-          <button type="button" onClick={onUndo} disabled={undoCount === 0} className={`w-7 h-7 rounded-lg ${subtleBg} flex items-center justify-center disabled:opacity-30 cursor-pointer`}>
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={onClear} className={`w-7 h-7 rounded-lg ${subtleBg} text-[#B8523A] flex items-center justify-center cursor-pointer`}>
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setBrushDockExpanded((v) => !v)}
-            className="h-7 px-2 rounded-lg bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
-          >
+          <button type="button" onClick={onUndo} disabled={undoCount === 0} className={`w-7 h-7 rounded-lg ${subtleBg} flex items-center justify-center disabled:opacity-30 cursor-pointer`}><Undo2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={onClear} className={`w-7 h-7 rounded-lg ${subtleBg} text-[#B8523A] flex items-center justify-center cursor-pointer`}><Trash2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => setBrushDockExpanded((v) => !v)} className="h-7 px-2 rounded-lg bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[10px] font-bold flex items-center gap-0.5 cursor-pointer">
             <span className="w-2.5 h-2.5 rounded-full border border-white/50" style={{ backgroundColor: sketchColor }} />
             {brushDockExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
           </button>
         </div>
       </div>
 
-      {/* 태블릿·PC 풀 1행 브러시 바 */}
       <div className="hidden sm:flex items-center justify-between gap-2">
         <div className="flex items-end gap-1 overflow-x-auto hide-scrollbar flex-1 pb-0.5">
           {PRO_BRUSH_TOOLS.map((tool) => {
             const active = sketchTool === tool.id;
             return (
-              <button
-                key={tool.id}
-                type="button"
-                onClick={() => setSketchTool(tool.id)}
-                className={`flex flex-col items-center justify-end px-1.5 py-1 rounded-xl shrink-0 cursor-pointer transition-colors ${
-                  active ? 'bg-[#B8523A]/12 ring-1 ring-[#B8523A]/50' : 'hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-                title={tool.label}
-              >
+              <button key={tool.id} type="button" onClick={() => setSketchTool(tool.id)} className={`flex flex-col items-center justify-end px-1.5 py-1 rounded-xl shrink-0 cursor-pointer transition-colors ${active ? 'bg-[#B8523A]/12 ring-1 ring-[#B8523A]/50' : 'hover:bg-black/5 dark:hover:bg-white/5'}`} title={tool.label}>
                 <ProBrushIconSvg type={tool.id} color={sketchColor} active={active} />
-                <span className={`text-[9.5px] font-bold leading-none mt-0.5 ${active ? 'text-[#B8523A]' : txtSub}`}>
-                  {tool.label}
-                </span>
+                <span className={`text-[9.5px] font-bold leading-none mt-0.5 ${active ? 'text-[#B8523A]' : txtSub}`}>{tool.label}</span>
               </button>
             );
           })}
         </div>
-
         <div className="flex items-center gap-1 shrink-0 pl-1.5 border-l border-black/10 dark:border-white/10">
-          <button type="button" onClick={onUndo} disabled={undoCount === 0} className={`w-7 h-7 rounded-lg ${subtleBg} flex items-center justify-center disabled:opacity-30 cursor-pointer`} title="되돌리기">
-            <Undo2 className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={onRedo} disabled={redoCount === 0} className={`w-7 h-7 rounded-lg ${subtleBg} flex items-center justify-center disabled:opacity-30 cursor-pointer`} title="다시 실행">
-            <Redo2 className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={onClear} className={`w-7 h-7 rounded-lg ${subtleBg} text-[#B8523A] flex items-center justify-center cursor-pointer`} title="전체 지우기">
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <button type="button" onClick={onUndo} disabled={undoCount === 0} className={`w-7 h-7 rounded-lg ${subtleBg} flex items-center justify-center disabled:opacity-30 cursor-pointer`}><Undo2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={onRedo} disabled={redoCount === 0} className={`w-7 h-7 rounded-lg ${subtleBg} flex items-center justify-center disabled:opacity-30 cursor-pointer`}><Redo2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={onClear} className={`w-7 h-7 rounded-lg ${subtleBg} text-[#B8523A] flex items-center justify-center cursor-pointer`}><Trash2 className="w-3.5 h-3.5" /></button>
           {onManualSave && (
-            <button type="button" onClick={onManualSave} className="h-7 px-2.5 rounded-lg bg-[#4A6B53] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-xs" title="지금 저장">
-              <Save className="w-3 h-3" />
-              <span>저장</span>
+            <button type="button" onClick={onManualSave} className="h-7 px-2.5 rounded-lg bg-[#4A6B53] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-xs">
+              <Save className="w-3 h-3" /><span>저장</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* 2행: 색상 + 굵기 + 농도 */}
       <div className={`${brushDockExpanded ? 'flex' : 'hidden sm:flex'} flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-black/8 dark:border-white/8`}>
         <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
           {DIARY_COLOR_SWATCHES.map((hex) => {
             const selected = sketchColor === hex && sketchTool !== 'eraser';
             return (
-              <button
-                key={hex}
-                type="button"
-                onClick={() => {
-                  setSketchColor(hex);
-                  if (sketchTool === 'eraser') setSketchTool('fountain');
-                }}
-                style={{ backgroundColor: hex }}
-                className={`w-5 h-5 rounded-full shrink-0 cursor-pointer transition-transform ${
-                  selected ? 'ring-2 ring-offset-1 ring-[#B8523A] scale-110' : 'border border-black/15'
-                }`}
-              />
+              <button key={hex} type="button" onClick={() => { setSketchColor(hex); if (sketchTool === 'eraser') setSketchTool('fountain'); }} style={{ backgroundColor: hex }} className={`w-5 h-5 rounded-full shrink-0 cursor-pointer transition-transform ${selected ? 'ring-2 ring-offset-1 ring-[#B8523A] scale-110' : 'border border-black/15'}`} />
             );
           })}
-          <label
-            title="커스텀 색상 선택"
-            style={{ background: 'conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)' }}
-            className={`w-5 h-5 rounded-full shrink-0 cursor-pointer block ${
-              isCustomColorActive ? 'ring-2 ring-offset-1 ring-[#B8523A] scale-110' : 'border border-black/15'
-            }`}
-          >
-            <input
-              type="color"
-              value={sketchColor}
-              onChange={(e) => {
-                setSketchColor(e.target.value);
-                if (sketchTool === 'eraser') setSketchTool('fountain');
-              }}
-              className="sr-only"
-            />
+          <label title="커스텀 색상" style={{ background: 'conic-gradient(#EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6, #EC4899, #EF4444)' }} className={`w-5 h-5 rounded-full shrink-0 cursor-pointer block ${isCustomColorActive ? 'ring-2 ring-offset-1 ring-[#B8523A] scale-110' : 'border border-black/15'}`}>
+            <input type="color" value={sketchColor} onChange={(e) => { setSketchColor(e.target.value); if (sketchTool === 'eraser') setSketchTool('fountain'); }} className="sr-only" />
           </label>
         </div>
 
@@ -2577,17 +2543,13 @@ export default function ThanksDiaryBook({
             <input type="range" min={1} max={16} value={sketchSize} onChange={(e) => setSketchSize(Number(e.target.value))} className="w-16 sm:w-20 accent-[#B8523A] cursor-pointer" />
             <span className="w-4 text-right font-mono">{sketchSize}</span>
           </label>
-
           <label className="flex items-center gap-1">
             <span className={txtSub}>농도</span>
             <input type="range" min={20} max={100} value={Math.round(sketchOpacity * 100)} onChange={(e) => setSketchOpacity(Number(e.target.value) / 100)} className="w-14 sm:w-16 accent-[#4A6B53] cursor-pointer" />
             <span className="w-7 text-right font-mono">{Math.round(sketchOpacity * 100)}%</span>
           </label>
-
           {onManualSave && (
-            <button type="button" onClick={onManualSave} className="sm:hidden h-6 px-2 rounded-md bg-[#4A6B53] text-white text-[10px] font-bold cursor-pointer">
-              저장
-            </button>
+            <button type="button" onClick={onManualSave} className="sm:hidden h-6 px-2 rounded-md bg-[#4A6B53] text-white text-[10px] font-bold cursor-pointer">저장</button>
           )}
         </div>
       </div>
@@ -2596,11 +2558,7 @@ export default function ThanksDiaryBook({
 
   return (
     <div
-      style={{
-        colorScheme: isDark ? 'dark' : 'light',
-        left: `${sidebarLeftOffset}px`,
-        right: 0
-      }}
+      style={{ colorScheme: isDark ? 'dark' : 'light', left: `${sidebarLeftOffset}px`, right: 0 }}
       className={`thanks-book-root fixed top-0 bottom-0 z-[120] h-[100dvh] ${deskBg} ${txtMain} flex flex-col overflow-hidden select-none transition-[left] duration-150`}
     >
       <style>{`
@@ -2623,29 +2581,14 @@ export default function ThanksDiaryBook({
         .paper-leaf-3d { transform-style: preserve-3d; }
         .leaf-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
         .leaf-face-back { transform: rotateY(180deg); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-        @keyframes leafNext {
-          0% { transform: rotateY(0deg); }
-          40% { transform: rotateY(-72deg); }
-          100% { transform: rotateY(-180deg); }
-        }
-        @keyframes leafPrev {
-          0% { transform: rotateY(0deg); }
-          40% { transform: rotateY(72deg); }
-          100% { transform: rotateY(180deg); }
-        }
+        @keyframes leafNext { 0% { transform: rotateY(0deg); } 40% { transform: rotateY(-72deg); } 100% { transform: rotateY(-180deg); } }
+        @keyframes leafPrev { 0% { transform: rotateY(0deg); } 40% { transform: rotateY(72deg); } 100% { transform: rotateY(180deg); } }
         .leaf-next { transform-origin: left center; transform-style: preserve-3d; animation: leafNext 480ms cubic-bezier(0.32, 0.72, 0.2, 1) forwards; }
         .leaf-prev { transform-origin: right center; transform-style: preserve-3d; animation: leafPrev 480ms cubic-bezier(0.32, 0.72, 0.2, 1) forwards; }
       `}</style>
 
-      {/* 드롭다운 외부 클릭 자동 닫기 백드롭 */}
       {(showPaperPicker || showThemePicker) && (
-        <div
-          onClick={() => {
-            setShowPaperPicker(false);
-            setShowThemePicker(false);
-          }}
-          className="fixed inset-0 z-40"
-        />
+        <div onClick={() => { setShowPaperPicker(false); setShowThemePicker(false); }} className="fixed inset-0 z-40" />
       )}
 
       {toastMsg && (
@@ -2660,9 +2603,7 @@ export default function ThanksDiaryBook({
       <input ref={popupPhotoInputRef} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f && dayPopupYmd) handleUploadPhotoForDate(f, dayPopupYmd); e.target.value = ''; }} className="hidden" />
       <input ref={monthlyPhotoInputRef} type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleAddMonthlyPhoto(f); e.target.value = ''; }} className="hidden" />
 
-      {/* ================================================================= */}
       {/* 1. 상단 정통 스테이셔너리 헤더 */}
-      {/* ================================================================= */}
       <header className={`shrink-0 pt-[env(safe-area-inset-top)] border-b ${hairline} ${barBg} z-50 relative`}>
         <div className="px-2.5 sm:px-5 h-11 sm:h-12 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 shrink-0">
@@ -2691,16 +2632,8 @@ export default function ThanksDiaryBook({
               const IconC = tab.icon;
               const active = viewMode === tab.id;
               return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleSelectViewMode(tab.id)}
-                  className={`px-3 py-1 rounded-md flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                    active ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub
-                  }`}
-                >
-                  <IconC className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
+                <button key={tab.id} type="button" onClick={() => handleSelectViewMode(tab.id)} className={`px-3 py-1 rounded-md flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${active ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
+                  <IconC className="w-3.5 h-3.5" /><span>{tab.label}</span>
                 </button>
               );
             })}
@@ -2708,36 +2641,25 @@ export default function ThanksDiaryBook({
 
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button type="button" onClick={() => setShowStatsModal(true)} className={`h-7 sm:h-8 px-2 rounded-lg border ${hairline} ${subtleBg} flex items-center gap-1 text-[11px] font-bold cursor-pointer whitespace-nowrap`} title="월간 감사 리포트">
-              <BarChart3 className="w-3.5 h-3.5 text-[#4A6B53]" />
-              <span className="hidden lg:inline">{monthlyStats.rate}%</span>
+              <BarChart3 className="w-3.5 h-3.5 text-[#4A6B53]" /><span className="hidden lg:inline">{monthlyStats.rate}%</span>
             </button>
-
             <button type="button" onClick={() => { setShowPaperPicker((v) => !v); setShowThemePicker(false); }} className={`h-7 sm:h-8 px-2 rounded-lg border ${hairline} ${subtleBg} flex items-center gap-1 text-[11px] font-bold cursor-pointer whitespace-nowrap`} title="8종 종이 재질">
-              <Layers className="w-3.5 h-3.5 text-[#B8523A]" />
-              <span className="hidden md:inline">{activePaperMeta.label}</span>
+              <Layers className="w-3.5 h-3.5 text-[#B8523A]" /><span className="hidden md:inline">{activePaperMeta.label}</span>
             </button>
-
             <button type="button" onClick={() => { setShowThemePicker((v) => !v); setShowPaperPicker(false); }} className={`h-7 sm:h-8 px-2 rounded-lg border ${hairline} ${subtleBg} flex items-center gap-1 text-[11px] font-bold cursor-pointer whitespace-nowrap`} title="인덱스 탭 8색">
-              <span className="w-3 h-3 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: activeTabTheme.preview }} />
-              <span className="hidden lg:inline">{activeTabTheme.label}</span>
+              <span className="w-3 h-3 rounded-full shrink-0 border border-black/15" style={{ backgroundColor: activeTabTheme.preview }} /><span className="hidden lg:inline">{activeTabTheme.label}</span>
             </button>
-
             <button type="button" onClick={toggleLargeFont} className={`h-7 sm:h-8 px-2 rounded-lg border text-[11px] font-bold cursor-pointer whitespace-nowrap ${largeFont ? 'bg-[#B8523A] border-[#B8523A] text-white' : `${hairline} ${subtleBg}`}`} title="글자 크게">
               {largeFont ? '가+' : '가'}
             </button>
-
             <button type="button" onClick={() => setShowStickerDrawer((v) => !v)} className={`h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap ${showStickerDrawer ? 'bg-[#4A6B53] border-[#4A6B53] text-white' : `${hairline} ${subtleBg}`}`} title="커스텀 스티커">
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">스티커</span>
+              <ImageIcon className="w-3.5 h-3.5" /><span className="hidden lg:inline">스티커</span>
             </button>
-
             <button type="button" onClick={() => setShowSearchModal(true)} className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border ${hairline} ${subtleBg} flex items-center justify-center cursor-pointer`} title="검색">
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
-
             <button type="button" onClick={onClose} className={`h-7 sm:h-8 px-2 sm:px-2.5 rounded-lg border ${hairline} ${subtleBg} text-[11.5px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap`}>
-              <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              <span className="hidden sm:inline">닫기</span>
+              <X className="w-3.5 h-3.5 sm:w-4 sm:h-4" /><span className="hidden sm:inline">닫기</span>
             </button>
           </div>
         </div>
@@ -2778,29 +2700,21 @@ export default function ThanksDiaryBook({
           </div>
         )}
 
-        {/* 모바일 전용 2행 컨트롤 바 */}
         <div className={`sm:hidden px-2.5 py-1 border-t ${hairline} flex items-center justify-between gap-2`}>
           <div className={`flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-bold`}>
-            {[
-              { id: 'monthly', label: '먼슬리' },
-              { id: 'daily', label: '데일리' },
-              { id: 'sketch', label: '그림일기' }
-            ].map((tab) => (
+            {[{ id: 'monthly', label: '먼슬리' }, { id: 'daily', label: '데일리' }, { id: 'sketch', label: '그림일기' }].map((tab) => (
               <button key={tab.id} type="button" onClick={() => handleSelectViewMode(tab.id)} className={`px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer ${viewMode === tab.id ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
                 {tab.label}
               </button>
             ))}
           </div>
-
           <button type="button" onClick={() => setShowRecurringModal(true)} className="px-2.5 py-1 rounded-lg bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[10.5px] font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer">
             <Pin className="w-3 h-3" /> 고정·루틴
           </button>
         </div>
       </header>
 
-      {/* ================================================================= */}
-      {/* 2. 메인 뷰포트 (우측 인덱스 탭 늘어짐 버그 완전 해결) */}
-      {/* ================================================================= */}
+      {/* 2. 메인 뷰포트 */}
       <div
         onTouchStart={handlePageTouchStart}
         onTouchEnd={handlePageTouchEnd}
@@ -2846,55 +2760,33 @@ export default function ThanksDiaryBook({
               </div>
             )}
 
-            {/* =========================================================== */}
             {/* VIEW A: 먼슬리 다꾸 보드 */}
-            {/* =========================================================== */}
             {viewMode === 'monthly' && (
               <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
                 <div className={`px-3 sm:px-5 py-2 border-b ${hairline} flex flex-col gap-1.5 shrink-0`}>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-baseline gap-2 min-w-0">
-                      <h2 style={{ fontFamily: "'Georgia', serif" }} className="text-[19px] sm:text-[26px] font-bold tracking-tight leading-none truncate">
-                        {dateInfo.monthEn}
-                      </h2>
+                      <h2 style={{ fontFamily: "'Georgia', serif" }} className="text-[19px] sm:text-[26px] font-bold tracking-tight leading-none truncate">{dateInfo.monthEn}</h2>
                       <span className={`text-[11px] font-mono ${txtSub}`}>{dateInfo.year}</span>
                       <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${saveState === 'saving' ? 'bg-[#B8523A]/15 text-[#B8523A]' : 'bg-[#4A6B53]/15 text-[#4A6B53] dark:text-[#8FBE94]'}`}>
                         {saveState === 'saving' ? '저장 중...' : '저장됨'}
                       </span>
                     </div>
-
                     <div className={`flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[10.5px] font-bold shrink-0`}>
-                      <button type="button" onClick={() => setMonthlyCols('3col')} className={`px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer ${monthlyCols === '3col' ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
-                        <Grid3X3 className="w-3 h-3" /> 3열
-                      </button>
-                      <button type="button" onClick={() => setMonthlyCols('7col')} className={`px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer ${monthlyCols === '7col' ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
-                        <LayoutGrid className="w-3 h-3" /> 7열
-                      </button>
+                      <button type="button" onClick={() => setMonthlyCols('3col')} className={`px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer ${monthlyCols === '3col' ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}><Grid3X3 className="w-3 h-3" /> 3열</button>
+                      <button type="button" onClick={() => setMonthlyCols('7col')} className={`px-2 py-0.5 rounded-md flex items-center gap-1 cursor-pointer ${monthlyCols === '7col' ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}><LayoutGrid className="w-3 h-3" /> 7열</button>
                     </div>
                   </div>
-
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5">
                       <div className={`flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[10.5px] font-bold`}>
-                        <button type="button" onClick={() => setMonthlyInteractMode('select')} className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer ${monthlyInteractMode === 'select' ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
-                          <MousePointer2 className="w-3 h-3" /> 선택
-                        </button>
-                        <button type="button" onClick={() => { setMonthlyInteractMode('draw'); setSelectedMonthlyStickerId(null); }} className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer ${monthlyInteractMode === 'draw' ? 'bg-[#B8523A] text-white' : txtSub}`}>
-                          <PenTool className="w-3 h-3" /> 직접 그리기
-                        </button>
+                        <button type="button" onClick={() => setMonthlyInteractMode('select')} className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer ${monthlyInteractMode === 'select' ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}><MousePointer2 className="w-3 h-3" /> 선택</button>
+                        <button type="button" onClick={() => { setMonthlyInteractMode('draw'); setSelectedMonthlyStickerId(null); }} className={`px-2 py-1 rounded-md flex items-center gap-1 cursor-pointer ${monthlyInteractMode === 'draw' ? 'bg-[#B8523A] text-white' : txtSub}`}><PenTool className="w-3 h-3" /> 직접 그리기</button>
                       </div>
-                      <button type="button" onClick={() => monthlyPhotoInputRef.current?.click()} className={`px-2.5 py-1 rounded-lg border ${hairline} ${subtleBg} text-[10.5px] font-bold flex items-center gap-1 cursor-pointer`}>
-                        <Scissors className="w-3 h-3 text-[#4A6B53]" /> 사진 붙이기
-                      </button>
+                      <button type="button" onClick={() => monthlyPhotoInputRef.current?.click()} className={`px-2.5 py-1 rounded-lg border ${hairline} ${subtleBg} text-[10.5px] font-bold flex items-center gap-1 cursor-pointer`}><Scissors className="w-3 h-3 text-[#4A6B53]" /> 사진 붙이기</button>
                     </div>
-
                     <div className="hidden sm:flex items-center gap-x-2.5 text-[10.5px] font-semibold">
-                      {DOT_LEGEND.map((dl) => (
-                        <span key={dl.id} className={`flex items-center gap-1 ${txtSub}`}>
-                          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dl.color }} />
-                          {dl.label}
-                        </span>
-                      ))}
+                      {DOT_LEGEND.map((dl) => (<span key={dl.id} className={`flex items-center gap-1 ${txtSub}`}><span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dl.color }} />{dl.label}</span>))}
                     </div>
                   </div>
                 </div>
@@ -2918,38 +2810,16 @@ export default function ThanksDiaryBook({
                         {monthlyCells.filter(Boolean).map((cell) => {
                           const isToday = cell.ymd === todayYmd;
                           return (
-                            <button
-                              key={cell.ymd}
-                              type="button"
-                              onClick={() => {
-                                if (monthlyInteractMode === 'draw') return;
-                                setDayPopupYmd(cell.ymd);
-                                setPopupEventInput('');
-                                setPopupThanksInput('');
-                              }}
-                              className={`rounded-xl border ${isToday ? 'border-[#B8523A] ring-1 ring-[#B8523A]/40' : hairline} ${
-                                isDark ? 'bg-[#1A1C22]/85' : 'bg-white/80'
-                              } overflow-hidden text-left flex flex-col cursor-pointer transition-all hover:border-[#B8523A]`}
-                            >
+                            <button key={cell.ymd} type="button" onClick={() => { if (monthlyInteractMode === 'draw') return; setDayPopupYmd(cell.ymd); setPopupEventInput(''); setPopupThanksInput(''); }} className={`rounded-xl border ${isToday ? 'border-[#B8523A] ring-1 ring-[#B8523A]/40' : hairline} ${isDark ? 'bg-[#1A1C22]/85' : 'bg-white/80'} overflow-hidden text-left flex flex-col cursor-pointer transition-all hover:border-[#B8523A]`}>
                               <div className={`px-2 py-1 border-b ${hairline} flex items-center justify-between text-[10.5px]`}>
-                                <span className={`font-mono font-bold ${isToday ? 'text-[#B8523A]' : cell.isWeekend ? 'text-[#B8523A]' : txtMain}`}>
-                                  {cell.d} ({cell.dowKo})
-                                </span>
-                                <div className="flex items-center gap-0.5">
-                                  {cell.dots.slice(0, 4).map((dc, di) => (<span key={di} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: dc }} />))}
-                                </div>
+                                <span className={`font-mono font-bold ${isToday || cell.isWeekend ? 'text-[#B8523A]' : txtMain}`}>{cell.d} ({cell.dowKo})</span>
+                                <div className="flex items-center gap-0.5">{cell.dots.slice(0, 4).map((dc, di) => (<span key={di} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: dc }} />))}</div>
                               </div>
                               <div className="aspect-square w-full relative flex items-center justify-center overflow-hidden p-1">
-                                {cell.thumb ? (
-                                  <img src={cell.thumb} alt="" className={`w-full h-full ${cell.isSketch ? 'object-contain' : 'object-cover rounded-lg'}`} />
-                                ) : (
-                                  <span className={`text-[9.5px] ${txtSub} opacity-35`}>+ 다꾸</span>
-                                )}
+                                {cell.thumb ? (<img src={cell.thumb} alt="" className={`w-full h-full ${cell.isSketch ? 'object-contain' : 'object-cover rounded-lg'}`} />) : (<span className={`text-[9.5px] ${txtSub} opacity-35`}>+ 다꾸</span>)}
                               </div>
                               <div className={`px-1.5 py-1 border-t ${hairline} min-h-[24px] flex items-center`}>
-                                <p className={`text-[10px] leading-tight line-clamp-1 font-medium ${cell.snippet ? txtMain : `${txtSub} opacity-45`}`}>
-                                  {cell.specialTitle ? `★ ${cell.specialTitle}` : cell.snippet || '기록...'}
-                                </p>
+                                <p className={`text-[10px] leading-tight line-clamp-1 font-medium ${cell.snippet ? txtMain : `${txtSub} opacity-45`}`}>{cell.specialTitle ? `★ ${cell.specialTitle}` : cell.snippet || '기록...'}</p>
                               </div>
                             </button>
                           );
@@ -2958,9 +2828,7 @@ export default function ThanksDiaryBook({
                     ) : (
                       <>
                         <div className={`grid grid-cols-7 border-b ${hairline} pb-1 mb-1 text-center text-[10px] font-mono font-bold ${txtSub}`}>
-                          {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((dow, i) => (
-                            <span key={dow} className={i === 0 ? 'text-[#B8523A]' : i === 6 ? 'text-[#3B526B]' : ''}>{dow}</span>
-                          ))}
+                          {['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((dow, i) => (<span key={dow} className={i === 0 ? 'text-[#B8523A]' : i === 6 ? 'text-[#3B526B]' : ''}>{dow}</span>))}
                         </div>
                         <div className="grid grid-cols-7 gap-1 sm:gap-1.5 flex-1 auto-rows-fr">
                           {monthlyCells.map((cell, idx) => {
@@ -2968,35 +2836,13 @@ export default function ThanksDiaryBook({
                             const isToday = cell.ymd === todayYmd;
                             const isSelected = cell.ymd === currentDate;
                             return (
-                              <button
-                                key={cell.ymd}
-                                type="button"
-                                onClick={() => {
-                                  if (monthlyInteractMode === 'draw') return;
-                                  setDayPopupYmd(cell.ymd);
-                                  setPopupEventInput('');
-                                  setPopupThanksInput('');
-                                }}
-                                className={`min-h-[68px] sm:min-h-[98px] lg:min-h-[108px] rounded-lg border text-left p-1 sm:p-1.5 flex flex-col justify-between overflow-hidden relative cursor-pointer transition-all hover:border-[#B8523A] ${
-                                  isSelected ? 'border-[#B8523A] ring-1 ring-[#B8523A]/40' : hairline
-                                } ${isDark ? 'bg-[#17181C]/65' : 'bg-white/60'}`}
-                              >
-                                {cell.thumb && (
-                                  <img src={cell.thumb} alt="" className={`absolute inset-0 w-full h-full ${cell.isSketch ? 'object-contain p-1 opacity-85' : 'object-cover opacity-75'} pointer-events-none`} />
-                                )}
-                                {cell.thumb && !cell.isSketch && (
-                                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-black/20 pointer-events-none" />
-                                )}
+                              <button key={cell.ymd} type="button" onClick={() => { if (monthlyInteractMode === 'draw') return; setDayPopupYmd(cell.ymd); setPopupEventInput(''); setPopupThanksInput(''); }} className={`min-h-[68px] sm:min-h-[98px] lg:min-h-[108px] rounded-lg border text-left p-1 sm:p-1.5 flex flex-col justify-between overflow-hidden relative cursor-pointer transition-all hover:border-[#B8523A] ${isSelected ? 'border-[#B8523A] ring-1 ring-[#B8523A]/40' : hairline} ${isDark ? 'bg-[#17181C]/65' : 'bg-white/60'}`}>
+                                {cell.thumb && (<img src={cell.thumb} alt="" className={`absolute inset-0 w-full h-full ${cell.isSketch ? 'object-contain p-1 opacity-85' : 'object-cover opacity-75'} pointer-events-none`} />)}
+                                {cell.thumb && !cell.isSketch && (<div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/10 to-black/20 pointer-events-none" />)}
                                 <div className="relative z-10 flex items-center justify-between w-full">
-                                  <span className={`text-[11px] sm:text-[12px] font-mono font-bold px-1 rounded leading-tight ${isToday ? 'bg-[#B8523A] text-white' : cell.thumb && !cell.isSketch ? 'text-white' : idx % 7 === 0 ? 'text-[#B8523A]' : idx % 7 === 6 ? 'text-[#3B526B]' : txtMain}`}>
-                                    {cell.d}
-                                  </span>
+                                  <span className={`text-[11px] sm:text-[12px] font-mono font-bold px-1 rounded leading-tight ${isToday ? 'bg-[#B8523A] text-white' : cell.thumb && !cell.isSketch ? 'text-white' : idx % 7 === 0 ? 'text-[#B8523A]' : idx % 7 === 6 ? 'text-[#3B526B]' : txtMain}`}>{cell.d}</span>
                                 </div>
-                                {cell.snippet && (
-                                  <p className={`hidden sm:line-clamp-2 relative z-10 text-[10.5px] leading-tight font-medium break-keep ${cell.thumb && !cell.isSketch ? 'text-white' : txtMain}`}>
-                                    {cell.specialTitle ? `★ ${cell.specialTitle}` : cell.snippet}
-                                  </p>
-                                )}
+                                {cell.snippet && (<p className={`hidden sm:line-clamp-2 relative z-10 text-[10.5px] leading-tight font-medium break-keep ${cell.thumb && !cell.isSketch ? 'text-white' : txtMain}`}>{cell.specialTitle ? `★ ${cell.specialTitle}` : cell.snippet}</p>)}
                                 <div className="relative z-10 flex items-center justify-center sm:justify-start gap-1 pt-0.5 min-h-[8px]">
                                   {cell.dots.map((dotColor, di) => (<span key={di} className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ring-1 ring-white/50" style={{ backgroundColor: dotColor }} />))}
                                 </div>
@@ -3007,43 +2853,29 @@ export default function ThanksDiaryBook({
                       </>
                     )}
 
+                    {/* 먼슬리 사진·스티커 (360° 회전 슬라이더 + 좌우 반전 지원) */}
                     {monthlyStickers.map((stk) => {
                       const isSel = selectedMonthlyStickerId === stk.id && monthlyInteractMode === 'select';
-                      const frameClass =
-                        stk.frame === 'circle'
-                          ? 'rounded-full aspect-square object-cover shadow-md'
-                          : stk.frame === 'polaroid'
-                          ? 'bg-white p-1.5 pb-5 shadow-lg rounded-sm border border-black/10'
-                          : stk.frame === 'rounded'
-                          ? 'rounded-2xl overflow-hidden shadow-md'
-                          : 'rounded-sm shadow-md';
-
                       return (
                         <div
                           key={stk.id}
                           style={{ left: `${stk.x}%`, top: `${stk.y}%`, width: stk.size, transform: `translate(-50%, -50%) rotate(${stk.rot || 0}deg)` }}
-                          onPointerDown={(e) => {
-                            if (monthlyInteractMode === 'draw') return;
-                            e.stopPropagation();
-                            setSelectedMonthlyStickerId(stk.id);
-                            setDraggingMonthlySticker({ id: stk.id });
-                          }}
+                          onPointerDown={(e) => { if (monthlyInteractMode === 'draw') return; e.stopPropagation(); setSelectedMonthlyStickerId(stk.id); setDraggingMonthlySticker({ id: stk.id }); }}
                           className={`absolute z-20 ${monthlyInteractMode === 'draw' ? 'pointer-events-none' : 'touch-none cursor-grab active:cursor-grabbing'} ${isSel ? 'ring-2 ring-[#3B526B] rounded-md' : ''}`}
                         >
-                          <div className={frameClass}>
-                            <img src={stk.src} alt="" draggable={false} className={`w-full pointer-events-none ${stk.frame === 'circle' ? 'aspect-square object-cover rounded-full' : 'h-auto rounded-xs'}`} />
-                            {stk.frame === 'polaroid' && (
-                              <div className="mt-1 text-center text-[10px] font-bold text-[#3F3A34] truncate">{stk.label || currentYm}</div>
-                            )}
+                          <div className={renderStickerFrameClass(stk.frame || 'polaroid')}>
+                            <img src={stk.src} alt="" draggable={false} style={{ transform: stk.flipX ? 'scaleX(-1)' : undefined }} className={`w-full pointer-events-none ${stk.frame === 'circle' ? 'aspect-square object-cover rounded-full' : 'h-auto rounded-xs'}`} />
+                            {stk.frame === 'polaroid' && (<div className="mt-1 text-center text-[10px] font-bold text-[#3F3A34] truncate">{stk.label || currentYm}</div>)}
                           </div>
                           {isSel && (
-                            <div onPointerDown={(e) => e.stopPropagation()} className="absolute -top-10 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-30">
-                              <button type="button" onClick={() => { const idx = PHOTO_FRAMES.findIndex((f) => f.id === (stk.frame || 'rect')); updateMonthlySticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id }); }} className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
-                                {PHOTO_FRAMES.find((f) => f.id === (stk.frame || 'rect'))?.label || '모양'}
+                            <div onPointerDown={(e) => e.stopPropagation()} className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-30">
+                              <button type="button" onClick={() => { const idx = PHOTO_FRAMES.findIndex((f) => f.id === (stk.frame || 'polaroid')); updateMonthlySticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id }); }} className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
+                                {PHOTO_FRAMES.find((f) => f.id === (stk.frame || 'polaroid'))?.label || '모양'}
                               </button>
-                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.max(54, stk.size - 16) })} className="p-0.5 cursor-pointer"><ZoomOut className="w-3 h-3" /></button>
+                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.max(48, stk.size - 16) })} className="p-0.5 cursor-pointer"><ZoomOut className="w-3 h-3" /></button>
                               <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.min(280, stk.size + 16) })} className="p-0.5 cursor-pointer"><ZoomIn className="w-3 h-3" /></button>
-                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { rot: ((stk.rot || 0) + 12) % 360 })} className="p-0.5 cursor-pointer"><RotateCw className="w-3 h-3" /></button>
+                              <input type="range" min={0} max={359} value={stk.rot || 0} onChange={(e) => updateMonthlySticker(stk.id, { rot: Number(e.target.value) })} className="w-14 accent-[#E29587] cursor-pointer" title="360° 회전" />
+                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { flipX: !stk.flipX })} className="p-0.5 cursor-pointer" title="좌우 반전"><FlipHorizontal2 className="w-3 h-3" /></button>
                               <button type="button" onClick={() => removeMonthlySticker(stk.id)} className="p-0.5 text-rose-400 cursor-pointer"><Trash2 className="w-3 h-3" /></button>
                             </div>
                           )}
@@ -3051,27 +2883,15 @@ export default function ThanksDiaryBook({
                       );
                     })}
 
-                    <canvas
-                      ref={monthlyCanvasRef}
-                      width={1400}
-                      height={1000}
-                      onPointerDown={handleMonthlyPointerDown}
-                      onPointerMove={handleMonthlyPointerMove}
-                      onPointerUp={handleMonthlyPointerUp}
-                      onPointerCancel={handleMonthlyPointerUp}
-                      className={`absolute inset-0 w-full h-full z-30 ${monthlyInteractMode === 'draw' ? 'pointer-events-auto touch-none cursor-crosshair' : 'pointer-events-none'}`}
-                    />
+                    <canvas ref={monthlyCanvasRef} width={1400} height={1000} onPointerDown={handleMonthlyPointerDown} onPointerMove={handleMonthlyPointerMove} onPointerUp={handleMonthlyPointerUp} onPointerCancel={handleMonthlyPointerUp} className={`absolute inset-0 w-full h-full z-30 ${monthlyInteractMode === 'draw' ? 'pointer-events-auto touch-none cursor-crosshair' : 'pointer-events-none'}`} />
                   </div>
                 </div>
 
                 {monthlyInteractMode === 'draw' && (
                   <div className="shrink-0 px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1">
                     {renderProBrushStudio({
-                      undoCount: monthlyUndoStack.length,
-                      redoCount: monthlyRedoStack.length,
-                      onUndo: handleUndoMonthly,
-                      onRedo: handleRedoMonthly,
-                      onClear: handleClearMonthlyDraw,
+                      undoCount: monthlyUndoStack.length, redoCount: monthlyRedoStack.length,
+                      onUndo: handleUndoMonthly, onRedo: handleRedoMonthly, onClear: handleClearMonthlyDraw,
                       onManualSave: () => commitCanvasToStorage(monthlyCanvasRef.current, `thanks_book_monthly_draw_${currentYm}_${monthlyCols}`, null, true)
                     })}
                   </div>
@@ -3080,7 +2900,7 @@ export default function ThanksDiaryBook({
             )}
 
             {/* =========================================================== */}
-            {/* VIEW B: 정통 일본 문구 데일리 (주홍 낙관 感謝 스탬프 · 절제 톤) */}
+            {/* VIEW B: 정통 일본 문구 데일리 (인라인 5년 드로어 · 다중 콜라주 · 날짜별 기도 분리) */}
             {/* =========================================================== */}
             {viewMode === 'daily' && (
               <div className="grid grid-cols-1 lg:grid-cols-2 lg:flex-1 lg:overflow-hidden relative pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pb-0">
@@ -3094,7 +2914,7 @@ export default function ThanksDiaryBook({
                 />
 
                 <section className={`p-3 sm:p-5 lg:pr-9 flex flex-col gap-3 sm:gap-4 lg:overflow-y-auto hide-scrollbar lg:border-r ${hairline}`}>
-                  {/* 1. 초압축 2줄 데일리 헤더 + 일본식 주홍 낙관(感謝) 도장 */}
+                  {/* 1. 데일리 헤더 + 날씨 고정 + 주홍 낙관(感謝) */}
                   <div className={`pb-2.5 border-b ${hairline} space-y-2`}>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-baseline gap-2 min-w-0">
@@ -3110,13 +2930,7 @@ export default function ThanksDiaryBook({
                               const WIcon = w.icon;
                               const active = diaryData.weather === w.id;
                               return (
-                                <button
-                                  key={w.id}
-                                  type="button"
-                                  onClick={() => saveDiaryData((p) => ({ ...p, weather: w.id }))}
-                                  className={`p-0.5 rounded cursor-pointer ${active ? 'opacity-100 scale-110' : 'opacity-30 hover:opacity-70'}`}
-                                  title={w.label}
-                                >
+                                <button key={w.id} type="button" onClick={() => saveDiaryData((p) => ({ ...p, weather: w.id }))} className={`p-0.5 rounded cursor-pointer ${active ? 'opacity-100 scale-110' : 'opacity-30 hover:opacity-70'}`} title={w.label}>
                                   <WIcon className="w-3.5 h-3.5" style={{ color: active ? w.color : undefined }} />
                                 </button>
                               );
@@ -3124,66 +2938,36 @@ export default function ThanksDiaryBook({
                           </div>
                         </div>
 
-                        {/* ★ 감사를 기록하면 찍히는 주홍 낙관(Hanko) 스탬프 */}
                         {hasTodayThanks && (
-                          <div
-                            title="오늘의 감사 기록 완료"
-                            style={{ fontFamily: "'Noto Serif KR', Georgia, serif" }}
-                            className="ml-1 w-7 h-7 rounded-[4px] border-2 border-[#B8523A] text-[#B8523A] flex flex-col items-center justify-center text-[9px] font-black leading-[1.05] -rotate-6 opacity-90 select-none shrink-0"
-                          >
-                            <span>感</span>
-                            <span>謝</span>
+                          <div title="오늘의 감사 기록 완료" style={{ fontFamily: "'Noto Serif KR', Georgia, serif" }} className="ml-1 w-7 h-7 rounded-[4px] border-2 border-[#B8523A] text-[#B8523A] flex flex-col items-center justify-center text-[9px] font-black leading-[1.05] -rotate-6 opacity-90 select-none shrink-0">
+                            <span>感</span><span>謝</span>
                           </div>
                         )}
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
                         {['감사', '평안', '기쁨', '회개'].map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => saveDiaryData((p) => ({ ...p, mood: m }))}
-                            className={`px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold cursor-pointer ${
-                              diaryData.mood === m ? 'bg-[#B8523A] text-white' : `${subtleBg} ${txtSub}`
-                            }`}
-                          >
+                          <button key={m} type="button" onClick={() => saveDiaryData((p) => ({ ...p, mood: m }))} className={`px-2 py-0.5 rounded-full text-[10.5px] sm:text-[11px] font-semibold cursor-pointer ${diaryData.mood === m ? 'bg-[#B8523A] text-white' : `${subtleBg} ${txtSub}`}`}>
                             {m}
                           </button>
                         ))}
                       </div>
                     </div>
 
-                    {/* 2행: 맥체인 + 퀵 액션(5년 · 사진 · 연동 · GRAM공유 · 복사) */}
+                    {/* 2행: 맥체인 + 퀵 액션(콜라주 사진 · 연동 · GRAM · 복사) */}
                     <div className="flex items-center justify-between gap-1.5 overflow-x-auto hide-scrollbar">
                       <div className="flex items-center gap-1 shrink-0">
                         <span className={`text-[10.5px] font-bold ${txtSub} mr-0.5`}>맥체인</span>
                         {diaryData.mcheyneDone.map((done, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => saveDiaryData((p) => ({ ...p, mcheyneDone: p.mcheyneDone.map((v, idx) => (idx === i ? !v : v)) }))}
-                            className={`w-5 h-5 rounded-full text-[10px] font-mono font-bold border cursor-pointer ${
-                              done ? 'bg-[#4A6B53] border-[#4A6B53] text-white' : `${hairline} ${txtSub}`
-                            }`}
-                          >
+                          <button key={i} type="button" onClick={() => saveDiaryData((p) => ({ ...p, mcheyneDone: p.mcheyneDone.map((v, idx) => (idx === i ? !v : v)) }))} className={`w-5 h-5 rounded-full text-[10px] font-mono font-bold border cursor-pointer ${done ? 'bg-[#4A6B53] border-[#4A6B53] text-white' : `${hairline} ${txtSub}`}`}>
                             {i + 1}
                           </button>
                         ))}
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setShowFiveYearModal(true)}
-                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold flex items-center gap-1 cursor-pointer ${
-                            fiveYearRecords.length > 0 ? 'bg-[#B8523A] text-white' : `border ${hairline} ${subtleBg} ${txtMain}`
-                          }`}
-                        >
-                          <History className="w-3 h-3" />
-                          <span>5년{fiveYearRecords.length > 0 ? `(${fiveYearRecords.length})` : ''}</span>
-                        </button>
-                        <button type="button" onClick={() => dayPhotoInputRef.current?.click()} className={`px-2 py-0.5 rounded-md border ${hairline} text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer`}>
-                          <Camera className="w-3 h-3" /> 사진
+                        <button type="button" onClick={() => dayPhotoInputRef.current?.click()} className={`px-2 py-0.5 rounded-md border ${hairline} text-[10.5px] font-semibold flex items-center gap-1 cursor-pointer`} title="콜라주 사진 여러 장 추가">
+                          <Camera className="w-3 h-3" /> 콜라주 사진
                         </button>
                         <button type="button" onClick={handleAutoFillFromSchedule} className="px-2 py-0.5 rounded-md bg-[#4A6B53]/15 text-[#4A6B53] dark:text-[#8FBE94] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer">
                           <CalendarCheck className="w-3 h-3" /> 연동
@@ -3198,22 +2982,92 @@ export default function ThanksDiaryBook({
                     </div>
                   </div>
 
-                  {dayPhotoUrl && (
-                    <div className="relative rounded-xl overflow-hidden border border-black/10 max-h-44">
-                      <img src={dayPhotoUrl} alt="오늘의 사진" className="w-full h-44 object-cover" />
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await diaryMediaDel(`thanks_book_photo_${currentDate}`);
-                          setDayPhotoUrl('');
-                          setMediaCache((prev) => { const next = { ...prev }; delete next[`photo_${currentDate}`]; return next; });
-                        }}
-                        className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
+                  {/* ★ 1-B. 인라인 5년 기록 타임캡슐 슬라이드 드로어 (팝업 없이 펴고 접기) */}
+                  <div className={`rounded-xl border ${hairline} ${subtleBg} overflow-hidden transition-all`}>
+                    <button
+                      type="button"
+                      onClick={() => setFiveYearExpanded((v) => !v)}
+                      className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <History className="w-3.5 h-3.5 text-[#B8523A] shrink-0" />
+                        <span className="text-[11px] font-bold truncate">
+                          {fiveYearRecords.length > 0
+                            ? `과거의 오늘 (${dateInfo.monthNum}월 ${dateInfo.day}일 · ${fiveYearRecords.map((r) => `${r.year}`).join(', ')})`
+                            : `5년 타임캡슐 (${dateInfo.monthNum}월 ${dateInfo.day}일 · 과거 기록 없음)`}
+                        </span>
+                      </div>
+                      <span className={`text-[10.5px] font-bold flex items-center gap-0.5 shrink-0 ${txtSub}`}>
+                        {fiveYearExpanded ? <>접기 <ChevronUp className="w-3.5 h-3.5" /></> : <>펼치기 <ChevronDown className="w-3.5 h-3.5" /></>}
+                      </span>
+                    </button>
+
+                    {fiveYearExpanded && (
+                      <div className={`px-3 pb-3 pt-2 border-t ${hairline} space-y-2`}>
+                        {fiveYearRecords.length === 0 ? (
+                          <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                            <span className={txtSub}>오늘 기록은 내년 {dateInfo.year + 1}년 오늘 자동으로 여기에 펼쳐집니다.</span>
+                            <button
+                              type="button"
+                              onClick={() => handleFlipPage(`${dateInfo.year + 1}-${currentDate.slice(5)}`)}
+                              className="text-[#B8523A] font-bold shrink-0 cursor-pointer hover:underline"
+                            >
+                              내년 미리보기 →
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+                              {fiveYearRecords.map((rec, idx) => (
+                                <button
+                                  key={rec.ymd}
+                                  type="button"
+                                  onClick={() => setSelectedFiveYearIdx(idx)}
+                                  className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold cursor-pointer shrink-0 ${
+                                    selectedFiveYearIdx === idx ? 'bg-[#B8523A] text-white' : `border ${hairline} ${txtSub}`
+                                  }`}
+                                >
+                                  {rec.year}년 ({rec.yearsAgo}년 전)
+                                </button>
+                              ))}
+                            </div>
+
+                            {(() => {
+                              const rec = fiveYearRecords[selectedFiveYearIdx] || fiveYearRecords[0];
+                              if (!rec) return null;
+                              return (
+                                <div className="space-y-1.5 text-[12px]">
+                                  {rec.thanks.length > 0 && (
+                                    <div>
+                                      <span className="text-[10px] font-bold text-[#B8523A] block">당시 감사</span>
+                                      {rec.thanks.slice(0, 3).map((t, i) => (<p key={i} className="leading-snug">• {t}</p>))}
+                                    </div>
+                                  )}
+                                  {rec.prayers.length > 0 && (
+                                    <div>
+                                      <span className="text-[10px] font-bold text-[#4A6B53] block">당시 기도 (터치해 응답 체크)</span>
+                                      {rec.prayers.slice(0, 3).map((pr) => (
+                                        <button key={pr.id} type="button" onClick={() => handleTogglePrayerAnswered(pr.id)} className="w-full py-0.5 flex items-center gap-1.5 text-left cursor-pointer">
+                                          <CheckCircle2 className={`w-3.5 h-3.5 shrink-0 ${pr.status === 'answered' ? 'text-[#4A6B53]' : `${txtSub} opacity-50`}`} />
+                                          <span className={`truncate ${pr.status === 'answered' ? `${txtSub} line-through` : ''}`}>{pr.text}</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                  {rec.graceQuote && (<p className={`italic text-[11.5px] pl-2 border-l-2 border-[#4A6B53] ${txtSub}`}>"{rec.graceQuote}"</p>)}
+                                  <div className="flex justify-end pt-0.5">
+                                    <button type="button" onClick={() => handleFlipPage(rec.ymd)} className="text-[10.5px] font-bold text-[#3B526B] hover:underline cursor-pointer">
+                                      {rec.year}년 그날 페이지로 이동 →
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {/* 2. 오늘의 감사 */}
                   <div className="space-y-1.5">
@@ -3224,14 +3078,10 @@ export default function ThanksDiaryBook({
                           <option value="all">전체 분류</option>
                           {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                         </select>
-                        <button type="button" onClick={() => setShowCategoryModal(true)} className={`p-1 rounded-md ${subtleBg} ${txtSub} hover:text-[#B8523A] cursor-pointer`} title="분류 추가·수정·삭제">
+                        <button type="button" onClick={() => setShowCategoryModal(true)} className={`p-1 rounded-md ${subtleBg} ${txtSub} hover:text-[#B8523A] cursor-pointer`} title="분류 관리">
                           <Settings2 className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => saveDiaryData((p) => ({ ...p, thanksItems: [...p.thanksItems, { id: `t_${Date.now()}`, text: '', purpose: purposeFilter === 'all' ? (categories[0]?.id || 'family') : purposeFilter }] }))}
-                          className="text-[11px] font-bold text-[#B8523A] flex items-center gap-0.5 cursor-pointer"
-                        >
+                        <button type="button" onClick={() => saveDiaryData((p) => ({ ...p, thanksItems: [...p.thanksItems, { id: `t_${Date.now()}`, text: '', purpose: purposeFilter === 'all' ? (categories[0]?.id || 'family') : purposeFilter }] }))} className="text-[11px] font-bold text-[#B8523A] flex items-center gap-0.5 cursor-pointer">
                           <Plus className="w-3.5 h-3.5" /> 추가
                         </button>
                       </div>
@@ -3244,27 +3094,10 @@ export default function ThanksDiaryBook({
                           const pMeta = getPurposeMeta(item.purpose);
                           return (
                             <div key={item.id} className={`flex items-center gap-2 border-b ${hairline} pb-1`}>
-                              <select
-                                value={item.purpose || categories[0]?.id || 'family'}
-                                onChange={(e) => {
-                                  const nextP = e.target.value;
-                                  saveDiaryData((p) => ({ ...p, thanksItems: p.thanksItems.map((x) => (x.id === item.id ? { ...x, purpose: nextP } : x)) }));
-                                }}
-                                style={{ color: pMeta.color }}
-                                className="bg-transparent text-[11px] font-bold outline-none cursor-pointer shrink-0"
-                              >
+                              <select value={item.purpose || categories[0]?.id || 'family'} onChange={(e) => { const nextP = e.target.value; saveDiaryData((p) => ({ ...p, thanksItems: p.thanksItems.map((x) => (x.id === item.id ? { ...x, purpose: nextP } : x)) })); }} style={{ color: pMeta.color }} className="bg-transparent text-[11px] font-bold outline-none cursor-pointer shrink-0">
                                 {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                               </select>
-                              <input
-                                type="text"
-                                value={item.text}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  saveDiaryData((p) => ({ ...p, thanksItems: p.thanksItems.map((x) => (x.id === item.id ? { ...x, text: val } : x)) }));
-                                }}
-                                placeholder="오늘 감사한 일을 적어보세요..."
-                                className={`flex-1 min-w-0 bg-transparent ${bodyTxt} outline-none select-text`}
-                              />
+                              <input type="text" value={item.text} onChange={(e) => { const val = e.target.value; saveDiaryData((p) => ({ ...p, thanksItems: p.thanksItems.map((x) => (x.id === item.id ? { ...x, text: val } : x)) })); }} placeholder="오늘 감사한 일을 적어보세요..." className={`flex-1 min-w-0 bg-transparent ${bodyTxt} outline-none select-text`} />
                               {diaryData.thanksItems.length > 1 && (
                                 <button type="button" onClick={() => saveDiaryData((p) => ({ ...p, thanksItems: p.thanksItems.filter((x) => x.id !== item.id) }))} className={`${txtSub} hover:text-[#B8523A] cursor-pointer shrink-0`}><X className="w-3.5 h-3.5" /></button>
                               )}
@@ -3279,23 +3112,11 @@ export default function ThanksDiaryBook({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#2C2A27] dark:text-[#E5E1D8]">TODAY&apos;S PLAN</span>
-                        {filledTopCount > 0 && (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-[#4A6B53]/15 text-[#4A6B53] dark:text-[#8FBE94]">
-                            {doneTopCount}/{filledTopCount} ({topProgressPct}%)
-                          </span>
-                        )}
+                        {filledTopCount > 0 && (<span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-[#4A6B53]/15 text-[#4A6B53] dark:text-[#8FBE94]">{doneTopCount}/{filledTopCount} ({topProgressPct}%)</span>)}
                       </div>
                       <div className="flex items-center gap-1.5">
-                        <button type="button" onClick={handleLoadRoutinesToTop} className={`text-[10.5px] font-bold ${txtSub} hover:underline cursor-pointer`}>
-                          루틴 불러오기
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => saveDiaryData((p) => ({ ...p, top3: [...(p.top3 || []), { id: `p_${Date.now()}`, text: '', done: false }] }))}
-                          className="text-[11px] font-bold text-[#B8523A] flex items-center gap-0.5 cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> 추가
-                        </button>
+                        <button type="button" onClick={handleLoadRoutinesToTop} className={`text-[10.5px] font-bold ${txtSub} hover:underline cursor-pointer`}>루틴 불러오기</button>
+                        <button type="button" onClick={() => saveDiaryData((p) => ({ ...p, top3: [...(p.top3 || []), { id: `p_${Date.now()}`, text: '', done: false }] }))} className="text-[11px] font-bold text-[#B8523A] flex items-center gap-0.5 cursor-pointer"><Plus className="w-3.5 h-3.5" /> 추가</button>
                       </div>
                     </div>
 
@@ -3308,28 +3129,11 @@ export default function ThanksDiaryBook({
                     <div className="space-y-1.5">
                       {topItems.map((t, idx) => (
                         <div key={t.id} className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) }))}
-                            className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${t.done ? 'bg-[#4A6B53] border-[#4A6B53] text-white' : hairline}`}
-                          >
+                          <button type="button" onClick={() => saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) }))} className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${t.done ? 'bg-[#4A6B53] border-[#4A6B53] text-white' : hairline}`}>
                             {t.done && <Check className="w-3 h-3" />}
                           </button>
-                          <input
-                            type="text"
-                            value={t.text}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, text: val } : x)) }));
-                            }}
-                            placeholder={`오늘 꼭 실천할 계획 ${idx + 1}`}
-                            className={`flex-1 min-w-0 bg-transparent ${bodyTxt} outline-none select-text ${t.done ? 'line-through opacity-50' : ''}`}
-                          />
-                          {topItems.length > 1 && (
-                            <button type="button" onClick={() => saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).filter((x) => x.id !== t.id) }))} className={`${txtSub} hover:text-[#B8523A] cursor-pointer shrink-0`}>
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                          <input type="text" value={t.text} onChange={(e) => { const val = e.target.value; saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, text: val } : x)) })); }} placeholder={`오늘 꼭 실천할 계획 ${idx + 1}`} className={`flex-1 min-w-0 bg-transparent ${bodyTxt} outline-none select-text ${t.done ? 'line-through opacity-50' : ''}`} />
+                          {topItems.length > 1 && (<button type="button" onClick={() => saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).filter((x) => x.id !== t.id) }))} className={`${txtSub} hover:text-[#B8523A] cursor-pointer shrink-0`}><X className="w-3.5 h-3.5" /></button>)}
                         </div>
                       ))}
                     </div>
@@ -3337,36 +3141,14 @@ export default function ThanksDiaryBook({
 
                   {/* 4. SCHEDULE */}
                   <div className={`space-y-1.5 pt-2 border-t ${hairline}`}>
-                    <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#3B526B] dark:text-[#93B4D4] block">SCHEDULE · 일정</span>
+                    <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#3B526B] dark:text-[#93B4D4] block">SCHEDULE · 오늘 일정</span>
                     <div className="flex gap-1.5">
                       <select value={dailyEventType} onChange={(e) => setDailyEventType(e.target.value)} className={`px-2 h-7 rounded-lg border ${hairline} bg-transparent text-[11px] font-bold outline-none shrink-0`}>
                         <option value="special">특수</option>
                         <option value="general">일반</option>
                       </select>
-                      <input
-                        type="text"
-                        value={dailyEventInput}
-                        onChange={(e) => setDailyEventInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && dailyEventInput.trim()) {
-                            addEventToDate(currentDate, dailyEventInput, dailyEventType);
-                            setDailyEventInput('');
-                          }
-                        }}
-                        placeholder="기념일, 예배, 약속 추가..."
-                        className={`flex-1 min-w-0 h-7 px-2 border-b ${hairline} bg-transparent ${bodyTxt} outline-none select-text`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!dailyEventInput.trim()) return;
-                          addEventToDate(currentDate, dailyEventInput, dailyEventType);
-                          setDailyEventInput('');
-                        }}
-                        className="px-2.5 h-7 rounded-lg bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[11px] font-bold cursor-pointer shrink-0"
-                      >
-                        추가
-                      </button>
+                      <input type="text" value={dailyEventInput} onChange={(e) => setDailyEventInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && dailyEventInput.trim()) { addEventToDate(currentDate, dailyEventInput, dailyEventType); setDailyEventInput(''); } }} placeholder="기념일, 예배, 약속 추가..." className={`flex-1 min-w-0 h-7 px-2 border-b ${hairline} bg-transparent ${bodyTxt} outline-none select-text`} />
+                      <button type="button" onClick={() => { if (!dailyEventInput.trim()) return; addEventToDate(currentDate, dailyEventInput, dailyEventType); setDailyEventInput(''); }} className="px-2.5 h-7 rounded-lg bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[11px] font-bold cursor-pointer shrink-0">추가</button>
                     </div>
                     {dayEvents.length > 0 && (
                       <div className="space-y-1">
@@ -3389,14 +3171,7 @@ export default function ThanksDiaryBook({
                   {/* 5. 말씀 한 줄 */}
                   <div className={`pt-2 border-t ${hairline} space-y-1`}>
                     <span className="text-[10.5px] font-mono font-bold tracking-wider uppercase text-[#4A6B53] dark:text-[#8FBE94] block">VERSE &amp; GRACE (요3:16 + 스페이스바)</span>
-                    <input
-                      type="text"
-                      value={diaryData.graceQuote}
-                      onChange={(e) => saveDiaryData((p) => ({ ...p, graceQuote: e.target.value }))}
-                      onKeyDown={(e) => handleBibleSpaceAutoComplete(e, 'graceQuote')}
-                      placeholder="마음에 새긴 말씀이나 고백 한 줄..."
-                      className={`w-full min-w-0 bg-transparent ${bodyTxt} font-semibold outline-none select-text`}
-                    />
+                    <input type="text" value={diaryData.graceQuote} onChange={(e) => saveDiaryData((p) => ({ ...p, graceQuote: e.target.value }))} onKeyDown={(e) => handleBibleSpaceAutoComplete(e, 'graceQuote')} placeholder="마음에 새긴 말씀이나 고백 한 줄..." className={`w-full min-w-0 bg-transparent ${bodyTxt} font-semibold outline-none select-text`} />
                   </div>
                 </section>
 
@@ -3430,9 +3205,12 @@ export default function ThanksDiaryBook({
                     </div>
                   </div>
 
+                  {/* ★ 오늘 날짜 전용 개인기도함 (날짜별 완전 분리) */}
                   <div className={`space-y-2 sm:pt-2 sm:border-t ${hairline}`}>
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#4A6B53] dark:text-[#8FBE94]">PRAYER LOG · 개인기도함 연동</span>
+                      <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#4A6B53] dark:text-[#8FBE94]">
+                        PRAYER LOG · 오늘의 기도 ({todayPersonalPrayers.length})
+                      </span>
                       <button type="button" onClick={() => setShowCategoryModal(true)} className={`text-[10.5px] font-semibold ${txtSub} hover:text-[#4A6B53] flex items-center gap-0.5 cursor-pointer`}>
                         <Settings2 className="w-3 h-3" /> 분류 관리
                       </button>
@@ -3445,15 +3223,19 @@ export default function ThanksDiaryBook({
                       <button type="button" onClick={handleAddPersonalPrayer} className="px-2.5 h-8 rounded-lg bg-[#4A6B53] text-white text-[11.5px] font-bold cursor-pointer shrink-0">등록</button>
                     </div>
                     <div className="space-y-1.5 max-h-36 overflow-y-auto hide-scrollbar">
-                      {personalPrayers.filter((pr) => purposeFilter === 'all' || pr.purpose === purposeFilter).slice(0, 6).map((pr) => {
-                        const isAns = pr.status === 'answered';
-                        return (
-                          <button key={pr.id} type="button" onClick={() => handleTogglePrayerAnswered(pr.id)} className="w-full py-1 flex items-center gap-2 text-left cursor-pointer">
-                            <CheckCircle2 className={`w-4 h-4 shrink-0 ${isAns ? 'text-[#4A6B53]' : `${txtSub} opacity-45`}`} />
-                            <span className={`${bodyTxt} truncate ${isAns ? `${txtSub} line-through` : txtMain}`}>{pr.text}</span>
-                          </button>
-                        );
-                      })}
+                      {todayPersonalPrayers.length === 0 ? (
+                        <p className={`text-[11.5px] py-1 ${txtSub} opacity-65`}>오늘 등록된 기도제목이 없습니다. (고정 기도는 상단 PINNED에 표시)</p>
+                      ) : (
+                        todayPersonalPrayers.map((pr) => {
+                          const isAns = pr.status === 'answered';
+                          return (
+                            <button key={pr.id} type="button" onClick={() => handleTogglePrayerAnswered(pr.id)} className="w-full py-1 flex items-center gap-2 text-left cursor-pointer">
+                              <CheckCircle2 className={`w-4 h-4 shrink-0 ${isAns ? 'text-[#4A6B53]' : `${txtSub} opacity-45`}`} />
+                              <span className={`${bodyTxt} truncate ${isAns ? `${txtSub} line-through` : txtMain}`}>{pr.text}</span>
+                            </button>
+                          );
+                        })
+                      )}
                     </div>
                   </div>
 
@@ -3484,28 +3266,17 @@ export default function ThanksDiaryBook({
                         <PenTool className="w-3.5 h-3.5" /> 그림일기 화방 →
                       </button>
                     </div>
-                    <textarea
-                      rows={5}
-                      value={diaryData.freeMemo}
-                      onChange={(e) => saveDiaryData((p) => ({ ...p, freeMemo: e.target.value }))}
-                      onKeyDown={(e) => handleBibleSpaceAutoComplete(e, 'freeMemo')}
-                      placeholder="오늘의 생각과 묵상을 자유롭게 기록하세요 ('창1:1' + 스페이스바 말씀 호출)"
-                      className={`flex-1 w-full min-w-0 bg-transparent ${bodyTxt} outline-none resize-none select-text`}
-                    />
+                    <textarea rows={5} value={diaryData.freeMemo} onChange={(e) => saveDiaryData((p) => ({ ...p, freeMemo: e.target.value }))} onKeyDown={(e) => handleBibleSpaceAutoComplete(e, 'freeMemo')} placeholder="오늘의 생각과 묵상을 자유롭게 기록하세요 ('창1:1' + 스페이스바 말씀 호출)" className={`flex-1 w-full min-w-0 bg-transparent ${bodyTxt} outline-none resize-none select-text`} />
                   </div>
                 </section>
               </div>
             )}
 
-            {/* =========================================================== */}
             {/* VIEW C-1: 3D 양면 책장 넘김 */}
-            {/* =========================================================== */}
             {viewMode === 'sketch' && sketchSubView === 'shelf' && (
               <div className="flex-1 flex flex-col justify-between p-3 sm:p-6 text-white overflow-hidden select-none">
                 <div className="text-center space-y-0.5 pt-1">
-                  <span className="text-[10px] font-mono tracking-[0.22em] text-amber-300/80 uppercase block">
-                    PAPER SKETCHBOOK · REAL PAGE TURN
-                  </span>
+                  <span className="text-[10px] font-mono tracking-[0.22em] text-amber-300/80 uppercase block">PAPER SKETCHBOOK · REAL PAGE TURN</span>
                   <h2 style={{ fontFamily: "'Georgia', serif" }} className="text-[19px] sm:text-[24px] font-bold tracking-tight">
                     {formatKoreanDateHeader(shelfFocusDate).year}년 {formatKoreanDateHeader(shelfFocusDate).monthNum}월 그림일기
                   </h2>
@@ -3528,43 +3299,26 @@ export default function ThanksDiaryBook({
                         <div style={{ transform: `translateX(${layer * 6}px) scaleY(${1 - layer * 0.018})`, opacity: 0.72 - layer * 0.14 }} className="absolute inset-y-0 right-0 w-1/2 rounded-r-xl bg-[#EAE5DA] border border-black/15 pointer-events-none" />
                       </React.Fragment>
                     ))}
-
                     <div style={paperInlineStyle} onClick={() => { if (bookDragRef.current.moved) return; triggerBookPageTurn(1); }} className={`absolute inset-y-0 left-0 w-1/2 rounded-l-xl border-y border-l ${hairline} ${txtMain} shadow-xl overflow-hidden`}>
                       {renderBookFaceContent(bookFlipProgress > 0 ? bookSpread.prev2 : bookSpread.prev, 'left')}
                       <div className="absolute inset-y-0 right-0 w-8 pointer-events-none" style={{ background: 'linear-gradient(to left, rgba(0,0,0,0.18), transparent)' }} />
                     </div>
-
                     <div style={paperInlineStyle} onClick={() => { if (bookDragRef.current.moved) return; setCurrentDate(shelfFocusDate); setSketchSubView('canvas'); }} className={`absolute inset-y-0 right-0 w-1/2 rounded-r-xl border-y border-r ${hairline} ${txtMain} shadow-xl overflow-hidden`}>
                       {renderBookFaceContent(bookFlipProgress < 0 ? bookSpread.next : bookSpread.curr, 'right')}
                       <div className="absolute inset-y-0 left-0 w-8 pointer-events-none" style={{ background: 'linear-gradient(to right, rgba(0,0,0,0.18), transparent)' }} />
                     </div>
-
                     {bookFlipProgress < 0 && (
                       <div style={{ transformOrigin: 'left center', transform: `rotateY(${bookFlipProgress * 180}deg)`, transition: isBookFlipping ? 'none' : 'transform 320ms cubic-bezier(0.25, 0.8, 0.25, 1)' }} className="paper-leaf-3d absolute inset-y-0 left-1/2 w-1/2 z-30 pointer-events-none">
-                        <div style={paperInlineStyle} className={`leaf-face absolute inset-0 rounded-r-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>
-                          {renderBookFaceContent(bookSpread.curr, 'right')}
-                          <div style={{ opacity: Math.sin(Math.abs(bookFlipProgress) * Math.PI) * 0.28 }} className="absolute inset-0 bg-black pointer-events-none" />
-                        </div>
-                        <div style={paperInlineStyle} className={`leaf-face-back absolute inset-0 rounded-l-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>
-                          {renderBookFaceContent(bookSpread.curr, 'left')}
-                          <div style={{ opacity: Math.sin(Math.abs(bookFlipProgress) * Math.PI) * 0.22 }} className="absolute inset-0 bg-black pointer-events-none" />
-                        </div>
+                        <div style={paperInlineStyle} className={`leaf-face absolute inset-0 rounded-r-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>{renderBookFaceContent(bookSpread.curr, 'right')}</div>
+                        <div style={paperInlineStyle} className={`leaf-face-back absolute inset-0 rounded-l-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>{renderBookFaceContent(bookSpread.curr, 'left')}</div>
                       </div>
                     )}
-
                     {bookFlipProgress > 0 && (
                       <div style={{ transformOrigin: 'right center', transform: `rotateY(${bookFlipProgress * 180}deg)`, transition: isBookFlipping ? 'none' : 'transform 320ms cubic-bezier(0.25, 0.8, 0.25, 1)' }} className="paper-leaf-3d absolute inset-y-0 left-0 w-1/2 z-30 pointer-events-none">
-                        <div style={paperInlineStyle} className={`leaf-face absolute inset-0 rounded-l-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>
-                          {renderBookFaceContent(bookSpread.prev, 'left')}
-                          <div style={{ opacity: Math.sin(Math.abs(bookFlipProgress) * Math.PI) * 0.28 }} className="absolute inset-0 bg-black pointer-events-none" />
-                        </div>
-                        <div style={paperInlineStyle} className={`leaf-face-back absolute inset-0 rounded-r-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>
-                          {renderBookFaceContent(bookSpread.prev, 'right')}
-                          <div style={{ opacity: Math.sin(Math.abs(bookFlipProgress) * Math.PI) * 0.22 }} className="absolute inset-0 bg-black pointer-events-none" />
-                        </div>
+                        <div style={paperInlineStyle} className={`leaf-face absolute inset-0 rounded-l-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>{renderBookFaceContent(bookSpread.prev, 'left')}</div>
+                        <div style={paperInlineStyle} className={`leaf-face-back absolute inset-0 rounded-r-xl border ${hairline} ${txtMain} overflow-hidden shadow-2xl`}>{renderBookFaceContent(bookSpread.prev, 'right')}</div>
                       </div>
                     )}
-
                     <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-[3px] bg-black/25 z-40 pointer-events-none" />
                   </div>
                 </div>
@@ -3572,111 +3326,59 @@ export default function ThanksDiaryBook({
                 <div className="pb-[env(safe-area-inset-bottom)] flex flex-col items-center gap-2">
                   <span className="text-[11px] text-white/60">손가락으로 책장을 넘기듯 좌우로 스르릇 밀어보세요</span>
                   <div className="flex items-center gap-2.5">
-                    <button type="button" onClick={() => triggerBookPageTurn(1)} className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer">
-                      <ChevronLeft className="w-5 h-5" />
-                    </button>
+                    <button type="button" onClick={() => triggerBookPageTurn(1)} className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer"><ChevronLeft className="w-5 h-5" /></button>
                     <button type="button" onClick={() => { setCurrentDate(shelfFocusDate); setSketchSubView('canvas'); }} className="px-5 h-10 rounded-full bg-white text-[#1C1917] text-[13px] font-bold flex items-center gap-1.5 cursor-pointer shadow-lg hover:bg-amber-50">
-                      <PenTool className="w-4 h-4" />
-                      <span>{formatKoreanDateHeader(shelfFocusDate).monthNum}월 {formatKoreanDateHeader(shelfFocusDate).day}일 펼치기</span>
+                      <PenTool className="w-4 h-4" /><span>{formatKoreanDateHeader(shelfFocusDate).monthNum}월 {formatKoreanDateHeader(shelfFocusDate).day}일 펼치기</span>
                     </button>
-                    <button type="button" onClick={() => triggerBookPageTurn(-1)} className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer">
-                      <ChevronRight className="w-5 h-5" />
-                    </button>
+                    <button type="button" onClick={() => triggerBookPageTurn(-1)} className="w-10 h-10 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center cursor-pointer"><ChevronRight className="w-5 h-5" /></button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* =========================================================== */}
             {/* VIEW C-2: 그림일기 화방 */}
-            {/* =========================================================== */}
             {viewMode === 'sketch' && sketchSubView === 'canvas' && (
               <div className="flex-1 flex flex-col relative overflow-hidden">
                 <div className={`px-3 sm:px-5 py-2 border-b ${hairline} ${barBg} flex items-center justify-between gap-2 z-20`}>
                   <button type="button" onClick={() => { setShelfFocusDate(currentDate); setSketchSubView('shelf'); }} className={`px-2.5 py-1 rounded-lg border ${hairline} ${subtleBg} text-[11.5px] font-bold flex items-center gap-0.5 cursor-pointer shrink-0`}>
                     <ChevronLeft className="w-3.5 h-3.5" /> 책장
                   </button>
-
                   <div className={`flex items-center p-0.5 rounded-full border ${hairline} ${subtleBg} overflow-x-auto hide-scrollbar`}>
                     {PAPER_STYLES.map((ps) => (
-                      <button key={ps.id} type="button" onClick={() => handleSelectPaperStyle(ps.id)} className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer ${paperStyle === ps.id ? 'bg-white dark:bg-[#2A2D36] text-[#2C2A27] dark:text-white shadow-2xs' : txtSub}`}>
-                        {ps.label}
-                      </button>
+                      <button key={ps.id} type="button" onClick={() => handleSelectPaperStyle(ps.id)} className={`px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer ${paperStyle === ps.id ? 'bg-white dark:bg-[#2A2D36] text-[#2C2A27] dark:text-white shadow-2xs' : txtSub}`}>{ps.label}</button>
                     ))}
                   </div>
-
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const imgUrl = sketchCanvasRef.current?.toDataURL('image/png') || null;
-                        handleShareDiaryToGtcGram(imgUrl);
-                      }}
-                      className="h-8 px-2.5 rounded-full bg-[#B8523A] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-xs"
-                      title="GTC GRAM 공유"
-                    >
-                      <Share2 className="w-3 h-3" />
-                      <span className="hidden sm:inline">GRAM</span>
-                    </button>
-                    <button type="button" onClick={handleExportSketchPng} className="w-8 h-8 rounded-full bg-[#2C2A27] dark:bg-white text-white dark:text-[#15161A] flex items-center justify-center cursor-pointer shadow-xs" title="엽서 PNG 저장">
-                      <Download className="w-3.5 h-3.5" />
-                    </button>
+                    <button type="button" onClick={() => handleShareDiaryToGtcGram(sketchCanvasRef.current?.toDataURL('image/png') || null)} className="h-8 px-2.5 rounded-full bg-[#B8523A] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shadow-xs"><Share2 className="w-3 h-3" /><span className="hidden sm:inline">GRAM</span></button>
+                    <button type="button" onClick={handleExportSketchPng} className="w-8 h-8 rounded-full bg-[#2C2A27] dark:bg-white text-white dark:text-[#15161A] flex items-center justify-center cursor-pointer shadow-xs" title="엽서 PNG 저장"><Download className="w-3.5 h-3.5" /></button>
                   </div>
                 </div>
-
                 <div className="px-4 sm:px-6 pt-1.5 pb-0.5 z-10">
-                  <input
-                    type="text"
-                    value={sketchTitle}
-                    onChange={(e) => { setSketchTitle(e.target.value); saveSketchMeta(e.target.value, sketchCaption); }}
-                    placeholder={`${dateInfo.monthNum}월 ${dateInfo.day}일 그림일기 제목...`}
-                    style={{ fontFamily: "'Georgia', serif" }}
-                    className="w-full bg-transparent text-[15px] sm:text-[17px] font-bold outline-none select-text"
-                  />
+                  <input type="text" value={sketchTitle} onChange={(e) => { setSketchTitle(e.target.value); saveSketchMeta(e.target.value, sketchCaption); }} placeholder={`${dateInfo.monthNum}월 ${dateInfo.day}일 그림일기 제목...`} style={{ fontFamily: "'Georgia', serif" }} className="w-full bg-transparent text-[15px] sm:text-[17px] font-bold outline-none select-text" />
                 </div>
-
                 <div className="flex-1 min-h-0 relative overflow-hidden touch-none flex items-center justify-center p-1 sm:p-2">
                   <div className="relative h-full max-w-full aspect-[4/3] flex items-center justify-center">
-                    <canvas
-                      ref={sketchCanvasRef}
-                      width={1440}
-                      height={1080}
-                      onPointerDown={handleSketchPointerDown}
-                      onPointerMove={handleSketchPointerMove}
-                      onPointerUp={handleSketchPointerUp}
-                      onPointerCancel={handleSketchPointerUp}
-                      className="w-full h-full cursor-crosshair touch-none"
-                    />
+                    <canvas ref={sketchCanvasRef} width={1440} height={1080} onPointerDown={handleSketchPointerDown} onPointerMove={handleSketchPointerMove} onPointerUp={handleSketchPointerUp} onPointerCancel={handleSketchPointerUp} className="w-full h-full cursor-crosshair touch-none" />
                   </div>
                 </div>
-
                 <div className={`px-4 sm:px-6 py-1 border-t ${hairline} z-20`}>
-                  <input
-                    type="text"
-                    value={sketchCaption}
-                    onChange={(e) => { setSketchCaption(e.target.value); saveSketchMeta(sketchTitle, e.target.value); }}
-                    placeholder="오늘 그린 장면에 대한 한 줄 기록..."
-                    className="w-full bg-transparent text-[12px] outline-none select-text"
-                  />
+                  <input type="text" value={sketchCaption} onChange={(e) => { setSketchCaption(e.target.value); saveSketchMeta(sketchTitle, e.target.value); }} placeholder="오늘 그린 장면에 대한 한 줄 기록..." className="w-full bg-transparent text-[12px] outline-none select-text" />
                 </div>
-
                 <div className="shrink-0 px-2 pb-[calc(0.4rem+env(safe-area-inset-bottom))] pt-1">
                   {renderProBrushStudio({
-                    undoCount: sketchUndoStack.length,
-                    redoCount: sketchRedoStack.length,
-                    onUndo: handleUndoSketch,
-                    onRedo: handleRedoSketch,
-                    onClear: handleClearSketch,
+                    undoCount: sketchUndoStack.length, redoCount: sketchRedoStack.length,
+                    onUndo: handleUndoSketch, onRedo: handleRedoSketch, onClear: handleClearSketch,
                     onManualSave: () => commitCanvasToStorage(sketchCanvasRef.current, `thanks_book_sketch_${currentDate}`, `sketch_${currentDate}`, true)
                   })}
                 </div>
               </div>
             )}
 
-            {/* 데일리·화방 커스텀 스티커 레이어 */}
+            {/* ★ 데일리·화방 다중 콜라주 사진 & 커스텀 스티커 레이어 (360° 회전 · 좌우 반전 · 프레임 전환 · IndexedDB 영구 고정) */}
             {(viewMode === 'daily' || (viewMode === 'sketch' && sketchSubView === 'canvas')) &&
               placedStickers.map((stk) => {
                 const isSel = selectedStickerId === stk.id;
+                const frameId = stk.frame || (stk.kind === 'photo' ? 'polaroid' : 'none');
                 return (
                   <div
                     key={stk.id}
@@ -3684,12 +3386,43 @@ export default function ThanksDiaryBook({
                     onPointerDown={(e) => { e.stopPropagation(); setSelectedStickerId(stk.id); setDraggingSticker({ id: stk.id }); }}
                     className={`absolute z-30 touch-none cursor-grab active:cursor-grabbing ${isSel ? 'ring-2 ring-[#3B526B] rounded-md' : ''}`}
                   >
-                    <img src={stk.src} alt="sticker" draggable={false} className="w-full h-auto pointer-events-none drop-shadow-sm" />
+                    <div className={renderStickerFrameClass(frameId)}>
+                      <img
+                        src={stk.src}
+                        alt=""
+                        draggable={false}
+                        style={{ transform: stk.flipX ? 'scaleX(-1)' : undefined }}
+                        className={`w-full pointer-events-none ${frameId === 'circle' ? 'aspect-square object-cover rounded-full' : 'h-auto drop-shadow-sm'}`}
+                      />
+                      {frameId === 'polaroid' && (
+                        <div className="mt-1 text-center text-[10px] font-bold text-[#3F3A34] truncate">{currentDate}</div>
+                      )}
+                    </div>
                     {isSel && (
-                      <div onPointerDown={(e) => e.stopPropagation()} className="absolute -top-9 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-lg">
-                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.max(44, stk.size - 16) })} className="p-0.5 cursor-pointer"><ZoomOut className="w-3 h-3" /></button>
-                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.min(260, stk.size + 16) })} className="p-0.5 cursor-pointer"><ZoomIn className="w-3 h-3" /></button>
-                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { rot: ((stk.rot || 0) + 15) % 360 })} className="p-0.5 cursor-pointer"><RotateCw className="w-3 h-3" /></button>
+                      <div onPointerDown={(e) => e.stopPropagation()} className="absolute -top-11 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-40">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idx = PHOTO_FRAMES.findIndex((f) => f.id === frameId);
+                            updatePlacedSticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id });
+                          }}
+                          className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer"
+                        >
+                          {PHOTO_FRAMES.find((f) => f.id === frameId)?.label || '프레임'}
+                        </button>
+                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.max(48, stk.size - 16) })} className="p-0.5 cursor-pointer"><ZoomOut className="w-3 h-3" /></button>
+                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.min(320, stk.size + 16) })} className="p-0.5 cursor-pointer"><ZoomIn className="w-3 h-3" /></button>
+                        <input
+                          type="range"
+                          min={0}
+                          max={359}
+                          value={stk.rot || 0}
+                          onChange={(e) => updatePlacedSticker(stk.id, { rot: Number(e.target.value) })}
+                          className="w-16 accent-[#E29587] cursor-pointer"
+                          title="360° 자유 회전"
+                        />
+                        <span className="text-[9.5px] font-mono w-6 text-center">{stk.rot || 0}°</span>
+                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { flipX: !stk.flipX })} className="p-0.5 cursor-pointer" title="좌우 반전"><FlipHorizontal2 className="w-3 h-3" /></button>
                         <button type="button" onClick={() => removePlacedSticker(stk.id)} className="p-0.5 text-rose-400 cursor-pointer"><Trash2 className="w-3 h-3" /></button>
                       </div>
                     )}
@@ -3698,7 +3431,7 @@ export default function ThanksDiaryBook({
               })}
           </div>
 
-          {/* ★ 우측 끝 모서리 JAN~DEC 세로 인덱스 탭 (sticky 고정으로 모바일 늘어짐 버그 완전 해결!) */}
+          {/* 우측 끝 모서리 JAN~DEC 세로 인덱스 탭 */}
           {viewMode !== 'sketch' && (
             <aside className="sticky top-0 flex flex-col shrink-0 w-[21px] sm:w-[27px] h-[calc(100dvh-104px)] lg:h-full z-20 py-0.5" aria-label="월별 인덱스 탭">
               {MONTH_ABBRS.map((abbr, i) => {
@@ -3706,7 +3439,6 @@ export default function ThanksDiaryBook({
                 const isCurrM = dateInfo.monthNum === mNum;
                 const tabColor = activeTabTheme.colors[i];
                 const isDarkThemeTab = tabThemeId === 'mono' || tabThemeId === 'dark';
-
                 return (
                   <button
                     key={abbr}
@@ -3717,17 +3449,10 @@ export default function ThanksDiaryBook({
                       color: isCurrM ? (isDark ? '#F4F3EF' : '#2C2A27') : activeTabTheme.text
                     }}
                     className={`flex-1 min-h-[24px] rounded-r-[5px] flex items-center justify-center cursor-pointer transition-all border-y border-r ${
-                      isCurrM
-                        ? `${hairline} -ml-[1px] z-10 font-black shadow-[2px_1px_4px_rgba(0,0,0,0.08)]`
-                        : isDarkThemeTab
-                        ? 'border-white/10 opacity-95 hover:opacity-100'
-                        : 'border-black/10 opacity-95 hover:opacity-100'
+                      isCurrM ? `${hairline} -ml-[1px] z-10 font-black shadow-[2px_1px_4px_rgba(0,0,0,0.08)]` : isDarkThemeTab ? 'border-white/10 opacity-95 hover:opacity-100' : 'border-black/10 opacity-95 hover:opacity-100'
                     }`}
-                    title={`${mNum}월 (${abbr})로 이동`}
                   >
-                    <span style={{ writingMode: 'vertical-rl' }} className="text-[8.5px] sm:text-[9.5px] font-mono font-bold tracking-[0.06em] leading-none">
-                      {abbr}
-                    </span>
+                    <span style={{ writingMode: 'vertical-rl' }} className="text-[8.5px] sm:text-[9.5px] font-mono font-bold tracking-[0.06em] leading-none">{abbr}</span>
                   </button>
                 );
               })}
@@ -3736,7 +3461,7 @@ export default function ThanksDiaryBook({
         </div>
       </div>
 
-      {/* ★ 월간 감사 리포트 & 스트릭 모달 */}
+      {/* 월간 감사 리포트 모달 */}
       {showStatsModal && (
         <div onClick={() => setShowStatsModal(false)} className="fixed inset-0 z-[170] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border ${hairline} ${barBg} ${txtMain} p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 shadow-2xl`}>
@@ -3747,32 +3472,15 @@ export default function ThanksDiaryBook({
               </div>
               <button type="button" onClick={() => setShowStatsModal(false)} className={`p-1.5 rounded-lg ${subtleBg} cursor-pointer`}><X className="w-4 h-4" /></button>
             </div>
-
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className={`p-3 rounded-xl border ${hairline} ${subtleBg}`}>
-                <span className="text-[20px] font-mono font-black text-[#B8523A] block">{monthlyStats.thanksDays}일</span>
-                <span className={`text-[11px] font-semibold ${txtSub}`}>감사 기록</span>
-              </div>
-              <div className={`p-3 rounded-xl border ${hairline} ${subtleBg}`}>
-                <span className="text-[20px] font-mono font-black text-[#4A6B53] block">{monthlyStats.maxStreak}일</span>
-                <span className={`text-[11px] font-semibold ${txtSub}`}>최장 연속</span>
-              </div>
-              <div className={`p-3 rounded-xl border ${hairline} ${subtleBg}`}>
-                <span className="text-[20px] font-mono font-black text-[#3B526B] block">{monthlyStats.visualDays}편</span>
-                <span className={`text-[11px] font-semibold ${txtSub}`}>사진·그림</span>
-              </div>
+              <div className={`p-3 rounded-xl border ${hairline} ${subtleBg}`}><span className="text-[20px] font-mono font-black text-[#B8523A] block">{monthlyStats.thanksDays}일</span><span className={`text-[11px] font-semibold ${txtSub}`}>감사 기록</span></div>
+              <div className={`p-3 rounded-xl border ${hairline} ${subtleBg}`}><span className="text-[20px] font-mono font-black text-[#4A6B53] block">{monthlyStats.maxStreak}일</span><span className={`text-[11px] font-semibold ${txtSub}`}>최장 연속</span></div>
+              <div className={`p-3 rounded-xl border ${hairline} ${subtleBg}`}><span className="text-[20px] font-mono font-black text-[#3B526B] block">{monthlyStats.visualDays}편</span><span className={`text-[11px] font-semibold ${txtSub}`}>사진·그림</span></div>
             </div>
-
             <div className="space-y-1.5">
-              <div className="flex justify-between text-[12px] font-bold">
-                <span>이달의 감사 달성률</span>
-                <span className="text-[#4A6B53] font-mono">{monthlyStats.rate}%</span>
-              </div>
-              <div className={`w-full h-2.5 rounded-full ${subtleBg} overflow-hidden`}>
-                <div className="h-full bg-[#4A6B53] transition-all duration-500" style={{ width: `${monthlyStats.rate}%` }} />
-              </div>
+              <div className="flex justify-between text-[12px] font-bold"><span>이달의 감사 달성률</span><span className="text-[#4A6B53] font-mono">{monthlyStats.rate}%</span></div>
+              <div className={`w-full h-2.5 rounded-full ${subtleBg} overflow-hidden`}><div className="h-full bg-[#4A6B53] transition-all duration-500" style={{ width: `${monthlyStats.rate}%` }} /></div>
             </div>
-
             <div className={`p-3 rounded-xl border ${hairline} ${subtleBg} flex items-center justify-between text-[12.5px]`}>
               <span className={txtSub}>이달의 대표 마음 상태</span>
               <span className="px-2.5 py-0.5 rounded-full bg-[#B8523A] text-white font-bold text-[11.5px]">{monthlyStats.topMood}</span>
@@ -3781,7 +3489,7 @@ export default function ThanksDiaryBook({
         </div>
       )}
 
-      {/* 3. 한 칸 다꾸 확장 팝업 */}
+      {/* 한 칸 다꾸 확장 팝업 */}
       {popupDayData && (
         <div onClick={() => setDayPopupYmd(null)} className="fixed inset-0 z-[155] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border ${hairline} ${barBg} ${txtMain} p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 max-h-[92dvh] flex flex-col shadow-2xl`}>
@@ -3791,9 +3499,7 @@ export default function ThanksDiaryBook({
                 <h3 className="text-[15.5px] font-bold">한 칸 다꾸 &amp; 일정</h3>
               </div>
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={() => popupPhotoInputRef.current?.click()} className={`px-2.5 py-1 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-semibold flex items-center gap-1 cursor-pointer`}>
-                  <Camera className="w-3.5 h-3.5" /> 사진
-                </button>
+                <button type="button" onClick={() => popupPhotoInputRef.current?.click()} className={`px-2.5 py-1 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-semibold flex items-center gap-1 cursor-pointer`}><Camera className="w-3.5 h-3.5" /> 사진</button>
                 <button type="button" onClick={() => setDayPopupYmd(null)} className={`p-1.5 rounded-lg ${subtleBg} cursor-pointer`}><X className="w-4 h-4" /></button>
               </div>
             </div>
@@ -3801,39 +3507,14 @@ export default function ThanksDiaryBook({
             <div className="flex-1 overflow-y-auto space-y-3 hide-scrollbar">
               <div className="space-y-2">
                 <div style={paperInlineStyle} className={`w-full aspect-[4/3] rounded-2xl border ${hairline} overflow-hidden relative touch-none shadow-inner`}>
-                  <canvas
-                    ref={miniCanvasRef}
-                    width={720}
-                    height={540}
-                    onPointerDown={handleMiniPointerDown}
-                    onPointerMove={handleMiniPointerMove}
-                    onPointerUp={handleMiniPointerUp}
-                    onPointerCancel={handleMiniPointerUp}
-                    className="w-full h-full cursor-crosshair touch-none"
-                  />
+                  <canvas ref={miniCanvasRef} width={720} height={540} onPointerDown={handleMiniPointerDown} onPointerMove={handleMiniPointerMove} onPointerUp={handleMiniPointerUp} onPointerCancel={handleMiniPointerUp} className="w-full h-full cursor-crosshair touch-none" />
                 </div>
-
                 {renderProBrushStudio({
-                  compact: true,
-                  undoCount: miniUndoStack.length,
-                  redoCount: miniRedoStack.length,
-                  onUndo: handleUndoMini,
-                  onRedo: handleRedoMini,
-                  onClear: handleClearMini,
+                  compact: true, undoCount: miniUndoStack.length, redoCount: miniRedoStack.length,
+                  onUndo: handleUndoMini, onRedo: handleRedoMini, onClear: handleClearMini,
                   onManualSave: () => commitCanvasToStorage(miniCanvasRef.current, `thanks_book_sketch_${dayPopupYmd}`, `sketch_${dayPopupYmd}`, true)
                 })}
-
-                <input
-                  type="text"
-                  value={popupCaptionDraft}
-                  onChange={(e) => {
-                    setPopupCaptionDraft(e.target.value);
-                    saveSketchMeta(e.target.value, popupDayData.sketchCaption, popupDayData.ymd);
-                    if (popupDayData.ymd === currentDate) setSketchTitle(e.target.value);
-                  }}
-                  placeholder="이 한 칸의 제목이나 한 줄 일기..."
-                  className={`w-full h-8 px-2.5 rounded-lg border ${hairline} ${subtleBg} text-[12.5px] font-semibold outline-none select-text`}
-                />
+                <input type="text" value={popupCaptionDraft} onChange={(e) => { setPopupCaptionDraft(e.target.value); saveSketchMeta(e.target.value, popupDayData.sketchCaption, popupDayData.ymd); if (popupDayData.ymd === currentDate) setSketchTitle(e.target.value); }} placeholder="이 한 칸의 제목이나 한 줄 일기..." className={`w-full h-8 px-2.5 rounded-lg border ${hairline} ${subtleBg} text-[12.5px] font-semibold outline-none select-text`} />
               </div>
 
               {popupDayData.photo && (<img src={popupDayData.photo} alt="" className="w-full h-32 object-cover rounded-xl border border-black/10" />)}
@@ -3841,10 +3522,7 @@ export default function ThanksDiaryBook({
               <div className="space-y-1.5">
                 <span className="text-[11px] font-bold text-[#3B526B] flex items-center gap-1"><Star className="w-3.5 h-3.5" /> 특수·일반 일정 ({popupDayData.events.length})</span>
                 <div className="flex gap-1.5">
-                  <select value={popupEventType} onChange={(e) => setPopupEventType(e.target.value)} className={`px-2 h-8 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-bold outline-none shrink-0`}>
-                    <option value="special">특수</option>
-                    <option value="general">일반</option>
-                  </select>
+                  <select value={popupEventType} onChange={(e) => setPopupEventType(e.target.value)} className={`px-2 h-8 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-bold outline-none shrink-0`}><option value="special">특수</option><option value="general">일반</option></select>
                   <input type="text" value={popupEventInput} onChange={(e) => setPopupEventInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && popupEventInput.trim()) { addEventToDate(popupDayData.ymd, popupEventInput, popupEventType); setPopupEventInput(''); } }} placeholder="일정 추가..." className={`flex-1 min-w-0 h-8 px-2.5 rounded-lg border ${hairline} ${subtleBg} text-[12.5px] outline-none select-text`} />
                   <button type="button" onClick={() => { if (!popupEventInput.trim()) return; addEventToDate(popupDayData.ymd, popupEventInput, popupEventType); setPopupEventInput(''); }} className="px-2.5 h-8 rounded-lg bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[11px] font-bold cursor-pointer shrink-0">추가</button>
                 </div>
@@ -3873,12 +3551,8 @@ export default function ThanksDiaryBook({
             </div>
 
             <div className={`pt-2.5 border-t ${hairline} grid grid-cols-2 gap-2 shrink-0`}>
-              <button type="button" onClick={() => { const target = popupDayData.ymd; setDayPopupYmd(null); setCurrentDate(target); setViewMode('daily'); }} className="py-2.5 rounded-xl bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                <BookOpen className="w-4 h-4" /> 데일리 열기
-              </button>
-              <button type="button" onClick={() => { const target = popupDayData.ymd; setDayPopupYmd(null); setCurrentDate(target); setViewMode('sketch'); setSketchSubView('canvas'); }} className="py-2.5 rounded-xl bg-[#B8523A] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer">
-                <PenTool className="w-4 h-4" /> 큰 화방 열기
-              </button>
+              <button type="button" onClick={() => { const target = popupDayData.ymd; setDayPopupYmd(null); setCurrentDate(target); setViewMode('daily'); }} className="py-2.5 rounded-xl bg-[#2C2A27] dark:bg-[#F4F3EF] text-white dark:text-[#15161A] text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"><BookOpen className="w-4 h-4" /> 데일리 열기</button>
+              <button type="button" onClick={() => { const target = popupDayData.ymd; setDayPopupYmd(null); setCurrentDate(target); setViewMode('sketch'); setSketchSubView('canvas'); }} className="py-2.5 rounded-xl bg-[#B8523A] text-white text-[12.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"><PenTool className="w-4 h-4" /> 큰 화방 열기</button>
             </div>
           </div>
         </div>
@@ -3892,27 +3566,16 @@ export default function ThanksDiaryBook({
               <span className="text-[14px] font-bold flex items-center gap-1.5"><Settings2 className="w-4 h-4 text-[#B8523A]" /> 감사·기도 분류 관리</span>
               <button type="button" onClick={() => setShowCategoryModal(false)} className={`p-1 rounded-lg ${subtleBg} cursor-pointer`}><X className="w-4 h-4" /></button>
             </div>
-
             <div className="space-y-2">
               <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={newCatLabel}
-                  onChange={(e) => setNewCatLabel(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAddCategory()}
-                  placeholder="새 분류 이름 (예: 사역, 재정, 자녀)..."
-                  className={`flex-1 min-w-0 h-9 px-3 rounded-xl text-[13px] border ${hairline} ${subtleBg} outline-none select-text`}
-                />
+                <input type="text" value={newCatLabel} onChange={(e) => setNewCatLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleAddCategory()} placeholder="새 분류 이름 (예: 사역, 재정, 자녀)..." className={`flex-1 min-w-0 h-9 px-3 rounded-xl text-[13px] border ${hairline} ${subtleBg} outline-none select-text`} />
                 <button type="button" onClick={handleAddCategory} className="px-3.5 h-9 rounded-xl bg-[#B8523A] text-white text-[12px] font-bold cursor-pointer shrink-0">추가</button>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className={`text-[10.5px] font-semibold ${txtSub}`}>색상:</span>
-                {CATEGORY_COLOR_PRESETS.map((hex) => (
-                  <button key={hex} type="button" onClick={() => setNewCatColor(hex)} style={{ backgroundColor: hex }} className={`w-5 h-5 rounded-full cursor-pointer ${newCatColor === hex ? 'ring-2 ring-offset-1 ring-[#B8523A] scale-110' : 'opacity-75'}`} />
-                ))}
+                {CATEGORY_COLOR_PRESETS.map((hex) => (<button key={hex} type="button" onClick={() => setNewCatColor(hex)} style={{ backgroundColor: hex }} className={`w-5 h-5 rounded-full cursor-pointer ${newCatColor === hex ? 'ring-2 ring-offset-1 ring-[#B8523A] scale-110' : 'opacity-75'}`} />))}
               </div>
             </div>
-
             <div className="flex-1 overflow-y-auto space-y-1.5 hide-scrollbar pt-1">
               {categories.map((cat) => {
                 const isEditing = editingCatId === cat.id;
@@ -3920,30 +3583,11 @@ export default function ThanksDiaryBook({
                   <div key={cat.id} className={`p-2 rounded-xl border ${hairline} ${subtleBg} flex items-center justify-between gap-2`}>
                     <div className="flex items-center gap-2 flex-1 min-w-0">
                       <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: cat.color }} />
-                      {isEditing ? (
-                        <input
-                          type="text"
-                          value={editingCatLabel}
-                          onChange={(e) => setEditingCatLabel(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && handleSaveEditCategory(cat.id)}
-                          autoFocus
-                          className={`flex-1 min-w-0 h-7 px-2 rounded-lg border ${hairline} bg-transparent text-[13px] outline-none select-text`}
-                        />
-                      ) : (
-                        <span className="text-[13px] font-bold truncate" style={{ color: cat.color }}>{cat.label}</span>
-                      )}
+                      {isEditing ? (<input type="text" value={editingCatLabel} onChange={(e) => setEditingCatLabel(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleSaveEditCategory(cat.id)} autoFocus className={`flex-1 min-w-0 h-7 px-2 rounded-lg border ${hairline} bg-transparent text-[13px] outline-none select-text`} />) : (<span className="text-[13px] font-bold truncate" style={{ color: cat.color }}>{cat.label}</span>)}
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
-                      {isEditing ? (
-                        <button type="button" onClick={() => handleSaveEditCategory(cat.id)} className="px-2 py-1 rounded-lg bg-[#4A6B53] text-white text-[11px] font-bold cursor-pointer">저장</button>
-                      ) : (
-                        <button type="button" onClick={() => { setEditingCatId(cat.id); setEditingCatLabel(cat.label); }} className={`p-1 ${txtSub} hover:text-[#3B526B] cursor-pointer`} title="수정">
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button type="button" onClick={() => handleDeleteCategory(cat.id)} className="p-1 text-[#B8523A] cursor-pointer" title="삭제">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isEditing ? (<button type="button" onClick={() => handleSaveEditCategory(cat.id)} className="px-2 py-1 rounded-lg bg-[#4A6B53] text-white text-[11px] font-bold cursor-pointer">저장</button>) : (<button type="button" onClick={() => { setEditingCatId(cat.id); setEditingCatLabel(cat.label); }} className={`p-1 ${txtSub} hover:text-[#3B526B] cursor-pointer`}><Edit3 className="w-3.5 h-3.5" /></button>)}
+                      <button type="button" onClick={() => handleDeleteCategory(cat.id)} className="p-1 text-[#B8523A] cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 );
@@ -3957,11 +3601,9 @@ export default function ThanksDiaryBook({
       {showStickerDrawer && (
         <div className={`shrink-0 border-t ${hairline} ${barBg} p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 space-y-2`}>
           <div className="max-w-[1520px] mx-auto flex items-center justify-between gap-2">
-            <span className="text-[12px] font-bold truncate">나만의 커스텀 스티커 (PNG/사진 · Ctrl+V)</span>
+            <span className="text-[12px] font-bold truncate">나만의 커스텀 스티커 (PNG/사진 · Ctrl+V · 360° 회전)</span>
             <div className="flex items-center gap-1.5 shrink-0">
-              <button type="button" onClick={() => stickerInputRef.current?.click()} className="px-3 py-1 rounded-lg bg-[#4A6B53] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap">
-                <Plus className="w-3.5 h-3.5" /> 스티커 추가
-              </button>
+              <button type="button" onClick={() => stickerInputRef.current?.click()} className="px-3 py-1 rounded-lg bg-[#4A6B53] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"><Plus className="w-3.5 h-3.5" /> 스티커 추가</button>
               <button type="button" onClick={() => setShowStickerDrawer(false)} className={`p-1 rounded-lg ${subtleBg} cursor-pointer`}><X className="w-4 h-4" /></button>
             </div>
           </div>
@@ -3998,94 +3640,7 @@ export default function ThanksDiaryBook({
               <p><span className={txtSub}>원형: </span><b>{selectedWordCard.lemma}</b></p>
               {selectedWordCard.grammar && <p><span className={txtSub}>문법: </span>{selectedWordCard.grammar}</p>}
             </div>
-            <button type="button" onClick={() => handleRemoveWordCard(selectedWordCard.id)} className="w-full py-2 rounded-xl border border-[#B8523A]/30 text-[#B8523A] text-[12px] font-bold cursor-pointer">
-              이 단어카드 삭제
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 5년 감사 다이어리 타임라인 모달 */}
-      {showFiveYearModal && (
-        <div onClick={() => setShowFiveYearModal(false)} className="fixed inset-0 z-[165] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border ${hairline} ${barBg} ${txtMain} p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 max-h-[88dvh] flex flex-col shadow-2xl`}>
-            <div className={`flex items-center justify-between pb-2.5 border-b ${hairline}`}>
-              <div>
-                <span className="text-[11px] font-mono font-bold text-[#B8523A] block">5-YEAR MEMORY · {dateInfo.monthNum}월 {dateInfo.day}일</span>
-                <h3 className="text-[15.5px] font-bold">과거의 오늘 (5년 기록)</h3>
-              </div>
-              <button type="button" onClick={() => setShowFiveYearModal(false)} className={`p-1.5 rounded-lg ${subtleBg} cursor-pointer`}><X className="w-4 h-4" /></button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto space-y-3 hide-scrollbar">
-              {fiveYearRecords.length === 0 ? (
-                <div className={`py-8 px-4 rounded-2xl border border-dashed ${hairline} text-center space-y-2.5`}>
-                  <History className="w-7 h-7 mx-auto text-[#B8523A] opacity-70" />
-                  <p className="text-[13.5px] font-bold">과거 {dateInfo.monthNum}월 {dateInfo.day}일에 남겨진 기록이 아직 없습니다.</p>
-                  <p className={`text-[12px] leading-relaxed ${txtSub}`}>
-                    오늘 작성한 감사·기도·그림일기는 내년({dateInfo.year + 1}년 {dateInfo.monthNum}월 {dateInfo.day}일)에 이곳에서 자동으로 불러와 돌아볼 수 있습니다.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextYearYmd = `${dateInfo.year + 1}-${currentDate.slice(5)}`;
-                      setShowFiveYearModal(false);
-                      setViewMode('daily');
-                      handleFlipPage(nextYearYmd);
-                    }}
-                    className="mt-1 px-3.5 py-1.5 rounded-xl bg-[#B8523A]/12 text-[#B8523A] text-[12px] font-bold cursor-pointer hover:bg-[#B8523A]/20"
-                  >
-                    내년 오늘({dateInfo.year + 1}.{dateInfo.month}.{dateInfo.day})로 미리보기 →
-                  </button>
-                </div>
-              ) : (
-                fiveYearRecords.map((rec) => (
-                  <article key={rec.ymd} className={`p-3.5 rounded-2xl border ${hairline} ${subtleBg} space-y-2.5`}>
-                    <div className={`flex items-center justify-between pb-1.5 border-b ${hairline}`}>
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-full bg-[#B8523A] text-white text-[11px] font-mono font-bold">{rec.year}년</span>
-                        <span className={`text-[11.5px] font-bold ${txtSub}`}>{rec.yearsAgo}년 전 오늘</span>
-                        {rec.mood && (<span className="px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[10.5px] font-semibold">{rec.mood}</span>)}
-                      </div>
-                      <button type="button" onClick={() => { setShowFiveYearModal(false); setViewMode('daily'); handleFlipPage(rec.ymd); }} className="text-[11.5px] font-bold text-[#3B526B] hover:underline cursor-pointer">
-                        그날 열기 →
-                      </button>
-                    </div>
-
-                    {(rec.sketch || rec.photo) && (
-                      <div className="rounded-xl overflow-hidden border border-black/10 max-h-40 bg-white/60 dark:bg-black/20 flex items-center justify-center">
-                        <img src={rec.sketch || rec.photo} alt={`${rec.year}년 기록`} className={`w-full max-h-40 ${rec.sketch ? 'object-contain' : 'object-cover'}`} />
-                      </div>
-                    )}
-
-                    {rec.thanks.length > 0 && (
-                      <div className="space-y-1">
-                        <span className="text-[10.5px] font-bold text-[#B8523A] block">감사 기록</span>
-                        {rec.thanks.map((t, i) => (<p key={i} className="text-[12.5px] leading-relaxed">• {t}</p>))}
-                      </div>
-                    )}
-
-                    {rec.prayers.length > 0 && (
-                      <div className="space-y-1">
-                        <span className="text-[10.5px] font-bold text-[#4A6B53] block">당시 기도제목 (클릭하여 응답 체크)</span>
-                        {rec.prayers.map((pr) => {
-                          const isAns = pr.status === 'answered';
-                          return (
-                            <button key={pr.id} type="button" onClick={() => handleTogglePrayerAnswered(pr.id)} className="w-full py-0.5 flex items-start gap-1.5 text-left cursor-pointer">
-                              <CheckCircle2 className={`w-4 h-4 mt-0.5 shrink-0 ${isAns ? 'text-[#4A6B53]' : `${txtSub} opacity-45`}`} />
-                              <span className={`text-[12.5px] leading-relaxed ${isAns ? `${txtSub} line-through` : txtMain}`}>{pr.text}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {rec.graceQuote && (<p className="text-[12px] italic px-2.5 py-1.5 rounded-lg border-l-2 border-[#4A6B53] bg-black/5 dark:bg-white/5">&ldquo;{rec.graceQuote}&rdquo;</p>)}
-                    {rec.freeMemo && (<p className={`text-[12px] leading-relaxed whitespace-pre-wrap ${txtSub}`}>{rec.freeMemo}</p>)}
-                  </article>
-                ))
-              )}
-            </div>
+            <button type="button" onClick={() => handleRemoveWordCard(selectedWordCard.id)} className="w-full py-2 rounded-xl border border-[#B8523A]/30 text-[#B8523A] text-[12px] font-bold cursor-pointer">이 단어카드 삭제</button>
           </div>
         </div>
       )}
@@ -4141,10 +3696,7 @@ export default function ThanksDiaryBook({
                 ...(recurringData.routines || []).map((x) => ({ ...x, _t: 'routines', _lbl: '루틴', _col: 'text-[#3B526B]' }))
               ].map((item) => (
                 <div key={item.id} className={`p-2.5 rounded-xl border ${hairline} ${subtleBg} flex items-center justify-between gap-2 text-[13px]`}>
-                  <span className="break-keep">
-                    <b className={`${item._col} mr-1.5`}>[{item._lbl}]</b>
-                    {item.text}
-                  </span>
+                  <span className="break-keep"><b className={`${item._col} mr-1.5`}>[{item._lbl}]</b>{item.text}</span>
                   <button type="button" onClick={() => handleRemoveRecurringItem(item._t, item.id)} className="text-[#B8523A] p-1 cursor-pointer shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>
                 </div>
               ))}

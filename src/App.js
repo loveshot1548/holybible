@@ -2540,7 +2540,26 @@ export default function CompleteQtApp() {
     thanksDeclarations: ['', ''], applyQuestions: [], wordShare: '', thanksShare: '', prayerReq: '',
     familyName: '', attendees: '', meditate: '', prayer: ''
   };
-  const updateDay = (d) => storeUpdateDay(date, d);
+  const updateDay = useCallback(
+    (d) => {
+      if (!d || typeof d !== 'object') return;
+      const latestDaily = useAppStore.getState().dailyData || {};
+      const prevDay = latestDaily[date] || {};
+      const mergedDay = {
+        ...prevDay,
+        ...d,
+        checks: d.checks ? { ...(prevDay.checks || {}), ...d.checks } : (prevDay.checks || {})
+      };
+      const nextDaily = { ...latestDaily, [date]: mergedDay };
+      useAppStore.setState({ dailyData: nextDaily });
+      safeSetItem('qt_daily', JSON.stringify(nextDaily));
+      window.dispatchEvent(new Event('storage'));
+      if (typeof storeUpdateDay === 'function') {
+        try { storeUpdateDay(date, mergedDay); } catch (_) {}
+      }
+    },
+    [date, storeUpdateDay]
+  );
 
   const [currentChapId, setCurrentChapId] = useState('Genesis-1');
   const [bibleViewMode, setBibleViewMode] = useState('index');
@@ -2859,26 +2878,41 @@ export default function CompleteQtApp() {
 
   const findBibleText = (refText) => {
     const p = parseBibleRefExt(refText || '');
-    if (p && p.eb) {
-      const bD = getArr(bibles).find((b) => b.name === p.eb);
-      if (bD) {
-        const vs = [];
-        for (let c = p.c1; c <= p.c2; c++) {
-          const chD = getArr(bD.chapters)[c - 1];
-          if (!chD) continue;
-          const sIdx = c === p.c1 ? p.v1 - 1 : 0;
-          const eIdx = c === p.c2 ? (p.v2 === 999 ? getArr(chD).length - 1 : p.v2 - 1) : getArr(chD).length - 1;
-          for (let i = sIdx; i <= eIdx; i++) {
-            if (chD[i]) vs.push({ ref: `${p.kb} ${c}:${i + 1}`, text: cleanText(chD[i]), vIdx: i + 1 });
-          }
-        }
-        if (vs.length > 0) {
-          openModal('bibleRef', { title: `${p.kb} 본문`, verses: vs, parsedRef: p });
-          return;
+    if (!p || !p.eb) {
+      return alert('말씀 본문을 정확히 찾을 수 없습니다.');
+    }
+
+    const krv4Db = typeof window !== 'undefined' ? window.__GTC_KRV4_DB__ : null;
+    const noSpaceEn = p.eb.replace(/\s+/g, '');
+    const krv4Book =
+      krv4Db?.[p.eb] ||
+      krv4Db?.[p.kb] ||
+      krv4Db?.[noSpaceEn] ||
+      null;
+
+    const jsonBook = !krv4Book ? getArr(bibles).find((b) => b.name === p.eb || b.name === p.kb) : null;
+    if (!krv4Book && !jsonBook) {
+      return alert('말씀 본문을 정확히 찾을 수 없습니다.');
+    }
+
+    const vs = [];
+    for (let c = p.c1; c <= p.c2; c++) {
+      const chD = krv4Book ? getArr(krv4Book[c - 1]) : getArr(jsonBook?.chapters?.[c - 1]);
+      if (!chD.length) continue;
+      const sIdx = c === p.c1 ? Math.max(0, p.v1 - 1) : 0;
+      const eIdx = c === p.c2 ? (p.v2 === 999 ? chD.length - 1 : Math.min(chD.length - 1, p.v2 - 1)) : chD.length - 1;
+      for (let i = sIdx; i <= eIdx; i++) {
+        if (chD[i]) {
+          vs.push({ ref: `${p.kb} ${c}:${i + 1}`, text: cleanText(chD[i]), vIdx: i + 1 });
         }
       }
     }
-    alert('말씀 본문을 정확히 찾을 수 없습니다.');
+
+    if (vs.length > 0) {
+      openModal('bibleRef', { title: `${p.kb} 본문 (개역개정 4판)`, verses: vs, parsedRef: p });
+    } else {
+      alert('말씀 본문을 정확히 찾을 수 없습니다.');
+    }
   };
 
   const toggleTTS = (queue) => {
@@ -3369,6 +3403,7 @@ export default function CompleteQtApp() {
             openModal={openModal}
             getArr={getArr}
             logUserAction={logUserAction}
+            authUser={authUser}
           />
         );
 

@@ -1467,10 +1467,11 @@ export default function Sermon({
     showToast(`[${refLabel}] 말씀이 설교 필기장에 삽입되었습니다.`);
   };
 
-  const handleOpenKrv4ScriptureView = (refStr, purpose = 'main') => {
+  const handleOpenKrv4ScriptureView = async (refStr, purpose = 'main') => {
     const targetRef = purpose === 'example' ? (refStr || '') : ((refStr && refStr.trim()) || activeReferenceStr);
-    if (purpose === 'main' && findBibleText && targetRef) {
-      try { findBibleText(targetRef); } catch (_) {}
+    if (!krv4TxtDb) {
+      const loaded = await ensureKrv4TxtLoaded().catch(() => null);
+      if (loaded) setKrv4TxtDb(loaded);
     }
     setFinderPurpose(purpose);
     setFinderRefInput(targetRef || '');
