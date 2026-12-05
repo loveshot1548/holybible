@@ -1,5 +1,4 @@
-// src/pages/VirtualChurchLobby.js
-// High-Detail LEGO ABS Lobby · Sculpted LegoMinifigure Bridge (1F~7F Global) · Crisp 2x DPR & Studio HDRI
+// src/pages/VirtualChurchLobby.js (PART 1 — 블렌더 GLB 차량·나무 연결 완료 · 멀티플레이어 안정화)
 import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import {
@@ -21,6 +20,7 @@ import LegoMinifigure, {
   FEMALE_HAIR_STYLES,
   normalizeHairStyleByGender
 } from '../metaverse/LegoMinifigure';
+import { LegoSpeedSupercar, LegoCitySUV, LegoCitySedan } from '../metaverse/LegoVehicles';
 
 // 전 층(1F~7F) 공용 레고 미니피규어 & 헤어 파츠 브릿지 (기존 import 100% 호환)
 export const CharacterHairStyle = LegoHairPiece;
@@ -499,7 +499,7 @@ function computeSmartPath1F(sx, sz, rawEx, rawEz) {
 }
 
 // =====================================================================
-// ✨ 축도(Benediction) 홀리라이트 · 주행 슈퍼카 · 공용 레고 가구 3종
+// ✨ 축도(Benediction) 홀리라이트 · 왕복 2차선 블렌더 GLB 슈퍼카 · 공용 레고 가구
 // =====================================================================
 function HolyLightBeamEffect({ targetPos, pastorName, targetName }) {
   const beamRef = useRef();
@@ -555,34 +555,59 @@ function HolyLightBeamEffect({ targetPos, pastorName, targetName }) {
   );
 }
 
+// ★ 왕복 2차선 블렌더 GLB 주행 슈퍼카 (supercar.glb + sports_car.glb)
 function MovingRacingSupercar1F({ onHonk }) {
-  const carRef = useRef();
+  const car1Ref = useRef();
+  const car2Ref = useRef();
 
   useFrame((_, delta) => {
-    if (carRef.current) {
-      carRef.current.position.x += delta * 3.8;
-      if (carRef.current.position.x > 9.5) carRef.current.position.x = -12.5;
+    if (car1Ref.current) {
+      car1Ref.current.position.x += delta * 3.8;
+      if (car1Ref.current.position.x > 9.5) car1Ref.current.position.x = -12.5;
+    }
+    if (car2Ref.current) {
+      car2Ref.current.position.x -= delta * 3.2;
+      if (car2Ref.current.position.x < -12.5) car2Ref.current.position.x = 9.5;
     }
   });
 
-  const fallbackCar = (
-    <group rotation={[0, Math.PI / 2, 0]}>
-      <RoundedBox args={[1.1, 0.34, 2.3]} position={[0, 0.24, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#0055BF" roughness={0.14} clearcoat={0.95} /></RoundedBox>
-      <RoundedBox args={[0.92, 0.28, 0.95]} position={[0, 0.52, -0.1]} radius={0.03} castShadow><meshPhysicalMaterial color="#8AD8F5" transparent opacity={0.68} roughness={0.06} clearcoat={1} /></RoundedBox>
-    </group>
-  );
-
   return (
-    <group
-      ref={carRef}
-      position={[-6, 0.04, 7.6]}
-      onClick={(e) => {
-        e.stopPropagation();
-        playCarHonkSound();
-        if (onHonk) onHonk('레이싱 슈퍼카가 경적을 울리며 인사합니다!');
-      }}
-    >
-      <SafeLegoGlb url="/models/lego_racing_supercar.glb" rotation={[0, Math.PI / 2, 0]} scale={1.0} fallback={fallbackCar} />
+    <group>
+      <group
+        ref={car1Ref}
+        position={[-6, 0.04, 7.25]}
+        rotation={[0, Math.PI / 2, 0]}
+        onClick={(e) => {
+          e.stopPropagation();
+          playCarHonkSound();
+          if (onHonk) onHonk('LEGO 스피드 슈퍼카가 경적을 울리며 인사합니다!');
+        }}
+      >
+        <SafeLegoGlb
+          url="/models/vehicles/supercar.glb"
+          rotation={[0, Math.PI, 0]}
+          scale={0.95}
+          fallback={<LegoSpeedSupercar primaryColor="#06B6D4" accentColor="#18181B" stripeColor="#F43F5E" isMoving speed={3.8} scale={0.95} />}
+        />
+      </group>
+
+      <group
+        ref={car2Ref}
+        position={[4, 0.04, 8.35]}
+        rotation={[0, -Math.PI / 2, 0]}
+        onClick={(e) => {
+          e.stopPropagation();
+          playCarHonkSound();
+          if (onHonk) onHonk('LEGO GT 레이스카가 경적을 울리며 인사합니다!');
+        }}
+      >
+        <SafeLegoGlb
+          url="/models/vehicles/sports_car.glb"
+          rotation={[0, Math.PI, 0]}
+          scale={0.95}
+          fallback={<LegoSpeedSupercar primaryColor="#F97316" accentColor="#0F172A" stripeColor="#FACC15" isMoving speed={3.2} scale={0.95} />}
+        />
+      </group>
     </group>
   );
 }
@@ -658,6 +683,8 @@ export function BotanicalMultiLeafPlant({ position, variant = 'palm', scale = 1.
     </group>
   );
 }
+// ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
+// ==================== PART 2 시작 ====================
 
 // =====================================================================
 // 🛗 자동 개폐 엘리베이터 · 컷어웨이 벽 · 홀로그램 마커 · 원격 성도
@@ -792,7 +819,7 @@ function RemoteMultiplayerAvatar1F({ peer, onClickPeer }) {
 }
 
 // =====================================================================
-// 🧱 1층 레고 모듈러 마스터피스 디오라마 (ABS 플라스틱 광택 업그레이드)
+// 🧱 1층 레고 모듈러 마스터피스 디오라마 (블렌더 GLB 차량·나무 연결 완료)
 // =====================================================================
 function OneFloorMasterpieceDiorama({
   activeZoneId,
@@ -887,28 +914,35 @@ function OneFloorMasterpieceDiorama({
 
   return (
     <group>
-      {/* 0. 유광 블랙 레고 모듈러 베이스 & 보도/차도 */}
+      {/* 0. 유광 블랙 레고 모듈러 베이스 & 보도/왕복 2차선 도로 */}
       <RoundedBox args={[17.2, 0.34, 10.8]} position={[-2.9, -0.15, 0.3]} radius={0.04} receiveShadow>
         <meshPhysicalMaterial color="#18181B" roughness={0.18} metalness={0.1} clearcoat={0.85} clearcoatRoughness={0.14} />
       </RoundedBox>
       <RoundedBox args={[18.4, 0.08, 2.0]} position={[-2.2, 0.02, 5.6]} radius={0.02} receiveShadow>
         <meshPhysicalMaterial color="#A0A5A9" roughness={0.18} clearcoat={0.8} />
       </RoundedBox>
-      <RoundedBox args={[18.4, 0.06, 2.6]} position={[-2.2, 0.0, 7.7]} radius={0.01} receiveShadow>
+      <RoundedBox args={[18.4, 0.06, 3.0]} position={[-2.2, 0.0, 7.8]} radius={0.01} receiveShadow>
         <meshStandardMaterial color="#334155" roughness={0.32} />
       </RoundedBox>
+      {/* 도로 중앙 노란 점선 */}
+      {Array.from({ length: 10 }).map((_, i) => (
+        <mesh key={`lane_${i}`} rotation={[-Math.PI / 2, 0, 0]} position={[-10.2 + i * 1.8, 0.035, 7.8]}>
+          <planeGeometry args={[0.95, 0.1]} />
+          <meshBasicMaterial color="#FACC15" />
+        </mesh>
+      ))}
 
       <MovingRacingSupercar1F onHonk={onShowToast} />
 
       <SafeLegoGlb url="/models/lego_lamp.glb" position={[-3.4, 0.06, 5.1]} scale={0.95} />
       <SafeLegoGlb url="/models/lego_lamp.glb" position={[2.8, 0.06, 5.1]} scale={0.95} />
-      <SafeLegoGlb url="/models/lego_sakura_tree.glb" position={[5.6, 0.04, 4.9]} scale={0.85} />
-      <SafeLegoGlb url="/models/lego_tree.glb" position={[-11.2, 0.04, 4.9]} scale={0.85} />
+      <SafeLegoGlb url="/models/trees/sakura_tree.glb" position={[5.6, 0.04, 4.9]} scale={0.85} />
+      <SafeLegoGlb url="/models/trees/oak_tree.glb" position={[-11.2, 0.04, 4.9]} scale={0.85} />
       <SafeLegoGlb url="/models/lego_bike_rack.glb" position={[3.8, 0.06, 5.3]} rotation={[0, Math.PI, 0]} scale={0.85} />
       <SafeLegoGlb url="/models/lego_flower_planter.glb" position={[-2.5, 0.06, 4.85]} scale={0.85} />
       <SafeLegoGlb url="/models/lego_flower_planter.glb" position={[1.1, 0.06, 4.85]} scale={0.85} />
 
-      {/* 1. 좌측 필로티 레고 주차장 */}
+      {/* 1. 좌측 필로티 레고 주차장 (블렌더 GLB SUV & 세단) */}
       <group position={[-7.6, 0, 0]}>
         <RoundedBox args={[6.5, 0.06, 9.0]} position={[0, 0.02, 0.2]} radius={0.01} receiveShadow>
           <meshStandardMaterial color="#475569" roughness={0.24} />
@@ -948,9 +982,9 @@ function OneFloorMasterpieceDiorama({
           }}
         >
           <SafeLegoGlb
-            url="/models/lego_suv_white.glb"
-            scale={1.08}
-            fallback={<RoundedBox args={[1.6, 0.8, 3.1]} position={[0, 0.45, 0]} radius={0.04}><meshPhysicalMaterial color="#F4F6F8" roughness={0.14} clearcoat={0.92} /></RoundedBox>}
+            url="/models/vehicles/suv.glb"
+            scale={1.0}
+            fallback={<LegoCitySUV bodyColor="#F4F6F8" trimColor="#1E293B" scale={1.0} />}
           />
         </group>
 
@@ -964,9 +998,9 @@ function OneFloorMasterpieceDiorama({
           }}
         >
           <SafeLegoGlb
-            url="/models/lego_sedan_blue.glb"
+            url="/models/vehicles/sedan.glb"
             scale={1.0}
-            fallback={<RoundedBox args={[1.6, 0.7, 3.1]} position={[0, 0.40, 0]} radius={0.04}><meshPhysicalMaterial color="#38BDF8" roughness={0.14} clearcoat={0.92} /></RoundedBox>}
+            fallback={<LegoCitySedan bodyColor="#38BDF8" trimColor="#1E293B" scale={1.0} />}
           />
         </group>
 
@@ -1390,19 +1424,25 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
     [playerName, playerOffice, seatedInfo, emote, myChatBubble, avatarConfig]
   );
 
+  // ★ 채널 재연결 방지용 최신 payload ref
+  const buildPayloadRef = useRef(buildMyPayload);
+  useEffect(() => {
+    buildPayloadRef.current = buildMyPayload;
+  }, [buildMyPayload]);
+
   const syncRemotePeersState = useCallback(() => {
     const now = Date.now();
     setRemotePeers(Object.values(peersMapRef.current).filter((p) => p && p.clientId !== clientIdRef.current && now - (p.ts || now) < 18000));
   }, []);
 
   const broadcastMyState = useCallback((override = {}) => {
-    const payload = buildMyPayload(override);
+    const payload = buildPayloadRef.current(override);
     if (channelRef.current) {
       channelRef.current.track(payload).catch(() => {});
       channelRef.current.send({ type: 'broadcast', event: 'player_sync', payload }).catch(() => {});
     }
     if (localBcRef.current) { try { localBcRef.current.postMessage({ type: 'player_sync', payload }); } catch (_) {} }
-  }, [buildMyPayload]);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -1438,14 +1478,14 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
       .on('broadcast', { event: 'guestbook_new' }, ({ payload }) => { if (payload) setGuestbookList((prev) => [payload, ...prev.slice(0, 19)]); })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          const initPayload = buildMyPayload();
+          const initPayload = buildPayloadRef.current();
           await channel.track(initPayload);
           channel.send({ type: 'broadcast', event: 'player_sync', payload: initPayload }).catch(() => {});
         }
       });
 
     const heartbeat = setInterval(() => {
-      const payload = buildMyPayload();
+      const payload = buildPayloadRef.current();
       if (channelRef.current) channelRef.current.send({ type: 'broadcast', event: 'player_sync', payload }).catch(() => {});
       if (localBcRef.current) { try { localBcRef.current.postMessage({ type: 'player_sync', payload }); } catch (_) {} }
       syncRemotePeersState();
@@ -1457,7 +1497,7 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
       supabase.removeChannel(channel);
       channelRef.current = null;
     };
-  }, [playerName, playerOffice, buildMyPayload, syncRemotePeersState]);
+  }, [playerName, playerOffice, syncRemotePeersState]);
 
   const triggerSocialAction = useCallback((emoteType, chatText = '') => {
     setEmote(emoteType);
@@ -1769,7 +1809,7 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
         />
       </Canvas>
 
-      {/* 5. 3D 성형 레고 미니피겨 커스터마이징 모달 (성별 헤어 완전 분리) */}
+      {/* 5. 3D 성형 레고 미니피겨 커스터마이징 모달 */}
       {showAvatarModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4" onClick={() => setShowAvatarModal(false)}>
           <div style={{ backgroundColor: '#0F1420', color: '#FFFFFF' }} className="w-full max-w-lg border border-amber-400/50 rounded-3xl p-4 sm:p-5 shadow-2xl space-y-3.5 text-left max-h-[92vh] overflow-y-auto hide-scrollbar" onClick={(e) => e.stopPropagation()}>
@@ -1819,7 +1859,6 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
               </Canvas>
             </div>
 
-            {/* 성별 & 하의 형태 선택 */}
             <div className="grid grid-cols-3 gap-2">
               {[
                 { label: '남성 피겨', gender: 'male', isSkirt: false, defaultHair: 'm_classic' },
@@ -1848,7 +1887,6 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
               ))}
             </div>
 
-            {/* 성별 전용 헤어 4종 (남성·여성 완전 분리) */}
             {(() => {
               const isFem = avatarConfig.gender === 'female' || avatarConfig.isSkirt;
               const hairOptions = isFem ? FEMALE_HAIR_STYLES : MALE_HAIR_STYLES;
@@ -1887,7 +1925,6 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
               );
             })()}
 
-            {/* 상의 색상 */}
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-[10.5px] font-bold text-zinc-400 shrink-0">상의</span>
               {['#F2CD37', '#0055BF', '#EC4899', '#237841', '#6366F1', '#D01012', '#A855F7', '#FE8A18', '#1E293B', '#F8FAFC'].map((col) => (
@@ -1895,7 +1932,6 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
               ))}
             </div>
 
-            {/* 하의/치마 색상 & 선글라스 */}
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[10.5px] font-bold text-zinc-400 shrink-0">하의</span>

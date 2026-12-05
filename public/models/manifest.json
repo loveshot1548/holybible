@@ -1,0 +1,644 @@
+{
+  "vehicles": [
+    {
+      "id": "taxi",
+      "label": "택시",
+      "url": "/models/vehicles/taxi.glb"
+    },
+    {
+      "id": "firetruck",
+      "label": "소방차",
+      "url": "/models/vehicles/firetruck.glb"
+    },
+    {
+      "id": "ambulance",
+      "label": "구급차",
+      "url": "/models/vehicles/ambulance.glb"
+    },
+    {
+      "id": "police_car",
+      "label": "경찰차",
+      "url": "/models/vehicles/police_car.glb"
+    },
+    {
+      "id": "city_bus",
+      "label": "버스",
+      "url": "/models/vehicles/city_bus.glb"
+    },
+    {
+      "id": "passenger_car",
+      "label": "승용차",
+      "url": "/models/vehicles/passenger_car.glb"
+    },
+    {
+      "id": "sedan",
+      "label": "세단",
+      "url": "/models/vehicles/sedan.glb"
+    },
+    {
+      "id": "sports_car",
+      "label": "스포츠카",
+      "url": "/models/vehicles/sports_car.glb"
+    },
+    {
+      "id": "double_decker_bus",
+      "label": "2층버스",
+      "url": "/models/vehicles/double_decker_bus.glb"
+    },
+    {
+      "id": "kindergarten_bus",
+      "label": "유치원버스",
+      "url": "/models/vehicles/kindergarten_bus.glb"
+    },
+    {
+      "id": "van",
+      "label": "승합차",
+      "url": "/models/vehicles/van.glb"
+    },
+    {
+      "id": "mixer_truck",
+      "label": "레미콘",
+      "url": "/models/vehicles/mixer_truck.glb"
+    },
+    {
+      "id": "cargo_truck",
+      "label": "트럭",
+      "url": "/models/vehicles/cargo_truck.glb"
+    },
+    {
+      "id": "excavator",
+      "label": "포크레인",
+      "url": "/models/vehicles/excavator.glb"
+    },
+    {
+      "id": "suv",
+      "label": "SUV",
+      "url": "/models/vehicles/suv.glb"
+    },
+    {
+      "id": "bulldozer",
+      "label": "불도저",
+      "url": "/models/vehicles/bulldozer.glb"
+    },
+    {
+      "id": "supercar",
+      "label": "슈퍼카",
+      "url": "/models/vehicles/supercar.glb"
+    },
+    {
+      "id": "motorcycle",
+      "label": "오토바이",
+      "url": "/models/vehicles/motorcycle.glb"
+    },
+    {
+      "id": "delivery_van",
+      "label": "택배차량",
+      "url": "/models/vehicles/delivery_van.glb"
+    },
+    {
+      "id": "police_bike",
+      "label": "사이카",
+      "url": "/models/vehicles/police_bike.glb"
+    },
+    {
+      "id": "delivery_bike",
+      "label": "배달오토바이",
+      "url": "/models/vehicles/delivery_bike.glb"
+    },
+    {
+      "id": "jeep",
+      "label": "지프",
+      "url": "/models/vehicles/jeep.glb"
+    }
+  ],
+  "plants": [
+    {
+      "id": "acacia",
+      "label": "아카시아",
+      "url": "/models/plants/acacia.glb"
+    },
+    {
+      "id": "tulip",
+      "label": "튤립",
+      "url": "/models/plants/tulip.glb"
+    },
+    {
+      "id": "rose",
+      "label": "장미",
+      "url": "/models/plants/rose.glb"
+    },
+    {
+      "id": "lily",
+      "label": "백합",
+      "url": "/models/plants/lily.glb"
+    },
+    {
+      "id": "azalea",
+      "label": "진달래",
+      "url": "/models/plants/azalea.glb"
+    },
+    {
+      "id": "forsythia",
+      "label": "개나리",
+      "url": "/models/plants/forsythia.glb"
+    },
+    {
+      "id": "sunflower",
+      "label": "해바라기",
+      "url": "/models/plants/sunflower.glb"
+    },
+    {
+      "id": "babys_breath",
+      "label": "안개꽃",
+      "url": "/models/plants/babys_breath.glb"
+    },
+    {
+      "id": "weed",
+      "label": "잡초",
+      "url": "/models/plants/weed.glb"
+    },
+    {
+      "id": "dandelion",
+      "label": "민들레",
+      "url": "/models/plants/dandelion.glb"
+    },
+    {
+      "id": "daisy",
+      "label": "데이지",
+      "url": "/models/plants/daisy.glb"
+    },
+    {
+      "id": "lavender",
+      "label": "라벤더",
+      "url": "/models/plants/lavender.glb"
+    },
+    {
+      "id": "hydrangea",
+      "label": "수국",
+      "url": "/models/plants/hydrangea.glb"
+    },
+    {
+      "id": "cosmos",
+      "label": "코스모스",
+      "url": "/models/plants/cosmos.glb"
+    },
+    {
+      "id": "marigold",
+      "label": "메리골드",
+      "url": "/models/plants/marigold.glb"
+    },
+    {
+      "id": "camellia",
+      "label": "동백꽃",
+      "url": "/models/plants/camellia.glb"
+    },
+    {
+      "id": "iris",
+      "label": "붓꽃",
+      "url": "/models/plants/iris.glb"
+    },
+    {
+      "id": "peony",
+      "label": "작약",
+      "url": "/models/plants/peony.glb"
+    },
+    {
+      "id": "clover",
+      "label": "네잎클로버",
+      "url": "/models/plants/clover.glb"
+    },
+    {
+      "id": "cactus",
+      "label": "선인장",
+      "url": "/models/plants/cactus.glb"
+    },
+    {
+      "id": "fern",
+      "label": "고사리",
+      "url": "/models/plants/fern.glb"
+    },
+    {
+      "id": "lotus",
+      "label": "연꽃",
+      "url": "/models/plants/lotus.glb"
+    }
+  ],
+  "trees": [
+    {
+      "id": "ginkgo_tree",
+      "label": "은행나무",
+      "url": "/models/trees/ginkgo_tree.glb"
+    },
+    {
+      "id": "zelkova_tree",
+      "label": "느티나무",
+      "url": "/models/trees/zelkova_tree.glb"
+    },
+    {
+      "id": "pine_tree",
+      "label": "소나무",
+      "url": "/models/trees/pine_tree.glb"
+    },
+    {
+      "id": "pear_tree",
+      "label": "배나무",
+      "url": "/models/trees/pear_tree.glb"
+    },
+    {
+      "id": "sakura_tree",
+      "label": "벚꽃나무",
+      "url": "/models/trees/sakura_tree.glb"
+    },
+    {
+      "id": "apple_tree",
+      "label": "사과나무",
+      "url": "/models/trees/apple_tree.glb"
+    },
+    {
+      "id": "maple_tree",
+      "label": "단풍나무",
+      "url": "/models/trees/maple_tree.glb"
+    },
+    {
+      "id": "oak_tree",
+      "label": "참나무",
+      "url": "/models/trees/oak_tree.glb"
+    },
+    {
+      "id": "birch_tree",
+      "label": "자작나무",
+      "url": "/models/trees/birch_tree.glb"
+    },
+    {
+      "id": "palm_tree",
+      "label": "야자수",
+      "url": "/models/trees/palm_tree.glb"
+    },
+    {
+      "id": "willow_tree",
+      "label": "버드나무",
+      "url": "/models/trees/willow_tree.glb"
+    },
+    {
+      "id": "cypress_tree",
+      "label": "편백나무",
+      "url": "/models/trees/cypress_tree.glb"
+    },
+    {
+      "id": "bamboo_tree",
+      "label": "대나무",
+      "url": "/models/trees/bamboo_tree.glb"
+    },
+    {
+      "id": "peach_tree",
+      "label": "복숭아나무",
+      "url": "/models/trees/peach_tree.glb"
+    },
+    {
+      "id": "orange_tree",
+      "label": "오렌지나무",
+      "url": "/models/trees/orange_tree.glb"
+    },
+    {
+      "id": "lemon_tree",
+      "label": "레몬나무",
+      "url": "/models/trees/lemon_tree.glb"
+    },
+    {
+      "id": "snow_pine",
+      "label": "설원소나무",
+      "url": "/models/trees/snow_pine.glb"
+    },
+    {
+      "id": "olive_tree",
+      "label": "올리브나무",
+      "url": "/models/trees/olive_tree.glb"
+    },
+    {
+      "id": "metasequoia",
+      "label": "메타세쿼이아",
+      "url": "/models/trees/metasequoia.glb"
+    },
+    {
+      "id": "bonsai_tree",
+      "label": "분재나무",
+      "url": "/models/trees/bonsai_tree.glb"
+    }
+  ],
+  "crops": [
+    {
+      "id": "rice",
+      "label": "벼",
+      "url": "/models/crops/rice.glb"
+    },
+    {
+      "id": "wheat",
+      "label": "밀",
+      "url": "/models/crops/wheat.glb"
+    },
+    {
+      "id": "pumpkin",
+      "label": "호박",
+      "url": "/models/crops/pumpkin.glb"
+    },
+    {
+      "id": "strawberry",
+      "label": "딸기",
+      "url": "/models/crops/strawberry.glb"
+    },
+    {
+      "id": "apple_crop",
+      "label": "사과",
+      "url": "/models/crops/apple_crop.glb"
+    },
+    {
+      "id": "pear_crop",
+      "label": "배",
+      "url": "/models/crops/pear_crop.glb"
+    },
+    {
+      "id": "corn",
+      "label": "옥수수",
+      "url": "/models/crops/corn.glb"
+    },
+    {
+      "id": "watermelon",
+      "label": "수박",
+      "url": "/models/crops/watermelon.glb"
+    },
+    {
+      "id": "oriental_melon",
+      "label": "참외",
+      "url": "/models/crops/oriental_melon.glb"
+    },
+    {
+      "id": "sweet_potato",
+      "label": "고구마",
+      "url": "/models/crops/sweet_potato.glb"
+    },
+    {
+      "id": "potato",
+      "label": "감자",
+      "url": "/models/crops/potato.glb"
+    },
+    {
+      "id": "perilla",
+      "label": "들깨",
+      "url": "/models/crops/perilla.glb"
+    },
+    {
+      "id": "tomato",
+      "label": "토마토",
+      "url": "/models/crops/tomato.glb"
+    },
+    {
+      "id": "carrot",
+      "label": "당근",
+      "url": "/models/crops/carrot.glb"
+    },
+    {
+      "id": "cabbage",
+      "label": "배추",
+      "url": "/models/crops/cabbage.glb"
+    },
+    {
+      "id": "radish",
+      "label": "무",
+      "url": "/models/crops/radish.glb"
+    },
+    {
+      "id": "grape",
+      "label": "포도",
+      "url": "/models/crops/grape.glb"
+    },
+    {
+      "id": "pepper",
+      "label": "고추",
+      "url": "/models/crops/pepper.glb"
+    },
+    {
+      "id": "onion",
+      "label": "양파",
+      "url": "/models/crops/onion.glb"
+    },
+    {
+      "id": "garlic",
+      "label": "마늘",
+      "url": "/models/crops/garlic.glb"
+    }
+  ],
+  "animals": [
+    {
+      "id": "dog",
+      "label": "개",
+      "url": "/models/animals/dog.glb"
+    },
+    {
+      "id": "cat",
+      "label": "고양이",
+      "url": "/models/animals/cat.glb"
+    },
+    {
+      "id": "goat",
+      "label": "염소",
+      "url": "/models/animals/goat.glb"
+    },
+    {
+      "id": "lion",
+      "label": "사자",
+      "url": "/models/animals/lion.glb"
+    },
+    {
+      "id": "tiger",
+      "label": "호랑이",
+      "url": "/models/animals/tiger.glb"
+    },
+    {
+      "id": "crocodile",
+      "label": "악어",
+      "url": "/models/animals/crocodile.glb"
+    },
+    {
+      "id": "elephant",
+      "label": "코끼리",
+      "url": "/models/animals/elephant.glb"
+    },
+    {
+      "id": "mole",
+      "label": "두더지",
+      "url": "/models/animals/mole.glb"
+    },
+    {
+      "id": "snake",
+      "label": "뱀",
+      "url": "/models/animals/snake.glb"
+    },
+    {
+      "id": "fox",
+      "label": "여우",
+      "url": "/models/animals/fox.glb"
+    },
+    {
+      "id": "cheetah",
+      "label": "치타",
+      "url": "/models/animals/cheetah.glb"
+    },
+    {
+      "id": "eagle",
+      "label": "독수리",
+      "url": "/models/animals/eagle.glb"
+    },
+    {
+      "id": "whale",
+      "label": "고래",
+      "url": "/models/animals/whale.glb"
+    },
+    {
+      "id": "dolphin",
+      "label": "돌고래",
+      "url": "/models/animals/dolphin.glb"
+    },
+    {
+      "id": "shark",
+      "label": "상어",
+      "url": "/models/animals/shark.glb"
+    },
+    {
+      "id": "tuna",
+      "label": "참치",
+      "url": "/models/animals/tuna.glb"
+    },
+    {
+      "id": "tropical_fish",
+      "label": "열대어",
+      "url": "/models/animals/tropical_fish.glb"
+    },
+    {
+      "id": "panda",
+      "label": "판다",
+      "url": "/models/animals/panda.glb"
+    },
+    {
+      "id": "rabbit",
+      "label": "토끼",
+      "url": "/models/animals/rabbit.glb"
+    },
+    {
+      "id": "sheep",
+      "label": "양",
+      "url": "/models/animals/sheep.glb"
+    },
+    {
+      "id": "penguin",
+      "label": "펭귄",
+      "url": "/models/animals/penguin.glb"
+    },
+    {
+      "id": "giraffe",
+      "label": "기린",
+      "url": "/models/animals/giraffe.glb"
+    }
+  ],
+  "instruments": [
+    {
+      "id": "grand_piano",
+      "label": "그랜드피아노",
+      "url": "/models/instruments/grand_piano.glb"
+    },
+    {
+      "id": "acoustic_guitar",
+      "label": "통기타",
+      "url": "/models/instruments/acoustic_guitar.glb"
+    },
+    {
+      "id": "electric_guitar",
+      "label": "일렉기타",
+      "url": "/models/instruments/electric_guitar.glb"
+    },
+    {
+      "id": "drum_set",
+      "label": "드럼세트",
+      "url": "/models/instruments/drum_set.glb"
+    },
+    {
+      "id": "harmonica",
+      "label": "하모니카",
+      "url": "/models/instruments/harmonica.glb"
+    },
+    {
+      "id": "cymbals",
+      "label": "심벌즈",
+      "url": "/models/instruments/cymbals.glb"
+    },
+    {
+      "id": "violin",
+      "label": "바이올린",
+      "url": "/models/instruments/violin.glb"
+    },
+    {
+      "id": "cello",
+      "label": "첼로",
+      "url": "/models/instruments/cello.glb"
+    },
+    {
+      "id": "synthesizer",
+      "label": "신디사이저",
+      "url": "/models/instruments/synthesizer.glb"
+    },
+    {
+      "id": "trumpet",
+      "label": "트럼펫",
+      "url": "/models/instruments/trumpet.glb"
+    },
+    {
+      "id": "saxophone",
+      "label": "색소폰",
+      "url": "/models/instruments/saxophone.glb"
+    },
+    {
+      "id": "flute",
+      "label": "플루트",
+      "url": "/models/instruments/flute.glb"
+    },
+    {
+      "id": "clarinet",
+      "label": "클라리넷",
+      "url": "/models/instruments/clarinet.glb"
+    },
+    {
+      "id": "harp",
+      "label": "하프",
+      "url": "/models/instruments/harp.glb"
+    },
+    {
+      "id": "ukulele",
+      "label": "우쿨렐레",
+      "url": "/models/instruments/ukulele.glb"
+    },
+    {
+      "id": "bass_guitar",
+      "label": "베이스기타",
+      "url": "/models/instruments/bass_guitar.glb"
+    },
+    {
+      "id": "xylophone",
+      "label": "실로폰",
+      "url": "/models/instruments/xylophone.glb"
+    },
+    {
+      "id": "tambourine",
+      "label": "탬버린",
+      "url": "/models/instruments/tambourine.glb"
+    },
+    {
+      "id": "cajon",
+      "label": "카혼",
+      "url": "/models/instruments/cajon.glb"
+    },
+    {
+      "id": "stand_mic",
+      "label": "스탠드마이크",
+      "url": "/models/instruments/stand_mic.glb"
+    }
+  ]
+}

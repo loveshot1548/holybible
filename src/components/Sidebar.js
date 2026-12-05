@@ -1452,7 +1452,10 @@ export default function Sidebar({
     };
   }, [isOwnerJeongShinDong, showAdminModal]);
 
-  const isOriginalSparkle = isOwnerJeongShinDong && !!mohanaActivity;
+  const isMohanaOnline = isOwnerJeongShinDong && !!mohanaActivity;
+  const isSuyeonOnline = isOwnerJeongShinDong && !!suyeonActivity;
+  const isBothOnline = isMohanaOnline && isSuyeonOnline;
+  const isAnyWatchOnline = isMohanaOnline || isSuyeonOnline;
   const isEventSparkle = (isTargetMohana && isEventOpen) || (isTestMode && isOwnerJeongShinDong);
 
   const handleLogoClick = () => {
@@ -2185,8 +2188,33 @@ export default function Sidebar({
         </button>
 
         <div onClick={handleLogoClick} className={`shrink-0 h-[64px] flex items-center gap-3 px-4 border-b ${ui.border} cursor-pointer transition-colors ${ui.hoverBg} select-none`}>
-          <div className={`w-8 h-8 rounded-lg flex shrink-0 items-center justify-center font-bold text-[13px] shadow-sm transition-all ${isEventSparkle ? 'bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.9)]' : isOriginalSparkle ? 'bg-sky-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.8)]' : (isDark ? 'bg-black/30 border border-white/10 text-white' : 'bg-white border-slate-200 text-slate-800')}`}>
-            <ChurchSketchIcon name="church" fallback={Home} className="w-4 h-4" isDarkMode={isDark} invertOnActive={isEventSparkle || isOriginalSparkle} />
+          <div
+            style={
+              !isEventSparkle && isBothOnline
+                ? { background: 'linear-gradient(135deg, #EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6)' }
+                : undefined
+            }
+            className={`w-8 h-8 rounded-lg flex shrink-0 items-center justify-center font-bold text-[13px] shadow-sm transition-all ${
+              isEventSparkle
+                ? 'bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.9)]'
+                : isBothOnline
+                ? 'text-white shadow-[0_0_18px_rgba(244,63,94,0.75)]'
+                : isMohanaOnline
+                ? 'bg-rose-500 text-white shadow-[0_0_15px_rgba(244,63,94,0.85)]'
+                : isSuyeonOnline
+                ? 'bg-sky-500 text-white shadow-[0_0_15px_rgba(56,189,248,0.85)]'
+                : isDark
+                ? 'bg-black/30 border border-white/10 text-white'
+                : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <ChurchSketchIcon
+              name="church"
+              fallback={Home}
+              className="w-4 h-4"
+              isDarkMode={isDark}
+              invertOnActive={isEventSparkle || isAnyWatchOnline}
+            />
           </div>
           {!isSlim && (
             <>
@@ -2194,7 +2222,24 @@ export default function Sidebar({
                 <span className={`text-[14.5px] font-black leading-tight truncate ${isEventSparkle ? 'text-rose-400' : ui.textPrimary}`}>좋은나무교회</span>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className={`text-[12px] font-bold leading-tight truncate ${ui.textSecondary}`}>{currentUserName || '사용자'}</span>
-                  <span className={`w-1.5 h-1.5 rounded-full ${isEventSparkle ? 'bg-rose-500 animate-pulse' : (isOriginalSparkle ? 'bg-sky-400 animate-pulse' : 'bg-emerald-500')}`} />
+                  <span
+                    style={
+                      !isEventSparkle && isBothOnline
+                        ? { background: 'linear-gradient(135deg, #EF4444, #F59E0B, #10B981, #3B82F6, #8B5CF6)' }
+                        : undefined
+                    }
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isEventSparkle
+                        ? 'bg-rose-500 animate-pulse'
+                        : isBothOnline
+                        ? 'animate-pulse'
+                        : isMohanaOnline
+                        ? 'bg-rose-500 animate-pulse'
+                        : isSuyeonOnline
+                        ? 'bg-sky-400 animate-pulse'
+                        : 'bg-emerald-500'
+                    }`}
+                  />
                 </div>
               </div>
               <ChevronsUpDown className={`w-4 h-4 shrink-0 ${ui.iconBase}`} />
