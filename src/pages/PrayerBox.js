@@ -519,12 +519,29 @@ export default function PrayerBox({
     try {
       const currentAuth = authUser || getLocal('church_auth_user', {});
       const uName = currentAuth?.name || '나';
-      const cellName = currentAuth?.shepherdName || currentAuth?.group || '내 목장';
+      const activeCell = localStorage.getItem('active_cell_name');
+      const cellName =
+        (activeCell && activeCell !== '목장 미배정' ? activeCell : null) ||
+        currentAuth?.shepherdName ||
+        currentAuth?.group ||
+        '내 목장';
       const todayStr = new Date().toISOString().split('T')[0];
 
+      // 1) App.js 폴링에 덮어쓰이지 않는 전용 수신 큐에 적재
+      const incoming = getLocal('cell_incoming_prayers', []);
+      incoming.unshift({
+        id: `pb_${Date.now()}`,
+        name: uName,
+        text: encryptField(prayerText.trim()),
+        date: todayStr,
+        targetCell: cellName,
+        answered: false
+      });
+      setLocal('cell_incoming_prayers', incoming);
+
+      // 2) 기존 global_cell_data에도 동시 반영
       const cellData = getLocal('global_cell_data', {});
       const curPrayers = Array.isArray(cellData.groupPrayers) ? [...cellData.groupPrayers] : [];
-
       curPrayers.unshift({
         id: `pb_${Date.now()}`,
         name: uName,
@@ -533,7 +550,6 @@ export default function PrayerBox({
         scopeKey: cellName && cellName !== '목장 미배정' ? `cell::${cellName}` : '',
         answered: false
       });
-
       const nextCellData = { ...cellData, groupPrayers: curPrayers };
       setLocal('global_cell_data', nextCellData);
       window.dispatchEvent(new Event('storage'));
@@ -541,7 +557,7 @@ export default function PrayerBox({
       if (supabase && cellName && cellName !== '목장 미배정') {
         supabase.from('cell_groups').upsert([{ group_name: cellName, data: nextCellData }]).then(() => {});
       }
-      showToast('목장 모임으로 기도제목이 전송되었습니다.');
+      showToast(`[${cellName}] 목장 모임으로 기도제목이 전송되었습니다.`);
     } catch (_) {
       showToast('목장 모임 전송 중 오류가 발생했습니다.');
     }

@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import CommunityQtFeed from '../components/CommunityQtFeed';
+import { ensureKrv4TxtLoaded } from '../pages/Bible';
 import CryptoJS from 'crypto-js';
 import { BibleGalaxyArcModal, extractAllBibleRefsFromText } from '../pages/BibleKnowledgeGalaxy';
 
@@ -236,7 +237,9 @@ export default function DailyQT({
     return localStorage.getItem(`counseling_sent_${date}`) ? 'pending' : null;
   });
   const [counselingReplyData, setCounselingReplyData] = useState(null);
-
+  useEffect(() => {
+    ensureKrv4TxtLoaded().catch(() => {});
+  }, []);
   useEffect(() => {
     if (!supabase || !authUser?.name) return;
     const fetchReply = async () => {

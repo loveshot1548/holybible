@@ -32,6 +32,7 @@ import {
 import RadioPopup from './components/RadioPopup';
 import { getMcheynePlan } from './mcheyneData';
 import bibleData from './ko_ko.json';
+import LeatherDiaryCoverOverlay from './components/LeatherDiaryCoverOverlay';
 import { supabase } from './lib/supabase';
 import BibleWiki from './pages/BibleWiki';
 import SermonArchive from './components/SermonArchive';
@@ -2205,12 +2206,18 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
         finalUserRole = '운영자';
       }
 
+      const hasAdminFlag =
+        targetUserRecord.role === '운영자' ||
+        targetUserRecord.role === '관리자' ||
+        Boolean(targetUserRecord.is_admin);
+
       const authData = {
-        name: finalDisplayName,
-        role: finalUserRole,
-        group: finalShepherd,
-        shepherdName: finalShepherd,
-        isAdmin: finalUserRole === '운영자' || finalUserRole === '관리자'
+        name: targetUserRecord.name,
+        role: targetUserRecord.role || '목원',
+        group: targetUserRecord.shepherd_name || '목장 미배정',
+        shepherdName: targetUserRecord.shepherd_name || '목장 미배정',
+        isAdmin: hasAdminFlag,
+        is_admin: hasAdminFlag
       };
 
       if (rememberMe) {
@@ -2405,14 +2412,14 @@ export default function CompleteQtApp() {
       sessionStorage.setItem('tuesday_popup_shown', 'true');
     } catch (e) {}
   }, []);
-
+  
   const store = useAppStore();
 
   useEffect(() => {
-    if (!store.activeScreen) {
+    if (!store.activeScreen || store.activeScreen === 'meditationPilgrimage') {
       store.setActiveScreen('home');
     }
-  }, [store.activeScreen]);
+    }, []);
 
   const {
     authUser,
@@ -2438,6 +2445,15 @@ export default function CompleteQtApp() {
     generalNotes,
     setGeneralNotes
   } = store;
+  
+    // 2) CompleteQtApp 내부 state 추가 (오늘 숨김 체크 시 자동 패스)
+const [showDiaryCover, setShowDiaryCover] = useState(() => {
+  try {
+    return localStorage.getItem('gtc_diary_cover_hide_date') !== getLocalToday();
+  } catch {
+    return true;
+  }
+});
 
   useEffect(() => {
     const saved = localStorage.getItem('readChallengeStart');
@@ -2471,7 +2487,8 @@ export default function CompleteQtApp() {
               role: data.role || currentUserObj.role || '목원',
               group: data.shepherd_name || currentUserObj.group || '목장 미배정',
               shepherdName: data.shepherd_name || currentUserObj.shepherdName || '목장 미배정',
-              isAdmin: data.role === '운영자' || data.role === '관리자' || !!data.is_admin
+              isAdmin: hasAdminFlag,
+              is_admin: hasAdminFlag
             };
             localStorage.setItem('church_auth_user', JSON.stringify(updated));
             setAuthUser(updated);
@@ -4955,6 +4972,21 @@ export default function CompleteQtApp() {
               )}
             </div>
           )}
+           
+         
+{activeScreen === 'home' && authUser && (
+  <LeatherDiaryCoverOverlay
+    isOpen={showDiaryCover}
+    onClose={() => setShowDiaryCover(false)}
+    date={date}
+    setDate={setDate}
+    currDay={currDay}
+    updateDay={updateDay}
+    globalPrayers={globalPrayers}
+    authUser={authUser}
+    setActiveScreen={setActiveScreen}
+  />
+)}
 
           <RadioPopup supabase={supabase} isAdmin={authUser?.role === 'admin'} />
 

@@ -1,9 +1,6 @@
 // src/components/admin/AdminEventModal.js
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useCallback } from 'react';
 
-// =====================================================================
-// ✒️ 엔터프라이즈 모노크롬 SVG 아이콘 세트 (Linear / Cron SaaS 규격)
-// =====================================================================
 const SvgCalendar = () => (
   <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-4 h-4 text-zinc-400 shrink-0">
     <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -39,82 +36,24 @@ const SvgCheck = () => (
     <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
   </svg>
 );
+const SvgTrash = () => (
+  <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.68.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+  </svg>
+);
 const SvgClose = () => (
   <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.3} stroke="currentColor" className="w-4 h-4 shrink-0">
     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
   </svg>
 );
 
-// =====================================================================
-// 📋 교회 사역 원클릭 프리셋 & 장소/대상/컬러 상수
-// =====================================================================
 const MINISTRY_EVENT_PRESETS = [
-  {
-    label: '주일 대예배',
-    title: '주일 대예배',
-    startTime: '11:00',
-    endTime: '12:30',
-    isAllDay: false,
-    repeat: '매주 (주일)',
-    room: '본당',
-    target: '전교인',
-    color: '#18181B'
-  },
-  {
-    label: '수요예배',
-    title: '수요 말씀 예배',
-    startTime: '19:30',
-    endTime: '21:00',
-    isAllDay: false,
-    repeat: '매주',
-    room: '본당',
-    target: '전교인',
-    color: '#6366F1'
-  },
-  {
-    label: '금요기도회',
-    title: '금요 성령 기도회',
-    startTime: '20:30',
-    endTime: '22:00',
-    isAllDay: false,
-    repeat: '매주',
-    room: '본당',
-    target: '전교인',
-    color: '#F59E0B'
-  },
-  {
-    label: '새벽기도',
-    title: '새벽기도회',
-    startTime: '05:30',
-    endTime: '06:30',
-    isAllDay: false,
-    repeat: '주중(월-금)',
-    room: '소예배실',
-    target: '전교인',
-    color: '#0EA5E9'
-  },
-  {
-    label: '목자모임',
-    title: '목자 리더십 모임',
-    startTime: '13:30',
-    endTime: '15:00',
-    isAllDay: false,
-    repeat: '안 함',
-    room: '교육관',
-    target: '목자·리더십',
-    color: '#10B981'
-  },
-  {
-    label: '특별집회/수련회',
-    title: '전교인 특별 부흥집회',
-    startTime: '09:00',
-    endTime: '18:00',
-    isAllDay: true,
-    repeat: '안 함',
-    room: '본당',
-    target: '전교인',
-    color: '#EF4444'
-  }
+  { label: '주일 대예배', title: '주일 대예배', startTime: '11:00', endTime: '12:30', isAllDay: false, repeat: '매주 (주일)', room: '본당', target: '전교인', color: '#18181B' },
+  { label: '수요예배', title: '수요 말씀 예배', startTime: '19:30', endTime: '21:00', isAllDay: false, repeat: '매주', room: '본당', target: '전교인', color: '#6366F1' },
+  { label: '금요기도회', title: '금요 성령 기도회', startTime: '20:30', endTime: '22:00', isAllDay: false, repeat: '매주', room: '본당', target: '전교인', color: '#F59E0B' },
+  { label: '새벽기도', title: '새벽기도회', startTime: '05:30', endTime: '06:30', isAllDay: false, repeat: '주중(월-금)', room: '소예배실', target: '전교인', color: '#0EA5E9' },
+  { label: '목자모임', title: '목자 리더십 모임', startTime: '13:30', endTime: '15:00', isAllDay: false, repeat: '안 함', room: '교육관', target: '목자·리더십', color: '#10B981' },
+  { label: '특별집회/수련회', title: '전교인 특별 부흥집회', startTime: '09:00', endTime: '18:00', isAllDay: true, repeat: '안 함', room: '본당', target: '전교인', color: '#EF4444' }
 ];
 
 const QUICK_ROOMS = ['본당', '교육관', '소예배실', '친교실', '목양실', '온라인'];
@@ -132,6 +71,13 @@ const COLOR_PALETTE = [
   { hex: '#8B5CF6', name: '바이올렛' },
   { hex: '#71717A', name: '징크 그레이' }
 ];
+
+const addMinutesToHHMM = (timeStr, minutesToAdd) => {
+  const [hh, mm] = (timeStr || '11:00').split(':').map(Number);
+  if (isNaN(hh) || isNaN(mm)) return '12:00';
+  const total = (hh * 60 + mm + minutesToAdd) % (24 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+};
 
 export default function AdminEventModal({
   editingEventId,
@@ -158,37 +104,41 @@ export default function AdminEventModal({
   formEventMemo,
   setFormEventMemo,
   handleSaveChurchEvent,
+  handleDeleteChurchEvent,
   setShowEventModal
 }) {
-  // ESC 키로 모달 닫기 지원
+  // ESC 닫기 + Ctrl/Cmd+Enter 즉시 저장
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') setShowEventModal(false);
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && formEventTitle?.trim()) {
+        e.preventDefault();
+        handleSaveChurchEvent?.();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [setShowEventModal]);
+  }, [setShowEventModal, handleSaveChurchEvent, formEventTitle]);
 
-  // 시작일 변경 시 종료일이 시작일보다 과거이면 자동으로 시작일과 동기화
-  const handleStartDateChange = (nextStart) => {
+  const handleStartDateChange = useCallback((nextStart) => {
     setFormEventDate(nextStart);
     if (!formEventEndDate || nextStart > formEventEndDate) {
       setFormEventEndDate(nextStart);
     }
-  };
+  }, [formEventEndDate, setFormEventDate, setFormEventEndDate]);
 
-  // 시작 시간 기준으로 종료 시간 빠르게 더하기 (+30분, +60분, +90분, +120분)
+  // 시작 시간 변경 시 같은 날짜에서 종료 시간이 과거면 +60분 자동 보정
+  const handleStartTimeChange = useCallback((nextStartTime) => {
+    setFormEventStartTime(nextStartTime);
+    if ((!formEventEndDate || formEventEndDate === formEventDate) && formEventEndTime && nextStartTime >= formEventEndTime) {
+      setFormEventEndTime(addMinutesToHHMM(nextStartTime, 60));
+    }
+  }, [formEventDate, formEventEndDate, formEventEndTime, setFormEventStartTime, setFormEventEndTime]);
+
   const handleAddDurationMinutes = (minutesToAdd) => {
-    const base = formEventStartTime || '11:00';
-    const [hh, mm] = base.split(':').map(Number);
-    if (isNaN(hh) || isNaN(mm)) return;
-    const totalMinutes = (hh * 60 + mm + minutesToAdd) % (24 * 60);
-    const nextH = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
-    const nextM = String(totalMinutes % 60).padStart(2, '0');
-    setFormEventEndTime(`${nextH}:${nextM}`);
+    setFormEventEndTime(addMinutesToHHMM(formEventStartTime || '11:00', minutesToAdd));
   };
 
-  // 프리셋 원클릭 적용
   const handleApplyPreset = (preset) => {
     setFormEventTitle(preset.title);
     setFormEventStartTime(preset.startTime);
@@ -200,7 +150,6 @@ export default function AdminEventModal({
     setFormEventColor(preset.color);
   };
 
-  // 실시간 기간 및 소요 시간 계산
   const durationSummary = useMemo(() => {
     let daySpan = 1;
     if (formEventDate && formEventEndDate) {
@@ -210,10 +159,7 @@ export default function AdminEventModal({
         daySpan = Math.round((e - s) / 86400000) + 1;
       }
     }
-
-    if (formEventIsAllDay) {
-      return `${daySpan}일간 · 종일 일정`;
-    }
+    if (formEventIsAllDay) return `${daySpan}일간 · 종일`;
 
     if (formEventStartTime && formEventEndTime) {
       const [sh, sm] = formEventStartTime.split(':').map(Number);
@@ -223,7 +169,7 @@ export default function AdminEventModal({
         const hrs = Math.floor(diff / 60);
         const mins = diff % 60;
         const timeLabel = `${hrs > 0 ? `${hrs}시간 ` : ''}${mins > 0 ? `${mins}분` : ''}`.trim();
-        return `${daySpan}일간 · ${timeLabel} 소요`;
+        return `${daySpan}일간 · ${timeLabel}`;
       }
     }
     return `${daySpan}일간`;
@@ -234,28 +180,23 @@ export default function AdminEventModal({
 
   return (
     <div
-      className="fixed inset-0 z-[400] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-zinc-950/60 backdrop-blur-xs animate-fade-in select-none font-sans text-zinc-900"
+      className="fixed inset-0 z-[400] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-zinc-950/60 backdrop-blur-xs select-none font-sans text-zinc-900"
       onClick={() => setShowEventModal(false)}
     >
       <div
         className="w-full max-w-lg bg-[#FAFAFA] rounded-t-3xl sm:rounded-2xl shadow-[0_24px_80px_rgba(0,0,0,0.28)] flex flex-col max-h-[92dvh] overflow-hidden border border-zinc-200/90"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ===================================================================== */}
-        {/* 1. 상단 엔터프라이즈 헤더 (줄바꿈 0% 보장)                             */}
-        {/* ===================================================================== */}
-        <div className="px-5 py-3.5 bg-zinc-900 text-white flex items-center justify-between gap-2 shrink-0 z-10">
+        {/* 1. 헤더 */}
+        <div className="px-5 py-3.5 bg-zinc-900 text-white flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span
-              style={{ backgroundColor: activeColorHex }}
-              className="w-3 h-3 rounded-full ring-2 ring-white/30 shrink-0"
-            />
+            <span style={{ backgroundColor: activeColorHex }} className="w-3 h-3 rounded-full ring-2 ring-white/30 shrink-0" />
             <div className="min-w-0">
               <span className="text-[9.5px] font-mono text-zinc-400 uppercase tracking-widest block whitespace-nowrap">
-                MINISTRY SCHEDULE & EVENT COMPOSER
+                MINISTRY SCHEDULE
               </span>
               <h3 className="text-[14.5px] font-black tracking-tight text-white truncate">
-                {editingEventId ? '사역 일정 상세 수정' : '신규 사역 일정 등록'}
+                {editingEventId ? '사역 일정 수정' : '신규 사역 일정 등록'}
               </h3>
             </div>
           </div>
@@ -267,7 +208,7 @@ export default function AdminEventModal({
             <button
               type="button"
               onClick={() => setShowEventModal(false)}
-              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 cursor-pointer"
               title="닫기 (ESC)"
             >
               <SvgClose />
@@ -275,30 +216,20 @@ export default function AdminEventModal({
           </div>
         </div>
 
-        {/* ===================================================================== */}
-        {/* 2. 모달 본문 스크롤 영역                                               */}
-        {/* ===================================================================== */}
+        {/* 2. 본문 */}
         <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto hide-scrollbar flex-1">
-          
-          {/* 실시간 캘린더 바 프리뷰 & 원클릭 사역 프리셋 바 */}
+          {/* 달력 칩 프리뷰 + 원클릭 프리셋 */}
           <div className="bg-white rounded-xl border border-zinc-200/90 p-3 shadow-2xs space-y-2.5">
             <div className="flex items-center justify-between gap-2 whitespace-nowrap">
-              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400">
-                CALENDAR CHIP PREVIEW (달력 표시 미리보기)
-              </span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-zinc-400">CALENDAR PREVIEW</span>
               <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
                 {formEventDate || '날짜 미지정'}
                 {formEventEndDate && formEventEndDate !== formEventDate ? ` ~ ${formEventEndDate}` : ''}
               </span>
             </div>
 
-            {/* 실제 캘린더에 표시될 스트립 미리보기 */}
             <div
-              style={{
-                backgroundColor: `${activeColorHex}15`,
-                borderLeftColor: activeColorHex,
-                borderLeftWidth: '4px'
-              }}
+              style={{ backgroundColor: `${activeColorHex}15`, borderLeftColor: activeColorHex, borderLeftWidth: '4px' }}
               className="px-3 py-2 rounded-lg border border-zinc-200/80 flex items-center justify-between gap-2"
             >
               <div className="flex items-center gap-2 min-w-0">
@@ -311,26 +242,20 @@ export default function AdminEventModal({
                   </span>
                 )}
               </div>
-              <span
-                className="text-[10.5px] font-mono font-bold whitespace-nowrap shrink-0 tabular-nums"
-                style={{ color: activeColorHex }}
-              >
+              <span className="text-[10.5px] font-mono font-bold whitespace-nowrap shrink-0 tabular-nums" style={{ color: activeColorHex }}>
                 {formEventIsAllDay ? '종일' : `${formEventStartTime || '11:00'}~${formEventEndTime || '12:30'}`}
               </span>
             </div>
 
-            {/* 원클릭 사역 템플릿 프리셋 칩 */}
             <div className="pt-1 border-t border-zinc-100">
               <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar py-0.5">
-                <span className="text-[10px] font-bold text-zinc-400 mr-1 whitespace-nowrap shrink-0">
-                  빠른 프리셋:
-                </span>
+                <span className="text-[10px] font-bold text-zinc-400 mr-1 whitespace-nowrap shrink-0">프리셋:</span>
                 {MINISTRY_EVENT_PRESETS.map((preset, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => handleApplyPreset(preset)}
-                    className="px-2 py-1 rounded-md text-[10.5px] font-bold bg-zinc-50 hover:bg-zinc-900 hover:text-white text-zinc-700 border border-zinc-200/90 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    className="px-2 py-1 rounded-md text-[10.5px] font-bold bg-zinc-50 hover:bg-zinc-900 hover:text-white text-zinc-700 border border-zinc-200/90 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     + {preset.label}
                   </button>
@@ -339,18 +264,12 @@ export default function AdminEventModal({
             </div>
           </div>
 
-          {/* 일정 제목 입력 카드 */}
+          {/* 제목 */}
           <div className="bg-white rounded-xl border border-zinc-200/90 shadow-2xs p-3.5 space-y-1.5">
             <div className="flex items-center justify-between whitespace-nowrap">
-              <label className="text-[10.5px] font-black uppercase tracking-wider text-zinc-500">
-                사역 일정 제목 *
-              </label>
+              <label className="text-[10.5px] font-black uppercase tracking-wider text-zinc-500">사역 일정 제목 *</label>
               {formEventTitle && (
-                <button
-                  type="button"
-                  onClick={() => setFormEventTitle('')}
-                  className="text-[10px] font-bold text-zinc-400 hover:text-zinc-800 cursor-pointer"
-                >
+                <button type="button" onClick={() => setFormEventTitle('')} className="text-[10px] font-bold text-zinc-400 hover:text-zinc-800 cursor-pointer">
                   지우기
                 </button>
               )}
@@ -360,14 +279,13 @@ export default function AdminEventModal({
               value={formEventTitle}
               onChange={(e) => setFormEventTitle(e.target.value)}
               placeholder="예: 주일 대예배, 목자 모임, 전교인 수련회..."
-              className="w-full px-3 py-2 text-[14px] font-black bg-zinc-50/70 border border-zinc-200 rounded-lg outline-none placeholder:text-zinc-400 placeholder:font-medium text-zinc-900 transition-all focus:bg-white focus:border-zinc-900"
+              className="w-full px-3 py-2 text-[14px] font-black bg-zinc-50/70 border border-zinc-200 rounded-lg outline-none placeholder:text-zinc-400 placeholder:font-medium text-zinc-900 focus:bg-white focus:border-zinc-900"
               autoFocus
             />
           </div>
 
-          {/* 일시 및 소요 시간 설정 카드 */}
+          {/* 일시 & 반복 */}
           <div className="bg-white rounded-xl border border-zinc-200/90 shadow-2xs divide-y divide-zinc-100 overflow-hidden">
-            {/* 종일 토글 & 소요시간 배지 */}
             <div className="flex items-center justify-between px-4 py-2.5 bg-zinc-50/50 whitespace-nowrap">
               <div className="flex items-center gap-2">
                 <span className="text-[12.5px] font-black text-zinc-900">하루 종일 일정</span>
@@ -376,67 +294,39 @@ export default function AdminEventModal({
                 </span>
               </div>
               <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formEventIsAllDay}
-                  onChange={(e) => setFormEventIsAllDay(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-9 h-5 bg-zinc-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-zinc-900" />
+                <input type="checkbox" checked={formEventIsAllDay} onChange={(e) => setFormEventIsAllDay(e.target.checked)} className="sr-only peer" />
+                <div className="w-9 h-5 bg-zinc-200 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-zinc-900" />
               </label>
             </div>
 
-            {/* 시작 일시 */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 whitespace-nowrap">
               <span className="text-[12.5px] font-bold text-zinc-700">시작 일시</span>
               <div className="flex items-center gap-1.5 ml-auto">
-                <div className="flex items-center gap-1.5 bg-zinc-50 hover:bg-zinc-100/80 rounded-lg border border-zinc-200 px-2.5 py-1.5 transition-colors">
+                <div className="flex items-center gap-1.5 bg-zinc-50 rounded-lg border border-zinc-200 px-2.5 py-1.5">
                   <SvgCalendar />
-                  <input
-                    type="date"
-                    value={formEventDate}
-                    onChange={(e) => handleStartDateChange(e.target.value)}
-                    className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums"
-                  />
+                  <input type="date" value={formEventDate} onChange={(e) => handleStartDateChange(e.target.value)} className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums" />
                 </div>
                 {!formEventIsAllDay && (
-                  <div className="flex items-center gap-1.5 bg-zinc-50 hover:bg-zinc-100/80 rounded-lg border border-zinc-200 px-2.5 py-1.5 transition-colors">
+                  <div className="flex items-center gap-1.5 bg-zinc-50 rounded-lg border border-zinc-200 px-2.5 py-1.5">
                     <SvgClock />
-                    <input
-                      type="time"
-                      value={formEventStartTime}
-                      onChange={(e) => setFormEventStartTime(e.target.value)}
-                      className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums"
-                    />
+                    <input type="time" value={formEventStartTime} onChange={(e) => handleStartTimeChange(e.target.value)} className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums" />
                   </div>
                 )}
               </div>
             </div>
 
-            {/* 종료 일시 + 소요시간 퀵 가산 버튼 */}
             <div className="px-4 py-2.5 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 whitespace-nowrap">
                 <span className="text-[12.5px] font-bold text-zinc-700">종료 일시</span>
                 <div className="flex items-center gap-1.5 ml-auto">
-                  <div className="flex items-center gap-1.5 bg-zinc-50 hover:bg-zinc-100/80 rounded-lg border border-zinc-200 px-2.5 py-1.5 transition-colors">
+                  <div className="flex items-center gap-1.5 bg-zinc-50 rounded-lg border border-zinc-200 px-2.5 py-1.5">
                     <SvgCalendar />
-                    <input
-                      type="date"
-                      value={formEventEndDate}
-                      min={formEventDate}
-                      onChange={(e) => setFormEventEndDate(e.target.value)}
-                      className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums"
-                    />
+                    <input type="date" value={formEventEndDate} min={formEventDate} onChange={(e) => setFormEventEndDate(e.target.value)} className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums" />
                   </div>
                   {!formEventIsAllDay && (
-                    <div className="flex items-center gap-1.5 bg-zinc-50 hover:bg-zinc-100/80 rounded-lg border border-zinc-200 px-2.5 py-1.5 transition-colors">
+                    <div className="flex items-center gap-1.5 bg-zinc-50 rounded-lg border border-zinc-200 px-2.5 py-1.5">
                       <SvgClock />
-                      <input
-                        type="time"
-                        value={formEventEndTime}
-                        onChange={(e) => setFormEventEndTime(e.target.value)}
-                        className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums"
-                      />
+                      <input type="time" value={formEventEndTime} onChange={(e) => setFormEventEndTime(e.target.value)} className="text-[12px] font-mono font-bold text-zinc-900 bg-transparent outline-none cursor-pointer tabular-nums" />
                     </div>
                   )}
                 </div>
@@ -444,19 +334,14 @@ export default function AdminEventModal({
 
               {!formEventIsAllDay && (
                 <div className="flex items-center justify-end gap-1 pt-0.5 overflow-x-auto hide-scrollbar">
-                  <span className="text-[10px] font-bold text-zinc-400 mr-1 whitespace-nowrap">소요시간 빠른설정:</span>
+                  <span className="text-[10px] font-bold text-zinc-400 mr-1 whitespace-nowrap">소요시간:</span>
                   {[
                     { label: '+30분', mins: 30 },
                     { label: '+1시간', mins: 60 },
                     { label: '+1시간 30분', mins: 90 },
                     { label: '+2시간', mins: 120 }
                   ].map(dBtn => (
-                    <button
-                      key={dBtn.mins}
-                      type="button"
-                      onClick={() => handleAddDurationMinutes(dBtn.mins)}
-                      className="px-2 py-0.5 rounded bg-zinc-100 hover:bg-zinc-900 hover:text-white text-zinc-700 text-[10px] font-mono font-bold transition-colors whitespace-nowrap cursor-pointer tabular-nums"
-                    >
+                    <button key={dBtn.mins} type="button" onClick={() => handleAddDurationMinutes(dBtn.mins)} className="px-2 py-0.5 rounded bg-zinc-100 hover:bg-zinc-900 hover:text-white text-zinc-700 text-[10px] font-mono font-bold whitespace-nowrap cursor-pointer tabular-nums">
                       {dBtn.label}
                     </button>
                   ))}
@@ -464,123 +349,78 @@ export default function AdminEventModal({
               )}
             </div>
 
-            {/* 반복 주기 */}
             <div className="flex items-center justify-between px-4 py-2.5 whitespace-nowrap">
               <div className="flex items-center gap-1.5">
                 <SvgRepeat />
                 <span className="text-[12.5px] font-bold text-zinc-700">반복 주기</span>
               </div>
-              <select
-                value={formEventRepeat}
-                onChange={(e) => setFormEventRepeat(e.target.value)}
-                className="px-2.5 py-1 rounded-lg text-[12px] font-bold text-zinc-800 bg-zinc-50 border border-zinc-200 outline-none cursor-pointer focus:border-zinc-900"
-              >
-                <option value="안 함">반복 안 함 (단일 일정)</option>
+              <select value={formEventRepeat} onChange={(e) => setFormEventRepeat(e.target.value)} className="px-2.5 py-1 rounded-lg text-[12px] font-bold text-zinc-800 bg-zinc-50 border border-zinc-200 outline-none cursor-pointer focus:border-zinc-900">
+                <option value="안 함">반복 안 함</option>
                 <option value="매일">매일 반복</option>
-                <option value="주중(월-금)">주중 반복 (월~금)</option>
-                <option value="매주 (주일)">매주 (주일마다)</option>
-                <option value="매주">매주 (해당 요일마다)</option>
-                <option value="매월">매월 (해당 일자마다)</option>
+                <option value="주중(월-금)">주중(월-금)</option>
+                <option value="매주 (주일)">매주 (주일)</option>
+                <option value="매주">매주</option>
+                <option value="매월">매월</option>
               </select>
             </div>
           </div>
 
-          {/* 장소 · 참석 대상 · 메모 섹션 */}
+          {/* 장소 · 대상 · 메모 */}
           <div className="bg-white rounded-xl border border-zinc-200/90 shadow-2xs divide-y divide-zinc-100 overflow-hidden">
-            
-            {/* 장소 설정 + 퀵 칩 */}
             <div className="p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                 <div className="flex items-center gap-1.5">
                   <SvgMapPin />
                   <span className="text-[12px] font-black text-zinc-800">사역 장소</span>
                 </div>
-                <input
-                  type="text"
-                  value={formEventRoom}
-                  onChange={(e) => setFormEventRoom(e.target.value)}
-                  placeholder="장소 직접 입력 (예: 본당)"
-                  className="w-40 sm:w-48 px-2.5 py-1 rounded-lg bg-zinc-50 border border-zinc-200 text-right text-[12px] font-bold text-zinc-900 outline-none focus:bg-white focus:border-zinc-900"
-                />
+                <input type="text" value={formEventRoom} onChange={(e) => setFormEventRoom(e.target.value)} placeholder="장소 입력" className="w-40 sm:w-48 px-2.5 py-1 rounded-lg bg-zinc-50 border border-zinc-200 text-right text-[12px] font-bold text-zinc-900 outline-none focus:bg-white focus:border-zinc-900" />
               </div>
               <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
                 {QUICK_ROOMS.map(rm => (
-                  <button
-                    key={rm}
-                    type="button"
-                    onClick={() => setFormEventRoom(rm)}
-                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition-all whitespace-nowrap cursor-pointer ${
-                      formEventRoom === rm
-                        ? 'bg-zinc-900 text-white border-zinc-900 font-black'
-                        : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
-                    }`}
-                  >
+                  <button key={rm} type="button" onClick={() => setFormEventRoom(rm)} className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border whitespace-nowrap cursor-pointer ${formEventRoom === rm ? 'bg-zinc-900 text-white border-zinc-900 font-black' : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'}`}>
                     {rm}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* 참석 대상 설정 + 퀵 칩 */}
             <div className="p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2 whitespace-nowrap">
                 <div className="flex items-center gap-1.5">
                   <SvgUsers />
                   <span className="text-[12px] font-black text-zinc-800">참석 대상</span>
                 </div>
-                <input
-                  type="text"
-                  value={formEventTarget}
-                  onChange={(e) => setFormEventTarget(e.target.value)}
-                  placeholder="대상 직접 입력 (예: 전교인)"
-                  className="w-40 sm:w-48 px-2.5 py-1 rounded-lg bg-zinc-50 border border-zinc-200 text-right text-[12px] font-bold text-zinc-900 outline-none focus:bg-white focus:border-zinc-900"
-                />
+                <input type="text" value={formEventTarget} onChange={(e) => setFormEventTarget(e.target.value)} placeholder="대상 입력" className="w-40 sm:w-48 px-2.5 py-1 rounded-lg bg-zinc-50 border border-zinc-200 text-right text-[12px] font-bold text-zinc-900 outline-none focus:bg-white focus:border-zinc-900" />
               </div>
               <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
                 {QUICK_TARGETS.map(tg => (
-                  <button
-                    key={tg}
-                    type="button"
-                    onClick={() => setFormEventTarget(tg)}
-                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border transition-all whitespace-nowrap cursor-pointer ${
-                      formEventTarget === tg
-                        ? 'bg-zinc-900 text-white border-zinc-900 font-black'
-                        : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'
-                    }`}
-                  >
+                  <button key={tg} type="button" onClick={() => setFormEventTarget(tg)} className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border whitespace-nowrap cursor-pointer ${formEventTarget === tg ? 'bg-zinc-900 text-white border-zinc-900 font-black' : 'bg-zinc-50 text-zinc-600 border-zinc-200 hover:bg-zinc-100'}`}>
                     {tg}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* 상세 코멘트 및 준비사항 메모 */}
             <div className="p-3.5 bg-zinc-50/40 space-y-1.5">
               <div className="flex items-center justify-between whitespace-nowrap">
-                <span className="text-[10.5px] font-black uppercase tracking-wider text-zinc-500">
-                  사역 메모 및 준비사항
-                </span>
-                <span className="text-[10px] font-mono text-zinc-400 tabular-nums">
-                  {(formEventMemo || '').length}자
-                </span>
+                <span className="text-[10.5px] font-black uppercase tracking-wider text-zinc-500">사역 메모 및 준비사항</span>
+                <span className="text-[10px] font-mono text-zinc-400 tabular-nums">{(formEventMemo || '').length}자</span>
               </div>
               <textarea
                 rows={2}
-                placeholder="설교 본문, 담당 사역자, 준비물 등 참고 메모를 기록하세요..."
+                placeholder="설교 본문, 담당 사역자, 준비물 등 참고 메모..."
                 value={formEventMemo}
                 onChange={(e) => setFormEventMemo(e.target.value)}
-                className="w-full text-[12.5px] font-medium text-zinc-800 bg-white border border-zinc-200 rounded-lg outline-none resize-none placeholder:text-zinc-400 p-2.5 focus:border-zinc-900 transition-all leading-relaxed"
+                className="w-full text-[12.5px] font-medium text-zinc-800 bg-white border border-zinc-200 rounded-lg outline-none resize-none placeholder:text-zinc-400 p-2.5 focus:border-zinc-900 leading-relaxed"
               />
             </div>
           </div>
 
-          {/* 캘린더 라벨 색상 지정 섹션 */}
+          {/* 라벨 색상 */}
           <div className="bg-white rounded-xl border border-zinc-200/90 shadow-2xs p-3.5 space-y-2.5">
             <div className="flex items-center justify-between whitespace-nowrap">
-              <span className="text-[10.5px] font-black uppercase tracking-wider text-zinc-500">
-                캘린더 라벨 색상
-              </span>
-              <span className="text-[10.5px] font-bold text-zinc-700 flex items-center gap-1.5">
+              <span className="text-[10.5px] font-black uppercase tracking-wider text-zinc-500">캘린더 라벨 색상</span>
+              <span className="text-[10px] font-bold text-zinc-700 flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: activeColorHex }} />
                 {activeColorName}
               </span>
@@ -595,10 +435,8 @@ export default function AdminEventModal({
                     onClick={() => setFormEventColor(cObj.hex)}
                     style={{ backgroundColor: cObj.hex }}
                     title={cObj.name}
-                    className={`w-7 h-7 rounded-full transition-all shrink-0 cursor-pointer flex items-center justify-center text-white ${
-                      isSelected
-                        ? 'scale-110 ring-2 ring-zinc-900 ring-offset-2 shadow-sm'
-                        : 'opacity-80 hover:opacity-100 hover:scale-105'
+                    className={`w-7 h-7 rounded-full shrink-0 cursor-pointer flex items-center justify-center text-white ${
+                      isSelected ? 'scale-110 ring-2 ring-zinc-900 ring-offset-2' : 'opacity-80 hover:opacity-100'
                     }`}
                   >
                     {isSelected && <SvgCheck />}
@@ -607,31 +445,37 @@ export default function AdminEventModal({
               })}
             </div>
           </div>
-
         </div>
 
-        {/* ===================================================================== */}
-        {/* 3. 하단 액션 푸터 바 (취소 & 저장 버튼)                                 */}
-        {/* ===================================================================== */}
-        <div className="px-5 py-3.5 bg-white border-t border-zinc-200/90 flex items-center justify-between gap-2.5 shrink-0 whitespace-nowrap">
-          <button
-            type="button"
-            onClick={() => setShowEventModal(false)}
-            className="px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[12.5px] font-bold transition-colors cursor-pointer"
-          >
-            취소
-          </button>
+        {/* 3. 하단 액션 푸터 */}
+        <div className="px-5 pt-3.5 pb-[max(14px,env(safe-area-inset-bottom))] bg-white border-t border-zinc-200/90 flex items-center justify-between gap-2 shrink-0 whitespace-nowrap">
+          {editingEventId && handleDeleteChurchEvent ? (
+            <button
+              type="button"
+              onClick={() => handleDeleteChurchEvent(editingEventId)}
+              className="px-3.5 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 text-[12px] font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <SvgTrash /> 삭제
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowEventModal(false)}
+              className="px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 text-zinc-700 text-[12.5px] font-bold cursor-pointer"
+            >
+              취소
+            </button>
+          )}
 
           <button
             type="button"
             onClick={handleSaveChurchEvent}
-            className="flex-1 py-2.5 px-5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-[12.5px] font-black shadow-sm active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+            className="flex-1 py-2.5 px-5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-[12.5px] font-black shadow-sm active:scale-[0.99] flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <SvgCheck />
-            <span>{editingEventId ? '변경사항 저장하기' : '사역 일정 등록하기'}</span>
+            <span>{editingEventId ? '변경사항 저장' : '사역 일정 등록'}</span>
           </button>
         </div>
-
       </div>
     </div>
   );

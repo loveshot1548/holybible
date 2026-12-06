@@ -235,6 +235,7 @@ export default function Cell({
   );
 
   const isUnassignedCell = !isLeadershipView && (!targetCellName || targetCellName === '목장 미배정');
+  
   const isSpecialViewer = userName === '김수연' || userName === '모하나';
   const [ownerSharedFeed, setOwnerSharedFeed] = useState({ prayers: [], gratitudes: [] });
 
@@ -291,7 +292,59 @@ export default function Cell({
     () => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(date, weekOffset)),
     [currentWeek, weekOffset, date]
   );
+  // 현재 활성 목장명 저장 (기도보관함 전송 대상 자동 매칭용)
+  useEffect(() => {
+    if (!isUnassignedCell && targetCellName && targetCellName !== '리더십 연합') {
+      localStorage.setItem('active_cell_name', targetCellName);
+    }
+  }, [isUnassignedCell, targetCellName]);
 
+  // 기도보관함에서 전송된 기도제목 자동 수신 → 현재 목장/주차 기도 보드에 적재
+  useEffect(() => {
+    if (isUnassignedCell) return;
+    try {
+      const rawIncoming = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]');
+      if (!Array.isArray(rawIncoming) || rawIncoming.length === 0) return;
+
+      const importedKey = `cell_imported_prayer_ids_${scopeKey}`;
+      const importedIds = new Set(JSON.parse(localStorage.getItem(importedKey) || '[]'));
+      const newlyArrived = rawIncoming.filter((item) => item && item.id && !importedIds.has(item.id));
+      if (newlyArrived.length === 0) return;
+
+      const toAdd = [];
+      newlyArrived.forEach((item) => {
+        const plain = decryptField(item.text || '').trim();
+        if (!plain) return;
+        importedIds.add(item.id);
+        toAdd.push({
+          id: item.id,
+          name: item.name || userName,
+          text: plain,
+          date: item.date || date,
+          weekRange: currentWeek.fullRange,
+          scopeKey,
+          author: item.name || userName,
+          answered: false
+        });
+      });
+
+      if (toAdd.length > 0) {
+        localStorage.setItem(importedKey, JSON.stringify(Array.from(importedIds).slice(-200)));
+        const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+        const mergedPrayers = [...toAdd, ...safeGetArr(localGlobal.groupPrayers)];
+        localStorage.setItem('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: mergedPrayers }));
+        if (handleUpdateCell) {
+          handleUpdateCell((prev) => ({
+            ...prev,
+            groupPrayers: [...toAdd, ...safeGetArr(prev.groupPrayers)]
+          }));
+        }
+        setSyncTick((p) => p + 1);
+        showToast(`기도보관함에서 전송된 기도제목 ${toAdd.length}건이 등록되었습니다.`);
+      }
+    } catch (_) {}
+  }, [isUnassignedCell, scopeKey, userName, date, currentWeek.fullRange, syncTick, handleUpdateCell, safeGetArr, showToast]);
+  
   const [selectedMemberForPrayer, setSelectedMemberForPrayer] = useState('');
   const [adminPrayerInput, setAdminPrayerInput] = useState('');
   useEffect(() => {

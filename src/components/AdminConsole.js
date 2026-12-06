@@ -142,7 +142,10 @@ export default function AdminConsole({ authUser = {}, onClose = () => {} }) {
 
   const currentUserName = authUser?.name || localStorage.getItem('user_name') || '';
   const currentUserRole = authUser?.role || '';
-  const isMasterAdmin = currentUserName === '정신동' || currentUserName === '관리자';
+  const isMasterAdmin =
+    currentUserName === '정신동' ||
+    currentUserName === '관리자' ||
+    Boolean(authUser?.isAdmin || authUser?.is_admin);
   const isShepherd = currentUserRole === '목자' || currentUserName.includes('목자');
 
   const [isMobileDevice, setIsMobileDevice] = useState(() => typeof window !== 'undefined' ? window.innerWidth < 768 : false);

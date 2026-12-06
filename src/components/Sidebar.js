@@ -1734,7 +1734,7 @@ export default function Sidebar({
   const showChatTriggerFloating = isPrivileged && (featureFlags.next_action_chat || (activeTest === 'next_action_chat' && isOwnerJeongShinDong));
 
   const currentUserRole = typeof authUser === 'object' ? (authUser?.role || '') : '';
-  const isExplicitAdmin = typeof authUser === 'object' ? !!authUser?.is_admin : false;
+  const isExplicitAdmin = typeof authUser === 'object' ? Boolean(authUser?.is_admin || authUser?.isAdmin) : false;
   const canAccessAdmin = isOwnerJeongShinDong || isExplicitAdmin || ['관리자', '운영자', '목자', '전도사', '목사'].includes(currentUserRole);
 
   const MOOD_ITEMS = [

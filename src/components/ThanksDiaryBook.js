@@ -53,6 +53,7 @@ import {
   getKrv4ChapterVerses,
   splitPericopeAndVerse
 } from '../pages/Bible';
+import { RealisticSixRingSpine } from './LeatherDiaryCoverOverlay';
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
@@ -824,6 +825,9 @@ export default function ThanksDiaryBook({
     try { return localStorage.getItem('thanks_book_paper_style') || 'grid'; } catch { return 'grid'; }
   });
   const [flipState, setFlipState] = useState('');
+  const [foldProgress, setFoldProgress] = useState(0); // -1(다음) ~ 0 ~ +1(이전)
+  const [isFoldDragging, setIsFoldDragging] = useState(false);
+  const foldDragRef = useRef({ active: false, startX: 0, startY: 0, width: 320, axis: null });
   const [purposeFilter, setPurposeFilter] = useState('all');
   const [toastMsg, setToastMsg] = useState('');
 
@@ -1957,75 +1961,69 @@ export default function ThanksDiaryBook({
       if (nextYmd === currentDate) return;
       const dir = nextYmd > currentDate ? 'next' : 'prev';
       setFlipState(dir);
-      setTimeout(() => setCurrentDate(nextYmd), 220);
-      setTimeout(() => setFlipState(''), 480);
+      setIsFoldDragging(false);
+      setFoldProgress(dir === 'next' ? -1 : 1);
+      setTimeout(() => setCurrentDate(nextYmd), 210);
+      setTimeout(() => {
+        setFlipState('');
+        setFoldProgress(0);
+      }, 430);
     },
     [flipState, currentDate]
   );
 
-  const handleJumpMonth = useCallback(
-    (targetMonthNum) => {
-      const [y] = currentDate.split('-').map(Number);
-      const nextYmd = `${y}-${String(targetMonthNum).padStart(2, '0')}-01`;
-      handleFlipPage(nextYmd);
-    },
-    [currentDate, handleFlipPage]
-  );
-
-  const handleShiftMonth = useCallback(
-    (deltaMonth) => {
-      const [y, m] = currentDate.split('-').map(Number);
-      const dt = new Date(y, m - 1 + deltaMonth, 1);
-      const nextYmd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-01`;
-      handleFlipPage(nextYmd);
-    },
-    [currentDate, handleFlipPage]
-  );
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e) => {
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.key === 'ArrowLeft') {
-        if (viewMode === 'monthly') handleShiftMonth(-1);
-        else if (viewMode === 'daily') handleFlipPage(-1);
-      } else if (e.key === 'ArrowRight') {
-        if (viewMode === 'monthly') handleShiftMonth(1);
-        else if (viewMode === 'daily') handleFlipPage(1);
-      } else if (e.key === 'Escape') {
-        setShowPaperPicker(false);
-        setShowThemePicker(false);
-        setSelectedStickerId(null);
-        setSelectedMonthlyStickerId(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, viewMode, handleShiftMonth, handleFlipPage]);
-
   const handlePageTouchStart = (e) => {
     if (viewMode === 'sketch' || (viewMode === 'monthly' && monthlyInteractMode === 'draw')) return;
-    if (e.touches.length !== 1) return;
+    if (draggingSticker || draggingMonthlySticker || flipState) return;
+    const isTouch = Boolean(e.touches);
+    if (isTouch && e.touches.length !== 1) return;
     const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    pageSwipeRef.current = {
-      active: true,
-      startX: e.touches[0].clientX,
-      startY: e.touches[0].clientY
-    };
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'CANVAS') return;
+    const clientX = isTouch ? e.touches[0].clientX : e.clientX;
+    const clientY = isTouch ? e.touches[0].clientY : e.clientY;
+    const w = spreadContainerRef.current?.getBoundingClientRect().width || window.innerWidth;
+    foldDragRef.current = { active: true, startX: clientX, startY: clientY, width: Math.max(200, w * 0.45), axis: null };
+  };
+
+  const handlePageTouchMove = (e) => {
+    const st = foldDragRef.current;
+    if (!st.active) return;
+    const isTouch = Boolean(e.touches);
+    if (isTouch && e.touches.length !== 1) return;
+    const clientX = isTouch ? e.touches[0].clientX : e.clientX;
+    const clientY = isTouch ? e.touches[0].clientY : e.clientY;
+    const dx = clientX - st.startX;
+    const dy = clientY - st.startY;
+
+    if (!st.axis) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      st.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
+    }
+    if (st.axis !== 'x') return;
+
+    setIsFoldDragging(true);
+    setFoldProgress(Math.max(-1, Math.min(1, dx / st.width)));
   };
 
   const handlePageTouchEnd = (e) => {
-    if (!pageSwipeRef.current.active) return;
-    pageSwipeRef.current.active = false;
-    const touch = e.changedTouches?.[0];
-    if (!touch) return;
-    const dx = touch.clientX - pageSwipeRef.current.startX;
-    const dy = touch.clientY - pageSwipeRef.current.startY;
-    if (Math.abs(dx) > 68 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-      if (viewMode === 'monthly') handleShiftMonth(dx < 0 ? 1 : -1);
-      else if (viewMode === 'daily') handleFlipPage(dx < 0 ? 1 : -1);
+    const st = foldDragRef.current;
+    if (!st.active) return;
+    st.active = false;
+    setIsFoldDragging(false);
+
+    if (st.axis !== 'x') {
+      setFoldProgress(0);
+      return;
+    }
+
+    const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+    const prog = (clientX - st.startX) / st.width;
+    if (Math.abs(prog) > 0.16) {
+      const dir = prog < 0 ? 1 : -1;
+      if (viewMode === 'monthly') handleShiftMonth(dir);
+      else if (viewMode === 'daily') handleFlipPage(dir);
+    } else {
+      setFoldProgress(0);
     }
   };
 
@@ -2717,6 +2715,7 @@ export default function ThanksDiaryBook({
       {/* 2. 메인 뷰포트 */}
       <div
         onTouchStart={handlePageTouchStart}
+        onTouchMove={handlePageTouchMove}
         onTouchEnd={handlePageTouchEnd}
         className={`flex-1 min-h-0 flex justify-center ${
           viewMode === 'sketch'
@@ -2753,12 +2752,45 @@ export default function ThanksDiaryBook({
                 : `h-fit lg:h-full rounded-l-xl border-y border-l ${hairline} lg:overflow-hidden`
             }`}
           >
-            {flipState && viewMode !== 'sketch' && (
-              <div className={`hidden lg:block absolute inset-y-0 w-1/2 z-40 pointer-events-none ${flipState === 'next' ? 'left-1/2 leaf-next' : 'left-0 leaf-prev'}`}>
-                <div style={paperInlineStyle} className="leaf-face absolute inset-0 border border-black/10" />
-                <div style={paperInlineStyle} className="leaf-face-back absolute inset-0 border border-black/10" />
-              </div>
-            )}
+            {/* 아이폰 폴드(Fold) 3D 힌지 페이지 넘김 리프 */}
+            {foldProgress !== 0 && viewMode !== 'sketch' && (() => {
+              const foldAbs = Math.abs(foldProgress);
+              const foldShade = Math.sin(foldAbs * Math.PI) * 0.36;
+              return (
+                <div
+                  style={{
+                    transformOrigin: foldProgress < 0 ? 'left center' : 'right center',
+                    transform: `rotateY(${foldProgress * 180}deg)`,
+                    transition: isFoldDragging ? 'none' : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)'
+                  }}
+                  className={`paper-leaf-3d absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
+                    foldProgress < 0 ? 'left-1/2' : 'left-0'
+                  }`}
+                >
+                  <div
+                    style={{
+                      ...paperInlineStyle,
+                      boxShadow: `inset ${foldProgress < 0 ? '32px' : '-32px'} 0 44px rgba(0,0,0,${foldShade})`
+                    }}
+                    className="leaf-face absolute inset-0 border border-black/10"
+                  >
+                    <div
+                      className="absolute inset-0 pointer-events-none"
+                      style={{
+                        background: `linear-gradient(${foldProgress < 0 ? '90deg' : '270deg'}, rgba(255,255,255,${foldShade * 1.15}) 0%, transparent 45%)`
+                      }}
+                    />
+                  </div>
+                  <div
+                    style={{
+                      ...paperInlineStyle,
+                      boxShadow: `inset ${foldProgress < 0 ? '-32px' : '32px'} 0 44px rgba(0,0,0,${foldShade})`
+                    }}
+                    className="leaf-face-back absolute inset-0 border border-black/10"
+                  />
+                </div>
+              );
+            })()}
 
             {/* VIEW A: 먼슬리 다꾸 보드 */}
             {viewMode === 'monthly' && (
@@ -2912,7 +2944,7 @@ export default function ThanksDiaryBook({
                       : 'linear-gradient(to right, transparent, rgba(68,58,44,0.10) 48%, rgba(48,40,30,0.16) 50%, rgba(68,58,44,0.10) 52%, transparent)'
                   }}
                 />
-
+                <RealisticSixRingSpine />
                 <section className={`p-3 sm:p-5 lg:pr-9 flex flex-col gap-3 sm:gap-4 lg:overflow-y-auto hide-scrollbar lg:border-r ${hairline}`}>
                   {/* 1. 데일리 헤더 + 날씨 고정 + 주홍 낙관(感謝) */}
                   <div className={`pb-2.5 border-b ${hairline} space-y-2`}>

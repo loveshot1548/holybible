@@ -1,4 +1,4 @@
-// src/components/layout/MobileLayout.js
+// src/components/layout/MobileLayout.js (Full Master Code — Auto Silence Cut · Adjustment Layer · Per-Clip PunchZoom)
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useNLEStore } from '../../store/useNLEStore';
 import CinemaCanvas from '../viewer/CinemaCanvas';
@@ -28,7 +28,6 @@ const IconRewind = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.5} 
 const IconFullscreen = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" /></svg>;
 const IconExitFullscreen = () => <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4"><path strokeLinecap="round" strokeLinejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" /></svg>;
 
-// 🌟 src 폴더 연동 서체 목록
 const FONT_OPTIONS = [
   { id: 'sans-serif', name: '기본 고딕' },
   { id: 'MaruBuri', name: '마루부리 명조' },
@@ -59,6 +58,7 @@ export default function MobileLayout({
   handleMagicWandAutoEdit,
   handleOpenDuckingModal,
   handleOpenGridWallModal,
+  handleAutoSilenceCut,
   handleExport,
   undo,
   redo,
@@ -67,24 +67,25 @@ export default function MobileLayout({
   handleRewindToStart,
   handleAutoSequenceAllClips
 }) {
-  const { 
-    playhead, 
-    setPlayhead, 
-    isPlaying, 
-    setIsPlaying, 
-    projectDuration = 10, 
+  const {
+    playhead,
+    setPlayhead,
+    isPlaying,
+    setIsPlaying,
+    projectDuration = 10,
     entities,
     zoomScale = 50,
     setZoomScale,
-    moveAndTrimClip
+    moveAndTrimClip,
+    addAdjustmentLayer
   } = useNLEStore();
-  
+
   const [activeBottomNav, setActiveBottomNav] = useState('none');
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showMaskEditor, setShowMaskEditor] = useState(false);
   const [isFullscreenPreview, setIsFullscreenPreview] = useState(false);
-  
+
   const containerRef = useRef(null);
   const timelineScrollRef = useRef(null);
   const timelineTrackRef = useRef(null);
@@ -92,7 +93,6 @@ export default function MobileLayout({
   const trimState = useRef(null);
   const rafRef = useRef(null);
 
-  // 모바일 AudioDSP 터치 언락
   useEffect(() => {
     const unlockAudio = () => {
       if (typeof audioDSP?.init === 'function') audioDSP.init();
@@ -102,32 +102,22 @@ export default function MobileLayout({
     return () => window.removeEventListener('touchstart', unlockAudio);
   }, []);
 
-  // 브라우저 기본 제스처 차단
   useEffect(() => {
     const preventDefaultTouch = (e) => {
-      if (e.touches && e.touches.length > 1) {
-        e.preventDefault();
-      }
+      if (e.touches && e.touches.length > 1) e.preventDefault();
     };
     document.addEventListener('touchmove', preventDefaultTouch, { passive: false });
     return () => document.removeEventListener('touchmove', preventDefaultTouch);
   }, []);
 
-  // 풀스크린 토글
   const toggleFullscreen = useCallback(() => {
     if (!document.fullscreenElement) {
       const targetEl = containerRef.current || document.documentElement;
-      if (targetEl.requestFullscreen) {
-        targetEl.requestFullscreen().catch(() => {});
-      } else if (targetEl.webkitRequestFullscreen) {
-        targetEl.webkitRequestFullscreen();
-      }
+      if (targetEl.requestFullscreen) targetEl.requestFullscreen().catch(() => {});
+      else if (targetEl.webkitRequestFullscreen) targetEl.webkitRequestFullscreen();
     } else {
-      if (document.exitFullscreen) {
-        document.exitFullscreen().catch(() => {});
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen();
-      }
+      if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
     }
   }, []);
 
@@ -145,7 +135,7 @@ export default function MobileLayout({
 
   const triggerHaptic = useCallback((pattern = 15) => {
     if (typeof window !== 'undefined' && navigator.vibrate) {
-      try { navigator.vibrate(pattern); } catch (e) {}
+      try { navigator.vibrate(pattern); } catch (_) {}
     }
   }, []);
 
@@ -157,39 +147,38 @@ export default function MobileLayout({
     return `${m}:${remSec}:${frames}`;
   };
 
-  const allClips = useMemo(() => Object.values(entities?.clips || {}).sort((a, b) => (a.start || 0) - (b.start || 0)), [entities?.clips]);
-  const videoTrackClips = useMemo(() => allClips.filter(c => c.type === 'video' || c.type === 'image'), [allClips]);
-  const audioTrackClips = useMemo(() => allClips.filter(c => c.type === 'audio'), [allClips]);
-  const textTrackClips = useMemo(() => allClips.filter(c => c.type === 'text'), [allClips]);
+  const allClips = useMemo(
+    () => Object.values(entities?.clips || {}).sort((a, b) => (a.start || 0) - (b.start || 0)),
+    [entities?.clips]
+  );
+  const videoTrackClips = useMemo(() => allClips.filter((c) => c.type === 'video' || c.type === 'image'), [allClips]);
+  const adjustmentTrackClips = useMemo(() => allClips.filter((c) => c.type === 'adjustment'), [allClips]);
+  const audioTrackClips = useMemo(() => allClips.filter((c) => c.type === 'audio'), [allClips]);
+  const textTrackClips = useMemo(() => allClips.filter((c) => c.type === 'text'), [allClips]);
 
   const pxPerSec = zoomScale || 50;
   const totalDuration = useMemo(() => Math.max(10, projectDuration || 10), [projectDuration]);
-  const timelineTotalWidth = useMemo(() => (totalDuration * pxPerSec) + 240, [totalDuration, pxPerSec]);
+  const timelineTotalWidth = useMemo(() => totalDuration * pxPerSec + 240, [totalDuration, pxPerSec]);
 
   const stepFrame = (delta) => {
     triggerHaptic(10);
-    const target = Math.max(0, Math.min(totalDuration, playhead + (delta * (1 / 30))));
-    setPlayhead(target);
+    setPlayhead(Math.max(0, Math.min(totalDuration, playhead + delta * (1 / 30))));
   };
 
   const executeRewind = () => {
     triggerHaptic(25);
-    if (typeof handleRewindToStart === 'function') {
-      handleRewindToStart();
-    } else {
+    if (typeof handleRewindToStart === 'function') handleRewindToStart();
+    else {
       setIsPlaying(false);
       setPlayhead(0);
     }
-    if (timelineScrollRef.current) {
-      timelineScrollRef.current.scrollTo({ left: 0, behavior: 'smooth' });
-    }
+    if (timelineScrollRef.current) timelineScrollRef.current.scrollTo({ left: 0, behavior: 'smooth' });
   };
 
   const executeTogglePlay = () => {
     triggerHaptic(20);
-    if (typeof handleTogglePlay === 'function') {
-      handleTogglePlay();
-    } else {
+    if (typeof handleTogglePlay === 'function') handleTogglePlay();
+    else {
       if (!isPlaying && playhead >= totalDuration - 0.1) {
         setPlayhead(0);
         setIsPlaying(true);
@@ -199,77 +188,68 @@ export default function MobileLayout({
     }
   };
 
-  // 타임라인 재생헤드 스크러빙 탐색기
   const handleScrubTimeline = useCallback((clientX) => {
     if (trimState.current || !timelineTrackRef.current) return;
     const rect = timelineTrackRef.current.getBoundingClientRect();
-    const offsetX = clientX - rect.left;
-    const targetSec = Math.max(0, Math.min(totalDuration, offsetX / pxPerSec));
+    const targetSec = Math.max(0, Math.min(totalDuration, (clientX - rect.left) / pxPerSec));
     setPlayhead(Number(targetSec.toFixed(2)));
   }, [totalDuration, setPlayhead, pxPerSec]);
 
   const onTimelineTouchStart = (e) => {
     if (trimState.current) return;
-
     if (e.touches.length === 2) {
       touchState.current.isPinching = true;
-      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      touchState.current.initialDist = dist;
+      touchState.current.initialDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
       touchState.current.initialZoom = pxPerSec;
       return;
     }
-    
     touchState.current.isScrubbing = true;
     triggerHaptic(10);
     handleScrubTimeline(e.touches[0].clientX);
   };
 
   const onTimelineTouchMove = (e) => {
-    // 1. 트리밍 핸들 조작
     if (trimState.current && e.touches.length === 1) {
       if (rafRef.current) return;
       const touchX = e.touches[0].clientX;
       rafRef.current = requestAnimationFrame(() => {
+        if (!trimState.current) {
+          rafRef.current = null;
+          return;
+        }
         const { mode, clipId, origStart, origDuration, origInPoint, startX } = trimState.current;
-        const deltaX = touchX - startX;
-        const deltaTime = deltaX / pxPerSec;
+        const deltaTime = (touchX - startX) / pxPerSec;
 
         if (mode === 'trim-left') {
           const rawStart = Math.max(0, origStart + deltaTime);
           const actualDelta = rawStart - origStart;
           const newDur = Math.max(0.3, origDuration - actualDelta);
           const nextInPoint = Math.max(0, origInPoint + actualDelta);
-
-          if (typeof moveAndTrimClip === 'function') {
-            moveAndTrimClip(clipId, null, rawStart, newDur);
-          } else {
-            updateClip(clipId, { start: rawStart, duration: newDur, inPoint: nextInPoint, mediaOffset: nextInPoint });
-          }
+          if (typeof moveAndTrimClip === 'function') moveAndTrimClip(clipId, null, rawStart, newDur);
+          updateClip(clipId, { start: rawStart, duration: newDur, inPoint: nextInPoint, mediaOffset: nextInPoint });
         } else if (mode === 'trim-right') {
-          const rawEnd = origStart + origDuration + deltaTime;
-          const newDur = Math.max(0.3, rawEnd - origStart);
-
-          if (typeof moveAndTrimClip === 'function') {
-            moveAndTrimClip(clipId, null, origStart, newDur);
-          } else {
-            updateClip(clipId, { duration: newDur });
-          }
+          const newDur = Math.max(0.3, origStart + origDuration + deltaTime - origStart);
+          if (typeof moveAndTrimClip === 'function') moveAndTrimClip(clipId, null, origStart, newDur);
+          else updateClip(clipId, { duration: newDur });
         }
         rafRef.current = null;
       });
       return;
     }
 
-    // 2. 핀치 줌
     if (touchState.current.isPinching && e.touches.length === 2) {
-      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      const scale = dist / touchState.current.initialDist;
-      const nextZoom = Math.max(20, Math.min(250, touchState.current.initialZoom * scale));
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const nextZoom = Math.max(20, Math.min(250, touchState.current.initialZoom * (dist / touchState.current.initialDist)));
       if (typeof setZoomScale === 'function') setZoomScale(Math.round(nextZoom));
       return;
     }
 
-    // 3. 타임라인 재생헤드 스크러빙
     if (touchState.current.isScrubbing && e.touches.length === 1) {
       handleScrubTimeline(e.touches[0].clientX);
     }
@@ -285,18 +265,13 @@ export default function MobileLayout({
     }
   };
 
-  // 자동 재생헤드 추적 스크롤
   useEffect(() => {
     if (isPlaying && timelineScrollRef.current && !touchState.current.isScrubbing && !trimState.current) {
       const currentNeedleX = playhead * pxPerSec;
       const scrollLeft = timelineScrollRef.current.scrollLeft;
       const containerWidth = timelineScrollRef.current.clientWidth;
-
-      if (currentNeedleX > scrollLeft + containerWidth - 80) {
-        timelineScrollRef.current.scrollLeft = currentNeedleX - 60;
-      } else if (currentNeedleX < scrollLeft) {
-        timelineScrollRef.current.scrollLeft = Math.max(0, currentNeedleX - 20);
-      }
+      if (currentNeedleX > scrollLeft + containerWidth - 80) timelineScrollRef.current.scrollLeft = currentNeedleX - 60;
+      else if (currentNeedleX < scrollLeft) timelineScrollRef.current.scrollLeft = Math.max(0, currentNeedleX - 20);
     }
   }, [playhead, isPlaying, pxPerSec]);
 
@@ -307,9 +282,7 @@ export default function MobileLayout({
 
   const currentTrackOfSelectedClip = useMemo(() => {
     if (!selectedClipId || !entities?.tracks) return null;
-    if (entities.clips?.[selectedClipId]?.trackId) {
-      return entities.clips[selectedClipId].trackId;
-    }
+    if (entities.clips?.[selectedClipId]?.trackId) return entities.clips[selectedClipId].trackId;
     for (const [tId, track] of Object.entries(entities.tracks)) {
       if (track?.clipIds?.includes(selectedClipId)) return tId;
     }
@@ -335,13 +308,13 @@ export default function MobileLayout({
     const targetClip = clips[selectedClipId];
     if (!targetClip) return;
 
-    let sourceTrackId = currentTrackOfSelectedClip;
+    const sourceTrackId = currentTrackOfSelectedClip;
     if (sourceTrackId === targetTrackId) return;
 
     if (sourceTrackId && tracks[sourceTrackId]) {
       tracks[sourceTrackId] = {
         ...tracks[sourceTrackId],
-        clipIds: tracks[sourceTrackId].clipIds.filter(id => id !== selectedClipId)
+        clipIds: tracks[sourceTrackId].clipIds.filter((id) => id !== selectedClipId)
       };
     }
 
@@ -353,7 +326,7 @@ export default function MobileLayout({
 
     tracks[targetTrackId] = {
       ...tracks[targetTrackId],
-      clipIds: [...(tracks[targetTrackId].clipIds || []).filter(id => id !== selectedClipId), selectedClipId]
+      clipIds: [...(tracks[targetTrackId].clipIds || []).filter((id) => id !== selectedClipId), selectedClipId]
     };
 
     clips[selectedClipId] = { ...targetClip, trackId: targetTrackId };
@@ -364,28 +337,21 @@ export default function MobileLayout({
   const handleUpdateTransform = (prop, value) => {
     if (!selectedClipId || !selectedClip) return;
     const curTf = selectedClip.transform || { x: 0, y: 0, scale: 100, rotate: 0 };
-    if (prop === 'scale') {
-      updateClip(selectedClipId, { scale: value, transform: { ...curTf, scale: value } });
-    } else if (prop === 'positionX') {
-      updateClip(selectedClipId, { positionX: value, transform: { ...curTf, x: value } });
-    } else if (prop === 'positionY') {
-      updateClip(selectedClipId, { positionY: value, transform: { ...curTf, y: value } });
-    } else if (prop === 'rotation') {
-      updateClip(selectedClipId, { rotation: value, transform: { ...curTf, rotate: value } });
-    } else if (prop === 'opacity') {
-      updateClip(selectedClipId, { opacity: value });
-    }
+    if (prop === 'scale') updateClip(selectedClipId, { scale: value, transform: { ...curTf, scale: value } });
+    else if (prop === 'positionX') updateClip(selectedClipId, { positionX: value, transform: { ...curTf, x: value } });
+    else if (prop === 'positionY') updateClip(selectedClipId, { positionY: value, transform: { ...curTf, y: value } });
+    else if (prop === 'rotation') updateClip(selectedClipId, { rotation: value, transform: { ...curTf, rotate: value } });
+    else if (prop === 'opacity') updateClip(selectedClipId, { opacity: value });
   };
 
   const handleClipSpeedChange = (newSpeed) => {
     if (!selectedClipId || !selectedClip) return;
     const baseDuration = selectedClip.mediaDuration || selectedClip.duration * (selectedClip.speed || 1.0);
-    const newDuration = Math.max(0.3, baseDuration / newSpeed);
-    updateClip(selectedClipId, { speed: newSpeed, duration: newDuration });
+    updateClip(selectedClipId, { speed: newSpeed, duration: Math.max(0.3, baseDuration / newSpeed) });
   };
 
   return (
-    <div 
+    <div
       ref={containerRef}
       style={{ touchAction: 'none', overscrollBehavior: 'none' }}
       className="fixed inset-0 w-full h-[100dvh] max-h-[100dvh] flex flex-col overflow-hidden bg-[#000000] text-zinc-100 font-sans select-none z-50 overscroll-none touch-none pb-[env(safe-area-inset-bottom,0px)] pt-[env(safe-area-inset-top,0px)]"
@@ -393,25 +359,25 @@ export default function MobileLayout({
       {/* 1. 상단 프로 헤더 */}
       <header className="h-11 px-3 bg-[#111317] border-b border-white/10 flex items-center justify-between shrink-0 z-30 touch-none">
         <div className="flex items-center gap-1.5">
-          <button 
-            onClick={() => setActiveScreen ? setActiveScreen('home') : window.history.back()}
+          <button
+            onClick={() => (setActiveScreen ? setActiveScreen('home') : window.history.back())}
             className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center text-zinc-300 font-black text-xs cursor-pointer active:scale-95"
             title="나가기"
           >
             ✕
           </button>
-          
-          <button 
+
+          <button
             onClick={toggleFullscreen}
             className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition-all border flex items-center gap-1 cursor-pointer ${
               isFullscreen ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-[#00E5FF]' : 'bg-white/5 border-white/10 text-zinc-300'
             }`}
           >
-            {isFullscreen ? <IconExitFullscreen/> : <IconFullscreen/>}
+            {isFullscreen ? <IconExitFullscreen /> : <IconFullscreen />}
             <span className="hidden sm:inline">{isFullscreen ? '복원' : '풀스크린'}</span>
           </button>
 
-          <button 
+          <button
             onClick={() => { triggerHaptic(15); setShowSafeZone(!showSafeZone); }}
             className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition-all border flex items-center gap-1 cursor-pointer ${
               showSafeZone ? 'bg-rose-500/20 border-rose-500 text-rose-300' : 'bg-white/5 border-white/10 text-zinc-400'
@@ -432,7 +398,6 @@ export default function MobileLayout({
         <div className="flex items-center gap-1">
           <button onClick={() => { triggerHaptic(10); undo(); }} disabled={historyIndex <= 0} className="w-6 h-6 rounded bg-white/5 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer active:scale-90">↶</button>
           <button onClick={() => { triggerHaptic(10); redo(); }} className="w-6 h-6 rounded bg-white/5 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer active:scale-90">↷</button>
-
           <button
             onClick={() => { triggerHaptic(30); handleExport(); }}
             className="ml-1 px-3 py-1 rounded-full bg-[#00E5FF] hover:bg-[#00d0e8] text-black font-black text-[11px] tracking-wider shadow-md active:scale-95 cursor-pointer"
@@ -443,50 +408,39 @@ export default function MobileLayout({
       </header>
 
       {/* 2. 뷰어 영역 */}
-      <div 
-        onClick={() => { 
+      <div
+        onClick={() => {
           if (activeBottomNav === 'none') {
-            triggerHaptic(10); 
-            useNLEStore.setState({ selectedClipId: null }); 
+            triggerHaptic(10);
+            useNLEStore.setState({ selectedClipId: null });
           }
         }}
         className="flex-1 min-h-0 bg-[#050608] flex items-center justify-center relative p-1 overflow-hidden cursor-pointer"
       >
         <div className="relative aspect-[9/16] h-full max-h-full sm:max-w-[420px] overflow-hidden bg-black flex items-center justify-center rounded-lg shadow-2xl">
-          <CinemaCanvas/>
+          <CinemaCanvas />
 
-          {/* 인스타그램 세이프존 가이드 */}
           {showSafeZone && (
             <div className="absolute inset-0 pointer-events-none z-30 select-none animate-fade-in flex flex-col justify-between p-2.5 overflow-hidden">
               <div className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-black/80 backdrop-blur-md border border-rose-500/40 shadow-lg shrink-0">
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                  <span className="font-mono text-[9px] font-black text-rose-300 tracking-wider drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                    ◀ REELS HEADER
-                  </span>
+                  <span className="font-mono text-[9px] font-black text-rose-300 tracking-wider">◀ REELS HEADER</span>
                 </div>
-                <span className="font-mono text-[8.5px] font-bold text-zinc-300 bg-white/10 px-1.5 py-0.5 rounded border border-white/10 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  SEARCH ▶
-                </span>
+                <span className="font-mono text-[8.5px] font-bold text-zinc-300 bg-white/10 px-1.5 py-0.5 rounded border border-white/10">SEARCH ▶</span>
               </div>
 
               <div className="flex-1 my-1.5 border border-dashed border-rose-500/30 rounded-xl relative flex items-center justify-center pointer-events-none">
-                <span className="font-mono text-[8px] font-bold text-rose-300 bg-black/60 px-2 py-0.5 rounded-full border border-rose-500/20 backdrop-blur-xs">
-                  SAFE ZONE (9:16)
-                </span>
+                <span className="font-mono text-[8px] font-bold text-rose-300 bg-black/60 px-2 py-0.5 rounded-full border border-rose-500/20">SAFE ZONE (9:16)</span>
               </div>
 
               <div className="w-full flex items-end justify-between gap-2 pb-1 shrink-0">
                 <div className="flex-1 min-w-0 p-2 rounded-xl bg-black/80 backdrop-blur-md border border-rose-500/40 shadow-xl space-y-1">
                   <div className="flex items-center gap-1.5">
                     <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
-                    <span className="text-[9.5px] font-black text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                      @official_reels
-                    </span>
+                    <span className="text-[9.5px] font-black text-white truncate">@official_reels</span>
                   </div>
-                  <p className="text-[8.5px] text-zinc-200 font-medium leading-tight line-clamp-2 break-keep drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">
-                    여호와는 나의 목자시니... #은혜 #말씀
-                  </p>
+                  <p className="text-[8.5px] text-zinc-200 font-medium leading-tight line-clamp-2 break-keep">여호와는 나의 목자시니... #은혜 #말씀</p>
                 </div>
                 <div className="w-9 shrink-0 flex flex-col items-center gap-1 p-1 rounded-xl bg-black/80 backdrop-blur-md border border-rose-500/40 shadow-xl">
                   <span className="text-[10px]">❤️</span>
@@ -497,7 +451,6 @@ export default function MobileLayout({
           )}
         </div>
 
-        {/* 뷰어 좌측 하단 전체화면 재생 버튼 */}
         <button
           onClick={(e) => { e.stopPropagation(); triggerHaptic(15); setIsFullscreenPreview(true); }}
           className="absolute left-4 bottom-3 z-30 p-2 rounded-lg bg-black/75 backdrop-blur-md border border-white/20 text-white shadow-lg active:scale-90 cursor-pointer"
@@ -509,37 +462,31 @@ export default function MobileLayout({
 
       {/* 3. 정밀 셔틀 컨트롤러 */}
       <div className="h-10 px-3 bg-[#111317] border-y border-white/10 flex items-center justify-between shrink-0 text-xs shadow-md z-10 touch-none">
-        <div 
-          onClick={executeRewind}
-          className="font-mono font-bold text-white flex items-center gap-1 cursor-pointer"
-        >
+        <div onClick={executeRewind} className="font-mono font-bold text-white flex items-center gap-1 cursor-pointer">
           <span className="text-[#00E5FF] text-[11.5px] w-12 text-right">{formatTimecode(playhead)}</span>
           <span className="text-zinc-600 text-[10px]">/</span>
           <span className="text-zinc-400 text-[10px] w-12">{formatTimecode(totalDuration)}</span>
         </div>
 
         <div className="flex items-center gap-1.5">
-          <button onClick={executeRewind} className="w-7 h-7 rounded bg-white/5 hover:bg-white/10 text-zinc-300 flex items-center justify-center cursor-pointer active:scale-90" title="처음으로"><IconRewind/></button>
-          <button onClick={() => stepFrame(-1)} className="w-7 h-7 rounded bg-white/5 text-zinc-300 font-mono text-[9px] font-bold flex items-center justify-center cursor-pointer active:scale-90" title="-1프레임">-1F</button>
+          <button onClick={executeRewind} className="w-7 h-7 rounded bg-white/5 hover:bg-white/10 text-zinc-300 flex items-center justify-center cursor-pointer active:scale-90"><IconRewind /></button>
+          <button onClick={() => stepFrame(-1)} className="w-7 h-7 rounded bg-white/5 text-zinc-300 font-mono text-[9px] font-bold flex items-center justify-center cursor-pointer active:scale-90">-1F</button>
           <button onClick={executeTogglePlay} className="w-8 h-8 rounded-full bg-[#00E5FF] hover:bg-[#00d0e8] text-black flex items-center justify-center text-sm font-black shadow-lg active:scale-90 cursor-pointer">{isPlaying ? '❚❚' : '▶'}</button>
-          <button onClick={() => stepFrame(1)} className="w-7 h-7 rounded bg-white/5 text-zinc-300 font-mono text-[9px] font-bold flex items-center justify-center cursor-pointer active:scale-90" title="+1프레임">+1F</button>
+          <button onClick={() => stepFrame(1)} className="w-7 h-7 rounded bg-white/5 text-zinc-300 font-mono text-[9px] font-bold flex items-center justify-center cursor-pointer active:scale-90">+1F</button>
         </div>
 
-        <button 
-          onClick={() => { triggerHaptic(15); toggleMagnetic(); }} 
-          className={`px-2 py-1 rounded text-[9.5px] font-mono font-bold border transition-colors ${isMagnetic ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-[#00E5FF]' : 'border-zinc-800 text-zinc-500'}`}
-        >
+        <button onClick={() => { triggerHaptic(15); toggleMagnetic(); }} className={`px-2 py-1 rounded text-[9.5px] font-mono font-bold border ${isMagnetic ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-[#00E5FF]' : 'border-zinc-800 text-zinc-500'}`}>
           SNAP
         </button>
       </div>
 
-      {/* 4. 타임라인 */}
-      <div 
+      {/* 4. 타임라인 (비디오 · 조정레이어 · 오디오 · 자막) */}
+      <div
         ref={timelineScrollRef}
         style={{ overscrollBehavior: 'none' }}
-        className="h-36 bg-[#0C0D11] relative overflow-x-auto overflow-y-hidden hide-scrollbar border-b border-white/10 shrink-0 select-none touch-pan-x"
+        className="h-40 bg-[#0C0D11] relative overflow-x-auto overflow-y-hidden hide-scrollbar border-b border-white/10 shrink-0 select-none touch-pan-x"
       >
-        <div 
+        <div
           ref={timelineTrackRef}
           onTouchStart={onTimelineTouchStart}
           onTouchMove={onTimelineTouchMove}
@@ -548,38 +495,31 @@ export default function MobileLayout({
           style={{ width: `${timelineTotalWidth}px`, touchAction: 'pan-x' }}
           className="relative h-full flex flex-col justify-start pt-1.5 cursor-pointer pl-4"
         >
-          {/* 상단 눈금자 */}
+          {/* 눈금자 */}
           <div className="h-4 w-full relative pointer-events-none select-none">
             {Array.from({ length: Math.ceil(totalDuration) + 2 }).map((_, sec) => (
-              <div 
-                key={sec} 
-                style={{ left: `${sec * pxPerSec}px` }}
-                className="absolute top-0 bottom-0 flex flex-col items-center"
-              >
+              <div key={sec} style={{ left: `${sec * pxPerSec}px` }} className="absolute top-0 bottom-0 flex flex-col items-center">
                 <div className="w-px h-1.5 bg-white/30" />
                 <span className="font-mono text-[7.5px] text-zinc-500 font-bold mt-0.5">{sec}s</span>
               </div>
             ))}
           </div>
 
-          {/* 화이트 플레이헤드 바늘 */}
-          <div 
-            style={{ transform: `translate3d(${playhead * pxPerSec}px, 0, 0)` }}
-            className="absolute top-0 bottom-0 left-4 w-[2px] bg-white z-30 pointer-events-none shadow-[0_0_8px_rgba(255,255,255,0.9)] will-change-transform"
-          >
+          {/* 플레이헤드 바늘 */}
+          <div style={{ transform: `translate3d(${playhead * pxPerSec}px, 0, 0)` }} className="absolute top-0 bottom-0 left-4 w-[2px] bg-white z-30 pointer-events-none shadow-[0_0_8px_rgba(255,255,255,0.9)] will-change-transform">
             <div className="w-2.5 h-3 bg-white rounded-xs -translate-x-[4px] -translate-y-0.5 shadow-md" />
           </div>
 
-          {/* 트랙 1: 비디오/이미지 트랙 */}
-          <div className="h-12 flex items-center relative z-10 mt-1">
+          {/* 트랙 1: 비디오/이미지 */}
+          <div className="h-11 flex items-center relative z-10 mt-1">
             {videoTrackClips.length === 0 ? (
-              <label onClick={(e) => e.stopPropagation()} className="h-10 w-48 border border-dashed border-white/20 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer bg-white/[0.02] active:scale-98">
+              <label onClick={(e) => e.stopPropagation()} className="h-9 w-48 border border-dashed border-white/20 rounded-lg flex items-center justify-center gap-1.5 cursor-pointer bg-white/[0.02] active:scale-98">
                 <span className="text-base font-black text-[#00E5FF]">+</span>
                 <span className="text-[10px] font-bold text-zinc-300">미디어 등록</span>
                 <input ref={fileInputRef} type="file" accept="video/*,image/*,audio/*" multiple onChange={handleFileUpload} className="hidden" />
               </label>
             ) : (
-              <div className="relative h-11 w-full">
+              <div className="relative h-10 w-full">
                 {videoTrackClips.map((c) => {
                   const isSelected = selectedClipId === c.id;
                   const startPx = (c.start || 0) * pxPerSec;
@@ -594,18 +534,11 @@ export default function MobileLayout({
                         useNLEStore.setState({ selectedClipId: c.id });
                         setPlayhead(c.start || 0);
                       }}
-                      style={{ 
-                        transform: `translate3d(${startPx}px, 0, 0)`, 
-                        width: `${widthPx}px`,
-                        touchAction: 'none'
-                      }}
-                      className={`absolute top-0 h-10.5 rounded-lg overflow-hidden cursor-pointer border transition-colors flex flex-col justify-between p-1 select-none will-change-transform touch-none ${
-                        isSelected 
-                          ? 'border-white bg-[#14232B] shadow-[0_0_12px_rgba(0,229,255,0.6)] ring-2 ring-[#00E5FF] z-20' 
-                          : 'border-white/10 bg-[#161820] hover:border-zinc-500 z-10'
+                      style={{ transform: `translate3d(${startPx}px, 0, 0)`, width: `${widthPx}px`, touchAction: 'none' }}
+                      className={`absolute top-0 h-10 rounded-lg overflow-hidden cursor-pointer border transition-colors flex flex-col justify-between p-1 select-none will-change-transform touch-none ${
+                        isSelected ? 'border-white bg-[#14232B] shadow-[0_0_12px_rgba(0,229,255,0.6)] ring-2 ring-[#00E5FF] z-20' : 'border-white/10 bg-[#161820] z-10'
                       }`}
                     >
-                      {/* 좌측 와이드 트리밍 핸들러 */}
                       <div
                         onTouchStart={(e) => {
                           e.stopPropagation();
@@ -617,23 +550,16 @@ export default function MobileLayout({
                         <div className="w-1.5 h-5 bg-white rounded-full shadow-md" />
                       </div>
 
-                      {c.type === 'image' && c.url && (
-                        <img src={c.url} alt="" className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none" />
-                      )}
-                      
+                      {c.type === 'image' && c.url && <img src={c.url} alt="" className="absolute inset-0 w-full h-full object-cover opacity-35 pointer-events-none" />}
                       <div className="flex justify-between items-center z-10 pointer-events-none px-2">
                         <span className="text-[8.5px] font-black text-white truncate max-w-[65%]">{c.name || '클립'}</span>
                         <span className="text-[7.5px] font-mono text-zinc-300 font-bold">{c.duration?.toFixed(1)}s</span>
                       </div>
-                      
                       <div className="flex justify-between items-center z-10 mt-auto pointer-events-none px-2">
                         <span className="text-[7.5px] font-mono font-bold text-[#00E5FF] uppercase">{c.type}</span>
-                        <span className="text-[7.5px] font-mono font-black px-1 bg-black/70 rounded border border-white/20 text-[#00E5FF]">
-                          {c.trackId || 'V1'}
-                        </span>
+                        <span className="text-[7.5px] font-mono font-black px-1 bg-black/70 rounded border border-white/20 text-[#00E5FF]">{c.trackId || 'V1'}</span>
                       </div>
 
-                      {/* 우측 와이드 트리밍 핸들러 */}
                       <div
                         onTouchStart={(e) => {
                           e.stopPropagation();
@@ -651,23 +577,48 @@ export default function MobileLayout({
             )}
           </div>
 
-          {/* 트랙 2: 오디오 트랙 */}
-          <div className="h-6 relative z-10 mt-1">
-            {audioTrackClips.map(a => {
-              const startPx = (a.start || 0) * pxPerSec;
-              const widthPx = Math.max(24, (a.duration || 3.5) * pxPerSec);
-              const isSelected = selectedClipId === a.id;
+          {/* 트랙 1.5: 조정 레이어 (존재 시 표시) */}
+          {adjustmentTrackClips.length > 0 && (
+            <div className="h-5.5 relative z-10 mt-0.5">
+              {adjustmentTrackClips.map((adj) => {
+                const isSelected = selectedClipId === adj.id;
+                return (
+                  <div
+                    key={adj.id}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      triggerHaptic(20);
+                      useNLEStore.setState({ selectedClipId: adj.id });
+                      setActiveBottomNav('color');
+                      setPlayhead(adj.start || 0);
+                    }}
+                    style={{ transform: `translate3d(${(adj.start || 0) * pxPerSec}px, 0, 0)`, width: `${Math.max(28, (adj.duration || 5) * pxPerSec)}px`, touchAction: 'none' }}
+                    className={`absolute top-0 h-5 rounded px-2 flex items-center justify-between cursor-pointer border will-change-transform touch-none ${
+                      isSelected ? 'bg-purple-800 border-white ring-1 ring-purple-400 z-20' : 'bg-purple-950/90 border-purple-500/70 z-10'
+                    }`}
+                  >
+                    <span className="text-[8px] font-black text-purple-100 truncate pr-1 pointer-events-none">🎨 {adj.name || '조정 레이어'}</span>
+                    <span className="text-[7px] font-mono font-black px-1 bg-black/60 rounded text-purple-300 pointer-events-none">ADJ</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
+          {/* 트랙 2: 오디오 */}
+          <div className="h-5.5 relative z-10 mt-1">
+            {audioTrackClips.map((a) => {
+              const isSelected = selectedClipId === a.id;
               return (
-                <div 
-                  key={a.id} 
-                  onClick={(e) => { 
-                    e.stopPropagation(); 
-                    triggerHaptic(20); 
-                    useNLEStore.setState({ selectedClipId: a.id }); 
-                    setPlayhead(a.start || 0); 
-                  }} 
-                  style={{ transform: `translate3d(${startPx}px, 0, 0)`, width: `${widthPx}px`, touchAction: 'none' }}
+                <div
+                  key={a.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic(20);
+                    useNLEStore.setState({ selectedClipId: a.id });
+                    setPlayhead(a.start || 0);
+                  }}
+                  style={{ transform: `translate3d(${(a.start || 0) * pxPerSec}px, 0, 0)`, width: `${Math.max(24, (a.duration || 3.5) * pxPerSec)}px`, touchAction: 'none' }}
                   className={`absolute top-0 h-5 rounded px-1.5 flex items-center justify-between cursor-pointer border will-change-transform touch-none ${
                     isSelected ? 'bg-emerald-800 border-white ring-1 ring-emerald-400 z-20' : 'bg-emerald-950/80 border-emerald-500/60 z-10'
                   }`}
@@ -679,24 +630,21 @@ export default function MobileLayout({
             })}
           </div>
 
-          {/* 트랙 3: 자막 텍스트 트랙 */}
+          {/* 트랙 3: 자막 */}
           <div className="h-6 relative z-10 mt-0.5">
-            {textTrackClips.map(t => {
-              const startPx = (t.start || 0) * pxPerSec;
-              const widthPx = Math.max(24, (t.duration || 3.5) * pxPerSec);
+            {textTrackClips.map((t) => {
               const isSelected = selectedClipId === t.id;
-
               return (
-                <div 
-                  key={t.id} 
-                  onClick={(e) => { 
-                    e.stopPropagation(); 
-                    triggerHaptic(20); 
-                    useNLEStore.setState({ selectedClipId: t.id }); 
+                <div
+                  key={t.id}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    triggerHaptic(20);
+                    useNLEStore.setState({ selectedClipId: t.id });
                     setActiveBottomNav('text-edit');
-                    setPlayhead(t.start || 0); 
-                  }} 
-                  style={{ transform: `translate3d(${startPx}px, 0, 0)`, width: `${widthPx}px`, touchAction: 'none' }}
+                    setPlayhead(t.start || 0);
+                  }}
+                  style={{ transform: `translate3d(${(t.start || 0) * pxPerSec}px, 0, 0)`, width: `${Math.max(24, (t.duration || 3.5) * pxPerSec)}px`, touchAction: 'none' }}
                   className={`absolute top-0 h-5.5 rounded px-2 flex items-center justify-between cursor-pointer border will-change-transform touch-none ${
                     isSelected ? 'bg-amber-800 border-white ring-2 ring-amber-400 z-20 shadow-md' : 'bg-amber-950/80 border-amber-500/60 z-10'
                   }`}
@@ -707,7 +655,6 @@ export default function MobileLayout({
               );
             })}
           </div>
-
         </div>
       </div>
 
@@ -715,7 +662,6 @@ export default function MobileLayout({
       <div className="h-16 px-1.5 bg-[#111317] border-t border-white/10 flex items-center gap-1.5 overflow-x-auto hide-scrollbar shrink-0 z-30 pb-[env(safe-area-inset-bottom,4px)] touch-pan-x">
         {selectedClip ? (
           selectedClip.type === 'text' ? (
-            // 자막 클립 전용 액션 독
             <>
               <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'text-edit' ? 'none' : 'text-edit'); }} className={`min-w-[54px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'text-edit' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconText /><span className="text-[9px] font-bold">텍스트</span></button>
               <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'text-badge' ? 'none' : 'text-badge'); }} className={`min-w-[54px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'text-badge' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><span className="text-sm">🏷️</span><span className="text-[9px] font-bold">뱃지 폼</span></button>
@@ -725,32 +671,46 @@ export default function MobileLayout({
               <button onClick={() => { triggerHaptic(30); deleteClip(selectedClipId); setActiveBottomNav('none'); }} className="min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-400 active:scale-90 cursor-pointer"><IconDelete /><span className="text-[9px] font-bold">삭제</span></button>
               <button onClick={() => { triggerHaptic(10); useNLEStore.setState({ selectedClipId: null }); setActiveBottomNav('none'); }} className="min-w-[48px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-500 cursor-pointer"><span className="text-sm font-bold">✕</span><span className="text-[8.5px]">완료</span></button>
             </>
-          ) : (
-            // 비디오/이미지/오디오 클립 전용 액션 독
+          ) : selectedClip.type === 'adjustment' ? (
             <>
-              <button onClick={() => { triggerHaptic(30); splitClip(); }} className="min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 text-white active:scale-90 cursor-pointer"><IconSplit/><span className="text-[9px] font-bold">분할</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'transform' ? 'none' : 'transform'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'transform' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconTransform/><span className="text-[9px] font-bold">변형</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'grid' ? 'none' : 'grid'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'grid' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconGrid/><span className="text-[9px] font-bold">그리드</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'speed' ? 'none' : 'speed'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'speed' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconSpeed/><span className="text-[9px] font-bold">속도</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'volume' ? 'none' : 'volume'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'volume' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconVolume/><span className="text-[9px] font-bold">음량</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'color' ? 'none' : 'color'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'color' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconColor/><span className="text-[9px] font-bold">색보정</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'effects' ? 'none' : 'effects'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'effects' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconEffects/><span className="text-[9px] font-bold">효과</span></button>
-              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'track' ? 'none' : 'track'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'track' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconTrackMove/><span className="text-[9px] font-bold">트랙</span></button>
-              <button onClick={() => { triggerHaptic(30); deleteClip(selectedClipId); setActiveBottomNav('none'); }} className="min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-400 active:scale-90 cursor-pointer"><IconDelete/><span className="text-[9px] font-bold">삭제</span></button>
+              <button onClick={() => { triggerHaptic(30); splitClip(); }} className="min-w-[54px] py-1.5 flex flex-col items-center justify-center gap-1 text-white active:scale-90 cursor-pointer"><IconSplit /><span className="text-[9px] font-bold">분할</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'color' ? 'none' : 'color'); }} className={`min-w-[54px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'color' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconColor /><span className="text-[9px] font-bold">색보정</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'effects' ? 'none' : 'effects'); }} className={`min-w-[54px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'effects' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconEffects /><span className="text-[9px] font-bold">효과</span></button>
+              <button onClick={() => { triggerHaptic(30); deleteClip(selectedClipId); setActiveBottomNav('none'); }} className="min-w-[54px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-400 active:scale-90 cursor-pointer"><IconDelete /><span className="text-[9px] font-bold">삭제</span></button>
+              <button onClick={() => { triggerHaptic(10); useNLEStore.setState({ selectedClipId: null }); setActiveBottomNav('none'); }} className="min-w-[48px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-500 cursor-pointer"><span className="text-sm font-bold">✕</span><span className="text-[8.5px]">완료</span></button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => { triggerHaptic(30); splitClip(); }} className="min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 text-white active:scale-90 cursor-pointer"><IconSplit /><span className="text-[9px] font-bold">분할</span></button>
+              {typeof handleAutoSilenceCut === 'function' && (selectedClip.type === 'video' || selectedClip.type === 'audio') && (
+                <button onClick={() => { triggerHaptic(25); handleAutoSilenceCut(); }} className="min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-300 active:scale-90 cursor-pointer"><span className="text-base">✂️</span><span className="text-[9px] font-bold">무음컷</span></button>
+              )}
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'transform' ? 'none' : 'transform'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'transform' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconTransform /><span className="text-[9px] font-bold">변형</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'grid' ? 'none' : 'grid'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'grid' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconGrid /><span className="text-[9px] font-bold">그리드</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'speed' ? 'none' : 'speed'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'speed' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconSpeed /><span className="text-[9px] font-bold">속도</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'volume' ? 'none' : 'volume'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'volume' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconVolume /><span className="text-[9px] font-bold">음량</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'color' ? 'none' : 'color'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'color' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconColor /><span className="text-[9px] font-bold">색보정</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'effects' ? 'none' : 'effects'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'effects' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconEffects /><span className="text-[9px] font-bold">효과</span></button>
+              <button onClick={() => { triggerHaptic(15); setActiveBottomNav(activeBottomNav === 'track' ? 'none' : 'track'); }} className={`min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 cursor-pointer ${activeBottomNav === 'track' ? 'text-[#00E5FF] font-black' : 'text-zinc-300'}`}><IconTrackMove /><span className="text-[9px] font-bold">트랙</span></button>
+              <button onClick={() => { triggerHaptic(30); deleteClip(selectedClipId); setActiveBottomNav('none'); }} className="min-w-[52px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-400 active:scale-90 cursor-pointer"><IconDelete /><span className="text-[9px] font-bold">삭제</span></button>
               <button onClick={() => { triggerHaptic(10); useNLEStore.setState({ selectedClipId: null }); setActiveBottomNav('none'); }} className="min-w-[48px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-500 cursor-pointer"><span className="text-sm font-bold">✕</span><span className="text-[8.5px]">완료</span></button>
             </>
           )
         ) : (
           <>
             <button onClick={() => fileInputRef.current?.click()} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-white active:scale-95 cursor-pointer"><span className="w-6 h-6 flex items-center justify-center text-lg font-black text-[#00E5FF] bg-[#00E5FF]/10 rounded-full">+</span><span className="text-[9px] font-bold">미디어</span><input ref={fileInputRef} type="file" accept="video/*,image/*,audio/*" multiple onChange={handleFileUpload} className="hidden" /></button>
-            <button onClick={() => { triggerHaptic(15); handleAddText(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-300 active:scale-95 cursor-pointer"><IconText/><span className="text-[9px] font-bold">텍스트</span></button>
-            <button onClick={() => { triggerHaptic(15); handleMagicWandAutoEdit(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-[#C59B51] active:scale-95 cursor-pointer"><IconMagic/><span className="text-[9px] font-black">AI마법봉</span></button>
+            <button onClick={() => { triggerHaptic(15); handleAddText(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-300 active:scale-95 cursor-pointer"><IconText /><span className="text-[9px] font-bold">텍스트</span></button>
+            <button onClick={() => { triggerHaptic(15); handleMagicWandAutoEdit(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-[#C59B51] active:scale-95 cursor-pointer"><IconMagic /><span className="text-[9px] font-black">AI마법봉</span></button>
+            {typeof handleAutoSilenceCut === 'function' && (
+              <button onClick={() => { triggerHaptic(20); handleAutoSilenceCut(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-300 active:scale-95 cursor-pointer"><span className="text-base">✂️</span><span className="text-[9px] font-bold">무음컷</span></button>
+            )}
+            <button onClick={() => { triggerHaptic(15); addAdjustmentLayer && addAdjustmentLayer(playhead, 5); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-purple-300 active:scale-95 cursor-pointer"><span className="text-base">🎨</span><span className="text-[9px] font-bold">조정레이어</span></button>
             <button onClick={handleMobileBeatCut} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-amber-400 active:scale-95 cursor-pointer"><span className="text-base">🎵</span><span className="text-[9px] font-bold">비트싱크</span></button>
             <button onClick={() => { triggerHaptic(15); handleOpenDuckingModal(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-emerald-400 active:scale-95 cursor-pointer"><span className="text-base">🎛️</span><span className="text-[9px] font-bold">더킹</span></button>
             <button onClick={() => { triggerHaptic(15); handleOpenGridWallModal(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-sky-400 active:scale-95 cursor-pointer"><span className="text-base">📐</span><span className="text-[9px] font-bold">그리드</span></button>
-            <button onClick={() => { triggerHaptic(15); if(typeof handleAutoSequenceAllClips === 'function') handleAutoSequenceAllClips(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-300 active:scale-95 cursor-pointer"><span className="text-base">🎞</span><span className="text-[9px] font-bold">순차정렬</span></button>
+            <button onClick={() => { triggerHaptic(15); if (typeof handleAutoSequenceAllClips === 'function') handleAutoSequenceAllClips(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-300 active:scale-95 cursor-pointer"><span className="text-base">🎞</span><span className="text-[9px] font-bold">순차정렬</span></button>
             <button onClick={() => { triggerHaptic(15); setShowPrompter(true); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-300 active:scale-95 cursor-pointer"><span className="text-base">🎙</span><span className="text-[9px] font-bold">프롬프터</span></button>
-            <button onClick={() => { triggerHaptic(15); if(mediaPool?.length > 0) applyGraceTemplate(mediaPool[0]); else alert("미디어를 먼저 등록하세요."); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-amber-300 active:scale-95 cursor-pointer"><span className="text-base">✨</span><span className="text-[9px] font-bold">템플릿</span></button>
+            <button onClick={() => { triggerHaptic(15); if (mediaPool?.length > 0) applyGraceTemplate(mediaPool[0]); else alert('미디어를 먼저 등록하세요.'); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-amber-300 active:scale-95 cursor-pointer"><span className="text-base">✨</span><span className="text-[9px] font-bold">템플릿</span></button>
           </>
         )}
       </div>
@@ -758,13 +718,9 @@ export default function MobileLayout({
       {/* 6. 바텀 시트 인스펙터 패널 */}
       {activeBottomNav !== 'none' && (
         <>
-          <div 
-            onTouchStart={(e) => { e.stopPropagation(); setActiveBottomNav('none'); }}
-            onClick={(e) => { e.stopPropagation(); setActiveBottomNav('none'); }}
-            className="fixed inset-0 z-40 touch-none bg-black/40"
-          />
+          <div onTouchStart={(e) => { e.stopPropagation(); setActiveBottomNav('none'); }} onClick={(e) => { e.stopPropagation(); setActiveBottomNav('none'); }} className="fixed inset-0 z-40 touch-none bg-black/40" />
 
-          <div 
+          <div
             onTouchStart={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
             className="absolute inset-x-0 bottom-14 max-h-[55vh] bg-[#14161E]/98 backdrop-blur-2xl border-t border-white/15 z-50 flex flex-col shadow-2xl animate-fade-in-up pb-[env(safe-area-inset-bottom,0px)]"
@@ -783,93 +739,52 @@ export default function MobileLayout({
                  activeBottomNav === 'text' ? '자막 매니저' :
                  activeBottomNav === 'audio' ? '오디오 설정' : '효과 (Effects)'}
               </span>
-              <button onClick={() => setActiveBottomNav('none')} className="text-zinc-400 hover:text-white font-bold text-xs px-2.5 py-1 rounded bg-white/5 cursor-pointer">
-                닫기 ✕
-              </button>
+              <button onClick={() => setActiveBottomNav('none')} className="text-zinc-400 hover:text-white font-bold text-xs px-2.5 py-1 rounded bg-white/5 cursor-pointer">닫기 ✕</button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4 hide-scrollbar touch-pan-y overscroll-contain">
-              
-              {/* 텍스트 내용 즉시 수정 패널 */}
               {activeBottomNav === 'text-edit' && selectedClip && (
                 <div className="space-y-3 text-xs">
                   <span className="text-zinc-300 font-bold block">표시할 자막 텍스트 내용</span>
-                  <textarea
-                    rows={3}
-                    value={selectedClip.content || ''}
-                    onChange={(e) => updateClip(selectedClip.id, { content: e.target.value })}
-                    placeholder="자막 내용을 입력하세요..."
-                    className="w-full p-3 bg-black border border-white/15 rounded-xl text-white font-medium text-xs outline-none focus:border-[#00E5FF]"
-                  />
+                  <textarea rows={3} value={selectedClip.content || ''} onChange={(e) => updateClip(selectedClip.id, { content: e.target.value })} placeholder="자막 내용을 입력하세요..." className="w-full p-3 bg-black border border-white/15 rounded-xl text-white font-medium text-xs outline-none focus:border-[#00E5FF]" />
                   <div className="space-y-1">
                     <div className="flex justify-between font-bold">
                       <span className="text-zinc-400">글자 크기 (Font Size)</span>
                       <span className="text-[#00E5FF] font-mono">{selectedClip.style?.fontSize || 22}px</span>
                     </div>
-                    <input 
-                      type="range" min="14" max="44" step="1"
-                      value={selectedClip.style?.fontSize || 22}
-                      onChange={(e) => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), fontSize: Number(e.target.value) } })}
-                      className="w-full accent-[#00E5FF] cursor-pointer"
-                    />
+                    <input type="range" min="14" max="44" step="1" value={selectedClip.style?.fontSize || 22} onChange={(e) => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), fontSize: Number(e.target.value) } })} className="w-full accent-[#00E5FF] cursor-pointer" />
                   </div>
                 </div>
               )}
 
-              {/* 설교 적용질문 뱃지 폼 */}
               {activeBottomNav === 'text-badge' && selectedClip && (
                 <div className="space-y-3 text-xs">
                   <span className="text-zinc-300 font-bold block">자막 폼 프리셋 선택</span>
                   <div className="grid grid-cols-2 gap-2">
-                    <button
-                      onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), preset: 'sermon-badge', badgeText: '적용질문' } })}
-                      className={`p-3 rounded-xl border text-left flex flex-col gap-1 cursor-pointer ${
-                        selectedClip.style?.preset === 'sermon-badge' ? 'border-[#00E5FF] bg-sky-950/70 shadow-md' : 'border-white/10 bg-black'
-                      }`}
-                    >
-                      <span className="text-[11px] font-black text-sky-300">🏷️ 설교 적용질문 뱃지 폼</span>
-                      <span className="text-[9px] text-zinc-400">네이비 뱃지 + 블루 그라데이션 박스</span>
+                    <button onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), preset: 'sermon-badge', badgeText: '적용질문' } })} className={`p-3 rounded-xl border text-left flex flex-col gap-1 cursor-pointer ${selectedClip.style?.preset === 'sermon-badge' ? 'border-[#00E5FF] bg-sky-950/70' : 'border-white/10 bg-black'}`}>
+                      <span className="text-[11px] font-black text-sky-300">🏷️ 설교 적용질문 뱃지</span>
+                      <span className="text-[9px] text-zinc-400">네이비 뱃지 + 그라데이션 박스</span>
                     </button>
-                    <button
-                      onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), preset: 'standard' } })}
-                      className={`p-3 rounded-xl border text-left flex flex-col gap-1 cursor-pointer ${
-                        selectedClip.style?.preset === 'standard' || !selectedClip.style?.preset ? 'border-[#00E5FF] bg-zinc-800 shadow-md' : 'border-white/10 bg-black'
-                      }`}
-                    >
+                    <button onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), preset: 'standard' } })} className={`p-3 rounded-xl border text-left flex flex-col gap-1 cursor-pointer ${selectedClip.style?.preset === 'standard' || !selectedClip.style?.preset ? 'border-[#00E5FF] bg-zinc-800' : 'border-white/10 bg-black'}`}>
                       <span className="text-[11px] font-black text-white">기본 릴스 자막</span>
                       <span className="text-[9px] text-zinc-400">외곽선 섀도우 텍스트</span>
                     </button>
                   </div>
-
                   {selectedClip.style?.preset === 'sermon-badge' && (
                     <div className="space-y-2 pt-2 border-t border-white/10">
-                      <span className="text-[10px] font-bold text-sky-400">상단 뱃지 문구 (예: 적용질문, 말씀나눔, 기도제목)</span>
-                      <input 
-                        type="text"
-                        value={selectedClip.style?.badgeText || '적용질문'}
-                        onChange={(e) => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), badgeText: e.target.value } })}
-                        className="w-full p-2.5 bg-black border border-sky-500/50 rounded-lg text-white font-bold text-xs outline-none focus:border-sky-400"
-                      />
+                      <span className="text-[10px] font-bold text-sky-400">상단 뱃지 문구</span>
+                      <input type="text" value={selectedClip.style?.badgeText || '적용질문'} onChange={(e) => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), badgeText: e.target.value } })} className="w-full p-2.5 bg-black border border-sky-500/50 rounded-lg text-white font-bold text-xs outline-none" />
                     </div>
                   )}
                 </div>
               )}
 
-              {/* src 폴더 연동 서체 폰트 선택기 */}
               {activeBottomNav === 'text-font' && selectedClip && (
                 <div className="space-y-2 text-xs">
                   <span className="text-zinc-300 font-bold block">서체 (Font Family)</span>
                   <div className="grid grid-cols-1 gap-2">
-                    {FONT_OPTIONS.map(f => (
-                      <button
-                        key={f.id}
-                        onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), fontFamily: f.id } })}
-                        className={`p-3 rounded-xl border text-left flex justify-between items-center cursor-pointer transition-all ${
-                          (selectedClip.style?.fontFamily || 'sans-serif') === f.id
-                            ? 'border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF] font-black shadow-sm'
-                            : 'border-white/10 bg-black text-zinc-300 hover:border-zinc-700'
-                        }`}
-                      >
+                    {FONT_OPTIONS.map((f) => (
+                      <button key={f.id} onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), fontFamily: f.id } })} className={`p-3 rounded-xl border text-left flex justify-between items-center cursor-pointer ${(selectedClip.style?.fontFamily || 'sans-serif') === f.id ? 'border-[#00E5FF] bg-[#00E5FF]/15 text-[#00E5FF] font-black' : 'border-white/10 bg-black text-zinc-300'}`}>
                         <span style={{ fontFamily: f.id }} className="text-sm">{f.name}</span>
                         <span className="text-[10px] font-mono text-zinc-500">{f.id}</span>
                       </button>
@@ -878,7 +793,6 @@ export default function MobileLayout({
                 </div>
               )}
 
-              {/* 변형 패널 */}
               {activeBottomNav === 'transform' && selectedClip && (
                 <div className="space-y-4 text-xs">
                   <div className="space-y-1.5">
@@ -886,32 +800,17 @@ export default function MobileLayout({
                       <span className="text-zinc-300">확대/축소 (Scale)</span>
                       <span className="text-[#00E5FF] font-mono">{selectedClip.transform?.scale ?? selectedClip.scale ?? 100}%</span>
                     </div>
-                    <input 
-                      type="range" min="10" max="300" step="1"
-                      value={selectedClip.transform?.scale ?? selectedClip.scale ?? 100}
-                      onChange={e => handleUpdateTransform('scale', Number(e.target.value))}
-                      className="w-full accent-[#00E5FF] cursor-pointer"
-                    />
+                    <input type="range" min="10" max="300" step="1" value={selectedClip.transform?.scale ?? selectedClip.scale ?? 100} onChange={(e) => handleUpdateTransform('scale', Number(e.target.value))} className="w-full accent-[#00E5FF] cursor-pointer" />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <span className="text-zinc-400 font-bold block mb-1 text-[10px]">X축 위치 (px)</span>
-                      <input 
-                        type="number"
-                        value={selectedClip.transform?.x ?? selectedClip.positionX ?? 0}
-                        onChange={e => handleUpdateTransform('positionX', Number(e.target.value))}
-                        className="w-full p-2 bg-black border border-white/15 rounded-lg text-white font-mono text-center outline-none focus:border-[#00E5FF]"
-                      />
+                      <input type="number" value={selectedClip.transform?.x ?? selectedClip.positionX ?? 0} onChange={(e) => handleUpdateTransform('positionX', Number(e.target.value))} className="w-full p-2 bg-black border border-white/15 rounded-lg text-white font-mono text-center outline-none" />
                     </div>
                     <div>
                       <span className="text-zinc-400 font-bold block mb-1 text-[10px]">Y축 위치 (px)</span>
-                      <input 
-                        type="number"
-                        value={selectedClip.transform?.y ?? selectedClip.positionY ?? 0}
-                        onChange={e => handleUpdateTransform('positionY', Number(e.target.value))}
-                        className="w-full p-2 bg-black border border-white/15 rounded-lg text-white font-mono text-center outline-none focus:border-[#00E5FF]"
-                      />
+                      <input type="number" value={selectedClip.transform?.y ?? selectedClip.positionY ?? 0} onChange={(e) => handleUpdateTransform('positionY', Number(e.target.value))} className="w-full p-2 bg-black border border-white/15 rounded-lg text-white font-mono text-center outline-none" />
                     </div>
                   </div>
 
@@ -920,12 +819,7 @@ export default function MobileLayout({
                       <span className="text-zinc-300">회전 각도 (Rotation)</span>
                       <span className="text-[#00E5FF] font-mono">{selectedClip.transform?.rotate ?? selectedClip.rotation ?? 0}°</span>
                     </div>
-                    <input 
-                      type="range" min="-180" max="180" step="1"
-                      value={selectedClip.transform?.rotate ?? selectedClip.rotation ?? 0}
-                      onChange={e => handleUpdateTransform('rotation', Number(e.target.value))}
-                      className="w-full accent-[#00E5FF] cursor-pointer"
-                    />
+                    <input type="range" min="-180" max="180" step="1" value={selectedClip.transform?.rotate ?? selectedClip.rotation ?? 0} onChange={(e) => handleUpdateTransform('rotation', Number(e.target.value))} className="w-full accent-[#00E5FF] cursor-pointer" />
                   </div>
 
                   <div className="space-y-1.5">
@@ -933,42 +827,32 @@ export default function MobileLayout({
                       <span className="text-zinc-300">불투명도 (Opacity)</span>
                       <span className="text-[#00E5FF] font-mono">{selectedClip.opacity ?? 100}%</span>
                     </div>
-                    <input 
-                      type="range" min="0" max="100" step="1"
-                      value={selectedClip.opacity ?? 100}
-                      onChange={e => handleUpdateTransform('opacity', Number(e.target.value))}
-                      className="w-full accent-[#00E5FF] cursor-pointer"
+                    <input type="range" min="0" max="100" step="1" value={selectedClip.opacity ?? 100} onChange={(e) => handleUpdateTransform('opacity', Number(e.target.value))} className="w-full accent-[#00E5FF] cursor-pointer" />
+                  </div>
+
+                  {/* 클립별 다이내믹 펀치 줌 ON/OFF */}
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                    <div>
+                      <span className="text-xs font-bold text-zinc-200 block">⚡ 다이내믹 펀치 줌 (3.6초)</span>
+                      <span className="text-[10px] text-zinc-500">릴스 몰입용 주기적 1.18x 클로즈업</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedClip.dynamicPunchZoom)}
+                      onChange={(e) => updateClip(selectedClip.id, { dynamicPunchZoom: e.target.checked })}
+                      className="w-4 h-4 accent-[#00E5FF] cursor-pointer"
                     />
                   </div>
 
-                  <div className="flex gap-2 pt-2">
-                    <button
-                      onClick={() => {
-                        handleUpdateTransform('scale', 100);
-                        handleUpdateTransform('positionX', 0);
-                        handleUpdateTransform('positionY', 0);
-                        handleUpdateTransform('rotation', 0);
-                      }}
-                      className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-bold text-zinc-300 active:scale-95 cursor-pointer"
-                    >
-                      위치/크기 리셋
-                    </button>
-                    <button
-                      onClick={() => setShowMaskEditor(true)}
-                      className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 text-white font-bold rounded-xl shadow-md active:scale-95 transition-all cursor-pointer"
-                    >
-                      ✨ 마스크 편집
-                    </button>
+                  <div className="flex gap-2 pt-1">
+                    <button onClick={() => { handleUpdateTransform('scale', 100); handleUpdateTransform('positionX', 0); handleUpdateTransform('positionY', 0); handleUpdateTransform('rotation', 0); }} className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-bold text-zinc-300 cursor-pointer">위치/크기 리셋</button>
+                    <button onClick={() => setShowMaskEditor(true)} className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 text-white font-bold rounded-xl shadow-md cursor-pointer">✨ 마스크 편집</button>
                   </div>
                 </div>
               )}
 
-              {/* 그리드 패널 */}
-              {activeBottomNav === 'grid' && selectedClip && (
-                <GridSettings clip={selectedClip} />
-              )}
+              {activeBottomNav === 'grid' && selectedClip && <GridSettings clip={selectedClip} />}
 
-              {/* 속도 패널 */}
               {activeBottomNav === 'speed' && selectedClip && (
                 <div className="space-y-4 text-xs">
                   <div className="flex justify-between items-center">
@@ -976,65 +860,37 @@ export default function MobileLayout({
                     <span className="text-[#00E5FF] font-mono font-black text-sm">{(selectedClip.speed || 1.0).toFixed(1)}x</span>
                   </div>
                   <div className="flex items-center justify-between gap-1.5">
-                    {[0.5, 0.8, 1.0, 1.2, 1.5, 2.0].map(s => (
-                      <button
-                        key={s}
-                        onClick={() => handleClipSpeedChange(s)}
-                        className={`flex-1 py-2 rounded-lg font-mono font-bold text-xs border cursor-pointer ${
-                          (selectedClip.speed || 1.0) === s ? 'bg-[#00E5FF] text-black border-[#00E5FF] shadow-sm' : 'bg-white/5 border-white/10 text-zinc-300'
-                        }`}
-                      >
+                    {[0.5, 0.8, 1.0, 1.2, 1.5, 2.0].map((s) => (
+                      <button key={s} onClick={() => handleClipSpeedChange(s)} className={`flex-1 py-2 rounded-lg font-mono font-bold text-xs border cursor-pointer ${(selectedClip.speed || 1.0) === s ? 'bg-[#00E5FF] text-black border-[#00E5FF]' : 'bg-white/5 border-white/10 text-zinc-300'}`}>
                         {s}x
                       </button>
                     ))}
                   </div>
-                  <input 
-                    type="range" min="0.2" max="3.0" step="0.1"
-                    value={selectedClip.speed || 1.0}
-                    onChange={e => handleClipSpeedChange(Number(e.target.value))}
-                    className="w-full accent-[#00E5FF] cursor-pointer mt-3"
-                  />
+                  <input type="range" min="0.2" max="3.0" step="0.1" value={selectedClip.speed || 1.0} onChange={(e) => handleClipSpeedChange(Number(e.target.value))} className="w-full accent-[#00E5FF] cursor-pointer mt-3" />
                 </div>
               )}
 
-              {/* 음량 패널 */}
               {activeBottomNav === 'volume' && selectedClip && (
                 <div className="space-y-4 text-xs">
                   <div className="flex justify-between items-center">
                     <span className="font-bold text-zinc-300">클립 음량</span>
                     <span className="text-emerald-400 font-mono font-black text-sm">{selectedClip.volume ?? 100}%</span>
                   </div>
-                  <input 
-                    type="range" min="0" max="200" step="1"
-                    value={selectedClip.volume ?? 100}
-                    onChange={e => updateClip(selectedClip.id, { volume: Number(e.target.value) })}
-                    className="w-full accent-emerald-400 cursor-pointer"
-                  />
+                  <input type="range" min="0" max="200" step="1" value={selectedClip.volume ?? 100} onChange={(e) => updateClip(selectedClip.id, { volume: Number(e.target.value) })} className="w-full accent-emerald-400 cursor-pointer" />
                   <div className="flex gap-2">
-                    <button onClick={() => updateClip(selectedClip.id, { volume: 0 })} className="flex-1 py-2 bg-white/5 border border-white/10 rounded-lg text-xs font-bold text-zinc-300 cursor-pointer">0%</button>
-                    <button onClick={() => updateClip(selectedClip.id, { volume: 100 })} className="flex-1 py-2 bg-white/5 border border-white/10 rounded-lg text-xs font-bold text-zinc-300 cursor-pointer">100%</button>
-                    <button onClick={() => updateClip(selectedClip.id, { volume: 150 })} className="flex-1 py-2 bg-emerald-500/20 border border-emerald-500 text-emerald-300 rounded-lg text-xs font-bold cursor-pointer">150%</button>
+                    {[0, 100, 150].map((v) => (
+                      <button key={v} onClick={() => updateClip(selectedClip.id, { volume: v })} className="flex-1 py-2 bg-white/5 border border-white/10 rounded-lg text-xs font-bold text-zinc-300 cursor-pointer">{v}%</button>
+                    ))}
                   </div>
                 </div>
               )}
 
-              {/* 트랙 이동 패널 */}
               {activeBottomNav === 'track' && selectedClip && (
                 <div className="space-y-3 text-xs">
-                  <span className="text-zinc-400 font-bold block mb-2">
-                    현재 트랙 : <strong className="text-[#00E5FF] text-sm ml-1">{currentTrackOfSelectedClip}</strong>
-                  </span>
+                  <span className="text-zinc-400 font-bold block mb-2">현재 트랙 : <strong className="text-[#00E5FF] text-sm ml-1">{currentTrackOfSelectedClip}</strong></span>
                   <div className="grid grid-cols-2 gap-2">
-                    {availableTracksForClip.map(tId => (
-                      <button
-                        key={tId}
-                        onClick={() => handleMobileMoveClip(tId)}
-                        className={`py-3 rounded-xl font-bold border transition-all cursor-pointer ${
-                          currentTrackOfSelectedClip === tId
-                            ? 'bg-[#00E5FF] text-black border-[#00E5FF] shadow-md font-black'
-                            : 'bg-white/5 border-white/10 text-zinc-300 active:bg-white/10'
-                        }`}
-                      >
+                    {availableTracksForClip.map((tId) => (
+                      <button key={tId} onClick={() => handleMobileMoveClip(tId)} className={`py-3 rounded-xl font-bold border cursor-pointer ${currentTrackOfSelectedClip === tId ? 'bg-[#00E5FF] text-black border-[#00E5FF] font-black' : 'bg-white/5 border-white/10 text-zinc-300'}`}>
                         {tId}
                       </button>
                     ))}
@@ -1042,68 +898,26 @@ export default function MobileLayout({
                 </div>
               )}
 
-              {/* 색보정 패널 */}
-              {activeBottomNav === 'color' && selectedClip && (
-                <ColorWheels clip={selectedClip} />
-              )}
-
-              {/* 자막 애니메이션 패널 */}
-              {activeBottomNav === 'text' && (
-                <div className="space-y-4">
-                  <CaptionManager />
-                  {selectedClip?.type === 'text' && <TextAnimator clip={selectedClip} />}
-                </div>
-              )}
-
-              {/* 오디오 설정 패널 */}
-              {activeBottomNav === 'audio' && (
-                selectedClip?.type === 'audio' ? (
-                  <AudioInspector clip={selectedClip} />
-                ) : (
-                  <div className="py-8 text-center text-zinc-400 text-xs font-bold">오디오 클립을 먼저 선택해주세요.</div>
-                )
-              )}
-
-              {/* 효과 패널 */}
-              {activeBottomNav === 'effects' && selectedClip && (
-                <EffectsInspector clip={selectedClip} />
-              )}
+              {activeBottomNav === 'color' && selectedClip && <ColorWheels clip={selectedClip} />}
+              {activeBottomNav === 'text' && <div className="space-y-4"><CaptionManager />{selectedClip?.type === 'text' && <TextAnimator clip={selectedClip} />}</div>}
+              {activeBottomNav === 'audio' && (selectedClip?.type === 'audio' ? <AudioInspector clip={selectedClip} /> : <div className="py-8 text-center text-zinc-400 text-xs font-bold">오디오 클립을 먼저 선택해주세요.</div>)}
+              {activeBottomNav === 'effects' && selectedClip && <EffectsInspector clip={selectedClip} />}
             </div>
           </div>
         </>
       )}
 
-      {/* 스마트 마스크 펜툴 오버레이 */}
-      {showMaskEditor && selectedClipId && (
-        <DrawMaskOverlay clipId={selectedClipId} onClose={() => setShowMaskEditor(false)} />
-      )}
+      {showMaskEditor && selectedClipId && <DrawMaskOverlay clipId={selectedClipId} onClose={() => setShowMaskEditor(false)} />}
 
-      {/* 캡컷 규격 풀스크린 전체화면 재생 모달 */}
       {isFullscreenPreview && (
         <div className="fixed inset-0 z-[100] bg-black flex flex-col items-center justify-center animate-fade-in select-none">
           <div className="relative aspect-[9/16] h-full max-h-[92vh] w-auto overflow-hidden">
             <CinemaCanvas />
           </div>
-
           <div className="absolute inset-x-0 bottom-6 px-6 flex items-center justify-between z-20">
-            <button 
-              onClick={executeRewind} 
-              className="text-white font-mono text-xs font-bold bg-black/60 backdrop-blur-md px-3.5 py-2 rounded-full border border-white/20 active:scale-95 cursor-pointer"
-            >
-              ⏮ 0초
-            </button>
-            <button 
-              onClick={executeTogglePlay} 
-              className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center text-lg font-black shadow-2xl active:scale-95 cursor-pointer"
-            >
-              {isPlaying ? '❚❚' : '▶'}
-            </button>
-            <button 
-              onClick={() => setIsFullscreenPreview(false)} 
-              className="text-white text-xs font-bold bg-white/20 backdrop-blur-md px-4 py-2 rounded-full border border-white/10 active:scale-95 cursor-pointer"
-            >
-              닫기 ✕
-            </button>
+            <button onClick={executeRewind} className="text-white font-mono text-xs font-bold bg-black/60 backdrop-blur-md px-3.5 py-2 rounded-full border border-white/20 cursor-pointer">⏮ 0초</button>
+            <button onClick={executeTogglePlay} className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center text-lg font-black shadow-2xl cursor-pointer">{isPlaying ? '❚❚' : '▶'}</button>
+            <button onClick={() => setIsFullscreenPreview(false)} className="text-white text-xs font-bold bg-white/20 backdrop-blur-md px-4 py-2 rounded-full border border-white/10 cursor-pointer">닫기 ✕</button>
           </div>
         </div>
       )}
