@@ -103,23 +103,50 @@ const safeParse = (key, def) => {
     return def;
   }
 };
+const cleanHeavyLocalStorage = () => {
+  try {
+    // 1) 용량 큰 그림·캡처·스티커 찌꺼기 키만 선별 삭제 (글 기록은 건드리지 않음)
+    const heavyPrefixes = [
+      'thanks_book_photo_',
+      'thanks_book_sketch_',
+      'thanks_book_monthly_draw_',
+      'thanks_book_stickers_',
+      'diary_custom_sticker_lib_',
+      'sermon_captures_',
+      'canvas_',
+      'draw_'
+    ];
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && heavyPrefixes.some((p) => k.startsWith(p))) {
+        localStorage.removeItem(k);
+      }
+    }
+
+    // 2) qt_daily 안에 섞여 들어간 무거운 이미지(base64)만 제거하고 텍스트 100% 보존
+    const rawDaily = localStorage.getItem('qt_daily');
+    if (rawDaily && rawDaily.length > 1500000) {
+      const parsed = JSON.parse(rawDaily);
+      Object.keys(parsed).forEach((dKey) => {
+        if (parsed[dKey]?.stickers) parsed[dKey].stickers = [];
+        if (typeof parsed[dKey]?.sermonNotes === 'string' && parsed[dKey].sermonNotes.includes('data:image')) {
+          parsed[dKey].sermonNotes = parsed[dKey].sermonNotes.replace(/<img[^>]+src="data:image[^>]*>/gi, '[이미지 정리됨]');
+        }
+      });
+      localStorage.setItem('qt_daily', JSON.stringify(parsed));
+    }
+  } catch (_) {}
+};
+
 const safeSetItem = (key, value) => {
   try {
     localStorage.setItem(key, value);
   } catch (e) {
-    // 1단계: 용량 초과 시 무거운 임시/구버전 키 자동 정리 후 재시도
+    cleanHeavyLocalStorage();
     try {
-      const heavyPrefixes = ['thanks_book_photo_', 'thanks_book_sketch_', 'thanks_book_monthly_draw_', 'diary_custom_sticker_lib_'];
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const k = localStorage.key(i);
-        if (k && heavyPrefixes.some((p) => k.startsWith(p))) {
-          localStorage.removeItem(k);
-        }
-      }
       localStorage.setItem(key, value);
-      return;
-    } catch (e2) {
-      alert('저장 공간이 가득 차서 기록이 저장되지 않았습니다. 오래된 사진이나 스티커를 일부 정리해 주세요.');
+    } catch (_) {
+      console.warn(`[용량 방어] ${key} 저장 건너뜀`);
     }
   }
 };
