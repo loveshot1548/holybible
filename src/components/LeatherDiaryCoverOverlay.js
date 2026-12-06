@@ -1014,7 +1014,7 @@ export default function LeatherDiaryCoverOverlay({
                   </div>
                 </div>
 
-                {/* 아이폰 폴드(Fold) 3D 힌지 페이지 넘김 리프 */}
+                {/* PC/태블릿: 중앙 6공 링 기준 양면 폴드 넘김 */}
                 {foldProgress !== 0 && (
                   <div
                     style={{
@@ -1022,7 +1022,7 @@ export default function LeatherDiaryCoverOverlay({
                       transform: `rotateY(${foldAngle}deg)`,
                       transition: isDragging ? 'none' : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)'
                     }}
-                    className={`fold-leaf absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
+                    className={`hidden md:block fold-leaf absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
                       foldProgress < 0 ? 'left-1/2' : 'left-0'
                     }`}
                   >
@@ -1048,6 +1048,18 @@ export default function LeatherDiaryCoverOverlay({
                       className="fold-face-back absolute inset-0 border border-[#E4E4E7]"
                     />
                   </div>
+                )}
+
+                {/* 모바일 전용: 전체 1장 통째로 부드럽게 넘김 */}
+                {foldProgress !== 0 && (
+                  <div
+                    style={{
+                      transform: `translateX(${foldProgress * 100}%)`,
+                      transition: isDragging ? 'none' : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      boxShadow: '0 0 32px rgba(0,0,0,0.22)'
+                    }}
+                    className="md:hidden absolute inset-0 z-40 bg-white pointer-events-none border-x border-[#E4E4E7]"
+                  />
                 )}
               </div>
 

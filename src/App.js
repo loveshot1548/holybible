@@ -107,7 +107,20 @@ const safeSetItem = (key, value) => {
   try {
     localStorage.setItem(key, value);
   } catch (e) {
-    console.warn(`[용량 초과 방어] ${key} 저장 실패`);
+    // 1단계: 용량 초과 시 무거운 임시/구버전 키 자동 정리 후 재시도
+    try {
+      const heavyPrefixes = ['thanks_book_photo_', 'thanks_book_sketch_', 'thanks_book_monthly_draw_', 'diary_custom_sticker_lib_'];
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && heavyPrefixes.some((p) => k.startsWith(p))) {
+          localStorage.removeItem(k);
+        }
+      }
+      localStorage.setItem(key, value);
+      return;
+    } catch (e2) {
+      alert('저장 공간이 가득 차서 기록이 저장되지 않았습니다. 오래된 사진이나 스티커를 일부 정리해 주세요.');
+    }
   }
 };
 

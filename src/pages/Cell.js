@@ -60,7 +60,11 @@ const decryptField = (cipherText) => {
   }
   return cipherText;
 };
-
+const safeLocalSet = (key, val) => {
+  try {
+    safeLocalSet(key, val);
+  } catch (_) {}
+};
 const formatDateYmd = (dt) =>
   `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 
@@ -295,7 +299,7 @@ export default function Cell({
   // 현재 활성 목장명 저장 (기도보관함 전송 대상 자동 매칭용)
   useEffect(() => {
     if (!isUnassignedCell && targetCellName && targetCellName !== '리더십 연합') {
-      localStorage.setItem('active_cell_name', targetCellName);
+      safeLocalSet('active_cell_name', targetCellName);
     }
   }, [isUnassignedCell, targetCellName]);
 
@@ -329,10 +333,10 @@ export default function Cell({
       });
 
       if (toAdd.length > 0) {
-        localStorage.setItem(importedKey, JSON.stringify(Array.from(importedIds).slice(-200)));
+        safeLocalSet(importedKey, JSON.stringify(Array.from(importedIds).slice(-200)));
         const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
         const mergedPrayers = [...toAdd, ...safeGetArr(localGlobal.groupPrayers)];
-        localStorage.setItem('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: mergedPrayers }));
+        safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: mergedPrayers }));
         if (handleUpdateCell) {
           handleUpdateCell((prev) => ({
             ...prev,
@@ -391,7 +395,7 @@ export default function Cell({
     (field, val) => {
       setDrafts((prev) => {
         const next = { ...prev, [field]: val };
-        localStorage.setItem(draftKey, JSON.stringify(next));
+        safeLocalSet(draftKey, JSON.stringify(next));
         return next;
       });
     },
@@ -510,14 +514,14 @@ export default function Cell({
 
       if (newFeedItems.length > 0) {
         const mergedFeed = [...newFeedItems, ...existingFeed];
-        localStorage.setItem(feedStorageKey, JSON.stringify(mergedFeed));
-        localStorage.setItem(importedIdsKey, JSON.stringify(Array.from(importedIds).slice(-200)));
+        safeLocalSet(feedStorageKey, JSON.stringify(mergedFeed));
+        safeLocalSet(importedIdsKey, JSON.stringify(Array.from(importedIds).slice(-200)));
         setGratitudeFeed(mergedFeed);
 
         setDrafts((prev) => {
           const appended = [prev.thanksShare, ...newDraftLines].filter(Boolean).join('\n');
           const next = { ...prev, thanksShare: appended };
-          localStorage.setItem(draftKey, JSON.stringify(next));
+          safeLocalSet(draftKey, JSON.stringify(next));
           return next;
         });
 
@@ -529,21 +533,21 @@ export default function Cell({
   const handleLikeFeed = (id) => {
     const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, likes: (f.likes || 0) + 1 } : f));
     setGratitudeFeed(updated);
-    localStorage.setItem(feedStorageKey, JSON.stringify(updated));
+    safeLocalSet(feedStorageKey, JSON.stringify(updated));
   };
 
   const handleDeleteFeed = (id) => {
     if (!window.confirm('이 감사 나눔을 삭제하시겠습니까?')) return;
     const updated = gratitudeFeed.filter((f) => f.id !== id);
     setGratitudeFeed(updated);
-    localStorage.setItem(feedStorageKey, JSON.stringify(updated));
+    safeLocalSet(feedStorageKey, JSON.stringify(updated));
   };
 
   const handleUpdateFeedText = (id) => {
     if (!editText.trim()) return showToast('내용을 입력해주세요.');
     const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, text: editText } : f));
     setGratitudeFeed(updated);
-    localStorage.setItem(feedStorageKey, JSON.stringify(updated));
+    safeLocalSet(feedStorageKey, JSON.stringify(updated));
     setEditingFeedId(null);
     setEditText('');
     showToast('감사 나눔이 수정되었습니다.');
@@ -637,7 +641,7 @@ export default function Cell({
               created_at: new Date().toISOString()
             };
             const nextHist = [autoEntry, ...existingHist];
-            localStorage.setItem(historyStorageKey, JSON.stringify(nextHist));
+            safeLocalSet(historyStorageKey, JSON.stringify(nextHist));
             setShepherdHistories(nextHist);
             showToast(`지난주(${prevWeekRange}) 기록이 이력으로 자동 보관되고 새 주간이 열렸습니다.`);
           }
@@ -645,7 +649,7 @@ export default function Cell({
       } catch (_) {}
     }
 
-    localStorage.setItem(lastWeekKey, currentWeek.fullRange);
+    safeLocalSet(lastWeekKey, currentWeek.fullRange);
   }, [isUnassignedCell, scopeKey, currentWeek.fullRange, historyStorageKey, isLeadershipView, targetCellName, activeNoticeText, mergedCellData, showToast]);
 
   const currentWeekSubmittedReport = useMemo(
@@ -694,7 +698,7 @@ export default function Cell({
   }, [isUnassignedCell, scopeKey, selectedWeek.fullRange, currentWeekSubmittedReport, syncTick]);
 
   const handleUpdateIntercessionText = (text) => {
-    localStorage.setItem(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, text);
+    safeLocalSet(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, text);
     setSyncTick((p) => p + 1);
   };
 
@@ -750,7 +754,7 @@ export default function Cell({
       try {
         const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
         const nextLocalPrayers = updaterFn(safeGetArr(localGlobal.groupPrayers));
-        localStorage.setItem('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: nextLocalPrayers }));
+        safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: nextLocalPrayers }));
       } catch (_) {}
       if (handleUpdateCell) {
         handleUpdateCell((prev) => ({
@@ -765,7 +769,7 @@ export default function Cell({
 
   const handleResetCurrentWeekBoard = () => {
     if (!window.confirm(`${selectedWeek.shortLabel} 주차의 대표 중보기도와 목원 기도제목을 빈칸으로 초기화하시겠습니까?`)) return;
-    localStorage.setItem(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, '');
+    safeLocalSet(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, '');
     syncGlobalPrayersEverywhere((list) =>
       list.filter((p) => !(p.weekRange === selectedWeek.fullRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey))
     );
@@ -978,7 +982,7 @@ export default function Cell({
     };
     const existingFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
     const nextFeed = [newFeedItem, ...existingFeed];
-    localStorage.setItem(feedStorageKey, JSON.stringify(nextFeed));
+    safeLocalSet(feedStorageKey, JSON.stringify(nextFeed));
     setGratitudeFeed(nextFeed);
     mirrorOwnerShare('gratitude', newFeedItem);
     showToast(`${targetCellName} 감사 피드로 전송되었습니다.`);
@@ -1072,7 +1076,7 @@ export default function Cell({
     try {
       const existingHistory = JSON.parse(localStorage.getItem(historyStorageKey) || '[]');
       const updatedHistory = [reportEntry, ...existingHistory.filter((h) => h.weekRange !== selectedWeek.fullRange)];
-      localStorage.setItem(historyStorageKey, JSON.stringify(updatedHistory));
+      safeLocalSet(historyStorageKey, JSON.stringify(updatedHistory));
       setShepherdHistories(updatedHistory);
     } catch (_) {}
 
@@ -1369,7 +1373,7 @@ export default function Cell({
                       <textarea
                         value={activeNoticeText}
                         onChange={(e) => {
-                          localStorage.setItem(`cell_notice_v2_${scopeKey}`, e.target.value);
+                          safeLocalSet(`cell_notice_v2_${scopeKey}`, e.target.value);
                           setSyncTick((p) => p + 1);
                         }}
                         onInput={autoGrow}
@@ -1584,7 +1588,7 @@ export default function Cell({
                                     <div className={`flex items-center justify-between pb-1.5 border-b ${borderClass}`}>
                                       <div className="flex items-center gap-2">
                                         <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${accentSoftBg}`}>
-                                          {sub.name.charAt(0)}
+                                          {(sub.name || '성').charAt(0)}
                                         </span>
                                         <span className="text-[13.5px] font-bold">{sub.name}</span>
                                       </div>
@@ -1873,7 +1877,7 @@ export default function Cell({
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="w-6 h-6 rounded-full bg-[#D97706]/15 text-[#D97706] flex items-center justify-center text-[11px] font-bold">
-                            {feed.name.charAt(0)}
+                            {(sub.name || '성').charAt(0)}
                           </span>
                           <span className="text-[13.5px] font-bold">{feed.name}</span>
                           <span className={`text-[11.5px] font-mono ${textSub}`}>{feed.date}</span>

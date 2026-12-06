@@ -902,7 +902,19 @@ export default function Sermon({
   }, [customRefQuery, safeDay.sermonReference, globalSharedQt, date]);
 
   const activeTitleStr = safeDay.sermonTitle || globalSharedQt?.[date]?.sermonData?.title || '';
-
+  const isSuperAdmin = authUser?.name === '정신동';
+  const syncSharedSermon = (patch = {}) => {
+    if (!isSuperAdmin || !handleUpdateSharedQt) return;
+    const prevShared = globalSharedQt?.[date]?.sermonData || {};
+    const nextData = {
+      sermon: patch.sermon ?? safeDay.sermonVideoUrl ?? prevShared.sermon ?? '',
+      title: patch.title ?? safeDay.sermonTitle ?? prevShared.title ?? '',
+      preacher: patch.preacher ?? safeDay.sermonPreacher ?? prevShared.preacher ?? '',
+      reference: patch.reference ?? safeDay.sermonReference ?? prevShared.reference ?? ''
+    };
+    handleUpdateSharedQt(date, 'sermonData', nextData);
+    if (nextData.sermon) handleUpdateSharedQt(date, 'sermon', nextData.sermon);
+  };
   const localScriptureData = useMemo(() => getLocalScriptureVerses(activeReferenceStr, krv4TxtDb), [activeReferenceStr, krv4TxtDb]);
   const finderScriptureData = useMemo(
     () => getLocalScriptureVerses(finderRefInput || (finderPurpose === 'main' ? activeReferenceStr : ''), krv4TxtDb),
@@ -2116,7 +2128,8 @@ export default function Sermon({
                         <input
                           type="text"
                           placeholder="유튜브 설교 주소(URL) 붙여넣기"
-                          value={isSp ? inputUrl : safeDay.sermonVideoUrl || ''}
+                          value={isSp ? inputUrl : safeDay.sermonVideoUrl || globalSharedQt?.[date]?.sermon || ''}
+                          onBlur={(e) => syncSharedSermon({ sermon: e.target.value.trim() })}
                           onChange={(e) => {
                             const url = e.target.value.trim();
                             if (isSp) {
@@ -2349,6 +2362,7 @@ export default function Sermon({
                     <input
                       type="text"
                       value={activeTitleStr}
+                      onBlur={(e) => syncSharedSermon({ title: e.target.value.trim() })}
                       onChange={(e) => updateDay({ sermonTitle: e.target.value })}
                       onPointerDown={(e) => e.stopPropagation()}
                       className={`w-full px-3.5 py-2.5 rounded-xl text-[15px] font-bold outline-none ${subSurfaceBg} ${textMain}`}
@@ -2362,6 +2376,7 @@ export default function Sermon({
                       <input
                         type="text"
                         value={safeDay.sermonPreacher || globalSharedQt?.[date]?.sermonData?.preacher || ''}
+                        onBlur={(e) => syncSharedSermon({ preacher: e.target.value.trim() })}
                         onChange={(e) => updateDay({ sermonPreacher: e.target.value })}
                         onPointerDown={(e) => e.stopPropagation()}
                         className={`w-full px-3.5 py-2.5 rounded-xl text-[14px] font-medium outline-none ${subSurfaceBg} ${textMain}`}
@@ -2374,6 +2389,7 @@ export default function Sermon({
                         <input
                           type="text"
                           value={safeDay.sermonReference || globalSharedQt?.[date]?.sermonData?.reference || ''}
+                          onBlur={(e) => syncSharedSermon({ reference: e.target.value.trim() })}
                           onChange={(e) => {
                             setCustomRefQuery(e.target.value);
                             updateDay && updateDay({ sermonReference: e.target.value });

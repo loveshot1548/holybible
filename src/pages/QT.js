@@ -884,7 +884,8 @@ export default function DailyQT({
                       <input
                         type="text"
                         placeholder="유튜브 영상 링크 붙여넣기"
-                        value={currDay.qtVideoUrl || ''}
+                        value={currDay.qtVideoUrl || globalSharedQt?.[date]?.qt || ''}
+                        onBlur={(e) => syncSharedQtField('qt', e.target.value.trim())}
                         onChange={(e) => {
                           const url = e.target.value;
                           const vId = extractVideoId ? extractVideoId(url) : null;
@@ -928,6 +929,7 @@ export default function DailyQT({
                       <input
                         type="text"
                         value={currDay.qtTitle || globalSharedQt?.[date]?.title || ''}
+                        onBlur={(e) => syncSharedQtField('title', e.target.value.trim())}
                         onChange={(e) => updateDay && updateDay({ qtTitle: e.target.value, checks: { ...(currDay.checks || {}), QTin: true } })}
                         placeholder="오늘 나에게 주시는 큐티 제목을 입력하세요"
                         className={`w-full px-3.5 py-2.5 rounded-xl text-[15px] font-bold outline-none ${subSurfaceBg} ${textMain}`}
@@ -940,6 +942,7 @@ export default function DailyQT({
                         <input
                           type="text"
                           value={currDay.qtReference || globalSharedQt?.[date]?.reference || ''}
+                          onBlur={(e) => syncSharedQtField('reference', e.target.value.trim())}
                           onChange={(e) => updateDay && updateDay({ qtReference: e.target.value, checks: { ...(currDay.checks || {}), QTin: true } })}
                           placeholder="예: 신명기 17:14-20"
                           className={`flex-1 min-w-[140px] px-3.5 py-2.5 rounded-xl text-[14px] font-medium outline-none ${subSurfaceBg} ${textMain}`}
@@ -1539,7 +1542,12 @@ function CommunityQtSquareInner({ authUser, isDarkMode, date, bibles = [], onOpe
 
   const isPastor = userRole === '목사' || userRole === '운영자' || userName === '정신동';
   const isDark = isDarkMode;
-
+  const isSuperAdmin = authUser?.name === '정신동';
+  const syncSharedQtField = (key, val) => {
+    if (isSuperAdmin && handleUpdateSharedQt) {
+      handleUpdateSharedQt(date, key, val);
+    }
+  };
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
   const subSurfaceBg = isDark ? 'bg-[#20242E]' : 'bg-[#F1F3F6]';
   const borderClass = isDark ? 'border-[#262B36]' : 'border-[#E5E8EC]';
