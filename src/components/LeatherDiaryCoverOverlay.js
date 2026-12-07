@@ -1,4 +1,4 @@
-// src/components/LeatherDiaryCoverOverlay.js (Final Vintage Leather Edition · Responsive Mobile/Tablet/PC)
+// src/components/LeatherDiaryCoverOverlay.js (Full Cowhide · Wrap-Around Clasp · Single Smooth 3D Page Flip)
 import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -29,16 +29,18 @@ const decryptPrayerText = (txt) => {
   }
   return txt;
 };
+
 export const LEATHER_THEMES = {
   cognac: {
     id: 'cognac',
     name: '빈티지 코냑',
     swatch: '#84421F',
-    base: 'radial-gradient(ellipse at 30% 22%, #A6572C 0%, #753817 50%, #3E1A08 100%)',
-    border: '#52260F',
-    stitch: 'rgba(244, 219, 184, 0.42)',
-    debossText: 'rgba(36, 13, 4, 0.78)',
-    debossHighlight: 'rgba(255, 224, 186, 0.25)',
+    base: 'radial-gradient(ellipse at 28% 20%, #B05F32 0%, #7C3B18 48%, #471F0A 85%, #2E1205 100%)',
+    edgeBevel: '#3A1807',
+    border: '#5A2910',
+    stitch: 'rgba(246, 224, 190, 0.46)',
+    debossText: 'rgba(32, 11, 3, 0.82)',
+    debossHighlight: 'rgba(255, 226, 188, 0.28)',
     foil: '#EBD0A7',
     ribbon: '#7A231D'
   },
@@ -46,11 +48,12 @@ export const LEATHER_THEMES = {
     id: 'espresso',
     name: '에스프레소',
     swatch: '#362219',
-    base: 'radial-gradient(ellipse at 30% 22%, #4C3225 0%, #291912 52%, #140B07 100%)',
-    border: '#3A241A',
-    stitch: 'rgba(218, 184, 146, 0.34)',
-    debossText: 'rgba(10, 5, 2, 0.86)',
-    debossHighlight: 'rgba(226, 194, 158, 0.18)',
+    base: 'radial-gradient(ellipse at 28% 20%, #523628 0%, #2D1B13 50%, #170D08 88%, #0E0704 100%)',
+    edgeBevel: '#120905',
+    border: '#42291E',
+    stitch: 'rgba(222, 190, 152, 0.36)',
+    debossText: 'rgba(8, 4, 2, 0.88)',
+    debossHighlight: 'rgba(226, 194, 158, 0.2)',
     foil: '#D8B98A',
     ribbon: '#8C3B2B'
   },
@@ -58,11 +61,12 @@ export const LEATHER_THEMES = {
     id: 'navy',
     name: '미드나잇 네이비',
     swatch: '#1B283B',
-    base: 'radial-gradient(ellipse at 30% 22%, #283C59 0%, #152133 52%, #090F18 100%)',
-    border: '#2A3D58',
-    stitch: 'rgba(186, 204, 228, 0.32)',
-    debossText: 'rgba(5, 9, 16, 0.85)',
-    debossHighlight: 'rgba(196, 214, 236, 0.18)',
+    base: 'radial-gradient(ellipse at 28% 20%, #2D4363 0%, #18263B 50%, #0C1421 88%, #070C14 100%)',
+    edgeBevel: '#080E18',
+    border: '#2D4260',
+    stitch: 'rgba(190, 208, 232, 0.34)',
+    debossText: 'rgba(4, 8, 15, 0.88)',
+    debossHighlight: 'rgba(196, 214, 236, 0.2)',
     foil: '#CBD5E1',
     ribbon: '#9A7B4F'
   },
@@ -70,11 +74,12 @@ export const LEATHER_THEMES = {
     id: 'charcoal',
     name: '차콜 블랙',
     swatch: '#1E1F22',
-    base: 'radial-gradient(ellipse at 30% 22%, #32343A 0%, #1B1C20 52%, #0C0D10 100%)',
-    border: '#32343A',
-    stitch: 'rgba(212, 212, 216, 0.28)',
-    debossText: 'rgba(0, 0, 0, 0.88)',
-    debossHighlight: 'rgba(255, 255, 255, 0.14)',
+    base: 'radial-gradient(ellipse at 28% 20%, #373A40 0%, #1E2024 50%, #101114 88%, #08090B 100%)',
+    edgeBevel: '#0A0B0D',
+    border: '#383A42',
+    stitch: 'rgba(216, 216, 222, 0.3)',
+    debossText: 'rgba(0, 0, 0, 0.9)',
+    debossHighlight: 'rgba(255, 255, 255, 0.16)',
     foil: '#D4C5A9',
     ribbon: '#7F1D1D'
   },
@@ -82,19 +87,23 @@ export const LEATHER_THEMES = {
     id: 'forest',
     name: '포레스트 그린',
     swatch: '#1F3A2E',
-    base: 'radial-gradient(ellipse at 30% 22%, #2E5644 0%, #193126 52%, #0B1913 100%)',
-    border: '#2A4C3D',
-    stitch: 'rgba(210, 224, 206, 0.34)',
-    debossText: 'rgba(5, 16, 10, 0.85)',
-    debossHighlight: 'rgba(210, 232, 216, 0.18)',
+    base: 'radial-gradient(ellipse at 28% 20%, #335E4A 0%, #1C372B 50%, #0E1F17 88%, #08130E 100%)',
+    edgeBevel: '#091510',
+    border: '#2E5443',
+    stitch: 'rgba(214, 228, 210, 0.36)',
+    debossText: 'rgba(4, 14, 9, 0.88)',
+    debossHighlight: 'rgba(210, 232, 216, 0.2)',
     foil: '#DEC99A',
     ribbon: '#8F6A32'
   }
 };
 
-// 천연 가죽 모공 + 빈티지 오일 패티나 텍스처
-const LEATHER_GRAIN_URI =
-  "data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='5' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='0.26'/%3E%3C/svg%3E";
+// 진짜 소가죽(Full-grain Cowhide) 입체 엠보싱 + 모공 텍스처 SVG
+const COWHIDE_EMBOSS_URI =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='cowhide'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.065 0.085' numOctaves='4' seed='7' result='noise'/%3E%3CfeDiffuseLighting in='noise' lighting-color='%23ffffff' surfaceScale='2.2' result='light'%3E%3CfeDistantLight azimuth='45' elevation='58'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23cowhide)' opacity='0.28'/%3E%3C/svg%3E";
+
+const COWHIDE_PORE_URI =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='pore'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.42' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23pore)' opacity='0.14'/%3E%3C/svg%3E";
 
 // 실사 크롬 6공 메탈 링 바인더 (ThanksDiaryBook.js 공용)
 export function RealisticSixRingSpine() {
@@ -193,8 +202,6 @@ const INDEX_TABS = [
   { id: 'cell', label: '목장나눔', color: '#6B5B7B' }
 ];
 
-const PLAIN_WHITE_PAPER_STYLE = { backgroundColor: '#FFFFFF' };
-
 export default function LeatherDiaryCoverOverlay({
   isOpen,
   onClose,
@@ -215,7 +222,7 @@ export default function LeatherDiaryCoverOverlay({
   });
   const [hideToday, setHideToday] = useState(false);
 
-  // 'closed' (닫힌 빈티지 가죽 표지) -> 'opening' -> 'open' (양면 순백 속지)
+  // 'closed' -> 'opening' -> 'open'
   const [bookStage, setBookStage] = useState('closed');
   const coverSwipeStartRef = useRef(null);
 
@@ -242,11 +249,10 @@ export default function LeatherDiaryCoverOverlay({
   const [localPrayers, setLocalPrayers] = useState([]);
   const [recurring, setRecurring] = useState({ prayers: [], thanks: [], routines: [] });
 
-  // 아이폰 폴드 3D 힌지 페이지 넘김 상태
-  const [foldProgress, setFoldProgress] = useState(0);
-  const [isFolding, setIsFolding] = useState(false);
-  const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef({ active: false, startX: 0, width: 280 });
+  // 단일 통합 3D 책장 넘김 상태 (드래그 각도에서 되감기 없이 그대로 이어서 넘어감)
+  const [leafState, setLeafState] = useState({ active: false, side: 'right', angle: 0, animating: false });
+  const flipLockRef = useRef(false);
+  const swipeRef = useRef({ active: false, startX: 0, startY: 0, width: 300, axis: null });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -359,6 +365,116 @@ export default function LeatherDiaryCoverOverlay({
     } catch (_) {}
   };
 
+  // 버튼 클릭 시 3D 책장 넘김 (-1: 다음날, +1: 이전날)
+  const triggerBookFlip = useCallback(
+    (dir) => {
+      if (flipLockRef.current) return;
+      flipLockRef.current = true;
+      const side = dir < 0 ? 'right' : 'left';
+      setLeafState({ active: true, side, angle: 0, animating: false });
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setLeafState({ active: true, side, angle: dir < 0 ? -180 : 180, animating: true });
+        });
+      });
+
+      setTimeout(() => {
+        if (setDate) setDate(addDays(date, dir < 0 ? 1 : -1));
+      }, 210);
+
+      setTimeout(() => {
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+        flipLockRef.current = false;
+      }, 450);
+    },
+    [setDate, date]
+  );
+
+  const isInteractiveTarget = (el) => {
+    if (!el || typeof el.closest !== 'function') return false;
+    return Boolean(el.closest('input, textarea, select, button, label, a'));
+  };
+
+  const handleTouchStart = (e) => {
+    if (bookStage !== 'open' || flipLockRef.current) return;
+    if (e.touches.length !== 1 || isInteractiveTarget(e.target)) {
+      swipeRef.current.active = false;
+      return;
+    }
+    const t0 = e.touches[0];
+    const w = e.currentTarget.getBoundingClientRect().width || window.innerWidth;
+    swipeRef.current = { active: true, startX: t0.clientX, startY: t0.clientY, width: Math.max(200, w * 0.55), axis: null };
+  };
+
+  const handleTouchMove = (e) => {
+    const st = swipeRef.current;
+    if (!st.active || e.touches.length !== 1) return;
+    const t0 = e.touches[0];
+    const dx = t0.clientX - st.startX;
+    const dy = t0.clientY - st.startY;
+
+    if (!st.axis) {
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      if (Math.abs(dy) >= Math.abs(dx) * 0.7) {
+        st.axis = 'y';
+        st.active = false;
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+        return;
+      }
+      st.axis = 'x';
+    }
+
+    if (st.axis === 'x') {
+      const prog = Math.max(-0.92, Math.min(0.92, dx / st.width));
+      setLeafState({
+        active: true,
+        side: prog < 0 ? 'right' : 'left',
+        angle: prog * 180,
+        animating: false
+      });
+    }
+  };
+
+  const handleTouchEnd = (e) => {
+    const st = swipeRef.current;
+    if (!st.active) return;
+    st.active = false;
+
+    if (st.axis !== 'x') {
+      setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+      return;
+    }
+
+    const endTouch = e.changedTouches?.[0];
+    const prog = endTouch ? (endTouch.clientX - st.startX) / st.width : 0;
+
+    if (Math.abs(prog) > 0.18) {
+      flipLockRef.current = true;
+      const dir = prog < 0 ? -1 : 1;
+      setLeafState({
+        active: true,
+        side: dir < 0 ? 'right' : 'left',
+        angle: dir < 0 ? -180 : 180,
+        animating: true
+      });
+
+      setTimeout(() => {
+        if (setDate) setDate(addDays(date, dir < 0 ? 1 : -1));
+      }, 160);
+
+      setTimeout(() => {
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+        flipLockRef.current = false;
+      }, 380);
+    } else {
+      setLeafState((prev) => ({ ...prev, angle: 0, animating: true }));
+      setTimeout(() => {
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+      }, 260);
+    }
+  };
+
   if (!isOpen) return null;
 
   const leather = LEATHER_THEMES[leatherId] || LEATHER_THEMES.cognac;
@@ -383,39 +499,6 @@ export default function LeatherDiaryCoverOverlay({
     .filter((p) => p && (p.text || '').trim() && (!p.date || p.date === date))
     .slice(0, 4);
 
-  const triggerFoldTurn = (dir) => {
-    if (isFolding) return;
-    setIsFolding(true);
-    setFoldProgress(dir);
-    setTimeout(() => {
-      if (setDate) setDate(addDays(date, dir < 0 ? 1 : -1));
-      setIsFolding(false);
-      setFoldProgress(0);
-    }, 420);
-  };
-
-  const onSwipeStart = (clientX, el) => {
-    if (isFolding || bookStage !== 'open') return;
-    const tag = document.activeElement?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-    dragRef.current = { active: true, startX: clientX, width: Math.max(180, el.getBoundingClientRect().width * 0.45) };
-    setIsDragging(true);
-  };
-
-  const onSwipeMove = (clientX) => {
-    if (!dragRef.current.active) return;
-    setFoldProgress(Math.max(-1, Math.min(1, (clientX - dragRef.current.startX) / dragRef.current.width)));
-  };
-
-  const onSwipeEnd = (clientX) => {
-    if (!dragRef.current.active) return;
-    const prog = (clientX - dragRef.current.startX) / dragRef.current.width;
-    dragRef.current.active = false;
-    setIsDragging(false);
-    if (Math.abs(prog) > 0.16) triggerFoldTurn(prog < 0 ? -1 : 1);
-    else setFoldProgress(0);
-  };
-
   const handleCloseCover = () => {
     if (hideToday) {
       try {
@@ -428,31 +511,27 @@ export default function LeatherDiaryCoverOverlay({
   const dtObj = new Date(`${date}T00:00:00`);
   const dowKo = ['일', '월', '화', '수', '목', '금', '토'][dtObj.getDay()];
 
-  const foldAbs = Math.abs(foldProgress);
-  const foldAngle = foldProgress * 180;
-  const foldShadeOpacity = Math.sin(foldAbs * Math.PI) * 0.34;
-
   return (
     <div
       onClick={handleCloseCover}
-      className="fixed inset-0 z-[260] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-5 select-none"
+      className="fixed inset-0 z-[260] bg-black/68 backdrop-blur-md flex items-center justify-center p-0 sm:p-5 select-none overflow-hidden"
     >
       <style>{`
-        .fold-stage { perspective: 2400px; }
-        .fold-leaf { transform-style: preserve-3d; }
-        .fold-face { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-        .fold-face-back { transform: rotateY(180deg); backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        .book-3d-stage { perspective: 2400px; }
+        .book-leaf-3d { transform-style: preserve-3d; }
+        .leaf-front, .leaf-back { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        .leaf-back { transform: rotateY(180deg); }
         @keyframes spreadAppear {
-          0% { opacity: 0.4; transform: scaleX(0.55) rotateY(-10deg); }
-          100% { opacity: 1; transform: scaleX(1) rotateY(0deg); }
+          0%   { opacity: 0.35; transform: scale(0.95); }
+          100% { opacity: 1; transform: scale(1); }
         }
         .spread-open-anim {
-          animation: spreadAppear 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+          animation: spreadAppear 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
       `}</style>
 
       {/* ================================================================= */}
-      {/* STATE 1: 닫혀 있는 빈티지 가죽 다이어리 한 권 (모바일 꽉 참 · PC 균형) */}
+      {/* STATE 1: 닫혀 있는 진짜 소가죽 다이어리 (똑딱이가 종이 뭉치를 감싸는 구조) */}
       {/* ================================================================= */}
       {bookStage !== 'open' && (
         <div
@@ -461,76 +540,104 @@ export default function LeatherDiaryCoverOverlay({
             handleOpenBook();
           }}
           onTouchStart={(e) => {
-            coverSwipeStartRef.current = e.touches[0].clientX;
+            if (e.touches.length === 1 && !isInteractiveTarget(e.target)) {
+              coverSwipeStartRef.current = e.touches[0].clientX;
+            }
           }}
           onTouchEnd={(e) => {
             if (coverSwipeStartRef.current === null) return;
             const dx = e.changedTouches[0].clientX - coverSwipeStartRef.current;
             coverSwipeStartRef.current = null;
-            if (Math.abs(dx) > 30) handleOpenBook();
+            if (Math.abs(dx) > 28) handleOpenBook();
           }}
           style={{
-            transform: bookStage === 'opening' ? 'perspective(1800px) rotateY(-48deg) scale(1.04)' : 'perspective(1800px) rotateY(0deg)',
+            transform:
+              bookStage === 'opening'
+                ? 'perspective(1800px) rotateY(-58deg) scale(1.03)'
+                : 'perspective(1800px) rotateY(0deg)',
             opacity: bookStage === 'opening' ? 0 : 1,
-            transition: 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 380ms ease'
+            transition: 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease'
           }}
-          className="relative w-[90vw] max-w-[440px] h-[78dvh] max-h-[650px] flex items-stretch cursor-pointer group"
+          className="relative w-full h-[100dvh] sm:w-[90vw] sm:max-w-[440px] sm:h-[78dvh] sm:max-h-[650px] flex items-stretch cursor-pointer group"
         >
-          {/* 하단 직조 북마크 리본 꼬리 */}
+          {/* 하단 직조 북마크 리본 */}
+          <div
+            style={{ backgroundColor: leather.ribbon, boxShadow: '2px 6px 12px rgba(0,0,0,0.45)' }}
+            className="hidden sm:block absolute -bottom-[22px] left-[28%] w-[18px] h-[30px] z-0"
+          />
+
+          {/* 뒤표지(가죽 두께) + 그 사이에 끼워진 흰 종이 뭉치(속지) */}
+          <div
+            style={{ background: leather.edgeBevel, borderColor: leather.border }}
+            className="hidden sm:block absolute top-[4px] bottom-[4px] -right-[14px] w-[18px] rounded-r-[16px] border-y border-r z-0 shadow-2xl"
+          />
+          <div
+            className="hidden sm:block absolute top-[14px] bottom-[14px] -right-[10px] w-[13px] rounded-r-[4px] z-10"
+            style={{
+              background:
+                'repeating-linear-gradient(to right, #FAF9F6 0px, #FAF9F6 1.5px, #DCD7CE 2px, #FAF9F6 3px)',
+              boxShadow: 'inset 2px 0 4px rgba(0,0,0,0.18), inset -1px 0 3px rgba(0,0,0,0.12)'
+            }}
+          />
+
+          {/* 뒤표지에서 나와 종이 뭉치를 감싸고 앞표지 위로 덮이는 진짜 똑딱이 스트랩 */}
           <div
             style={{
-              backgroundColor: leather.ribbon,
-              boxShadow: '2px 6px 12px rgba(0,0,0,0.45)'
+              background: leather.base,
+              borderColor: leather.border,
+              boxShadow: '-10px 8px 22px rgba(0,0,0,0.62), inset 0 1px 1px rgba(255,255,255,0.24)'
             }}
-            className="absolute -bottom-[22px] left-[28%] w-[18px] h-[30px] z-0"
+            className="absolute -right-[14px] top-1/2 -translate-y-1/2 w-[82px] sm:w-[92px] h-[50px] rounded-l-[14px] rounded-r-[8px] border z-30 flex items-center pl-4 group-hover:translate-x-[2px] transition-transform overflow-hidden"
           >
             <div
-              className="absolute bottom-0 left-0 right-0 h-[10px]"
+              style={{ backgroundImage: `url("${COWHIDE_EMBOSS_URI}")`, backgroundSize: '180px 180px' }}
+              className="absolute inset-0 opacity-90 mix-blend-overlay pointer-events-none"
+            />
+            <div
+              style={{ borderColor: leather.stitch }}
+              className="absolute inset-[4px] rounded-l-[10px] rounded-r-[5px] border border-dashed pointer-events-none"
+            />
+            {/* 앤틱 황동 스냅 버튼 */}
+            <div
+              className="w-[18px] h-[18px] rounded-full relative z-10"
               style={{
-                background: 'linear-gradient(135deg, transparent 50%, rgba(0,0,0,0.45) 50%)'
+                background: 'radial-gradient(circle at 35% 30%, #F9E5BA 0%, #B38844 52%, #4A3311 100%)',
+                boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.75), 0 2px 5px rgba(0,0,0,0.7)'
               }}
             />
           </div>
 
-          {/* 우측 흰 종이 뭉치(Page Block) 입체 두께 */}
-          <div
-            className="absolute top-[14px] bottom-[14px] -right-[10px] w-[14px] rounded-r-[6px] z-0"
-            style={{
-              background:
-                'repeating-linear-gradient(to right, #FAF9F6 0px, #FAF9F6 1.5px, #E3DFD7 2px, #FAF9F6 3px)',
-              boxShadow: '6px 12px 26px rgba(0,0,0,0.5), inset -2px 0 4px rgba(0,0,0,0.14)'
-            }}
-          />
-
-          {/* 빈티지 가죽 겉표지 본체 */}
+          {/* 앞표지 소가죽 본체 */}
           <div
             style={{
               background: leather.base,
               borderColor: leather.border,
               boxShadow:
-                '0 34px 76px rgba(0,0,0,0.75), inset 0 2px 3px rgba(255,255,255,0.15), inset -14px 0 32px rgba(0,0,0,0.48)'
+                '0 34px 76px rgba(0,0,0,0.75), inset 0 2px 4px rgba(255,255,255,0.18), inset -12px 0 28px rgba(0,0,0,0.45)'
             }}
-            className="relative z-10 flex-1 rounded-l-[10px] rounded-r-[22px] border overflow-hidden flex flex-col justify-between p-7 sm:p-9"
+            className="relative z-20 flex-1 rounded-none sm:rounded-l-[10px] sm:rounded-r-[20px] border overflow-hidden flex flex-col justify-between p-6 sm:p-9 pt-[max(24px,env(safe-area-inset-top))] pb-[max(24px,env(safe-area-inset-bottom))]"
           >
-            {/* 천연 가죽 모공 그레인 */}
+            {/* 소가죽 엠보싱 + 모공 2중 텍스처 */}
             <div
-              style={{ backgroundImage: `url("${LEATHER_GRAIN_URI}")`, backgroundSize: '190px 190px' }}
+              style={{ backgroundImage: `url("${COWHIDE_EMBOSS_URI}")`, backgroundSize: '210px 210px' }}
               className="absolute inset-0 pointer-events-none opacity-100 mix-blend-overlay"
             />
-            {/* 빈티지 가장자리 번트/에이징 패티나 */}
+            <div
+              style={{ backgroundImage: `url("${COWHIDE_PORE_URI}")`, backgroundSize: '150px 150px' }}
+              className="absolute inset-0 pointer-events-none opacity-90 mix-blend-multiply"
+            />
+            {/* 가장자리 빈티지 에이징 음영 */}
             <div
               className="absolute inset-0 pointer-events-none"
-              style={{
-                boxShadow: 'inset 0 0 85px rgba(0,0,0,0.62), inset 0 0 22px rgba(0,0,0,0.35)'
-              }}
+              style={{ boxShadow: 'inset 0 0 85px rgba(0,0,0,0.62), inset 0 0 24px rgba(0,0,0,0.38)' }}
             />
 
-            {/* 좌측 제본 등(Spine) 입체 굴곡 + 4단 양장 리브(Raised Bands) */}
+            {/* 좌측 제본 등(Spine) & 4단 양장 리브 */}
             <div
-              className="absolute inset-y-0 left-0 w-[36px] pointer-events-none"
+              className="absolute inset-y-0 left-0 w-[32px] sm:w-[36px] pointer-events-none"
               style={{
                 background:
-                  'linear-gradient(90deg, rgba(0,0,0,0.58) 0%, rgba(255,255,255,0.10) 28%, rgba(0,0,0,0.38) 64%, rgba(255,255,255,0.06) 80%, transparent 100%)'
+                  'linear-gradient(90deg, rgba(0,0,0,0.62) 0%, rgba(255,255,255,0.12) 28%, rgba(0,0,0,0.4) 64%, rgba(255,255,255,0.06) 82%, transparent 100%)'
               }}
             >
               {[18, 36, 64, 82].map((pct) => (
@@ -539,46 +646,21 @@ export default function LeatherDiaryCoverOverlay({
                   style={{
                     top: `${pct}%`,
                     background:
-                      'linear-gradient(180deg, rgba(0,0,0,0.45) 0%, rgba(255,255,255,0.16) 45%, rgba(0,0,0,0.55) 100%)'
+                      'linear-gradient(180deg, rgba(0,0,0,0.48) 0%, rgba(255,255,255,0.18) 45%, rgba(0,0,0,0.58) 100%)'
                   }}
                   className="absolute left-0 right-[6px] h-[7px] rounded-r-sm"
                 />
               ))}
             </div>
 
-            {/* 외곽 새들 스티치 (박음질) */}
+            {/* 새들 스티치 */}
             <div
               style={{ borderColor: leather.stitch }}
-              className="absolute top-[11px] bottom-[11px] left-[34px] right-[11px] rounded-r-[15px] rounded-l-[3px] border border-dashed pointer-events-none"
+              className="hidden sm:block absolute top-[11px] bottom-[11px] left-[34px] right-[11px] rounded-r-[14px] rounded-l-[3px] border border-dashed pointer-events-none"
             />
 
-            {/* 우측 가죽 잠금 스트랩 & 앤틱 황동 스냅 */}
-            <div
-              style={{
-                background: leather.base,
-                borderColor: leather.border,
-                boxShadow: '-8px 8px 20px rgba(0,0,0,0.58), inset 0 1px 1px rgba(255,255,255,0.22)'
-              }}
-              className="absolute -right-[2px] top-1/2 -translate-y-1/2 w-[70px] h-[48px] rounded-l-[12px] border-y border-l z-20 flex items-center pl-4 group-hover:translate-x-[2px] transition-transform"
-            >
-              <div
-                style={{ borderColor: leather.stitch }}
-                className="absolute inset-[4px] rounded-l-[8px] border-y border-l border-dashed pointer-events-none"
-              />
-              <div
-                className="w-4 h-4 rounded-full relative z-10"
-                style={{
-                  background: 'radial-gradient(circle at 35% 30%, #F7DFB0 0%, #A98142 55%, #4A3413 100%)',
-                  boxShadow: 'inset 0 1px 2px rgba(255,255,255,0.7), 0 2px 5px rgba(0,0,0,0.65)'
-                }}
-              />
-            </div>
-
-            {/* 상단: 가죽 컬러 튜닝 + 닫기 */}
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="relative z-20 flex items-center justify-between pl-7"
-            >
+            {/* 상단: 가죽 컬러 스와치 + 닫기 */}
+            <div onClick={(e) => e.stopPropagation()} className="relative z-20 flex items-center justify-between pl-6 sm:pl-7">
               <div className="flex items-center gap-1.5 bg-black/30 px-2.5 py-1 rounded-full border border-white/10">
                 {Object.values(LEATHER_THEMES).map((th) => (
                   <button
@@ -599,15 +681,15 @@ export default function LeatherDiaryCoverOverlay({
               <button
                 type="button"
                 onClick={handleCloseCover}
-                className="w-7 h-7 rounded-full bg-black/30 hover:bg-black/55 text-white/80 flex items-center justify-center cursor-pointer"
+                className="w-8 h-8 rounded-full bg-black/30 hover:bg-black/55 text-white/85 flex items-center justify-center cursor-pointer"
                 title="닫고 홈으로"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* 중앙: 빈티지 불박(Debossed) 이중 프레임 + DIARY 각인 */}
-            <div className="relative z-10 pl-8 pr-8 sm:pl-9 sm:pr-9 my-auto">
+            {/* 중앙 불박 각인 */}
+            <div className="relative z-10 pl-6 pr-8 sm:pl-9 sm:pr-9 my-auto">
               <div
                 style={{
                   borderColor: leather.debossText,
@@ -616,10 +698,7 @@ export default function LeatherDiaryCoverOverlay({
                 className="mx-auto w-full max-w-[270px] py-7 px-4 border rounded-[6px] text-center space-y-3"
               >
                 <span
-                  style={{
-                    color: leather.debossText,
-                    textShadow: `0 1px 0 ${leather.debossHighlight}`
-                  }}
+                  style={{ color: leather.debossText, textShadow: `0 1px 0 ${leather.debossHighlight}` }}
                   className="text-[9.5px] font-mono font-bold tracking-[0.3em] uppercase block whitespace-nowrap"
                 >
                   GOODTREE CHURCH
@@ -630,7 +709,7 @@ export default function LeatherDiaryCoverOverlay({
                     color: leather.debossText,
                     textShadow: `0 1.5px 0 ${leather.debossHighlight}, 0 -1px 1px rgba(0,0,0,0.48)`
                   }}
-                  className="text-[30px] sm:text-[38px] font-bold tracking-[0.18em] leading-none whitespace-nowrap pl-[0.18em]"
+                  className="text-[32px] sm:text-[38px] font-bold tracking-[0.18em] leading-none whitespace-nowrap pl-[0.18em]"
                 >
                   DIARY
                 </h1>
@@ -639,10 +718,7 @@ export default function LeatherDiaryCoverOverlay({
                   style={{ backgroundColor: leather.debossText, boxShadow: `0 1px 0 ${leather.debossHighlight}` }}
                 />
                 <span
-                  style={{
-                    color: leather.debossText,
-                    textShadow: `0 1px 0 ${leather.debossHighlight}`
-                  }}
+                  style={{ color: leather.debossText, textShadow: `0 1px 0 ${leather.debossHighlight}` }}
                   className="text-[11px] font-mono font-bold tracking-[0.2em] block whitespace-nowrap"
                 >
                   {dtObj.getFullYear()} · {authUser?.name || 'FAITH LOG'}
@@ -650,11 +726,10 @@ export default function LeatherDiaryCoverOverlay({
               </div>
             </div>
 
-            {/* 하단 열기 안내 */}
-            <div className="relative z-10 pl-7 text-center">
+            <div className="relative z-10 pl-6 sm:pl-7 text-center">
               <span
                 style={{ color: leather.foil }}
-                className="text-[11px] font-medium tracking-wider opacity-75 group-hover:opacity-100 transition-opacity"
+                className="text-[11.5px] font-medium tracking-wider opacity-80 group-hover:opacity-100 transition-opacity"
               >
                 표지를 터치하거나 밀어서 펼치기
               </span>
@@ -664,32 +739,38 @@ export default function LeatherDiaryCoverOverlay({
       )}
 
       {/* ================================================================= */}
-      {/* STATE 2: 펼쳐진 양면 6공 바인더 (모바일 96vw×90dvh / PC 90vw×84dvh) */}
+      {/* STATE 2: 펼쳐진 가죽 바인더 (두툼한 가죽 베벨 · 겹쳐진 속지 · 3D 책장 넘김) */}
       {/* ================================================================= */}
       {bookStage === 'open' && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="fold-stage spread-open-anim relative w-[96vw] h-[90dvh] md:w-[90vw] md:max-w-[1240px] md:h-[84dvh] md:min-h-[620px] flex items-stretch"
+          className="book-3d-stage spread-open-anim relative w-full h-[100dvh] sm:w-[96vw] sm:h-[90dvh] md:w-[90vw] md:max-w-[1260px] md:h-[85dvh] md:min-h-[620px] flex items-stretch"
         >
+          {/* 두툼한 소가죽 외곽 커버 (입체 베벨 & 두께감) */}
           <div
             style={{
               background: leather.base,
               borderColor: leather.border,
-              boxShadow: '0 34px 85px rgba(0,0,0,0.72), inset 0 1px 1px rgba(255,255,255,0.16)'
+              boxShadow: `0 36px 90px rgba(0,0,0,0.78), 0 8px 0 ${leather.edgeBevel}, inset 0 2px 3px rgba(255,255,255,0.22), inset 0 -4px 10px rgba(0,0,0,0.5)`
             }}
-            className="relative flex-1 rounded-[22px] sm:rounded-[24px] p-2 sm:p-4 border overflow-hidden flex flex-col"
+            className="relative flex-1 rounded-none sm:rounded-[26px] p-2 sm:p-5 pt-[max(8px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))] border-2 overflow-hidden flex flex-col"
           >
+            {/* 소가죽 2중 텍스처 */}
             <div
-              style={{ backgroundImage: `url("${LEATHER_GRAIN_URI}")`, backgroundSize: '190px 190px' }}
-              className="absolute inset-0 pointer-events-none opacity-90 mix-blend-overlay"
+              style={{ backgroundImage: `url("${COWHIDE_EMBOSS_URI}")`, backgroundSize: '210px 210px' }}
+              className="absolute inset-0 pointer-events-none opacity-95 mix-blend-overlay"
+            />
+            <div
+              style={{ backgroundImage: `url("${COWHIDE_PORE_URI}")`, backgroundSize: '150px 150px' }}
+              className="absolute inset-0 pointer-events-none opacity-80 mix-blend-multiply"
             />
             <div
               style={{ borderColor: leather.stitch }}
-              className="absolute inset-[6px] sm:inset-[7px] rounded-[16px] sm:rounded-[18px] border border-dashed pointer-events-none"
+              className="hidden sm:block absolute inset-[8px] rounded-[19px] border border-dashed pointer-events-none"
             />
 
             {/* 상단 가죽 헤더 */}
-            <div className="relative z-20 flex items-center justify-between gap-2 px-1.5 pb-2 shrink-0">
+            <div className="relative z-20 flex items-center justify-between gap-2 px-1.5 pb-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setBookStage('closed')}
@@ -700,7 +781,7 @@ export default function LeatherDiaryCoverOverlay({
                 {authUser?.name ? `${authUser.name} · DIARY` : 'DIARY'}
               </button>
               <div className="flex items-center gap-1.5 shrink-0">
-                <div className="flex items-center gap-1 bg-black/25 px-2 py-1 rounded-full border border-white/10">
+                <div className="flex items-center gap-1 bg-black/30 px-2 py-1 rounded-full border border-white/10">
                   {Object.values(LEATHER_THEMES).map((th) => (
                     <button
                       key={th.id}
@@ -728,24 +809,97 @@ export default function LeatherDiaryCoverOverlay({
               </div>
             </div>
 
-            {/* 순백색 무지 속지 + 속지 우측 모서리 인덱스 탭 */}
-            <div className="relative z-10 flex-1 min-h-0 flex items-stretch">
+            {/* 속지 뭉치(겹쳐진 종이 레이어) + 인덱스 탭 */}
+            <div className="relative z-10 flex-1 min-h-0 flex items-stretch px-0 sm:px-1.5 pb-1">
+              {/* 좌측 겹쳐진 종이 뭉치 단면 (PC/태블릿) */}
               <div
-                onTouchStart={(e) => e.touches.length === 1 && onSwipeStart(e.touches[0].clientX, e.currentTarget)}
-                onTouchMove={(e) => e.touches.length === 1 && onSwipeMove(e.touches[0].clientX)}
-                onTouchEnd={(e) => e.changedTouches?.[0] && onSwipeEnd(e.changedTouches[0].clientX)}
-                onMouseDown={(e) => e.button === 0 && onSwipeStart(e.clientX, e.currentTarget)}
-                onMouseMove={(e) => dragRef.current.active && onSwipeMove(e.clientX)}
-                onMouseUp={(e) => dragRef.current.active && onSwipeEnd(e.clientX)}
-                onMouseLeave={(e) => dragRef.current.active && onSwipeEnd(e.clientX)}
-                style={PLAIN_WHITE_PAPER_STYLE}
-                className="fold-stage relative flex-1 grid grid-cols-1 md:grid-cols-2 rounded-l-[12px] rounded-r-[4px] sm:rounded-r-[10px] overflow-y-auto md:overflow-hidden text-[#1F1F22] shadow-[0_6px_24px_rgba(0,0,0,0.38)] touch-pan-y"
+                className="hidden md:block w-[10px] my-[4px] rounded-l-[6px] shrink-0"
+                style={{
+                  background: 'repeating-linear-gradient(to right, #D7D2C8 0px, #F4F2EC 2px, #E2DDD3 3px)',
+                  boxShadow: '-3px 4px 10px rgba(0,0,0,0.35)'
+                }}
+              />
+
+              {/* 메인 양면 속지 컨테이너 */}
+              <div
+                onTouchStart={handleTouchStart}
+                onTouchMove={handleTouchMove}
+                onTouchEnd={handleTouchEnd}
+                style={{
+                  backgroundColor: '#FFFFFF',
+                  boxShadow:
+                    '0 5px 0 #ECE9E2, 0 9px 0 #DFDBD2, 0 12px 24px rgba(0,0,0,0.45)'
+                }}
+                className="book-3d-stage relative flex-1 grid grid-cols-1 md:grid-cols-2 rounded-[8px] sm:rounded-[6px] overflow-hidden text-[#1F1F22]"
               >
                 <RealisticSixRingSpine />
 
-                {/* 좌측 페이지 (순백색 무지) */}
-                <div className="p-4 sm:p-6 md:pr-10 flex flex-col gap-4 border-b md:border-b-0 md:border-r border-[#EBEBEB] md:overflow-y-auto hide-scrollbar bg-white">
-                  <div className="flex items-center justify-between border-b border-[#EBEBEB] pb-3">
+                {/* ================= 진짜 3D 책장 넘김 리프 (PC/태블릿) ================= */}
+                {leafState.active && (
+                  <div
+                    style={{
+                      transformOrigin: leafState.side === 'right' ? 'left center' : 'right center',
+                      transform: `rotateY(${leafState.angle}deg)`,
+                      transition: leafState.animating ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+                    }}
+                    className={`hidden md:block book-leaf-3d absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
+                      leafState.side === 'right' ? 'left-1/2' : 'left-0'
+                    }`}
+                  >
+                    <div
+                      className="leaf-front absolute inset-0 bg-[#FCFBFA] border border-[#E4E0D8] flex flex-col justify-between p-6"
+                      style={{
+                        boxShadow: 'inset 18px 0 32px rgba(0,0,0,0.12), -6px 0 24px rgba(0,0,0,0.22)'
+                      }}
+                    >
+                      <div className="space-y-3 opacity-35">
+                        <div className="h-3 w-28 bg-[#D4D0C8] rounded" />
+                        <div className="h-px w-full bg-[#E5E2DA]" />
+                        <div className="h-2.5 w-3/4 bg-[#E5E2DA] rounded" />
+                        <div className="h-2.5 w-5/6 bg-[#E5E2DA] rounded" />
+                        <div className="h-2.5 w-2/3 bg-[#E5E2DA] rounded" />
+                      </div>
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background: 'linear-gradient(90deg, rgba(255,255,255,0.5) 0%, transparent 45%, rgba(0,0,0,0.06) 100%)'
+                        }}
+                      />
+                    </div>
+                    <div
+                      className="leaf-back absolute inset-0 bg-[#F7F5F0] border border-[#E4E0D8]"
+                      style={{
+                        boxShadow: 'inset -18px 0 32px rgba(0,0,0,0.14), 6px 0 24px rgba(0,0,0,0.22)'
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* ================= 모바일 전용 3D 한 장 넘김 리프 ================= */}
+                {leafState.active && (
+                  <div
+                    style={{
+                      transformOrigin: leafState.side === 'right' ? 'left center' : 'right center',
+                      transform: `rotateY(${Math.max(-115, Math.min(115, leafState.angle * 0.65))}deg)`,
+                      transition: leafState.animating ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+                    }}
+                    className="md:hidden book-leaf-3d absolute inset-0 z-40 pointer-events-none bg-white border-x border-[#DCD7CE]"
+                  >
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background: 'linear-gradient(90deg, rgba(0,0,0,0.12) 0%, transparent 22%, rgba(0,0,0,0.08) 100%)'
+                      }}
+                    />
+                  </div>
+                )}
+
+                {/* 좌측 페이지 (순백색 무지 + 중앙 제본 안쪽 음영) */}
+                <div
+                  style={{ boxShadow: 'inset -14px 0 22px -12px rgba(0,0,0,0.12)' }}
+                  className="p-4 sm:p-6 md:pr-10 flex flex-col gap-3.5 sm:gap-4 border-b md:border-b-0 md:border-r border-[#EBEBEB] overflow-y-auto hide-scrollbar bg-white"
+                >
+                  <div className="flex items-center justify-between border-b border-[#EBEBEB] pb-2.5 sm:pb-3">
                     <div className="flex items-center gap-2.5">
                       <span style={{ fontFamily: 'Georgia, serif' }} className="text-[34px] sm:text-[38px] font-bold leading-none text-[#B8523A]">
                         {String(dtObj.getDate()).padStart(2, '0')}
@@ -785,10 +939,20 @@ export default function LeatherDiaryCoverOverlay({
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
-                      <button type="button" onClick={() => triggerFoldTurn(1)} className="w-7 h-7 rounded-lg border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] flex items-center justify-center cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => triggerBookFlip(1)}
+                        className="w-8 h-8 rounded-lg border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] flex items-center justify-center cursor-pointer"
+                        title="이전 날짜"
+                      >
                         <ChevronLeft className="w-4 h-4 text-[#52525B]" />
                       </button>
-                      <button type="button" onClick={() => triggerFoldTurn(-1)} className="w-7 h-7 rounded-lg border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] flex items-center justify-center cursor-pointer">
+                      <button
+                        type="button"
+                        onClick={() => triggerBookFlip(-1)}
+                        className="w-8 h-8 rounded-lg border border-[#E4E4E7] bg-white hover:bg-[#F4F4F5] flex items-center justify-center cursor-pointer"
+                        title="다음 날짜"
+                      >
                         <ChevronRight className="w-4 h-4 text-[#52525B]" />
                       </button>
                     </div>
@@ -901,8 +1065,11 @@ export default function LeatherDiaryCoverOverlay({
                   </div>
                 </div>
 
-                {/* 우측 페이지 (순백색 무지) */}
-                <div className="p-4 sm:p-6 md:pl-10 flex flex-col justify-between gap-4 md:overflow-y-auto hide-scrollbar bg-white">
+                {/* 우측 페이지 (순백색 무지 + 중앙 제본 안쪽 음영) */}
+                <div
+                  style={{ boxShadow: 'inset 14px 0 22px -12px rgba(0,0,0,0.12)' }}
+                  className="p-4 sm:p-6 md:pl-10 flex flex-col justify-between gap-4 overflow-y-auto hide-scrollbar bg-white"
+                >
                   <div className="space-y-4">
                     <div className="space-y-1.5">
                       <span className="text-[11px] font-mono font-bold tracking-wider text-[#71717A] block">
@@ -1013,57 +1180,18 @@ export default function LeatherDiaryCoverOverlay({
                     </div>
                   </div>
                 </div>
-
-                {/* PC/태블릿: 중앙 6공 링 기준 양면 폴드 넘김 */}
-                {foldProgress !== 0 && (
-                  <div
-                    style={{
-                      transformOrigin: foldProgress < 0 ? 'left center' : 'right center',
-                      transform: `rotateY(${foldAngle}deg)`,
-                      transition: isDragging ? 'none' : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)'
-                    }}
-                    className={`hidden md:block fold-leaf absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
-                      foldProgress < 0 ? 'left-1/2' : 'left-0'
-                    }`}
-                  >
-                    <div
-                      style={{
-                        ...PLAIN_WHITE_PAPER_STYLE,
-                        boxShadow: `inset ${foldProgress < 0 ? '28px' : '-28px'} 0 42px rgba(0,0,0,${foldShadeOpacity})`
-                      }}
-                      className="fold-face absolute inset-0 border border-[#E4E4E7]"
-                    >
-                      <div
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `linear-gradient(${foldProgress < 0 ? '90deg' : '270deg'}, rgba(255,255,255,${foldShadeOpacity * 1.1}) 0%, transparent 45%)`
-                        }}
-                      />
-                    </div>
-                    <div
-                      style={{
-                        ...PLAIN_WHITE_PAPER_STYLE,
-                        boxShadow: `inset ${foldProgress < 0 ? '-28px' : '28px'} 0 42px rgba(0,0,0,${foldShadeOpacity})`
-                      }}
-                      className="fold-face-back absolute inset-0 border border-[#E4E4E7]"
-                    />
-                  </div>
-                )}
-
-                {/* 모바일 전용: 전체 1장 통째로 부드럽게 넘김 */}
-                {foldProgress !== 0 && (
-                  <div
-                    style={{
-                      transform: `translateX(${foldProgress * 100}%)`,
-                      transition: isDragging ? 'none' : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)',
-                      boxShadow: '0 0 32px rgba(0,0,0,0.22)'
-                    }}
-                    className="md:hidden absolute inset-0 z-40 bg-white pointer-events-none border-x border-[#E4E4E7]"
-                  />
-                )}
               </div>
 
-              {/* 속지 우측 모서리에 정확히 부착된 5색 견출지 (모바일 슬림 · PC 표준) */}
+              {/* 우측 겹쳐진 종이 뭉치 단면 (PC/태블릿) */}
+              <div
+                className="hidden md:block w-[10px] my-[4px] rounded-r-[6px] shrink-0"
+                style={{
+                  background: 'repeating-linear-gradient(to right, #F4F2EC 0px, #E2DDD3 2px, #D7D2C8 3px)',
+                  boxShadow: '3px 4px 10px rgba(0,0,0,0.35)'
+                }}
+              />
+
+              {/* 속지 우측 모서리 인덱스 탭 */}
               <div className="flex flex-col justify-center gap-1 -ml-[1px] z-20 py-6">
                 {INDEX_TABS.map((tab) => (
                   <button

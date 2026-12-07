@@ -1430,18 +1430,30 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
     buildPayloadRef.current = buildMyPayload;
   }, [buildMyPayload]);
 
+  const syncTimerRef = useRef(null);
   const syncRemotePeersState = useCallback(() => {
-    const now = Date.now();
-    setRemotePeers(Object.values(peersMapRef.current).filter((p) => p && p.clientId !== clientIdRef.current && now - (p.ts || now) < 18000));
+    if (syncTimerRef.current) return;
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      const now = Date.now();
+      setRemotePeers(
+        Object.values(peersMapRef.current)
+          .filter((p) => p && p.clientId !== clientIdRef.current && now - (p.ts || now) < 20000)
+          .slice(0, 25)
+      );
+    }, 220);
   }, []);
 
-  const broadcastMyState = useCallback((override = {}) => {
+  // ★ 이동 시에는 가벼운 broadcast만 전송, 입장/아바타변경 시에만 track 사용
+  const broadcastMyState = useCallback((override = {}, forceTrack = false) => {
     const payload = buildPayloadRef.current(override);
     if (channelRef.current) {
-      channelRef.current.track(payload).catch(() => {});
+      if (forceTrack) channelRef.current.track(payload).catch(() => {});
       channelRef.current.send({ type: 'broadcast', event: 'player_sync', payload }).catch(() => {});
     }
-    if (localBcRef.current) { try { localBcRef.current.postMessage({ type: 'player_sync', payload }); } catch (_) {} }
+    if (localBcRef.current) {
+      try { localBcRef.current.postMessage({ type: 'player_sync', payload }); } catch (_) {}
+    }
   }, []);
 
   useEffect(() => {
@@ -1472,10 +1484,24 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
         });
         syncRemotePeersState();
       })
-      .on('presence', { event: 'leave' }, ({ key }) => { if (key && peersMapRef.current[key]) { delete peersMapRef.current[key]; syncRemotePeersState(); } })
-      .on('broadcast', { event: 'player_sync' }, ({ payload }) => { if (payload && payload.clientId !== clientIdRef.current) { peersMapRef.current[payload.clientId] = { ...payload, ts: Date.now() }; syncRemotePeersState(); } })
-      .on('broadcast', { event: 'holy_blessing' }, ({ payload }) => { if (!payload) return; playHolyBlessingSound(); setHolyLightEvent(payload); setTimeout(() => setHolyLightEvent(null), 7000); })
-      .on('broadcast', { event: 'guestbook_new' }, ({ payload }) => { if (payload) setGuestbookList((prev) => [payload, ...prev.slice(0, 19)]); })
+      .on('presence', { event: 'leave' }, ({ key }) => {
+        if (key && peersMapRef.current[key]) { delete peersMapRef.current[key]; syncRemotePeersState(); }
+      })
+      .on('broadcast', { event: 'player_sync' }, ({ payload }) => {
+        if (payload && payload.clientId !== clientIdRef.current) {
+          peersMapRef.current[payload.clientId] = { ...payload, ts: Date.now() };
+          syncRemotePeersState();
+        }
+      })
+      .on('broadcast', { event: 'holy_blessing' }, ({ payload }) => {
+        if (!payload) return;
+        playHolyBlessingSound();
+        setHolyLightEvent(payload);
+        setTimeout(() => setHolyLightEvent(null), 7000);
+      })
+      .on('broadcast', { event: 'guestbook_new' }, ({ payload }) => {
+        if (payload) setGuestbookList((prev) => [payload, ...prev.slice(0, 19)]);
+      })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
           const initPayload = buildPayloadRef.current();
@@ -1484,16 +1510,20 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
         }
       });
 
+    // ★ 하트비트 1.8초 -> 4.5초로 완화 (20명 동시 접속 시 트래픽 60% 절감)
     const heartbeat = setInterval(() => {
+      if (document.hidden) return;
       const payload = buildPayloadRef.current();
       if (channelRef.current) channelRef.current.send({ type: 'broadcast', event: 'player_sync', payload }).catch(() => {});
-      if (localBcRef.current) { try { localBcRef.current.postMessage({ type: 'player_sync', payload }); } catch (_) {} }
       syncRemotePeersState();
-    }, 1800);
+    }, 4500);
 
     return () => {
       clearInterval(heartbeat);
-      if (localBcRef.current) { try { localBcRef.current.postMessage({ type: 'player_leave', payload: { clientId: clientIdRef.current } }); localBcRef.current.close(); } catch (_) {} }
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      if (localBcRef.current) {
+        try { localBcRef.current.postMessage({ type: 'player_leave', payload: { clientId: clientIdRef.current } }); localBcRef.current.close(); } catch (_) {}
+      }
       supabase.removeChannel(channel);
       channelRef.current = null;
     };
@@ -1591,7 +1621,7 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
     const found = ZONES_1F.find((z) => Math.hypot(px - z.pos[0], pz - z.pos[2]) < 1.35) || null;
     setActiveZone((prev) => (prev?.id === found?.id ? prev : found));
     const now = Date.now();
-    if (now - lastSyncTimeRef.current > 150) { lastSyncTimeRef.current = now; broadcastMyState(); }
+    if (now - lastSyncTimeRef.current > 280) { lastSyncTimeRef.current = now; broadcastMyState(); }
   }, [broadcastMyState]);
 
   const darkPillStyle = { backgroundColor: 'rgba(24, 24, 27, 0.90)', color: '#FFFFFF', borderColor: 'rgba(255, 255, 255, 0.16)' };
@@ -1734,9 +1764,9 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
 
       {/* 4. 고해상도 스튜디오 HDRI 유광 반사 3D 캔버스 */}
       <Canvas
-        shadows
-        dpr={[1, 2]}
-        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
+        shadows={!isMobile}
+        dpr={isMobile ? [1, 1.25] : [1, 1.5]}
+        gl={{ antialias: !isMobile, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
         <color attach="background" args={['#E9EDF2']} />
         <PerspectiveCamera makeDefault position={[-2.2, 11.8, 12.2]} fov={36} near={0.1} far={220} />

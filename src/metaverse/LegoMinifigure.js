@@ -623,15 +623,23 @@ export default function LegoMinifigure({
   const isTalking = Boolean(speechBubbleText);
   const faceExpression = isPraying ? 'pray' : isHappy ? 'happy' : isTalking ? 'talk' : 'normal';
 
-  const faceTex = useMemo(
-    () => makeLegoFaceTexture({ isFemale, expression: faceExpression, hasSunglasses }),
-    [isFemale, faceExpression, hasSunglasses]
-  );
+  const faceTex = useMemo(() => {
+    const key = `f_${isFemale}_${faceExpression}_${hasSunglasses}`;
+    if (!window.__LEGO_FACE_CACHE__) window.__LEGO_FACE_CACHE__ = new Map();
+    if (!window.__LEGO_FACE_CACHE__.has(key)) {
+      window.__LEGO_FACE_CACHE__.set(key, makeLegoFaceTexture({ isFemale, expression: faceExpression, hasSunglasses }));
+    }
+    return window.__LEGO_FACE_CACHE__.get(key);
+  }, [isFemale, faceExpression, hasSunglasses]);
 
-  const torsoPrintTex = useMemo(
-    () => makeLegoTorsoPrintTexture({ shirtColor, isFemale }),
-    [shirtColor, isFemale]
-  );
+  const torsoPrintTex = useMemo(() => {
+    const key = `t_${shirtColor}_${isFemale}`;
+    if (!window.__LEGO_TORSO_CACHE__) window.__LEGO_TORSO_CACHE__ = new Map();
+    if (!window.__LEGO_TORSO_CACHE__.has(key)) {
+      window.__LEGO_TORSO_CACHE__.set(key, makeLegoTorsoPrintTexture({ shirtColor, isFemale }));
+    }
+    return window.__LEGO_TORSO_CACHE__.get(key);
+  }, [shirtColor, isFemale]);
 
   useEffect(() => () => { faceTex.dispose(); }, [faceTex]);
   useEffect(() => () => { torsoPrintTex.dispose(); }, [torsoPrintTex]);

@@ -54,6 +54,7 @@ import {
   splitPericopeAndVerse
 } from '../pages/Bible';
 import { RealisticSixRingSpine } from './LeatherDiaryCoverOverlay';
+import DiaryStickerBook from './DiaryStickerBook';
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
@@ -822,11 +823,10 @@ export default function ThanksDiaryBook({
     try { return localStorage.getItem('thanks_book_large_font') === '1'; } catch { return false; }
   });
   const [paperStyle, setPaperStyle] = useState(() => {
-    try { return localStorage.getItem('thanks_book_paper_style') || 'grid'; } catch { return 'grid'; }
+    try { return localStorage.getItem('thanks_book_paper_style') || 'white'; } catch { return 'white'; }
   });
-  const [flipState, setFlipState] = useState('');
-  const [foldProgress, setFoldProgress] = useState(0); // -1(다음) ~ 0 ~ +1(이전)
-  const [isFoldDragging, setIsFoldDragging] = useState(false);
+  const [leafState, setLeafState] = useState({ active: false, side: 'right', angle: 0, animating: false });
+  const flipLockRef = useRef(false);
   const foldDragRef = useRef({ active: false, startX: 0, startY: 0, width: 320, axis: null });
   const [purposeFilter, setPurposeFilter] = useState('all');
   const [toastMsg, setToastMsg] = useState('');
@@ -1947,83 +1947,145 @@ export default function ThanksDiaryBook({
     }
     setSelectedStickerId(null);
   };
-// ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
-// ==================== PART 2 시작 ====================
 
   // =====================================================================
   // 10. 네비게이션 · 키보드 단축키 · 성경/기도/일정 · 5년 기록 · 월간 리포트
   // =====================================================================
   const handleFlipPage = useCallback(
     (deltaOrYmd) => {
-      if (flipState) return;
+      if (flipLockRef.current) return;
       const isDirect = typeof deltaOrYmd === 'string';
       const nextYmd = isDirect ? deltaOrYmd : addDaysToYmd(currentDate, deltaOrYmd);
       if (nextYmd === currentDate) return;
-      const dir = nextYmd > currentDate ? 'next' : 'prev';
-      setFlipState(dir);
-      setIsFoldDragging(false);
-      setFoldProgress(dir === 'next' ? -1 : 1);
+
+      flipLockRef.current = true;
+      const isNext = nextYmd > currentDate;
+      const side = isNext ? 'right' : 'left';
+
+      setLeafState({ active: true, side, angle: 0, animating: false });
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setLeafState({ active: true, side, angle: isNext ? -180 : 180, animating: true });
+        });
+      });
+
       setTimeout(() => setCurrentDate(nextYmd), 210);
       setTimeout(() => {
-        setFlipState('');
-        setFoldProgress(0);
-      }, 430);
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+        flipLockRef.current = false;
+      }, 450);
     },
-    [flipState, currentDate]
+    [currentDate]
   );
+
+  const handleJumpMonth = useCallback(
+    (targetMonthNum) => {
+      const [y] = currentDate.split('-').map(Number);
+      const nextYmd = `${y}-${String(targetMonthNum).padStart(2, '0')}-01`;
+      handleFlipPage(nextYmd);
+    },
+    [currentDate, handleFlipPage]
+  );
+
+  const handleShiftMonth = useCallback(
+    (deltaMonth) => {
+      const [y, m] = currentDate.split('-').map(Number);
+      const dt = new Date(y, m - 1 + deltaMonth, 1);
+      const nextYmd = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-01`;
+      handleFlipPage(nextYmd);
+    },
+    [currentDate, handleFlipPage]
+  );
+
+  const isInteractiveTarget = (el) => {
+    if (!el || typeof el.closest !== 'function') return false;
+    return Boolean(el.closest('input, textarea, select, button, label, a, canvas'));
+  };
 
   const handlePageTouchStart = (e) => {
     if (viewMode === 'sketch' || (viewMode === 'monthly' && monthlyInteractMode === 'draw')) return;
-    if (draggingSticker || draggingMonthlySticker || flipState) return;
-    const isTouch = Boolean(e.touches);
-    if (isTouch && e.touches.length !== 1) return;
-    const tag = e.target?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'CANVAS') return;
-    const clientX = isTouch ? e.touches[0].clientX : e.clientX;
-    const clientY = isTouch ? e.touches[0].clientY : e.clientY;
+    if (draggingSticker || draggingMonthlySticker || flipLockRef.current) return;
+    if (!e.touches || e.touches.length !== 1 || isInteractiveTarget(e.target)) {
+      foldDragRef.current.active = false;
+      return;
+    }
+    const t0 = e.touches[0];
     const w = spreadContainerRef.current?.getBoundingClientRect().width || window.innerWidth;
-    foldDragRef.current = { active: true, startX: clientX, startY: clientY, width: Math.max(200, w * 0.45), axis: null };
+    foldDragRef.current = { active: true, startX: t0.clientX, startY: t0.clientY, width: Math.max(200, w * 0.55), axis: null };
   };
 
   const handlePageTouchMove = (e) => {
     const st = foldDragRef.current;
-    if (!st.active) return;
-    const isTouch = Boolean(e.touches);
-    if (isTouch && e.touches.length !== 1) return;
-    const clientX = isTouch ? e.touches[0].clientX : e.clientX;
-    const clientY = isTouch ? e.touches[0].clientY : e.clientY;
-    const dx = clientX - st.startX;
-    const dy = clientY - st.startY;
+    if (!st.active || !e.touches || e.touches.length !== 1) return;
+    const t0 = e.touches[0];
+    const dx = t0.clientX - st.startX;
+    const dy = t0.clientY - st.startY;
 
     if (!st.axis) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      st.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      if (Math.abs(dy) >= Math.abs(dx) * 0.7) {
+        st.axis = 'y';
+        st.active = false;
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+        return;
+      }
+      st.axis = 'x';
     }
-    if (st.axis !== 'x') return;
 
-    setIsFoldDragging(true);
-    setFoldProgress(Math.max(-1, Math.min(1, dx / st.width)));
+    if (st.axis === 'x') {
+      const prog = Math.max(-0.92, Math.min(0.92, dx / st.width));
+      setLeafState({
+        active: true,
+        side: prog < 0 ? 'right' : 'left',
+        angle: prog * 180,
+        animating: false
+      });
+    }
   };
 
   const handlePageTouchEnd = (e) => {
     const st = foldDragRef.current;
     if (!st.active) return;
     st.active = false;
-    setIsFoldDragging(false);
 
     if (st.axis !== 'x') {
-      setFoldProgress(0);
+      setLeafState({ active: false, side: 'right', angle: 0, animating: false });
       return;
     }
 
-    const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
-    const prog = (clientX - st.startX) / st.width;
-    if (Math.abs(prog) > 0.16) {
-      const dir = prog < 0 ? 1 : -1;
-      if (viewMode === 'monthly') handleShiftMonth(dir);
-      else if (viewMode === 'daily') handleFlipPage(dir);
+    const endTouch = e.changedTouches?.[0];
+    const prog = endTouch ? (endTouch.clientX - st.startX) / st.width : 0;
+
+    if (Math.abs(prog) > 0.18) {
+      flipLockRef.current = true;
+      const isNext = prog < 0;
+      const delta = isNext ? 1 : -1;
+      setLeafState({
+        active: true,
+        side: isNext ? 'right' : 'left',
+        angle: isNext ? -180 : 180,
+        animating: true
+      });
+
+      setTimeout(() => {
+        if (viewMode === 'monthly') {
+          const [y, m] = currentDate.split('-').map(Number);
+          const dt = new Date(y, m - 1 + delta, 1);
+          setCurrentDate(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-01`);
+        } else {
+          setCurrentDate(addDaysToYmd(currentDate, delta));
+        }
+      }, 160);
+
+      setTimeout(() => {
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+        flipLockRef.current = false;
+      }, 380);
     } else {
-      setFoldProgress(0);
+      setLeafState((prev) => ({ ...prev, angle: 0, animating: true }));
+      setTimeout(() => {
+        setLeafState({ active: false, side: 'right', angle: 0, animating: false });
+      }, 260);
     }
   };
 
@@ -2752,45 +2814,54 @@ export default function ThanksDiaryBook({
                 : `h-fit lg:h-full rounded-l-xl border-y border-l ${hairline} lg:overflow-hidden`
             }`}
           >
-            {/* 아이폰 폴드(Fold) 3D 힌지 페이지 넘김 리프 */}
-            {foldProgress !== 0 && viewMode !== 'sketch' && (() => {
-              const foldAbs = Math.abs(foldProgress);
-              const foldShade = Math.sin(foldAbs * Math.PI) * 0.36;
-              return (
+            {/* PC/태블릿: 중앙 6공 링 기준 실제 3D 책장 넘김 */}
+            {leafState.active && viewMode !== 'sketch' && (
+              <div
+                style={{
+                  transformOrigin: leafState.side === 'right' ? 'left center' : 'right center',
+                  transform: `rotateY(${leafState.angle}deg)`,
+                  transition: leafState.animating ? 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+                }}
+                className={`hidden md:block paper-leaf-3d absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
+                  leafState.side === 'right' ? 'left-1/2' : 'left-0'
+                }`}
+              >
                 <div
                   style={{
-                    transformOrigin: foldProgress < 0 ? 'left center' : 'right center',
-                    transform: `rotateY(${foldProgress * 180}deg)`,
-                    transition: isFoldDragging ? 'none' : 'transform 420ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    ...paperInlineStyle,
+                    boxShadow: 'inset 18px 0 32px rgba(0,0,0,0.12), -6px 0 24px rgba(0,0,0,0.22)'
                   }}
-                  className={`paper-leaf-3d absolute inset-y-0 w-1/2 z-40 pointer-events-none ${
-                    foldProgress < 0 ? 'left-1/2' : 'left-0'
-                  }`}
+                  className="leaf-face absolute inset-0 border border-black/10"
                 >
                   <div
+                    className="absolute inset-0 pointer-events-none"
                     style={{
-                      ...paperInlineStyle,
-                      boxShadow: `inset ${foldProgress < 0 ? '32px' : '-32px'} 0 44px rgba(0,0,0,${foldShade})`
+                      background: 'linear-gradient(90deg, rgba(255,255,255,0.45) 0%, transparent 45%, rgba(0,0,0,0.06) 100%)'
                     }}
-                    className="leaf-face absolute inset-0 border border-black/10"
-                  >
-                    <div
-                      className="absolute inset-0 pointer-events-none"
-                      style={{
-                        background: `linear-gradient(${foldProgress < 0 ? '90deg' : '270deg'}, rgba(255,255,255,${foldShade * 1.15}) 0%, transparent 45%)`
-                      }}
-                    />
-                  </div>
-                  <div
-                    style={{
-                      ...paperInlineStyle,
-                      boxShadow: `inset ${foldProgress < 0 ? '-32px' : '32px'} 0 44px rgba(0,0,0,${foldShade})`
-                    }}
-                    className="leaf-face-back absolute inset-0 border border-black/10"
                   />
                 </div>
-              );
-            })()}
+                <div
+                  style={{
+                    ...paperInlineStyle,
+                    boxShadow: 'inset -18px 0 32px rgba(0,0,0,0.14), 6px 0 24px rgba(0,0,0,0.22)'
+                  }}
+                  className="leaf-face-back absolute inset-0 border border-black/10"
+                />
+              </div>
+            )}
+
+            {/* 모바일 전용: 한 장 전체가 왼쪽 축 기준으로 부드럽게 넘김 */}
+            {leafState.active && viewMode !== 'sketch' && (
+              <div
+                style={{
+                  ...paperInlineStyle,
+                  transformOrigin: leafState.side === 'right' ? 'left center' : 'right center',
+                  transform: `rotateY(${Math.max(-115, Math.min(115, leafState.angle * 0.65))}deg)`,
+                  transition: leafState.animating ? 'transform 360ms cubic-bezier(0.22, 1, 0.36, 1)' : 'none'
+                }}
+                className="md:hidden paper-leaf-3d absolute inset-0 z-40 pointer-events-none border-x border-black/10"
+              />
+            )}
 
             {/* VIEW A: 먼슬리 다꾸 보드 */}
             {viewMode === 'monthly' && (
@@ -3629,29 +3700,11 @@ export default function ThanksDiaryBook({
         </div>
       )}
 
-      {/* 커스텀 스티커 보관함 바텀 드로어 */}
-      {showStickerDrawer && (
-        <div className={`shrink-0 border-t ${hairline} ${barBg} p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 space-y-2`}>
-          <div className="max-w-[1520px] mx-auto flex items-center justify-between gap-2">
-            <span className="text-[12px] font-bold truncate">나만의 커스텀 스티커 (PNG/사진 · Ctrl+V · 360° 회전)</span>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button type="button" onClick={() => stickerInputRef.current?.click()} className="px-3 py-1 rounded-lg bg-[#4A6B53] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"><Plus className="w-3.5 h-3.5" /> 스티커 추가</button>
-              <button type="button" onClick={() => setShowStickerDrawer(false)} className={`p-1 rounded-lg ${subtleBg} cursor-pointer`}><X className="w-4 h-4" /></button>
-            </div>
-          </div>
-          <div className="max-w-[1520px] mx-auto flex items-center gap-2 overflow-x-auto hide-scrollbar pb-1">
-            {stickerLibrary.length === 0 ? (
-              <p className={`text-[12px] ${txtSub} py-1.5`}>배경이 투명한 PNG나 원하는 이미지를 등록해 나만의 스티커팩을 만들어보세요.</p>
-            ) : (
-              stickerLibrary.map((stk) => (
-                <button key={stk.id} type="button" onClick={() => placeStickerOnPage(stk.src)} className={`w-14 h-14 rounded-xl border ${hairline} ${subtleBg} p-1 shrink-0 overflow-hidden cursor-pointer hover:border-[#B8523A]`}>
-                  <img src={stk.src} alt="" className="w-full h-full object-contain" />
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+      <DiaryStickerBook
+        isOpen={showStickerDrawer}
+        onClose={() => setShowStickerDrawer(false)}
+        onSelectSticker={placeStickerOnPage}
+      />
 
       {/* 원어 단어카드 상세 팝업 */}
       {selectedWordCard && (

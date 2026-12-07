@@ -715,7 +715,7 @@ export default function Mcheyne({
   const audioChunksRef = useRef([]);
 
   const [isFocusMode, setIsFocusMode] = useState(true);
-  const [viewMode, setViewMode] = useState('split');
+  const [viewMode, setViewMode] = useState('single');
   const [fontSizeLevel, setFontSizeLevel] = useState(1);
   const [noteContent, setNoteContent] = useState(currDay?.mcheyneNote || '');
 
