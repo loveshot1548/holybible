@@ -1,4 +1,4 @@
-// src/pages/Cell.js (PART 1 — Strict Cell Isolation · Owner Shared Feed for 김수연/모하나 · Auto-Sync Thanks/Prayer · Weekly Auto-Archive)
+// src/pages/Cell.js (Fixed safeLocalSet Recursion · Deduplicated Auto-Import · No Top Toast · Gratitude Feed Crash Fix · Strict Cell Isolation)
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -60,11 +60,59 @@ const decryptField = (cipherText) => {
   }
   return cipherText;
 };
+
+// ★ 무한 재귀 버그 수정 + 모바일 localStorage 용량 초과 자동 복구
 const safeLocalSet = (key, val) => {
   try {
-    safeLocalSet(key, val);
-  } catch (_) {}
+    localStorage.setItem(key, val);
+  } catch (_) {
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (
+          k.startsWith('thanks_book_sketch_') ||
+          k.startsWith('thanks_book_monthly_draw_') ||
+          k.startsWith('thanks_book_photo_')
+        ) {
+          localStorage.removeItem(k);
+        }
+      });
+      localStorage.setItem(key, val);
+    } catch (__) {}
+  }
 };
+
+// ★ 중복 줄 자동 정리 유틸 (기존 중복 감사제목 자동 클린업)
+const dedupeLines = (text) => {
+  if (!text || typeof text !== 'string') return '';
+  const seen = new Set();
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line || seen.has(line)) return false;
+      seen.add(line);
+      return true;
+    })
+    .join('\n');
+};
+
+const dedupeFeedItems = (list) => {
+  if (!Array.isArray(list)) return [];
+  const seenKey = new Set();
+  const result = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item) continue;
+    const text = decryptField(item.text || '').trim();
+    if (!text) continue;
+    const sig = `${item.name || ''}::${item.date || ''}::${text}`;
+    if (seenKey.has(sig)) continue;
+    seenKey.add(sig);
+    result.push({ ...item, text });
+  }
+  return result;
+};
+
 const formatDateYmd = (dt) =>
   `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 
@@ -123,11 +171,12 @@ export default function Cell({
   const [selectedHistoryItem, setSelectedHistoryItem] = useState(null);
   const [subView, setSubView] = useState('main');
   const [syncTick, setSyncTick] = useState(0);
-  const [toastMsg, setToastMsg] = useState('');
+  const [bottomToast, setBottomToast] = useState('');
 
-  const showToast = useCallback((msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2500);
+  // 상단 알림 팝업 제거 — 사용자가 직접 버튼(복사/제출 등)을 누른 경우에만 하단에 짧게 표시
+  const showActionNotice = useCallback((msg) => {
+    setBottomToast(msg);
+    setTimeout(() => setBottomToast(''), 2000);
   }, []);
 
   const safeGetArr = useCallback(
@@ -239,11 +288,11 @@ export default function Cell({
   );
 
   const isUnassignedCell = !isLeadershipView && (!targetCellName || targetCellName === '목장 미배정');
-  
+
+  // ★ 전용 공유 뷰어: 김수연 · 모하나만 정신동의 기도/감사를 추가 열람
   const isSpecialViewer = userName === '김수연' || userName === '모하나';
   const [ownerSharedFeed, setOwnerSharedFeed] = useState({ prayers: [], gratitudes: [] });
 
-  // 김수연 · 모하나 접속 시 정신동 기도·감사 상시 자연 로드
   useEffect(() => {
     if (!supabase || !isSpecialViewer) return;
     let alive = true;
@@ -268,7 +317,7 @@ export default function Cell({
     };
   }, [isSpecialViewer, syncTick]);
 
-  // 정신동 작성 시 기도·감사를 공유 피드에 자동 미러링
+  // 정신동 작성 시 기도·감사를 김수연·모하나 전용 피드에만 미러링 (일반 성도 비공개)
   const mirrorOwnerShare = useCallback(
     async (type, item) => {
       if (!supabase || userName !== '정신동') return;
@@ -280,8 +329,8 @@ export default function Cell({
           .maybeSingle();
         const prev = data?.data || { prayers: [], gratitudes: [] };
         const next = {
-          prayers: type === 'prayer' ? [item, ...(prev.prayers || [])].slice(0, 40) : prev.prayers || [],
-          gratitudes: type === 'gratitude' ? [item, ...(prev.gratitudes || [])].slice(0, 40) : prev.gratitudes || []
+          prayers: type === 'prayer' ? [item, ...(prev.prayers || []).filter((x) => x?.id !== item.id)].slice(0, 40) : prev.prayers || [],
+          gratitudes: type === 'gratitude' ? [item, ...(prev.gratitudes || []).filter((x) => x?.id !== item.id)].slice(0, 40) : prev.gratitudes || []
         };
         await supabase.from('cell_groups').upsert([{ group_name: '__shared_owner_feed__', data: next }]);
       } catch (_) {}
@@ -296,14 +345,14 @@ export default function Cell({
     () => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(date, weekOffset)),
     [currentWeek, weekOffset, date]
   );
-  // 현재 활성 목장명 저장 (기도보관함 전송 대상 자동 매칭용)
+
   useEffect(() => {
     if (!isUnassignedCell && targetCellName && targetCellName !== '리더십 연합') {
       safeLocalSet('active_cell_name', targetCellName);
     }
   }, [isUnassignedCell, targetCellName]);
 
-  // 기도보관함에서 전송된 기도제목 자동 수신 → 현재 목장/주차 기도 보드에 적재
+  // ★ 기도보관함에서 전송된 기도제목 1회성 안전 수신 (중복 차단 · 상단 팝업 없음)
   useEffect(() => {
     if (isUnassignedCell) return;
     try {
@@ -312,15 +361,14 @@ export default function Cell({
 
       const importedKey = `cell_imported_prayer_ids_${scopeKey}`;
       const importedIds = new Set(JSON.parse(localStorage.getItem(importedKey) || '[]'));
-      const newlyArrived = rawIncoming.filter((item) => item && item.id && !importedIds.has(item.id));
-      if (newlyArrived.length === 0) return;
-
       const toAdd = [];
-      newlyArrived.forEach((item) => {
+
+      rawIncoming.forEach((item) => {
+        if (!item || !item.id || importedIds.has(item.id)) return;
         const plain = decryptField(item.text || '').trim();
         if (!plain) return;
         importedIds.add(item.id);
-        toAdd.push({
+        const entry = {
           id: item.id,
           name: item.name || userName,
           text: plain,
@@ -329,26 +377,38 @@ export default function Cell({
           scopeKey,
           author: item.name || userName,
           answered: false
-        });
+        };
+        toAdd.push(entry);
+        if (entry.name === '정신동') mirrorOwnerShare('prayer', entry);
       });
 
+      // 처리 완료 즉시 큐 비우기 → 재진입 시 절대 재등록되지 않음
+      safeLocalSet('cell_incoming_prayers', '[]');
+      safeLocalSet(importedKey, JSON.stringify(Array.from(importedIds).slice(-200)));
+
       if (toAdd.length > 0) {
-        safeLocalSet(importedKey, JSON.stringify(Array.from(importedIds).slice(-200)));
         const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
-        const mergedPrayers = [...toAdd, ...safeGetArr(localGlobal.groupPrayers)];
-        safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: mergedPrayers }));
-        if (handleUpdateCell) {
-          handleUpdateCell((prev) => ({
-            ...prev,
-            groupPrayers: [...toAdd, ...safeGetArr(prev.groupPrayers)]
-          }));
+        const existingPrayers = safeGetArr(localGlobal.groupPrayers);
+        const existingIds = new Set(existingPrayers.map((p) => p?.id));
+        const filteredNew = toAdd.filter((x) => !existingIds.has(x.id));
+
+        if (filteredNew.length > 0) {
+          const mergedPrayers = [...filteredNew, ...existingPrayers];
+          safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: mergedPrayers }));
+          if (handleUpdateCell) {
+            handleUpdateCell((prev) => {
+              const prevList = safeGetArr(prev.groupPrayers);
+              const prevIds = new Set(prevList.map((p) => p?.id));
+              const addList = filteredNew.filter((x) => !prevIds.has(x.id));
+              return { ...prev, groupPrayers: [...addList, ...prevList] };
+            });
+          }
+          setSyncTick((p) => p + 1);
         }
-        setSyncTick((p) => p + 1);
-        showToast(`기도보관함에서 전송된 기도제목 ${toAdd.length}건이 등록되었습니다.`);
       }
     } catch (_) {}
-  }, [isUnassignedCell, scopeKey, userName, date, currentWeek.fullRange, syncTick, handleUpdateCell, safeGetArr, showToast]);
-  
+  }, [isUnassignedCell, scopeKey, userName, date, currentWeek.fullRange, syncTick, handleUpdateCell, safeGetArr, mirrorOwnerShare]);
+
   const [selectedMemberForPrayer, setSelectedMemberForPrayer] = useState('');
   const [adminPrayerInput, setAdminPrayerInput] = useState('');
   useEffect(() => {
@@ -374,21 +434,35 @@ export default function Cell({
     if (currDay?.thanksDeclarations && Array.isArray(currDay.thanksDeclarations)) {
       list.push(...currDay.thanksDeclarations.filter(Boolean));
     }
-    return list.join('\n').trim();
+    return dedupeLines(list.join('\n'));
   }, [currDay]);
 
   const draftKey = `cell_draft_v3_${userName}_${scopeKey}_${selectedWeek.fullRange}`;
   const [drafts, setDrafts] = useState({ wordShare: '', thanksShare: '', prayerReq: '', shareToBoard: false });
 
+  // 드래프트 로드 시 기존에 중복 복사되어 있던 감사제목도 자동으로 1줄씩 깔끔하게 정리
   useEffect(() => {
     try {
       const saved = localStorage.getItem(draftKey);
       if (saved) {
-        setDrafts(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        const cleanedThanks = dedupeLines(parsed.thanksShare || '');
+        const next = {
+          wordShare: parsed.wordShare || '',
+          thanksShare: cleanedThanks,
+          prayerReq: parsed.prayerReq || '',
+          shareToBoard: Boolean(parsed.shareToBoard)
+        };
+        setDrafts(next);
+        if (cleanedThanks !== (parsed.thanksShare || '')) {
+          safeLocalSet(draftKey, JSON.stringify(next));
+        }
       } else {
         setDrafts({ wordShare: '', thanksShare: '', prayerReq: '', shareToBoard: false });
       }
-    } catch (_) {}
+    } catch (_) {
+      setDrafts({ wordShare: '', thanksShare: '', prayerReq: '', shareToBoard: false });
+    }
   }, [draftKey]);
 
   const handleDraftChange = useCallback(
@@ -475,12 +549,17 @@ export default function Cell({
     }
     try {
       const savedFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
-      setGratitudeFeed(Array.isArray(savedFeed) ? savedFeed : []);
+      const cleaned = dedupeFeedItems(savedFeed);
+      setGratitudeFeed(cleaned);
+      if (Array.isArray(savedFeed) && cleaned.length !== savedFeed.length) {
+        safeLocalSet(feedStorageKey, JSON.stringify(cleaned));
+      }
     } catch (_) {
       setGratitudeFeed([]);
     }
   }, [isUnassignedCell, feedStorageKey, syncTick]);
 
+  // ★ 외부 감사제목 수신: 1회만 반영 + 즉시 큐 삭제 + 중복 차단 + 상단 알림 팝업 없음
   useEffect(() => {
     if (isUnassignedCell) return;
     try {
@@ -489,46 +568,58 @@ export default function Cell({
 
       const importedIdsKey = `cell_imported_thanks_ids_${scopeKey}`;
       const importedIds = new Set(JSON.parse(localStorage.getItem(importedIdsKey) || '[]'));
-      const newlyArrived = rawShared.filter((item) => item && item.id && !importedIds.has(item.id));
-      if (newlyArrived.length === 0) return;
 
-      const existingFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
+      const existingFeed = dedupeFeedItems(JSON.parse(localStorage.getItem(feedStorageKey) || '[]'));
+      const existingTextSet = new Set(existingFeed.map((f) => (f.text || '').trim()));
       const newFeedItems = [];
       const newDraftLines = [];
 
-      newlyArrived.forEach((item) => {
+      rawShared.forEach((item) => {
+        if (!item) return;
+        const itemId = item.id || `${item.date || date}_${item.text || ''}`;
+        if (importedIds.has(itemId)) return;
+        importedIds.add(itemId);
+
         const plain = decryptField(item.text || '').trim();
         if (!plain) return;
-        importedIds.add(item.id);
-        newFeedItems.push({
-          id: `imp_${item.id}`,
-          name: item.writer || userName,
-          text: plain,
-          date: item.date || date,
-          weekRange: currentWeek.fullRange,
-          likes: 0,
-          importedFrom: item.source || '외부 전송'
-        });
+
+        if (!existingTextSet.has(plain)) {
+          existingTextSet.add(plain);
+          const feedObj = {
+            id: `imp_${itemId}`,
+            name: item.writer || userName,
+            text: plain,
+            date: item.date || date,
+            weekRange: currentWeek.fullRange,
+            likes: 0,
+            importedFrom: item.source || '외부 전송'
+          };
+          newFeedItems.push(feedObj);
+          if (feedObj.name === '정신동') mirrorOwnerShare('gratitude', feedObj);
+        }
         newDraftLines.push(plain);
       });
 
-      if (newFeedItems.length > 0) {
-        const mergedFeed = [...newFeedItems, ...existingFeed];
-        safeLocalSet(feedStorageKey, JSON.stringify(mergedFeed));
-        safeLocalSet(importedIdsKey, JSON.stringify(Array.from(importedIds).slice(-200)));
-        setGratitudeFeed(mergedFeed);
+      // 처리 완료 즉시 원본 큐 비우기 + ID 기록 → 창 나갔다 들어와도 절대 재복사 안 됨
+      safeLocalSet('cell_shared_thanks', '[]');
+      safeLocalSet(importedIdsKey, JSON.stringify(Array.from(importedIds).slice(-200)));
 
+      if (newFeedItems.length > 0) {
+        const mergedFeed = dedupeFeedItems([...newFeedItems, ...existingFeed]);
+        safeLocalSet(feedStorageKey, JSON.stringify(mergedFeed));
+        setGratitudeFeed(mergedFeed);
+      }
+
+      if (newDraftLines.length > 0) {
         setDrafts((prev) => {
-          const appended = [prev.thanksShare, ...newDraftLines].filter(Boolean).join('\n');
-          const next = { ...prev, thanksShare: appended };
+          const dedupedThanks = dedupeLines([prev.thanksShare, ...newDraftLines].filter(Boolean).join('\n'));
+          const next = { ...prev, thanksShare: dedupedThanks };
           safeLocalSet(draftKey, JSON.stringify(next));
           return next;
         });
-
-        showToast(`외부에서 전송된 감사제목 ${newFeedItems.length}건이 자동 등록되었습니다.`);
       }
     } catch (_) {}
-  }, [isUnassignedCell, scopeKey, feedStorageKey, draftKey, userName, date, currentWeek.fullRange, syncTick, showToast]);
+  }, [isUnassignedCell, scopeKey, feedStorageKey, draftKey, userName, date, currentWeek.fullRange, syncTick, mirrorOwnerShare]);
 
   const handleLikeFeed = (id) => {
     const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, likes: (f.likes || 0) + 1 } : f));
@@ -544,13 +635,13 @@ export default function Cell({
   };
 
   const handleUpdateFeedText = (id) => {
-    if (!editText.trim()) return showToast('내용을 입력해주세요.');
-    const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, text: editText } : f));
+    if (!editText.trim()) return showActionNotice('내용을 입력해주세요.');
+    const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, text: editText.trim() } : f));
     setGratitudeFeed(updated);
     safeLocalSet(feedStorageKey, JSON.stringify(updated));
     setEditingFeedId(null);
     setEditText('');
-    showToast('감사 나눔이 수정되었습니다.');
+    showActionNotice('감사 나눔이 수정되었습니다.');
   };
 
   const mergedCellData = useMemo(() => {
@@ -643,14 +734,13 @@ export default function Cell({
             const nextHist = [autoEntry, ...existingHist];
             safeLocalSet(historyStorageKey, JSON.stringify(nextHist));
             setShepherdHistories(nextHist);
-            showToast(`지난주(${prevWeekRange}) 기록이 이력으로 자동 보관되고 새 주간이 열렸습니다.`);
           }
         }
       } catch (_) {}
     }
 
     safeLocalSet(lastWeekKey, currentWeek.fullRange);
-  }, [isUnassignedCell, scopeKey, currentWeek.fullRange, historyStorageKey, isLeadershipView, targetCellName, activeNoticeText, mergedCellData, showToast]);
+  }, [isUnassignedCell, scopeKey, currentWeek.fullRange, historyStorageKey, isLeadershipView, targetCellName, activeNoticeText, mergedCellData]);
 
   const currentWeekSubmittedReport = useMemo(
     () => shepherdHistories.find((h) => h.weekRange === selectedWeek.fullRange) || null,
@@ -668,24 +758,20 @@ export default function Cell({
     });
   }, [isUnassignedCell, mergedCellData.submissions, selectedWeek.dates, scopeKey, isLeadershipView, targetCellName]);
 
-  // ★ 선택된 주차의 감사 피드 (김수연 · 모하나 상시 병합)
+  // ★ 선택된 주차의 감사 피드 (같은 목장 + 김수연/모하나 전용 병합 + 중복 제거)
   const selectedWeekGratitudeFeed = useMemo(() => {
     if (isUnassignedCell && !isSpecialViewer) return [];
     const weekSet = new Set(selectedWeek.dates);
     const baseFeed = isUnassignedCell
       ? []
-      : gratitudeFeed.filter((f) => (f.weekRange ? f.weekRange === selectedWeek.fullRange : !f.date || weekSet.has(f.date)));
+      : gratitudeFeed.filter((f) => f && (f.weekRange ? f.weekRange === selectedWeek.fullRange : !f.date || weekSet.has(f.date)));
 
-    if (!isSpecialViewer) return baseFeed;
+    if (!isSpecialViewer) return dedupeFeedItems(baseFeed);
 
     const sharedGrats = (ownerSharedFeed.gratitudes || []).filter((f) =>
-      f.weekRange ? f.weekRange === selectedWeek.fullRange : !f.date || weekSet.has(f.date)
+      f && (f.weekRange ? f.weekRange === selectedWeek.fullRange : !f.date || weekSet.has(f.date))
     );
-    const mergedMap = new Map();
-    [...sharedGrats, ...baseFeed].forEach((it) => {
-      if (it && it.id) mergedMap.set(it.id, it);
-    });
-    return Array.from(mergedMap.values());
+    return dedupeFeedItems([...sharedGrats, ...baseFeed]);
   }, [isUnassignedCell, isSpecialViewer, gratitudeFeed, ownerSharedFeed.gratitudes, selectedWeek.dates, selectedWeek.fullRange]);
 
   const activeWeekIntercession = useMemo(() => {
@@ -702,7 +788,7 @@ export default function Cell({
     setSyncTick((p) => p + 1);
   };
 
-  // ★ 선택된 주차의 목원 기도제목 (김수연 · 모하나 상시 병합)
+  // ★ 선택된 주차의 목원 기도제목 (소속 목장 철저 격리 + 김수연/모하나 전용 공유 피드 병합)
   const selectedWeekPrayers = useMemo(() => {
     if (isUnassignedCell && !isSpecialViewer) return [];
     const weekSet = new Set(selectedWeek.dates);
@@ -724,7 +810,7 @@ export default function Cell({
 
     if (isSpecialViewer && (ownerSharedFeed.prayers || []).length > 0) {
       const sharedPr = ownerSharedFeed.prayers
-        .filter((p) => (p.weekRange ? p.weekRange === selectedWeek.fullRange : p.date && weekSet.has(p.date)))
+        .filter((p) => p && (p.weekRange ? p.weekRange === selectedWeek.fullRange : p.date && weekSet.has(p.date)))
         .map((p) => ({ ...p, text: decryptField(p.text || '') }));
       const pMap = new Map();
       [...sharedPr, ...filtered].forEach((p) => {
@@ -773,7 +859,7 @@ export default function Cell({
     syncGlobalPrayersEverywhere((list) =>
       list.filter((p) => !(p.weekRange === selectedWeek.fullRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey))
     );
-    showToast('이번 주 기도 나눔 보드가 초기화되었습니다.');
+    showActionNotice('이번 주 기도 나눔 보드가 초기화되었습니다.');
   };
 
   const handleImportPreviousWeekIntercession = () => {
@@ -781,14 +867,14 @@ export default function Cell({
     const prevSaved = localStorage.getItem(`cell_intercession_v2_${scopeKey}_${prev.fullRange}`);
     const hist = shepherdHistories.find((h) => h.weekRange === prev.fullRange);
     const prevText = prevSaved || (hist ? decryptField(hist.intercession || '') : '');
-    if (!prevText || !prevText.trim()) return showToast('불러올 지난주 중보기도 내용이 없습니다.');
+    if (!prevText || !prevText.trim()) return showActionNotice('불러올 지난주 중보기도 내용이 없습니다.');
     handleUpdateIntercessionText(prevText);
-    showToast('지난주 중보기도 내용을 불러왔습니다.');
+    showActionNotice('지난주 중보기도 내용을 불러왔습니다.');
   };
 
   const handleAddMemberPrayerByShepherd = () => {
     const targetMember = selectedMemberForPrayer || cellMembers[0]?.name || userName;
-    if (!adminPrayerInput.trim()) return showToast('기도제목 내용을 입력해주세요.');
+    if (!adminPrayerInput.trim()) return showActionNotice('기도제목 내용을 입력해주세요.');
 
     const newPrayerEntry = {
       id: `gp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -804,7 +890,7 @@ export default function Cell({
     syncGlobalPrayersEverywhere((list) => [newPrayerEntry, ...list]);
     if (targetMember === '정신동') mirrorOwnerShare('prayer', newPrayerEntry);
     setAdminPrayerInput('');
-    showToast(`${targetMember} 님의 기도제목이 추가되었습니다.`);
+    showActionNotice(`${targetMember} 님의 기도제목이 추가되었습니다.`);
   };
 
   const handleTogglePrayerAnswered = (prayerId) => {
@@ -820,7 +906,7 @@ export default function Cell({
       hist?.groupPrayers ||
       mergedCellData.groupPrayers.filter((p) => p.weekRange === prev.fullRange && (p.scopeKey || `cell::${targetCellName}`) === scopeKey);
 
-    if (!prevList || prevList.length === 0) return showToast('불러올 지난주 기도제목이 없습니다.');
+    if (!prevList || prevList.length === 0) return showActionNotice('불러올 지난주 기도제목이 없습니다.');
 
     const carried = prevList.map((p) => ({
       ...p,
@@ -833,7 +919,7 @@ export default function Cell({
     }));
 
     syncGlobalPrayersEverywhere((list) => [...carried, ...list]);
-    showToast(`지난주 기도제목 ${carried.length}건을 불러왔습니다.`);
+    showActionNotice(`지난주 기도제목 ${carried.length}건을 불러왔습니다.`);
   };
 
   const handleDeleteMemberPrayer = (prayerId) => {
@@ -851,8 +937,6 @@ export default function Cell({
     });
     return Array.from(map.entries());
   }, [selectedWeekPrayers]);
-// ==================== PART 1 끝 (아래에 PART 2 이어붙이기) ====================
-// ==================== PART 2 시작 ====================
 
   const [dbAttendance, setDbAttendance] = useState([]);
 
@@ -942,11 +1026,11 @@ export default function Cell({
   const myStats = calculateUserStats(userName);
 
   const handleAutoRollupWeeklyReport = () => {
-    if (isUnassignedCell) return showToast('목장 배정 후 이용할 수 있습니다.');
+    if (isUnassignedCell) return showActionNotice('목장 배정 후 이용할 수 있습니다.');
     const subs = selectedWeekSubmissions;
     const feeds = selectedWeekGratitudeFeed.slice(0, 6);
     if (subs.length === 0 && feeds.length === 0 && selectedWeekPrayers.length === 0) {
-      return showToast('취합할 이번 주 나눔이나 감사·기도가 아직 없습니다.');
+      return showActionNotice('취합할 이번 주 나눔이나 감사·기도가 아직 없습니다.');
     }
 
     let rollup = `[${targetCellName} 주간 결산 브리핑 - ${selectedWeek.shortLabel}]\n\n`;
@@ -965,13 +1049,13 @@ export default function Cell({
       });
     }
     handleUpdateIntercessionText(rollup.trim());
-    showToast('주간 나눔이 대표 중보 브리핑으로 취합되었습니다.');
+    showActionNotice('주간 나눔이 대표 중보 브리핑으로 취합되었습니다.');
   };
 
   const handlePostDirectGratitude = () => {
-    if (isUnassignedCell) return showToast('목장 배정 후 감사 피드를 이용할 수 있습니다.');
-    const textToPost = drafts.thanksShare || currentPersonalThanks;
-    if (!textToPost || !textToPost.trim()) return showToast('작성된 감사 내용이 없습니다.');
+    if (isUnassignedCell) return showActionNotice('목장 배정 후 감사 피드를 이용할 수 있습니다.');
+    const textToPost = dedupeLines(drafts.thanksShare || currentPersonalThanks);
+    if (!textToPost || !textToPost.trim()) return showActionNotice('작성된 감사 내용이 없습니다.');
     const newFeedItem = {
       id: Date.now(),
       name: userName,
@@ -980,19 +1064,21 @@ export default function Cell({
       weekRange: selectedWeek.fullRange,
       likes: 0
     };
-    const existingFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
-    const nextFeed = [newFeedItem, ...existingFeed];
+    const existingFeed = dedupeFeedItems(JSON.parse(localStorage.getItem(feedStorageKey) || '[]'));
+    const nextFeed = dedupeFeedItems([newFeedItem, ...existingFeed]);
     safeLocalSet(feedStorageKey, JSON.stringify(nextFeed));
     setGratitudeFeed(nextFeed);
     mirrorOwnerShare('gratitude', newFeedItem);
-    showToast(`${targetCellName} 감사 피드로 전송되었습니다.`);
+    showActionNotice(`${targetCellName} 감사 피드로 전송되었습니다.`);
   };
 
   const handleMemberSubmitSharing = async () => {
-    if (isUnassignedCell) return showToast('목장 배정 후 나눔지를 제출할 수 있습니다.');
+    if (isUnassignedCell) return showActionNotice('목장 배정 후 나눔지를 제출할 수 있습니다.');
     if (!drafts.prayerReq && !drafts.wordShare && !drafts.thanksShare) {
-      return showToast('나눔 내용을 한 항목 이상 작성해주세요.');
+      return showActionNotice('나눔 내용을 한 항목 이상 작성해주세요.');
     }
+
+    const cleanedThanks = dedupeLines(drafts.thanksShare);
 
     const submission = {
       id: Date.now(),
@@ -1000,7 +1086,7 @@ export default function Cell({
       shepherdName: targetCellName,
       scopeKey,
       wordShare: encryptField(drafts.wordShare),
-      thanksShare: encryptField(drafts.thanksShare),
+      thanksShare: encryptField(cleanedThanks),
       prayerReq: encryptField(drafts.prayerReq),
       date
     };
@@ -1029,16 +1115,16 @@ export default function Cell({
 
     if (supabase && drafts.shareToBoard) {
       try {
-        const postBody = `[${userName} 성도의 ${targetCellName} 나눔]\n\n말씀: ${drafts.wordShare}\n감사: ${drafts.thanksShare}\n기도: ${drafts.prayerReq}`;
+        const postBody = `[${userName} 성도의 ${targetCellName} 나눔]\n\n말씀: ${drafts.wordShare}\n감사: ${cleanedThanks}\n기도: ${drafts.prayerReq}`;
         await supabase.from('test_board').insert([{ author: userName, content: encryptField(postBody), created_at: new Date().toISOString() }]);
       } catch (_) {}
     }
 
-    showToast(`${targetCellName}에 나눔지가 제출되었습니다.`);
+    showActionNotice(`${targetCellName}에 나눔지가 제출되었습니다.`);
   };
 
   const handleShepherdSubmitFinalReport = async () => {
-    if (isUnassignedCell) return showToast('목장 배정 후 보고서를 제출할 수 있습니다.');
+    if (isUnassignedCell) return showActionNotice('목장 배정 후 보고서를 제출할 수 있습니다.');
     const subs = selectedWeekSubmissions;
     const gPrayers = selectedWeekPrayers;
 
@@ -1096,7 +1182,7 @@ export default function Cell({
     }
 
     setSyncTick((p) => p + 1);
-    showToast(`${selectedWeek.shortLabel} 주간 보고서가 이력에 확정 저장되었습니다.`);
+    showActionNotice(`${selectedWeek.shortLabel} 주간 보고서가 이력에 저장되었습니다.`);
   };
 
   const handleCopyHistoryReport = (hist) => {
@@ -1120,7 +1206,7 @@ export default function Cell({
       });
     }
     navigator.clipboard?.writeText?.(txt);
-    showToast('모임지 이력이 클립보드에 복사되었습니다.');
+    showActionNotice('모임지 이력이 클립보드에 복사되었습니다.');
   };
 
   const handlePullLast7Days = () => {
@@ -1131,7 +1217,7 @@ export default function Cell({
     for (let i = 0; i < 7; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
-      const dStr = d.toISOString().split('T')[0];
+      const dStr = formatDateYmd(d);
       const dayRec = masterDays[dStr] || {};
       if (!pulledWord && (dayRec.qtGraceLine || dayRec.qtMeditation || dayRec.sermonNotes)) {
         pulledWord = dayRec.qtGraceLine || dayRec.qtMeditation || dayRec.sermonNotes;
@@ -1143,9 +1229,9 @@ export default function Cell({
     }
 
     handleDraftChange('wordShare', pulledWord || drafts.wordShare || '말씀을 통해 주님의 은혜를 구했습니다.');
-    handleDraftChange('thanksShare', pulledThanks || drafts.thanksShare || currentPersonalThanks || '한 주간 지켜주신 하나님께 감사드립니다.');
+    handleDraftChange('thanksShare', dedupeLines(pulledThanks || drafts.thanksShare || currentPersonalThanks || '한 주간 지켜주신 하나님께 감사드립니다.'));
     handleDraftChange('prayerReq', pulledPrayer || drafts.prayerReq || '공동체가 말씀대로 살아내기를 기도합니다.');
-    showToast('최근 7일간의 묵상과 감사가 채워졌습니다.');
+    showActionNotice('최근 7일간의 묵상과 감사가 채워졌습니다.');
   };
 
   const MENU_LIST = useMemo(() => {
@@ -1196,10 +1282,11 @@ export default function Cell({
         }
       `}</style>
 
-      {toastMsg && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[999999] bg-[#191F28] text-white text-[12.5px] font-bold px-4 py-2 rounded-xl shadow-lg flex items-center gap-1.5 whitespace-nowrap">
-          <Check className="w-4 h-4 text-[#34D399]" />
-          <span>{toastMsg}</span>
+      {/* 수동 버튼 클릭 시에만 하단에 짧게 표시 (상단 팝업 완전 제거) */}
+      {bottomToast && (
+        <div className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[150] bg-[#191F28]/95 text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 whitespace-nowrap pointer-events-none">
+          <Check className="w-3.5 h-3.5 text-[#34D399]" />
+          <span>{bottomToast}</span>
         </div>
       )}
 
@@ -1478,7 +1565,7 @@ export default function Cell({
                         onInput={autoGrow}
                         rows={3}
                         className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                        placeholder="공동체가 함께 기도할 제목을 적어주세요. (제출 시 기도 보드에 자동 등록)"
+                        placeholder="우리 목장이 함께 기도할 제목을 적어주세요. (제출 시 기도 보드에 자동 등록)"
                       />
                     </div>
 
@@ -1588,7 +1675,7 @@ export default function Cell({
                                     <div className={`flex items-center justify-between pb-1.5 border-b ${borderClass}`}>
                                       <div className="flex items-center gap-2">
                                         <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold ${accentSoftBg}`}>
-                                          {(sub.name || '성').charAt(0)}
+                                          {(sub?.name || '성').charAt(0)}
                                         </span>
                                         <span className="text-[13.5px] font-bold">{sub.name}</span>
                                       </div>
@@ -1846,7 +1933,7 @@ export default function Cell({
             </section>
           )}
 
-          {/* [감사 피드 탭] */}
+          {/* [감사 피드 탭] — sub.name ReferenceError 크래시 수정 완료 */}
           {subView === 'gratitude' && (
             <div className="max-w-[760px] mx-auto space-y-2.5">
               <div className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 flex items-center justify-between`}>
@@ -1869,24 +1956,25 @@ export default function Cell({
                   </p>
                 </div>
               ) : (
-                selectedWeekGratitudeFeed.map((feed) => {
-                  const isMyFeed = feed.name === userName;
+                selectedWeekGratitudeFeed.map((feed, idx) => {
+                  const feedName = feed?.name || '성도';
+                  const isMyFeed = feedName === userName;
                   const isEditing = editingFeedId === feed.id;
                   return (
-                    <article key={feed.id} className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-2`}>
+                    <article key={feed.id || idx} className={`${surfaceBg} rounded-xl border ${borderClass} p-3.5 space-y-2`}>
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <span className="w-6 h-6 rounded-full bg-[#D97706]/15 text-[#D97706] flex items-center justify-center text-[11px] font-bold">
-                            {(sub.name || '성').charAt(0)}
+                            {feedName.charAt(0)}
                           </span>
-                          <span className="text-[13.5px] font-bold">{feed.name}</span>
-                          <span className={`text-[11.5px] font-mono ${textSub}`}>{feed.date}</span>
+                          <span className="text-[13.5px] font-bold">{feedName}</span>
+                          <span className={`text-[11.5px] font-mono ${textSub}`}>{feed?.date || ''}</span>
                         </div>
                         {isMyFeed && !isEditing && (
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => { setEditingFeedId(feed.id); setEditText(feed.text); }}
+                              onClick={() => { setEditingFeedId(feed.id); setEditText(feed.text || ''); }}
                               className={`text-[11.5px] font-bold ${textSub} hover:text-[#2563EB] flex items-center gap-0.5 cursor-pointer`}
                             >
                               <Edit3 className="w-3.5 h-3.5" /> 수정
@@ -1910,7 +1998,7 @@ export default function Cell({
                           </div>
                         </div>
                       ) : (
-                        <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap break-keep">{feed.text}</p>
+                        <p className="text-[13.5px] leading-relaxed whitespace-pre-wrap break-keep">{feed?.text || ''}</p>
                       )}
 
                       <div className={`pt-2 border-t ${borderClass} flex justify-end`}>
@@ -1920,7 +2008,7 @@ export default function Cell({
                           className={`px-3 py-1 rounded-full ${subBg} text-[12px] font-bold flex items-center gap-1.5 cursor-pointer hover:text-rose-500`}
                         >
                           <Heart className="w-3.5 h-3.5 text-rose-500 fill-current" />
-                          <span>아멘 {feed.likes || 0}</span>
+                          <span>아멘 {feed?.likes || 0}</span>
                         </button>
                       </div>
                     </article>

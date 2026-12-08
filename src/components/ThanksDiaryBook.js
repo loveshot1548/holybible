@@ -1999,7 +1999,7 @@ export default function ThanksDiaryBook({
 
   const isInteractiveTarget = (el) => {
     if (!el || typeof el.closest !== 'function') return false;
-    return Boolean(el.closest('input, textarea, select, button, label, a, canvas'));
+    return Boolean(el.closest('input, textarea, select, button, label, a, canvas, [data-sticker-item]'));
   };
 
   const handlePageTouchStart = (e) => {
@@ -2793,11 +2793,27 @@ export default function ThanksDiaryBook({
             onPointerMove={(e) => {
               if (!draggingSticker || !spreadContainerRef.current) return;
               const rect = spreadContainerRef.current.getBoundingClientRect();
-              const nx = Math.max(4, Math.min(96, ((e.clientX - rect.left) / rect.width) * 100));
-              const ny = Math.max(4, Math.min(96, ((e.clientY - rect.top) / rect.height) * 100));
-              updatePlacedSticker(draggingSticker.id, { x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+              const d = draggingSticker;
+              if (d.mode === 'resize') {
+                const dist = Math.hypot(e.clientX - d.centerX, e.clientY - d.centerY);
+                const ratio = dist / Math.max(20, d.startDist);
+                const nextSize = Math.round(Math.max(48, Math.min(340, d.origSize * ratio)));
+                updatePlacedSticker(d.id, { size: nextSize });
+              } else if (d.mode === 'rotate') {
+                const ang = (Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX) * 180) / Math.PI;
+                let nextRot = Math.round(d.origRot + (ang - d.startAngle));
+                nextRot = ((nextRot % 360) + 360) % 360;
+                updatePlacedSticker(d.id, { rot: nextRot });
+              } else {
+                const dxPct = ((e.clientX - d.startX) / rect.width) * 100;
+                const dyPct = ((e.clientY - d.startY) / rect.height) * 100;
+                const nx = Math.max(4, Math.min(96, d.origX + dxPct));
+                const ny = Math.max(4, Math.min(96, d.origY + dyPct));
+                updatePlacedSticker(d.id, { x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+              }
             }}
             onPointerUp={() => draggingSticker && setDraggingSticker(null)}
+            onPointerCancel={() => draggingSticker && setDraggingSticker(null)}
             onClick={() => setSelectedStickerId(null)}
             style={
               viewMode === 'sketch' && sketchSubView === 'shelf'
@@ -2900,11 +2916,27 @@ export default function ThanksDiaryBook({
                     onPointerMove={(e) => {
                       if (!draggingMonthlySticker || !monthlyBoardRef.current) return;
                       const rect = monthlyBoardRef.current.getBoundingClientRect();
-                      const nx = Math.max(5, Math.min(95, ((e.clientX - rect.left) / rect.width) * 100));
-                      const ny = Math.max(5, Math.min(95, ((e.clientY - rect.top) / rect.height) * 100));
-                      updateMonthlySticker(draggingMonthlySticker.id, { x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+                      const d = draggingMonthlySticker;
+                      if (d.mode === 'resize') {
+                        const dist = Math.hypot(e.clientX - d.centerX, e.clientY - d.centerY);
+                        const ratio = dist / Math.max(20, d.startDist);
+                        const nextSize = Math.round(Math.max(48, Math.min(300, d.origSize * ratio)));
+                        updateMonthlySticker(d.id, { size: nextSize });
+                      } else if (d.mode === 'rotate') {
+                        const ang = (Math.atan2(e.clientY - d.centerY, e.clientX - d.centerX) * 180) / Math.PI;
+                        let nextRot = Math.round(d.origRot + (ang - d.startAngle));
+                        nextRot = ((nextRot % 360) + 360) % 360;
+                        updateMonthlySticker(d.id, { rot: nextRot });
+                      } else {
+                        const dxPct = ((e.clientX - d.startX) / rect.width) * 100;
+                        const dyPct = ((e.clientY - d.startY) / rect.height) * 100;
+                        const nx = Math.max(5, Math.min(95, d.origX + dxPct));
+                        const ny = Math.max(5, Math.min(95, d.origY + dyPct));
+                        updateMonthlySticker(d.id, { x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+                      }
                     }}
                     onPointerUp={() => draggingMonthlySticker && setDraggingMonthlySticker(null)}
+                    onPointerCancel={() => draggingMonthlySticker && setDraggingMonthlySticker(null)}
                     onClick={() => setSelectedMonthlyStickerId(null)}
                     className="relative w-full min-h-[430px] sm:min-h-[540px] flex flex-col"
                   >
@@ -2956,31 +2988,94 @@ export default function ThanksDiaryBook({
                       </>
                     )}
 
-                    {/* 먼슬리 사진·스티커 (360° 회전 슬라이더 + 좌우 반전 지원) */}
+                    {/* 먼슬리 사진·스티커 (직접 드래그 크기 조절 · 360° 회전 핸들 · 좌우 반전 지원) */}
                     {monthlyStickers.map((stk) => {
                       const isSel = selectedMonthlyStickerId === stk.id && monthlyInteractMode === 'select';
+                      const frameId = stk.frame || 'polaroid';
                       return (
                         <div
                           key={stk.id}
+                          data-sticker-item="1"
                           style={{ left: `${stk.x}%`, top: `${stk.y}%`, width: stk.size, transform: `translate(-50%, -50%) rotate(${stk.rot || 0}deg)` }}
-                          onPointerDown={(e) => { if (monthlyInteractMode === 'draw') return; e.stopPropagation(); setSelectedMonthlyStickerId(stk.id); setDraggingMonthlySticker({ id: stk.id }); }}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchMove={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => {
+                            if (monthlyInteractMode === 'draw') return;
+                            e.stopPropagation();
+                            setSelectedMonthlyStickerId(stk.id);
+                            setDraggingMonthlySticker({
+                              id: stk.id,
+                              mode: 'move',
+                              startX: e.clientX,
+                              startY: e.clientY,
+                              origX: stk.x,
+                              origY: stk.y
+                            });
+                          }}
                           className={`absolute z-20 ${monthlyInteractMode === 'draw' ? 'pointer-events-none' : 'touch-none cursor-grab active:cursor-grabbing'} ${isSel ? 'ring-2 ring-[#3B526B] rounded-md' : ''}`}
                         >
-                          <div className={renderStickerFrameClass(stk.frame || 'polaroid')}>
-                            <img src={stk.src} alt="" draggable={false} style={{ transform: stk.flipX ? 'scaleX(-1)' : undefined }} className={`w-full pointer-events-none ${stk.frame === 'circle' ? 'aspect-square object-cover rounded-full' : 'h-auto rounded-xs'}`} />
-                            {stk.frame === 'polaroid' && (<div className="mt-1 text-center text-[10px] font-bold text-[#3F3A34] truncate">{stk.label || currentYm}</div>)}
+                          <div className={renderStickerFrameClass(frameId)}>
+                            <img src={stk.src} alt="" draggable={false} style={{ transform: stk.flipX ? 'scaleX(-1)' : undefined }} className={`w-full pointer-events-none ${frameId === 'circle' ? 'aspect-square object-cover rounded-full' : 'h-auto rounded-xs'}`} />
+                            {frameId === 'polaroid' && (<div className="mt-1 text-center text-[10px] font-bold text-[#3F3A34] truncate">{stk.label || currentYm}</div>)}
                           </div>
                           {isSel && (
-                            <div onPointerDown={(e) => e.stopPropagation()} className="absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-30">
-                              <button type="button" onClick={() => { const idx = PHOTO_FRAMES.findIndex((f) => f.id === (stk.frame || 'polaroid')); updateMonthlySticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id }); }} className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
-                                {PHOTO_FRAMES.find((f) => f.id === (stk.frame || 'polaroid'))?.label || '모양'}
-                              </button>
-                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.max(48, stk.size - 16) })} className="p-0.5 cursor-pointer"><ZoomOut className="w-3 h-3" /></button>
-                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.min(280, stk.size + 16) })} className="p-0.5 cursor-pointer"><ZoomIn className="w-3 h-3" /></button>
-                              <input type="range" min={0} max={359} value={stk.rot || 0} onChange={(e) => updateMonthlySticker(stk.id, { rot: Number(e.target.value) })} className="w-14 accent-[#E29587] cursor-pointer" title="360° 회전" />
-                              <button type="button" onClick={() => updateMonthlySticker(stk.id, { flipX: !stk.flipX })} className="p-0.5 cursor-pointer" title="좌우 반전"><FlipHorizontal2 className="w-3 h-3" /></button>
-                              <button type="button" onClick={() => removeMonthlySticker(stk.id)} className="p-0.5 text-rose-400 cursor-pointer"><Trash2 className="w-3 h-3" /></button>
-                            </div>
+                            <>
+                              {/* 상단 회전 핸들 (직접 잡고 360° 회전) */}
+                              <div
+                                onTouchStart={(e) => e.stopPropagation()}
+                                onTouchMove={(e) => e.stopPropagation()}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  const parentRect = e.currentTarget.parentElement.getBoundingClientRect();
+                                  const cx = parentRect.left + parentRect.width / 2;
+                                  const cy = parentRect.top + parentRect.height / 2;
+                                  const startAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+                                  setDraggingMonthlySticker({ id: stk.id, mode: 'rotate', centerX: cx, centerY: cy, startAngle, origRot: stk.rot || 0 });
+                                }}
+                                className="absolute -top-9 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-grab active:cursor-grabbing z-30 touch-none"
+                                title="잡고 돌려서 360° 회전"
+                              >
+                                <span className="w-7 h-7 rounded-full bg-[#B8523A] text-white shadow-lg flex items-center justify-center ring-2 ring-white">
+                                  <RotateCw className="w-3.5 h-3.5" />
+                                </span>
+                                <span className="w-0.5 h-2 bg-[#B8523A]" />
+                              </div>
+
+                              {/* 우측 하단 크기 조절 핸들 (직접 잡고 확대/축소) */}
+                              <div
+                                onTouchStart={(e) => e.stopPropagation()}
+                                onTouchMove={(e) => e.stopPropagation()}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  const parentRect = e.currentTarget.parentElement.getBoundingClientRect();
+                                  const cx = parentRect.left + parentRect.width / 2;
+                                  const cy = parentRect.top + parentRect.height / 2;
+                                  const startDist = Math.hypot(e.clientX - cx, e.clientY - cy);
+                                  setDraggingMonthlySticker({ id: stk.id, mode: 'resize', centerX: cx, centerY: cy, startDist, origSize: stk.size || 105 });
+                                }}
+                                className="absolute -bottom-3 -right-3 w-7 h-7 rounded-full bg-[#3B526B] text-white shadow-lg flex items-center justify-center ring-2 ring-white cursor-nwse-resize z-30 touch-none"
+                                title="잡고 드래그해서 크기 조절"
+                              >
+                                <ZoomIn className="w-3.5 h-3.5" />
+                              </div>
+
+                              {/* 하단 컴팩트 액션 바 */}
+                              <div
+                                onTouchStart={(e) => e.stopPropagation()}
+                                onTouchMove={(e) => e.stopPropagation()}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                className="absolute -bottom-11 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-30"
+                              >
+                                <button type="button" onClick={() => { const idx = PHOTO_FRAMES.findIndex((f) => f.id === frameId); updateMonthlySticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id }); }} className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer">
+                                  {PHOTO_FRAMES.find((f) => f.id === frameId)?.label || '모양'}
+                                </button>
+                                <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.max(48, (stk.size || 105) - 14) })} className="p-0.5 cursor-pointer" title="축소"><ZoomOut className="w-3 h-3" /></button>
+                                <button type="button" onClick={() => updateMonthlySticker(stk.id, { size: Math.min(300, (stk.size || 105) + 14) })} className="p-0.5 cursor-pointer" title="확대"><ZoomIn className="w-3 h-3" /></button>
+                                <button type="button" onClick={() => updateMonthlySticker(stk.id, { rot: ((stk.rot || 0) + 15) % 360 })} className="px-1 text-[9.5px] font-mono cursor-pointer" title="15° 회전">{stk.rot || 0}°</button>
+                                <button type="button" onClick={() => updateMonthlySticker(stk.id, { flipX: !stk.flipX })} className="p-0.5 cursor-pointer" title="좌우 반전"><FlipHorizontal2 className="w-3 h-3" /></button>
+                                <button type="button" onClick={() => removeMonthlySticker(stk.id)} className="p-0.5 text-rose-400 cursor-pointer" title="삭제"><Trash2 className="w-3 h-3" /></button>
+                              </div>
+                            </>
                           )}
                         </div>
                       );
@@ -3477,7 +3572,7 @@ export default function ThanksDiaryBook({
               </div>
             )}
 
-            {/* ★ 데일리·화방 다중 콜라주 사진 & 커스텀 스티커 레이어 (360° 회전 · 좌우 반전 · 프레임 전환 · IndexedDB 영구 고정) */}
+            {/* ★ 데일리·화방 다중 콜라주 사진 & 커스텀 스티커 레이어 (직접 드래그 크기 조절 · 360° 회전 핸들 · 좌우 반전 · IndexedDB 영구 고정) */}
             {(viewMode === 'daily' || (viewMode === 'sketch' && sketchSubView === 'canvas')) &&
               placedStickers.map((stk) => {
                 const isSel = selectedStickerId === stk.id;
@@ -3485,8 +3580,22 @@ export default function ThanksDiaryBook({
                 return (
                   <div
                     key={stk.id}
+                    data-sticker-item="1"
                     style={{ left: `${stk.x}%`, top: `${stk.y}%`, width: stk.size, transform: `translate(-50%, -50%) rotate(${stk.rot || 0}deg)` }}
-                    onPointerDown={(e) => { e.stopPropagation(); setSelectedStickerId(stk.id); setDraggingSticker({ id: stk.id }); }}
+                    onTouchStart={(e) => e.stopPropagation()}
+                    onTouchMove={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelectedStickerId(stk.id);
+                      setDraggingSticker({
+                        id: stk.id,
+                        mode: 'move',
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origX: stk.x,
+                        origY: stk.y
+                      });
+                    }}
                     className={`absolute z-30 touch-none cursor-grab active:cursor-grabbing ${isSel ? 'ring-2 ring-[#3B526B] rounded-md' : ''}`}
                   >
                     <div className={renderStickerFrameClass(frameId)}>
@@ -3502,32 +3611,70 @@ export default function ThanksDiaryBook({
                       )}
                     </div>
                     {isSel && (
-                      <div onPointerDown={(e) => e.stopPropagation()} className="absolute -top-11 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-40">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const idx = PHOTO_FRAMES.findIndex((f) => f.id === frameId);
-                            updatePlacedSticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id });
+                      <>
+                        {/* 상단 회전 핸들 (직접 잡고 360° 회전) */}
+                        <div
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchMove={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            const parentRect = e.currentTarget.parentElement.getBoundingClientRect();
+                            const cx = parentRect.left + parentRect.width / 2;
+                            const cy = parentRect.top + parentRect.height / 2;
+                            const startAngle = (Math.atan2(e.clientY - cy, e.clientX - cx) * 180) / Math.PI;
+                            setDraggingSticker({ id: stk.id, mode: 'rotate', centerX: cx, centerY: cy, startAngle, origRot: stk.rot || 0 });
                           }}
-                          className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer"
+                          className="absolute -top-9 left-1/2 -translate-x-1/2 flex flex-col items-center cursor-grab active:cursor-grabbing z-40 touch-none"
+                          title="잡고 돌려서 360° 회전"
                         >
-                          {PHOTO_FRAMES.find((f) => f.id === frameId)?.label || '프레임'}
-                        </button>
-                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.max(48, stk.size - 16) })} className="p-0.5 cursor-pointer"><ZoomOut className="w-3 h-3" /></button>
-                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.min(320, stk.size + 16) })} className="p-0.5 cursor-pointer"><ZoomIn className="w-3 h-3" /></button>
-                        <input
-                          type="range"
-                          min={0}
-                          max={359}
-                          value={stk.rot || 0}
-                          onChange={(e) => updatePlacedSticker(stk.id, { rot: Number(e.target.value) })}
-                          className="w-16 accent-[#E29587] cursor-pointer"
-                          title="360° 자유 회전"
-                        />
-                        <span className="text-[9.5px] font-mono w-6 text-center">{stk.rot || 0}°</span>
-                        <button type="button" onClick={() => updatePlacedSticker(stk.id, { flipX: !stk.flipX })} className="p-0.5 cursor-pointer" title="좌우 반전"><FlipHorizontal2 className="w-3 h-3" /></button>
-                        <button type="button" onClick={() => removePlacedSticker(stk.id)} className="p-0.5 text-rose-400 cursor-pointer"><Trash2 className="w-3 h-3" /></button>
-                      </div>
+                          <span className="w-7 h-7 rounded-full bg-[#B8523A] text-white shadow-lg flex items-center justify-center ring-2 ring-white">
+                            <RotateCw className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="w-0.5 h-2 bg-[#B8523A]" />
+                        </div>
+
+                        {/* 우측 하단 크기 조절 핸들 (직접 잡고 확대/축소) */}
+                        <div
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchMove={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            const parentRect = e.currentTarget.parentElement.getBoundingClientRect();
+                            const cx = parentRect.left + parentRect.width / 2;
+                            const cy = parentRect.top + parentRect.height / 2;
+                            const startDist = Math.hypot(e.clientX - cx, e.clientY - cy);
+                            setDraggingSticker({ id: stk.id, mode: 'resize', centerX: cx, centerY: cy, startDist, origSize: stk.size || 96 });
+                          }}
+                          className="absolute -bottom-3 -right-3 w-7 h-7 rounded-full bg-[#3B526B] text-white shadow-lg flex items-center justify-center ring-2 ring-white cursor-nwse-resize z-40 touch-none"
+                          title="잡고 드래그해서 크기 조절"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </div>
+
+                        {/* 하단 컴팩트 액션 바 */}
+                        <div
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchMove={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className="absolute -bottom-11 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-full bg-[#2C2A27] text-white shadow-xl whitespace-nowrap z-40"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const idx = PHOTO_FRAMES.findIndex((f) => f.id === frameId);
+                              updatePlacedSticker(stk.id, { frame: PHOTO_FRAMES[(idx + 1) % PHOTO_FRAMES.length].id });
+                            }}
+                            className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold cursor-pointer"
+                          >
+                            {PHOTO_FRAMES.find((f) => f.id === frameId)?.label || '프레임'}
+                          </button>
+                          <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.max(48, (stk.size || 96) - 16) })} className="p-0.5 cursor-pointer" title="축소"><ZoomOut className="w-3 h-3" /></button>
+                          <button type="button" onClick={() => updatePlacedSticker(stk.id, { size: Math.min(340, (stk.size || 96) + 16) })} className="p-0.5 cursor-pointer" title="확대"><ZoomIn className="w-3 h-3" /></button>
+                          <button type="button" onClick={() => updatePlacedSticker(stk.id, { rot: ((stk.rot || 0) + 15) % 360 })} className="px-1 text-[9.5px] font-mono cursor-pointer" title="15° 회전">{stk.rot || 0}°</button>
+                          <button type="button" onClick={() => updatePlacedSticker(stk.id, { flipX: !stk.flipX })} className="p-0.5 cursor-pointer" title="좌우 반전"><FlipHorizontal2 className="w-3 h-3" /></button>
+                          <button type="button" onClick={() => removePlacedSticker(stk.id)} className="p-0.5 text-rose-400 cursor-pointer" title="삭제"><Trash2 className="w-3 h-3" /></button>
+                        </div>
+                      </>
                     )}
                   </div>
                 );

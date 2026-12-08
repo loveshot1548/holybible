@@ -1,10 +1,10 @@
 // src/components/admin/erp/ErpMinistryTimeline.js
+// 사역 로드맵 & 공정 관제 — WBS 간트 · 칸반 · 의존성 영구저장 · 회계원장 실집행 연동 · 의결회의록/심방 초안 자동수신
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../../../lib/supabase';
 
 const PHASES = ['기획 및 준비', '실행 및 홍보', '본 행사 진행', '사후 평가 및 결산'];
 
-// 🎨 Rapport 에디토리얼 파스텔 & 솔리드 컬러 테마
 const PHASE_THEMES = {
   '기획 및 준비': {
     badge: 'bg-purple-50 text-purple-700 border-purple-200',
@@ -36,7 +36,11 @@ const PHASE_THEMES = {
   }
 };
 
-// 날짜 연산 유틸
+const getLocalToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
 const addDays = (dateStr, days) => {
   const d = new Date(dateStr);
   d.setDate(d.getDate() + days);
@@ -49,7 +53,6 @@ const diffDays = (startStr, endStr) => {
   return Math.round((e - s) / (1000 * 60 * 60 * 24));
 };
 
-// 원클릭 교회 사역 WBS 프로젝트 프리셋
 const PROJECT_WBS_PRESETS = [
   {
     label: '전교인 수련회/수양회',
@@ -111,7 +114,7 @@ const PROJECT_WBS_PRESETS = [
 ];
 
 // =========================================================================
-// ✒️ 엔터프라이즈 모노크롬 SVG 아이콘 세트 (Linear / Jira Plans 규격)
+// 엔터프라이즈 모노크롬 SVG 아이콘 세트
 // =========================================================================
 const SvgSearch = () => (
   <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
@@ -163,8 +166,12 @@ const SvgLink = () => (
     <path strokeLinecap="round" strokeLinejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
   </svg>
 );
+const SvgArrowRight = () => (
+  <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
+  </svg>
+);
 
-// 정밀 D-Day 계산 헬퍼
 const calculateDDay = (targetDateStr, progress = 0) => {
   if (progress === 100) {
     return {
@@ -176,29 +183,16 @@ const calculateDDay = (targetDateStr, progress = 0) => {
     };
   }
   if (!targetDateStr) {
-    return {
-      text: '-',
-      isOverdue: false,
-      isUrgent: false,
-      days: 0,
-      badgeClass: 'bg-zinc-100 text-zinc-500 border-zinc-200'
-    };
+    return { text: '-', isOverdue: false, isUrgent: false, days: 0, badgeClass: 'bg-zinc-100 text-zinc-500 border-zinc-200' };
   }
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const target = new Date(targetDateStr);
   target.setHours(0, 0, 0, 0);
-  const diffTime = target - today;
-  const dDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  const dDays = Math.ceil((target - today) / (1000 * 60 * 60 * 24));
 
   if (dDays === 0) {
-    return {
-      text: 'D-Day',
-      isOverdue: false,
-      isUrgent: true,
-      days: 0,
-      badgeClass: 'bg-rose-600 text-white border-rose-600 font-black animate-pulse'
-    };
+    return { text: 'D-Day', isOverdue: false, isUrgent: true, days: 0, badgeClass: 'bg-rose-600 text-white border-rose-600 font-black' };
   }
   if (dDays > 0) {
     const isUrgent = dDays <= 5;
@@ -221,19 +215,37 @@ const calculateDDay = (targetDateStr, progress = 0) => {
   };
 };
 
+// 로컬 메타 백업(순서·의존성 영구 보존)
+const getMetaMap = () => {
+  try {
+    return JSON.parse(localStorage.getItem('erp_timeline_meta_v1') || '{}') || {};
+  } catch {
+    return {};
+  }
+};
+const saveMetaMap = (list) => {
+  try {
+    const map = {};
+    list.forEach(p => {
+      map[p.id] = { order_index: p.order_index, dependencies: p.dependencies || [] };
+    });
+    localStorage.setItem('erp_timeline_meta_v1', JSON.stringify(map));
+  } catch (_) {}
+};
+
 export default function ErpMinistryTimeline() {
   const [projects, setProjects] = useState([]);
+  const [ledgerDeptSpendMap, setLedgerDeptSpendMap] = useState({});
   const [viewMode, setViewMode] = useState('gantt'); // 'gantt' | 'kanban' | 'feed' | 'dday'
-  const [scaleDays, setScaleDays] = useState(60); // 30 | 60 | 90일 스케일
+  const [scaleDays, setScaleDays] = useState(60);
   const [showKpiStrip, setShowKpiStrip] = useState(true);
-  const [mobileGanttMode, setMobileGanttMode] = useState('split'); // 'split' (슬림간트) | 'cards' (모바일 카드형)
+  const [mobileGanttMode, setMobileGanttMode] = useState('split');
 
   const [filterDept, setFilterDept] = useState('ALL');
   const [filterPriority, setFilterPriority] = useState('ALL');
-  const [filterRisk, setFilterRisk] = useState('ALL'); // 'ALL' | 'OVERDUE' | 'URGENT'
+  const [filterRisk, setFilterRisk] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [toastMsg, setToastMsg] = useState(null);
-
   const [collapsedPhases, setCollapsedPhases] = useState({});
 
   const projectsRef = useRef(projects);
@@ -241,12 +253,10 @@ export default function ErpMinistryTimeline() {
     projectsRef.current = projects;
   }, [projects]);
 
-  // 칸반 보드 드래그 상태
   const [activeDragItem, setActiveDragItem] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
   const [dragOverItem, setDragOverItem] = useState(null);
 
-  // 간트 차트 리사이즈/무브 상태
   const ganttContainerRef = useRef(null);
   const [ganttDrag, setGanttDrag] = useState(null);
 
@@ -255,47 +265,75 @@ export default function ErpMinistryTimeline() {
 
   const [newSubtask, setNewSubtask] = useState({ title: '', assignee: '', due_date: '', priority: '보통' });
   const [newLogMemo, setNewLogMemo] = useState('');
-  const [newLogDate, setNewLogDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newLogDate, setNewLogDate] = useState(() => getLocalToday());
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  const initialFormState = {
-    project_name: '',
-    department: '',
-    start_date: new Date().toISOString().split('T')[0],
-    end_date: new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
-    manager: '',
-    priority: '보통',
-    phase: '기획 및 준비',
-    allocated_budget: '',
-    actual_spent: 0,
-    progress: 0,
-    dependencies: [],
-    order_index: 0,
-    subtasks: [
-      { id: 1, title: '사역 기본 기획안 수립 및 당회 품의', completed: true, assignee: '김목회', priority: '높음', due_date: new Date().toISOString().split('T')[0] },
-      { id: 2, title: '예산 및 인력 배정 확정', completed: false, assignee: '이행정', priority: '보통', due_date: addDays(new Date().toISOString().split('T')[0], 5) }
-    ],
-    logs: []
-  };
-  const [form, setForm] = useState(initialFormState);
+  const createInitialForm = useCallback(() => {
+    const today = getLocalToday();
+    return {
+      project_name: '',
+      department: '',
+      start_date: today,
+      end_date: addDays(today, 14),
+      manager: '',
+      priority: '보통',
+      phase: '기획 및 준비',
+      allocated_budget: '',
+      actual_spent: 0,
+      progress: 0,
+      dependencies: [],
+      order_index: 0,
+      subtasks: [
+        { id: 1, title: '사역 기본 기획안 수립 및 당회 품의', completed: true, assignee: '담당교역자', priority: '높음', due_date: today },
+        { id: 2, title: '예산 및 인력 배정 확정', completed: false, assignee: '행정간사', priority: '보통', due_date: addDays(today, 5) }
+      ],
+      logs: []
+    };
+  }, []);
 
-  // DB 호출
+  const [form, setForm] = useState(() => createInitialForm());
+
+  // 1. 사역 로드맵 + 회계원장 부서별 실집행액 동시 로드
   const fetchTimeline = useCallback(async () => {
     if (!supabase) return;
     try {
-      const { data, error } = await supabase.from('erp_ministry_timeline').select('*');
-      if (data && !error) {
-        const sanitized = data.map((d, i) => ({
-          ...d,
-          code: d.code || `MP-${String(i + 1).padStart(2, '0')}`,
-          order_index: d.order_index ?? i * 1000,
-          dependencies: Array.isArray(d.dependencies) ? d.dependencies : []
-        }));
+      const [tlRes, ledgerRes] = await Promise.all([
+        supabase.from('erp_ministry_timeline').select('*'),
+        supabase.from('erp_financial_ledger').select('department, amount, status, lines')
+      ]);
+
+      if (tlRes.data && !tlRes.error) {
+        const metaMap = getMetaMap();
+        const sanitized = tlRes.data.map((d, i) => {
+          const localMeta = metaMap[d.id] || {};
+          return {
+            ...d,
+            code: d.code || `MP-${String(i + 1).padStart(2, '0')}`,
+            order_index: d.order_index ?? localMeta.order_index ?? i * 1000,
+            dependencies: Array.isArray(d.dependencies) ? d.dependencies : localMeta.dependencies || []
+          };
+        });
         setProjects(sanitized);
+      }
+
+      if (ledgerRes.data && !ledgerRes.error) {
+        const deptSpend = {};
+        ledgerRes.data.forEach(v => {
+          if (v.status === 'CANCELED') return;
+          const dept = v.department || '재정부';
+          const expAmt = Array.isArray(v.lines)
+            ? v.lines.reduce(
+                (s, l) => s + (String(l.account_code || '').startsWith('5') ? Number(l.debit) || 0 : 0),
+                0
+              )
+            : Number(v.amount) || 0;
+          deptSpend[dept] = (deptSpend[dept] || 0) + expAmt;
+        });
+        setLedgerDeptSpendMap(deptSpend);
       }
     } catch (_) {}
   }, []);
@@ -304,14 +342,49 @@ export default function ErpMinistryTimeline() {
     fetchTimeline();
   }, [fetchTimeline]);
 
-  // 동적 부서 목록
+  // 타 모듈(의결 회의록 / 목양 아카이브)에서 전송된 사역 로드맵 초안 자동 수신
+  useEffect(() => {
+    const consumeTimelineDraft = () => {
+      try {
+        const raw = localStorage.getItem('erp_timeline_draft');
+        if (!raw) return;
+        localStorage.removeItem('erp_timeline_draft');
+        const draft = JSON.parse(raw);
+        if (!draft) return;
+
+        const base = createInitialForm();
+        setForm({
+          ...base,
+          project_name: draft.project_name || '',
+          department: draft.department || '기획위원회',
+          start_date: draft.start_date || base.start_date,
+          end_date: draft.end_date || base.end_date,
+          manager: draft.manager || '',
+          priority: draft.priority || '높음',
+          phase: draft.phase || '기획 및 준비',
+          allocated_budget: draft.allocated_budget || 0,
+          subtasks: Array.isArray(draft.subtasks) && draft.subtasks.length > 0 ? draft.subtasks : base.subtasks
+        });
+        setShowCreateModal(true);
+        showToast(`${draft.sourceLabel || '연동 모듈'}에서 사역 WBS 초안을 불러왔습니다.`);
+      } catch (_) {}
+    };
+
+    consumeTimelineDraft();
+    window.addEventListener('storage', consumeTimelineDraft);
+    window.addEventListener('focus', consumeTimelineDraft);
+    return () => {
+      window.removeEventListener('storage', consumeTimelineDraft);
+      window.removeEventListener('focus', consumeTimelineDraft);
+    };
+  }, [createInitialForm, showToast]);
+
   const dynamicDepartments = useMemo(() => {
     const defaults = ['예배사역부', '청년교구', '교구사역국', '선교위원회', '교육위원회', '재정관리부'];
     const dbDepts = projects.map(p => p.department).filter(Boolean);
     return Array.from(new Set([...defaults, ...dbDepts])).sort();
   }, [projects]);
 
-  // 의존성 도미노 시프트 연산
   const cascadeDependencies = useCallback((projectId, newEndDate, currentProjects) => {
     let updated = [...currentProjects];
     const dependents = updated.filter(p => p.dependencies?.includes(projectId));
@@ -330,40 +403,45 @@ export default function ErpMinistryTimeline() {
     return updated;
   }, []);
 
-  // DB 동기화
+  // ★ DB 동기화 (order_index · dependencies 포함 저장 + 컬럼 미존재 시 자동 폴백 + 로컬 백업)
   const syncProjectsToDB = async (updatedProjects) => {
+    saveMetaMap(projectsRef.current);
     if (!supabase) return;
     try {
       for (const p of updatedProjects) {
-        await supabase
+        const coreFields = {
+          start_date: p.start_date,
+          end_date: p.end_date,
+          phase: p.phase,
+          progress: p.progress,
+          allocated_budget: Number(p.allocated_budget) || 0,
+          actual_spent: Number(p.actual_spent) || 0,
+          manager: p.manager,
+          priority: p.priority
+        };
+        const { error } = await supabase
           .from('erp_ministry_timeline')
           .update({
-            start_date: p.start_date,
-            end_date: p.end_date,
-            phase: p.phase,
-            progress: p.progress,
-            allocated_budget: Number(p.allocated_budget) || 0,
-            actual_spent: Number(p.actual_spent) || 0,
-            manager: p.manager,
-            priority: p.priority
+            ...coreFields,
+            order_index: p.order_index ?? 0,
+            dependencies: Array.isArray(p.dependencies) ? p.dependencies : []
           })
           .eq('id', p.id);
+
+        if (error && error.code === 'PGRST204') {
+          await supabase.from('erp_ministry_timeline').update(coreFields).eq('id', p.id);
+        }
       }
-    } catch (e) {
-      console.error('DB 동기화 에러:', e);
-    }
+    } catch (_) {}
   };
 
-  // 간트 차트 리사이즈 & 드래그 이동
   useEffect(() => {
     const handleMouseMove = (e) => {
       if (!ganttDrag || !ganttContainerRef.current) return;
       const rect = ganttContainerRef.current.getBoundingClientRect();
       const trackWidth = Math.max(300, rect.width);
       const pxPerDay = trackWidth / scaleDays;
-      const diffPx = e.clientX - ganttDrag.startX;
-      const shiftDays = Math.round(diffPx / pxPerDay);
-
+      const shiftDays = Math.round((e.clientX - ganttDrag.startX) / pxPerDay);
       if (shiftDays === 0) return;
 
       setProjects(prev => {
@@ -392,7 +470,7 @@ export default function ErpMinistryTimeline() {
       if (ganttDrag) {
         syncProjectsToDB(projectsRef.current);
         setGanttDrag(null);
-        showToast('타임라인 일정이 업데이트되었습니다.');
+        showToast('타임라인 일정이 저장되었습니다.');
       }
     };
 
@@ -408,9 +486,8 @@ export default function ErpMinistryTimeline() {
     };
   }, [ganttDrag, scaleDays, cascadeDependencies, showToast]);
 
-  // 원클릭 WBS 프리셋 적용
   const handleApplyWbsPreset = (preset) => {
-    const baseStart = form.start_date || new Date().toISOString().split('T')[0];
+    const baseStart = form.start_date || getLocalToday();
     const generatedSubtasks = preset.subtasks.map((st, idx) => ({
       id: Date.now() + idx,
       title: st.title,
@@ -433,7 +510,6 @@ export default function ErpMinistryTimeline() {
     showToast(`[${preset.label}] 표준 WBS 과업 및 예산 템플릿이 적용되었습니다.`);
   };
 
-  // 프로젝트 등록 핸들러
   const handleAddProject = async (e) => {
     e.preventDefault();
     if (!form.project_name.trim()) return alert('사역 프로젝트명을 입력해주세요.');
@@ -445,6 +521,7 @@ export default function ErpMinistryTimeline() {
         ? Math.round((form.subtasks.filter(s => s.completed).length / form.subtasks.length) * 100)
         : 0;
     const generatedId = `proj_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`;
+    const deps = (form.dependencies || []).filter(Boolean);
 
     const dbPayload = {
       id: generatedId,
@@ -460,34 +537,67 @@ export default function ErpMinistryTimeline() {
       progress,
       status: progress === 100 ? '완료' : '진행중',
       subtasks: form.subtasks,
-      logs: [{ id: Date.now(), date: new Date().toISOString().split('T')[0], memo: '사역 프로젝트 최초 수립' }]
+      logs: [{ id: Date.now(), date: getLocalToday(), memo: '사역 프로젝트 최초 수립' }]
     };
 
     if (supabase) {
-      const { error } = await supabase.from('erp_ministry_timeline').insert([dbPayload]);
-      if (error) return alert(`저장 실패: ${error.message}`);
+      const { error } = await supabase.from('erp_ministry_timeline').insert([
+        { ...dbPayload, order_index: maxOrder + 1000, dependencies: deps }
+      ]);
+      if (error) {
+        if (error.code === 'PGRST204') {
+          const { error: fallbackErr } = await supabase.from('erp_ministry_timeline').insert([dbPayload]);
+          if (fallbackErr) return alert(`저장 실패: ${fallbackErr.message}`);
+        } else {
+          return alert(`저장 실패: ${error.message}`);
+        }
+      }
     }
 
     const uiPayload = {
       ...dbPayload,
       code: `MP-${String(projects.length + 1).padStart(2, '0')}`,
       order_index: maxOrder + 1000,
-      dependencies: (form.dependencies || []).filter(Boolean)
+      dependencies: deps
     };
 
-    setProjects(prev => [...prev, uiPayload]);
+    const nextList = [...projects, uiPayload];
+    setProjects(nextList);
+    saveMetaMap(nextList);
     setShowCreateModal(false);
-    setForm({ ...initialFormState });
+    setForm(createInitialForm());
     showToast('새로운 사역 프로젝트가 수립되었습니다.');
   };
 
-  // 기존 프로젝트 복제하여 새 프로젝트 생성 모달 열기
+  // ★ 타 모듈 연동: 프로젝트 예산 -> 회계재정 지출 전표 기장 요청
+  const handleRequestExpenseVoucher = (proj) => {
+    const amt = Number(proj.actual_spent || proj.allocated_budget || 0);
+    const draft = {
+      sourceLabel: `사역로드맵(${proj.code})`,
+      voucher_type: '지출결의서',
+      transaction_date: getLocalToday(),
+      department: proj.department || '재정부',
+      manager: proj.manager || '회계간사',
+      description: `[사역집행 ${proj.code}] ${proj.project_name}`,
+      proof_type: '전자세금계산서',
+      debit_code: '50400',
+      credit_code: '10300',
+      amount: amt
+    };
+    try {
+      localStorage.setItem('erp_voucher_draft', JSON.stringify(draft));
+      window.dispatchEvent(new Event('storage'));
+    } catch (_) {}
+    showToast('회계재정 원장 전표 초안으로 전송되었습니다. 회계재정 탭에서 바로 기장하세요.');
+  };
+
   const handleDuplicateProject = (proj) => {
+    const today = getLocalToday();
     setForm({
       project_name: `[복사] ${proj.project_name}`,
       department: proj.department || '',
-      start_date: proj.start_date || new Date().toISOString().split('T')[0],
-      end_date: proj.end_date || addDays(new Date().toISOString().split('T')[0], 14),
+      start_date: proj.start_date || today,
+      end_date: proj.end_date || addDays(today, 14),
       manager: proj.manager || '',
       priority: proj.priority || '보통',
       phase: '기획 및 준비',
@@ -496,29 +606,32 @@ export default function ErpMinistryTimeline() {
       progress: 0,
       dependencies: [],
       order_index: 0,
-      subtasks: (proj.subtasks || []).map((st, idx) => ({
-        ...st,
-        id: Date.now() + idx,
-        completed: false
-      })),
+      subtasks: (proj.subtasks || []).map((st, idx) => ({ ...st, id: Date.now() + idx, completed: false })),
       logs: []
     });
     setSelectedProject(null);
     setShowCreateModal(true);
   };
 
-  // 프로젝트 필드 업데이트 (상세 모달 내부 수정용)
   const handleUpdateProjectFields = async (id, patch) => {
-    setProjects(prev => prev.map(p => (p.id === id ? { ...p, ...patch } : p)));
+    const nextList = projects.map(p => (p.id === id ? { ...p, ...patch } : p));
+    setProjects(nextList);
+    saveMetaMap(nextList);
     if (selectedProject?.id === id) {
       setSelectedProject(prev => ({ ...prev, ...patch }));
     }
     if (supabase) {
       const dbPatch = { ...patch };
-      delete dbPatch.dependencies;
       delete dbPatch.code;
       if (Object.keys(dbPatch).length > 0) {
-        await supabase.from('erp_ministry_timeline').update(dbPatch).eq('id', id);
+        const { error } = await supabase.from('erp_ministry_timeline').update(dbPatch).eq('id', id);
+        if (error && error.code === 'PGRST204') {
+          delete dbPatch.dependencies;
+          delete dbPatch.order_index;
+          if (Object.keys(dbPatch).length > 0) {
+            await supabase.from('erp_ministry_timeline').update(dbPatch).eq('id', id);
+          }
+        }
       }
     }
   };
@@ -528,7 +641,6 @@ export default function ErpMinistryTimeline() {
     showToast(`공정 단계가 [${nextPhase}](으)로 변경되었습니다.`);
   };
 
-  // 칸반 드래그 핸들러
   const onDragStart = (e, projectId) => {
     e.dataTransfer.setData('text/plain', projectId);
     e.dataTransfer.effectAllowed = 'move';
@@ -571,22 +683,21 @@ export default function ErpMinistryTimeline() {
         const dropTargetIdx = phaseList.findIndex(p => p.id === dragOverItem);
         if (dropTargetIdx === 0) newOrderIndex = phaseList[0].order_index - 1000;
         else if (dropTargetIdx > 0) {
-          newOrderIndex =
-            (phaseList[dropTargetIdx - 1].order_index + phaseList[dropTargetIdx].order_index) / 2;
+          newOrderIndex = (phaseList[dropTargetIdx - 1].order_index + phaseList[dropTargetIdx].order_index) / 2;
         }
       } else {
-        newOrderIndex =
-          phaseList.length > 0 ? phaseList[phaseList.length - 1].order_index + 1000 : 1000;
+        newOrderIndex = phaseList.length > 0 ? phaseList[phaseList.length - 1].order_index + 1000 : 1000;
       }
 
       draggedProject.order_index = newOrderIndex;
       updated[draggedIdx] = draggedProject;
+      const sorted = updated.sort((a, b) => a.order_index - b.order_index);
+      saveMetaMap(sorted);
       syncProjectsToDB([draggedProject]);
-      return updated.sort((a, b) => a.order_index - b.order_index);
+      return sorted;
     });
   };
 
-  // 서브태스크 완료 토글
   const handleToggleSubtask = async (projectId, subtaskId) => {
     const target = projects.find(p => p.id === projectId);
     if (!target) return;
@@ -595,9 +706,7 @@ export default function ErpMinistryTimeline() {
     );
     const completedCount = updatedSubtasks.filter(s => s.completed).length;
     const autoProgress =
-      updatedSubtasks.length > 0
-        ? Math.round((completedCount / updatedSubtasks.length) * 100)
-        : target.progress;
+      updatedSubtasks.length > 0 ? Math.round((completedCount / updatedSubtasks.length) * 100) : target.progress;
 
     const updatedProject = {
       ...target,
@@ -611,24 +720,17 @@ export default function ErpMinistryTimeline() {
     if (supabase) {
       await supabase
         .from('erp_ministry_timeline')
-        .update({
-          subtasks: updatedSubtasks,
-          progress: autoProgress,
-          status: updatedProject.status
-        })
+        .update({ subtasks: updatedSubtasks, progress: autoProgress, status: updatedProject.status })
         .eq('id', projectId);
     }
   };
 
-  // 서브태스크 추가
   const handleAddSubtask = async (e) => {
     e.preventDefault();
     if (!newSubtask.title.trim() || !selectedProject) return;
     const newItem = { id: Date.now(), ...newSubtask, completed: false };
     const updatedSubtasks = [...(selectedProject.subtasks || []), newItem];
-    const autoProgress = Math.round(
-      (updatedSubtasks.filter(s => s.completed).length / updatedSubtasks.length) * 100
-    );
+    const autoProgress = Math.round((updatedSubtasks.filter(s => s.completed).length / updatedSubtasks.length) * 100);
 
     const updatedProject = {
       ...selectedProject,
@@ -643,24 +745,17 @@ export default function ErpMinistryTimeline() {
     if (supabase) {
       await supabase
         .from('erp_ministry_timeline')
-        .update({
-          subtasks: updatedSubtasks,
-          progress: autoProgress,
-          status: updatedProject.status
-        })
+        .update({ subtasks: updatedSubtasks, progress: autoProgress, status: updatedProject.status })
         .eq('id', selectedProject.id);
     }
   };
 
-  // 서브태스크 삭제
   const handleDeleteSubtask = async (subtaskId) => {
     if (!selectedProject) return;
     const updatedSubtasks = (selectedProject.subtasks || []).filter(s => s.id !== subtaskId);
     const autoProgress =
       updatedSubtasks.length > 0
-        ? Math.round(
-            (updatedSubtasks.filter(s => s.completed).length / updatedSubtasks.length) * 100
-          )
+        ? Math.round((updatedSubtasks.filter(s => s.completed).length / updatedSubtasks.length) * 100)
         : 0;
 
     const updatedProject = {
@@ -675,58 +770,43 @@ export default function ErpMinistryTimeline() {
     if (supabase) {
       await supabase
         .from('erp_ministry_timeline')
-        .update({
-          subtasks: updatedSubtasks,
-          progress: autoProgress,
-          status: updatedProject.status
-        })
+        .update({ subtasks: updatedSubtasks, progress: autoProgress, status: updatedProject.status })
         .eq('id', selectedProject.id);
     }
   };
 
-  // 로그 기록 추가
   const handleAddLog = async (e) => {
     e.preventDefault();
     if (!newLogMemo.trim() || !selectedProject) return;
     const updatedProject = {
       ...selectedProject,
-      logs: [
-        { id: Date.now(), date: newLogDate, memo: newLogMemo.trim() },
-        ...(selectedProject.logs || [])
-      ]
+      logs: [{ id: Date.now(), date: newLogDate, memo: newLogMemo.trim() }, ...(selectedProject.logs || [])]
     };
     setSelectedProject(updatedProject);
     setProjects(prev => prev.map(p => (p.id === selectedProject.id ? updatedProject : p)));
     setNewLogMemo('');
     if (supabase) {
-      await supabase
-        .from('erp_ministry_timeline')
-        .update({ logs: updatedProject.logs })
-        .eq('id', selectedProject.id);
+      await supabase.from('erp_ministry_timeline').update({ logs: updatedProject.logs }).eq('id', selectedProject.id);
     }
   };
 
-  // 프로젝트 삭제
   const handleDeleteProject = async (id) => {
     if (!window.confirm('해당 사역 프로젝트를 영구 삭제하시겠습니까?')) return;
     if (supabase) await supabase.from('erp_ministry_timeline').delete().eq('id', id);
-    setProjects(prev =>
-      prev
-        .filter(p => p.id !== id)
-        .map(p => ({ ...p, dependencies: p.dependencies?.filter(dep => dep !== id) }))
-    );
+    const nextList = projects
+      .filter(p => p.id !== id)
+      .map(p => ({ ...p, dependencies: p.dependencies?.filter(dep => dep !== id) }));
+    setProjects(nextList);
+    saveMetaMap(nextList);
     if (selectedProject?.id === id) setSelectedProject(null);
     showToast('사역 프로젝트가 삭제되었습니다.');
   };
 
-  // Rapport 에그제큐티브 벤토 메트릭 연산
   const metrics = useMemo(() => {
     const total = projects.length;
     const completed = projects.filter(p => p.progress === 100).length;
     const avgProgress =
-      total > 0
-        ? Math.round(projects.reduce((a, b) => a + (Number(b.progress) || 0), 0) / total)
-        : 0;
+      total > 0 ? Math.round(projects.reduce((a, b) => a + (Number(b.progress) || 0), 0) / total) : 0;
 
     let overdueCount = 0;
     let urgentCount = 0;
@@ -743,13 +823,9 @@ export default function ErpMinistryTimeline() {
       completedSubtasks += subs.filter(s => s.completed).length;
     });
 
-    const totalBudget = projects.reduce(
-      (acc, cur) => acc + (Number(cur.allocated_budget) || 0),
-      0
-    );
+    const totalBudget = projects.reduce((acc, cur) => acc + (Number(cur.allocated_budget) || 0), 0);
     const totalSpent = projects.reduce((acc, cur) => acc + (Number(cur.actual_spent) || 0), 0);
-    const burnRate =
-      totalBudget > 0 ? Math.min(100, Math.round((totalSpent / totalBudget) * 100)) : 0;
+    const burnRate = totalBudget > 0 ? Math.min(100, Math.round((totalSpent / totalBudget) * 100)) : 0;
 
     return {
       total,
@@ -766,11 +842,10 @@ export default function ErpMinistryTimeline() {
     };
   }, [projects]);
 
-  // 원클릭 당회/사역 보고서 클립보드 복사
   const handleCopyRapportSummary = () => {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = getLocalToday();
     const lines = [
-      `[사역 본부 공정 & 예산 Rapport 보고서] (${todayStr} 기준)`,
+      `[사역 본부 공정 & 예산 보고서] (${todayStr} 기준)`,
       `• 전체 사역: 총 ${metrics.total}건 (완료 ${metrics.completed}건 / 진행 ${metrics.inProgress}건 / 평균 진척률 ${metrics.avgProgress}%)`,
       `• 일정 리스크: 지연 ${metrics.overdueCount}건 / 임박(D-5 이내) ${metrics.urgentCount}건`,
       `• 총 배정 예산: ₩${metrics.totalBudget.toLocaleString()} (실집행: ₩${metrics.totalSpent.toLocaleString()} / 집행률 ${metrics.burnRate}%)`,
@@ -781,21 +856,18 @@ export default function ErpMinistryTimeline() {
     PHASES.forEach(ph => {
       const list = projects.filter(p => p.phase === ph);
       if (list.length > 0) {
-        lines.push(`\n▶ ${ph} (${list.length}건)`);
+        lines.push(`\n[${ph}] (${list.length}건)`);
         list.forEach(p => {
           const dday = calculateDDay(p.end_date, p.progress);
-          lines.push(
-            `  - [${p.code}] ${p.project_name} (${p.department}/${p.manager || '미지정'}) : 진척 ${p.progress}% | ${dday.text}`
-          );
+          lines.push(`- [${p.code}] ${p.project_name} (${p.department}/${p.manager || '미지정'}) : 진척 ${p.progress}% | ${dday.text}`);
         });
       }
     });
 
-    navigator.clipboard.writeText(lines.join('\n'));
+    navigator.clipboard?.writeText?.(lines.join('\n'));
     showToast('당회/목회 브리핑 보고서가 클립보드에 복사되었습니다.');
   };
 
-  // 필터링된 프로젝트 목록
   const filteredProjects = useMemo(() => {
     return projects
       .filter(p => {
@@ -821,24 +893,9 @@ export default function ErpMinistryTimeline() {
       .sort((a, b) => a.order_index - b.order_index);
   }, [projects, filterDept, filterPriority, filterRisk, searchTerm]);
 
-  // 사역 로드맵 CSV 추출
   const exportTimelineCSV = useCallback(() => {
     if (filteredProjects.length === 0) return alert('내보낼 프로젝트 내역이 없습니다.');
-    const headers = [
-      '코드',
-      '사역프로젝트명',
-      '주관부서',
-      '공정단계',
-      '우선순위',
-      '책임자',
-      '시작일',
-      '종료일',
-      'D-Day',
-      '공정률(%)',
-      '배정예산',
-      '실집행액',
-      'WBS달성'
-    ];
+    const headers = ['코드', '사역프로젝트명', '주관부서', '공정단계', '우선순위', '책임자', '시작일', '종료일', 'D-Day', '공정률(%)', '배정예산', '실집행액', 'WBS달성'];
     const rows = filteredProjects.map(p => {
       const dday = calculateDDay(p.end_date, p.progress);
       const subs = p.subtasks || [];
@@ -863,18 +920,17 @@ export default function ErpMinistryTimeline() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `사역로드맵_WBS공정표_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `사역로드맵_WBS공정표_${getLocalToday()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }, [filteredProjects]);
 
-  // 1:1 정밀 동기화된 간트 스케일 & 월(Month) 헤더 구간 계산
   const ganttScale = useMemo(() => {
     const days = [];
     const baseDate = new Date();
     baseDate.setHours(0, 0, 0, 0);
     baseDate.setDate(baseDate.getDate() - 10);
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = getLocalToday();
 
     for (let i = 0; i < scaleDays; i++) {
       const d = new Date(baseDate);
@@ -924,10 +980,7 @@ export default function ErpMinistryTimeline() {
     const eTime = new Date(endStr).getTime();
 
     const leftPercent = Math.max(0, Math.min(96, ((sTime - gridStart) / totalDuration) * 100));
-    const rightPercent = Math.max(
-      leftPercent + 3,
-      Math.min(100, ((eTime - gridStart) / totalDuration) * 100)
-    );
+    const rightPercent = Math.max(leftPercent + 3, Math.min(100, ((eTime - gridStart) / totalDuration) * 100));
     return { left: `${leftPercent}%`, width: `${Math.max(3.5, rightPercent - leftPercent)}%` };
   };
 
@@ -937,20 +990,15 @@ export default function ErpMinistryTimeline() {
 
   return (
     <div className="flex flex-col h-full w-full bg-[#FAFAFA] border border-zinc-200/90 rounded-2xl overflow-hidden font-sans text-zinc-900 text-[12px] shadow-[0_1px_3px_rgba(0,0,0,0.03)] select-none relative">
-      
-      {/* 토스트 알림 */}
       {toastMsg && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[500] px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold shadow-2xl border border-white/15 flex items-center gap-2 animate-fade-in whitespace-nowrap">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[500] px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold shadow-2xl border border-white/15 flex items-center gap-2 whitespace-nowrap">
+          <span className="w-2 h-2 rounded-full bg-emerald-400" />
           <span>{toastMsg}</span>
         </div>
       )}
 
-      {/* =========================================================================
-          1. Rapport 스타일 상단 에디토리얼 헤더 & 뷰 컨트롤러 (줄바꿈 0% 보장)
-          ========================================================================= */}
+      {/* 1. 상단 에디토리얼 헤더 */}
       <div className="px-4 sm:px-6 py-3 border-b border-zinc-200/90 flex flex-wrap justify-between items-center gap-2.5 bg-white shrink-0">
-        
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-2 text-zinc-400 font-bold text-xs sm:text-[13px] whitespace-nowrap">
             <span className="px-2 py-0.5 rounded-md bg-zinc-900 text-white font-mono text-[10px] font-black tracking-wider">
@@ -958,7 +1006,7 @@ export default function ErpMinistryTimeline() {
             </span>
             <span className="hidden sm:inline">사역 본부</span>
             <span className="hidden sm:inline">/</span>
-            <span className="text-zinc-900 font-black">사역 로드맵 & 공정 관제</span>
+            <span className="text-zinc-900 font-black">사역 로드맵 &amp; 공정 관제</span>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -966,15 +1014,13 @@ export default function ErpMinistryTimeline() {
               type="button"
               onClick={exportTimelineCSV}
               className="px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-2xs"
-              title="사역 로드맵 CSV 추출"
             >
               <SvgDownload /> <span className="hidden sm:inline">CSV</span>
             </button>
             <button
               type="button"
               onClick={handleCopyRapportSummary}
-              className="px-2.5 py-1 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer active:scale-95 transition-all whitespace-nowrap"
-              title="당회 및 목회 회의용 텍스트 보고서 복사"
+              className="px-2.5 py-1 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
             >
               <SvgCopy /> <span className="hidden sm:inline">브리핑 복사</span>
             </button>
@@ -983,12 +1029,11 @@ export default function ErpMinistryTimeline() {
               onClick={() => setShowKpiStrip(!showKpiStrip)}
               className="px-2 py-1 rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:text-zinc-900 text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
             >
-              {showKpiStrip ? '지표 접기 ▴' : '지표 열기 ▾'}
+              {showKpiStrip ? '지표 접기' : '지표 열기'}
             </button>
           </div>
         </div>
 
-        {/* 뷰 스위처 & 신규 수립 버튼 */}
         <div className="flex items-center gap-2 ml-auto">
           <div className="flex bg-zinc-100 p-0.5 rounded-xl border border-zinc-200/80 text-[11px] font-bold overflow-x-auto hide-scrollbar">
             {[
@@ -1002,9 +1047,7 @@ export default function ErpMinistryTimeline() {
                 type="button"
                 onClick={() => setViewMode(v.id)}
                 className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition-all whitespace-nowrap cursor-pointer ${
-                  viewMode === v.id
-                    ? 'bg-white text-zinc-950 shadow-2xs font-black'
-                    : 'text-zinc-500 hover:text-zinc-800'
+                  viewMode === v.id ? 'bg-white text-zinc-950 shadow-2xs font-black' : 'text-zinc-500 hover:text-zinc-800'
                 }`}
               >
                 {v.label}
@@ -1015,22 +1058,19 @@ export default function ErpMinistryTimeline() {
           <button
             type="button"
             onClick={() => {
-              setForm({ ...initialFormState });
+              setForm(createInitialForm());
               setShowCreateModal(true);
             }}
-            className="px-3.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[11.5px] shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+            className="px-3.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[11.5px] shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <SvgPlus /> <span>신규 수립</span>
           </button>
         </div>
       </div>
 
-      {/* =========================================================================
-          2. Rapport 4대 에그제큐티브 벤토(Bento) KPI 요약 스트립
-          ========================================================================= */}
+      {/* 2. 4대 KPI 요약 스트립 */}
       {showKpiStrip && (
         <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-zinc-200/80 grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3 shrink-0">
-          
           <div className="p-3 rounded-xl border border-zinc-200/80 bg-[#FAFAFA] flex flex-col justify-between">
             <div className="flex justify-between items-center text-[10px] font-bold text-zinc-400 uppercase font-mono whitespace-nowrap tabular-nums">
               <span>VELOCITY / 공정률</span>
@@ -1046,13 +1086,8 @@ export default function ErpMinistryTimeline() {
           </div>
 
           <div
-            onClick={() =>
-              setFilterRisk(prev =>
-                prev === 'ALL' ? 'OVERDUE' : prev === 'OVERDUE' ? 'URGENT' : 'ALL'
-              )
-            }
+            onClick={() => setFilterRisk(prev => (prev === 'ALL' ? 'OVERDUE' : prev === 'OVERDUE' ? 'URGENT' : 'ALL'))}
             className="p-3 rounded-xl border border-zinc-200/80 bg-[#FAFAFA] hover:border-zinc-400 transition-all cursor-pointer flex flex-col justify-between"
-            title="클릭하여 지연/임박 사역만 필터링"
           >
             <div className="flex justify-between items-center text-[10px] font-bold text-zinc-400 uppercase font-mono whitespace-nowrap">
               <span>SCHEDULE RISK</span>
@@ -1065,9 +1100,7 @@ export default function ErpMinistryTimeline() {
               <span className="text-xs font-bold text-zinc-300">/</span>
               <span className="text-sm sm:text-base font-black text-amber-600 font-mono">임박 {metrics.urgentCount}</span>
             </div>
-            <span className="text-[10px] font-bold text-zinc-400 mt-1 block truncate">
-              클릭하여 리스크 사역 즉시 필터링
-            </span>
+            <span className="text-[10px] font-bold text-zinc-400 mt-1 block truncate">클릭하여 리스크 사역 필터링</span>
           </div>
 
           <div className="p-3 rounded-xl border border-zinc-200/80 bg-[#FAFAFA] flex flex-col justify-between">
@@ -1076,9 +1109,7 @@ export default function ErpMinistryTimeline() {
               <span className="text-indigo-600 font-black">집행 {metrics.burnRate}%</span>
             </div>
             <div className="mt-1 truncate whitespace-nowrap tabular-nums">
-              <span className="text-sm sm:text-base font-black text-zinc-900 font-mono">
-                ₩{metrics.totalBudget.toLocaleString()}
-              </span>
+              <span className="text-sm sm:text-base font-black text-zinc-900 font-mono">₩{metrics.totalBudget.toLocaleString()}</span>
             </div>
             <span className="text-[10px] font-mono text-zinc-500 mt-1 block truncate tabular-nums">
               실집행: ₩{metrics.totalSpent.toLocaleString()}
@@ -1089,29 +1120,21 @@ export default function ErpMinistryTimeline() {
             <div className="flex justify-between items-center text-[10px] font-bold text-zinc-400 uppercase font-mono whitespace-nowrap tabular-nums">
               <span>WBS SUBTASKS</span>
               <span className="text-emerald-600 font-black">
-                {metrics.totalSubtasks > 0
-                  ? Math.round((metrics.completedSubtasks / metrics.totalSubtasks) * 100)
-                  : 0}
-                %
+                {metrics.totalSubtasks > 0 ? Math.round((metrics.completedSubtasks / metrics.totalSubtasks) * 100) : 0}%
               </span>
             </div>
             <div className="flex items-baseline justify-between mt-1 whitespace-nowrap tabular-nums">
               <span className="text-lg sm:text-xl font-black text-zinc-900 font-mono">
-                {metrics.completedSubtasks}{' '}
-                <span className="text-xs font-normal text-zinc-400">/ {metrics.totalSubtasks}</span>
+                {metrics.completedSubtasks} <span className="text-xs font-normal text-zinc-400">/ {metrics.totalSubtasks}</span>
               </span>
               <span className="text-[10.5px] font-bold text-zinc-500">세부 과업</span>
             </div>
-            <span className="text-[10px] font-bold text-zinc-400 mt-1 block truncate">
-              체크리스트 완료 시 공정률 자동 반영
-            </span>
+            <span className="text-[10px] font-bold text-zinc-400 mt-1 block truncate">체크리스트 완료 시 공정률 자동 반영</span>
           </div>
         </div>
       )}
 
-      {/* =========================================================================
-          3. 필터 & 스케일 & 모바일 뷰 컨트롤 바
-          ========================================================================= */}
+      {/* 3. 필터 바 */}
       <div className="px-4 sm:px-6 py-2 bg-zinc-50 border-b border-zinc-200/90 flex flex-wrap justify-between items-center gap-2 shrink-0 text-[11.5px]">
         <div className="flex items-center gap-1.5 flex-wrap">
           <select
@@ -1176,23 +1199,16 @@ export default function ErpMinistryTimeline() {
             className="w-full pl-8 pr-6 py-1 border border-zinc-200 bg-white rounded-lg outline-none focus:border-zinc-900 font-bold text-zinc-800 placeholder:text-zinc-400 select-text shadow-2xs"
           />
           {searchTerm && (
-            <button
-              type="button"
-              onClick={() => setSearchTerm('')}
-              className="absolute right-2 top-1 text-[10px] text-zinc-400 hover:text-zinc-800 cursor-pointer"
-            >
+            <button type="button" onClick={() => setSearchTerm('')} className="absolute right-2 top-1 text-[10px] text-zinc-400 hover:text-zinc-800 cursor-pointer">
               ✕
             </button>
           )}
         </div>
       </div>
 
-      {/* =========================================================================
-          4-A. [메인 뷰 1] Rapport Phased Hierarchical Timeline
-          ========================================================================= */}
+      {/* 4-A. [메인 뷰 1] 타임라인 */}
       {viewMode === 'gantt' && (
         <div className="flex-1 overflow-x-auto overflow-y-auto bg-white relative hide-scrollbar">
-          
           {mobileGanttMode === 'cards' ? (
             <div className="sm:hidden p-3 space-y-4 pb-20">
               {PHASES.map(phaseName => {
@@ -1221,7 +1237,7 @@ export default function ErpMinistryTimeline() {
                           <div
                             key={p.id}
                             onClick={() => setSelectedProject(p)}
-                            className={`p-3.5 rounded-xl bg-white border border-zinc-200 border-l-4 ${theme.accentBorder} shadow-2xs space-y-2 active:scale-[0.99] transition-transform`}
+                            className={`p-3.5 rounded-xl bg-white border border-zinc-200 border-l-4 ${theme.accentBorder} shadow-2xs space-y-2`}
                           >
                             <div className="flex justify-between items-start gap-2 whitespace-nowrap">
                               <div className="min-w-0">
@@ -1258,7 +1274,6 @@ export default function ErpMinistryTimeline() {
           ) : null}
 
           <div className={`${mobileGanttMode === 'cards' ? 'hidden sm:flex' : 'flex'} min-w-[720px] sm:min-w-[1080px] flex-col relative`}>
-            
             <div className="flex border-b border-zinc-200 bg-zinc-50/95 text-[11px] font-mono sticky top-0 z-30 shadow-2xs">
               <div className="w-[170px] sm:w-[330px] px-3 sm:px-5 py-2.5 font-black text-zinc-500 uppercase tracking-wider border-r border-zinc-200 shrink-0 font-sans flex items-center justify-between bg-zinc-50 sticky left-0 z-40 whitespace-nowrap">
                 <span className="truncate">사역 및 WBS 항목</span>
@@ -1268,11 +1283,7 @@ export default function ErpMinistryTimeline() {
               <div ref={ganttContainerRef} className="flex-1 flex flex-col relative overflow-hidden">
                 <div className="flex border-b border-zinc-200/70 divide-x divide-zinc-200">
                   {timelineMonthSegments.map(seg => (
-                    <div
-                      key={seg.key}
-                      style={{ width: `${seg.widthPercent}%` }}
-                      className="py-1.5 px-2 text-center font-bold text-zinc-700 truncate bg-white/60 whitespace-nowrap"
-                    >
+                    <div key={seg.key} style={{ width: `${seg.widthPercent}%` }} className="py-1.5 px-2 text-center font-bold text-zinc-700 truncate bg-white/60 whitespace-nowrap">
                       {seg.year}.{seg.month}월 <span className="text-zinc-400 font-normal">({seg.shortMonth})</span>
                     </div>
                   ))}
@@ -1284,11 +1295,7 @@ export default function ErpMinistryTimeline() {
                       key={d.dateStr}
                       style={{ width: `${100 / ganttScale.length}%` }}
                       className={`h-full flex items-center justify-center text-[9px] border-r border-zinc-100 tabular-nums ${
-                        d.isToday
-                          ? 'bg-rose-500 text-white font-black'
-                          : d.isWeekend
-                          ? 'bg-zinc-100/70 text-zinc-400'
-                          : 'text-zinc-400'
+                        d.isToday ? 'bg-rose-500 text-white font-black' : d.isWeekend ? 'bg-zinc-100/70 text-zinc-400' : 'text-zinc-400'
                       }`}
                     >
                       {scaleDays <= 30 || idx % 2 === 0 || d.isToday ? d.dayNum : ''}
@@ -1299,7 +1306,7 @@ export default function ErpMinistryTimeline() {
             </div>
 
             <div className="divide-y divide-zinc-200 bg-white relative">
-              {PHASES.map((phaseName) => {
+              {PHASES.map(phaseName => {
                 const phaseProjects = filteredProjects.filter(p => p.phase === phaseName);
                 const isCollapsed = collapsedPhases[phaseName];
                 const theme = PHASE_THEMES[phaseName] || PHASE_THEMES['기획 및 준비'];
@@ -1311,54 +1318,28 @@ export default function ErpMinistryTimeline() {
 
                 return (
                   <div key={phaseName} className="flex flex-col">
-                    
                     <div className="px-3 sm:px-5 py-2 bg-zinc-50/90 border-b border-zinc-200/80 flex items-center justify-between sticky top-[45px] z-20 backdrop-blur-xs whitespace-nowrap">
                       <div className="flex items-center gap-2 cursor-pointer" onClick={() => togglePhaseCollapse(phaseName)}>
-                        <button
-                          type="button"
-                          className={`text-zinc-400 hover:text-zinc-700 transition-transform ${
-                            isCollapsed ? '-rotate-90' : ''
-                          }`}
-                        >
+                        <button type="button" className={`text-zinc-400 hover:text-zinc-700 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}>
                           <SvgChevronDown />
                         </button>
                         <span className={`w-2 h-2 rounded-full ${theme.dot}`} />
-                        <span className="font-black text-[12px] sm:text-[12.5px] text-zinc-900 tracking-tight">
-                          {phaseName}
-                        </span>
-                        <span className="hidden md:inline text-[10.5px] font-mono text-zinc-400 ml-1 tabular-nums">
-                          ({minStart} ~ {maxEnd})
-                        </span>
-                        <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold border ml-1 tabular-nums ${theme.badge}`}>
-                          {phaseProjects.length}
-                        </span>
+                        <span className="font-black text-[12px] sm:text-[12.5px] text-zinc-900 tracking-tight">{phaseName}</span>
+                        <span className="hidden md:inline text-[10.5px] font-mono text-zinc-400 ml-1 tabular-nums">({minStart} ~ {maxEnd})</span>
+                        <span className={`px-2 py-0.2 rounded-full text-[10px] font-bold border ml-1 tabular-nums ${theme.badge}`}>{phaseProjects.length}</span>
                       </div>
 
                       <div className="flex items-center gap-1.5 text-zinc-500 font-bold text-[10.5px]">
-                        <div className="flex -space-x-1.5 overflow-hidden">
-                          {phaseProjects.slice(0, 4).map((p, pIdx) => (
-                            <div
-                              key={p.id || pIdx}
-                              className={`w-5 h-5 rounded-full flex items-center justify-center text-[9.5px] font-black text-white border border-white shadow-2xs ${theme.dot}`}
-                            >
-                              {p.manager ? p.manager.charAt(0) : '사'}
-                            </div>
-                          ))}
-                        </div>
-                        <span className="hidden sm:inline ml-1 font-mono text-[10px] tabular-nums">
-                          {phaseProjects.length} Projects
-                        </span>
+                        <span className="hidden sm:inline ml-1 font-mono text-[10px] tabular-nums">{phaseProjects.length} Projects</span>
                       </div>
                     </div>
 
                     {!isCollapsed && (
                       <div className="divide-y divide-zinc-100">
                         {phaseProjects.length === 0 ? (
-                          <div className="py-5 px-5 text-zinc-400 text-[11px] italic">
-                            이 단계에 배정된 사역이 없습니다.
-                          </div>
+                          <div className="py-5 px-5 text-zinc-400 text-[11px] italic">이 단계에 배정된 사역이 없습니다.</div>
                         ) : (
-                          phaseProjects.map((p) => {
+                          phaseProjects.map(p => {
                             const dday = calculateDDay(p.end_date, p.progress);
                             const barStyle = getGanttBarStyle(p.start_date, p.end_date);
                             const isDraggingThis = ganttDrag?.id === p.id;
@@ -1367,7 +1348,6 @@ export default function ErpMinistryTimeline() {
                             return (
                               <React.Fragment key={p.id}>
                                 <div className={`flex items-stretch transition-colors min-h-[44px] group ${isDraggingThis ? 'bg-indigo-50/40' : 'hover:bg-zinc-50/60'}`}>
-                                  
                                   <div
                                     className="w-[170px] sm:w-[330px] px-3 sm:px-5 py-2 border-r border-zinc-200 shrink-0 flex items-center justify-between gap-1.5 cursor-pointer bg-white group-hover:bg-zinc-50/90 sticky left-0 z-20 whitespace-nowrap"
                                     onClick={() => setSelectedProject(p)}
@@ -1376,12 +1356,8 @@ export default function ErpMinistryTimeline() {
                                       <span className="hidden sm:inline-block font-mono text-[10px] font-black text-zinc-400 bg-zinc-100 px-1.5 py-0.5 rounded border border-zinc-200 shrink-0">
                                         {p.code}
                                       </span>
-                                      {p.progress === 100 ? (
-                                        <SvgCheckCircle />
-                                      ) : (
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />
-                                      )}
-                                      <span className="font-black text-[11.5px] sm:text-[12.5px] text-zinc-900 truncate tracking-tight group-hover:text-indigo-600 transition-colors">
+                                      {p.progress === 100 ? <SvgCheckCircle /> : <span className={`w-2 h-2 rounded-full shrink-0 ${theme.dot}`} />}
+                                      <span className="font-black text-[11.5px] sm:text-[12.5px] text-zinc-900 truncate tracking-tight group-hover:text-indigo-600">
                                         {p.project_name}
                                       </span>
                                       {p.dependencies?.length > 0 && (
@@ -1399,19 +1375,12 @@ export default function ErpMinistryTimeline() {
                                   <div className="flex-1 relative flex items-center">
                                     <div className="absolute inset-0 flex pointer-events-none">
                                       {ganttScale.map(d => (
-                                        <div
-                                          key={d.dateStr}
-                                          style={{ width: `${100 / ganttScale.length}%` }}
-                                          className={`h-full border-r border-zinc-100/60 ${d.isWeekend ? 'bg-zinc-50/70' : ''}`}
-                                        />
+                                        <div key={d.dateStr} style={{ width: `${100 / ganttScale.length}%` }} className={`h-full border-r border-zinc-100/60 ${d.isWeekend ? 'bg-zinc-50/70' : ''}`} />
                                       ))}
                                     </div>
 
                                     {todayLineLeftPercent !== null && (
-                                      <div
-                                        style={{ left: `${todayLineLeftPercent}%` }}
-                                        className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500/80 z-10 pointer-events-none"
-                                      />
+                                      <div style={{ left: `${todayLineLeftPercent}%` }} className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500/80 z-10 pointer-events-none" />
                                     )}
 
                                     <div
@@ -1420,38 +1389,30 @@ export default function ErpMinistryTimeline() {
                                       }`}
                                       style={barStyle}
                                       onClick={() => setSelectedProject(p)}
-                                      title={`${p.project_name} (${p.start_date} ~ ${p.end_date}) — 드래그하여 일정 조정`}
                                     >
+                                      <div className={`absolute bottom-0 left-0 top-0 opacity-20 ${theme.barFill}`} style={{ width: `${p.progress}%` }} />
                                       <div
-                                        className={`absolute bottom-0 left-0 top-0 opacity-20 ${theme.barFill}`}
-                                        style={{ width: `${p.progress}%` }}
-                                      />
-
-                                      <div
-                                        onMouseDown={(e) => {
+                                        onMouseDown={e => {
                                           e.stopPropagation();
                                           setGanttDrag({ id: p.id, mode: 'left', startX: e.clientX, origStart: p.start_date, origEnd: p.end_date });
                                         }}
                                         className="absolute left-0 top-0 bottom-0 w-2.5 cursor-ew-resize hover:bg-black/15 z-30"
                                       />
-
                                       <div
-                                        onMouseDown={(e) => {
+                                        onMouseDown={e => {
                                           e.stopPropagation();
                                           setGanttDrag({ id: p.id, mode: 'move', startX: e.clientX, origStart: p.start_date, origEnd: p.end_date });
                                         }}
                                         className="absolute inset-x-2.5 top-0 bottom-0 cursor-move z-20"
                                       />
-
                                       <div className="relative z-10 flex items-center justify-between w-full pointer-events-none text-[10px] font-black gap-1 whitespace-nowrap tabular-nums">
                                         <span className="truncate">{p.manager || p.department} ({p.progress}%)</span>
                                         <span className="font-mono text-[9px] opacity-75 shrink-0 hidden sm:inline">
                                           {p.start_date.slice(5)}~{p.end_date.slice(5)}
                                         </span>
                                       </div>
-
                                       <div
-                                        onMouseDown={(e) => {
+                                        onMouseDown={e => {
                                           e.stopPropagation();
                                           setGanttDrag({ id: p.id, mode: 'right', startX: e.clientX, origStart: p.start_date, origEnd: p.end_date });
                                         }}
@@ -1482,17 +1443,12 @@ export default function ErpMinistryTimeline() {
                                             {st.title}
                                           </span>
                                         </div>
-                                        <span className="hidden sm:inline text-[9.5px] font-mono text-zinc-400 shrink-0">
-                                          {st.assignee || '배정중'}
-                                        </span>
+                                        <span className="hidden sm:inline text-[9.5px] font-mono text-zinc-400 shrink-0">{st.assignee || '배정중'}</span>
                                       </div>
 
                                       <div className="flex-1 relative flex items-center">
                                         {todayLineLeftPercent !== null && (
-                                          <div
-                                            style={{ left: `${todayLineLeftPercent}%` }}
-                                            className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500/40 z-10 pointer-events-none"
-                                          />
+                                          <div style={{ left: `${todayLineLeftPercent}%` }} className="absolute top-0 bottom-0 w-[1.5px] bg-rose-500/40 z-10 pointer-events-none" />
                                         )}
                                         <div
                                           className={`absolute h-[15px] rounded-full border border-dashed opacity-80 overflow-hidden flex items-center px-2 pointer-events-none ${theme.bar}`}
@@ -1518,9 +1474,7 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* =========================================================================
-          4-B. [뷰 2] Rapport 4단계 칸반 보드
-          ========================================================================= */}
+      {/* 4-B. [뷰 2] 칸반 보드 */}
       {viewMode === 'kanban' && (
         <div className="flex-1 overflow-x-auto overflow-y-auto bg-zinc-100/60 p-3 sm:p-5 hide-scrollbar">
           <div className="flex sm:grid sm:grid-cols-4 gap-3.5 sm:gap-4 h-full snap-x snap-mandatory overflow-x-auto hide-scrollbar">
@@ -1535,9 +1489,7 @@ export default function ErpMinistryTimeline() {
                   onDragLeave={() => setDragOverColumn(null)}
                   onDrop={e => onDrop(e, phaseName)}
                   className={`w-[85vw] sm:w-auto shrink-0 snap-center bg-white border rounded-2xl flex flex-col h-full overflow-hidden transition-all shadow-2xs ${
-                    dragOverColumn === phaseName
-                      ? 'border-zinc-800 ring-2 ring-zinc-200 bg-zinc-50/50'
-                      : 'border-zinc-200/90'
+                    dragOverColumn === phaseName ? 'border-zinc-800 ring-2 ring-zinc-200 bg-zinc-50/50' : 'border-zinc-200/90'
                   }`}
                 >
                   <div className="px-4 py-3 bg-zinc-50/80 border-b border-zinc-200 flex justify-between items-center shrink-0 whitespace-nowrap">
@@ -1551,13 +1503,13 @@ export default function ErpMinistryTimeline() {
                   </div>
 
                   <div className="flex-1 overflow-y-auto p-3 space-y-2.5 hide-scrollbar">
-                    {phaseProjects.map((p) => {
+                    {phaseProjects.map(p => {
                       const dday = calculateDDay(p.end_date, p.progress);
                       const isDragOverThis = dragOverItem === p.id;
 
                       return (
                         <React.Fragment key={p.id}>
-                          {isDragOverThis && <div className="h-1 bg-zinc-900 rounded-full my-1 animate-pulse" />}
+                          {isDragOverThis && <div className="h-1 bg-zinc-900 rounded-full my-1" />}
                           <div
                             draggable
                             onDragStart={e => onDragStart(e, p.id)}
@@ -1565,9 +1517,7 @@ export default function ErpMinistryTimeline() {
                             onDragOver={e => onDragOverItem(e, p.id)}
                             onClick={() => setSelectedProject(p)}
                             className={`bg-white border border-l-4 ${theme.accentBorder} rounded-xl p-3.5 space-y-2.5 transition-all cursor-grab active:cursor-grabbing shadow-2xs hover:border-zinc-400 group ${
-                              activeDragItem === p.id
-                                ? 'opacity-40 scale-95 border-dashed border-zinc-400'
-                                : 'border-zinc-200'
+                              activeDragItem === p.id ? 'opacity-40 scale-95 border-dashed border-zinc-400' : 'border-zinc-200'
                             }`}
                           >
                             <div className="flex justify-between items-start gap-2 whitespace-nowrap">
@@ -1576,9 +1526,7 @@ export default function ErpMinistryTimeline() {
                                 <span className="font-mono text-[10px] font-black text-zinc-400 bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-200 shrink-0">
                                   {p.code}
                                 </span>
-                                <span className="font-black text-[13px] text-zinc-900 leading-snug truncate">
-                                  {p.project_name}
-                                </span>
+                                <span className="font-black text-[13px] text-zinc-900 leading-snug truncate">{p.project_name}</span>
                               </div>
                               <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 tabular-nums ${dday.badgeClass}`}>
                                 {dday.text}
@@ -1592,9 +1540,7 @@ export default function ErpMinistryTimeline() {
                               </div>
                               <div className="w-full bg-zinc-100 h-1.5 rounded-full overflow-hidden">
                                 <div
-                                  className={`h-full transition-all duration-300 ${
-                                    p.progress === 100 ? 'bg-emerald-500' : 'bg-zinc-900'
-                                  }`}
+                                  className={`h-full transition-all duration-300 ${p.progress === 100 ? 'bg-emerald-500' : 'bg-zinc-900'}`}
                                   style={{ width: `${p.progress}%` }}
                                 />
                               </div>
@@ -1611,9 +1557,8 @@ export default function ErpMinistryTimeline() {
                                     type="button"
                                     onClick={() => handleUpdatePhase(p.id, PHASES[phIdx - 1])}
                                     className="px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-600 font-bold text-[10px] cursor-pointer"
-                                    title="이전 단계로 이동"
                                   >
-                                    ◀
+                                    이전
                                   </button>
                                 )}
                                 {phIdx < PHASES.length - 1 && (
@@ -1621,9 +1566,8 @@ export default function ErpMinistryTimeline() {
                                     type="button"
                                     onClick={() => handleUpdatePhase(p.id, PHASES[phIdx + 1])}
                                     className="px-1.5 py-0.5 rounded bg-zinc-100 hover:bg-zinc-200 text-zinc-600 font-bold text-[10px] cursor-pointer"
-                                    title="다음 단계로 이동"
                                   >
-                                    ▶
+                                    다음
                                   </button>
                                 )}
                               </div>
@@ -1640,9 +1584,7 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* =========================================================================
-          4-C. [뷰 3] WBS 태스크 및 예산 상세 피드
-          ========================================================================= */}
+      {/* 4-C. [뷰 3] WBS 테이블 */}
       {viewMode === 'feed' && (
         <div className="flex-1 overflow-y-auto bg-zinc-50 p-3.5 sm:p-5 space-y-3.5 hide-scrollbar">
           {filteredProjects.length === 0 ? (
@@ -1650,16 +1592,17 @@ export default function ErpMinistryTimeline() {
               조건에 해당하는 사역 일정이 없습니다.
             </div>
           ) : (
-            filteredProjects.map((p) => {
+            filteredProjects.map(p => {
               const dday = calculateDDay(p.end_date, p.progress);
               const subtasks = p.subtasks || [];
               const theme = PHASE_THEMES[p.phase] || PHASE_THEMES['기획 및 준비'];
+              const ledgerDeptSpend = ledgerDeptSpendMap[p.department] || 0;
 
               return (
                 <div
                   key={p.id}
                   onClick={() => setSelectedProject(p)}
-                  className={`bg-white border border-zinc-200 border-l-4 ${theme.accentBorder} rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs hover:border-zinc-300 transition-colors cursor-pointer group`}
+                  className={`bg-white border border-zinc-200 border-l-4 ${theme.accentBorder} rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-2xs hover:border-zinc-300 transition-colors cursor-pointer`}
                 >
                   <div className="flex justify-between items-start gap-3">
                     <div className="flex flex-col gap-1.5 min-w-0">
@@ -1667,21 +1610,17 @@ export default function ErpMinistryTimeline() {
                         <span className="font-mono text-[10.5px] font-black text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded border border-zinc-200">
                           {p.code}
                         </span>
-                        <span className="font-black text-sm sm:text-[15px] text-zinc-900 tracking-tight truncate">
-                          {p.project_name}
-                        </span>
+                        <span className="font-black text-sm sm:text-[15px] text-zinc-900 tracking-tight truncate">{p.project_name}</span>
                         <span className="bg-zinc-100 border border-zinc-200 text-zinc-700 px-2 py-0.5 rounded-md text-[10.5px] font-bold">
                           {p.department}
                         </span>
-                        <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border ${theme.badge}`}>
-                          {p.phase}
-                        </span>
+                        <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border ${theme.badge}`}>{p.phase}</span>
                       </div>
                       <div className="text-[11px] sm:text-[11.5px] text-zinc-500 font-mono font-medium flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
                         <span>기간: {p.start_date} ~ {p.end_date}</span>
                         <span>책임: {p.manager || '미지정'}</span>
                         <span>
-                          예산: ₩{Number(p.allocated_budget || 0).toLocaleString()} (집행: ₩{Number(p.actual_spent || 0).toLocaleString()})
+                          배정예산: ₩{Number(p.allocated_budget || 0).toLocaleString()} (프로젝트집행: ₩{Number(p.actual_spent || 0).toLocaleString()} / 회계원장 부서누적: ₩{ledgerDeptSpend.toLocaleString()})
                         </span>
                       </div>
                     </div>
@@ -1706,9 +1645,7 @@ export default function ErpMinistryTimeline() {
                         >
                           <input type="checkbox" checked={s.completed} readOnly className="w-4 h-4 accent-zinc-900 cursor-pointer shrink-0" />
                           <div className="flex flex-col min-w-0">
-                            <span className={`font-bold truncate ${s.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}`}>
-                              {s.title}
-                            </span>
+                            <span className={`font-bold truncate ${s.completed ? 'line-through text-zinc-400' : 'text-zinc-800'}`}>{s.title}</span>
                             <span className="text-[9.5px] font-bold text-zinc-500 flex items-center gap-1.5 mt-0.5 whitespace-nowrap tabular-nums">
                               {s.assignee && <span className="bg-zinc-200/70 px-1.5 rounded">{s.assignee}</span>}
                               {s.due_date && <span className="font-mono text-zinc-400">{s.due_date}</span>}
@@ -1725,15 +1662,13 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* =========================================================================
-          4-D. [뷰 4] D-Day 리스크 관제 뷰
-          ========================================================================= */}
+      {/* 4-D. [뷰 4] D-Day 리스크 관제 */}
       {viewMode === 'dday' && (
         <div className="flex-1 overflow-y-auto bg-zinc-50 p-3.5 sm:p-5 space-y-3 hide-scrollbar">
           <div className="bg-white border border-zinc-200 p-4 rounded-2xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h4 className="font-black text-zinc-900 text-sm sm:text-[14.5px]">D-Day 일정 리스크 집중 관제</h4>
-              <p className="text-[11.5px] font-medium text-zinc-500">기한이 초과되었거나 마감일이 임박한 순서대로 정렬하여 리스크를 사전 차단합니다.</p>
+              <p className="text-[11.5px] font-medium text-zinc-500">기한이 초과되었거나 마감일이 임박한 순서대로 정렬합니다.</p>
             </div>
             <div className="flex gap-1.5 shrink-0 whitespace-nowrap tabular-nums">
               <span className="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-mono font-black text-xs">
@@ -1748,22 +1683,20 @@ export default function ErpMinistryTimeline() {
           <div className="space-y-2">
             {[...filteredProjects]
               .sort((a, b) => calculateDDay(a.end_date, a.progress).days - calculateDDay(b.end_date, b.progress).days)
-              .map((p) => {
+              .map(p => {
                 const dday = calculateDDay(p.end_date, p.progress);
                 return (
                   <div
                     key={p.id}
                     onClick={() => setSelectedProject(p)}
-                    className="bg-white border border-zinc-200 p-3.5 sm:p-4 rounded-xl flex justify-between items-center gap-3 shadow-2xs hover:border-zinc-400 transition-colors cursor-pointer"
+                    className="bg-white border border-zinc-200 p-3.5 sm:p-4 rounded-xl flex justify-between items-center gap-3 shadow-2xs hover:border-zinc-400 cursor-pointer"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 mb-1 flex-wrap whitespace-nowrap">
                         <span className="font-mono text-[10px] font-black text-zinc-500 bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-200">
                           {p.code}
                         </span>
-                        <span className="font-black text-xs sm:text-[14px] text-zinc-900 tracking-tight truncate">
-                          {p.project_name}
-                        </span>
+                        <span className="font-black text-xs sm:text-[14px] text-zinc-900 tracking-tight truncate">{p.project_name}</span>
                         <span className="text-[10px] font-bold text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded border border-zinc-200">
                           {p.department}
                         </span>
@@ -1782,12 +1715,10 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* =========================================================================
-          5. 신규 사역 프로젝트 수립 모달 (WBS 템플릿 프리셋 + 선행 의존성 설정 탑재)
-          ========================================================================= */}
+      {/* 5. 신규 사역 프로젝트 수립 모달 */}
       {showCreateModal && (
         <div
-          className="fixed inset-0 z-[400] bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in select-none"
+          className="fixed inset-0 z-[400] bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowCreateModal(false)}
         >
           <div
@@ -1796,24 +1727,16 @@ export default function ErpMinistryTimeline() {
           >
             <div className="flex justify-between items-center px-5 py-4 border-b border-zinc-200 bg-zinc-900 text-white shrink-0">
               <h3 className="text-[15px] font-black tracking-tight">신규 사역 프로젝트 수립 (WBS)</h3>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="text-zinc-400 hover:text-white font-bold p-1 rounded-md cursor-pointer"
-              >
+              <button type="button" onClick={() => setShowCreateModal(false)} className="text-zinc-400 hover:text-white font-bold p-1 rounded-md cursor-pointer">
                 <SvgClose />
               </button>
             </div>
 
             <form onSubmit={handleAddProject} className="flex-1 overflow-y-auto hide-scrollbar p-5 space-y-4">
-              
-              {/* 원클릭 WBS 사역 프로젝트 프리셋 바 */}
               <div className="bg-zinc-50 p-3.5 rounded-xl border border-zinc-200 space-y-2">
                 <div className="flex items-center justify-between whitespace-nowrap">
-                  <span className="text-[10px] font-black text-zinc-400 uppercase tracking-wider">
-                    QUICK WBS TEMPLATES (표준 사역 프로젝트 프리셋)
-                  </span>
-                  <span className="text-[10px] font-mono text-zinc-400">WBS 하위 과업까지 자동 세팅</span>
+                  <span className="text-[10px] font-black text-zinc-400 uppercase tracking-wider">QUICK WBS TEMPLATES</span>
+                  <span className="text-[10px] font-mono text-zinc-400">WBS 하위 과업 자동 세팅</span>
                 </div>
                 <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-0.5">
                   {PROJECT_WBS_PRESETS.map((preset, idx) => (
@@ -1861,9 +1784,7 @@ export default function ErpMinistryTimeline() {
                   </datalist>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">
-                    사역 공정 단계
-                  </label>
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">사역 공정 단계</label>
                   <select
                     value={form.phase}
                     onChange={e => setForm({ ...form, phase: e.target.value })}
@@ -1904,9 +1825,7 @@ export default function ErpMinistryTimeline() {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">
-                    총괄 책임자
-                  </label>
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">총괄 책임자</label>
                   <input
                     type="text"
                     value={form.manager}
@@ -1916,9 +1835,7 @@ export default function ErpMinistryTimeline() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">
-                    배정 예산 (원)
-                  </label>
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">배정 예산 (원)</label>
                   <input
                     type="number"
                     min="0"
@@ -1930,9 +1847,7 @@ export default function ErpMinistryTimeline() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">
-                    우선순위
-                  </label>
+                  <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">우선순위</label>
                   <select
                     value={form.priority}
                     onChange={e => setForm({ ...form, priority: e.target.value })}
@@ -1945,7 +1860,6 @@ export default function ErpMinistryTimeline() {
                 </div>
               </div>
 
-              {/* 선행 의존 사역(Predecessor) 지정 */}
               {projects.length > 0 && (
                 <div>
                   <label className="block text-[11px] font-black uppercase tracking-wider text-zinc-500 mb-1 pl-1">
@@ -1953,12 +1867,7 @@ export default function ErpMinistryTimeline() {
                   </label>
                   <select
                     value={form.dependencies?.[0] || ''}
-                    onChange={e =>
-                      setForm({
-                        ...form,
-                        dependencies: e.target.value ? [e.target.value] : []
-                      })
-                    }
+                    onChange={e => setForm({ ...form, dependencies: e.target.value ? [e.target.value] : [] })}
                     className="w-full border border-zinc-300 bg-zinc-50 p-2.5 rounded-xl font-bold text-zinc-800 outline-none cursor-pointer text-[12px]"
                   >
                     <option value="">선행 의존 사역 없음 (독립 일정)</option>
@@ -1972,17 +1881,10 @@ export default function ErpMinistryTimeline() {
               )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200 shrink-0 whitespace-nowrap">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="px-5 py-2.5 bg-zinc-100 hover:bg-zinc-200 rounded-xl font-bold text-[12.5px] text-zinc-700 cursor-pointer"
-                >
+                <button type="button" onClick={() => setShowCreateModal(false)} className="px-5 py-2.5 bg-zinc-100 hover:bg-zinc-200 rounded-xl font-bold text-[12.5px] text-zinc-700 cursor-pointer">
                   취소
                 </button>
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[12.5px] cursor-pointer shadow-sm active:scale-95 transition-all"
-                >
+                <button type="submit" className="px-6 py-2.5 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[12.5px] cursor-pointer shadow-sm">
                   프로젝트 수립
                 </button>
               </div>
@@ -1991,12 +1893,10 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* =========================================================================
-          6. 상세 프로젝트 WBS & 예산·일정·감사로그 통합 인스펙터 모달
-          ========================================================================= */}
+      {/* 6. 상세 프로젝트 인스펙터 모달 (회계 전표 기장 요청 연동 탑재) */}
       {selectedProject && (
         <div
-          className="fixed inset-0 z-[400] bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in select-none"
+          className="fixed inset-0 z-[400] bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setSelectedProject(null)}
         >
           <div
@@ -2011,34 +1911,33 @@ export default function ErpMinistryTimeline() {
                 <input
                   type="text"
                   value={selectedProject.project_name || ''}
-                  onChange={e =>
-                    handleUpdateProjectFields(selectedProject.id, { project_name: e.target.value })
-                  }
+                  onChange={e => handleUpdateProjectFields(selectedProject.id, { project_name: e.target.value })}
                   className="text-base sm:text-[17px] font-black text-zinc-900 tracking-tight bg-transparent border-b border-transparent focus:border-zinc-900 outline-none flex-1 min-w-[180px]"
                 />
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => handleDuplicateProject(selectedProject)}
-                  className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
-                  title="이 프로젝트를 복제하여 신규 프로젝트 수립"
+                  onClick={() => handleRequestExpenseVoucher(selectedProject)}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
-                  <SvgCopy /> 복제
+                  <span>지출 전표 이관</span>
+                  <SvgArrowRight />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSelectedProject(null)}
-                  className="text-zinc-400 hover:text-zinc-900 font-bold p-1 rounded-md hover:bg-zinc-100 cursor-pointer shrink-0"
+                  onClick={() => handleDuplicateProject(selectedProject)}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
                 >
+                  <SvgCopy /> 복제
+                </button>
+                <button type="button" onClick={() => setSelectedProject(null)} className="text-zinc-400 hover:text-zinc-900 font-bold p-1 rounded-md hover:bg-zinc-100 cursor-pointer shrink-0">
                   <SvgClose />
                 </button>
               </div>
             </div>
 
             <div className="flex-1 overflow-y-auto hide-scrollbar space-y-5 px-0.5 pb-4">
-              
-              {/* 1) 공정 단계 · 일정 · 예산 · 실집행액 실시간 수정 그리드 */}
               <div className="bg-zinc-50 border border-zinc-200 p-3.5 sm:p-4 rounded-xl space-y-3 text-[12px]">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
@@ -2056,9 +1955,7 @@ export default function ErpMinistryTimeline() {
                     <input
                       type="date"
                       value={selectedProject.start_date}
-                      onChange={e =>
-                        handleUpdateProjectFields(selectedProject.id, { start_date: e.target.value })
-                      }
+                      onChange={e => handleUpdateProjectFields(selectedProject.id, { start_date: e.target.value })}
                       className="w-full border border-zinc-300 bg-white px-2.5 py-1.5 rounded-lg font-mono font-bold outline-none tabular-nums"
                     />
                   </div>
@@ -2069,9 +1966,7 @@ export default function ErpMinistryTimeline() {
                     <input
                       type="date"
                       value={selectedProject.end_date}
-                      onChange={e =>
-                        handleUpdateProjectFields(selectedProject.id, { end_date: e.target.value })
-                      }
+                      onChange={e => handleUpdateProjectFields(selectedProject.id, { end_date: e.target.value })}
                       className="w-full border border-zinc-300 bg-white px-2.5 py-1.5 rounded-lg font-mono font-bold outline-none tabular-nums"
                     />
                   </div>
@@ -2083,9 +1978,7 @@ export default function ErpMinistryTimeline() {
                     <input
                       type="text"
                       value={selectedProject.manager || ''}
-                      onChange={e =>
-                        handleUpdateProjectFields(selectedProject.id, { manager: e.target.value })
-                      }
+                      onChange={e => handleUpdateProjectFields(selectedProject.id, { manager: e.target.value })}
                       placeholder="담당자 이름"
                       className="w-full border border-zinc-300 bg-white px-2.5 py-1.5 rounded-lg font-bold outline-none select-text"
                     />
@@ -2097,33 +1990,26 @@ export default function ErpMinistryTimeline() {
                       min="0"
                       step="10000"
                       value={selectedProject.allocated_budget || 0}
-                      onChange={e =>
-                        handleUpdateProjectFields(selectedProject.id, {
-                          allocated_budget: Number(e.target.value) || 0
-                        })
-                      }
+                      onChange={e => handleUpdateProjectFields(selectedProject.id, { allocated_budget: Number(e.target.value) || 0 })}
                       className="w-full border border-zinc-300 bg-white px-2.5 py-1.5 rounded-lg font-mono font-bold outline-none select-text tabular-nums"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] font-black text-indigo-600 uppercase block mb-1">실집행 결산액 (₩)</label>
+                    <label className="text-[10px] font-black text-indigo-600 uppercase block mb-1">
+                      실집행 결산액 (₩)
+                    </label>
                     <input
                       type="number"
                       min="0"
                       step="10000"
                       value={selectedProject.actual_spent || 0}
-                      onChange={e =>
-                        handleUpdateProjectFields(selectedProject.id, {
-                          actual_spent: Number(e.target.value) || 0
-                        })
-                      }
+                      onChange={e => handleUpdateProjectFields(selectedProject.id, { actual_spent: Number(e.target.value) || 0 })}
                       className="w-full border border-indigo-300 bg-white px-2.5 py-1.5 rounded-lg font-mono font-bold text-indigo-700 outline-none select-text tabular-nums"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* 2) WBS 세부 실행 체크리스트 */}
               <div className="space-y-2.5">
                 <div className="flex justify-between items-end border-b border-zinc-100 pb-2 whitespace-nowrap">
                   <div>
@@ -2157,10 +2043,7 @@ export default function ErpMinistryTimeline() {
                     onChange={e => setNewSubtask({ ...newSubtask, due_date: e.target.value })}
                     className="w-32 border border-zinc-200 bg-white px-2 py-2 rounded-lg text-[11.5px] font-mono font-bold outline-none cursor-pointer text-zinc-600 tabular-nums"
                   />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-lg text-[12px] cursor-pointer shrink-0 whitespace-nowrap"
-                  >
+                  <button type="submit" className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-lg text-[12px] cursor-pointer shrink-0 whitespace-nowrap">
                     추가
                   </button>
                 </form>
@@ -2173,14 +2056,9 @@ export default function ErpMinistryTimeline() {
                         s.completed ? 'bg-zinc-50 border-transparent' : 'bg-white border-zinc-200 hover:border-zinc-300'
                       }`}
                     >
-                      <div
-                        className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1"
-                        onClick={() => handleToggleSubtask(selectedProject.id, s.id)}
-                      >
+                      <div className="flex items-center gap-2.5 cursor-pointer min-w-0 flex-1" onClick={() => handleToggleSubtask(selectedProject.id, s.id)}>
                         <input type="checkbox" checked={s.completed} readOnly className="w-4 h-4 accent-zinc-900 cursor-pointer shrink-0" />
-                        <span className={`font-bold truncate ${s.completed ? 'line-through text-zinc-400' : 'text-zinc-900'}`}>
-                          {s.title}
-                        </span>
+                        <span className={`font-bold truncate ${s.completed ? 'line-through text-zinc-400' : 'text-zinc-900'}`}>{s.title}</span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 ml-2 whitespace-nowrap tabular-nums">
                         {s.assignee && (
@@ -2188,17 +2066,8 @@ export default function ErpMinistryTimeline() {
                             {s.assignee}
                           </span>
                         )}
-                        {s.due_date && (
-                          <span className="font-mono text-zinc-400 text-[10px] font-bold">
-                            {s.due_date.slice(5)}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteSubtask(s.id)}
-                          className="text-zinc-300 hover:text-rose-500 px-1 font-bold cursor-pointer"
-                          title="태스크 삭제"
-                        >
+                        {s.due_date && <span className="font-mono text-zinc-400 text-[10px] font-bold">{s.due_date.slice(5)}</span>}
+                        <button type="button" onClick={() => handleDeleteSubtask(s.id)} className="text-zinc-300 hover:text-rose-500 px-1 font-bold cursor-pointer">
                           ✕
                         </button>
                       </div>
@@ -2207,13 +2076,10 @@ export default function ErpMinistryTimeline() {
                 </div>
               </div>
 
-              {/* 3) 감사 로그 (Audit Trail) */}
               <div className="space-y-2.5 pt-3 border-t border-zinc-200">
                 <div className="flex justify-between items-end whitespace-nowrap">
-                  <span className="font-black text-zinc-900 text-sm">사역 히스토리 & 의사결정 로그</span>
-                  <span className="text-[10.5px] font-mono text-zinc-400 tabular-nums">
-                    총 {selectedProject.logs?.length || 0}건
-                  </span>
+                  <span className="font-black text-zinc-900 text-sm">사역 히스토리 &amp; 의사결정 로그</span>
+                  <span className="text-[10.5px] font-mono text-zinc-400 tabular-nums">총 {selectedProject.logs?.length || 0}건</span>
                 </div>
 
                 <form onSubmit={handleAddLog} className="flex flex-wrap sm:flex-nowrap gap-2">
@@ -2232,10 +2098,7 @@ export default function ErpMinistryTimeline() {
                     className="flex-1 min-w-[160px] border border-zinc-200 bg-zinc-50 focus:bg-white px-3 py-2 rounded-lg text-[12.5px] font-bold outline-none focus:border-zinc-900 select-text"
                     required
                   />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-lg text-[12px] cursor-pointer shrink-0 whitespace-nowrap"
-                  >
+                  <button type="submit" className="px-4 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-lg text-[12px] cursor-pointer shrink-0 whitespace-nowrap">
                     기록
                   </button>
                 </form>
@@ -2243,29 +2106,26 @@ export default function ErpMinistryTimeline() {
                 <div className="space-y-1.5 max-h-36 overflow-y-auto hide-scrollbar bg-zinc-50/60 p-2 rounded-xl border border-zinc-200">
                   {(selectedProject.logs || []).map(l => (
                     <div key={l.id} className="p-2 bg-white border border-zinc-200/80 rounded-lg text-[12px] flex items-center gap-2.5">
-                      <span className="font-mono text-zinc-400 font-bold text-[10.5px] shrink-0 tabular-nums">
-                        [{l.date}]
-                      </span>
+                      <span className="font-mono text-zinc-400 font-bold text-[10.5px] shrink-0 tabular-nums">[{l.date}]</span>
                       <span className="text-zinc-800 font-bold break-keep">{l.memo}</span>
                     </div>
                   ))}
                 </div>
               </div>
-
             </div>
 
             <div className="flex justify-between items-center pt-3.5 border-t border-zinc-200 shrink-0 mt-2 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => handleDeleteProject(selectedProject.id)}
-                className="px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-zinc-200 hover:border-rose-200 rounded-xl font-bold text-[11.5px] cursor-pointer transition-colors"
+                className="px-3.5 py-2 bg-white hover:bg-rose-50 text-rose-600 border border-zinc-200 hover:border-rose-200 rounded-xl font-bold text-[11.5px] cursor-pointer"
               >
                 프로젝트 삭제
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedProject(null)}
-                className="px-7 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[12px] cursor-pointer shadow-xs active:scale-95 transition-all"
+                className="px-7 py-2 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[12px] cursor-pointer shadow-xs"
               >
                 저장 완료 및 닫기
               </button>
@@ -2273,7 +2133,6 @@ export default function ErpMinistryTimeline() {
           </div>
         </div>
       )}
-
     </div>
   );
 }

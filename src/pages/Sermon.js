@@ -9,6 +9,7 @@ import { supabase } from '../lib/supabase';
 import CryptoJS from 'crypto-js';
 import { getCrossReferences } from '../lib/tskHelper';
 import SermonMindMapPro from '../components/SermonMindMapPro';
+import SermonApplicationPoster from '../components/SermonApplicationPoster';
 import { analyzeHebrewSyntaxFromWords } from '../lib/hebrewSyntaxEngine';
 import { BibleGalaxyArcModal, BIBLE_66_CANON, extractBibleRefInfo } from '../pages/BibleKnowledgeGalaxy';
 import {
@@ -673,6 +674,7 @@ export default function Sermon({
   const [cinemaHudTab, setCinemaHudTab] = useState('outline');
   const [isCinemaUiHidden, setIsCinemaUiHidden] = useState(false);
   const [isArcModalOpen, setIsArcModalOpen] = useState(false);
+  const [isPosterModalOpen, setIsPosterModalOpen] = useState(false);
   const [arcModalInitialMode, setArcModalInitialMode] = useState('arc');
   const [selectedWordVerse, setSelectedWordVerse] = useState(1);
   const [customRefQuery, setCustomRefQuery] = useState('');
@@ -2563,6 +2565,14 @@ export default function Sermon({
                       </button>
                       <button
                         type="button"
+                        onClick={() => setIsPosterModalOpen(true)}
+                        className="px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer bg-[#0B2447] text-white flex items-center gap-1"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
+                        <span>적용질문 포스터</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           const cur = getArr ? [...getArr(safeDay.applyQuestions)] : [];
                           updateDay && updateDay({ applyQuestions: [...cur, ''] });
@@ -3368,6 +3378,16 @@ export default function Sermon({
           </div>
         </div>
       )}
+      <SermonApplicationPoster
+        isOpen={isPosterModalOpen}
+        onClose={() => setIsPosterModalOpen(false)}
+        date={date}
+        safeDay={safeDay}
+        globalSharedQt={globalSharedQt}
+        handleUpdateSharedQt={handleUpdateSharedQt}
+        authUser={authUser}
+        isDarkMode={isDark}
+      />
     </div>
   );
 }

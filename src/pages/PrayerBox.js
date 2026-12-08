@@ -1,4 +1,4 @@
-// src/pages/PrayerBox.js
+// src/pages/PrayerBox.js (영적 5종세트 '기도하기' 실시간 자동 체크 · 인라인 기도 수정 · KST 날짜 보정)
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -20,7 +20,9 @@ import {
   Sparkles,
   Trash2,
   LayoutGrid,
-  List
+  List,
+  Edit3,
+  X
 } from 'lucide-react';
 import ChurchSketchIcon from '../components/ChurchSketchIcon';
 import { supabase } from '../lib/supabase';
@@ -65,6 +67,12 @@ const decryptField = (cipherText) => {
   return cipherText;
 };
 
+// 한국 로컬 날짜(YYYY-MM-DD) — 새벽 0~9시 UTC 전날 밀림 방지
+const getLocalTodayYmd = () => {
+  const offsetMs = new Date().getTimezoneOffset() * 60000;
+  return new Date(Date.now() - offsetMs).toISOString().split('T')[0];
+};
+
 const getLocal = (key, fallback) => {
   try {
     const v = localStorage.getItem(key);
@@ -79,7 +87,20 @@ const getLocal = (key, fallback) => {
 const setLocal = (key, val) => {
   try {
     localStorage.setItem(key, JSON.stringify(val));
-  } catch (_) {}
+  } catch (_) {
+    try {
+      Object.keys(localStorage).forEach((k) => {
+        if (
+          k.startsWith('thanks_book_sketch_') ||
+          k.startsWith('thanks_book_monthly_draw_') ||
+          k.startsWith('thanks_book_photo_')
+        ) {
+          localStorage.removeItem(k);
+        }
+      });
+      localStorage.setItem(key, JSON.stringify(val));
+    } catch (__) {}
+  }
 };
 
 function loadYouTubeIframeAPI() {
@@ -173,9 +194,11 @@ export default function PrayerBox({
   globalIntercessions = [],
   openModal,
   getArr,
-  authUser
+  authUser,
+  date,
+  currDay,
+  updateDay
 }) {
-  // iOS 야간 다크모드 자동 감지 + 앱 테마 100% 호환
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -191,27 +214,146 @@ export default function PrayerBox({
 
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : systemDark;
 
+  const targetDateYmd = date || getLocalTodayYmd();
+
   const [secretPrayers, setSecretPrayers] = useState([]);
   const [toastMsg, setToastMsg] = useState(null);
   const [activeTab, setActiveTab] = useState('prayerRoom');
   const [syncTick, setSyncTick] = useState(0);
 
-  // 능동형 기도실 상태 (검색 · 필터 · 인라인 작성 · 뷰 모드)
+  // 능동형 기도실 상태 (검색 · 필터 · 인라인 작성 · 인라인 수정 · 뷰 모드)
   const [prayerFilter, setPrayerFilter] = useState('all'); // 'all' | 'my' | 'inter' | 'answered'
   const [searchTerm, setSearchTerm] = useState('');
   const [quickPrayerText, setQuickPrayerText] = useState('');
   const [quickPrayerType, setQuickPrayerType] = useState('my'); // 'my' | 'inter'
   const [viewLayout, setViewLayout] = useState('list'); // 'list' | 'cards'
+  const [editingPrayerId, setEditingPrayerId] = useState(null);
+  const [editingPrayerText, setEditingPrayerText] = useState('');
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
   }, []);
 
+  // ★ 핵심 고도화: 홈 화면 영적 5종세트('기도하기') 자동 체크 통합 동기화 엔진
+  const syncSpiritualPrayerCheck = useCallback(
+    (latestPrayerText = '') => {
+      try {
+        const ymd = date || getLocalTodayYmd();
+        const prayerChecksPatch = {
+          기도하기: true,
+          기도: true
+        };
+
+        // 1) App.js 상태(currDay) 즉시 반영
+        if (typeof updateDay === 'function') {
+          const prevChecks = currDay?.checks || {};
+          updateDay({
+            checks: { ...prevChecks, ...prayerChecksPatch },
+            ...(latestPrayerText ? { prayerReq: latestPrayerText } : {})
+          });
+        }
+
+        // 2) qt_daily 동기화 (홈 화면 & 감사다이어리 주 저장소)
+        const qtDaily = getLocal('qt_daily', {});
+        const curQtDay = qtDaily[ymd] || {};
+        qtDaily[ymd] = {
+          ...curQtDay,
+          ...(latestPrayerText ? { prayerReq: latestPrayerText } : {}),
+          checks: { ...(curQtDay.checks || {}), ...prayerChecksPatch }
+        };
+        setLocal('qt_daily', qtDaily);
+
+        // 3) days_data 동기화 (홈/목장/맥체인 공용 저장소)
+        const daysData = getLocal('days_data', {});
+        const curDayRec = daysData[ymd] || {};
+        daysData[ymd] = {
+          ...curDayRec,
+          ...(latestPrayerText ? { prayerReq: latestPrayerText } : {}),
+          checks: { ...(curDayRec.checks || {}), ...prayerChecksPatch }
+        };
+        setLocal('days_data', daysData);
+
+        // 4) daily_routine 동기화
+        const routineData = getLocal('daily_routine', {});
+        const todayRoutine = routineData[ymd] || {};
+        routineData[ymd] = {
+          ...todayRoutine,
+          prayer: true,
+          기도: true,
+          기도하기: true
+        };
+        setLocal('daily_routine', routineData);
+
+        // 5) Supabase 출석 기록 비동기 동기화
+        if (supabase) {
+          const currentAuth = authUser || getLocal('church_auth_user', {});
+          const uName = typeof currentAuth === 'object' ? currentAuth?.name : currentAuth;
+          const activeCell = localStorage.getItem('active_cell_name');
+          const cName =
+            (activeCell && activeCell !== '목장 미배정' ? activeCell : null) ||
+            currentAuth?.shepherdName ||
+            currentAuth?.group ||
+            '내 목장';
+
+          if (uName) {
+            supabase
+              .from('attendance_records')
+              .upsert([{ date: ymd, user_name: uName, cell_name: cName, type: '기도', status: '출석' }], {
+                onConflict: 'date,user_name,type'
+              })
+              .then(() => {})
+              .catch(() => {});
+          }
+        }
+
+        // 6) 홈 화면 및 타 컴포넌트 실시간 갱신 이벤트 브로드캐스트
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new CustomEvent('routine-updated', { detail: { date: ymd, key: '기도하기' } }));
+        window.dispatchEvent(new CustomEvent('days-data-updated', { detail: { date: ymd } }));
+        window.dispatchEvent(new CustomEvent('prayer-updated', { detail: { date: ymd } }));
+      } catch (_) {}
+    },
+    [date, currDay, updateDay, authUser]
+  );
+
+  // 오늘 영적 5종세트('기도하기') 체크 여부 실시간 확인
+  const isTodayPrayerChecked = useMemo(() => {
+    if (currDay?.checks?.['기도하기'] || currDay?.checks?.['기도']) return true;
+    const qtDaily = getLocal('qt_daily', {});
+    if (qtDaily[targetDateYmd]?.checks?.['기도하기'] || qtDaily[targetDateYmd]?.checks?.['기도']) return true;
+    const daysData = getLocal('days_data', {});
+    if (daysData[targetDateYmd]?.checks?.['기도하기'] || daysData[targetDateYmd]?.checks?.['기도']) return true;
+    const routine = getLocal('daily_routine', {});
+    if (routine[targetDateYmd]?.['기도하기'] || routine[targetDateYmd]?.prayer) return true;
+    return false;
+  }, [currDay, targetDateYmd, syncTick]);
+
+  // '전체 관리' 외부 모달에서 globalPrayers가 업데이트될 때도 자동으로 5종세트 체크 반영
+  const prayerSigRef = useRef(null);
+  useEffect(() => {
+    const arr = (getArr ? getArr(globalPrayers) : Array.isArray(globalPrayers) ? globalPrayers : []).filter(Boolean);
+    const sig = JSON.stringify(arr.map((p) => `${p.id || ''}:${p.text || p.content || ''}:${p.status || ''}`));
+    if (prayerSigRef.current === null) {
+      prayerSigRef.current = sig;
+      return;
+    }
+    if (prayerSigRef.current !== sig && arr.length > 0) {
+      prayerSigRef.current = sig;
+      const latestText = decryptField(arr[0]?.text || arr[0]?.content || '');
+      syncSpiritualPrayerCheck(latestText);
+      setSyncTick((n) => n + 1);
+    }
+  }, [globalPrayers, getArr, syncSpiritualPrayerCheck]);
+
   useEffect(() => {
     const onStorage = () => setSyncTick((n) => n + 1);
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('routine-updated', onStorage);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('routine-updated', onStorage);
+    };
   }, []);
 
   useEffect(() => {
@@ -247,7 +389,7 @@ export default function PrayerBox({
     };
   }, []);
 
-  // Props + localStorage 병합으로 인라인 추가/응답 즉시 반영
+  // Props + localStorage 병합으로 인라인 추가/수정/응답 즉시 반영
   const { prayingMy, prayingInter, answeredMy } = useMemo(() => {
     const propPrayers = (getArr ? getArr(globalPrayers) : Array.isArray(globalPrayers) ? globalPrayers : []).filter(Boolean);
     const localPrayers = getLocal('goodtree_global_prayers', getLocal('globalPrayers', []));
@@ -276,7 +418,7 @@ export default function PrayerBox({
     };
   }, [globalPrayers, globalIntercessions, getArr, syncTick]);
 
-  // YouTube BGM 플레이어 (기존 기능 100% 유지)
+  // YouTube BGM 플레이어
   const [isPlayingBgm, setIsPlayingBgm] = useState(false);
   const [selectedBgmId, setSelectedBgmId] = useState('lZAo5miNkzQ');
   const ytPlayerRef = useRef(null);
@@ -288,12 +430,12 @@ export default function PrayerBox({
     { id: 'uw_jj4NKR4c', label: '잔잔한 워십' }
   ];
 
-  // 기도 타이머 (일시정지/재개/리셋 지원)
+  // 기도 타이머
   const [timeElapsed, setTimeElapsed] = useState(0);
   const [isTimerRunning, setIsTimerRunning] = useState(true);
   const timerRef = useRef(null);
 
-  // 훈련 & 저널 상태 (기존 localStorage 키 100% 유지)
+  // 훈련 & 저널 상태
   const [chk, setChk] = useState(() => getLocal('pb_chk_final_v14', {}) || {});
   const [tNote, setTNote] = useState(
     () =>
@@ -427,11 +569,11 @@ export default function PrayerBox({
     });
   }, [activePrayerList, prayerFilter, searchTerm]);
 
-  // 인라인 빠른 기도 등록
+  // ★ 인라인 빠른 기도 등록 + 영적 5종세트('기도하기') 즉시 체크
   const handleQuickAddPrayer = () => {
     const clean = quickPrayerText.trim();
     if (!clean) return showToast('기도제목을 입력해주세요.');
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = targetDateYmd;
     const newItem = { id: Date.now(), text: encryptField(clean), status: 'praying', date: todayStr };
 
     if (quickPrayerType === 'inter') {
@@ -443,10 +585,45 @@ export default function PrayerBox({
       setLocal('goodtree_global_prayers', next);
       setLocal('globalPrayers', next);
     }
-    window.dispatchEvent(new Event('storage'));
+
+    syncSpiritualPrayerCheck(clean);
     setQuickPrayerText('');
     setSyncTick((n) => n + 1);
-    showToast(quickPrayerType === 'inter' ? '중보 기도제목이 등록되었습니다.' : '나의 기도제목이 등록되었습니다.');
+    showToast(
+      quickPrayerType === 'inter'
+        ? '중보 기도제목이 등록되고 영적 5종세트(기도)에 체크되었습니다.'
+        : '나의 기도제목이 등록되고 영적 5종세트(기도)에 체크되었습니다.'
+    );
+  };
+
+  // ★ 인라인 기도제목 수정 저장 + 영적 5종세트('기도하기') 즉시 체크
+  const handleSaveEditPrayer = (prayer) => {
+    const clean = editingPrayerText.trim();
+    if (!clean) return showToast('기도제목 내용을 입력해주세요.');
+    const encrypted = encryptField(clean);
+
+    const updateArr = (arr) =>
+      (Array.isArray(arr) ? arr : []).map((item) =>
+        item && (item.id === prayer.id || decryptField(item.text || item.content || '') === prayer.text)
+          ? { ...item, text: encrypted, updatedAt: new Date().toISOString() }
+          : item
+      );
+
+    if (prayer.type === 'inter') {
+      const cur = getLocal('globalIntercessions', []);
+      setLocal('globalIntercessions', updateArr(cur));
+    } else {
+      const cur = getLocal('goodtree_global_prayers', getLocal('globalPrayers', []));
+      const next = updateArr(cur);
+      setLocal('goodtree_global_prayers', next);
+      setLocal('globalPrayers', next);
+    }
+
+    syncSpiritualPrayerCheck(clean);
+    setEditingPrayerId(null);
+    setEditingPrayerText('');
+    setSyncTick((n) => n + 1);
+    showToast('기도제목이 수정되고 영적 5종세트(기도)에 반영되었습니다.');
   };
 
   const handleDeletePrayer = (prayer) => {
@@ -468,7 +645,7 @@ export default function PrayerBox({
   const handleMarkAsAnswered = (prayer) => {
     if (!window.confirm('이 기도가 응답되었습니까? 감사 일기장에도 함께 기록됩니다.')) return;
     try {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = targetDateYmd;
       const mark = (arr) =>
         (Array.isArray(arr) ? arr : []).map((item) =>
           item.id === prayer.id || decryptField(item.text) === prayer.text
@@ -491,9 +668,10 @@ export default function PrayerBox({
         content: encryptField(`[기도 응답 감사]\n제목: ${prayer.text}\n\n신실하신 하나님께서 기도를 들으시고 응답하셨습니다.`)
       });
       setLocal('goodtree_diary_entries', diaries);
-      window.dispatchEvent(new Event('storage'));
+
+      syncSpiritualPrayerCheck(prayer.text);
       setSyncTick((n) => n + 1);
-      showToast('응답받은 기도가 감사 일기장으로 기록되었습니다.');
+      showToast('응답받은 기도가 감사 일기장에 기록되고 영적 5종세트에 반영되었습니다.');
     } catch (_) {
       showToast('처리 중 오류가 발생했습니다.');
     }
@@ -504,7 +682,7 @@ export default function PrayerBox({
     try {
       const saved = getLocal('apply_tracker_items', []);
       setLocal('apply_tracker_items', [
-        { id: Date.now(), date: new Date().toISOString().split('T')[0], text: `[기도 중 순종 결단] ${prayerText.trim()}`, category: '개인 영성', source: 'prayer', completed: false },
+        { id: Date.now(), date: targetDateYmd, text: `[기도 중 순종 결단] ${prayerText.trim()}`, category: '개인 영성', source: 'prayer', completed: false },
         ...(Array.isArray(saved) ? saved : [])
       ]);
       window.dispatchEvent(new Event('storage'));
@@ -525,9 +703,8 @@ export default function PrayerBox({
         currentAuth?.shepherdName ||
         currentAuth?.group ||
         '내 목장';
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = targetDateYmd;
 
-      // 1) App.js 폴링에 덮어쓰이지 않는 전용 수신 큐에 적재
       const incoming = getLocal('cell_incoming_prayers', []);
       incoming.unshift({
         id: `pb_${Date.now()}`,
@@ -539,7 +716,6 @@ export default function PrayerBox({
       });
       setLocal('cell_incoming_prayers', incoming);
 
-      // 2) 기존 global_cell_data에도 동시 반영
       const cellData = getLocal('global_cell_data', {});
       const curPrayers = Array.isArray(cellData.groupPrayers) ? [...cellData.groupPrayers] : [];
       curPrayers.unshift({
@@ -584,12 +760,13 @@ export default function PrayerBox({
 
   const handlePipelineSubmit = () => {
     if (!pipelineData.pain && !pipelineData.application) return showToast('고난이나 적용 내용을 입력해주세요.');
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = targetDateYmd;
     if (pipelineData.pain) {
       const prayers = getLocal('goodtree_global_prayers', getLocal('globalPrayers', []));
       const next = [{ id: Date.now(), text: encryptField(pipelineData.pain.trim()), status: 'praying', date: todayStr }, ...(Array.isArray(prayers) ? prayers : [])];
       setLocal('goodtree_global_prayers', next);
       setLocal('globalPrayers', next);
+      syncSpiritualPrayerCheck(pipelineData.pain.trim());
     }
     if (pipelineData.application) {
       const diaries = getLocal('goodtree_diary_entries', []);
@@ -598,7 +775,7 @@ export default function PrayerBox({
     }
     window.dispatchEvent(new Event('storage'));
     setSyncTick((n) => n + 1);
-    showToast('기도함과 감사 일기장으로 전송되었습니다.');
+    showToast('기도함과 감사 일기장으로 전송되고 영적 5종세트에 반영되었습니다.');
     setPipelineData({ pain: '', application: '' });
   };
 
@@ -626,7 +803,6 @@ export default function PrayerBox({
     ]
   };
 
-  // 글로벌 SaaS 3색 조화 토큰 (Diary.js / Board.js 통일)
   const pageBg = isDark ? 'bg-[#0F1115]' : 'bg-[#F5F6F8]';
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
   const subBg = isDark ? 'bg-[#20242E]' : 'bg-[#F1F3F6]';
@@ -696,7 +872,6 @@ export default function PrayerBox({
       style={{ colorScheme: isDark ? 'dark' : 'light' }}
       className={`prayer-box-root flex-1 flex flex-col h-full pointer-events-auto font-sans relative overflow-hidden select-none text-left ${pageBg} ${textMain}`}
     >
-      {/* iOS Safari · 다크모드 입력 글자색 반전/소실 원천 방어 */}
       <style>{`
         .prayer-box-root input,
         .prayer-box-root textarea,
@@ -716,21 +891,19 @@ export default function PrayerBox({
         }
       `}</style>
 
-      {/* 토스트 알림 */}
       {toastMsg && (
-        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[999999] bg-[#191F28] text-white text-[12.5px] font-bold px-4 py-2 rounded-xl shadow-lg flex items-center gap-1.5 whitespace-nowrap">
-          <Check className="w-4 h-4 text-[#34D399]" />
-          <span>{toastMsg}</span>
+        <div className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[999999] bg-[#191F28] text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 max-w-[92vw] text-center">
+          <Check className="w-4 h-4 text-[#34D399] shrink-0" />
+          <span className="truncate">{toastMsg}</span>
         </div>
       )}
 
-      {/* 숨김 YouTube BGM 마운트 */}
       <div
         ref={ytWrapperRef}
         style={{ position: 'fixed', top: '-9999px', left: '-9999px', width: '1px', height: '1px', opacity: 0, pointerEvents: 'none', zIndex: -9999 }}
       />
 
-      {/* 1. 슬림 상단 고정 헤더 (Diary.js / Board.js 통일 구조) */}
+      {/* 1. 슬림 상단 고정 헤더 */}
       <header className={`shrink-0 px-3 sm:px-5 pt-2 pb-0 border-b ${borderClass} ${surfaceBg} z-20`}>
         <div className="max-w-[1280px] mx-auto flex items-center justify-between gap-2 pb-2">
           <div className="flex items-center gap-1.5 min-w-0">
@@ -744,6 +917,11 @@ export default function PrayerBox({
             </button>
             <ChurchSketchIcon name="prayer-hands" className="w-5 h-5 shrink-0 hidden sm:block" isDarkMode={isDark} />
             <h1 className="text-[15px] font-bold tracking-tight truncate">기도와 위로 보관함</h1>
+            {isTodayPrayerChecked && (
+              <span className="px-2 py-0.5 rounded-full bg-[#0D9488]/15 text-[#0D9488] text-[10.5px] font-bold flex items-center gap-0.5 shrink-0">
+                <Check className="w-3 h-3" /> 5종세트 완료
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
@@ -774,7 +952,6 @@ export default function PrayerBox({
           </div>
         </div>
 
-        {/* 가로 언더라인 탭 바 */}
         <div className="max-w-[1280px] mx-auto flex overflow-x-auto hide-scrollbar gap-4 sm:gap-6">
           {tabs.map((tab) => (
             <button
@@ -794,7 +971,7 @@ export default function PrayerBox({
       {/* 2. 메인 스크롤 뷰포트 */}
       <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] hide-scrollbar">
         <div className="max-w-[1280px] mx-auto space-y-3.5">
-          {/* 공통 4대 핵심 KPI 지표 (모바일 2x2 / 태블릿·PC 4x1) */}
+          {/* 공통 4대 핵심 KPI 지표 */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <button
               type="button"
@@ -858,13 +1035,9 @@ export default function PrayerBox({
           </div>
 
           {activeTab === 'prayerRoom' ? (
-            /* ========================================================= */
-            /* TAB 1: 능동형 기도 대시보드 & 몰입 기도실 (PC 5:7 / 모바일 1단) */
-            /* ========================================================= */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
               {/* 좌측 5컬럼: 인라인 빠른 기도 작성 + 몰입 타이머/BGM + 익명 중보 */}
               <div className="lg:col-span-5 space-y-3 min-w-0">
-                {/* 1) 인라인 빠른 기도 작성 카드 (Board.js 스타일) */}
                 <section className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[13.5px] font-bold text-[#2563EB]">새 기도제목 기록</span>
@@ -892,7 +1065,7 @@ export default function PrayerBox({
                     onChange={(e) => setQuickPrayerText(e.target.value)}
                     placeholder={
                       quickPrayerType === 'my'
-                        ? '하나님께 아뢸 오늘의 기도제목을 적어보세요...'
+                        ? '하나님께 아뢸 오늘의 기도제목을 적어보세요... (등록 시 홈 5종세트 자동 체크)'
                         : '이웃과 가족, 지체를 위한 중보기도를 적어보세요...'
                     }
                     className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
@@ -932,7 +1105,7 @@ export default function PrayerBox({
                   </div>
                 </section>
 
-                {/* 2) 임재의 골방 타이머 & BGM 콘솔 */}
+                {/* 임재의 골방 타이머 & BGM 콘솔 */}
                 <section className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} space-y-3`}>
                   <div className="flex items-center justify-between">
                     <div>
@@ -991,7 +1164,9 @@ export default function PrayerBox({
                         setIsTimerRunning(false);
                         setTimeElapsed(0);
                         pauseBgm();
-                        showToast('기도를 마쳤습니다. 주님의 평안이 함께하길 축복합니다.');
+                        syncSpiritualPrayerCheck();
+                        setSyncTick((n) => n + 1);
+                        showToast('기도를 마쳤습니다. 홈 화면 영적 5종세트(기도)에 체크되었습니다.');
                       }}
                       className="px-3.5 py-2 rounded-xl font-bold text-[12px] bg-[#2563EB] text-white cursor-pointer shrink-0"
                     >
@@ -1000,7 +1175,7 @@ export default function PrayerBox({
                   </div>
                 </section>
 
-                {/* 3) 익명의 중보 기도의 손길 */}
+                {/* 익명의 중보 기도의 손길 */}
                 {secretPrayers.length > 0 && (
                   <section className="p-3.5 rounded-xl border border-[#D97706]/35 bg-[#D97706]/10 space-y-2">
                     <span className="text-[12.5px] font-bold text-[#D97706] block">중보 기도의 손길</span>
@@ -1017,7 +1192,6 @@ export default function PrayerBox({
 
               {/* 우측 7컬럼: 검색/필터 + 기도제목 피드 + 응답 완료 아카이브 */}
               <div className="lg:col-span-7 space-y-3 min-w-0">
-                {/* 필터 · 검색 · 뷰 전환 바 */}
                 <div className={`p-2.5 rounded-xl border ${borderClass} ${surfaceBg} flex flex-wrap items-center justify-between gap-2`}>
                   <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
                     {[
@@ -1073,12 +1247,11 @@ export default function PrayerBox({
                   </div>
                 </div>
 
-                {/* 기도 목록 또는 응답 아카이브 */}
                 {prayerFilter === 'answered' ? (
                   answeredList.length === 0 ? (
                     <div className={`p-10 rounded-xl border border-dashed ${borderClass} ${surfaceBg} text-center space-y-1`}>
                       <p className="text-[14px] font-bold">아직 응답으로 표시된 기도가 없습니다.</p>
-                      <p className={`text-[12.5px] ${textSub}`}>기도 카드에서 [응답 감사]를 누르면 이곳과 감사 일기장에 함께 기록됩니다.</p>
+                      <p className={`text-[12.5px] ${textSub}`}>기도 카드에서 [응답]을 누르면 이곳과 감사 일기장에 함께 기록됩니다.</p>
                     </div>
                   ) : (
                     <div className="space-y-2">
@@ -1143,59 +1316,104 @@ export default function PrayerBox({
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {filteredPrayers.map((prayer, idx) => (
-                      <article key={prayer.id || idx} className={`rounded-xl border ${borderClass} ${surfaceBg} overflow-hidden flex`}>
-                        <div className="flex-1 p-4 space-y-2.5 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${prayer.type === 'inter' ? 'bg-[#D97706]/15 text-[#D97706]' : 'bg-[#2563EB]/12 text-[#2563EB]'}`}>
-                                {prayer.category}
-                              </span>
-                              {prayer.date && <span className={`text-[11px] font-mono ${textSub}`}>{prayer.date}</span>}
+                    {filteredPrayers.map((prayer, idx) => {
+                      const isEditing = editingPrayerId === prayer.id;
+                      return (
+                        <article key={prayer.id || idx} className={`rounded-xl border ${borderClass} ${surfaceBg} overflow-hidden flex`}>
+                          <div className="flex-1 p-4 space-y-2.5 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${prayer.type === 'inter' ? 'bg-[#D97706]/15 text-[#D97706]' : 'bg-[#2563EB]/12 text-[#2563EB]'}`}>
+                                  {prayer.category}
+                                </span>
+                                {prayer.date && <span className={`text-[11px] font-mono ${textSub}`}>{prayer.date}</span>}
+                              </div>
+                              <div className="flex items-center gap-1">
+                                {!isEditing && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingPrayerId(prayer.id);
+                                      setEditingPrayerText(prayer.text);
+                                    }}
+                                    className={`${textSub} hover:text-[#2563EB] p-1 cursor-pointer`}
+                                    title="수정"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePrayer(prayer)}
+                                  className="text-rose-500/80 hover:text-rose-500 p-1 cursor-pointer"
+                                  title="삭제"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePrayer(prayer)}
-                              className="text-rose-500/80 hover:text-rose-500 p-1 cursor-pointer"
-                              title="삭제"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+
+                            {isEditing ? (
+                              <div className="space-y-2">
+                                <textarea
+                                  rows={3}
+                                  value={editingPrayerText}
+                                  onChange={(e) => setEditingPrayerText(e.target.value)}
+                                  className={`w-full p-2.5 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                                />
+                                <div className="flex justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingPrayerId(null);
+                                      setEditingPrayerText('');
+                                    }}
+                                    className={`px-3 py-1 rounded-lg text-[11.5px] font-bold border ${borderClass} ${subBg} flex items-center gap-1 cursor-pointer`}
+                                  >
+                                    <X className="w-3 h-3" /> 취소
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveEditPrayer(prayer)}
+                                    className="px-3 py-1 rounded-lg text-[11.5px] font-bold bg-[#2563EB] text-white flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <Check className="w-3 h-3" /> 저장
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <p className="text-[14px] font-medium leading-[1.7] whitespace-pre-wrap break-keep select-text">
+                                {prayer.text}
+                              </p>
+                            )}
+
+                            <div className={`pt-2.5 border-t ${borderClass} flex flex-wrap gap-1.5`}>
+                              <button type="button" onClick={() => handleExportToApplyTracker(prayer.text)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold border ${borderClass} ${subBg} ${textSub} hover:text-[#2563EB] flex items-center gap-1 cursor-pointer`}>
+                                <Target className="w-3 h-3" /> 순종 실천
+                              </button>
+                              <button type="button" onClick={() => handleSendPrayerToCell(prayer.text)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold border ${borderClass} ${subBg} ${textSub} hover:text-[#D97706] flex items-center gap-1 cursor-pointer`}>
+                                <Users className="w-3 h-3" /> 목장으로
+                              </button>
+                            </div>
                           </div>
 
-                          <p className="text-[14px] font-medium leading-[1.7] whitespace-pre-wrap break-keep select-text">
-                            {prayer.text}
-                          </p>
-
-                          <div className={`pt-2.5 border-t ${borderClass} flex flex-wrap gap-1.5`}>
-                            <button type="button" onClick={() => handleExportToApplyTracker(prayer.text)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold border ${borderClass} ${subBg} ${textSub} hover:text-[#2563EB] flex items-center gap-1 cursor-pointer`}>
-                              <Target className="w-3 h-3" /> 순종 실천
-                            </button>
-                            <button type="button" onClick={() => handleSendPrayerToCell(prayer.text)} className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold border ${borderClass} ${subBg} ${textSub} hover:text-[#D97706] flex items-center gap-1 cursor-pointer`}>
-                              <Users className="w-3 h-3" /> 목장으로
-                            </button>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleMarkAsAnswered(prayer)}
-                          className="w-12 sm:w-14 bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-[12px] flex flex-col items-center justify-center shrink-0 cursor-pointer transition-colors"
-                          title="기도 응답 확정"
-                        >
-                          <span>응</span>
-                          <span className="mt-0.5">답</span>
-                        </button>
-                      </article>
-                    ))}
+                          <button
+                            type="button"
+                            onClick={() => handleMarkAsAnswered(prayer)}
+                            className="w-12 sm:w-14 bg-[#0D9488] hover:bg-[#0F766E] text-white font-bold text-[12px] flex flex-col items-center justify-center shrink-0 cursor-pointer transition-colors"
+                            title="기도 응답 확정"
+                          >
+                            <span>응</span>
+                            <span className="mt-0.5">답</span>
+                          </button>
+                        </article>
+                      );
+                    })}
                   </div>
                 )}
               </div>
             </div>
           ) : (
-            /* ========================================================= */
-            /* 세미나 · 4주 훈련 · 위로의 글 · 회복 저널 (PC 4:8 / 모바일 1단) */
-            /* ========================================================= */
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
               <aside className="lg:col-span-4 space-y-3">
                 <div className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} space-y-2.5`}>

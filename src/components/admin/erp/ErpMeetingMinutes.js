@@ -1,10 +1,8 @@
 // src/components/admin/erp/ErpMeetingMinutes.js
+// 교회 거버넌스 공식 의사록 — 정족수 대사 · 전자 직인 · 재정부 전표 이관 · 사역 로드맵 WBS 연동 · A4 공문서 인쇄
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../../lib/supabase';
 
-// =========================================================================
-// 🏛️ 교회 거버넌스 표준 의결 상태 및 회의체 상수
-// =========================================================================
 const RESOLUTION_STATUSES = ['원안가결', '수정가결', '조건부의결', '심의보류', '부결'];
 
 const MEETING_TYPES = [
@@ -19,7 +17,6 @@ const MEETING_TYPES = [
   '인사위원회'
 ];
 
-// 원클릭 표준 의사록 서식 프리셋
 const MINUTE_TEMPLATES = [
   {
     label: '정기당회 표준안',
@@ -79,8 +76,13 @@ const MINUTE_TEMPLATES = [
   }
 ];
 
+const getLocalToday = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
 // =========================================================================
-// ✒️ 엔터프라이즈 모노크롬 SVG 아이콘 세트 (Linear / Diligent Boards 규격)
+// 엔터프라이즈 모노크롬 SVG 아이콘 세트 (Linear / Diligent Boards 규격)
 // =========================================================================
 const SvgSearch = () => (
   <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
@@ -118,13 +120,18 @@ const SvgDownload = () => (
   </svg>
 );
 const SvgShieldCheck = () => (
-  <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-4 h-4 text-emerald-600 shrink-0">
+  <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5 text-emerald-600 shrink-0">
     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.39-1.593 3.068a3.745 3.745 0 01-1.043 3.296 3.745 3.745 0 01-3.296 1.043A3.745 3.745 0 0112 21c-1.268 0-2.39-.63-3.068-1.593a3.746 3.746 0 01-3.296-1.043 3.745 3.745 0 01-1.043-3.296A3.745 3.745 0 013 12c0-1.268.63-2.39 1.593-3.068a3.745 3.745 0 011.043-3.296 3.746 3.746 0 013.296-1.043A3.746 3.746 0 0112 3c1.268 0 2.39.63 3.068 1.593a3.746 3.746 0 013.296 1.043 3.746 3.746 0 011.043 3.296A3.745 3.745 0 0121 12z" />
   </svg>
 );
 const SvgEdit = () => (
   <svg fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
     <path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+  </svg>
+);
+const SvgArrowRight = () => (
+  <svg fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor" className="w-3.5 h-3.5 shrink-0">
+    <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
   </svg>
 );
 
@@ -138,22 +145,21 @@ export default function ErpMeetingMinutes() {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
 
-  // 실행 마스터 보드(탭 3) 전용 필터
-  const [actionFilterStatus, setActionFilterStatus] = useState('ALL'); // 'ALL' | 'PENDING' | 'OVERDUE' | 'DONE'
+  const [actionFilterStatus, setActionFilterStatus] = useState('ALL');
   const [actionSearchTerm, setActionSearchTerm] = useState('');
 
   const [selectedMinute, setSelectedMinute] = useState(null);
+  const [dispatchBudgetAmount, setDispatchBudgetAmount] = useState('');
   const [editingMinuteId, setEditingMinuteId] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
 
   const triggerToast = useCallback((msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 2500);
+    setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // 공문서 서식 기본값
   const createDefaultForm = useCallback((dept = '당회') => ({
-    meeting_date: new Date().toISOString().split('T')[0],
+    meeting_date: getLocalToday(),
     meeting_type: '정기당회',
     department: dept,
     doc_no: '',
@@ -185,38 +191,36 @@ export default function ErpMeetingMinutes() {
         .select('*')
         .order('meeting_date', { ascending: false });
       if (!error && data) setMinutes(data);
-    } catch (e) {}
+    } catch (_) {}
   }, []);
 
   useEffect(() => {
     fetchMinutes();
   }, [fetchMinutes]);
 
-  // 동적 부서 및 회의체 목록
   const dynamicDepartments = useMemo(() => {
     const defaultDepts = ['당회', '제직회', '공동의회', '기획위원회', '예배위원회', '재정위원회', '인사위원회'];
     const dbDepts = minutes.map(m => m.department).filter(Boolean);
     return Array.from(new Set([...defaultDepts, ...dbDepts])).sort();
   }, [minutes]);
 
-  // 정족수 실시간 감사 연산 (의사정족수: 재적 과반 / 의결정족수: 출석 과반)
+  // 정족수 실시간 검증
   const quorumValidation = useMemo(() => {
     const eligible = Math.max(1, Number(form.total_eligible) || 1);
     const attended = Math.max(0, Number(form.attendees_count) || 0);
     const votesFor = Math.max(0, Number(form.votes_for) || 0);
+    const votesAgainst = Math.max(0, Number(form.votes_against) || 0);
 
     const isQuorumMet = attended > Math.floor(eligible / 2);
-    const isVotePassed = votesFor > Math.floor(attended / 2);
+    const isVotePassed = votesFor > Math.floor(attended / 2) && votesFor > votesAgainst;
 
     return {
       isQuorumMet,
       isVotePassed,
-      quorumPercent: Math.min(100, Math.round((attended / eligible) * 100)),
-      votePassPercent: attended > 0 ? Math.min(100, Math.round((votesFor / attended) * 100)) : 0
+      quorumPercent: Math.min(100, Math.round((attended / eligible) * 100))
     };
-  }, [form.total_eligible, form.attendees_count, form.votes_for]);
+  }, [form.total_eligible, form.attendees_count, form.votes_for, form.votes_against]);
 
-  // 원클릭 표준 의사록 템플릿 적용
   const handleApplyTemplate = (tpl) => {
     setForm(prev => ({
       ...prev,
@@ -235,18 +239,15 @@ export default function ErpMeetingMinutes() {
       votes_abstain: 0
     }));
     if (tpl.defaultTask) {
-      setActionItems([
-        { id: Date.now(), task: tpl.defaultTask, assignee: '담당간사', dueDate: '', status: '진행중' }
-      ]);
+      setActionItems([{ id: Date.now(), task: tpl.defaultTask, assignee: '담당간사', dueDate: '', status: '진행중' }]);
     }
     triggerToast(`[${tpl.label}] 표준 공문서 서식이 자동 적용되었습니다.`);
   };
 
-  // 기등록 의사록 수정 모드로 폼에 불러오기
   const handleEditMinute = (minute) => {
     setEditingMinuteId(minute.id);
     setForm({
-      meeting_date: minute.meeting_date || new Date().toISOString().split('T')[0],
+      meeting_date: minute.meeting_date || getLocalToday(),
       meeting_type: minute.meeting_type || '정기당회',
       department: minute.department || '당회',
       doc_no: minute.doc_no || '',
@@ -273,11 +274,10 @@ export default function ErpMeetingMinutes() {
     setMobileSubMode('write');
   };
 
-  // 기등록 의사록 복제하여 새 안건으로 작성
   const handleDuplicateMinute = (minute) => {
     setEditingMinuteId(null);
     setForm({
-      meeting_date: new Date().toISOString().split('T')[0],
+      meeting_date: getLocalToday(),
       meeting_type: minute.meeting_type || '정기당회',
       department: minute.department || '당회',
       doc_no: '',
@@ -300,11 +300,66 @@ export default function ErpMeetingMinutes() {
     triggerToast('선택한 의사록 양식이 새 안건 작성 폼으로 복제되었습니다.');
   };
 
+  // ★ 타 모듈 연동 1: 가결 안건 -> 회계재정 원장 전표 초안 전송
+  const handleSendToFinancialVoucher = (minute) => {
+    const amt = Number(dispatchBudgetAmount) || 0;
+    const draft = {
+      sourceLabel: `의결회의록(${minute.doc_no || minute.department})`,
+      voucher_type: '지출결의서',
+      transaction_date: getLocalToday(),
+      department: minute.department || '재정부',
+      manager: '회계간사',
+      description: `[의결집행 ${minute.doc_no || ''}] ${minute.title}`,
+      proof_type: '전자세금계산서',
+      debit_code: '50400',
+      credit_code: '10300',
+      amount: amt
+    };
+    try {
+      localStorage.setItem('erp_voucher_draft', JSON.stringify(draft));
+      window.dispatchEvent(new Event('storage'));
+    } catch (_) {}
+    setDispatchBudgetAmount('');
+    triggerToast('재정부 회계전표 초안으로 전송되었습니다. 회계재정 탭을 열면 바로 기장됩니다.');
+  };
+
+  // ★ 타 모듈 연동 2: 가결 안건 -> 사역 로드맵 WBS 프로젝트 초안 전송
+  const handleSendToMinistryTimeline = (minute) => {
+    const amt = Number(dispatchBudgetAmount) || 0;
+    const today = getLocalToday();
+    const endDt = new Date();
+    endDt.setDate(endDt.getDate() + 14);
+    const endStr = `${endDt.getFullYear()}-${String(endDt.getMonth() + 1).padStart(2, '0')}-${String(endDt.getDate()).padStart(2, '0')}`;
+
+    const draft = {
+      sourceLabel: `의결회의록(${minute.doc_no || minute.department})`,
+      project_name: `[의결] ${minute.title}`,
+      department: minute.department || '기획위원회',
+      start_date: today,
+      end_date: endStr,
+      manager: minute.signed_officers?.split(',')[0]?.trim() || '담당위원',
+      priority: '높음',
+      phase: '기획 및 준비',
+      allocated_budget: amt,
+      subtasks: (minute.action_items || []).map((a, idx) => ({
+        id: Date.now() + idx,
+        title: a.task,
+        completed: a.status === '완료',
+        assignee: a.assignee || '실무자',
+        priority: '보통',
+        due_date: a.dueDate || endStr
+      }))
+    };
+    try {
+      localStorage.setItem('erp_timeline_draft', JSON.stringify(draft));
+      window.dispatchEvent(new Event('storage'));
+    } catch (_) {}
+    setDispatchBudgetAmount('');
+    triggerToast('사역 로드맵 WBS 초안으로 전송되었습니다. 사역 로드맵 탭에서 즉시 수립됩니다.');
+  };
+
   const handleAddActionRow = () => {
-    setActionItems(prev => [
-      ...prev,
-      { id: Date.now(), task: '', assignee: '', dueDate: '', status: '진행중' }
-    ]);
+    setActionItems(prev => [...prev, { id: Date.now(), task: '', assignee: '', dueDate: '', status: '진행중' }]);
   };
 
   const handleActionChange = (id, field, value) => {
@@ -316,11 +371,19 @@ export default function ErpMeetingMinutes() {
     setActionItems(prev => prev.filter(item => item.id !== id));
   };
 
-  // 공식 의사록 기장 및 수정 아카이빙
   const handleSave = async (e) => {
     e.preventDefault();
     if (!form.department.trim()) return alert('회의체 명칭을 입력해주세요.');
     if (!form.title.trim() || !form.content.trim()) return alert('안건 제목과 심의 본문은 필수 입력 사항입니다.');
+
+    if (
+      (form.resolution_status === '원안가결' || form.resolution_status === '수정가결') &&
+      (!quorumValidation.isQuorumMet || !quorumValidation.isVotePassed)
+    ) {
+      if (!window.confirm('정족수 또는 찬성표 과반 기준에 미달합니다. 그래도 가결 상태로 기장하시겠습니까?')) {
+        return;
+      }
+    }
 
     const year = form.meeting_date.substring(0, 4);
     const countThisDept = minutes.filter(m => m.department === form.department.trim()).length + 1;
@@ -370,7 +433,6 @@ export default function ErpMeetingMinutes() {
     setMobileSubMode('feed');
   };
 
-  // 공식 전자 직인 날인
   const handleToggleSign = async (minuteId, currentStatus) => {
     const nextStatus = !currentStatus;
     const signed_at = nextStatus ? new Date().toISOString() : null;
@@ -385,7 +447,6 @@ export default function ErpMeetingMinutes() {
     triggerToast(nextStatus ? '공식 전자 직인이 날인되었습니다.' : '전자 직인 날인이 취소되었습니다.');
   };
 
-  // 미날인 의사록 일괄 직인 날인
   const handleBatchSignUnsigned = async () => {
     const unsignedList = minutes.filter(m => !m.is_signed);
     if (unsignedList.length === 0) return triggerToast('미날인 상태인 의사록이 없습니다.');
@@ -403,7 +464,6 @@ export default function ErpMeetingMinutes() {
     triggerToast(`${unsignedList.length}건의 의사록에 전자 직인이 일괄 날인되었습니다.`);
   };
 
-  // 후속 조치 상태 토글
   const handleToggleActionStatus = async (meetingId, actionId, currentStatus) => {
     const nextStatus = currentStatus === '완료' ? '진행중' : '완료';
     const targetMeeting = minutes.find(m => m.id === meetingId);
@@ -425,21 +485,14 @@ export default function ErpMeetingMinutes() {
     }
   };
 
-  // 회의록 삭제
   const handleDelete = async (id) => {
-    if (
-      !window.confirm(
-        '선택한 공식 회의록을 영구 폐기하시겠습니까?\n(공공 거버넌스 규격상 폐기 시 감사 로그에 기록됩니다)'
-      )
-    )
-      return;
+    if (!window.confirm('선택한 공식 회의록을 영구 폐기하시겠습니까?')) return;
     if (supabase) await supabase.from('erp_meeting_minutes').delete().eq('id', id);
     setMinutes(prev => prev.filter(m => m.id !== id));
     if (selectedMinute?.id === id) setSelectedMinute(null);
     triggerToast('선택한 회의록이 영구 폐기되었습니다.');
   };
 
-  // 필터링된 회의록 목록
   const filteredMinutes = useMemo(() => {
     const now = new Date();
     const currentYear = now.getFullYear();
@@ -477,7 +530,6 @@ export default function ErpMeetingMinutes() {
     });
   }, [minutes, filterPeriod, filterDept, filterStatus, searchTerm]);
 
-  // 전체 의안 CSV 내보내기
   const exportMinutesCSV = () => {
     if (filteredMinutes.length === 0) return alert('내보낼 회의록 내역이 없습니다.');
     let csvContent = '\uFEFF';
@@ -490,12 +542,11 @@ export default function ErpMeetingMinutes() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `의사록_총괄보고서_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `의사록_총괄보고서_${getLocalToday()}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   };
 
-  // 클립보드 브리핑 복사
   const handleCopyMeetingBrief = () => {
     if (filteredMinutes.length === 0) return alert('복사할 회의록 내역이 없습니다.');
     let text = `[거버넌스 공식 회의록 요약 보고]\n발행일자: ${new Date().toLocaleDateString()}\n총 의안: ${filteredMinutes.length}건\n--------------------------\n`;
@@ -514,7 +565,6 @@ export default function ErpMeetingMinutes() {
     });
   };
 
-  // 전사 실행 과제 풀
   const allActionItemsExtracted = useMemo(() => {
     const list = [];
     minutes.forEach(m => {
@@ -537,7 +587,6 @@ export default function ErpMeetingMinutes() {
     return list;
   }, [minutes]);
 
-  // 실행 마스터 보드 필터링
   const filteredActionItems = useMemo(() => {
     const q = actionSearchTerm.trim().toLowerCase();
     return allActionItemsExtracted.filter(item => {
@@ -554,12 +603,9 @@ export default function ErpMeetingMinutes() {
     });
   }, [allActionItemsExtracted, actionFilterStatus, actionSearchTerm]);
 
-  // 거버넌스 KPI 지표
   const stats = useMemo(() => {
     const total = minutes.length;
-    const passed = minutes.filter(
-      m => m.resolution_status === '원안가결' || m.resolution_status === '수정가결'
-    ).length;
+    const passed = minutes.filter(m => m.resolution_status === '원안가결' || m.resolution_status === '수정가결').length;
     const signedCount = minutes.filter(m => m.is_signed).length;
     const unsignedCount = Math.max(0, total - signedCount);
     const pendingActions = allActionItemsExtracted.filter(a => a.status !== '완료').length;
@@ -576,29 +622,43 @@ export default function ErpMeetingMinutes() {
   }, [minutes, allActionItemsExtracted]);
 
   return (
-    <div className="flex flex-col h-full w-full bg-white font-sans text-zinc-900 text-[12px] select-none relative overflow-hidden rounded-2xl border border-zinc-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-      
-      {/* 실시간 피드백 토스트 */}
+    <div className="erp-minutes-root flex flex-col h-full w-full bg-white font-sans text-zinc-900 text-[12px] select-none relative overflow-hidden rounded-2xl border border-zinc-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+      <style>{`
+        @media print {
+          body * { visibility: hidden !important; }
+          .erp-minutes-root, .erp-minutes-root * { visibility: visible !important; }
+          .erp-minutes-root {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100% !important;
+            height: auto !important;
+            border: none !important;
+            border-radius: 0 !important;
+            overflow: visible !important;
+            background: #FFFFFF !important;
+          }
+          .no-print { display: none !important; }
+          .print-card { break-inside: avoid; }
+        }
+      `}</style>
+
       {toastMsg && (
-        <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[600] px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold shadow-2xl border border-white/15 flex items-center gap-2 animate-fade-in whitespace-nowrap">
+        <div className="no-print fixed top-16 left-1/2 -translate-x-1/2 z-[600] px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold shadow-2xl border border-white/15 flex items-center gap-2 whitespace-nowrap">
           <SvgCheck />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* =========================================================================
-          [1] 공직 감사원 규격 거버넌스 헤더 (100% 풀 와이드 & 줄바꿈 방지)
+          [1] 거버넌스 메트릭 헤더
          ========================================================================= */}
-      <div className="w-full bg-zinc-950 text-zinc-100 px-4 sm:px-6 py-3.5 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3.5 shrink-0 border-b border-zinc-800">
-        
+      <div className="no-print w-full bg-zinc-950 text-zinc-100 px-4 sm:px-6 py-3.5 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-3.5 shrink-0 border-b border-zinc-800">
         <div className="flex flex-wrap items-center gap-4 sm:gap-5 w-full xl:w-auto">
           <div className="flex items-center gap-2.5 pr-4 border-r border-zinc-800 shrink-0 whitespace-nowrap">
             <span className="font-mono text-[10px] font-black tracking-widest text-amber-400 uppercase bg-zinc-900 px-2 py-0.5 rounded border border-zinc-700">
               BOARD AUDIT
             </span>
-            <span className="font-black text-[15px] text-white tracking-tight">
-              의결 회의록 총람 (Board Minutes)
-            </span>
+            <span className="font-black text-[15px] text-white tracking-tight">의결 회의록 총람</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-4 sm:gap-5 font-mono text-[11.5px] font-bold whitespace-nowrap tabular-nums">
@@ -621,53 +681,31 @@ export default function ErpMeetingMinutes() {
               <span className="text-zinc-500 text-[9.5px] uppercase tracking-wider">후속 미결 과제</span>
               <span className="text-amber-400 text-[14.5px] sm:text-[15px] leading-tight">
                 {stats.pendingActions}건{' '}
-                {stats.overdueActions > 0 && (
-                  <b className="text-rose-400 text-[11px]">({stats.overdueActions}건 지연)</b>
-                )}
+                {stats.overdueActions > 0 && <b className="text-rose-400 text-[11px]">({stats.overdueActions}건 지연)</b>}
               </span>
             </div>
           </div>
         </div>
 
-        {/* 탭 네비게이션 & 글로벌 액션 버튼군 */}
         <div className="flex items-center gap-2 w-full xl:w-auto overflow-x-auto hide-scrollbar shrink-0">
           <div className="flex bg-zinc-900 p-0.5 rounded-lg border border-zinc-800 text-[11px] font-bold shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('archive')}
-              className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'archive' ? 'bg-zinc-800 text-white font-black shadow-2xs' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              의사록 피드 ({minutes.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('analytics')}
-              className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'analytics' ? 'bg-zinc-800 text-white font-black shadow-2xs' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              의결 분석표
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('actions')}
-              className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'actions' ? 'bg-zinc-800 text-white font-black shadow-2xs' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              실행 보드 ({allActionItemsExtracted.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('report')}
-              className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${
-                activeTab === 'report' ? 'bg-zinc-800 text-white font-black shadow-2xs' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              공문서 편철
-            </button>
+            {[
+              { id: 'archive', label: `의사록 피드 (${minutes.length})` },
+              { id: 'analytics', label: '의결 분석표' },
+              { id: 'actions', label: `실행 보드 (${allActionItemsExtracted.length})` },
+              { id: 'report', label: '공문서 편철' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3 py-1.5 rounded-md transition-all whitespace-nowrap cursor-pointer ${
+                  activeTab === tab.id ? 'bg-zinc-800 text-white font-black shadow-2xs' : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto xl:ml-0">
@@ -675,8 +713,7 @@ export default function ErpMeetingMinutes() {
               <button
                 type="button"
                 onClick={handleBatchSignUnsigned}
-                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-zinc-950 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-2xs"
-                title="미날인 상태인 모든 의사록에 공식 직인을 일괄 날인합니다"
+                className="px-2.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-zinc-950 rounded-lg text-[11px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap"
               >
                 <SvgCheck /> 일괄날인 ({stats.unsignedCount})
               </button>
@@ -684,22 +721,21 @@ export default function ErpMeetingMinutes() {
             <button
               type="button"
               onClick={exportMinutesCSV}
-              className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
-              title="의안 목록 CSV 다운로드"
+              className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <SvgDownload /> CSV
             </button>
             <button
               type="button"
               onClick={handleCopyMeetingBrief}
-              className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors"
+              className="px-2.5 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 rounded-lg text-[11px] font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <SvgCopy /> 브리핑 복사
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="px-3.5 py-1.5 bg-white text-zinc-950 font-black rounded-lg text-[11px] hover:bg-zinc-100 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap"
+              className="px-3.5 py-1.5 bg-white text-zinc-950 font-black rounded-lg text-[11px] hover:bg-zinc-100 shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
               <SvgPrint /> 인쇄
             </button>
@@ -708,17 +744,15 @@ export default function ErpMeetingMinutes() {
       </div>
 
       {/* =========================================================================
-          [탭 1] 풀 와이드 공식 의사록 아카이브 뷰
+          [탭 1] 공식 의사록 아카이브 뷰
          ========================================================================= */}
       {activeTab === 'archive' && (
         <div className="flex-1 w-full flex flex-col min-h-0 bg-white overflow-hidden">
-          
-          {/* 모바일 서브 탭 스위처 */}
-          <div className="flex lg:hidden bg-zinc-100 border-b border-zinc-200 p-1 shrink-0">
+          <div className="no-print flex lg:hidden bg-zinc-100 border-b border-zinc-200 p-1 shrink-0">
             <button
               type="button"
               onClick={() => setMobileSubMode('feed')}
-              className={`flex-1 py-1.5 rounded-md text-[11.5px] font-bold transition-all whitespace-nowrap cursor-pointer ${
+              className={`flex-1 py-1.5 rounded-md text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 mobileSubMode === 'feed' ? 'bg-white text-zinc-900 shadow-2xs font-black' : 'text-zinc-500'
               }`}
             >
@@ -727,7 +761,7 @@ export default function ErpMeetingMinutes() {
             <button
               type="button"
               onClick={() => setMobileSubMode('write')}
-              className={`flex-1 py-1.5 rounded-md text-[11.5px] font-bold transition-all whitespace-nowrap cursor-pointer ${
+              className={`flex-1 py-1.5 rounded-md text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
                 mobileSubMode === 'write' ? 'bg-zinc-900 text-white shadow-2xs font-black' : 'text-zinc-500'
               }`}
             >
@@ -736,10 +770,9 @@ export default function ErpMeetingMinutes() {
           </div>
 
           <div className="flex-1 w-full grid grid-cols-1 lg:grid-cols-12 min-h-0 overflow-hidden bg-zinc-100/40">
-            
-            {/* 좌측: 안건 상정 & 공문서 작성 폼 (5 span) */}
+            {/* 좌측: 안건 상정 폼 */}
             <div
-              className={`lg:col-span-5 p-5 sm:p-6 border-r border-zinc-200 bg-white overflow-y-auto hide-scrollbar shadow-2xs z-10 ${
+              className={`no-print lg:col-span-5 p-5 sm:p-6 border-r border-zinc-200 bg-white overflow-y-auto hide-scrollbar shadow-2xs z-10 ${
                 mobileSubMode === 'write' ? 'block' : 'hidden lg:block'
               }`}
             >
@@ -768,20 +801,17 @@ export default function ErpMeetingMinutes() {
                         onClick={() => setMobileSubMode('feed')}
                         className="lg:hidden text-[11px] text-zinc-600 font-bold bg-zinc-100 px-2 py-1 rounded-md cursor-pointer"
                       >
-                        ← 목록으로
+                        목록으로
                       </button>
                     )}
                   </div>
                 </div>
                 <p className="text-[11px] text-zinc-500 mt-1 font-medium">
-                  의안 번호가 공식 채번되며, 정족수 검증 및 결의 주문이 영구 아카이빙됩니다.
+                  의안 번호가 자동 채번되며, 정족수 검증 및 결의 주문이 영구 아카이빙됩니다.
                 </p>
 
-                {/* 원클릭 표준 의사록 템플릿 프리셋 바 */}
                 <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pt-2.5">
-                  <span className="text-[10px] font-black text-zinc-400 uppercase whitespace-nowrap shrink-0">
-                    표준서식:
-                  </span>
+                  <span className="text-[10px] font-black text-zinc-400 uppercase whitespace-nowrap shrink-0">표준서식:</span>
                   {MINUTE_TEMPLATES.map((tpl, i) => (
                     <button
                       key={i}
@@ -796,43 +826,35 @@ export default function ErpMeetingMinutes() {
               </div>
 
               <form onSubmit={handleSave} className="space-y-3.5 text-[12px]">
-                
-                {/* 일자 & 회의 구분 & 회의체 */}
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px] whitespace-nowrap">
-                      회의 일자 *
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">회의 일자 *</label>
                     <input
                       type="date"
                       value={form.meeting_date}
                       onChange={e => setForm({ ...form, meeting_date: e.target.value })}
-                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-mono font-bold outline-none focus:border-zinc-900 transition-colors cursor-pointer text-[11.5px]"
+                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-mono font-bold outline-none focus:border-zinc-900 cursor-pointer text-[11.5px]"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px] whitespace-nowrap">
-                      회의 종류
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">회의 종류</label>
                     <select
                       value={form.meeting_type}
                       onChange={e => setForm({ ...form, meeting_type: e.target.value })}
-                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-bold outline-none cursor-pointer focus:border-zinc-900 text-[11.5px]"
+                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-bold outline-none cursor-pointer text-[11.5px]"
                     >
                       {MEETING_TYPES.map(mt => <option key={mt} value={mt}>{mt}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px] whitespace-nowrap">
-                      회의체/위원회 *
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">회의체 *</label>
                     <input
                       list="dept-options"
                       value={form.department}
                       onChange={e => setForm({ ...form, department: e.target.value })}
                       placeholder="위원회 명칭..."
-                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-bold outline-none focus:border-zinc-900 transition-colors text-[11.5px]"
+                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-bold outline-none focus:border-zinc-900 text-[11.5px]"
                       required
                     />
                     <datalist id="dept-options">
@@ -841,50 +863,41 @@ export default function ErpMeetingMinutes() {
                   </div>
                 </div>
 
-                {/* 의안번호 & 의결상태 */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                      공문서 의안 번호
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">공문서 의안 번호</label>
                     <input
                       type="text"
                       value={form.doc_no}
                       onChange={e => setForm({ ...form, doc_no: e.target.value })}
                       placeholder="미입력 시 자동 채번"
-                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-mono font-bold text-zinc-700 outline-none focus:border-zinc-900 transition-colors placeholder:font-sans placeholder:font-medium placeholder:text-zinc-400"
+                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-mono font-bold text-zinc-700 outline-none focus:border-zinc-900"
                     />
                   </div>
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                      의결 상태 *
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">의결 상태 *</label>
                     <select
                       value={form.resolution_status}
                       onChange={e => setForm({ ...form, resolution_status: e.target.value })}
-                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-bold outline-none cursor-pointer focus:border-zinc-900 transition-colors text-zinc-900"
+                      className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2 rounded-lg font-bold outline-none cursor-pointer text-zinc-900"
                     >
                       {RESOLUTION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
                 </div>
 
-                {/* 안건 제목 */}
                 <div>
-                  <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                    안건 심의 제목 *
-                  </label>
+                  <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">안건 심의 제목 *</label>
                   <input
                     type="text"
                     value={form.title}
                     onChange={e => setForm({ ...form, title: e.target.value })}
-                    placeholder="예: 2026년도 상반기 목회 사역계획 및 추가경정예산안 심의의 건"
-                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2.5 rounded-lg font-black text-zinc-900 outline-none focus:border-zinc-900 transition-colors placeholder:font-medium placeholder:text-zinc-400"
+                    placeholder="예: 2026년도 상반기 목회 사역계획 및 예산안 심의의 건"
+                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2.5 rounded-lg font-black text-zinc-900 outline-none focus:border-zinc-900"
                     required
                   />
                 </div>
 
-                {/* 법적 정족수 검증 & 표결 카운터 블록 */}
                 <div className="bg-zinc-50 p-3.5 rounded-xl border border-zinc-200 space-y-2.5">
                   <div className="flex flex-wrap justify-between items-center gap-2 whitespace-nowrap">
                     <label className="font-black text-zinc-900 text-[11.5px]">
@@ -924,7 +937,7 @@ export default function ErpMeetingMinutes() {
 
                   <div className="grid grid-cols-2 gap-2.5 pb-2 border-b border-zinc-200">
                     <div>
-                      <span className="text-[10px] text-zinc-500 font-bold block mb-1">재적 위원수 (총원)</span>
+                      <span className="text-[10px] text-zinc-500 font-bold block mb-1">재적 위원수</span>
                       <input
                         type="number"
                         value={form.total_eligible}
@@ -933,7 +946,7 @@ export default function ErpMeetingMinutes() {
                       />
                     </div>
                     <div>
-                      <span className="text-[10px] text-zinc-500 font-bold block mb-1">출석 위원수 (의사정족)</span>
+                      <span className="text-[10px] text-zinc-500 font-bold block mb-1">출석 위원수</span>
                       <input
                         type="number"
                         value={form.attendees_count}
@@ -945,7 +958,7 @@ export default function ErpMeetingMinutes() {
 
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
-                      <span className="text-[10px] text-emerald-700 font-bold block mb-1">찬성표</span>
+                      <span className="text-[10px] text-emerald-700 font-bold block mb-1">찬성</span>
                       <input
                         type="number"
                         value={form.votes_for}
@@ -954,7 +967,7 @@ export default function ErpMeetingMinutes() {
                       />
                     </div>
                     <div>
-                      <span className="text-[10px] text-rose-700 font-bold block mb-1">반대표</span>
+                      <span className="text-[10px] text-rose-700 font-bold block mb-1">반대</span>
                       <input
                         type="number"
                         value={form.votes_against}
@@ -963,7 +976,7 @@ export default function ErpMeetingMinutes() {
                       />
                     </div>
                     <div>
-                      <span className="text-[10px] text-zinc-500 font-bold block mb-1">기권표</span>
+                      <span className="text-[10px] text-zinc-500 font-bold block mb-1">기권</span>
                       <input
                         type="number"
                         value={form.votes_abstain}
@@ -974,12 +987,9 @@ export default function ErpMeetingMinutes() {
                   </div>
                 </div>
 
-                {/* 참석자 & 날인위원 */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                      출석자 명단 *
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">출석자 명단 *</label>
                     <input
                       type="text"
                       value={form.attendees}
@@ -990,9 +1000,7 @@ export default function ErpMeetingMinutes() {
                     />
                   </div>
                   <div>
-                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                      직인 날인위원
-                    </label>
+                    <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">직인 날인위원</label>
                     <input
                       type="text"
                       value={form.signed_officers}
@@ -1003,46 +1011,37 @@ export default function ErpMeetingMinutes() {
                   </div>
                 </div>
 
-                {/* 결의 주문 */}
                 <div>
-                  <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                    결의 주문 (Official Resolution) *
-                  </label>
+                  <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">결의 주문 *</label>
                   <input
                     type="text"
                     value={form.resolution}
                     onChange={e => setForm({ ...form, resolution: e.target.value })}
-                    placeholder="예: 출석 당회원 전원 일치로 원안 통과하고, 예산 집행을 재정부에 위임 승인함"
-                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2.5 rounded-lg font-black text-zinc-900 outline-none focus:border-zinc-900 transition-colors"
+                    placeholder="예: 출석 당회원 전원 일치로 원안 통과하고 재정부에 위임 승인함"
+                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-2.5 rounded-lg font-black text-zinc-900 outline-none focus:border-zinc-900"
                     required
                   />
                 </div>
 
-                {/* 토의 전문 기록 */}
                 <div>
-                  <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">
-                    심의 과정 및 토의 전문 *
-                  </label>
+                  <label className="block font-black text-zinc-400 uppercase tracking-wider mb-1 text-[10px]">심의 과정 및 토의 전문 *</label>
                   <textarea
                     rows={4}
                     value={form.content}
                     onChange={e => setForm({ ...form, content: e.target.value })}
-                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-3 rounded-lg leading-relaxed outline-none focus:border-zinc-900 transition-colors resize-none font-medium text-zinc-800"
+                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white p-3 rounded-lg leading-relaxed outline-none focus:border-zinc-900 resize-none font-medium text-zinc-800"
                     placeholder="심의 쟁점 사항, 찬반 토론 요지 및 최종 합의 도출 과정을 상세히 기술하세요..."
                     required
                   />
                 </div>
 
-                {/* 후속 실행 과제 (Action Items) */}
                 <div className="space-y-2 pt-2 border-t border-zinc-200">
                   <div className="flex justify-between items-center whitespace-nowrap">
-                    <label className="font-black text-zinc-900 text-[12px]">
-                      후속 실행 과제 분배 (Action Items)
-                    </label>
+                    <label className="font-black text-zinc-900 text-[12px]">후속 실행 과제 분배</label>
                     <button
                       type="button"
                       onClick={handleAddActionRow}
-                      className="px-2.5 py-1 bg-white border border-zinc-300 rounded-md text-[10.5px] font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer shadow-2xs"
+                      className="px-2.5 py-1 bg-white border border-zinc-300 rounded-md text-[10.5px] font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
                     >
                       + 과제 추가
                     </button>
@@ -1058,13 +1057,9 @@ export default function ErpMeetingMinutes() {
                             value={act.task}
                             onChange={e => handleActionChange(act.id, 'task', e.target.value)}
                             placeholder="실행 과제 명칭"
-                            className="flex-1 border border-zinc-200 bg-zinc-50 px-2.5 py-1 rounded-md text-[11.5px] font-bold outline-none focus:border-zinc-900"
+                            className="flex-1 border border-zinc-200 bg-zinc-50 px-2.5 py-1 rounded-md text-[11.5px] font-bold outline-none"
                           />
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveActionRow(act.id)}
-                            className="text-zinc-400 hover:text-rose-600 p-1 cursor-pointer"
-                          >
+                          <button type="button" onClick={() => handleRemoveActionRow(act.id)} className="text-zinc-400 hover:text-rose-600 p-1 cursor-pointer">
                             <SvgClose />
                           </button>
                         </div>
@@ -1091,7 +1086,7 @@ export default function ErpMeetingMinutes() {
                 <div className="pt-1">
                   <button
                     type="submit"
-                    className="w-full py-3 bg-zinc-900 text-white font-black hover:bg-zinc-800 rounded-xl cursor-pointer shadow-sm active:scale-[0.99] transition-all text-[12.5px] whitespace-nowrap"
+                    className="w-full py-3 bg-zinc-900 text-white font-black hover:bg-zinc-800 rounded-xl cursor-pointer shadow-sm text-[12.5px] whitespace-nowrap"
                   >
                     {editingMinuteId ? '공식 의안 수정사항 저장하기' : '공식 의안 확정 및 아카이빙 기장'}
                   </button>
@@ -1099,34 +1094,27 @@ export default function ErpMeetingMinutes() {
               </form>
             </div>
 
-            {/* 우측: 풀 와이드 공식 의사록 열람 피드 (7 span) */}
-            <div
-              className={`lg:col-span-7 flex flex-col min-h-0 overflow-hidden ${
-                mobileSubMode === 'feed' ? 'flex' : 'hidden lg:flex'
-              }`}
-            >
-              {/* 필터 바 */}
-              <div className="px-4 sm:px-6 py-2.5 bg-zinc-50 border-b border-zinc-200 flex flex-wrap justify-between items-center gap-2 shrink-0">
+            {/* 우측: 공식 의사록 피드 */}
+            <div className={`lg:col-span-7 flex flex-col min-h-0 overflow-hidden ${mobileSubMode === 'feed' ? 'flex' : 'hidden lg:flex'}`}>
+              <div className="no-print px-4 sm:px-6 py-2.5 bg-zinc-50 border-b border-zinc-200 flex flex-wrap justify-between items-center gap-2 shrink-0">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <div className="flex bg-zinc-200/70 rounded-lg p-0.5 text-[10.5px] font-bold">
-                    {['ALL', 'weekly', 'monthly', 'quarterly', 'yearly'].map(p => (
+                    {[
+                      { id: 'ALL', label: '전체' },
+                      { id: 'weekly', label: '주간' },
+                      { id: 'monthly', label: '월간' },
+                      { id: 'quarterly', label: '분기' },
+                      { id: 'yearly', label: '연간' }
+                    ].map(p => (
                       <button
-                        key={p}
+                        key={p.id}
                         type="button"
-                        onClick={() => setFilterPeriod(p)}
+                        onClick={() => setFilterPeriod(p.id)}
                         className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                          filterPeriod === p ? 'bg-white text-zinc-950 font-black shadow-2xs' : 'text-zinc-600'
+                          filterPeriod === p.id ? 'bg-white text-zinc-950 font-black shadow-2xs' : 'text-zinc-600'
                         }`}
                       >
-                        {p === 'ALL'
-                          ? '전체'
-                          : p === 'weekly'
-                          ? '주간'
-                          : p === 'monthly'
-                          ? '월간'
-                          : p === 'quarterly'
-                          ? '분기'
-                          : '연간'}
+                        {p.label}
                       </button>
                     ))}
                   </div>
@@ -1134,7 +1122,7 @@ export default function ErpMeetingMinutes() {
                   <select
                     value={filterDept}
                     onChange={e => setFilterDept(e.target.value)}
-                    className="border border-zinc-300 bg-white px-2.5 py-1 rounded-lg text-[11px] font-bold outline-none cursor-pointer text-zinc-800 whitespace-nowrap"
+                    className="border border-zinc-300 bg-white px-2.5 py-1 rounded-lg text-[11px] font-bold outline-none cursor-pointer text-zinc-800"
                   >
                     <option value="ALL">전체 회의체</option>
                     {dynamicDepartments.map(d => <option key={d} value={d}>{d}</option>)}
@@ -1143,7 +1131,7 @@ export default function ErpMeetingMinutes() {
                   <select
                     value={filterStatus}
                     onChange={e => setFilterStatus(e.target.value)}
-                    className="border border-zinc-300 bg-white px-2.5 py-1 rounded-lg text-[11px] font-bold outline-none cursor-pointer text-zinc-800 whitespace-nowrap"
+                    className="border border-zinc-300 bg-white px-2.5 py-1 rounded-lg text-[11px] font-bold outline-none cursor-pointer text-zinc-800"
                   >
                     <option value="ALL">전체 의결 상태</option>
                     {RESOLUTION_STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
@@ -1157,21 +1145,16 @@ export default function ErpMeetingMinutes() {
                     value={searchTerm}
                     onChange={e => setSearchTerm(e.target.value)}
                     placeholder="의안번호, 안건, 결의내용..."
-                    className="w-full pl-8 pr-6 py-1.5 border border-zinc-300 bg-white rounded-lg text-[11px] outline-none focus:border-zinc-900 font-bold placeholder:text-zinc-400 transition-colors"
+                    className="w-full pl-8 pr-6 py-1.5 border border-zinc-300 bg-white rounded-lg text-[11px] outline-none focus:border-zinc-900 font-bold placeholder:text-zinc-400"
                   />
                   {searchTerm && (
-                    <button
-                      type="button"
-                      onClick={() => setSearchTerm('')}
-                      className="absolute right-2 top-1.5 text-[10px] text-zinc-400 hover:text-zinc-800 cursor-pointer"
-                    >
+                    <button type="button" onClick={() => setSearchTerm('')} className="absolute right-2 top-1.5 text-[10px] text-zinc-400 hover:text-zinc-800 cursor-pointer">
                       ✕
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* 회의록 카드 스트림 (풀 와이드 고밀도) */}
               <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-3 hide-scrollbar">
                 {filteredMinutes.length === 0 ? (
                   <div className="text-center py-24 bg-white border border-zinc-200 rounded-2xl text-zinc-400 font-bold text-[13px]">
@@ -1186,7 +1169,7 @@ export default function ErpMeetingMinutes() {
                       <div
                         key={m.id}
                         onClick={() => setSelectedMinute(m)}
-                        className="bg-white border border-zinc-200/90 rounded-2xl p-4 space-y-2.5 shadow-2xs hover:border-zinc-400 transition-all cursor-pointer group"
+                        className="print-card bg-white border border-zinc-200/90 rounded-2xl p-4 space-y-2.5 shadow-2xs hover:border-zinc-400 transition-all cursor-pointer group"
                       >
                         <div className="flex justify-between items-start gap-3">
                           <div className="space-y-1 flex-1 min-w-0">
@@ -1222,35 +1205,23 @@ export default function ErpMeetingMinutes() {
                                 </span>
                               )}
                             </div>
-                            <h5 className="font-black text-[14.5px] text-zinc-900 leading-snug pt-0.5 truncate">
-                              {m.title}
-                            </h5>
+                            <h5 className="font-black text-[14.5px] text-zinc-900 leading-snug pt-0.5 truncate">{m.title}</h5>
                           </div>
                           <span className="text-[11px] text-zinc-500 font-mono font-bold shrink-0 whitespace-nowrap tabular-nums">
                             {m.meeting_date}
                           </span>
                         </div>
 
-                        {/* 결의 주문 요약 */}
                         <div className="bg-zinc-50 border border-zinc-200/80 p-3 rounded-xl text-[12px] font-sans">
-                          <strong className="text-zinc-400 mr-2 text-[10px] uppercase tracking-wider">
-                            결의 주문:
-                          </strong>
-                          <span className="text-zinc-900 font-bold">
-                            {m.resolution || (m.content || '').substring(0, 100)}
-                          </span>
+                          <strong className="text-zinc-400 mr-2 text-[10px] uppercase tracking-wider">결의 주문:</strong>
+                          <span className="text-zinc-900 font-bold">{m.resolution || (m.content || '').substring(0, 100)}</span>
                         </div>
 
-                        {/* 표결 게이지 */}
                         {totalVotes > 0 && (
                           <div className="space-y-1 pt-0.5">
                             <div className="flex justify-between text-[10.5px] font-mono text-zinc-500 font-bold whitespace-nowrap tabular-nums">
-                              <span>
-                                표결: 찬성 {m.votes_for || 0} / 반대 {m.votes_against || 0} / 기권 {m.votes_abstain || 0}
-                              </span>
-                              <strong className={forPct >= 50 ? 'text-zinc-900' : 'text-rose-600'}>
-                                {forPct}% 찬성
-                              </strong>
+                              <span>표결: 찬성 {m.votes_for || 0} / 반대 {m.votes_against || 0} / 기권 {m.votes_abstain || 0}</span>
+                              <strong className={forPct >= 50 ? 'text-zinc-900' : 'text-rose-600'}>{forPct}% 찬성</strong>
                             </div>
                             <div className="w-full bg-zinc-200 h-1.5 rounded-full overflow-hidden flex">
                               <div className="bg-zinc-900 h-full" style={{ width: `${forPct}%` }} />
@@ -1259,14 +1230,11 @@ export default function ErpMeetingMinutes() {
                           </div>
                         )}
 
-                        <div className="flex justify-between items-center pt-2 border-t border-zinc-100 text-[10.5px] whitespace-nowrap">
+                        <div className="no-print flex justify-between items-center pt-2 border-t border-zinc-100 text-[10.5px] whitespace-nowrap">
                           <span className="text-zinc-500 font-mono font-bold truncate max-w-[260px]">
                             서명위원: {m.signed_officers || '당회장, 서기'}
                           </span>
-                          <div
-                            className="flex items-center gap-1.5"
-                            onClick={e => e.stopPropagation()}
-                          >
+                          <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => handleEditMinute(m)}
@@ -1281,9 +1249,7 @@ export default function ErpMeetingMinutes() {
                             >
                               복제
                             </button>
-                            <span className="text-zinc-400 font-bold group-hover:text-zinc-900 transition-colors pl-1">
-                              열람 →
-                            </span>
+                            <span className="text-zinc-400 font-bold group-hover:text-zinc-900 transition-colors pl-1">열람</span>
                           </div>
                         </div>
                       </div>
@@ -1292,20 +1258,17 @@ export default function ErpMeetingMinutes() {
                 )}
               </div>
             </div>
-
           </div>
         </div>
       )}
 
       {/* =========================================================================
-          [탭 2] 풀 와이드 의결 안건 분석 매트릭스
+          [탭 2] 의결 안건 분석 매트릭스
          ========================================================================= */}
       {activeTab === 'analytics' && (
         <div className="flex-1 w-full overflow-y-auto px-4 sm:px-6 py-5 bg-zinc-100/40 space-y-4 hide-scrollbar">
           <div className="w-full bg-white border border-zinc-200 rounded-2xl p-5 shadow-2xs space-y-1">
-            <h4 className="font-black text-zinc-900 text-[14.5px]">
-              회의체별 의결 안건 분석 매트릭스 (Resolution Matrix)
-            </h4>
+            <h4 className="font-black text-zinc-900 text-[14.5px]">회의체별 의결 안건 분석 매트릭스</h4>
             <p className="text-[11.5px] text-zinc-500 font-medium">
               당회 및 위원회별 의안 가결률, 부결률, 보류 추이를 공공 감사 기준으로 대사합니다.
             </p>
@@ -1322,10 +1285,7 @@ export default function ErpMeetingMinutes() {
               const rate = deptMinutes.length > 0 ? Math.round((passed / deptMinutes.length) * 100) : 0;
 
               return (
-                <div
-                  key={dept}
-                  className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4 shadow-2xs hover:border-zinc-400 transition-colors"
-                >
+                <div key={dept} className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4 shadow-2xs">
                   <div className="flex justify-between items-center whitespace-nowrap">
                     <h5 className="font-black text-[15px] text-zinc-900 tracking-tight">{dept}</h5>
                     <span className="font-mono text-[11px] bg-zinc-100 text-zinc-700 px-2 py-0.5 rounded-md font-bold border border-zinc-200 tabular-nums">
@@ -1350,7 +1310,7 @@ export default function ErpMeetingMinutes() {
 
                   <div className="space-y-1.5">
                     <div className="flex justify-between text-[11px] font-bold text-zinc-600 whitespace-nowrap">
-                      <span>가결 통과율 (Pass Rate)</span>
+                      <span>가결 통과율</span>
                       <strong className="text-zinc-900 font-mono tabular-nums">{rate}%</strong>
                     </div>
                     <div className="w-full bg-zinc-200 h-2 rounded-full overflow-hidden">
@@ -1365,17 +1325,15 @@ export default function ErpMeetingMinutes() {
       )}
 
       {/* =========================================================================
-          [탭 3] 풀 와이드 실행 과제 마스터 보드 (상태 필터 + 검색 탑재)
+          [탭 3] 실행 과제 마스터 보드
          ========================================================================= */}
       {activeTab === 'actions' && (
         <div className="flex-1 w-full overflow-y-auto px-4 sm:px-6 py-5 bg-zinc-100/40 space-y-4 hide-scrollbar">
           <div className="w-full bg-white border border-zinc-200 rounded-2xl p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h4 className="font-black text-zinc-900 text-[14.5px]">
-                전사 회의 후속 실행 과제 마스터 트래커 (Action Items)
-              </h4>
+              <h4 className="font-black text-zinc-900 text-[14.5px]">전사 회의 후속 실행 과제 마스터 트래커</h4>
               <p className="text-[11.5px] text-zinc-500 font-medium mt-0.5">
-                의안에서 도출된 실무 과제의 이행 여부와 기한 초과(Overdue) 리스크를 실시간 관리합니다.
+                의안에서 도출된 실무 과제의 이행 여부와 기한 초과 리스크를 관리합니다.
               </p>
             </div>
 
@@ -1392,9 +1350,7 @@ export default function ErpMeetingMinutes() {
                     type="button"
                     onClick={() => setActionFilterStatus(tab.id)}
                     className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap cursor-pointer tabular-nums ${
-                      actionFilterStatus === tab.id
-                        ? 'bg-white text-zinc-950 font-black shadow-2xs'
-                        : 'text-zinc-500 hover:text-zinc-800'
+                      actionFilterStatus === tab.id ? 'bg-white text-zinc-950 font-black shadow-2xs' : 'text-zinc-500'
                     }`}
                   >
                     {tab.label}
@@ -1421,16 +1377,14 @@ export default function ErpMeetingMinutes() {
                 조회된 후속 실행 과제가 없습니다.
               </div>
             ) : (
-              filteredActionItems.map((item) => {
+              filteredActionItems.map(item => {
                 const isDone = item.status === '완료';
                 return (
                   <div
                     key={item.uniqueKey}
                     onClick={() => handleToggleActionStatus(item.meetingId, item.id, item.status)}
-                    className={`w-full bg-white border rounded-2xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 transition-all cursor-pointer shadow-2xs group ${
-                      item.isOverdue
-                        ? 'border-rose-300 bg-rose-50/20'
-                        : 'border-zinc-200/90 hover:border-zinc-400'
+                    className={`w-full bg-white border rounded-2xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 transition-all cursor-pointer shadow-2xs ${
+                      item.isOverdue ? 'border-rose-300 bg-rose-50/20' : 'border-zinc-200/90 hover:border-zinc-400'
                     }`}
                   >
                     <div className="space-y-1 overflow-hidden flex-1 min-w-0">
@@ -1440,14 +1394,10 @@ export default function ErpMeetingMinutes() {
                         </span>
                         <span className="text-zinc-600 text-[11px] font-bold truncate">
                           {item.meetingTitle}{' '}
-                          <span className="font-mono text-[10px] text-zinc-400 ml-1 tabular-nums">
-                            ({item.meetingDate})
-                          </span>
+                          <span className="font-mono text-[10px] text-zinc-400 ml-1 tabular-nums">({item.meetingDate})</span>
                         </span>
                         {item.isOverdue && (
-                          <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-rose-100 text-rose-700">
-                            기한 초과
-                          </span>
+                          <span className="px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-rose-100 text-rose-700">기한 초과</span>
                         )}
                       </div>
                       <div className={`font-black text-[13.5px] ${isDone ? 'line-through text-zinc-400' : 'text-zinc-900'}`}>
@@ -1462,9 +1412,7 @@ export default function ErpMeetingMinutes() {
                       </div>
                       <span
                         className={`px-2.5 py-1 rounded-lg font-black text-[11px] border ${
-                          isDone
-                            ? 'bg-zinc-900 text-white border-zinc-900'
-                            : 'bg-white text-zinc-700 border-zinc-300'
+                          isDone ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-700 border-zinc-300'
                         }`}
                       >
                         {item.status || '진행중'}
@@ -1479,25 +1427,20 @@ export default function ErpMeetingMinutes() {
       )}
 
       {/* =========================================================================
-          [탭 4] 풀 와이드 공문서 제본 및 총람 인쇄 뷰
+          [탭 4] 공문서 제본 및 총람 인쇄 뷰
          ========================================================================= */}
       {activeTab === 'report' && (
         <div className="flex-1 w-full overflow-y-auto px-4 sm:px-6 py-5 bg-zinc-100/40 hide-scrollbar">
           <div className="w-full bg-white border border-zinc-200 rounded-2xl p-6 sm:p-8 shadow-2xs space-y-6">
-            
-            <div className="flex flex-wrap justify-between items-center gap-3 border-b border-zinc-200 pb-4">
+            <div className="no-print flex flex-wrap justify-between items-center gap-3 border-b border-zinc-200 pb-4">
               <div>
-                <h4 className="font-black text-zinc-900 text-[16px] tracking-tight">
-                  공식 의사록 총괄 제본 편철 (Official Docket)
-                </h4>
-                <p className="text-[11.5px] text-zinc-500 mt-1 font-medium">
-                  교단 총회 감사 및 당회 영구 보존용 공문서 규격입니다.
-                </p>
+                <h4 className="font-black text-zinc-900 text-[16px] tracking-tight">공식 의사록 총괄 제본 편철</h4>
+                <p className="text-[11.5px] text-zinc-500 mt-1 font-medium">교단 총회 감사 및 당회 영구 보존용 공문서 규격입니다.</p>
               </div>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="px-4 py-2 bg-zinc-900 text-white font-black rounded-xl text-[11.5px] hover:bg-zinc-800 cursor-pointer shadow-xs transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                className="px-4 py-2 bg-zinc-900 text-white font-black rounded-xl text-[11.5px] hover:bg-zinc-800 cursor-pointer flex items-center gap-1.5 whitespace-nowrap"
               >
                 <SvgPrint /> 인쇄 / PDF 저장
               </button>
@@ -1515,10 +1458,7 @@ export default function ErpMeetingMinutes() {
 
               <div className="w-full space-y-5">
                 {minutes.map((m, idx) => (
-                  <div
-                    key={m.id}
-                    className="w-full p-5 bg-white border border-zinc-300 rounded-2xl space-y-3 text-[12px] shadow-2xs"
-                  >
+                  <div key={m.id} className="print-card w-full p-5 bg-white border border-zinc-300 rounded-2xl space-y-3 text-[12px] shadow-2xs">
                     <div className="flex flex-wrap justify-between items-center gap-2 font-bold border-b border-zinc-200 pb-2">
                       <span className="text-[14.5px] text-zinc-900 font-black">
                         {idx + 1}. [{m.doc_no || m.department}] {m.title}
@@ -1529,9 +1469,7 @@ export default function ErpMeetingMinutes() {
                     </div>
 
                     <div className="text-zinc-700 font-mono text-[11.5px] flex flex-wrap justify-between gap-2 font-bold bg-zinc-50 p-2.5 rounded-xl border border-zinc-200 tabular-nums">
-                      <span>
-                        출석: {m.attendees} (재적 {m.total_eligible || '-'}인 중 {m.attendees_count || '-'}인 출석)
-                      </span>
+                      <span>출석: {m.attendees} (재적 {m.total_eligible || '-'}인 중 {m.attendees_count || '-'}인 출석)</span>
                       <span>
                         의결: <strong className="text-zinc-900">{m.resolution_status}</strong> (찬성 {m.votes_for || 0} / 반대 {m.votes_against || 0})
                       </span>
@@ -1543,63 +1481,50 @@ export default function ErpMeetingMinutes() {
                       </div>
                     )}
 
-                    <p className="text-zinc-800 leading-relaxed whitespace-pre-wrap font-medium py-1">
-                      {m.content}
-                    </p>
+                    <p className="text-zinc-800 leading-relaxed whitespace-pre-wrap font-medium py-1">{m.content}</p>
 
                     <div className="flex justify-between items-center text-[11px] text-zinc-500 font-mono font-bold pt-3 border-t border-zinc-200 whitespace-nowrap">
                       <span>날인위원: {m.signed_officers}</span>
                       <span className={m.is_signed ? 'text-zinc-900 font-black' : 'text-zinc-400'}>
-                        {m.is_signed ? '✓ 공식 직인 날인완료' : '미날인'}
+                        {m.is_signed ? '공식 직인 날인완료' : '미날인'}
                       </span>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
-
           </div>
         </div>
       )}
 
       {/* =========================================================================
-          [모달] 공식 의사록 정밀 열람 & 전자 직인 인영 날인 모달
+          [모달] 공식 의사록 정밀 열람 · 타 모듈 이관 · 전자 직인 날인 모달
          ========================================================================= */}
       {selectedMinute && (
         <div
-          className="fixed inset-0 z-[400] bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+          className="fixed inset-0 z-[400] bg-zinc-950/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setSelectedMinute(null)}
         >
           <div
             className="w-full max-w-4xl bg-white border border-zinc-300 rounded-2xl p-6 shadow-2xl font-sans flex flex-col max-h-[92vh] overflow-hidden"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex justify-between items-center border-b border-zinc-200 pb-3 mb-4 shrink-0">
+            <div className="no-print flex justify-between items-center border-b border-zinc-200 pb-3 mb-4 shrink-0">
               <div className="flex items-center gap-2.5">
                 <span className="bg-zinc-900 text-white font-mono text-[10.5px] px-2 py-0.5 rounded font-bold">
                   {selectedMinute.doc_no || selectedMinute.department}
                 </span>
-                <h3 className="text-[15.5px] font-black text-zinc-900 tracking-tight">
-                  공식 의사록 및 전자 직인 확인
-                </h3>
+                <h3 className="text-[15.5px] font-black text-zinc-900 tracking-tight">공식 의사록 및 후속 모듈 이관</h3>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedMinute(null)}
-                className="text-zinc-400 hover:text-zinc-900 p-1 cursor-pointer"
-              >
+              <button type="button" onClick={() => setSelectedMinute(null)} className="text-zinc-400 hover:text-zinc-900 p-1 cursor-pointer">
                 <SvgClose />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-5 px-1 hide-scrollbar">
-              
-              {/* 공문서 헤더 및 인영 날인 도장 */}
               <div className="flex justify-between items-start border-b border-zinc-200 pb-4 gap-4">
                 <div className="space-y-1">
-                  <h2 className="text-[18px] sm:text-[19px] font-black text-zinc-900 tracking-tight">
-                    {selectedMinute.title}
-                  </h2>
+                  <h2 className="text-[18px] sm:text-[19px] font-black text-zinc-900 tracking-tight">{selectedMinute.title}</h2>
                   <div className="text-[11.5px] text-zinc-500 font-mono font-bold flex flex-wrap items-center gap-2">
                     <span className="bg-zinc-100 px-2 py-0.5 rounded border border-zinc-200 text-zinc-800">
                       {selectedMinute.department} ({selectedMinute.meeting_type || '정기회의'})
@@ -1608,7 +1533,6 @@ export default function ErpMeetingMinutes() {
                   </div>
                 </div>
 
-                {/* 감사원 공직 인영 직인 도장 디자인 */}
                 <div className="text-center shrink-0 w-24 flex justify-end">
                   {selectedMinute.is_signed ? (
                     <div className="border-[3px] border-zinc-900 text-zinc-900 rounded-full w-16 h-16 flex flex-col items-center justify-center font-black text-[12px] leading-tight rotate-[-8deg] shadow-2xs bg-white">
@@ -1623,53 +1547,71 @@ export default function ErpMeetingMinutes() {
                 </div>
               </div>
 
-              {/* 기본 대사 테이블 */}
+              {/* 가결 의안 -> 회계전표 / 사역 로드맵 원클릭 이관 바 */}
+              {(selectedMinute.resolution_status === '원안가결' ||
+                selectedMinute.resolution_status === '수정가결' ||
+                selectedMinute.resolution_status === '조건부의결') && (
+                <div className="no-print p-3.5 rounded-xl bg-zinc-50 border border-zinc-200 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                    <span className="text-[11px] font-black text-zinc-700 whitespace-nowrap">의결 집행 연계:</span>
+                    <input
+                      type="number"
+                      value={dispatchBudgetAmount}
+                      onChange={e => setDispatchBudgetAmount(e.target.value)}
+                      placeholder="관련 예산액(원, 선택)"
+                      className="w-44 px-2.5 py-1.5 rounded-lg border border-zinc-300 bg-white font-mono text-[11.5px] font-bold outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleSendToFinancialVoucher(selectedMinute)}
+                      className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>재정부 전표 초안 이관</span>
+                      <SvgArrowRight />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSendToMinistryTimeline(selectedMinute)}
+                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-100 text-zinc-800 border border-zinc-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                    >
+                      <span>사역 로드맵 WBS 등록</span>
+                      <SvgArrowRight />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-xl border border-zinc-300 overflow-hidden text-[12px]">
                 <table className="w-full border-collapse bg-white">
                   <tbody>
                     <tr className="border-b border-zinc-200">
-                      <td className="w-28 bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase tracking-wider text-[10.5px]">
-                        의결 결과
-                      </td>
-                      <td className="p-3 border-r border-zinc-200 font-black text-zinc-900">
-                        {selectedMinute.resolution_status}
-                      </td>
-                      <td className="w-28 bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase tracking-wider text-[10.5px]">
-                        표결 수치
-                      </td>
+                      <td className="w-28 bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase text-[10.5px]">의결 결과</td>
+                      <td className="p-3 border-r border-zinc-200 font-black text-zinc-900">{selectedMinute.resolution_status}</td>
+                      <td className="w-28 bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase text-[10.5px]">표결 수치</td>
                       <td className="p-3 font-mono font-bold text-zinc-800 tabular-nums">
                         찬성 {selectedMinute.votes_for || 0} / 반대 {selectedMinute.votes_against || 0} / 기권 {selectedMinute.votes_abstain || 0}
                       </td>
                     </tr>
                     <tr className="border-b border-zinc-200">
-                      <td className="bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase tracking-wider text-[10.5px]">
-                        출석 위원
-                      </td>
+                      <td className="bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase text-[10.5px]">출석 위원</td>
                       <td colSpan={3} className="p-3 font-bold text-zinc-800">
                         {selectedMinute.attendees} (재적 {selectedMinute.total_eligible || '-'}인 중 {selectedMinute.attendees_count || '-'}인 출석)
                       </td>
                     </tr>
                     <tr className="border-b border-zinc-200">
-                      <td className="bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase tracking-wider text-[10.5px]">
-                        날인 위원
-                      </td>
-                      <td colSpan={3} className="p-3 font-mono font-bold text-zinc-600">
-                        {selectedMinute.signed_officers}
-                      </td>
+                      <td className="bg-zinc-50 p-3 font-bold text-zinc-500 border-r border-zinc-200 text-center uppercase text-[10.5px]">날인 위원</td>
+                      <td colSpan={3} className="p-3 font-mono font-bold text-zinc-600">{selectedMinute.signed_officers}</td>
                     </tr>
                     <tr>
-                      <td className="bg-zinc-50 p-3 font-bold text-zinc-700 border-r border-zinc-200 text-center uppercase tracking-wider text-[10.5px]">
-                        결의 주문
-                      </td>
-                      <td colSpan={3} className="p-3 font-black text-zinc-900 bg-zinc-50/50 leading-relaxed">
-                        {selectedMinute.resolution}
-                      </td>
+                      <td className="bg-zinc-50 p-3 font-bold text-zinc-700 border-r border-zinc-200 text-center uppercase text-[10.5px]">결의 주문</td>
+                      <td colSpan={3} className="p-3 font-black text-zinc-900 bg-zinc-50/50 leading-relaxed">{selectedMinute.resolution}</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
 
-              {/* 토의 전문 */}
               <div className="space-y-1.5 pt-1">
                 <span className="font-black text-zinc-900 text-[13px] block">심의 및 토의 전문 기록</span>
                 <p className="text-[12.5px] text-zinc-800 leading-relaxed whitespace-pre-wrap bg-zinc-50 p-4 rounded-xl border border-zinc-200 font-medium">
@@ -1677,7 +1619,6 @@ export default function ErpMeetingMinutes() {
                 </p>
               </div>
 
-              {/* 후속 조치 목록 */}
               {selectedMinute.action_items && selectedMinute.action_items.length > 0 && (
                 <div className="space-y-2 pt-3 border-t border-zinc-200">
                   <span className="font-black text-zinc-900 text-[13px] block">후속 실행 과제 이행 상태</span>
@@ -1691,9 +1632,7 @@ export default function ErpMeetingMinutes() {
                         <div className="flex items-center gap-2.5">
                           <span
                             className={`w-4 h-4 rounded border flex items-center justify-center font-bold text-[9.5px] ${
-                              act.status === '완료'
-                                ? 'bg-zinc-900 text-white border-zinc-900'
-                                : 'bg-white border-zinc-300'
+                              act.status === '완료' ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white border-zinc-300'
                             }`}
                           >
                             {act.status === '완료' ? '✓' : ''}
@@ -1711,15 +1650,13 @@ export default function ErpMeetingMinutes() {
                   </div>
                 </div>
               )}
-
             </div>
 
-            {/* 하단 모달 액션 */}
-            <div className="flex flex-wrap justify-between items-center gap-2 pt-4 border-t border-zinc-200 shrink-0 mt-2 whitespace-nowrap">
+            <div className="no-print flex flex-wrap justify-between items-center gap-2 pt-4 border-t border-zinc-200 shrink-0 mt-2 whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => handleDelete(selectedMinute.id)}
-                className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-zinc-300 hover:border-rose-300 rounded-xl font-bold text-[11.5px] cursor-pointer shadow-2xs transition-colors"
+                className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-zinc-300 hover:border-rose-300 rounded-xl font-bold text-[11.5px] cursor-pointer shadow-2xs"
               >
                 의사록 완전 폐기
               </button>
@@ -1742,7 +1679,7 @@ export default function ErpMeetingMinutes() {
                 <button
                   type="button"
                   onClick={() => handleToggleSign(selectedMinute.id, selectedMinute.is_signed)}
-                  className={`px-5 py-2 rounded-xl font-black text-[11.5px] text-white cursor-pointer shadow-sm active:scale-95 transition-all ${
+                  className={`px-5 py-2 rounded-xl font-black text-[11.5px] text-white cursor-pointer shadow-sm ${
                     selectedMinute.is_signed ? 'bg-zinc-700 hover:bg-zinc-600' : 'bg-zinc-950 hover:bg-zinc-800'
                   }`}
                 >
@@ -1750,11 +1687,9 @@ export default function ErpMeetingMinutes() {
                 </button>
               </div>
             </div>
-
           </div>
         </div>
       )}
-
     </div>
   );
 }
