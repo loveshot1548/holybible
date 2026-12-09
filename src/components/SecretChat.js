@@ -26,6 +26,39 @@ const decryptText = (cipherText) => {
   }
 };
 
+const setEncChatLocal = (key, val) => {
+  try {
+    localStorage.setItem(key, encryptText(JSON.stringify(val)));
+  } catch (_) {}
+};
+
+const getEncChatLocal = (key, fallback) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const dec = decryptText(raw);
+    return JSON.parse(dec);
+  } catch (_) {
+    return fallback;
+  }
+};
+
+const encBroadcast = (obj) => ({
+  enc: encryptText(JSON.stringify(obj))
+});
+
+const decBroadcast = (payload) => {
+  if (!payload) return null;
+  if (payload.enc) {
+    try {
+      return JSON.parse(decryptText(payload.enc));
+    } catch (_) {
+      return null;
+    }
+  }
+  return payload;
+};
+
 const decodePayload = (content) => {
   const decrypted = decryptText(content);
   try {
@@ -700,10 +733,8 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
   const [showQuickChips, setShowQuickChips] = useState(false);
 
   const [triggerConfig, setTriggerConfig] = useState(() => {
-    try {
-      const saved = localStorage.getItem('secret_dopamine_config');
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
+    const saved = getEncChatLocal('secret_dopamine_config', null);
+    if (saved) return saved;
     return {
       keywords: ['안아줘', '만져줘', '미치겠어', '침대', '보고싶어', '벗겨줘', '클라이맥스', '젖었어'],
       title: '너한테 완전히 미쳐버릴 것 같아',
@@ -712,10 +743,8 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
   });
 
   const [sindongMissions, setSindongMissions] = useState(() => {
-    try {
-      const s = localStorage.getItem('secret_sindong_missions');
-      if (s) return JSON.parse(s);
-    } catch (e) {}
+    const s = getEncChatLocal('secret_sindong_missions', null);
+    if (Array.isArray(s) && s.length > 0) return s;
     return [
       '지금 입고 있는 옷 다 벗고 침대 위에서 보지 벌린 채로 10초 자폭 사진 보내줘',
       '오늘 밤 나랑 둘만 있을 때 가장 당하고 싶은 거 비밀 속삭임으로 야하게 말해봐',
@@ -726,10 +755,8 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
   });
 
   const [hanaMissions, setHanaMissions] = useState(() => {
-    try {
-      const s = localStorage.getItem('secret_hana_missions');
-      if (s) return JSON.parse(s);
-    } catch (e) {}
+    const s = getEncChatLocal('secret_hana_missions', null);
+    if (Array.isArray(s) && s.length > 0) return s;
     return [
       '신동 오빠, 지금 당장 안아주고 박아주고 싶다고 3번 속삭여줘',
       '오빠 하트 심박동 버튼 5초 동안 꾹 눌러서 전송해봐',
@@ -740,18 +767,14 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
   });
 
   const [wordDict, setWordDict] = useState(() => {
-    try {
-      const s = localStorage.getItem('secret_word_dict');
-      if (s) return JSON.parse(s);
-    } catch (e) {}
+    const s = getEncChatLocal('secret_word_dict', null);
+    if (Array.isArray(s)) return s;
     return ['입맞춤', '살결', '떨림', '숨결', '너의향기', '뜨거워', '녹아내려', '침대', '젖었어'];
   });
 
   const [missionCards, setMissionCards] = useState(() => {
-    try {
-      const s = localStorage.getItem('secret_mission_cards');
-      if (s) return JSON.parse(s);
-    } catch (e) {}
+    const s = getEncChatLocal('secret_mission_cards', null);
+    if (Array.isArray(s) && s.length > 0) return s;
     return [
       {
         id: 1,
@@ -840,7 +863,7 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
         broadcastChannelRef.current.send({
           type: 'broadcast',
           event: 'dopamine_trigger',
-          payload
+          payload: encBroadcast(payload)
         });
       }
     },
@@ -853,7 +876,7 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'domination_lock',
-        payload: lockPayload
+        payload: encBroadcast(lockPayload)
       });
     }
   }, []);
@@ -864,7 +887,7 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'domination_lock',
-        payload: null
+        payload: encBroadcast(null)
       });
     }
   }, []);
@@ -886,7 +909,7 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'mission_card_start',
-        payload: cardInstance
+        payload: encBroadcast(cardInstance)
       });
     }
   }, []);
@@ -909,7 +932,7 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'mission_card_progress',
-        payload: updated
+        payload: encBroadcast(updated)
       });
     }
 
@@ -1059,11 +1082,12 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
       })
       .on('broadcast', { event: 'dopamine_trigger' }, (payload) => {
         if (!isMounted) return;
-        setActiveDopaminePopup(payload.payload);
+        const dec = decBroadcast(payload.payload);
+        if (dec) setActiveDopaminePopup(dec);
       })
       .on('broadcast', { event: 'domination_lock' }, (payload) => {
         if (!isMounted) return;
-        setDominationLockData(payload.payload);
+        setDominationLockData(decBroadcast(payload.payload));
       })
       .on('broadcast', { event: 'hand_holding' }, (payload) => {
         if (!isMounted || payload.payload.user === currentUserName) return;
@@ -1078,13 +1102,19 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
       })
       .on('broadcast', { event: 'mission_card_start' }, (payload) => {
         if (!isMounted) return;
-        setActiveMissionCard(payload.payload);
-        triggerHaptic([60, 90, 120]);
+        const dec = decBroadcast(payload.payload);
+        if (dec) {
+          setActiveMissionCard(dec);
+          triggerHaptic([60, 90, 120]);
+        }
       })
       .on('broadcast', { event: 'mission_card_progress' }, (payload) => {
         if (!isMounted) return;
-        setActiveMissionCard(payload.payload);
-        triggerHaptic([40, 60]);
+        const dec = decBroadcast(payload.payload);
+        if (dec) {
+          setActiveMissionCard(dec);
+          triggerHaptic([40, 60]);
+        }
       })
       .on('broadcast', { event: 'mission_card_cleared' }, (payload) => {
         if (!isMounted) return;
@@ -1432,6 +1462,21 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
     }
   };
 
+  // 내가 보낸 메시지 즉시 회수 (DB + 첨부파일 영구 삭제 -> 상대방 화면 즉시 소멸)
+  const handleRevokeMessage = async (msg) => {
+    if (!msg?.id) return;
+    if (!window.confirm('이 메시지를 즉시 회수(삭제)하시겠습니까? 상대방 화면에서도 바로 사라집니다.')) return;
+    try {
+      const payload = decodePayload(msg.content);
+      if (payload?.storageFileName) {
+        await supabase.storage.from('chat_attachments').remove([payload.storageFileName]).catch(() => {});
+      }
+      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      await supabase.from('secret_chat').delete().eq('id', msg.id);
+      triggerHaptic([40, 40]);
+    } catch (_) {}
+  };
+
   const handleRevealStart = (msgId, isWhisper, customBurnSec = 15) => {
     setActiveRevealId(msgId);
     triggerHaptic(20);
@@ -1453,6 +1498,11 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
     hours = hours % 12 || 12;
     return `${ampm} ${hours}:${minutes}`;
   };
+
+  // 🛡️ 비인가 계정 1프레임 노출 원천 차단
+  if (!isMoHana && !isJungSinDong) {
+    return null;
+  }
 
   if (isPanicLocked) {
     return <CamouflageBibleView onUnlock={() => setIsPanicLocked(false)} />;
@@ -1516,12 +1566,12 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
             if (newCard) {
               const updatedCards = [newCard, ...missionCards];
               setMissionCards(updatedCards);
-              localStorage.setItem('secret_mission_cards', JSON.stringify(updatedCards));
+              setEncChatLocal('secret_mission_cards', updatedCards);
             }
-            localStorage.setItem('secret_dopamine_config', JSON.stringify(config));
-            localStorage.setItem('secret_sindong_missions', JSON.stringify(sm));
-            localStorage.setItem('secret_hana_missions', JSON.stringify(hm));
-            localStorage.setItem('secret_word_dict', JSON.stringify(wd));
+            setEncChatLocal('secret_dopamine_config', config);
+            setEncChatLocal('secret_sindong_missions', sm);
+            setEncChatLocal('secret_hana_missions', hm);
+            setEncChatLocal('secret_word_dict', wd);
             triggerHaptic([40, 60]);
           }}
           onTriggerMissionCard={(card) => {
@@ -1789,13 +1839,26 @@ export default function SecretChat({ currentUser, setActiveScreen }) {
                         <span className="text-[10px] font-mono text-rose-300 block font-bold">
                           🎙️ 실시간 숨소리 · 음성 메시지
                         </span>
-                        <audio src={mediaUrl} controls autoPlay={!isMe} className="h-8 max-w-[220px]" />
+                        <audio src={mediaUrl} controls preload="metadata" className="h-8 max-w-[220px]" />
                       </div>
                     )}
                   </div>
                 )}
 
                 <div className={`flex flex-col mb-0.5 text-[9.5px] font-mono text-slate-500 leading-none shrink-0 ${isMe ? 'items-end' : 'items-start'}`}>
+                  {isMe && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRevokeMessage(msg);
+                      }}
+                      className="text-[9px] text-rose-400/70 hover:text-rose-300 font-sans font-bold mb-0.5 cursor-pointer"
+                      title="이 메시지 즉시 회수"
+                    >
+                      회수
+                    </button>
+                  )}
                   {isMe && !msg.is_read && (
                     <span className="text-rose-400 font-bold mb-0.5 drop-shadow-[0_0_4px_#e11d48]">1</span>
                   )}

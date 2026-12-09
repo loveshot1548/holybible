@@ -1,5 +1,5 @@
 // src/components/SermonArchiveAdvanced.jsx
-// 삶의 실천과 언약 선언 — 상용 SaaS UI/UX 고도화 · AES-256 · 양방향 상태 동기화 · 영역 관리 · 필터/검색
+// 삶의 적용과 실천 — 전 페이지(QT·설교·감사다이어리·기도함·트래커·시즌태그) 종합 연동 · 테마별 자동 분류 · 실전 행동요령(Action Playbook) 허브
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   ChevronLeft,
@@ -21,12 +21,18 @@ import {
   CheckCircle2,
   Clock,
   Layers,
-  Tag
+  Tag,
+  Sparkles,
+  Compass,
+  ListChecks,
+  ArrowRight,
+  Ban,
+  PlayCircle
 } from 'lucide-react';
 import CryptoJS from 'crypto-js';
 
 // =====================================================================
-// 1. 보안 표준화: AES-256 종단간 암호화 (Cell / PrayerBox / ApplyTracker 통일)
+// 1. AES-256 표준 암복호화 (Cell / PrayerBox / ThanksDiaryBook 통일)
 // =====================================================================
 const CHAT_SECRET_KEY = process.env.REACT_APP_CHAT_SECRET || 'tree-secret-key-2026';
 const ENC_PREFIX_V2 = 'ENC_GTC_v2::';
@@ -36,21 +42,36 @@ const encryptField = (plainText) => {
   if (!plainText || typeof plainText !== 'string') return plainText;
   if (plainText.startsWith(ENC_PREFIX_V2) || plainText.startsWith(ENC_PREFIX_V1)) return plainText;
   try {
-    const cipher = CryptoJS.AES.encrypt(plainText, CHAT_SECRET_KEY).toString();
-    return `${ENC_PREFIX_V2}${cipher}`;
-  } catch (_) {
+    return `${ENC_PREFIX_V2}${CryptoJS.AES.encrypt(plainText, CHAT_SECRET_KEY).toString()}`;
+  } catch {
     return plainText;
   }
 };
 
-// 한국 로컬 날짜(YYYY-MM-DD) — 새벽 UTC 밀림 방지
+const decryptField = (cipherText) => {
+  if (!cipherText || typeof cipherText !== 'string') return cipherText || '';
+  if (cipherText.startsWith(ENC_PREFIX_V2)) {
+    try {
+      const bytes = CryptoJS.AES.decrypt(cipherText.replace(ENC_PREFIX_V2, ''), CHAT_SECRET_KEY);
+      return bytes.toString(CryptoJS.enc.Utf8) || cipherText;
+    } catch {
+      return cipherText;
+    }
+  }
+  if (cipherText.startsWith(ENC_PREFIX_V1)) {
+    try {
+      return decodeURIComponent(atob(cipherText.replace(ENC_PREFIX_V1, '')));
+    } catch {
+      return cipherText;
+    }
+  }
+  return cipherText;
+};
+
 const getLocalYmd = (offsetDays = 0) => {
   const now = new Date();
   now.setDate(now.getDate() + offsetDays);
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 };
 
 const getLocalJson = (key, fallback) => {
@@ -71,7 +92,7 @@ const setLocalJson = (key, val) => {
 };
 
 // =====================================================================
-// 2. 기본 삶의 영역 & 12대 신학 테마
+// 2. 삶의 5대 현장 테마 · 지능형 자동 분류 키워드 · 테마별 실전 행동요령 프리셋
 // =====================================================================
 const DEFAULT_CATEGORIES = [
   '개인 영성',
@@ -80,6 +101,121 @@ const DEFAULT_CATEGORIES = [
   '교회와 목장',
   '재정과 일상'
 ];
+
+const THEME_CLASSIFIER_RULES = [
+  {
+    category: '가정과 관계',
+    keywords: ['가족', '가정', '아내', '남편', '배우자', '자녀', '아이', '부모', '엄마', '아빠', '부부', '화목', '관계', '용서', '화해', '사랑', '대화', '가정예배']
+  },
+  {
+    category: '일터와 소명',
+    keywords: ['직장', '회사', '업무', '은행', '은행업무', '일터', '동료', '상사', '고객', '프로젝트', '출근', '공방', '사업', '소명', '성실', '정직', '마감', '장애']
+  },
+  {
+    category: '교회와 목장',
+    keywords: ['교회', '목장', '공동체', '목자', '목원', '초청', '기상오기', '전도', '예배', '봉사', '섬김', '찬양', '성도', '중보', '선교', '주일', '수요예배', '새벽']
+  },
+  {
+    category: '재정과 일상',
+    keywords: ['재정', '헌금', '십일조', '소비', '돈', '지출', '건강', '운동', '수면', '시간', '절제', '습관', '루틴', '청지기', '계획', '다이어트']
+  },
+  {
+    category: '개인 영성',
+    keywords: ['기도', '말씀', '묵상', '큐티', '성경', '회개', '믿음', '순종', '감사', '고난', '기다림', '은혜', '십자가', '겸손', '교만', '원망', '성령']
+  }
+];
+
+const THEME_PLAYBOOK_PRESETS = {
+  '개인 영성': {
+    trigger: '아침 기상 직후 또는 마음이 조급하고 원망이 올라올 때',
+    stopHabit: '스마트폰 뉴스·SNS를 먼저 열거나 내 생각으로 결론 내리는 태도',
+    startHabit: '말씀 1절을 소리 내어 읽고 3분간 하나님께 주권을 맡기는 기도',
+    steps: [
+      '오늘 받은 말씀 한 구절을 소리 내어 3번 낭독하기',
+      '마음속 걱정 1가지를 하나님께 맡기는 한 줄 기도 적기',
+      '저녁 잠들기 전 감사 제목 3가지 기록하고 마치기'
+    ]
+  },
+  '가정과 관계': {
+    trigger: '퇴근 후 가족과 마주했을 때 또는 서운함·짜증이 올라올 때',
+    stopHabit: '상대의 잘못을 지적하거나 방어적으로 먼저 말 끊는 반응',
+    startHabit: '5초 멈추고 축복하는 말 한 마디, 경청하는 태도로 반응하기',
+    steps: [
+      '가족에게 진심 어린 감사·칭찬 표현 1가지 먼저 건네기',
+      '대화가 어긋날 때 5초 숨 고르고 "미안해 / 고마워" 먼저 말하기',
+      '저녁 식사나 취침 전 가족 이름을 불러가며 1분 축복기도 하기'
+    ]
+  },
+  '일터와 소명': {
+    trigger: '출근길, 까다로운 업무·민원·협업 갈등을 마주한 순간',
+    stopHabit: '불평하거나 대충 넘기려는 마음, 사람 눈치만 보는 태도',
+    startHabit: '주께 하듯 정직하고 온유하게 맡은 자리의 책임을 다하기',
+    steps: [
+      '업무 시작 전 30초: "오늘 이 일터가 예배의 자리가 되게 하소서" 기도',
+      '가장 미루고 싶었던 핵심 업무 1가지를 성실하게 먼저 처리하기',
+      '어려운 동료·고객에게 온유한 말투와 배려로 먼저 손 내밀기'
+    ]
+  },
+  '교회와 목장': {
+    trigger: '주일 예배 후, 목장 모임 전후 또는 지체가 떠오를 때',
+    stopHabit: '나눔을 미루고 구경꾼으로 머물거나 비판적인 시선으로 보는 태도',
+    startHabit: '먼저 안부를 묻고 말씀에서 받은 적용 1가지를 진솔하게 나누기',
+    steps: [
+      '떠오른 목장 식구·지체 1명에게 따뜻한 안부·중보 메시지 보내기',
+      '예배·기상오기·목장 모임 초대 대상자 1명을 구체적으로 품고 기도하기',
+      '이번 주 목장 나눔에 나의 약함과 순종 결단 1가지를 솔직히 나누기'
+    ]
+  },
+  '재정과 일상': {
+    trigger: '충동 소비·시간 낭비 유혹이 올 때 또는 하루 일과를 정리할 때',
+    stopHabit: '무계획한 소비와 불필요한 비교, 몸을 혹사시키는 불규칙한 생활',
+    startHabit: '청지기 의식으로 시간과 물질을 분별하고 절제하며 흘려보내기',
+    steps: [
+      '오늘 지출·시간 사용 중 불필요한 1가지를 절제하고 점검하기',
+      '이웃이나 공동체를 위해 작은 섬김(커피·선물·구제) 1가지 실천하기',
+      '규칙적인 수면·운동으로 하나님이 주신 몸을 성전으로 돌보기'
+    ]
+  }
+};
+
+function classifyTextToCategory(text, categories = DEFAULT_CATEGORIES, seasonKeywords = []) {
+  const target = String(text || '').toLowerCase();
+  if (!target.trim()) return categories[0] || '개인 영성';
+
+  // 1) 사용자 커스텀 영역 이름 직접 포함 시 우선 매칭
+  for (const cat of categories) {
+    if (!DEFAULT_CATEGORIES.includes(cat) && target.includes(cat.toLowerCase())) {
+      return cat;
+    }
+  }
+
+  // 2) 5대 현장 키워드 점수 산출
+  let bestCat = '개인 영성';
+  let bestScore = 0;
+  THEME_CLASSIFIER_RULES.forEach((rule) => {
+    if (!categories.includes(rule.category)) return;
+    let score = 0;
+    rule.keywords.forEach((kw) => {
+      if (target.includes(kw)) score += rule.category === '개인 영성' ? 1 : 2;
+    });
+    if (score > bestScore) {
+      bestScore = score;
+      bestCat = rule.category;
+    }
+  });
+
+  // 3) 영적 시즌 태그(#공동체, #은행업무, #가족 등) 기반 보조 추론
+  if (bestScore === 0 && Array.isArray(seasonKeywords) && seasonKeywords.length > 0) {
+    for (const kw of seasonKeywords) {
+      if (target.includes(kw.toLowerCase())) {
+        const subCat = classifyTextToCategory(kw, categories, []);
+        if (subCat) return subCat;
+      }
+    }
+  }
+
+  return bestCat;
+}
 
 const THEOLOGY_THEMES = [
   { id: '구원론', label: '구원론 · 칭의와 은혜' },
@@ -103,6 +239,7 @@ export default function SermonArchiveAdvanced({
   isSidebarOpen,
   setIsSidebarOpen,
   dailyData = {},
+  globalPrayers = [],
   getArr = (arr) => (Array.isArray(arr) ? arr : []),
   updateDay,
   authUser
@@ -122,7 +259,6 @@ export default function SermonArchiveAdvanced({
 
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : systemDark;
 
-  // 글로벌 SaaS 3색 조화 토큰 (PrayerBox / Cell / ApplyTracker 통일)
   const pageBg = isDark ? 'bg-[#0F1115]' : 'bg-[#F5F6F8]';
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
   const subBg = isDark ? 'bg-[#20242E]' : 'bg-[#F1F3F6]';
@@ -133,14 +269,16 @@ export default function SermonArchiveAdvanced({
     ? 'bg-[#20242E] border-[#262B36] text-[#F8FAFC] placeholder:text-[#64748B] focus:border-[#2563EB]'
     : 'bg-[#F8F9FA] border-[#E5E8EC] text-[#191F28] placeholder:text-[#94A3B8] focus:border-[#2563EB]';
 
-  // 5대 메인 뷰
-  const [activeView, setActiveView] = useState('write'); // 'write' | 'pending' | 'matrix' | 'feed' | 'stats'
-  const [matrixDimension, setMatrixDimension] = useState('resolution'); // 'resolution' | 'date' | 'learning'
+  // 5대 실전 뷰: 'playbook'(테마별 실전 허브) | 'write'(언약 선언 작성) | 'pending'(전페이지 수집함) | 'matrix'(누적 분석) | 'feed'(피드·시즌)
+  const [activeView, setActiveView] = useState('playbook');
+  const [selectedThemeTab, setSelectedThemeTab] = useState('ALL');
+  const [matrixDimension, setMatrixDimension] = useState('resolution');
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('ALL');
+  const [pendingSourceFilter, setPendingSourceFilter] = useState('ALL');
   const [feedSearch, setFeedSearch] = useState('');
   const [syncTick, setSyncTick] = useState(0);
 
-  // 커스텀 영역 상태
+  // 커스텀 삶의 영역
   const [lifeCategories, setLifeCategories] = useState(() => {
     const saved = getLocalJson('custom_life_cats_v4', null);
     return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_CATEGORIES;
@@ -148,10 +286,11 @@ export default function SermonArchiveAdvanced({
   const [showCatModal, setShowCatModal] = useState(false);
   const [newCatInput, setNewCatInput] = useState('');
 
-  // 실천 로그
-  const [lifeWorshipLogs, setLifeWorshipLogs] = useState(() => getLocalJson('life_worship_logs_v3', []));
-  const [editingLogId, setEditingLogId] = useState(null);
-  const [editingActionText, setEditingActionText] = useState('');
+  // 영적 시즌 태그
+  const [seasonKeywords, setSeasonKeywords] = useState(() =>
+    getLocalJson('spiritual_season_kws_v2', ['공동체', '일터소명', '가족'])
+  );
+  const [newKeyword, setNewKeyword] = useState('');
 
   // 오늘의 믿음 선언문
   const [todayDeclaration, setTodayDeclaration] = useState(() => {
@@ -163,13 +302,30 @@ export default function SermonArchiveAdvanced({
   });
   const [isDeclaring, setIsDeclaring] = useState(false);
 
-  // 영적 시즌 키워드
-  const [seasonKeywords, setSeasonKeywords] = useState(() =>
-    getLocalJson('spiritual_season_kws_v2', ['광야의 훈련', '믿음의 순종'])
-  );
-  const [newKeyword, setNewKeyword] = useState('');
+  // 실전 행동요령(Action Playbook) 저장소
+  const [playbooks, setPlaybooks] = useState(() => getLocalJson('gtc_life_playbooks_v1', []));
+  const [showPlaybookModal, setShowPlaybookModal] = useState(false);
+  const [pbDraft, setPbDraft] = useState({
+    category: '개인 영성',
+    title: '',
+    verse: '',
+    sourceLabel: '직접 설계',
+    trigger: '',
+    stopHabit: '',
+    startHabit: '',
+    stepsText: ''
+  });
+  const [addingStepPlaybookId, setAddingStepPlaybookId] = useState(null);
+  const [newStepText, setNewStepText] = useState('');
+  const [fruitMemoEditingId, setFruitMemoEditingId] = useState(null);
+  const [fruitMemoInput, setFruitMemoInput] = useState('');
 
-  // 작성 폼 상태
+  // 언약 선언 실천 로그
+  const [lifeWorshipLogs, setLifeWorshipLogs] = useState(() => getLocalJson('life_worship_logs_v3', []));
+  const [editingLogId, setEditingLogId] = useState(null);
+  const [editingActionText, setEditingActionText] = useState('');
+
+  // 선언 작성 폼
   const [formCategory, setFormCategory] = useState(lifeCategories[0] || DEFAULT_CATEGORIES[0]);
   const [formTheme, setFormTheme] = useState(THEOLOGY_THEMES[0].id);
   const [formEvent, setFormEvent] = useState('');
@@ -183,8 +339,18 @@ export default function SermonArchiveAdvanced({
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(''), 2300);
+    setTimeout(() => setToastMsg(''), 2400);
   }, []);
+
+  useEffect(() => {
+    const onStorage = () => setSyncTick((n) => n + 1);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  useEffect(() => {
+    setLocalJson('gtc_life_playbooks_v1', playbooks);
+  }, [playbooks]);
 
   useEffect(() => {
     setLocalJson('life_worship_logs_v3', lifeWorshipLogs);
@@ -205,81 +371,224 @@ export default function SermonArchiveAdvanced({
     } catch (_) {}
   }, [todayDeclaration]);
 
-  // 1. 미해결 QT / 예배 적용 과제 큐
-  const pendingQuestions = useMemo(() => {
+  // =====================================================================
+  // A. 전 페이지 종합 정보 자동 수집기 (설교 적용질문 · 매일 QT · 기도함 · 감사다이어리 · 트래커)
+  // =====================================================================
+  const collectedItems = useMemo(() => {
+    const items = [];
+    const seen = new Set();
     const localDaily = getLocalJson('qt_daily', {});
     const mergedDaily = { ...localDaily, ...(dailyData || {}) };
-    const list = [];
 
+    // 1) 예배노트 적용질문 & 매일QT 결단
     Object.entries(mergedDaily).forEach(([dKey, dayVal]) => {
       if (!dayVal || typeof dayVal !== 'object') return;
-      const qs = getArr(dayVal.applyQuestions).filter((q) => q && String(q).trim().length > 0);
       const completed = getArr(dayVal.completedActions);
-      qs.forEach((q, idx) => {
-        if (!completed.includes(idx)) {
-          list.push({
+      const ref = dayVal.sermonReference || dayVal.qtReference || '';
+
+      getArr(dayVal.applyQuestions)
+        .filter((q) => q && String(q).trim().length > 3)
+        .forEach((q, idx) => {
+          const clean = String(q).trim();
+          const key = `sq_${dKey}_${clean}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          items.push({
+            id: key,
             date: dKey,
             qIdx: idx,
-            text: String(q).trim(),
+            text: clean,
+            verse: ref,
             source: '예배 적용질문',
-            verse: dayVal.sermonReference || dayVal.qtReference || ''
+            sourceType: 'sermon',
+            category: classifyTextToCategory(`${clean} ${dayVal.sermonTitle || ''}`, lifeCategories, seasonKeywords),
+            done: completed.includes(idx)
           });
-        }
-      });
-      const res = getArr(dayVal.resolutions);
-      res.forEach((r) => {
-        if (r && !completed.includes(r)) {
-          list.push({
+        });
+
+      getArr(dayVal.resolutions)
+        .filter((r) => r && String(r).trim().length > 2 && String(r).trim() !== '영상 묵상 완수')
+        .forEach((r) => {
+          const clean = String(r).trim();
+          const key = `res_${dKey}_${clean}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          items.push({
+            id: key,
             date: dKey,
-            qIdx: r,
-            text: String(r).trim(),
+            qIdx: clean,
+            text: clean,
+            verse: ref,
             source: '말씀 결단',
-            verse: dayVal.sermonReference || dayVal.qtReference || ''
+            sourceType: 'qt',
+            category: classifyTextToCategory(`${clean} ${dayVal.qtTitle || ''}`, lifeCategories, seasonKeywords),
+            done: completed.includes(clean)
+          });
+        });
+
+      if (dayVal.qtActionItem && dayVal.qtActionItem.trim() && dayVal.qtActionItem.trim() !== '영상 묵상 완수') {
+        const clean = dayVal.qtActionItem.trim();
+        const key = `qta_${dKey}_${clean}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          items.push({
+            id: key,
+            date: dKey,
+            qIdx: clean,
+            text: clean,
+            verse: dayVal.qtReference || '',
+            source: '매일 QT',
+            sourceType: 'qt',
+            category: classifyTextToCategory(`${clean} ${dayVal.qtTitle || ''}`, lifeCategories, seasonKeywords),
+            done: Boolean(dayVal.qtActionCompleted)
           });
         }
+      }
+    });
+
+    // 2) 기도보관함 진행 중 기도제목
+    const storedPrayers = getLocalJson('goodtree_global_prayers', getLocalJson('globalPrayers', []));
+    const mergedPrayers = [...(Array.isArray(globalPrayers) ? globalPrayers : []), ...(Array.isArray(storedPrayers) ? storedPrayers : [])];
+    mergedPrayers.forEach((p, idx) => {
+      if (!p) return;
+      const plain = decryptField(p.text || p.content || '').trim();
+      if (!plain || plain.length < 3 || p.status === 'answered') return;
+      const key = `pr_${plain.slice(0, 30)}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push({
+        id: `prayer_${p.id || idx}`,
+        date: p.date || getLocalYmd(),
+        qIdx: null,
+        text: plain,
+        verse: '',
+        source: '기도보관함',
+        sourceType: 'prayer',
+        category: classifyTextToCategory(plain, lifeCategories, seasonKeywords),
+        done: false
       });
     });
 
-    return list.sort((a, b) => (a.date < b.date ? 1 : -1));
-  }, [dailyData, getArr, syncTick]);
+    // 3) 감사 다이어리(ThanksDiaryBook) 최근 14일 오늘의 계획(top3)
+    for (let i = 0; i < 14; i++) {
+      const ymd = getLocalYmd(-i);
+      const pg = getLocalJson(`thanks_book_page_${ymd}`, null);
+      if (!pg || !Array.isArray(pg.top3)) continue;
+      pg.top3.forEach((plan, idx) => {
+        const clean = (plan?.text || '').trim();
+        if (!clean) return;
+        const key = `diary_${ymd}_${clean}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        items.push({
+          id: `${key}_${idx}`,
+          date: ymd,
+          qIdx: null,
+          text: clean,
+          verse: pg.graceQuote || '',
+          source: '감사 다이어리',
+          sourceType: 'diary',
+          category: classifyTextToCategory(clean, lifeCategories, seasonKeywords),
+          done: Boolean(plan.done)
+        });
+      });
+    }
 
-  // 2. 통합 영적 아카이브 & 3대 차원 누적 통계
+    // 4) 적용 트래커 연동 항목
+    const trackerItems = getLocalJson('apply_tracker_items', []);
+    (Array.isArray(trackerItems) ? trackerItems : []).forEach((ti, idx) => {
+      const clean = (ti?.text || '').trim();
+      if (!clean) return;
+      const key = `trk_${ti.date || ''}_${clean}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      items.push({
+        id: ti.id || `${key}_${idx}`,
+        date: ti.date || getLocalYmd(),
+        qIdx: null,
+        text: clean,
+        verse: '',
+        source: '적용 트래커',
+        sourceType: 'tracker',
+        category: ti.category && lifeCategories.includes(ti.category)
+          ? ti.category
+          : classifyTextToCategory(clean, lifeCategories, seasonKeywords),
+        done: Boolean(ti.completed)
+      });
+    });
+
+    return items.sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [dailyData, globalPrayers, getArr, lifeCategories, seasonKeywords, syncTick]);
+
+  const pendingItems = useMemo(() => collectedItems.filter((it) => !it.done), [collectedItems]);
+
+  // =====================================================================
+  // B. 통합 통계 (플레이북 + 언약 선언 로그 + 연동 항목, 지능형 영역 분류 반영)
+  // =====================================================================
   const stats = useMemo(() => {
     const unifiedList = [];
     const localDaily = getLocalJson('qt_daily', {});
     const mergedDaily = { ...localDaily, ...(dailyData || {}) };
     const dailyStatusMap = getLocalJson('covenant_daily_status_v2', {});
 
-    Object.entries(mergedDaily).forEach(([dKey, dVal]) => {
-      if (!dVal || typeof dVal !== 'object') return;
-      const qList = getArr(dVal.applyQuestions).filter((q) => q && String(q).replace(/[음성녹음]/g, '').trim().length > 0);
-      const resList = getArr(dVal.resolutions);
-      if (qList.length > 0 || dVal.qtActionItem || dVal.sermonActionItem || resList.length > 0) {
-        const id = `DAILY_${dKey}`;
-        const savedStatus = dailyStatusMap[id];
-        const defaultStatus = dVal.qtActionCompleted || dVal.sermonActionCompleted ? 'VICTORY' : 'DECLARED';
-        unifiedList.push({
-          id,
-          type: 'QT_SERMON',
-          date: dKey,
-          category: '개인 영성',
-          theme: '말씀론',
-          questions: qList,
-          verse: dVal.sermonReference || dVal.qtReference || '',
-          action: dVal.sermonActionItem || dVal.qtActionItem || resList[0] || qList[0] || '',
-          event: dVal.sermonTitle || dVal.qtTitle || '',
-          interpretation: dVal.sermonConviction || dVal.qtGraceLine || '',
-          status: savedStatus || defaultStatus
-        });
-      }
+    // 1) 실전 플레이북
+    playbooks.forEach((pb) => {
+      const steps = Array.isArray(pb.steps) ? pb.steps : [];
+      const allDone = steps.length > 0 && steps.every((s) => s.done);
+      unifiedList.push({
+        id: pb.id,
+        type: 'PLAYBOOK',
+        date: pb.date || getLocalYmd(),
+        category: pb.category || '개인 영성',
+        theme: '제자도',
+        verse: pb.verse || '',
+        event: pb.trigger || '',
+        interpretation: pb.startHabit ? `[START] ${pb.startHabit}` : '',
+        action: pb.title,
+        status: allDone || pb.completed ? 'VICTORY' : 'DECLARED'
+      });
     });
 
+    // 2) 직접 작성한 언약 선언 로그
     (Array.isArray(lifeWorshipLogs) ? lifeWorshipLogs : []).forEach((log) => {
       if (!log) return;
       unifiedList.push({
         ...log,
         type: 'LIFE_LOG',
+        category: log.category || classifyTextToCategory(`${log.action || ''} ${log.event || ''}`, lifeCategories, seasonKeywords),
         status: log.status || 'DECLARED'
+      });
+    });
+
+    // 3) 데일리 데이터 (지능형 영역 분류 적용)
+    Object.entries(mergedDaily).forEach(([dKey, dVal]) => {
+      if (!dVal || typeof dVal !== 'object') return;
+      const qList = getArr(dVal.applyQuestions).filter((q) => q && String(q).replace(/[음성녹음]/g, '').trim().length > 0);
+      const resList = getArr(dVal.resolutions);
+      const mainText = dVal.sermonActionItem || dVal.qtActionItem || resList[0] || qList[0] || '';
+      if (!mainText) return;
+
+      const id = `DAILY_${dKey}`;
+      const savedStatus = dailyStatusMap[id];
+      const defaultStatus = dVal.qtActionCompleted || dVal.sermonActionCompleted ? 'VICTORY' : 'DECLARED';
+      const inferredCat = classifyTextToCategory(
+        `${mainText} ${dVal.sermonTitle || ''} ${dVal.qtTitle || ''} ${qList.join(' ')}`,
+        lifeCategories,
+        seasonKeywords
+      );
+
+      unifiedList.push({
+        id,
+        type: 'QT_SERMON',
+        date: dKey,
+        category: inferredCat,
+        theme: '말씀론',
+        questions: qList,
+        verse: dVal.sermonReference || dVal.qtReference || '',
+        action: mainText,
+        event: dVal.sermonTitle || dVal.qtTitle || '',
+        interpretation: dVal.sermonConviction || dVal.qtGraceLine || '',
+        status: savedStatus || defaultStatus
       });
     });
 
@@ -288,14 +597,22 @@ export default function SermonArchiveAdvanced({
     let totalActions = 0;
     let completedActions = 0;
     const byCategory = {};
+    lifeCategories.forEach((c) => {
+      byCategory[c] = { total: 0, done: 0 };
+    });
     const byTheme = {};
     const byDate = {};
 
     unifiedList.forEach((item) => {
       totalActions += 1;
-      if (item.status === 'VICTORY') completedActions += 1;
-      const cat = item.category || '개인 영성';
-      byCategory[cat] = (byCategory[cat] || 0) + 1;
+      const isDone = item.status === 'VICTORY';
+      if (isDone) completedActions += 1;
+
+      const cat = item.category || lifeCategories[0] || '개인 영성';
+      if (!byCategory[cat]) byCategory[cat] = { total: 0, done: 0 };
+      byCategory[cat].total += 1;
+      if (isDone) byCategory[cat].done += 1;
+
       const thm = item.theme || '말씀론';
       byTheme[thm] = (byTheme[thm] || 0) + 1;
       if (item.date) byDate[item.date] = (byDate[item.date] || 0) + 1;
@@ -303,38 +620,147 @@ export default function SermonArchiveAdvanced({
 
     const completionRate = totalActions === 0 ? 0 : Math.round((completedActions / totalActions) * 100);
     return { unifiedList, totalActions, completedActions, completionRate, byCategory, byTheme, byDate };
-  }, [dailyData, getArr, lifeWorshipLogs, syncTick]);
+  }, [playbooks, lifeWorshipLogs, dailyData, getArr, lifeCategories, seasonKeywords, syncTick]);
 
-  const filteredFeedList = useMemo(() => {
-    const q = feedSearch.trim().toLowerCase();
-    return stats.unifiedList.filter((item) => {
-      const matchCat = activeCategoryFilter === 'ALL' || item.category === activeCategoryFilter;
-      const matchQ =
-        !q ||
-        (item.action || '').toLowerCase().includes(q) ||
-        (item.event || '').toLowerCase().includes(q) ||
-        (item.interpretation || '').toLowerCase().includes(q) ||
-        (item.verse || '').toLowerCase().includes(q);
-      return matchCat && matchQ;
+  // =====================================================================
+  // C. 실전 행동요령(Action Playbook) 생성 · 체크 · 열매 메모 핸들러
+  // =====================================================================
+  const openPlaybookBuilderFromSource = (srcItem = null, presetCategory = null) => {
+    const targetCat = srcItem?.category || presetCategory || (selectedThemeTab !== 'ALL' ? selectedThemeTab : lifeCategories[0]);
+    const preset = THEME_PLAYBOOK_PRESETS[targetCat] || THEME_PLAYBOOK_PRESETS['개인 영성'];
+
+    setPbDraft({
+      category: targetCat,
+      title: srcItem ? srcItem.text : `${targetCat} 실전 순종 미션`,
+      verse: srcItem?.verse || '',
+      sourceLabel: srcItem ? `${srcItem.source} (${srcItem.date})` : '테마 실전 설계',
+      trigger: preset.trigger,
+      stopHabit: preset.stopHabit,
+      startHabit: preset.startHabit,
+      stepsText: preset.steps.join('\n')
     });
-  }, [stats.unifiedList, activeCategoryFilter, feedSearch]);
+    setShowPlaybookModal(true);
+  };
 
-  // 질문 바인딩
+  const handleSavePlaybook = () => {
+    const cleanTitle = pbDraft.title.trim();
+    if (!cleanTitle) return showToast('실천 과제 제목을 입력해주세요.');
+
+    const parsedSteps = pbDraft.stepsText
+      .split('\n')
+      .map((l) => l.replace(/^\d+[\.\)]\s*/, '').trim())
+      .filter(Boolean)
+      .map((text, idx) => ({ id: `st_${Date.now()}_${idx}`, text, done: false }));
+
+    const newPb = {
+      id: `pb_${Date.now()}`,
+      date: getLocalYmd(),
+      category: pbDraft.category || '개인 영성',
+      title: cleanTitle,
+      verse: pbDraft.verse.trim(),
+      sourceLabel: pbDraft.sourceLabel || '직접 설계',
+      trigger: pbDraft.trigger.trim(),
+      stopHabit: pbDraft.stopHabit.trim(),
+      startHabit: pbDraft.startHabit.trim(),
+      steps: parsedSteps.length > 0 ? parsedSteps : [{ id: `st_${Date.now()}`, text: cleanTitle, done: false }],
+      fruitMemo: '',
+      completed: false
+    };
+
+    setPlaybooks((prev) => [newPb, ...prev]);
+
+    // 적용 트래커(`apply_tracker_items`)에도 동시 등록해 영적나무와 연동
+    try {
+      const existing = getLocalJson('apply_tracker_items', []);
+      const nextTracker = [
+        {
+          id: newPb.id,
+          date: newPb.date,
+          text: `[${newPb.category}] ${newPb.title}`,
+          category: newPb.category,
+          source: 'covenant',
+          completed: false
+        },
+        ...(Array.isArray(existing) ? existing : [])
+      ];
+      setLocalJson('apply_tracker_items', nextTracker);
+      window.dispatchEvent(new Event('storage'));
+    } catch (_) {}
+
+    setShowPlaybookModal(false);
+    setActiveView('playbook');
+    setSelectedThemeTab(newPb.category);
+    showToast(`[${newPb.category}] 실전 행동요령이 등록되었습니다.`);
+  };
+
+  const handleTogglePlaybookStep = (pbId, stepId) => {
+    setPlaybooks((prev) =>
+      prev.map((pb) => {
+        if (pb.id !== pbId) return pb;
+        const nextSteps = (pb.steps || []).map((st) => (st.id === stepId ? { ...st, done: !st.done } : st));
+        const allDone = nextSteps.length > 0 && nextSteps.every((s) => s.done);
+        if (allDone) {
+          // 영적나무 적용 트래커 완료 상태 동기화
+          try {
+            const trk = getLocalJson('apply_tracker_items', []);
+            setLocalJson(
+              'apply_tracker_items',
+              (Array.isArray(trk) ? trk : []).map((x) => (x.id === pbId ? { ...x, completed: true } : x))
+            );
+            window.dispatchEvent(new Event('storage'));
+          } catch (_) {}
+        }
+        return { ...pb, steps: nextSteps, completed: allDone };
+      })
+    );
+  };
+
+  const handleAddStepToPlaybook = (pbId) => {
+    const clean = newStepText.trim();
+    if (!clean) return;
+    setPlaybooks((prev) =>
+      prev.map((pb) =>
+        pb.id === pbId
+          ? { ...pb, steps: [...(pb.steps || []), { id: `st_${Date.now()}`, text: clean, done: false }], completed: false }
+          : pb
+      )
+    );
+    setNewStepText('');
+    setAddingStepPlaybookId(null);
+    showToast('세부 행동요령이 추가되었습니다.');
+  };
+
+  const handleSaveFruitMemo = (pbId) => {
+    setPlaybooks((prev) => prev.map((pb) => (pb.id === pbId ? { ...pb, fruitMemo: fruitMemoInput.trim() } : pb)));
+    setFruitMemoEditingId(null);
+    setFruitMemoInput('');
+    showToast('순종의 열매 묵상이 저장되었습니다.');
+  };
+
+  const handleDeletePlaybook = (pbId) => {
+    if (!window.confirm('이 실전 행동요령 카드를 삭제하시겠습니까?')) return;
+    setPlaybooks((prev) => prev.filter((pb) => pb.id !== pbId));
+    showToast('삭제되었습니다.');
+  };
+
+  // =====================================================================
+  // D. 기존 선언 폼 / 상태 토글 / 내보내기 핸들러
+  // =====================================================================
   const handleInjectQuestion = (q, targetField = 'interpretation') => {
-    const isAlready = linkedQuestions.some((l) => l.qIdx === q.qIdx && l.date === q.date);
+    const isAlready = linkedQuestions.some((l) => l.id === q.id);
     if (!isAlready) setLinkedQuestions((prev) => [...prev, q]);
     if (q.verse) setFormVerse(q.verse);
+    if (q.category && lifeCategories.includes(q.category)) setFormCategory(q.category);
 
     if (targetField === 'interpretation') {
-      setFormInterpretation((prev) => (prev ? `${prev}\n[말씀 질문] ${q.text}` : `[말씀 질문] ${q.text}`));
+      setFormInterpretation((prev) => (prev ? `${prev}\n[${q.source}] ${q.text}` : `[${q.source}] ${q.text}`));
     } else {
       setFormEvent((prev) => (prev ? `${prev}\n[직면 상황] ${q.text}` : `[직면 상황] ${q.text}`));
     }
-    showToast('과제가 작성 폼에 연결되었습니다.');
+    showToast('과제가 선언 작성 폼에 연결되었습니다.');
     setActiveView('write');
   };
 
-  // 선언 / 완수 저장
   const handleSaveActionDeclaration = (asVictory = false) => {
     if (!formEvent.trim() && !formInterpretation.trim() && !formAction.trim()) {
       return showToast('상황, 말씀 해석, 구체적 결단 중 한 가지 이상 입력해주세요.');
@@ -356,6 +782,7 @@ export default function SermonArchiveAdvanced({
     if (linkedQuestions.length > 0) {
       const qtDaily = getLocalJson('qt_daily', {});
       linkedQuestions.forEach((lq) => {
+        if (lq.qIdx === null || lq.qIdx === undefined) return;
         const dayData = qtDaily[lq.date] || dailyData[lq.date] || {};
         const comp = getArr(dayData.completedActions);
         if (!comp.includes(lq.qIdx)) {
@@ -379,10 +806,21 @@ export default function SermonArchiveAdvanced({
     showToast(asVictory ? '순종 완료로 기록되었습니다.' : '믿음의 결단이 선언되었습니다.');
   };
 
-  // 상태 토글 (LIFE_LOG + QT_SERMON 모두 완벽 저장)
   const handleToggleStatus = (item) => {
     const nextStatus = item.status === 'VICTORY' ? 'DECLARED' : 'VICTORY';
-    if (item.type === 'LIFE_LOG') {
+    if (item.type === 'PLAYBOOK') {
+      setPlaybooks((prev) =>
+        prev.map((pb) =>
+          pb.id === item.id
+            ? {
+                ...pb,
+                completed: nextStatus === 'VICTORY',
+                steps: (pb.steps || []).map((st) => ({ ...st, done: nextStatus === 'VICTORY' }))
+              }
+            : pb
+        )
+      );
+    } else if (item.type === 'LIFE_LOG') {
       setLifeWorshipLogs((prev) => prev.map((log) => (log.id === item.id ? { ...log, status: nextStatus } : log)));
     } else {
       const statusMap = getLocalJson('covenant_daily_status_v2', {});
@@ -409,16 +847,15 @@ export default function SermonArchiveAdvanced({
   };
 
   const openExportModal = (item, type) => {
-    const bibleWord = item.verse || '해당일 묵상 본문';
-    const eventFact = item.event || '일상의 자리';
-    const insightText = item.interpretation || '말씀을 통해 깨달은 은혜';
-    const actionPlan = item.action || '구체적 순종 결단';
-
+    const isPb = Boolean(item.steps);
+    const titleStr = item.title || item.action || item.event || '삶의 적용 실천';
+    const stepsStr = isPb
+      ? (item.steps || []).map((s, i) => `${s.done ? '☑' : '☐'} ${i + 1}. ${s.text}`).join('\n')
+      : '';
     const template =
       type === 'testimony'
-        ? `[구속사 간증 나눔] ${item.category || '일상'}\n\n1. 붙잡은 말씀\n${bibleWord}\n\n2. 직면한 상황\n${eventFact}\n\n3. 말씀의 재해석\n${insightText}\n\n4. 믿음의 선언과 순종\n${actionPlan}\n\n5. 감사와 고백\n오직 주님이 하셨습니다.`
-        : `[목장 나눔 실천 보고]\n일자: ${item.date} (${item.category || '개인 영성'})\n말씀: ${bibleWord}\n상황: ${eventFact}\n해석: ${insightText}\n실천: ${actionPlan}`;
-
+        ? `[삶의 적용과 실천 간증] ${item.category || '개인 영성'}\n\n1. 붙잡은 말씀\n${item.verse || '오늘의 말씀'}\n\n2. 상황 및 적용 과제\n${titleStr}${item.trigger ? `\n(상황: ${item.trigger})` : ''}\n\n3. 구체적 행동요령 실천\n${stepsStr || item.action || ''}\n\n4. 순종의 열매와 감사\n${item.fruitMemo || item.interpretation || '오직 주님이 하셨습니다.'}`
+        : `[목장 나눔 실천 보고 · ${item.category || '개인 영성'}]\n• 일자: ${item.date || getLocalYmd()}\n• 과제: ${titleStr}${item.verse ? `\n• 말씀: ${item.verse}` : ''}${stepsStr ? `\n• 행동요령:\n${stepsStr}` : ''}${item.fruitMemo ? `\n• 열매: ${item.fruitMemo}` : ''}`;
     setExportModal({ isOpen: true, type, previewText: template });
   };
 
@@ -431,7 +868,7 @@ export default function SermonArchiveAdvanced({
       diaries.push({ id: Date.now(), date: getLocalYmd(), content: encryptField(clean) });
       setLocalJson('goodtree_diary_entries', diaries);
       window.dispatchEvent(new Event('storage'));
-      showToast('감사 일기장에 저장되었습니다.');
+      showToast('감사·간증 일기장에 저장되었습니다.');
       if (setActiveScreen) setActiveScreen('diary');
     } else {
       const cellShared = getLocalJson('cell_shared_thanks', []);
@@ -451,12 +888,40 @@ export default function SermonArchiveAdvanced({
     setExportModal({ isOpen: false, type: '', previewText: '' });
   };
 
+  const visiblePlaybooks = useMemo(() => {
+    if (selectedThemeTab === 'ALL') return playbooks;
+    return playbooks.filter((pb) => pb.category === selectedThemeTab);
+  }, [playbooks, selectedThemeTab]);
+
+  const visibleCollectedForTheme = useMemo(() => {
+    const base = selectedThemeTab === 'ALL' ? pendingItems : pendingItems.filter((it) => it.category === selectedThemeTab);
+    return base.slice(0, 8);
+  }, [pendingItems, selectedThemeTab]);
+
+  const filteredPendingTab = useMemo(() => {
+    return pendingItems.filter((it) => pendingSourceFilter === 'ALL' || it.sourceType === pendingSourceFilter);
+  }, [pendingItems, pendingSourceFilter]);
+
+  const filteredFeedList = useMemo(() => {
+    const q = feedSearch.trim().toLowerCase();
+    return stats.unifiedList.filter((item) => {
+      const matchCat = activeCategoryFilter === 'ALL' || item.category === activeCategoryFilter;
+      const matchQ =
+        !q ||
+        (item.action || '').toLowerCase().includes(q) ||
+        (item.event || '').toLowerCase().includes(q) ||
+        (item.interpretation || '').toLowerCase().includes(q) ||
+        (item.verse || '').toLowerCase().includes(q);
+      return matchCat && matchQ;
+    });
+  }, [stats.unifiedList, activeCategoryFilter, feedSearch]);
+
   const tabs = [
-    { id: 'write', label: '선언과 실천', count: null },
-    { id: 'pending', label: '미해결 과제', count: pendingQuestions.length },
-    { id: 'matrix', label: '누적 매트릭스', count: stats.totalActions },
-    { id: 'feed', label: '실천 피드', count: null },
-    { id: 'stats', label: '시즌 · 마일스톤', count: null }
+    { id: 'playbook', label: '실전 행동요령', count: playbooks.length },
+    { id: 'pending', label: '통합 수집함', count: pendingItems.length },
+    { id: 'write', label: '언약 선언', count: null },
+    { id: 'matrix', label: '누적 분석', count: stats.totalActions },
+    { id: 'feed', label: '피드 · 시즌', count: null }
   ];
 
   return (
@@ -479,9 +944,8 @@ export default function SermonArchiveAdvanced({
         }
       `}</style>
 
-      {/* 하단 토스트 */}
       {toastMsg && (
-        <div className="fixed bottom-[calc(1.25rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[9999] bg-[#191F28]/95 text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 max-w-[92vw] pointer-events-none">
+        <div className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-[9999] bg-[#191F28]/95 text-white text-[12px] font-bold px-4 py-2 rounded-full shadow-lg flex items-center gap-1.5 max-w-[92vw] pointer-events-none">
           <Check className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
           <span className="truncate">{toastMsg}</span>
         </div>
@@ -489,7 +953,7 @@ export default function SermonArchiveAdvanced({
 
       {/* 1. 슬림 상단 고정 헤더 */}
       <header className={`shrink-0 px-3 sm:px-5 pt-2 pb-0 border-b ${borderClass} ${surfaceBg} z-20`}>
-        <div className="max-w-[1120px] mx-auto flex items-center justify-between gap-2 pb-2">
+        <div className="max-w-[1160px] mx-auto flex items-center justify-between gap-2 pb-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
@@ -499,27 +963,21 @@ export default function SermonArchiveAdvanced({
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
-            <h1 className="text-[15.5px] font-bold tracking-tight truncate">삶의 실천과 언약 선언</h1>
+            <h1 className="text-[15.5px] font-bold tracking-tight truncate">삶의 적용과 실천</h1>
             <span className="px-2 py-0.5 rounded-full bg-[#0D9488]/12 text-[#0D9488] text-[11px] font-mono font-bold shrink-0">
-              {stats.completionRate}% 달성
+              {stats.completionRate}% 실천
             </span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {[
-              { id: 'sermon', label: '예배노트' },
-              { id: 'diary', label: '감사일기' },
-              { id: 'cell', label: '목장' }
-            ].map((nav) => (
-              <button
-                key={nav.id}
-                type="button"
-                onClick={() => setActiveScreen && setActiveScreen(nav.id)}
-                className={`hidden sm:inline-flex px-2.5 py-1 rounded-lg text-[11.5px] font-bold border ${borderClass} ${subBg} ${textSub} hover:text-[#2563EB] cursor-pointer`}
-              >
-                {nav.label}
-              </button>
-            ))}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openPlaybookBuilderFromSource(null)}
+              className="px-2.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11.5px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>행동요령 추가</span>
+            </button>
             <button
               type="button"
               onClick={() => setIsSidebarOpen && setIsSidebarOpen(!isSidebarOpen)}
@@ -532,7 +990,7 @@ export default function SermonArchiveAdvanced({
         </div>
 
         {/* 가로 언더라인 탭 바 */}
-        <div className="max-w-[1120px] mx-auto flex overflow-x-auto hide-scrollbar gap-4 sm:gap-6">
+        <div className="max-w-[1160px] mx-auto flex overflow-x-auto hide-scrollbar gap-4 sm:gap-6">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -553,19 +1011,19 @@ export default function SermonArchiveAdvanced({
         </div>
       </header>
 
-      {/* 2. 메인 스크롤 뷰포트 */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 pt-3.5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] hide-scrollbar">
-        <div className="max-w-[1120px] mx-auto space-y-4">
+      {/* 2. 메인 스크롤 뷰포트 (하단 플로팅 바 여백 넉넉히 확보) */}
+      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 pt-3.5 pb-[calc(6.8rem+env(safe-area-inset-bottom))] hide-scrollbar">
+        <div className="max-w-[1160px] mx-auto space-y-4">
           {/* ========================================================= */}
-          {/* VIEW 1: 선언과 실천                                       */}
+          {/* VIEW 1: 테마별 실전 행동요령 허브 (Action Playbook Hub)    */}
           {/* ========================================================= */}
-          {activeView === 'write' && (
-            <div className="space-y-3.5">
-              {/* 오늘의 믿음 선언 배너 */}
+          {activeView === 'playbook' && (
+            <div className="space-y-4">
+              {/* 오늘의 믿음 선언 + 시즌 태그 통합 헤더 */}
               <section className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12.5px] font-bold text-[#D97706] flex items-center gap-1.5">
-                    <Flame className="w-4 h-4" /> 오늘의 믿음 선언
+                    <Flame className="w-4 h-4" /> 오늘의 믿음 선언 · 실전 나침반
                   </span>
                   <span className={`text-[11px] font-mono ${textSub}`}>{getLocalYmd()}</span>
                 </div>
@@ -582,8 +1040,8 @@ export default function SermonArchiveAdvanced({
                           showToast('믿음의 선언이 저장되었습니다.');
                         }
                       }}
-                      placeholder="오늘 삶의 자리에서 붙잡고 선포할 한 줄 고백을 입력하세요..."
-                      className={`flex-1 h-10 px-3 rounded-xl border text-[13px] outline-none select-text ${inputClass}`}
+                      placeholder="오늘 삶에서 선포하고 살아낼 한 줄 고백..."
+                      className={`flex-1 h-9 px-3 rounded-xl border text-[13px] outline-none select-text ${inputClass}`}
                     />
                     <button
                       type="button"
@@ -591,7 +1049,7 @@ export default function SermonArchiveAdvanced({
                         setIsDeclaring(false);
                         showToast('믿음의 선언이 저장되었습니다.');
                       }}
-                      className="px-4 h-10 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white text-[12.5px] font-bold cursor-pointer shrink-0"
+                      className="px-3.5 h-9 rounded-xl bg-[#D97706] text-white text-[12px] font-bold cursor-pointer shrink-0"
                     >
                       저장
                     </button>
@@ -599,7 +1057,7 @@ export default function SermonArchiveAdvanced({
                 ) : (
                   <div className="p-3 rounded-xl bg-[#D97706]/8 border border-[#D97706]/25 flex items-center justify-between gap-3">
                     <p className="text-[13.5px] font-semibold leading-snug break-keep">
-                      {todayDeclaration ? `“${todayDeclaration}”` : '오늘 하루 말씀으로 선포할 한 줄 고백을 남겨보세요.'}
+                      {todayDeclaration ? `“${todayDeclaration}”` : '오늘 삶의 현장에서 붙잡고 순종할 한 줄 믿음 선언을 적어보세요.'}
                     </p>
                     <button
                       type="button"
@@ -610,196 +1068,417 @@ export default function SermonArchiveAdvanced({
                     </button>
                   </div>
                 )}
-              </section>
 
-              {/* 미해결 과제 알림 바 */}
-              {pendingQuestions.length > 0 && (
-                <div className="px-4 py-2.5 rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/8 flex items-center justify-between gap-2">
-                  <span className="text-[12.5px] font-bold text-[#2563EB] truncate">
-                    순종을 기다리는 미해결 말씀 과제 {pendingQuestions.length}건이 있습니다.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveView('pending')}
-                    className="px-3 py-1 rounded-lg bg-[#2563EB] text-white text-[11.5px] font-bold cursor-pointer shrink-0"
-                  >
-                    과제 보기
-                  </button>
-                </div>
-              )}
-
-              {/* 실천 선언 작성 폼 */}
-              <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-4`}>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className={`text-[12px] font-bold ${textSub}`}>1. 삶의 현장 영역</label>
-                      <button
-                        type="button"
-                        onClick={() => setShowCatModal(true)}
-                        className={`text-[11px] font-bold ${textSub} hover:text-[#2563EB] flex items-center gap-1 cursor-pointer`}
-                      >
-                        <SlidersHorizontal className="w-3 h-3" /> 영역 관리
-                      </button>
-                    </div>
-                    <div className="flex gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
-                      {lifeCategories.map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => setFormCategory(cat)}
-                          className={`px-3 py-1.5 rounded-lg text-[12px] font-bold border transition-colors shrink-0 cursor-pointer ${
-                            formCategory === cat
-                              ? 'bg-[#2563EB] text-white border-[#2563EB]'
-                              : `${borderClass} ${subBg} ${textSub}`
-                          }`}
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className={`text-[12px] font-bold ${textSub} block`}>2. 신학 주제 연결</label>
-                    <select
-                      value={formTheme}
-                      onChange={(e) => setFormTheme(e.target.value)}
-                      className={`w-full h-10 px-3 rounded-xl border text-[12.5px] font-bold outline-none cursor-pointer ${inputClass}`}
-                    >
-                      {THEOLOGY_THEMES.map((th) => (
-                        <option key={th.id} value={th.id}>{th.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {linkedQuestions.length > 0 && (
-                  <div className="p-3 rounded-xl bg-[#2563EB]/8 border border-[#2563EB]/20 space-y-1.5">
-                    <div className="flex items-center justify-between text-[11.5px] font-bold text-[#2563EB]">
-                      <span className="flex items-center gap-1"><Link2 className="w-3.5 h-3.5" /> 연결된 말씀 과제 ({linkedQuestions.length})</span>
-                      <button type="button" onClick={() => setLinkedQuestions([])} className="hover:underline cursor-pointer">전체 해제</button>
-                    </div>
-                    {linkedQuestions.map((lq, idx) => (
-                      <div key={idx} className="flex items-center justify-between gap-2 text-[12px]">
-                        <span className="truncate">• [{lq.source}] {lq.text}</span>
-                        <button type="button" onClick={() => setLinkedQuestions((p) => p.filter((_, i) => i !== idx))} className="text-rose-500 p-0.5 cursor-pointer">
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                {seasonKeywords.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                    <span className={`text-[10.5px] font-bold ${textSub}`}>현재 시즌:</span>
+                    {seasonKeywords.map((kw) => (
+                      <span key={kw} className={`px-2 py-0.5 rounded-md ${subBg} text-[11px] font-bold text-[#2563EB]`}>
+                        #{kw}
+                      </span>
                     ))}
                   </div>
                 )}
-
-                <div className="space-y-1">
-                  <label className={`text-[12px] font-bold ${textSub} block`}>근거 성경 구절</label>
-                  <input
-                    type="text"
-                    value={formVerse}
-                    onChange={(e) => setFormVerse(e.target.value)}
-                    placeholder="예: 갈라디아서 2:20, 로마서 8:28"
-                    className={`w-full h-10 px-3 rounded-xl border text-[13px] outline-none select-text ${inputClass}`}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className={`text-[12px] font-bold ${textSub} block`}>3. 직면한 사건과 내면의 감정</label>
-                  <textarea
-                    rows={2}
-                    value={formEvent}
-                    onChange={(e) => setFormEvent(e.target.value)}
-                    placeholder="오늘 마주한 상황과 솔직한 마음을 적어보세요..."
-                    className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className={`text-[12px] font-bold ${textSub} block`}>4. 말씀의 시선으로 본 재해석</label>
-                  <textarea
-                    rows={2}
-                    value={formInterpretation}
-                    onChange={(e) => setFormInterpretation(e.target.value)}
-                    placeholder="하나님의 주권과 은혜의 관점으로 이 상황을 다시 해석해보세요..."
-                    className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className={`text-[12px] font-bold ${textSub} block`}>5. 믿음의 선언과 구체적 순종 1가지</label>
-                  <textarea
-                    rows={2}
-                    value={formAction}
-                    onChange={(e) => setFormAction(e.target.value)}
-                    placeholder="오늘 삶에서 바로 실천할 구체적인 순종을 적어보세요..."
-                    className={`w-full p-3 rounded-xl border text-[13.5px] font-semibold leading-relaxed outline-none resize-none select-text ${inputClass}`}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleSaveActionDeclaration(false)}
-                    className={`py-3 rounded-xl text-[13px] font-bold border ${borderClass} ${subBg} ${textMain} hover:border-[#2563EB] flex items-center justify-center gap-1.5 cursor-pointer`}
-                  >
-                    <Clock className="w-4 h-4 text-[#D97706]" />
-                    <span>결단 선언 (실천 중으로 등록)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveActionDeclaration(true)}
-                    className="py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>순종 완료로 바로 기록</span>
-                  </button>
-                </div>
               </section>
+
+              {/* 삶의 현장 테마 선택 필터 바 */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedThemeTab('ALL')}
+                    className={`px-3 py-1.5 rounded-xl text-[12px] font-bold border whitespace-nowrap cursor-pointer ${
+                      selectedThemeTab === 'ALL'
+                        ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                        : `${borderClass} ${surfaceBg} ${textSub}`
+                    }`}
+                  >
+                    전체 현장 ({playbooks.length})
+                  </button>
+                  {lifeCategories.map((cat) => {
+                    const pbCount = playbooks.filter((p) => p.category === cat).length;
+                    const srcCount = pendingItems.filter((it) => it.category === cat).length;
+                    const isSel = selectedThemeTab === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setSelectedThemeTab(cat)}
+                        className={`px-3 py-1.5 rounded-xl text-[12px] font-bold border whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+                          isSel
+                            ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                            : `${borderClass} ${surfaceBg} ${textMain}`
+                        }`}
+                      >
+                        <span>{cat}</span>
+                        <span className={`text-[10px] font-mono px-1.5 rounded-full ${isSel ? 'bg-white/20 text-white' : subBg}`}>
+                          {pbCount > 0 ? pbCount : srcCount}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCatModal(true)}
+                  className={`p-2 rounded-xl border ${borderClass} ${surfaceBg} ${textSub} hover:text-[#2563EB] cursor-pointer shrink-0`}
+                  title="영역 관리"
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* 2컬럼 실전 보드: 좌측 실전 행동요령 카드 / 우측 전 페이지 자동 수집 연동 소스 */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {/* 좌측 7컬럼: 나의 실전 행동요령(Action Playbook) 리스트 */}
+                <div className="lg:col-span-7 space-y-3 min-w-0">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h2 className="text-[14px] font-bold flex items-center gap-1.5">
+                      <ListChecks className="w-4 h-4 text-[#0D9488]" />
+                      <span>{selectedThemeTab === 'ALL' ? '실천 중인 행동요령 플레이북' : `[${selectedThemeTab}] 행동요령`}</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => openPlaybookBuilderFromSource(null, selectedThemeTab === 'ALL' ? null : selectedThemeTab)}
+                      className="text-[12px] font-bold text-[#2563EB] hover:underline flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> 추천 행동요령 세팅
+                    </button>
+                  </div>
+
+                  {visiblePlaybooks.length === 0 ? (
+                    <div className={`p-6 rounded-2xl border border-dashed ${borderClass} ${surfaceBg} space-y-3 text-left`}>
+                      <div className="space-y-1">
+                        <h3 className="text-[14.5px] font-bold">
+                          {selectedThemeTab === 'ALL'
+                            ? '아직 설계된 실전 행동요령이 없습니다'
+                            : `[${selectedThemeTab}] 테마의 행동요령을 만들어보세요`}
+                        </h3>
+                        <p className={`text-[12.5px] ${textSub} leading-relaxed break-keep`}>
+                          오른쪽(또는 아래) 전 페이지 수집함에서 설교 적용질문·기도제목을 눌러 바로 변환하거나, 테마별 표준 행동요령으로 10초 만에 시작할 수 있습니다.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(selectedThemeTab === 'ALL' ? DEFAULT_CATEGORIES : [selectedThemeTab]).map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => openPlaybookBuilderFromSource(null, cat)}
+                            className="px-3 py-1.5 rounded-xl bg-[#2563EB]/10 text-[#2563EB] hover:bg-[#2563EB] hover:text-white text-[12px] font-bold cursor-pointer transition-colors"
+                          >
+                            + {cat} 행동요령 시작
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    visiblePlaybooks.map((pb) => {
+                      const steps = Array.isArray(pb.steps) ? pb.steps : [];
+                      const doneCount = steps.filter((s) => s.done).length;
+                      const pct = steps.length > 0 ? Math.round((doneCount / steps.length) * 100) : 0;
+
+                      return (
+                        <article key={pb.id} className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
+                          {/* 카드 헤더 */}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
+                                <span className="px-2 py-0.5 rounded-md bg-[#2563EB]/10 text-[#2563EB] font-bold">{pb.category}</span>
+                                <span className={`px-2 py-0.5 rounded-md ${subBg} ${textSub} font-medium`}>{pb.sourceLabel}</span>
+                                {pb.verse && <span className="font-bold text-[#0D9488]">{pb.verse}</span>}
+                              </div>
+                              <h3 className="text-[14.5px] font-bold leading-snug break-keep">{pb.title}</h3>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold ${pct === 100 ? 'bg-[#0D9488] text-white' : 'bg-[#0D9488]/12 text-[#0D9488]'}`}>
+                                {pct}%
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeletePlaybook(pb.id)}
+                                className={`p-1 ${textSub} hover:text-rose-500 cursor-pointer`}
+                                title="삭제"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* 상황 트리거 + STOP / START 행동 원칙 */}
+                          {(pb.trigger || pb.stopHabit || pb.startHabit) && (
+                            <div className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-1.5 text-[12px]`}>
+                              {pb.trigger && (
+                                <p className="leading-snug">
+                                  <b className="text-[#D97706] mr-1.5">상황 트리거</b>
+                                  <span>{pb.trigger}</span>
+                                </p>
+                              )}
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-0.5">
+                                {pb.stopHabit && (
+                                  <div className={`p-2 rounded-lg border ${borderClass} ${surfaceBg} flex items-start gap-1.5`}>
+                                    <Ban className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                      <span className="text-[10px] font-bold text-rose-500 block">STOP · 멈출 태도</span>
+                                      <p className="text-[11.5px] leading-snug break-keep">{pb.stopHabit}</p>
+                                    </div>
+                                  </div>
+                                )}
+                                {pb.startHabit && (
+                                  <div className={`p-2 rounded-lg border ${borderClass} ${surfaceBg} flex items-start gap-1.5`}>
+                                    <PlayCircle className="w-3.5 h-3.5 text-[#0D9488] shrink-0 mt-0.5" />
+                                    <div className="min-w-0">
+                                      <span className="text-[10px] font-bold text-[#0D9488] block">START · 시작할 순종</span>
+                                      <p className="text-[11.5px] leading-snug break-keep">{pb.startHabit}</p>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* 구체적 행동요령 체크리스트 */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px] font-bold">
+                              <span className={textSub}>실전 행동요령 ({doneCount}/{steps.length})</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAddingStepPlaybookId(addingStepPlaybookId === pb.id ? null : pb.id);
+                                  setNewStepText('');
+                                }}
+                                className="text-[#2563EB] hover:underline cursor-pointer"
+                              >
+                                + 단계 추가
+                              </button>
+                            </div>
+
+                            {steps.map((st, sIdx) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => handleTogglePlaybookStep(pb.id, st.id)}
+                                className={`w-full p-2.5 rounded-xl border ${borderClass} ${st.done ? `${subBg} opacity-75` : surfaceBg} flex items-start gap-2.5 text-left cursor-pointer transition-colors hover:border-[#0D9488]`}
+                              >
+                                <span
+                                  className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 ${
+                                    st.done ? 'bg-[#0D9488] border-[#0D9488] text-white' : borderClass
+                                  }`}
+                                >
+                                  {st.done && <Check className="w-3 h-3" />}
+                                </span>
+                                <span className={`text-[13px] leading-snug break-keep ${st.done ? `${textSub} line-through` : 'font-medium'}`}>
+                                  <b className="font-mono text-[11px] text-[#2563EB] mr-1.5">{sIdx + 1}.</b>
+                                  {st.text}
+                                </span>
+                              </button>
+                            ))}
+
+                            {addingStepPlaybookId === pb.id && (
+                              <div className="flex gap-1.5 pt-1">
+                                <input
+                                  type="text"
+                                  value={newStepText}
+                                  onChange={(e) => setNewStepText(e.target.value)}
+                                  onKeyDown={(e) => e.key === 'Enter' && handleAddStepToPlaybook(pb.id)}
+                                  placeholder="구체적인 실천 행동 1단계 추가..."
+                                  autoFocus
+                                  className={`flex-1 h-9 px-3 rounded-xl border text-[12.5px] outline-none select-text ${inputClass}`}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddStepToPlaybook(pb.id)}
+                                  className="px-3 h-9 rounded-xl bg-[#2563EB] text-white text-[12px] font-bold cursor-pointer shrink-0"
+                                >
+                                  추가
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 실천 후 은혜·열매 묵상 메모 */}
+                          {fruitMemoEditingId === pb.id ? (
+                            <div className="space-y-1.5 pt-1">
+                              <textarea
+                                rows={2}
+                                value={fruitMemoInput}
+                                onChange={(e) => setFruitMemoInput(e.target.value)}
+                                placeholder="실천해 보니 어떤 은혜와 변화가 있었나요?"
+                                className={`w-full p-2.5 rounded-xl border text-[12.5px] outline-none resize-none select-text ${inputClass}`}
+                              />
+                              <div className="flex justify-end gap-1.5">
+                                <button type="button" onClick={() => setFruitMemoEditingId(null)} className={`px-3 py-1 rounded-lg text-[11.5px] font-bold ${subBg} cursor-pointer`}>취소</button>
+                                <button type="button" onClick={() => handleSaveFruitMemo(pb.id)} className="px-3 py-1 rounded-lg text-[11.5px] font-bold bg-[#0D9488] text-white cursor-pointer">열매 저장</button>
+                              </div>
+                            </div>
+                          ) : pb.fruitMemo ? (
+                            <div className={`p-2.5 rounded-xl border-l-4 border-[#0D9488] ${subBg} flex items-start justify-between gap-2 text-[12.5px]`}>
+                              <p className="leading-snug break-keep">
+                                <b className="text-[#0D9488] mr-1.5">순종의 열매</b>
+                                {pb.fruitMemo}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFruitMemoEditingId(pb.id);
+                                  setFruitMemoInput(pb.fruitMemo);
+                                }}
+                                className={`text-[11px] font-bold ${textSub} hover:underline shrink-0 cursor-pointer`}
+                              >
+                                수정
+                              </button>
+                            </div>
+                          ) : null}
+
+                          {/* 하단 연동 액션 바 */}
+                          <div className={`flex flex-wrap gap-1.5 pt-2 border-t ${borderClass}`}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFruitMemoEditingId(pb.id);
+                                setFruitMemoInput(pb.fruitMemo || '');
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg border ${borderClass} ${subBg} text-[11.5px] font-bold cursor-pointer hover:text-[#0D9488]`}
+                            >
+                              열매 기록
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openExportModal(pb, 'testimony')}
+                              className={`flex-1 py-1.5 rounded-lg border ${borderClass} ${subBg} text-[11.5px] font-bold flex items-center justify-center gap-1 hover:text-[#2563EB] cursor-pointer`}
+                            >
+                              <BookOpen className="w-3.5 h-3.5" /> 감사일기
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openExportModal(pb, 'cell')}
+                              className={`flex-1 py-1.5 rounded-lg border ${borderClass} ${subBg} text-[11.5px] font-bold flex items-center justify-center gap-1 hover:text-[#0D9488] cursor-pointer`}
+                            >
+                              <Share2 className="w-3.5 h-3.5" /> 목장나눔
+                            </button>
+                          </div>
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* 우측 5컬럼: 전 페이지 자동 수집 연동 소스 (설교·QT·기도·다이어리) */}
+                <aside className="lg:col-span-5 space-y-2.5 min-w-0">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h2 className="text-[14px] font-bold flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#2563EB]" />
+                      <span>자동 수집된 묵상·질문·기도</span>
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setActiveView('pending')}
+                      className="text-[11.5px] font-bold text-[#2563EB] hover:underline cursor-pointer"
+                    >
+                      전체 {pendingItems.length}건
+                    </button>
+                  </div>
+
+                  {visibleCollectedForTheme.length === 0 ? (
+                    <div className={`p-6 rounded-2xl border border-dashed ${borderClass} ${surfaceBg} text-center text-[12.5px] ${textSub}`}>
+                      이 테마에 대기 중인 수집 항목이 없습니다.
+                    </div>
+                  ) : (
+                    visibleCollectedForTheme.map((src) => (
+                      <div key={src.id} className={`p-3.5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2`}>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-[#2563EB]/10 text-[#2563EB] font-bold">{src.source}</span>
+                            <span className={`px-1.5 py-0.5 rounded ${subBg} ${textSub} font-semibold`}>{src.category}</span>
+                          </div>
+                          <span className={`font-mono ${textSub} shrink-0`}>{src.date}</span>
+                        </div>
+                        <p className="text-[13px] font-semibold leading-snug break-keep">“{src.text}”</p>
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <span className={`text-[11px] font-medium ${textSub} truncate`}>{src.verse || '연동 데이터'}</span>
+                          <button
+                            type="button"
+                            onClick={() => openPlaybookBuilderFromSource(src)}
+                            className="px-2.5 py-1 rounded-lg bg-[#0D9488] hover:bg-[#0F766E] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <span>행동요령 변환</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </aside>
+              </div>
             </div>
           )}
 
           {/* ========================================================= */}
-          {/* VIEW 2: 미해결 과제 큐                                    */}
+          {/* VIEW 2: 전 페이지 통합 수집함 (미해결 과제)               */}
           {/* ========================================================= */}
           {activeView === 'pending' && (
             <div className="space-y-3">
-              <div className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} flex items-center justify-between gap-2`}>
+              <div className={`p-3.5 rounded-2xl border ${borderClass} ${surfaceBg} flex flex-wrap items-center justify-between gap-2`}>
                 <div>
-                  <h2 className="text-[15px] font-bold">순종을 기다리는 미해결 말씀 과제</h2>
-                  <p className={`text-[12.5px] ${textSub} mt-0.5`}>과제를 선택하면 선언·실천 작성 폼에 바로 연결됩니다.</p>
+                  <h2 className="text-[15px] font-bold">전 페이지 통합 수집함 ({filteredPendingTab.length}건)</h2>
+                  <p className={`text-[12px] ${textSub} mt-0.5`}>
+                    예배노트·매일QT·기도보관함·감사다이어리 기록을 자동 분류했습니다. 바로 행동요령으로 전환하세요.
+                  </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-[#2563EB]/10 text-[#2563EB] text-[12px] font-mono font-bold shrink-0">
-                  {pendingQuestions.length}건
-                </span>
+                <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+                  {[
+                    { id: 'ALL', label: '전체' },
+                    { id: 'sermon', label: '예배질문' },
+                    { id: 'qt', label: '매일QT' },
+                    { id: 'prayer', label: '기도함' },
+                    { id: 'diary', label: '다이어리' },
+                    { id: 'tracker', label: '트래커' }
+                  ].map((sf) => (
+                    <button
+                      key={sf.id}
+                      type="button"
+                      onClick={() => setPendingSourceFilter(sf.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${
+                        pendingSourceFilter === sf.id ? 'bg-[#2563EB] text-white' : `${subBg} ${textSub}`
+                      }`}
+                    >
+                      {sf.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {pendingQuestions.length === 0 ? (
+              {filteredPendingTab.length === 0 ? (
                 <div className={`p-12 rounded-2xl border border-dashed ${borderClass} ${surfaceBg} text-center text-[13.5px] ${textSub}`}>
-                  미해결된 말씀 과제가 없습니다.
+                  해당 출처에 대기 중인 말씀 과제가 없습니다.
                 </div>
               ) : (
-                pendingQuestions.map((q, idx) => (
-                  <article key={idx} className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
-                    <div className="flex items-center justify-between text-[11.5px]">
-                      <span className={`font-mono ${textSub}`}>{q.date}</span>
-                      <span className="px-2 py-0.5 rounded-md bg-[#2563EB]/10 text-[#2563EB] font-bold">
-                        {q.source}{q.verse ? ` · ${q.verse}` : ''}
-                      </span>
+                filteredPendingTab.map((q) => (
+                  <article key={q.id} className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px] flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`font-mono ${textSub}`}>{q.date}</span>
+                        <span className="px-2 py-0.5 rounded-md bg-[#2563EB]/10 text-[#2563EB] font-bold">
+                          {q.source}{q.verse ? ` · ${q.verse}` : ''}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-md ${subBg} ${textSub} font-semibold`}>{q.category}</span>
+                      </div>
                     </div>
                     <p className="text-[14px] font-bold leading-relaxed break-keep">“{q.text}”</p>
-                    <div className="flex justify-end gap-1.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleInjectQuestion(q, 'event')}
-                        className={`px-3 py-1.5 rounded-lg text-[12px] font-bold border ${borderClass} ${subBg} cursor-pointer`}
-                      >
-                        상황에 대입
-                      </button>
+                    <div className="flex flex-wrap justify-end gap-1.5 pt-1">
                       <button
                         type="button"
                         onClick={() => handleInjectQuestion(q, 'interpretation')}
-                        className="px-3 py-1.5 rounded-lg text-[12px] font-bold bg-[#2563EB] text-white cursor-pointer"
+                        className={`px-3 py-1.5 rounded-lg text-[12px] font-bold border ${borderClass} ${subBg} cursor-pointer`}
                       >
-                        해석·실천에 대입
+                        언약 선언에 대입
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openPlaybookBuilderFromSource(q)}
+                        className="px-3 py-1.5 rounded-lg text-[12px] font-bold bg-[#0D9488] text-white cursor-pointer flex items-center gap-1"
+                      >
+                        <span>실전 행동요령으로 변환</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </article>
@@ -809,13 +1488,142 @@ export default function SermonArchiveAdvanced({
           )}
 
           {/* ========================================================= */}
-          {/* VIEW 3: 다차원 누적 매트릭스                              */}
+          {/* VIEW 3: 언약 선언 작성                                    */}
+          {/* ========================================================= */}
+          {activeView === 'write' && (
+            <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-4`}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className={`text-[12px] font-bold ${textSub}`}>1. 삶의 현장 영역</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowCatModal(true)}
+                      className={`text-[11px] font-bold ${textSub} hover:text-[#2563EB] flex items-center gap-1 cursor-pointer`}
+                    >
+                      <SlidersHorizontal className="w-3 h-3" /> 영역 관리
+                    </button>
+                  </div>
+                  <div className="flex gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
+                    {lifeCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => setFormCategory(cat)}
+                        className={`px-3 py-1.5 rounded-lg text-[12px] font-bold border transition-colors shrink-0 cursor-pointer ${
+                          formCategory === cat ? 'bg-[#2563EB] text-white border-[#2563EB]' : `${borderClass} ${subBg} ${textSub}`
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className={`text-[12px] font-bold ${textSub} block`}>2. 신학 주제 연결</label>
+                  <select
+                    value={formTheme}
+                    onChange={(e) => setFormTheme(e.target.value)}
+                    className={`w-full h-10 px-3 rounded-xl border text-[12.5px] font-bold outline-none cursor-pointer ${inputClass}`}
+                  >
+                    {THEOLOGY_THEMES.map((th) => (
+                      <option key={th.id} value={th.id}>{th.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {linkedQuestions.length > 0 && (
+                <div className="p-3 rounded-xl bg-[#2563EB]/8 border border-[#2563EB]/20 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11.5px] font-bold text-[#2563EB]">
+                    <span className="flex items-center gap-1"><Link2 className="w-3.5 h-3.5" /> 연결된 말씀 과제 ({linkedQuestions.length})</span>
+                    <button type="button" onClick={() => setLinkedQuestions([])} className="hover:underline cursor-pointer">전체 해제</button>
+                  </div>
+                  {linkedQuestions.map((lq, idx) => (
+                    <div key={idx} className="flex items-center justify-between gap-2 text-[12px]">
+                      <span className="truncate">• [{lq.source}] {lq.text}</span>
+                      <button type="button" onClick={() => setLinkedQuestions((p) => p.filter((_, i) => i !== idx))} className="text-rose-500 p-0.5 cursor-pointer">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="space-y-1">
+                <label className={`text-[12px] font-bold ${textSub} block`}>근거 성경 구절</label>
+                <input
+                  type="text"
+                  value={formVerse}
+                  onChange={(e) => setFormVerse(e.target.value)}
+                  placeholder="예: 갈라디아서 2:20, 로마서 8:28"
+                  className={`w-full h-10 px-3 rounded-xl border text-[13px] outline-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className={`text-[12px] font-bold ${textSub} block`}>3. 직면한 사건과 내면의 감정</label>
+                <textarea
+                  rows={2}
+                  value={formEvent}
+                  onChange={(e) => setFormEvent(e.target.value)}
+                  placeholder="오늘 마주한 상황과 솔직한 마음을 적어보세요..."
+                  className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className={`text-[12px] font-bold ${textSub} block`}>4. 말씀의 시선으로 본 재해석</label>
+                <textarea
+                  rows={2}
+                  value={formInterpretation}
+                  onChange={(e) => setFormInterpretation(e.target.value)}
+                  placeholder="하나님의 주권과 은혜의 관점으로 이 상황을 다시 해석해보세요..."
+                  className={`w-full p-3 rounded-xl border text-[13.5px] leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className={`text-[12px] font-bold ${textSub} block`}>5. 믿음의 선언과 구체적 순종 1가지</label>
+                <textarea
+                  rows={2}
+                  value={formAction}
+                  onChange={(e) => setFormAction(e.target.value)}
+                  placeholder="오늘 삶에서 바로 실천할 구체적인 순종을 적어보세요..."
+                  className={`w-full p-3 rounded-xl border text-[13.5px] font-semibold leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleSaveActionDeclaration(false)}
+                  className={`py-3 rounded-xl text-[13px] font-bold border ${borderClass} ${subBg} ${textMain} hover:border-[#2563EB] flex items-center justify-center gap-1.5 cursor-pointer`}
+                >
+                  <Clock className="w-4 h-4 text-[#D97706]" />
+                  <span>결단 선언 (실천 중 등록)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSaveActionDeclaration(true)}
+                  className="py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>순종 완료로 바로 기록</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* ========================================================= */}
+          {/* VIEW 4: 다차원 누적 매트릭스                              */}
           {/* ========================================================= */}
           {activeView === 'matrix' && (
             <div className="space-y-4">
               <div className={`p-1.5 rounded-xl border ${borderClass} ${surfaceBg} grid grid-cols-3 gap-1`}>
                 {[
-                  { id: 'resolution', label: '영역별 누적', desc: '삶의 현장 기준' },
+                  { id: 'resolution', label: '영역별 누적', desc: '자동 분류 균형' },
                   { id: 'date', label: '일자별 추이', desc: '최근 14일 기록' },
                   { id: 'learning', label: '신학 테마별', desc: '12대 주제 누적' }
                 ].map((dim) => (
@@ -834,59 +1642,33 @@ export default function SermonArchiveAdvanced({
               </div>
 
               {matrixDimension === 'resolution' && (
-                <div className="space-y-3">
-                  <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-[14px] font-bold flex items-center gap-1.5">
-                        <Layers className="w-4 h-4 text-[#2563EB]" /> 삶의 영역별 결단 누적
-                      </h3>
-                      <span className="text-[12px] font-mono font-bold text-[#2563EB]">총 {stats.totalActions}건</span>
-                    </div>
-                    <div className="space-y-2.5">
-                      {lifeCategories.map((cat) => {
-                        const count = stats.byCategory[cat] || 0;
-                        const pct = stats.totalActions > 0 ? Math.round((count / stats.totalActions) * 100) : 0;
-                        return (
-                          <div key={cat} className="space-y-1">
-                            <div className="flex justify-between text-[12.5px] font-bold">
-                              <span>{cat}</span>
-                              <span className={`font-mono ${textSub}`}>{count}회 ({pct}%)</span>
-                            </div>
-                            <div className={`w-full h-2 rounded-full ${subBg} overflow-hidden`}>
-                              <div className="h-full bg-[#2563EB] transition-all duration-500" style={{ width: `${pct}%` }} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  <div className="space-y-2">
-                    <h4 className={`text-[12.5px] font-bold px-1 ${textSub}`}>최근 누적된 결단</h4>
-                    {stats.unifiedList.slice(0, 8).map((item) => (
-                      <div key={item.id} className={`p-3.5 rounded-xl border ${borderClass} ${surfaceBg} flex items-center justify-between gap-2`}>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center gap-1.5 text-[11px]">
-                            <span className={`font-mono ${textSub}`}>{item.date}</span>
-                            <span className="px-1.5 py-0.2 rounded bg-[#2563EB]/10 text-[#2563EB] font-bold">{item.category}</span>
-                          </div>
-                          <p className="text-[13.5px] font-semibold truncate">{item.action || item.event || '실천 내용'}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleStatus(item)}
-                          className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold shrink-0 cursor-pointer ${
-                            item.status === 'VICTORY'
-                              ? 'bg-[#0D9488]/15 text-[#0D9488]'
-                              : 'bg-[#D97706]/15 text-[#D97706]'
-                          }`}
-                        >
-                          {item.status === 'VICTORY' ? '실천 완료' : '실천 중'}
-                        </button>
-                      </div>
-                    ))}
+                <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-[14px] font-bold flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-[#2563EB]" /> 삶의 현장 영역별 결단·완수 현황
+                    </h3>
+                    <span className="text-[12px] font-mono font-bold text-[#2563EB]">총 {stats.totalActions}건</span>
                   </div>
-                </div>
+                  <div className="space-y-2.5">
+                    {lifeCategories.map((cat) => {
+                      const info = stats.byCategory[cat] || { total: 0, done: 0 };
+                      const sharePct = stats.totalActions > 0 ? Math.round((info.total / stats.totalActions) * 100) : 0;
+                      return (
+                        <div key={cat} className="space-y-1">
+                          <div className="flex justify-between text-[12.5px] font-bold">
+                            <span>{cat}</span>
+                            <span className={`font-mono ${textSub}`}>
+                              완료 {info.done} / 총 {info.total}건 ({sharePct}%)
+                            </span>
+                          </div>
+                          <div className={`w-full h-2 rounded-full ${subBg} overflow-hidden`}>
+                            <div className="h-full bg-[#2563EB] transition-all duration-500" style={{ width: `${sharePct}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
               )}
 
               {matrixDimension === 'date' && (
@@ -933,10 +1715,58 @@ export default function SermonArchiveAdvanced({
           )}
 
           {/* ========================================================= */}
-          {/* VIEW 4: 실천 피드 (영역 필터 · 검색 · 수정 · 삭제)        */}
+          {/* VIEW 5: 실천 피드 & 영적 시즌 태그 관리                   */}
           {/* ========================================================= */}
           {activeView === 'feed' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              {/* 영적 시즌 태그 관리 */}
+              <section className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[13.5px] font-bold flex items-center gap-1.5">
+                    <Tag className="w-4 h-4 text-[#2563EB]" /> 영적 시즌 태그 (자동 분류 연동)
+                  </h3>
+                  <span className={`text-[11.5px] font-mono font-bold ${textSub}`}>{seasonKeywords.length}개</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newKeyword}
+                    onChange={(e) => setNewKeyword(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newKeyword.trim()) {
+                        if (!seasonKeywords.includes(newKeyword.trim())) setSeasonKeywords((p) => [...p, newKeyword.trim()]);
+                        setNewKeyword('');
+                      }
+                    }}
+                    placeholder="예: 공동체, 은행업무, 가족, 광야의 훈련"
+                    className={`flex-1 h-9 px-3 rounded-xl border text-[12.5px] outline-none select-text ${inputClass}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (newKeyword.trim() && !seasonKeywords.includes(newKeyword.trim())) {
+                        setSeasonKeywords((p) => [...p, newKeyword.trim()]);
+                        setNewKeyword('');
+                      }
+                    }}
+                    className="px-3.5 h-9 rounded-xl bg-[#2563EB] text-white text-[12px] font-bold cursor-pointer shrink-0"
+                  >
+                    추가
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {seasonKeywords.map((kw) => (
+                    <span key={kw} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${borderClass} ${subBg} text-[12px] font-semibold`}>
+                      <span>#{kw}</span>
+                      <button type="button" onClick={() => setSeasonKeywords((p) => p.filter((k) => k !== kw))} className={`${textSub} hover:text-rose-500 cursor-pointer`}>
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              </section>
+
+              {/* 피드 필터 & 검색 */}
               <div className={`p-2.5 rounded-xl border ${borderClass} ${surfaceBg} flex flex-wrap items-center justify-between gap-2`}>
                 <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
                   <button
@@ -994,9 +1824,7 @@ export default function SermonArchiveAdvanced({
                             type="button"
                             onClick={() => handleToggleStatus(item)}
                             className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                              item.status === 'VICTORY'
-                                ? 'bg-[#0D9488]/15 text-[#0D9488]'
-                                : 'bg-[#D97706]/15 text-[#D97706]'
+                              item.status === 'VICTORY' ? 'bg-[#0D9488]/15 text-[#0D9488]' : 'bg-[#D97706]/15 text-[#D97706]'
                             }`}
                           >
                             {item.status === 'VICTORY' ? '실천 완료' : '실천 중'}
@@ -1009,18 +1837,12 @@ export default function SermonArchiveAdvanced({
                                 setEditingActionText(item.action || '');
                               }}
                               className={`p-1 ${textSub} hover:text-[#2563EB] cursor-pointer`}
-                              title="수정"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
                           )}
                           {item.type === 'LIFE_LOG' && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteLog(item.id)}
-                              className={`p-1 ${textSub} hover:text-rose-500 cursor-pointer`}
-                              title="삭제"
-                            >
+                            <button type="button" onClick={() => handleDeleteLog(item.id)} className={`p-1 ${textSub} hover:text-rose-500 cursor-pointer`}>
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
@@ -1060,7 +1882,7 @@ export default function SermonArchiveAdvanced({
                           onClick={() => openExportModal(item, 'testimony')}
                           className={`flex-1 py-2 rounded-xl border ${borderClass} ${subBg} text-[12px] font-bold flex items-center justify-center gap-1.5 hover:text-[#2563EB] cursor-pointer`}
                         >
-                          <BookOpen className="w-3.5 h-3.5" /> 감사일기로 내보내기
+                          <BookOpen className="w-3.5 h-3.5" /> 감사일기 내보내기
                         </button>
                         <button
                           type="button"
@@ -1076,97 +1898,129 @@ export default function SermonArchiveAdvanced({
               )}
             </div>
           )}
-
-          {/* ========================================================= */}
-          {/* VIEW 5: 영적 시즌 태그 & 마일스톤                         */}
-          {/* ========================================================= */}
-          {activeView === 'stats' && (
-            <div className="space-y-3.5">
-              <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[14px] font-bold flex items-center gap-1.5">
-                    <Tag className="w-4 h-4 text-[#2563EB]" /> 현재 지나고 있는 영적 시즌 태그
-                  </h3>
-                  <span className={`text-[12px] font-mono font-bold ${textSub}`}>{seasonKeywords.length}개</span>
-                </div>
-
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={newKeyword}
-                    onChange={(e) => setNewKeyword(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && newKeyword.trim()) {
-                        if (!seasonKeywords.includes(newKeyword.trim())) setSeasonKeywords((p) => [...p, newKeyword.trim()]);
-                        setNewKeyword('');
-                      }
-                    }}
-                    placeholder="예: 광야의 훈련, 침묵 속의 순종, 감사의 회복"
-                    className={`flex-1 h-10 px-3 rounded-xl border text-[13px] outline-none select-text ${inputClass}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (newKeyword.trim() && !seasonKeywords.includes(newKeyword.trim())) {
-                        setSeasonKeywords((p) => [...p, newKeyword.trim()]);
-                        setNewKeyword('');
-                      }
-                    }}
-                    className="px-4 h-10 rounded-xl bg-[#2563EB] text-white text-[12.5px] font-bold cursor-pointer shrink-0"
-                  >
-                    추가
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {seasonKeywords.map((kw) => (
-                    <span
-                      key={kw}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border ${borderClass} ${subBg} text-[12.5px] font-semibold`}
-                    >
-                      <span>#{kw}</span>
-                      <button
-                        type="button"
-                        onClick={() => setSeasonKeywords((p) => p.filter((k) => k !== kw))}
-                        className={`${textSub} hover:text-rose-500 cursor-pointer`}
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              </section>
-
-              <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2`}>
-                <div className="flex items-center gap-1.5 text-[14px] font-bold text-[#0D9488]">
-                  <Target className="w-4 h-4" /> 누적 실천 현황 요약
-                </div>
-                <div className="grid grid-cols-3 gap-2 pt-1">
-                  <div className={`p-3 rounded-xl border ${borderClass} ${subBg} text-center`}>
-                    <span className={`text-[11px] font-bold ${textSub} block`}>전체 선언</span>
-                    <span className="text-[20px] font-mono font-bold text-[#2563EB] block mt-0.5">{stats.totalActions}</span>
-                  </div>
-                  <div className={`p-3 rounded-xl border ${borderClass} ${subBg} text-center`}>
-                    <span className={`text-[11px] font-bold ${textSub} block`}>순종 완료</span>
-                    <span className="text-[20px] font-mono font-bold text-[#0D9488] block mt-0.5">{stats.completedActions}</span>
-                  </div>
-                  <div className={`p-3 rounded-xl border ${borderClass} ${subBg} text-center`}>
-                    <span className={`text-[11px] font-bold ${textSub} block`}>달성률</span>
-                    <span className="text-[20px] font-mono font-bold text-[#D97706] block mt-0.5">{stats.completionRate}%</span>
-                  </div>
-                </div>
-              </section>
-            </div>
-          )}
         </div>
       </main>
 
+      {/* 실전 행동요령(Action Playbook) 생성 모달 */}
+      {showPlaybookModal && (
+        <div onClick={() => setShowPlaybookModal(false)} className="fixed inset-0 z-[220] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] flex flex-col max-h-[90dvh] space-y-3 shadow-2xl`}>
+            <div className={`flex items-center justify-between pb-2.5 border-b ${borderClass}`}>
+              <div>
+                <span className="text-[10.5px] font-mono font-bold text-[#0D9488] block">ACTION PLAYBOOK BUILDER</span>
+                <h3 className="text-[15px] font-bold">테마별 실전 행동요령 설계</h3>
+              </div>
+              <button type="button" onClick={() => setShowPlaybookModal(false)} className={`p-1.5 rounded-lg ${subBg} cursor-pointer`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-3 hide-scrollbar text-[12.5px]">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={`text-[11px] font-bold ${textSub} block mb-1`}>삶의 현장 테마</label>
+                  <select
+                    value={pbDraft.category}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      const preset = THEME_PLAYBOOK_PRESETS[nextCat];
+                      setPbDraft((p) => ({
+                        ...p,
+                        category: nextCat,
+                        ...(preset && !p.trigger ? { trigger: preset.trigger, stopHabit: preset.stopHabit, startHabit: preset.startHabit, stepsText: preset.steps.join('\n') } : {})
+                      }));
+                    }}
+                    className={`w-full h-9 px-2.5 rounded-xl border font-bold outline-none cursor-pointer ${inputClass}`}
+                  >
+                    {lifeCategories.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={`text-[11px] font-bold ${textSub} block mb-1`}>근거 성경 말씀</label>
+                  <input
+                    type="text"
+                    value={pbDraft.verse}
+                    onChange={(e) => setPbDraft((p) => ({ ...p, verse: e.target.value }))}
+                    placeholder="예: 로마서 4:18-25"
+                    className={`w-full h-9 px-2.5 rounded-xl border outline-none select-text ${inputClass}`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={`text-[11px] font-bold ${textSub} block mb-1`}>실천 과제 제목 *</label>
+                <input
+                  type="text"
+                  value={pbDraft.title}
+                  onChange={(e) => setPbDraft((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="예: 10월 기상오기 초청 및 가정 축복 실천"
+                  className={`w-full h-9 px-3 rounded-xl border font-bold outline-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-[#D97706] block mb-1">상황 트리거 (언제 이 행동을 시작할 것인가)</label>
+                <input
+                  type="text"
+                  value={pbDraft.trigger}
+                  onChange={(e) => setPbDraft((p) => ({ ...p, trigger: e.target.value }))}
+                  placeholder="예: 출근 직후 또는 짜증이 올라오는 순간"
+                  className={`w-full h-9 px-3 rounded-xl border outline-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-bold text-rose-500 block mb-1">STOP · 멈출 태도</label>
+                  <input
+                    type="text"
+                    value={pbDraft.stopHabit}
+                    onChange={(e) => setPbDraft((p) => ({ ...p, stopHabit: e.target.value }))}
+                    placeholder="끊어낼 옛 습관..."
+                    className={`w-full h-9 px-3 rounded-xl border outline-none select-text ${inputClass}`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-[#0D9488] block mb-1">START · 시작할 순종</label>
+                  <input
+                    type="text"
+                    value={pbDraft.startHabit}
+                    onChange={(e) => setPbDraft((p) => ({ ...p, startHabit: e.target.value }))}
+                    placeholder="대체할 믿음의 반응..."
+                    className={`w-full h-9 px-3 rounded-xl border outline-none select-text ${inputClass}`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={`text-[11px] font-bold ${textSub} block mb-1`}>구체적 행동요령 (줄바꿈으로 1~3단계 입력)</label>
+                <textarea
+                  rows={4}
+                  value={pbDraft.stepsText}
+                  onChange={(e) => setPbDraft((p) => ({ ...p, stepsText: e.target.value }))}
+                  placeholder="1단계 행동을 적고 엔터로 줄을 나눠주세요..."
+                  className={`w-full p-3 rounded-xl border leading-relaxed outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSavePlaybook}
+              className="w-full py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13.5px] font-bold cursor-pointer shrink-0"
+            >
+              실전 행동요령 등록하기
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 영역 관리 모달 */}
       {showCatModal && (
-        <div onClick={() => setShowCatModal(false)} className="fixed inset-0 z-[200] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div onClick={() => setShowCatModal(false)} className="fixed inset-0 z-[220] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 shadow-2xl`}>
             <div className={`flex items-center justify-between pb-2 border-b ${borderClass}`}>
-              <span className="text-[14.5px] font-bold">삶의 영역 관리</span>
+              <span className="text-[14.5px] font-bold">삶의 현장 영역 관리</span>
               <button type="button" onClick={() => setShowCatModal(false)} className={`p-1 rounded-lg ${subBg} cursor-pointer`}><X className="w-4 h-4" /></button>
             </div>
             <div className="flex gap-1.5">
@@ -1213,7 +2067,7 @@ export default function SermonArchiveAdvanced({
 
       {/* 간증문 / 목장 나눔 내보내기 모달 */}
       {exportModal.isOpen && (
-        <div onClick={() => setExportModal({ isOpen: false, type: '', previewText: '' })} className="fixed inset-0 z-[200] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div onClick={() => setExportModal({ isOpen: false, type: '', previewText: '' })} className="fixed inset-0 z-[220] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] flex flex-col max-h-[85dvh] space-y-3 shadow-2xl`}>
             <div className={`flex items-center justify-between pb-2.5 border-b ${borderClass}`}>
               <h3 className="text-[15px] font-bold">

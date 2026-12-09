@@ -33,6 +33,7 @@ import RadioPopup from './components/RadioPopup';
 import { getMcheynePlan } from './mcheyneData';
 import bibleData from './ko_ko.json';
 import LeatherDiaryCoverOverlay from './components/LeatherDiaryCoverOverlay';
+import ThanksDiaryBook from './components/ThanksDiaryBook';
 import { supabase } from './lib/supabase';
 import BibleWiki from './pages/BibleWiki';
 import SermonArchive from './components/SermonArchive';
@@ -2247,15 +2248,16 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
       }
 
       const hasAdminFlag =
-        targetUserRecord.role === '운영자' ||
-        targetUserRecord.role === '관리자' ||
-        Boolean(targetUserRecord.is_admin);
+        finalUserRole === '운영자' ||
+        finalUserRole === '관리자' ||
+        finalUserRole === 'admin' ||
+        Boolean(matchedUser?.is_admin);
 
       const authData = {
-        name: targetUserRecord.name,
-        role: targetUserRecord.role || '목원',
-        group: targetUserRecord.shepherd_name || '목장 미배정',
-        shepherdName: targetUserRecord.shepherd_name || '목장 미배정',
+        name: finalDisplayName,
+        role: finalUserRole || '목원',
+        group: finalShepherd || '목장 미배정',
+        shepherdName: finalShepherd || '목장 미배정',
         isAdmin: hasAdminFlag,
         is_admin: hasAdminFlag
       };
@@ -2301,15 +2303,23 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
       alert('비밀번호가 성공적으로 변경되었습니다.');
       setIsPasswordChangeRequired(false);
 
+      const pwHasAdmin =
+        targetUserRecord.role === '운영자' ||
+        targetUserRecord.role === '관리자' ||
+        targetUserRecord.role === 'admin' ||
+        Boolean(targetUserRecord.is_admin);
+
       const authData = {
         name: targetUserRecord.name,
         role: targetUserRecord.role || '목원',
         group: targetUserRecord.shepherd_name || '목장 미배정',
         shepherdName: targetUserRecord.shepherd_name || '목장 미배정',
-        isAdmin: targetUserRecord.role === '운영자' || targetUserRecord.role === '관리자'
+        isAdmin: pwHasAdmin,
+        is_admin: pwHasAdmin
       };
 
       localStorage.setItem('church_auth_user', JSON.stringify(authData));
+      localStorage.setItem('login_user_name', authData.name);
       if (typeof setAuthUser === 'function') setAuthUser(authData);
       if (typeof setActiveScreen === 'function') setActiveScreen('home');
     } catch (e) {
@@ -2455,17 +2465,11 @@ export default function CompleteQtApp() {
   
   const store = useAppStore();
 
-  useEffect(() => {
-    if (!store.activeScreen || store.activeScreen === 'meditationPilgrimage') {
-      store.setActiveScreen('home');
-    }
-    }, []);
-
   const {
     authUser,
     setAuthUser,
-    activeScreen,
-    setActiveScreen,
+    activeScreen: rawActiveScreen,
+    setActiveScreen: rawSetActiveScreen,
     isDarkMode,
     toggleDarkMode,
     dailyData,
@@ -2485,6 +2489,28 @@ export default function CompleteQtApp() {
     generalNotes,
     setGeneralNotes
   } = store;
+
+  // 사용자가 메뉴를 직접 클릭했을 때만 오늘의 묵상 여정 진입 허용
+  const allowPilgrimageRef = useRef(false);
+
+  const setActiveScreen = useCallback(
+    (nextScreen) => {
+      allowPilgrimageRef.current = nextScreen === 'meditationPilgrimage';
+      rawSetActiveScreen(nextScreen);
+    },
+    [rawSetActiveScreen]
+  );
+
+  const activeScreen =
+    !rawActiveScreen || (rawActiveScreen === 'meditationPilgrimage' && !allowPilgrimageRef.current)
+      ? 'home'
+      : rawActiveScreen;
+
+  useEffect(() => {
+    if (!rawActiveScreen || (rawActiveScreen === 'meditationPilgrimage' && !allowPilgrimageRef.current)) {
+      rawSetActiveScreen('home');
+    }
+  }, [rawActiveScreen, rawSetActiveScreen]);
   
     // 2) CompleteQtApp 내부 state 추가 (오늘 숨김 체크 시 자동 패스)
 const [showDiaryCover, setShowDiaryCover] = useState(() => {
@@ -2494,6 +2520,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     return true;
   }
 });
+  const [isThanksBookOpen, setIsThanksBookOpen] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem('readChallengeStart');
@@ -2522,9 +2549,16 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           const { data, error } = await supabase.from('app_users').select('*').eq('name', currentUserObj.name).maybeSingle();
 
           if (!error && data) {
+            const resolvedRole = data.role || currentUserObj.role || '목원';
+            const hasAdminFlag =
+              resolvedRole === '운영자' ||
+              resolvedRole === '관리자' ||
+              resolvedRole === 'admin' ||
+              Boolean(data.is_admin) ||
+              Boolean(currentUserObj.isAdmin);
             const updated = {
               ...currentUserObj,
-              role: data.role || currentUserObj.role || '목원',
+              role: resolvedRole,
               group: data.shepherd_name || currentUserObj.group || '목장 미배정',
               shepherdName: data.shepherd_name || currentUserObj.shepherdName || '목장 미배정',
               isAdmin: hasAdminFlag,
@@ -3247,6 +3281,9 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             setIsSidebarOpen={setIsSidebarOpen}
             SubPageHeader={SubPageHeader}
             dailyData={dailyData}
+            globalPrayers={globalPrayers}
+            updateDay={updateDay}
+            authUser={authUser}
             getArr={getArr}
           />
         );
@@ -3260,6 +3297,9 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             isSidebarOpen={isSidebarOpen}
             setIsSidebarOpen={setIsSidebarOpen}
             SubPageHeader={SubPageHeader}
+            dailyData={dailyData}
+            updateDay={updateDay}
+            authUser={authUser}
             getArr={getArr}
           />
         );
@@ -3320,6 +3360,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             isDarkMode={isDarkMode}
             dailyData={dailyData}
             updateDay={updateDay}
+            setActiveScreen={setActiveScreen}
           />
         );
 
@@ -3992,15 +4033,23 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
                     { id: 'diary', label: '감사·간증', sketch: 'diary', icon: Heart },
                     { id: 'cell', label: '목장모임', sketch: 'cell', icon: Users },
                     { id: 'bible', label: '성경통독', sketch: 'bible', icon: BookOpen },
-                    { id: 'dailyRoutine', label: '루틴', sketch: 'qt', icon: Flame }
+                    { id: 'thanksDiaryBook', label: '감사다이어리', sketch: 'diary', icon: BookOpen }
                   ].map((tabItem) => {
-                    const isActive = activeScreen === tabItem.id;
+                    const isActive =
+                      tabItem.id === 'thanksDiaryBook' ? isThanksBookOpen : activeScreen === tabItem.id;
                     const TabIcon = tabItem.icon;
                     return (
                       <button
                         key={tabItem.id}
                         type="button"
-                        onClick={() => setActiveScreen(tabItem.id)}
+                        onClick={() => {
+                          if (tabItem.id === 'thanksDiaryBook') {
+                            setIsThanksBookOpen(true);
+                          } else {
+                            setIsThanksBookOpen(false);
+                            setActiveScreen(tabItem.id);
+                          }
+                        }}
                         className="flex flex-col items-center justify-center h-full cursor-pointer select-none group active:scale-110 transition-transform duration-150"
                       >
                         <div
@@ -5018,6 +5067,10 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
   <LeatherDiaryCoverOverlay
     isOpen={showDiaryCover}
     onClose={() => setShowDiaryCover(false)}
+    onOpenFullDiary={() => {
+      setShowDiaryCover(false);
+      setIsThanksBookOpen(true);
+    }}
     date={date}
     setDate={setDate}
     currDay={currDay}
@@ -5025,6 +5078,21 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     globalPrayers={globalPrayers}
     authUser={authUser}
     setActiveScreen={setActiveScreen}
+  />
+)}
+
+{authUser && (
+  <ThanksDiaryBook
+    isOpen={isThanksBookOpen}
+    onClose={() => setIsThanksBookOpen(false)}
+    isDarkMode={isDarkMode}
+    initialDate={date}
+    updateDay={updateDay}
+    currDay={currDay}
+    setActiveScreen={(screen) => {
+      setIsThanksBookOpen(false);
+      setActiveScreen(screen);
+    }}
   />
 )}
 

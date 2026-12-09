@@ -186,9 +186,86 @@ function parseBibleReference(text) {
   const rawBook = match[1].trim();
   const book = BIBLE_ABBREV_MAP[rawBook] || rawBook;
   const chapter = parseInt(match[2], 10) || 1;
+  const hasVerse = Boolean(match[3]);
   const startVerse = match[3] ? parseInt(match[3], 10) : 1;
   const endVerse = match[4] ? parseInt(match[4], 10) : startVerse;
-  return { book, chapter, startVerse, endVerse, raw: match[0].trim() };
+  const display = hasVerse
+    ? `${book} ${chapter}:${startVerse}${endVerse > startVerse ? `-${endVerse}` : ''}`
+    : `${book} ${chapter}장`;
+  return { book, chapter, startVerse, endVerse, hasVerse, display, raw: match[0].trim() };
+}
+
+// 설교 본문(Main Scripture) 정밀 추출기 — 인용성경이 본문으로 잘못 잡히는 문제 해결
+function extractMainScripture(rec, title, raw) {
+  const explicitField = `${rec.main_scripture || ''} ${rec.scripture || ''} ${rec.verse || ''}`.trim();
+  const p1 = parseBibleReference(explicitField);
+  if (p1) return p1;
+
+  const labelPatterns = [
+    /(?:오늘의\s*)?(?:성경\s*)?(?:말씀\s*)?본문\s*(?:말씀)?\s*[:|：]\s*([^\n|]+)/i,
+    /본문\s*\(([^)]+)\)/i,
+    /Main\s*Scripture\s*[:|：]\s*([^\n|]+)/i
+  ];
+  const combinedHead = `${title || ''}\n${(raw || '').slice(0, 1400)}`;
+  for (const pat of labelPatterns) {
+    const m = combinedHead.match(pat);
+    if (m && m[1]) {
+      const p2 = parseBibleReference(m[1]);
+      if (p2) return p2;
+    }
+  }
+
+  const p3 = parseBibleReference(title || '');
+  if (p3) return p3;
+
+  const p4 = parseBibleReference((raw || '').slice(0, 600));
+  if (p4) return p4;
+
+  return { book: '기타 말씀', chapter: 1, startVerse: 1, endVerse: 1, hasVerse: false, display: '기타 말씀', raw: '' };
+}
+
+// 주일예배 서두 '감사선포' 자동 추출기
+function extractThanksDeclarationsFromRaw(raw) {
+  if (!raw || typeof raw !== 'string') return [];
+  const results = [];
+  const lines = raw.split('\n');
+  let capturing = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const clean = lines[i].replace(/\*\*/g, '').trim();
+    if (!clean) {
+      if (capturing && results.length > 0) capturing = false;
+      continue;
+    }
+
+    const inlineMatch = clean.match(/(?:주일\s*)?감사\s*선포\s*[:|：\-]?\s*(.+)$/);
+    if (/^(?:[•◆■▪\-]\s*)?(?:\d+[\.\)]\s*)?(?:주일\s*)?감사\s*선포/.test(clean)) {
+      capturing = true;
+      const after = inlineMatch && inlineMatch[1] ? inlineMatch[1].replace(/^[:|：\-]\s*/, '').trim() : '';
+      if (after && after.length > 3 && !/^내역$|^내용$/.test(after)) {
+        results.push(after);
+      }
+      continue;
+    }
+
+    if (capturing) {
+      if (/^(?:[•◆■▪]\s*)?(?:\d+\.\s+|0\.\s+|설교\s|본문\s|적용\s|기도\s)/.test(clean)) {
+        capturing = false;
+        continue;
+      }
+      const cleanedItem = clean.replace(/^(?:[-•·▪]|\d+[\.\)])\s*/, '').trim();
+      if (cleanedItem.length > 3) results.push(cleanedItem);
+      if (results.length >= 4) capturing = false;
+    }
+  }
+
+  return Array.from(new Set(results));
+}
+
+function isSundayDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const dt = new Date(`${dateStr}T00:00:00`);
+  return !isNaN(dt.getTime()) && dt.getDay() === 0;
 }
 
 function extractVerses(text) {
@@ -433,19 +510,30 @@ const SermonContentParser = ({ text, searchTerm, isDark, onVerseClick, onOpenInt
       );
     }
 
-    // 3) 성경 구절 인용 배지
+    // 3) 성경 구절 인용 및 본문 배지 (좌측 정렬 + 성경 본문 보기 & 원어 팝업 바로 연동)
     const verseMatch = cleanNoBold.match(BIBLE_VERSE_SINGLE_REGEX);
-    if (verseMatch && cleanNoBold.length < 85) {
+    if (verseMatch && cleanNoBold.length < 110) {
+      const parsedInline = parseBibleReference(verseMatch[0].trim());
       return (
-        <div key={idx} className="my-1.5 text-left">
+        <div key={idx} className="my-1.5 flex items-start justify-start gap-1.5 flex-wrap text-left">
           <button
             type="button"
             onClick={() => onVerseClick && onVerseClick(verseMatch[0].trim())}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-bold border ${borderClass} ${subBg} ${textMain} hover:border-[#2563EB] cursor-pointer`}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-bold border text-left ${borderClass} ${subBg} ${textMain} hover:border-[#2563EB] cursor-pointer`}
           >
-            <ChurchSketchIcon name="bible" className="w-3.5 h-3.5" isDarkMode={isDark} />
-            <span>{cleanNoBold}</span>
+            <ChurchSketchIcon name="bible" className="w-3.5 h-3.5 shrink-0" isDarkMode={isDark} />
+            <span className="text-left break-keep">{cleanNoBold}</span>
           </button>
+          {parsedInline && (
+            <button
+              type="button"
+              onClick={() => onOpenInterlinear && onOpenInterlinear(parsedInline.book, parsedInline.chapter, parsedInline.startVerse)}
+              className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[#0D9488]/12 text-[#0D9488] hover:bg-[#0D9488]/20 cursor-pointer shrink-0"
+              title={`${parsedInline.display} 원어 팝업 열기`}
+            >
+              원어
+            </button>
+          )}
         </div>
       );
     }
@@ -466,7 +554,7 @@ const SermonContentParser = ({ text, searchTerm, isDark, onVerseClick, onOpenInt
             <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-[#D97706]/15 text-[#D97706] shrink-0 mt-0.5">
               {vNum}절
             </span>
-            <p className={`text-[13.5px] leading-[1.75] break-keep ${textMain}`}>
+            <p className={`text-[13.5px] leading-[1.75] text-left break-keep ${textMain}`}>
               <HighlightedText text={vContent} searchHighlight={searchTerm} />
             </p>
           </div>
@@ -494,8 +582,24 @@ const SermonContentParser = ({ text, searchTerm, isDark, onVerseClick, onOpenInt
   });
 };
 
-const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVersePopup, onOpenInterlinear, onCopyToast, isDark }) => {
+const SermonCard = ({
+  record,
+  searchTerm,
+  onNavigateVerse,
+  setSelectedTag,
+  onVersePopup,
+  onOpenInterlinear,
+  onCopyToast,
+  isDark,
+  savedThanksDecls = [],
+  onSaveThanksDecl,
+  savedWordCards = [],
+  onInspectWordCard
+}) => {
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isAddingDecl, setIsAddingDecl] = useState(false);
+  const [declInput, setDeclInput] = useState('');
+
   const cleanRawText = useMemo(() => {
     const decoded = decodeHtmlEntities(record.raw_text?.replace(/<[^>]*>?/gm, ''))?.replace(/#말씀묵상/g, '');
     return sanitizeAndSplitSermonText(decoded);
@@ -504,12 +608,24 @@ const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVer
   const isLongText = cleanRawText.length > 220;
 
   const activeReference = useMemo(() => {
-    const combined = `${record.main_scripture || ''} ${record.verse || ''} ${record.title || ''} ${record.mappedVerse || ''} ${cleanRawText?.slice(0, 400) || ''}`;
-    const parsed = parseBibleReference(combined);
-    if (parsed) return { book: parsed.book, chapter: parsed.chapter, verse: parsed.startVerse };
-    const detectedBook = record.detectedBook && record.detectedBook !== '기타 말씀' ? record.detectedBook : '야고보서';
-    return { book: detectedBook, chapter: 1, verse: 1 };
+    const main = record.mainRef || extractMainScripture(record, record.title, cleanRawText);
+    return {
+      book: main.book && main.book !== '기타 말씀' ? main.book : record.detectedBook || '성경 본문',
+      chapter: main.chapter || record.detectedChapter || 1,
+      verse: main.startVerse || record.detectedVerse || 1,
+      endVerse: main.endVerse || main.startVerse || 1,
+      display: main.display || record.mainScriptureDisplay || `${record.detectedBook || '말씀'} ${record.detectedChapter || 1}장`
+    };
   }, [record, cleanRawText]);
+
+  const isSunday = useMemo(
+    () => isSundayDate(record.date) || /주일/.test(`${record.title || ''} ${cleanRawText.slice(0, 200)}`),
+    [record.date, record.title, cleanRawText]
+  );
+
+  const mergedThanksDecls = useMemo(() => {
+    return Array.from(new Set([...(record.thanksDeclarations || []), ...(savedThanksDecls || [])].filter((s) => s && s.trim())));
+  }, [record.thanksDeclarations, savedThanksDecls]);
 
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
   const subBg = isDark ? 'bg-[#20242E]' : 'bg-[#F1F3F6]';
@@ -517,24 +633,35 @@ const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVer
   const textMain = isDark ? 'text-[#F8FAFC]' : 'text-[#191F28]';
   const textSub = isDark ? 'text-[#94A3B8]' : 'text-[#64748B]';
 
+  const handleSubmitDecl = () => {
+    const clean = declInput.trim();
+    if (!clean) return;
+    if (onSaveThanksDecl) onSaveThanksDecl(record.date, clean);
+    setDeclInput('');
+    setIsAddingDecl(false);
+  };
+
   return (
     <article className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} text-left space-y-2.5`}>
       <div className={`flex justify-between items-center pb-2 border-b ${borderClass} gap-2`}>
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${subBg} ${textSub}`}>{record.date}</span>
+          <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${subBg} ${textSub}`}>
+            {record.date}{isSunday ? ' · 주일' : ''}
+          </span>
           <button
             type="button"
-            onClick={() => onNavigateVerse && onNavigateVerse(activeReference.book)}
-            className="px-2 py-0.5 rounded text-[11.5px] font-bold bg-[#2563EB]/10 text-[#2563EB] cursor-pointer"
+            onClick={() => onVersePopup && onVersePopup(activeReference.display)}
+            className="px-2 py-0.5 rounded text-[11.5px] font-bold bg-[#2563EB]/10 text-[#2563EB] cursor-pointer text-left"
+            title="설교 본문 말씀 보기"
           >
-            {activeReference.book} {activeReference.chapter}장
+            본문: {activeReference.display}
           </button>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => onOpenInterlinear && onOpenInterlinear(activeReference.book, activeReference.chapter, activeReference.verse)}
+            onClick={() => onOpenInterlinear && onOpenInterlinear(activeReference.book, activeReference.chapter, activeReference.verse, record.date)}
             className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[#0D9488]/10 text-[#0D9488] cursor-pointer"
           >
             원어 연동
@@ -542,7 +669,8 @@ const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVer
           <button
             type="button"
             onClick={() => {
-              navigator.clipboard.writeText(`[${record.date} 말씀 강해]\n본문: ${activeReference.book} ${activeReference.chapter}장\n제목: ${record.title}\n\n${cleanRawText}`);
+              const declStr = mergedThanksDecls.length > 0 ? `\n감사선포:\n${mergedThanksDecls.map((d, i) => `${i + 1}. ${d}`).join('\n')}` : '';
+              navigator.clipboard.writeText(`[${record.date} 말씀 강해]\n본문: ${activeReference.display}\n제목: ${record.title}${declStr}\n\n${cleanRawText}`);
               if (onCopyToast) onCopyToast('설교 전문이 복사되었습니다.');
             }}
             className={`p-1.5 rounded-lg ${subBg} ${textSub} hover:text-[#2563EB] cursor-pointer`}
@@ -553,18 +681,67 @@ const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVer
         </div>
       </div>
 
-      <h2 className={`text-[15.5px] font-bold leading-snug break-keep ${textMain}`}>
+      <h2 className={`text-[15.5px] font-bold leading-snug text-left break-keep ${textMain}`}>
         <HighlightedText text={record.title} searchHighlight={searchTerm} />
       </h2>
 
-      <div className="relative">
+      {/* 주일(일요일) 예배 감사선포 기록 블록 */}
+      {(isSunday || mergedThanksDecls.length > 0) && (
+        <div className={`p-3 rounded-xl border ${borderClass} ${subBg} text-left space-y-1.5`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-[#D97706]">주일 예배 감사선포 ({mergedThanksDecls.length})</span>
+            <button
+              type="button"
+              onClick={() => setIsAddingDecl((v) => !v)}
+              className="text-[11px] font-bold text-[#2563EB] cursor-pointer hover:underline"
+            >
+              {isAddingDecl ? '닫기' : '+ 감사선포 기록'}
+            </button>
+          </div>
+          {mergedThanksDecls.length > 0 ? (
+            <ul className="space-y-1 text-left">
+              {mergedThanksDecls.map((decl, idx) => (
+                <li key={idx} className={`text-[12.5px] leading-relaxed text-left break-keep ${textMain}`}>
+                  <span className="text-[#D97706] font-mono font-bold mr-1.5">{idx + 1}.</span>
+                  {decl}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !isAddingDecl && (
+              <p className={`text-[11.5px] ${textSub} text-left`}>주일 예배 시작 시 선포한 감사 고백을 기록해 두세요.</p>
+            )
+          )}
+          {isAddingDecl && (
+            <div className="flex gap-1.5 pt-1">
+              <input
+                type="text"
+                value={declInput}
+                onChange={(e) => setDeclInput(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handleSubmitDecl()}
+                placeholder="나는 ~을(를) 감사합니다..."
+                className={`flex-1 min-w-0 h-8 px-2.5 rounded-lg border text-[12px] outline-none select-text ${borderClass} ${surfaceBg} ${textMain}`}
+              />
+              <button
+                type="button"
+                onClick={handleSubmitDecl}
+                className="px-3 h-8 rounded-lg bg-[#D97706] text-white text-[11.5px] font-bold cursor-pointer shrink-0"
+              >
+                저장
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="relative text-left">
         <div className={!isExpanded && isLongText ? 'max-h-[168px] overflow-hidden' : ''}>
           <SermonContentParser
             text={cleanRawText}
             searchTerm={searchTerm}
             isDark={isDark}
             onVerseClick={onVersePopup}
-            onOpenInterlinear={onOpenInterlinear}
+            onOpenInterlinear={(b, c, v) => onOpenInterlinear && onOpenInterlinear(b, c, v, record.date)}
             activeReference={activeReference}
           />
         </div>
@@ -581,6 +758,27 @@ const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVer
         >
           {isExpanded ? <><ChevronUp className="w-4 h-4" /> 접기</> : <><ChevronDown className="w-4 h-4" /> 전체 읽기</>}
         </button>
+      )}
+
+      {/* 이 설교에 등록된 원어 단어카드 칩 */}
+      {savedWordCards.length > 0 && (
+        <div className={`pt-2 border-t ${borderClass} space-y-1.5 text-left`}>
+          <span className="text-[10.5px] font-bold text-[#0D9488] block">등록된 원어 단어카드 ({savedWordCards.length})</span>
+          <div className="flex flex-wrap gap-1.5">
+            {savedWordCards.map((wc) => (
+              <button
+                key={wc.id}
+                type="button"
+                onClick={() => onInspectWordCard && onInspectWordCard(wc)}
+                className={`px-2 py-1 rounded-lg border ${borderClass} ${subBg} text-[11.5px] flex items-center gap-1.5 cursor-pointer hover:border-[#0D9488] text-left`}
+              >
+                <span className="font-bold text-[#0D9488]">{wc.inflected}</span>
+                <span className={`font-semibold ${textMain}`}>{wc.kor}</span>
+                <span className={`text-[10px] font-mono ${textSub}`}>{wc.strongs}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {record.tags && record.tags.length > 0 && (
@@ -604,7 +802,7 @@ const SermonCard = ({ record, searchTerm, onNavigateVerse, setSelectedTag, onVer
 };
 
 // 원어 성경 인라인 연동 팝업 모달
-const InterlinearQuickModal = ({ target, onClose, onJumpStudio, getBibleText, isDark }) => {
+const InterlinearQuickModal = ({ target, onClose, onJumpStudio, getBibleText, isDark, savedWordCards = [], onRegisterWordCard }) => {
   const [words, setWords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -713,34 +911,72 @@ const InterlinearQuickModal = ({ target, onClose, onJumpStudio, getBibleText, is
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" dir={isOT ? 'rtl' : 'ltr'}>
-              {words.map((w, wIdx) => (
-                <div
-                  key={w.id || wIdx}
-                  onClick={() => speakWord(w.original_word)}
-                  className={`p-2.5 rounded-xl border ${borderClass} ${subBg} flex flex-col justify-between cursor-pointer hover:border-[#2563EB]`}
-                >
-                  <div className={isOT ? 'text-right' : 'text-left'}>
-                    <div className="flex items-center justify-between gap-1">
-                      <span style={originalFontStyle} className="text-[19px] font-bold truncate">
-                        {w.original_word}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-left">
+              {words.map((w, wIdx) => {
+                const strongsCode = w.strongs_id || '';
+                const isRegistered = savedWordCards.some(
+                  (c) => (strongsCode && c.strongs === strongsCode) || c.inflected === w.original_word
+                );
+                return (
+                  <div
+                    key={w.id || wIdx}
+                    onClick={() => speakWord(w.original_word)}
+                    className={`p-2.5 rounded-xl border ${borderClass} ${subBg} flex flex-col justify-between cursor-pointer hover:border-[#2563EB] text-left`}
+                  >
+                    <div className="text-left">
+                      <div className="flex items-center justify-between gap-1">
+                        <span style={{ ...originalFontStyle, direction: 'ltr' }} className="text-[19px] font-bold truncate">
+                          {w.original_word}
+                        </span>
+                        <Volume2 className={`w-3.5 h-3.5 ${textSub} shrink-0`} />
+                      </div>
+                      <span className={`text-[10.5px] font-mono ${textSub} block mt-0.5 truncate`}>
+                        {w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : ''}
                       </span>
-                      <Volume2 className={`w-3.5 h-3.5 ${textSub} shrink-0`} />
                     </div>
-                    <span className={`text-[10.5px] font-mono ${textSub} block mt-0.5 truncate`} dir="ltr">
-                      {w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : ''}
-                    </span>
-                  </div>
-                  <div className={`my-1.5 border-t ${borderClass}`} />
-                  <div className="text-left" dir="ltr">
-                    <div className="flex justify-between items-baseline gap-1">
-                      <span className="font-bold text-[12.5px] text-[#0D9488] truncate">{w.korean_trans || w.gloss || '원어 어휘'}</span>
-                      <span className={`text-[10px] font-mono ${textSub} shrink-0`}>{w.strongs_id}</span>
+                    <div className={`my-1.5 border-t ${borderClass}`} />
+                    <div className="text-left space-y-1.5">
+                      <div>
+                        <div className="flex justify-between items-baseline gap-1">
+                          <span className="font-bold text-[12.5px] text-[#0D9488] truncate">{w.korean_trans || w.gloss || '원어 어휘'}</span>
+                          <span className={`text-[10px] font-mono ${textSub} shrink-0`}>{strongsCode}</span>
+                        </div>
+                        <span className={`text-[10.5px] ${textSub} block truncate mt-0.5`}>{w.grammar}</span>
+                      </div>
+                      {onRegisterWordCard && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onRegisterWordCard(
+                              {
+                                id: `wc_${Date.now()}_${wIdx}`,
+                                strongs: strongsCode,
+                                inflected: w.original_word || '',
+                                lemma: w.lemma || w.original_word || '',
+                                kor: w.korean_trans || w.gloss || '원어 어휘',
+                                eng: w.gloss || '',
+                                grammar: w.grammar || '',
+                                isOT,
+                                ref: `${target.book} ${target.chapter}:${target.verse}`,
+                                sermonDate: target.sermonDate || ''
+                              },
+                              target.sermonDate
+                            );
+                          }}
+                          className={`w-full py-1 rounded-lg text-[10.5px] font-bold cursor-pointer transition-colors ${
+                            isRegistered
+                              ? 'bg-[#0D9488] text-white'
+                              : 'bg-[#2563EB]/12 text-[#2563EB] hover:bg-[#2563EB] hover:text-white'
+                          }`}
+                        >
+                          {isRegistered ? '단어카드 등록됨 ✓' : '+ 단어카드 등록'}
+                        </button>
+                      )}
                     </div>
-                    <span className={`text-[10.5px] ${textSub} block truncate mt-0.5`}>{w.grammar}</span>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -838,6 +1074,97 @@ export default function SermonArchiveAnalytics({
   const [popupVerseText, setPopupVerseText] = useState('');
   const [interlinearTarget, setInterlinearTarget] = useState(null);
   const [weekDetailModal, setWeekDetailModal] = useState(null);
+  const [inspectedWordCard, setInspectedWordCard] = useState(null);
+
+  const [customThanksDecls, setCustomThanksDecls] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sermon_thanks_declarations_v1') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [sermonWordCardsMap, setSermonWordCardsMap] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('sermon_word_cards_v1') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+
+  const handleSaveThanksDecl = useCallback(
+    (targetDate, text) => {
+      if (!targetDate || !text) return;
+      setCustomThanksDecls((prev) => {
+        const cur = Array.isArray(prev[targetDate]) ? prev[targetDate] : [];
+        if (cur.includes(text)) return prev;
+        const next = { ...prev, [targetDate]: [...cur, text] };
+        try {
+          localStorage.setItem('sermon_thanks_declarations_v1', JSON.stringify(next));
+        } catch (_) {}
+        return next;
+      });
+      if (typeof updateDay === 'function') {
+        const dData = (dailyData && dailyData[targetDate]) || {};
+        const prevArr = Array.isArray(dData.thanksDeclarations) ? dData.thanksDeclarations.filter(Boolean) : [];
+        if (!prevArr.includes(text)) {
+          updateDay(targetDate, { ...dData, thanksDeclarations: [...prevArr, text] });
+        }
+      }
+      showToast('주일 감사선포가 저장되었습니다.');
+    },
+    [dailyData, updateDay, showToast]
+  );
+
+  const handleRegisterWordCard = useCallback(
+    (cardObj, targetDate) => {
+      const dateKey = targetDate || new Date().toISOString().split('T')[0];
+      setSermonWordCardsMap((prev) => {
+        const cur = Array.isArray(prev[dateKey]) ? prev[dateKey] : [];
+        if (cur.some((c) => (cardObj.strongs && c.strongs === cardObj.strongs) || c.inflected === cardObj.inflected)) {
+          showToast('이미 등록된 단어카드입니다.');
+          return prev;
+        }
+        const nextList = [cardObj, ...cur];
+        const nextMap = { ...prev, [dateKey]: nextList };
+        try {
+          localStorage.setItem('sermon_word_cards_v1', JSON.stringify(nextMap));
+          const diaryCards = JSON.parse(localStorage.getItem(`thanks_book_word_cards_${dateKey}`) || '[]');
+          const mergedDiary = [cardObj, ...(Array.isArray(diaryCards) ? diaryCards.filter((c) => c.inflected !== cardObj.inflected) : [])];
+          localStorage.setItem(`thanks_book_word_cards_${dateKey}`, JSON.stringify(mergedDiary));
+        } catch (_) {}
+        showToast(`[${cardObj.inflected}] 원어 단어카드가 등록되었습니다.`);
+        return nextMap;
+      });
+    },
+    [showToast]
+  );
+
+  const handleDeleteWordCard = useCallback(
+    (cardObj) => {
+      const dateKey = cardObj?.sermonDate;
+      if (!dateKey) {
+        setInspectedWordCard(null);
+        return;
+      }
+      setSermonWordCardsMap((prev) => {
+        const nextList = (prev[dateKey] || []).filter((c) => c.id !== cardObj.id);
+        const nextMap = { ...prev, [dateKey]: nextList };
+        try {
+          localStorage.setItem('sermon_word_cards_v1', JSON.stringify(nextMap));
+          const diaryCards = JSON.parse(localStorage.getItem(`thanks_book_word_cards_${dateKey}`) || '[]');
+          localStorage.setItem(
+            `thanks_book_word_cards_${dateKey}`,
+            JSON.stringify((Array.isArray(diaryCards) ? diaryCards : []).filter((c) => c.id !== cardObj.id))
+          );
+        } catch (_) {}
+        return nextMap;
+      });
+      setInspectedWordCard(null);
+      showToast('단어카드가 삭제되었습니다.');
+    },
+    [showToast]
+  );
 
   const [reportData, setReportData] = useState(() => {
     try {
@@ -903,9 +1230,14 @@ export default function SermonArchiveAnalytics({
     [setActiveScreen, onNavigateVerse]
   );
 
-  const handleOpenInterlinearModal = useCallback((book, chapter, verse) => {
+  const handleOpenInterlinearModal = useCallback((book, chapter, verse, sermonDate = '') => {
     const cleanBook = BIBLE_ABBREV_MAP[book] || book || '야고보서';
-    setInterlinearTarget({ book: cleanBook, chapter: Number(chapter) || 1, verse: Number(verse) || 1 });
+    setInterlinearTarget({
+      book: cleanBook,
+      chapter: Number(chapter) || 1,
+      verse: Number(verse) || 1,
+      sermonDate: sermonDate || ''
+    });
   }, []);
 
   const getBibleTextLocal = useCallback(
@@ -974,16 +1306,11 @@ export default function SermonArchiveAnalytics({
         const raw = sanitizeAndSplitSermonText(rawDirty);
         const title = (rec.title || rec.filename || `말씀 강해 ${index + 1}`).replace(/우리들\s*교회|좋은나무교회/g, '').trim();
 
-        let detectedBook = '기타 말씀';
-        let detectedChapter = 1;
-        let detectedVerse = 1;
-
-        const parsedRef = parseBibleReference(`${rec.main_scripture || ''} ${rec.verse || ''} ${title} ${raw.slice(0, 350)}`);
-        if (parsedRef) {
-          detectedBook = parsedRef.book;
-          detectedChapter = parsedRef.chapter;
-          detectedVerse = parsedRef.startVerse;
-        }
+        const mainRef = extractMainScripture(rec, title, raw);
+        const detectedBook = mainRef.book || '기타 말씀';
+        const detectedChapter = mainRef.chapter || 1;
+        const detectedVerse = mainRef.startVerse || 1;
+        const mainScriptureDisplay = mainRef.display || `${detectedBook} ${detectedChapter}장`;
 
         const tags = (rec.tags && rec.tags.length > 0 ? rec.tags : ['말씀묵상']).filter((tg) => tg !== '말씀묵상');
         const date = extractStandardDate(rec, title, raw);
@@ -1011,7 +1338,15 @@ export default function SermonArchiveAnalytics({
           year,
           weekNum,
           preacher: rec.preacher ? rec.preacher.replace(/우리들\s*교회|좋은나무교회/g, '').trim() : '말씀 강해',
-          mappedVerse: rec.mappedVerse || `${detectedBook} ${detectedChapter}:${detectedVerse}`,
+          mainRef,
+          mainScriptureDisplay,
+          mappedVerse: mainScriptureDisplay,
+          thanksDeclarations: Array.from(
+            new Set([
+              ...extractThanksDeclarationsFromRaw(raw),
+              ...(Array.isArray(dayData.thanksDeclarations) ? dayData.thanksDeclarations.filter((x) => x && x.trim()) : [])
+            ])
+          ),
           detectedBook,
           detectedChapter,
           detectedVerse,
@@ -1849,6 +2184,10 @@ export default function SermonArchiveAnalytics({
                       onOpenInterlinear={handleOpenInterlinearModal}
                       onCopyToast={showToast}
                       isDark={isDark}
+                      savedThanksDecls={customThanksDecls[record.date] || []}
+                      onSaveThanksDecl={handleSaveThanksDecl}
+                      savedWordCards={sermonWordCardsMap[record.date] || []}
+                      onInspectWordCard={setInspectedWordCard}
                     />
                   ))
                 )}
@@ -1934,7 +2273,7 @@ export default function SermonArchiveAnalytics({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-1.5">
                   <span className="px-2.5 py-0.5 rounded-md text-[12px] font-bold bg-[#2563EB]/10 text-[#2563EB]">
-                    {sermonPopup.detectedBook} {sermonPopup.detectedChapter || 1}장
+                    본문: {sermonPopup.mainScriptureDisplay || `${sermonPopup.detectedBook} ${sermonPopup.detectedChapter || 1}장`}
                   </span>
                   {(sermonPopup.theoTags || []).map((tag, idx) => (
                     <span key={idx} className={`px-2 py-0.5 rounded-md text-[11px] font-medium ${subBg} ${textSub}`}>
@@ -1945,7 +2284,7 @@ export default function SermonArchiveAnalytics({
                 <button
                   type="button"
                   onClick={() => {
-                    handleOpenInterlinearModal(sermonPopup.detectedBook, sermonPopup.detectedChapter || 1, sermonPopup.detectedVerse || 1);
+                    handleOpenInterlinearModal(sermonPopup.detectedBook, sermonPopup.detectedChapter || 1, sermonPopup.detectedVerse || 1, sermonPopup.date);
                     setSermonPopup(null);
                   }}
                   className="px-3 py-1 rounded-lg text-[11.5px] font-bold bg-[#0D9488] text-white cursor-pointer"
@@ -2018,7 +2357,71 @@ export default function SermonArchiveAnalytics({
           onJumpStudio={(b, c, v, reopen) => handleJumpToInterlinear(b, c, v, reopen)}
           getBibleText={getBibleTextLocal}
           isDark={isDark}
+          savedWordCards={sermonWordCardsMap[interlinearTarget.sermonDate] || []}
+          onRegisterWordCard={handleRegisterWordCard}
         />
+      )}
+
+      {/* 등록된 원어 단어카드 상세 팝업 */}
+      {inspectedWordCard && (
+        <div
+          onClick={() => setInspectedWordCard(null)}
+          className="fixed inset-0 z-[1250] bg-black/60 flex items-center justify-center p-4 select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-4 space-y-3 shadow-2xl text-left`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11.5px] font-mono font-bold text-[#0D9488]">
+                {inspectedWordCard.strongs} · {inspectedWordCard.ref}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      if (!('speechSynthesis' in window)) return;
+                      window.speechSynthesis.cancel();
+                      const u = new SpeechSynthesisUtterance(String(inspectedWordCard.inflected || '').replace(/[\u0591-\u05AF]/g, ''));
+                      u.lang = inspectedWordCard.isOT ? 'he-IL' : 'el-GR';
+                      u.rate = 0.85;
+                      window.speechSynthesis.speak(u);
+                    } catch (_) {}
+                  }}
+                  className={`p-1.5 rounded-lg ${subBg} cursor-pointer`}
+                  title="원어 발음 듣기"
+                >
+                  <Volume2 className="w-4 h-4 text-[#2563EB]" />
+                </button>
+                <button type="button" onClick={() => setInspectedWordCard(null)} className={`p-1.5 rounded-lg ${subBg} cursor-pointer`}>
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className={`p-3.5 rounded-xl border ${borderClass} ${subBg} text-left space-y-1`}>
+              <span className="text-[24px] font-bold block">{inspectedWordCard.inflected}</span>
+              <span className="text-[15px] font-bold text-[#0D9488] block">
+                {inspectedWordCard.kor}{inspectedWordCard.eng ? ` (${inspectedWordCard.eng})` : ''}
+              </span>
+            </div>
+
+            <div className={`p-3 rounded-xl border ${borderClass} text-[12.5px] space-y-1 text-left`}>
+              <p><span className={textSub}>원형: </span><b>{inspectedWordCard.lemma}</b></p>
+              {inspectedWordCard.grammar && <p><span className={textSub}>문법: </span>{inspectedWordCard.grammar}</p>}
+              {inspectedWordCard.sermonDate && <p><span className={textSub}>연결 일자: </span><span className="font-mono">{inspectedWordCard.sermonDate}</span></p>}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleDeleteWordCard(inspectedWordCard)}
+              className="w-full py-2 rounded-xl border border-rose-500/30 text-rose-500 text-[12px] font-bold cursor-pointer"
+            >
+              이 단어카드 삭제
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

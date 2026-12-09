@@ -939,11 +939,22 @@ export default function PositionLab({ currentUserName = '정신동' }) {
           .from('active_mission_session')
           .upsert(sessionPayload, { onConflict: 'id' });
 
+        if (!nextStatus) {
+          await supabase.from('mission_dispatch_status').upsert({
+            id: 1,
+            partner_status: 'idle',
+            partner_quick_reply: null,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' }).catch(() => {});
+          setPartnerStatus('unread');
+          setPartnerAuthPhoto(null);
+        }
+
         if (sessionError) {
           alert('발령 상태 저장 오류: ' + sessionError.message);
           setIsMissionActiveOnPartnerPhone(!nextStatus);
         } else {
-          alert(nextStatus ? `🔥 상대방 폰으로 [${targetMission.title}] 실전 지령이 즉시 발령되었습니다!` : '지령이 비활성화되었습니다.');
+          alert(nextStatus ? `🔥 상대방 폰으로 [${targetMission.title}] 실전 지령이 즉시 발령되었습니다!` : '⏹️ 지령이 즉시 회수되어 모하나 화면에서도 사라졌습니다.');
         }
       } catch (e) {
         alert('상태 반영 오류: ' + e.message);
@@ -1029,6 +1040,11 @@ export default function PositionLab({ currentUserName = '정신동' }) {
       '모하나 보지 안에 정액 싸게 해달라고 지금 당장 목소리 높여서 애원해'
     ];
   }, [activeLeaderTab]);
+
+  // 🛡️ 오직 소유자(정신동)에게만 연구소 UI 렌더링 허용
+  if (!isOwner) {
+    return null;
+  }
 
   if (panicMode) {
     return (

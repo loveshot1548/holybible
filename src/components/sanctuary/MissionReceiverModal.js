@@ -445,6 +445,7 @@ export default function MissionReceiverModal({ currentUserName = '' }) {
       // 신동 님이 OFF 했거나 세션이 없으면 즉시 모달 닫기 및 초기화
       if (sessionErr || !sessionData || !sessionData.is_active) {
         setShowModal(false);
+        setPanicMode(false);
         setSession(null);
         setIsAccepted(false);
         setTimeLeft(null);
@@ -596,11 +597,14 @@ export default function MissionReceiverModal({ currentUserName = '' }) {
         schema: 'public', 
         table: 'active_mission_session' 
       }, (payload) => {
-        if (payload.new && payload.new.is_active === false) {
+        if (payload.eventType === 'DELETE' || (payload.new && payload.new.is_active === false)) {
           setShowModal(false);
+          setPanicMode(false);
           setSession(null);
           setIsAccepted(false);
           setTimeLeft(null);
+          lastSessionTimestampRef.current = null;
+          manuallyDismissedAtRef.current = null;
           releaseWakeLock();
         } else {
           manuallyDismissedAtRef.current = null;
@@ -835,7 +839,7 @@ export default function MissionReceiverModal({ currentUserName = '' }) {
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[90vw] max-w-[420px] h-[300px] rounded-full bg-rose-600/25 blur-[100px] animate-pulse" />
       </div>
 
-      <div className="relative w-full max-w-[410px] h-[85vh] rounded-[32px] bg-gradient-to-b from-[#160408] via-[#0A0204] to-[#050102] border-2 border-rose-600 shadow-[0_0_60px_rgba(244,63,94,0.6)] flex flex-col gap-3.5 animate-fade-in-up overflow-hidden">
+      <div className="relative w-full max-w-[410px] h-[88dvh] max-h-[760px] rounded-[28px] bg-gradient-to-b from-[#160408] via-[#0A0204] to-[#050102] border-2 border-rose-600 shadow-[0_0_60px_rgba(244,63,94,0.6)] flex flex-col gap-3.5 animate-fade-in-up overflow-hidden">
         
         {/* 상단 헤더 */}
         <div className="flex items-center justify-between border-b border-rose-900/60 pb-3 p-6 shrink-0 bg-black/50 z-20">
@@ -951,7 +955,7 @@ export default function MissionReceiverModal({ currentUserName = '' }) {
         </div>
 
         {/* 하단 제어 버튼 */}
-        <div className="p-4 bg-black border-t border-white/10 shrink-0 flex items-center justify-between z-20">
+        <div className="p-4 pb-[max(16px,env(safe-area-inset-bottom))] bg-black border-t border-white/10 shrink-0 flex items-center justify-between z-20">
           {!isAccepted ? (
             <button
               onClick={handleAcceptMission}

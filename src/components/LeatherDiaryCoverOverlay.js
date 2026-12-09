@@ -205,6 +205,7 @@ const INDEX_TABS = [
 export default function LeatherDiaryCoverOverlay({
   isOpen,
   onClose,
+  onOpenFullDiary,
   date,
   setDate,
   currDay,
@@ -1170,8 +1171,17 @@ export default function LeatherDiaryCoverOverlay({
                       <button
                         type="button"
                         onClick={() => {
-                          handleCloseCover();
-                          setActiveScreen && setActiveScreen('diary');
+                          if (hideToday) {
+                            try {
+                              localStorage.setItem('gtc_diary_cover_hide_date', date);
+                            } catch (_) {}
+                          }
+                          if (typeof onOpenFullDiary === 'function') {
+                            onOpenFullDiary();
+                          } else {
+                            onClose();
+                            setActiveScreen && setActiveScreen('diary');
+                          }
                         }}
                         className="px-4 py-2 rounded-lg bg-[#18181B] hover:bg-[#27272A] text-white text-[12px] font-bold cursor-pointer"
                       >
@@ -1198,8 +1208,17 @@ export default function LeatherDiaryCoverOverlay({
                     key={tab.id}
                     type="button"
                     onClick={() => {
-                      handleCloseCover();
-                      setActiveScreen && setActiveScreen(tab.id);
+                      if (tab.id === 'diary' && typeof onOpenFullDiary === 'function') {
+                        if (hideToday) {
+                          try {
+                            localStorage.setItem('gtc_diary_cover_hide_date', date);
+                          } catch (_) {}
+                        }
+                        onOpenFullDiary();
+                      } else {
+                        handleCloseCover();
+                        setActiveScreen && setActiveScreen(tab.id);
+                      }
                     }}
                     style={{ backgroundColor: tab.color }}
                     className="w-5 sm:w-6 py-2.5 sm:py-3 rounded-r-md text-white font-bold text-[9px] sm:text-[10px] shadow-sm hover:w-7 transition-all cursor-pointer flex items-center justify-center"

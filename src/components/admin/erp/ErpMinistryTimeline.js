@@ -238,8 +238,15 @@ export default function ErpMinistryTimeline() {
   const [ledgerDeptSpendMap, setLedgerDeptSpendMap] = useState({});
   const [viewMode, setViewMode] = useState('gantt'); // 'gantt' | 'kanban' | 'feed' | 'dday'
   const [scaleDays, setScaleDays] = useState(60);
-  const [showKpiStrip, setShowKpiStrip] = useState(true);
-  const [mobileGanttMode, setMobileGanttMode] = useState('split');
+  const [showKpiStrip, setShowKpiStrip] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [showFilterBar, setShowFilterBar] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [mobileGanttMode, setMobileGanttMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'cards' : 'split'
+  );
 
   const [filterDept, setFilterDept] = useState('ALL');
   const [filterPriority, setFilterPriority] = useState('ALL');
@@ -997,56 +1004,79 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* 1. 상단 에디토리얼 헤더 */}
-      <div className="px-4 sm:px-6 py-3 border-b border-zinc-200/90 flex flex-wrap justify-between items-center gap-2.5 bg-white shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex items-center gap-2 text-zinc-400 font-bold text-xs sm:text-[13px] whitespace-nowrap">
-            <span className="px-2 py-0.5 rounded-md bg-zinc-900 text-white font-mono text-[10px] font-black tracking-wider">
-              RAPPORT WBS
+      {/* 1. 모바일 최적화 초슬림 헤더 */}
+      <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-zinc-200/90 flex flex-col gap-2 bg-white shrink-0">
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <span className="px-1.5 sm:px-2 py-0.5 rounded-md bg-zinc-900 text-white font-mono text-[9.5px] sm:text-[10px] font-black tracking-wider shrink-0">
+              WBS
             </span>
-            <span className="hidden sm:inline">사역 본부</span>
-            <span className="hidden sm:inline">/</span>
-            <span className="text-zinc-900 font-black">사역 로드맵 &amp; 공정 관제</span>
+            <span className="text-zinc-900 font-black text-[13px] sm:text-[14px] truncate">사역 로드맵 &amp; 공정 관제</span>
+            <span className="hidden md:inline text-[11px] font-mono text-zinc-400">
+              ({metrics.avgProgress}% · {metrics.total}건)
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowKpiStrip(v => !v)}
+              className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold cursor-pointer whitespace-nowrap ${
+                showKpiStrip ? 'bg-zinc-900 text-white border-zinc-900' : 'border-zinc-200 bg-white text-zinc-600'
+              }`}
+            >
+              지표 {showKpiStrip ? '접기' : '보기'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowFilterBar(v => !v)}
+              className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold cursor-pointer whitespace-nowrap ${
+                showFilterBar ? 'bg-zinc-900 text-white border-zinc-900' : 'border-zinc-200 bg-white text-zinc-600'
+              }`}
+            >
+              필터
+            </button>
             <button
               type="button"
               onClick={exportTimelineCSV}
-              className="px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-2xs"
+              className="hidden sm:flex px-2.5 py-1 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700 font-bold text-[11px] items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <SvgDownload /> <span className="hidden sm:inline">CSV</span>
+              <SvgDownload /> <span>CSV</span>
             </button>
             <button
               type="button"
               onClick={handleCopyRapportSummary}
-              className="px-2.5 py-1 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="hidden sm:flex px-2.5 py-1 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-zinc-700 font-bold text-[11px] items-center gap-1 cursor-pointer whitespace-nowrap"
             >
-              <SvgCopy /> <span className="hidden sm:inline">브리핑 복사</span>
+              <SvgCopy /> <span>브리핑</span>
             </button>
             <button
               type="button"
-              onClick={() => setShowKpiStrip(!showKpiStrip)}
-              className="px-2 py-1 rounded-lg border border-zinc-200 bg-white text-zinc-500 hover:text-zinc-900 text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
+              onClick={() => {
+                setForm(createInitialForm());
+                setShowCreateModal(true);
+              }}
+              className="px-2.5 sm:px-3.5 py-1 sm:py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-lg sm:rounded-xl text-[11px] sm:text-[11.5px] shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              {showKpiStrip ? '지표 접기' : '지표 열기'}
+              <SvgPlus /> <span>신규</span>
             </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
-          <div className="flex bg-zinc-100 p-0.5 rounded-xl border border-zinc-200/80 text-[11px] font-bold overflow-x-auto hide-scrollbar">
+        {/* 뷰 스위처 1행 컴팩트 바 */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-1 sm:flex-initial bg-zinc-100 p-0.5 rounded-xl border border-zinc-200/80 text-[11px] font-bold overflow-x-auto hide-scrollbar">
             {[
               { id: 'gantt', label: '타임라인' },
-              { id: 'kanban', label: '칸반 보드' },
-              { id: 'feed', label: 'WBS 테이블' },
-              { id: 'dday', label: 'D-Day 관제' }
+              { id: 'kanban', label: '칸반' },
+              { id: 'feed', label: 'WBS' },
+              { id: 'dday', label: 'D-Day' }
             ].map(v => (
               <button
                 key={v.id}
                 type="button"
                 onClick={() => setViewMode(v.id)}
-                className={`px-2.5 sm:px-3 py-1.5 rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                className={`flex-1 sm:flex-initial px-2.5 sm:px-3 py-1 rounded-lg transition-all whitespace-nowrap cursor-pointer ${
                   viewMode === v.id ? 'bg-white text-zinc-950 shadow-2xs font-black' : 'text-zinc-500 hover:text-zinc-800'
                 }`}
               >
@@ -1055,16 +1085,15 @@ export default function ErpMinistryTimeline() {
             ))}
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setForm(createInitialForm());
-              setShowCreateModal(true);
-            }}
-            className="px-3.5 py-1.5 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-xl text-[11.5px] shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <SvgPlus /> <span>신규 수립</span>
-          </button>
+          {viewMode === 'gantt' && (
+            <button
+              type="button"
+              onClick={() => setMobileGanttMode(prev => (prev === 'cards' ? 'split' : 'cards'))}
+              className="sm:hidden px-2.5 py-1 rounded-lg border border-zinc-300 bg-white text-zinc-800 font-bold text-[10.5px] cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {mobileGanttMode === 'cards' ? '차트 보기' : '카드 보기'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -1134,8 +1163,9 @@ export default function ErpMinistryTimeline() {
         </div>
       )}
 
-      {/* 3. 필터 바 */}
-      <div className="px-4 sm:px-6 py-2 bg-zinc-50 border-b border-zinc-200/90 flex flex-wrap justify-between items-center gap-2 shrink-0 text-[11.5px]">
+      {/* 3. 필터 바 (모바일 토글형으로 공간 절약) */}
+      {showFilterBar && (
+      <div className="px-3 sm:px-6 py-2 bg-zinc-50 border-b border-zinc-200/90 flex flex-wrap justify-between items-center gap-2 shrink-0 text-[11.5px]">
         <div className="flex items-center gap-1.5 flex-wrap">
           <select
             value={filterDept}
@@ -1178,15 +1208,7 @@ export default function ErpMinistryTimeline() {
             </div>
           )}
 
-          {viewMode === 'gantt' && (
-            <button
-              type="button"
-              onClick={() => setMobileGanttMode(prev => (prev === 'split' ? 'cards' : 'split'))}
-              className="sm:hidden px-2.5 py-1 rounded-lg bg-zinc-900 text-white font-black text-[10.5px] cursor-pointer whitespace-nowrap"
-            >
-              {mobileGanttMode === 'split' ? '카드형으로 보기' : '간트차트로 보기'}
-            </button>
-          )}
+
         </div>
 
         <div className="relative flex-1 sm:flex-initial sm:w-64 min-w-[160px]">
@@ -1205,10 +1227,11 @@ export default function ErpMinistryTimeline() {
           )}
         </div>
       </div>
+      )}
 
       {/* 4-A. [메인 뷰 1] 타임라인 */}
       {viewMode === 'gantt' && (
-        <div className="flex-1 overflow-x-auto overflow-y-auto bg-white relative hide-scrollbar">
+        <div className="flex-1 overflow-x-auto overflow-y-auto overscroll-contain bg-white relative hide-scrollbar">
           {mobileGanttMode === 'cards' ? (
             <div className="sm:hidden p-3 space-y-4 pb-20">
               {PHASES.map(phaseName => {
@@ -1260,9 +1283,24 @@ export default function ErpMinistryTimeline() {
                             <div className="w-full h-5 rounded-full border p-0.5 flex items-center relative overflow-hidden bg-zinc-50 border-zinc-200">
                               <div className={`h-full rounded-full transition-all ${theme.bar}`} style={{ width: `${Math.max(12, p.progress)}%` }} />
                               <span className="absolute inset-0 flex items-center justify-center text-[10px] font-mono font-black text-zinc-800 tabular-nums">
-                                공정률 {p.progress}%
+                                공정률 {p.progress}% · WBS {(p.subtasks || []).filter(s => s.completed).length}/{(p.subtasks || []).length}
                               </span>
                             </div>
+                            {(p.subtasks || []).length > 0 && (
+                              <div className="pt-1 space-y-1 border-t border-zinc-100" onClick={e => e.stopPropagation()}>
+                                {(p.subtasks || []).slice(0, 3).map(st => (
+                                  <label key={st.id} className="flex items-center gap-2 text-[11px] font-semibold text-zinc-700 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={st.completed}
+                                      onChange={() => handleToggleSubtask(p.id, st.id)}
+                                      className="w-3.5 h-3.5 rounded accent-zinc-900 shrink-0"
+                                    />
+                                    <span className={`truncate ${st.completed ? 'line-through text-zinc-400' : ''}`}>{st.title}</span>
+                                  </label>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         );
                       })
@@ -1275,7 +1313,7 @@ export default function ErpMinistryTimeline() {
 
           <div className={`${mobileGanttMode === 'cards' ? 'hidden sm:flex' : 'flex'} min-w-[720px] sm:min-w-[1080px] flex-col relative`}>
             <div className="flex border-b border-zinc-200 bg-zinc-50/95 text-[11px] font-mono sticky top-0 z-30 shadow-2xs">
-              <div className="w-[170px] sm:w-[330px] px-3 sm:px-5 py-2.5 font-black text-zinc-500 uppercase tracking-wider border-r border-zinc-200 shrink-0 font-sans flex items-center justify-between bg-zinc-50 sticky left-0 z-40 whitespace-nowrap">
+              <div className="w-[148px] sm:w-[310px] px-3 sm:px-5 py-2.5 font-black text-zinc-500 uppercase tracking-wider border-r border-zinc-200 shrink-0 font-sans flex items-center justify-between bg-zinc-50 sticky left-0 z-40 shadow-[2px_0_6px_rgba(0,0,0,0.04)] whitespace-nowrap">
                 <span className="truncate">사역 및 WBS 항목</span>
                 <span className="text-[10px] font-mono font-bold text-zinc-400 hidden sm:inline">D-Day</span>
               </div>
@@ -1318,7 +1356,7 @@ export default function ErpMinistryTimeline() {
 
                 return (
                   <div key={phaseName} className="flex flex-col">
-                    <div className="px-3 sm:px-5 py-2 bg-zinc-50/90 border-b border-zinc-200/80 flex items-center justify-between sticky top-[45px] z-20 backdrop-blur-xs whitespace-nowrap">
+                    <div className="px-3 sm:px-5 py-2 bg-zinc-100/90 border-b border-zinc-200 flex items-center justify-between whitespace-nowrap">
                       <div className="flex items-center gap-2 cursor-pointer" onClick={() => togglePhaseCollapse(phaseName)}>
                         <button type="button" className={`text-zinc-400 hover:text-zinc-700 transition-transform ${isCollapsed ? '-rotate-90' : ''}`}>
                           <SvgChevronDown />
@@ -1349,7 +1387,7 @@ export default function ErpMinistryTimeline() {
                               <React.Fragment key={p.id}>
                                 <div className={`flex items-stretch transition-colors min-h-[44px] group ${isDraggingThis ? 'bg-indigo-50/40' : 'hover:bg-zinc-50/60'}`}>
                                   <div
-                                    className="w-[170px] sm:w-[330px] px-3 sm:px-5 py-2 border-r border-zinc-200 shrink-0 flex items-center justify-between gap-1.5 cursor-pointer bg-white group-hover:bg-zinc-50/90 sticky left-0 z-20 whitespace-nowrap"
+                                    className="w-[148px] sm:w-[310px] px-3 sm:px-5 py-2 border-r border-zinc-200 shrink-0 flex items-center justify-between gap-1.5 cursor-pointer bg-white group-hover:bg-zinc-50 sticky left-0 z-20 shadow-[2px_0_6px_rgba(0,0,0,0.03)] whitespace-nowrap"
                                     onClick={() => setSelectedProject(p)}
                                   >
                                     <div className="flex items-center gap-1.5 min-w-0">
@@ -1427,7 +1465,7 @@ export default function ErpMinistryTimeline() {
                                   return (
                                     <div key={st.id || stIdx} className="flex items-stretch bg-zinc-50/40 hover:bg-zinc-50 transition-colors min-h-[32px]">
                                       <div
-                                        className="w-[170px] sm:w-[330px] pl-5 sm:pl-9 pr-3 sm:pr-5 py-1 border-r border-zinc-200 shrink-0 flex items-center justify-between gap-1.5 cursor-pointer bg-zinc-50/90 sticky left-0 z-20 whitespace-nowrap"
+                                        className="w-[148px] sm:w-[310px] pl-4 sm:pl-9 pr-3 sm:pr-5 py-1 border-r border-zinc-200 shrink-0 flex items-center justify-between gap-1.5 cursor-pointer bg-zinc-50 sticky left-0 z-20 shadow-[2px_0_6px_rgba(0,0,0,0.03)] whitespace-nowrap"
                                         onClick={() => setSelectedProject(p)}
                                       >
                                         <div className="flex items-center gap-1.5 min-w-0">

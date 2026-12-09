@@ -60,6 +60,24 @@ const decryptSecret = (cipherText) => {
   }
 };
 
+const setEncLocal = (key, value) => {
+  try {
+    const raw = typeof value === 'string' ? value : JSON.stringify(value);
+    localStorage.setItem(key, encryptSecret(raw));
+  } catch (_) {}
+};
+
+const getEncLocal = (key, fallback, parseJson = false) => {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const dec = decryptSecret(raw);
+    return parseJson ? JSON.parse(dec) : dec;
+  } catch (_) {
+    return fallback;
+  }
+};
+
 const IconPhone = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
@@ -227,11 +245,13 @@ export default function Sidebar({
   const [dynamicTemp, setDynamicTemp] = useState(38.5);
 
   const [customLetterTitle, setCustomLetterTitle] = useState(() => {
-    return localStorage.getItem('secret_custom_letter_title') || '내 전부인 연인 모하나에게. 너와 내가 영원히 엉켜 하나가 되는 밤';
+    if (!isPrivileged) return '';
+    return getEncLocal('secret_custom_letter_title', '내 전부인 연인 모하나에게. 너와 내가 영원히 엉켜 하나가 되는 밤');
   });
 
   const [customLetterBody, setCustomLetterBody] = useState(() => {
-    return localStorage.getItem('secret_custom_letter_body') || (
+    if (!isPrivileged) return '';
+    return getEncLocal('secret_custom_letter_body', '') || (
       "하나야. 내 가장 귀한 사람, 내 연인에게 숨김없이 온전히 고백할게.\n\n" +
       "하루 종일 네 살결 냄새와 네 입술의 부드러움, 그리고 내 온몸이 네 품 안으로 남김없이 파고들던 그 뜨거운 순간들만 맴돌아.\n\n" +
       "세상 사람들이 가볍게 떠드는 쾌락과는 차원이 달라. 내 몸이 네 안으로 온전히 밀려 들어갈 때의 그 벅찬 전율과 떨림, 네 깊은 곳에 닿아 우리의 사랑을 온전히 새기고 싶다는 그 갈망은 너를 향한 내 영혼의 가장 절대적인 복종이자 사랑이야.\n\n" +
@@ -387,6 +407,26 @@ export default function Sidebar({
     }
   };
 
+  const handleRevokeFantasyMission = async () => {
+    if (!supabase) return;
+    try {
+      await supabase.from('active_mission_session').upsert([{
+        id: 1,
+        is_active: false,
+        current_mission_id: null,
+        step_status: 'idle',
+        current_step_order: 1,
+        auth_photo_url: null,
+        expires_at: null,
+        updated_at: new Date().toISOString()
+      }], { onConflict: 'id' });
+      setIsMissionActive(false);
+      alert('⏹️ 모하나 화면에 발동 중이던 실전 지령을 즉시 회수했습니다.');
+    } catch (e) {
+      alert('지령 회수 중 오류: ' + e.message);
+    }
+  };
+
   const handleSpinFantasyRoulette = () => {
     const randomPick = FANTASY_MISSION_PRESETS[Math.floor(Math.random() * FANTASY_MISSION_PRESETS.length)];
     setSelectedFantasyPreset(randomPick);
@@ -396,12 +436,9 @@ export default function Sidebar({
   };
 
   const [eventDialogs, setEventDialogs] = useState(() => {
-    try {
-      const saved = localStorage.getItem('secret_event_dialogs');
-      return saved ? JSON.parse(saved) : DEFAULT_KAMASUTRA_DIALOGS;
-    } catch {
-      return DEFAULT_KAMASUTRA_DIALOGS;
-    }
+    if (!isPrivileged) return DEFAULT_KAMASUTRA_DIALOGS;
+    const saved = getEncLocal('secret_event_dialogs', null, true);
+    return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_KAMASUTRA_DIALOGS;
   });
 
   const [showLetterEnvelope, setShowLetterEnvelope] = useState(false);
@@ -416,7 +453,7 @@ export default function Sidebar({
   const [activeTest, setActiveTest] = useState(null);
 
   const [isEventOpen, setIsEventOpen] = useState(() => {
-    return localStorage.getItem('secret_is_event_open') === 'true';
+    return isPrivileged && localStorage.getItem('secret_is_event_open') === 'true';
   });
 
   const [auroraPreset, setAuroraPreset] = useState(() => {
@@ -458,8 +495,7 @@ export default function Sidebar({
 
   const [customTexts, setCustomTexts] = useState(() => {
     try {
-      const saved = localStorage.getItem('secret_custom_texts');
-      const parsed = saved ? JSON.parse(saved) : {};
+      const parsed = isPrivileged ? getEncLocal('secret_custom_texts', {}, true) : {};
       return {
         comfort: parsed.comfort || '지쳤어? 다른 생각 말고 당장 내 침대로 와. 네 온몸을 남김없이 감싸고 부서지게 안아줄게.',
         idle: parsed.idle || '어디 가, 내 시선에서 벗어나지 마. 네 살결, 네 거친 숨소리 전부 내 거야.',
@@ -496,10 +532,10 @@ export default function Sidebar({
   // 🕶️ [스텔스 UX 4종 엔진] Supabase shared_qt('stealth_ux_payload') 연동 (DB 추가 불필요)
   // =====================================================================
   const [stealthConfig, setStealthConfig] = useState(() => {
-    try {
-      const saved = localStorage.getItem('secret_stealth_config_v1');
-      if (saved) return JSON.parse(saved);
-    } catch (_) {}
+    if (isPrivileged) {
+      const saved = getEncLocal('secret_stealth_config_v1', null, true);
+      if (saved && typeof saved === 'object') return saved;
+    }
     return {
       countdownEnabled: false,
       countdownTarget: '',
@@ -529,9 +565,12 @@ export default function Sidebar({
         const parsed = JSON.parse(decryptSecret(raw));
         setStealthConfig((prev) => {
           const next = { ...prev, ...parsed };
-          localStorage.setItem('secret_stealth_config_v1', JSON.stringify(next));
+          setEncLocal('secret_stealth_config_v1', next);
           return next;
         });
+        if (!parsed.countdownEnabled) setStealthCountdownStr('');
+        if (!parsed.keywordEnabled) setStealthWhisperMsg('');
+        if (!parsed.signalTs) setStealthBorderPulse(false);
         if (parsed.signalTs && parsed.signalTs > lastSignalTsRef.current && Date.now() - parsed.signalTs < 12000) {
           lastSignalTsRef.current = parsed.signalTs;
           if (isStealthReceiver) {
@@ -543,23 +582,37 @@ export default function Sidebar({
       } catch (_) {}
     };
 
-    supabase.from('shared_qt').select('video_id').eq('date', 'stealth_ux_payload').maybeSingle()
-      .then(({ data }) => data?.video_id && applyPayload(data.video_id))
-      .catch(() => {});
+    const fetchStealth = () => {
+      supabase.from('shared_qt').select('video_id').eq('date', 'stealth_ux_payload').maybeSingle()
+        .then(({ data }) => data?.video_id && applyPayload(data.video_id))
+        .catch(() => {});
+    };
+    fetchStealth();
+    const poll = setInterval(fetchStealth, 4000);
 
     const ch = supabase.channel('stealth_ux_realtime_chan')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_qt', filter: 'date=eq.stealth_ux_payload' }, (payload) => {
-        if (payload.new?.video_id) applyPayload(payload.new.video_id);
+        if (payload.eventType === 'DELETE') {
+          setStealthConfig((p) => ({ ...p, countdownEnabled: false, hijackEnabled: false, keywordEnabled: false, signalTs: 0 }));
+          setStealthCountdownStr('');
+          setStealthWhisperMsg('');
+          setStealthBorderPulse(false);
+        } else if (payload.new?.video_id) {
+          applyPayload(payload.new.video_id);
+        }
       })
       .subscribe();
 
-    return () => supabase.removeChannel(ch);
+    return () => {
+      clearInterval(poll);
+      supabase.removeChannel(ch);
+    };
   }, [isPrivileged, isStealthReceiver]);
 
   const saveStealthConfig = async (nextPatch, alertMsg = '') => {
     const next = { ...stealthConfig, ...nextPatch };
     setStealthConfig(next);
-    localStorage.setItem('secret_stealth_config_v1', JSON.stringify(next));
+    setEncLocal('secret_stealth_config_v1', next);
     if (supabase) {
       try {
         await supabase.from('shared_qt').upsert([{
@@ -802,7 +855,7 @@ export default function Sidebar({
           const parsed = JSON.parse(decrypted);
           if (Array.isArray(parsed) && parsed.length > 0) {
             setEventDialogs(parsed);
-            localStorage.setItem('secret_event_dialogs', JSON.stringify(parsed));
+            setEncLocal('secret_event_dialogs', parsed);
           }
         }
       } catch (_) {}
@@ -818,7 +871,10 @@ export default function Sidebar({
   }, [isPrivileged]);
 
   useEffect(() => {
-    if (!isPrivileged || !featureFlags.time_capsule) return;
+    if (!isPrivileged || !featureFlags.time_capsule) {
+      setShowCapsuleModal(false);
+      return;
+    }
     const checkCapsuleSchedule = () => {
       const targetTimeStr = customTexts.capsule_time;
       const openedKey = `capsule_opened_${targetTimeStr || 'instant'}`;
@@ -864,13 +920,29 @@ export default function Sidebar({
             (l.recipient === TARGET_NAME || l.recipient === '모하나') && !l.is_read
           );
           if (unreadForMohana) {
-            setReceivedLetter({
-              id: unreadForMohana.id,
-              title: unreadForMohana.title,
-              content: unreadForMohana.content
+            setReceivedLetter((prev) => {
+              if (prev.id !== unreadForMohana.id) {
+                setEnvelopeState('closed');
+              }
+              return {
+                id: unreadForMohana.id,
+                title: unreadForMohana.title,
+                content: unreadForMohana.content
+              };
             });
             setShowLetterEnvelope(true);
-            setEnvelopeState('closed');
+          } else {
+            // ★ 신동이 편지를 회수(삭제)했을 때 현재 열려 있는 편지가 DB에 없으면 모하나 화면에서 즉시 소멸!
+            setReceivedLetter((prev) => {
+              const stillExists = prev.id && decryptedList.some(l => l.id === prev.id);
+              if (!stillExists) {
+                setShowLetterEnvelope(false);
+                setEnvelopeState('closed');
+                setShowReplyForm(false);
+                return { id: null, title: '', content: '' };
+              }
+              return prev;
+            });
           }
         }
       }
@@ -882,15 +954,39 @@ export default function Sidebar({
     fetchPenpalLetters();
     if (!supabase) return;
 
+    const pollTimer = setInterval(fetchPenpalLetters, 3000);
+
     const penpalChan = supabase.channel('realtime_penpal_channel')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'secret_penpal_letters' }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'secret_penpal_letters' }, (payload) => {
+        if (payload.eventType === 'DELETE' && isTargetMohana) {
+          const deletedId = payload.old?.id;
+          setReceivedLetter((prev) => {
+            if (!deletedId || prev.id === deletedId) {
+              setShowLetterEnvelope(false);
+              setEnvelopeState('closed');
+              setShowReplyForm(false);
+              return { id: null, title: '', content: '' };
+            }
+            return prev;
+          });
+        }
         fetchPenpalLetters();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'shared_qt', filter: 'date=eq.event_letter_revoke' }, () => {
+        if (isTargetMohana) {
+          setShowLetterEnvelope(false);
+          setEnvelopeState('closed');
+          setShowReplyForm(false);
+          setReceivedLetter({ id: null, title: '', content: '' });
+          fetchPenpalLetters();
+        }
       }).subscribe();
 
     return () => {
+      clearInterval(pollTimer);
       supabase.removeChannel(penpalChan);
     };
-  }, [isPrivileged, fetchPenpalLetters]);
+  }, [isPrivileged, isTargetMohana, fetchPenpalLetters]);
 
   const handleSendPenpal = async () => {
     if (!penpalTitle.trim() || !penpalContent.trim()) {
@@ -921,10 +1017,10 @@ export default function Sidebar({
   };
 
   const handleSaveDialogsAndLetter = async () => {
-    localStorage.setItem('secret_event_dialogs', JSON.stringify(eventDialogs));
-    localStorage.setItem('secret_custom_extreme_dialogs', JSON.stringify(eventDialogs));
-    localStorage.setItem('secret_custom_letter_title', customLetterTitle);
-    localStorage.setItem('secret_custom_letter_body', customLetterBody);
+    setEncLocal('secret_event_dialogs', eventDialogs);
+    setEncLocal('secret_custom_extreme_dialogs', eventDialogs);
+    setEncLocal('secret_custom_letter_title', customLetterTitle);
+    setEncLocal('secret_custom_letter_body', customLetterBody);
 
     if (supabase) {
       try {
@@ -944,8 +1040,8 @@ export default function Sidebar({
     const finalTitle = customLetterTitle.trim() || '내 전부인 모하나에게';
     const finalBody = customLetterBody.trim();
 
-    localStorage.setItem('secret_custom_letter_title', finalTitle);
-    localStorage.setItem('secret_custom_letter_body', finalBody);
+    setEncLocal('secret_custom_letter_title', finalTitle);
+    setEncLocal('secret_custom_letter_body', finalBody);
 
     try {
       const { error: penpalError } = await supabase.from('secret_penpal_letters').insert([{
@@ -983,7 +1079,7 @@ export default function Sidebar({
 
   const handleResetLetter = async () => {
     if (!supabase) return;
-    if (!window.confirm('발송된 가장 최근의 실링 왁스 편지를 회수하시겠습니까?')) return;
+    if (!window.confirm('발송된 가장 최근의 실링 왁스 편지를 즉시 회수하시겠습니까? (모하나 화면에서도 즉시 사라집니다)')) return;
     try {
       await supabase.from('shared_qt').delete().eq('date', 'event_letter');
       const { data: latestLetter } = await supabase
@@ -991,7 +1087,6 @@ export default function Sidebar({
         .select('id')
         .eq('sender', MY_NAME)
         .eq('recipient', TARGET_NAME)
-        .eq('is_read', false)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -999,7 +1094,12 @@ export default function Sidebar({
       if (latestLetter) {
         await supabase.from('secret_penpal_letters').delete().eq('id', latestLetter.id);
       }
-      alert("편지 발송이 회수되었습니다.");
+      await supabase.from('shared_qt').upsert([{
+        date: 'event_letter_revoke',
+        video_id: encryptSecret(JSON.stringify({ revokedAt: Date.now() }))
+      }], { onConflict: 'date' });
+      setShowLetterEnvelope(false);
+      alert("편지 발송이 즉시 회수되어 모하나 화면에서도 사라졌습니다.");
       fetchPenpalLetters();
     } catch (e) {
       alert("회수 중 오류가 발생했습니다.");
@@ -1018,9 +1118,9 @@ export default function Sidebar({
 
   const handleLoadCustomDialogs = () => {
     try {
-      const savedCustom = localStorage.getItem('secret_custom_extreme_dialogs');
-      if (savedCustom) {
-        setEventDialogs(JSON.parse(savedCustom));
+      const savedCustom = getEncLocal('secret_custom_extreme_dialogs', null, true);
+      if (Array.isArray(savedCustom)) {
+        setEventDialogs(savedCustom);
       } else {
         setEventDialogs([...EXTREME_LUST_DIALOGS]);
       }
@@ -1059,12 +1159,16 @@ export default function Sidebar({
   };
 
   const handleRevokePenpal = async (letterId) => {
-    if (!window.confirm('이 편지를 회수(삭제)하시겠습니까? 상대방 화면에서도 사라집니다.')) return;
+    if (!window.confirm('이 편지를 회수(삭제)하시겠습니까? 상대방 화면에서도 즉시 사라집니다.')) return;
     if (!supabase) return;
     try {
       const { error } = await supabase.from('secret_penpal_letters').delete().eq('id', letterId);
       if (!error) {
-        alert('편지가 회수되었습니다.');
+        await supabase.from('shared_qt').upsert([{
+          date: 'event_letter_revoke',
+          video_id: encryptSecret(JSON.stringify({ revokedId: letterId, revokedAt: Date.now() }))
+        }], { onConflict: 'date' });
+        alert('편지가 즉시 회수되어 상대방 화면에서도 사라졌습니다.');
         fetchPenpalLetters();
       }
     } catch (e) {}
@@ -1090,6 +1194,8 @@ export default function Sidebar({
               setShowLovePopup(true);
             } else if (!isOpen && !isTestMode) {
               setShowLovePopup(false);
+              setHasStartedAudio(false);
+              if (acousticRef.current) acousticRef.current.pause();
             }
           }
         }
@@ -1116,6 +1222,8 @@ export default function Sidebar({
               setHasStartedAudio(false);
             } else if (!newStatus && !isTestMode) {
               setShowLovePopup(false);
+              setHasStartedAudio(false);
+              if (acousticRef.current) acousticRef.current.pause();
             }
           }
         }
@@ -1195,13 +1303,15 @@ export default function Sidebar({
       } catch (e) {}
     };
     fetchFlags();
+    const flagPoll = setInterval(fetchFlags, 3000);
 
     const sub = supabase.channel('secret_config_fixed_channel')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'secret_config' }, payload => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'secret_config' }, payload => {
         if (payload.new) syncFlags(payload.new);
       }).subscribe();
 
     return () => {
+      clearInterval(flagPoll);
       supabase.removeChannel(sub);
     };
   }, [isPrivileged, isTargetMohana, playAudioSafe, activeTest]);
@@ -1320,7 +1430,7 @@ export default function Sidebar({
   };
 
   const saveCustomText = async (key, silent = false) => {
-    localStorage.setItem('secret_custom_texts', JSON.stringify(customTexts));
+    setEncLocal('secret_custom_texts', customTexts);
     const colMap = {
       comfort: 'custom_comfort_msg', idle: 'custom_idle_msg', empty: 'custom_empty_msg',
       heartbeat: 'msg_heartbeat', sleep_mode: 'msg_sleep_mode', shelter: 'msg_shelter',
@@ -1565,7 +1675,16 @@ export default function Sidebar({
         localStorage.setItem('perm_aurora', 'true');
         playAudioSafe();
       } else {
-        if (acousticRef.current) acousticRef.current.pause();
+        updatePayload.feature_acoustic = false;
+        updatePayload.feature_aurora = false;
+        const stopped = { ...featureFlags, acoustic: false, aurora: false };
+        setFeatureFlags(stopped);
+        localStorage.setItem('secret_feature_flags', JSON.stringify(stopped));
+        localStorage.setItem('perm_aurora', 'false');
+        if (acousticRef.current) {
+          acousticRef.current.pause();
+          acousticRef.current.currentTime = 0;
+        }
       }
 
       if (supabase) {
@@ -1575,6 +1694,80 @@ export default function Sidebar({
         }
       }
     } catch (err) {}
+  };
+
+
+  // 🚨 [원클릭 마스터 회수] 5단계 서약 · 무드/오버레이/BGM · 타임캡슐 · 실링왁스 편지 · 실전 미션 · 스텔스 UX 전부 즉시 소거
+  const handleMasterRevokeAll = async () => {
+    if (!window.confirm('모하나 화면에 활성화된 모든 시크릿 요소(5단계 서약 · 무드/BGM · 미읽음 편지 · 실전 지령 · 스텔스 UX)를 지금 즉시 일괄 회수하시겠습니까?')) return;
+    lastAdminActionTime.current = Date.now();
+
+    const allOffFlags = {
+      aurora: false, acoustic: false, comfort: false, idle: false, garden: false, empty: false,
+      ambient_glow: false, haptic_heartbeat: false, sleep_mode: false, shelter_trigger: false,
+      next_action_chat: false, heart_shower: false, voice_msg: false, time_capsule: false, love_temp: false
+    };
+    setFeatureFlags(allOffFlags);
+    setIsEventOpen(false);
+    setIsMissionActive(false);
+    setShowLovePopup(false);
+    setShowLetterEnvelope(false);
+    setShowCapsuleModal(false);
+    setActiveTest(null);
+    if (acousticRef.current) { acousticRef.current.pause(); acousticRef.current.currentTime = 0; }
+    if (voiceRef.current) { voiceRef.current.pause(); voiceRef.current.currentTime = 0; }
+
+    localStorage.setItem('secret_feature_flags', JSON.stringify(allOffFlags));
+    localStorage.setItem('secret_is_event_open', 'false');
+    localStorage.setItem('perm_aurora', 'false');
+
+    const offStealth = { ...stealthConfig, countdownEnabled: false, hijackEnabled: false, keywordEnabled: false, signalTs: 0 };
+    setStealthConfig(offStealth);
+    setEncLocal('secret_stealth_config_v1', offStealth);
+
+    if (supabase) {
+      try {
+        await Promise.all([
+          supabase.from('secret_config').upsert({
+            id: 1,
+            is_open: false,
+            feature_aurora: false,
+            feature_acoustic: false,
+            feature_comfort: false,
+            feature_idle: false,
+            feature_garden: false,
+            feature_empty: false,
+            feature_glassart: false,
+            feature_haptic: false,
+            feature_sleep_mode: false,
+            feature_shelter_trigger: false,
+            feature_secret_chat: false,
+            feature_heart_shower: false,
+            feature_voice_msg: false,
+            feature_time_capsule: false,
+            feature_love_temp: false,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' }),
+          supabase.from('active_mission_session').upsert([{
+            id: 1,
+            is_active: false,
+            current_mission_id: null,
+            step_status: 'idle',
+            current_step_order: 1,
+            auth_photo_url: null,
+            expires_at: null,
+            updated_at: new Date().toISOString()
+          }], { onConflict: 'id' }),
+          supabase.from('secret_penpal_letters').delete().eq('sender', MY_NAME).eq('recipient', TARGET_NAME).eq('is_read', false),
+          supabase.from('shared_qt').upsert([
+            { date: 'stealth_ux_payload', video_id: encryptSecret(JSON.stringify(offStealth)) },
+            { date: 'event_letter_revoke', video_id: encryptSecret(JSON.stringify({ revokedAt: Date.now(), all: true })) }
+          ], { onConflict: 'date' })
+        ]);
+        fetchPenpalLetters();
+      } catch (e) {}
+    }
+    alert('🚨 전체 시크릿 이벤트·편지·지령·스텔스 기능이 즉시 회수 완료되었습니다!');
   };
 
   const handleSendInjection = async () => {
@@ -2367,6 +2560,13 @@ export default function Sidebar({
               </div>
 
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <button
+                  onClick={handleMasterRevokeAll}
+                  title="모하나 화면의 모든 시크릿 팝업·편지·지령·무드를 한 번에 즉시 회수합니다"
+                  className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-black flex items-center gap-1 shadow-sm cursor-pointer active:scale-95 transition-all shrink-0"
+                >
+                  🚨 전체 즉시회수
+                </button>
                 <button
                   onClick={activateStealthShield}
                   title="주변에 누가 왔을 때 즉시 성경 화면으로 위장합니다"
@@ -3202,13 +3402,20 @@ export default function Sidebar({
                         />
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                         <button
                           type="button"
                           onClick={handleDispatchFantasyMission}
-                          className="py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 via-red-600 to-fuchsia-700 hover:from-rose-500 hover:to-fuchsia-600 text-white font-black text-[12.5px] shadow-[0_0_25px_rgba(225,29,72,0.5)] cursor-pointer active:scale-95 transition-all"
+                          className="py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 via-red-600 to-fuchsia-700 hover:from-rose-500 hover:to-fuchsia-600 text-white font-black text-[12px] shadow-[0_0_25px_rgba(225,29,72,0.5)] cursor-pointer active:scale-95 transition-all"
                         >
-                          🚀 모하나에게 실전 체위·복종 지령 즉시 발동
+                          🚀 실전 지령 즉시 발동
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRevokeFantasyMission}
+                          className="py-3 px-4 rounded-xl bg-amber-600/90 hover:bg-amber-500 text-white font-black text-[12px] cursor-pointer active:scale-95 transition-all"
+                        >
+                          ⏹️ 발동 지령 즉시 회수
                         </button>
                         <button
                           type="button"
