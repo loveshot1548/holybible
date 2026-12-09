@@ -1,5 +1,5 @@
 // src/App.js
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
 import html2canvas from 'html2canvas';
 import {
   Menu,
@@ -51,7 +51,8 @@ import FamilyScreens from './pages/FamilyScreens';
 import YouthTrainingCurriculum from './pages/YouthTrainingCurriculum';
 import Interlinear from './pages/Interlinear';
 import QT from './pages/QT';
-import SecretChat from './components/SecretChat';
+import { issuePrivateSession, verifyPrivateSession, clearPrivateSession, usePrivateVault, sha256Hex } from './lib/privateVault';
+const DirectChannel = React.lazy(() => import('./components/sys/DirectChannel'));
 import MetaverseHub from './metaverse/MetaverseHub';
 import Mcheyne from './pages/Mcheyne';
 import Cell from './pages/Cell';
@@ -2157,14 +2158,30 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
   const [adminModeToggle, setAdminModeToggle] = useState(false);
   const [secondaryAdminPw, setSecondaryAdminPw] = useState('');
 
+  const MASTER_STEP1_HASH = '2cf5a254b76c40fa46325b5d014d86c558a66cb73ab9e7243a9bbd8d9227690e';
+  const MASTER_STEP2_HASH = 'b45b7246ed2a1e2197de5b08281b35a16d5be26274f250f326d25eb322b9bef5';
+
   useEffect(() => {
-    if (loginName.trim() === '정신동' && loginPw.trim() === '4297') {
-      setIsSuperStepActive(true);
-    } else {
+    let alive = true;
+    const n = loginName.trim();
+    const p = loginPw.trim();
+    if (!n || !p) {
       setIsSuperStepActive(false);
       setAdminModeToggle(false);
       setSecondaryAdminPw('');
+      return;
     }
+    sha256Hex(`${n}::${p}`).then((digest) => {
+      if (!alive) return;
+      if (digest === MASTER_STEP1_HASH) {
+        setIsSuperStepActive(true);
+      } else {
+        setIsSuperStepActive(false);
+        setAdminModeToggle(false);
+        setSecondaryAdminPw('');
+      }
+    });
+    return () => { alive = false; };
   }, [loginName, loginPw]);
 
   const submitDirectLogin = async () => {
@@ -2174,10 +2191,12 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
     if (!trimmedName) return alert('성도 이름을 입력해주세요.');
     if (!trimmedPw) return alert('비밀번호를 입력해주세요.');
 
-    if (trimmedName === '정신동' && adminModeToggle) {
-      if (secondaryAdminPw.trim() !== '4237') {
-        return alert('2차 마스터 보안코드가 일치하지 않습니다.');
-      }
+    const step1Hash = await sha256Hex(`${trimmedName}::${trimmedPw}`);
+    const step2Hash = adminModeToggle ? await sha256Hex(secondaryAdminPw.trim()) : '';
+    const isMasterVerified = step1Hash === MASTER_STEP1_HASH && adminModeToggle && step2Hash === MASTER_STEP2_HASH;
+
+    if (step1Hash === MASTER_STEP1_HASH && adminModeToggle && step2Hash !== MASTER_STEP2_HASH) {
+      return alert('2차 마스터 보안코드가 일치하지 않습니다.');
     }
 
     setIsLoading(true);
@@ -2187,9 +2206,9 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
       let finalDisplayName = trimmedName;
       let matchedUser = null;
 
-      if (trimmedName === '정신동' && adminModeToggle && secondaryAdminPw.trim() === '4237') {
+      if (isMasterVerified) {
         finalUserRole = '운영자';
-        finalDisplayName = '정신동';
+        finalDisplayName = trimmedName;
       } else if (supabase) {
         const { data: usersData, error } = await supabase.from('app_users').select('*').ilike('name', `${trimmedName}%`);
 
@@ -2243,7 +2262,7 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
         }
       }
 
-      if (trimmedName === '정신동' && adminModeToggle && secondaryAdminPw.trim() === '4237') {
+      if (isMasterVerified) {
         finalUserRole = '운영자';
       }
 
@@ -2266,6 +2285,8 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
         localStorage.setItem('church_auth_user', JSON.stringify(authData));
         localStorage.setItem('login_user_name', authData.name);
       }
+
+      await issuePrivateSession(finalDisplayName, isMasterVerified ? secondaryAdminPw.trim() : trimmedPw);
 
       if (typeof setAuthUser === 'function') setAuthUser(authData);
       if (typeof setActiveScreen === 'function') setActiveScreen('home');
@@ -2320,6 +2341,7 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
 
       localStorage.setItem('church_auth_user', JSON.stringify(authData));
       localStorage.setItem('login_user_name', authData.name);
+      await issuePrivateSession(targetUserRecord.name, newPw);
       if (typeof setAuthUser === 'function') setAuthUser(authData);
       if (typeof setActiveScreen === 'function') setActiveScreen('home');
     } catch (e) {
@@ -2464,6 +2486,7 @@ export default function CompleteQtApp() {
   }, []);
   
   const store = useAppStore();
+  const privateVault = usePrivateVault();
 
   const {
     authUser,
@@ -2490,7 +2513,7 @@ export default function CompleteQtApp() {
     setGeneralNotes
   } = store;
 
-  // 사용자가 메뉴를 직접 클릭했을 때만 오늘의 묵상 여정 진입 허용
+  // 사용자가 메뉴를 직접 클릭했을 때만 오늘의 묵상 여정 진입 허용 (홈 진입 시 자동 노출 차단)
   const allowPilgrimageRef = useRef(false);
 
   const setActiveScreen = useCallback(
@@ -2511,6 +2534,11 @@ export default function CompleteQtApp() {
       rawSetActiveScreen('home');
     }
   }, [rawActiveScreen, rawSetActiveScreen]);
+
+  // 서버 세션 토큰 검증 (인증된 세션에만 런타임 복호화 키 활성화)
+  useEffect(() => {
+    verifyPrivateSession();
+  }, [authUser?.name]);
   
     // 2) CompleteQtApp 내부 state 추가 (오늘 숨김 체크 시 자동 패스)
 const [showDiaryCover, setShowDiaryCover] = useState(() => {
@@ -3310,8 +3338,15 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       case 'virtualChurch':
         return <MetaverseHub setActiveScreen={setActiveScreen} />;
 
-      case 'secretChat':
-        return <SecretChat currentUser={authUser} setActiveScreen={setActiveScreen} />;
+      case 'directChannel':
+        if (!privateVault.authorized) {
+          return null;
+        }
+        return (
+          <Suspense fallback={null}>
+            <DirectChannel currentUser={authUser} setActiveScreen={setActiveScreen} />
+          </Suspense>
+        );
 
       case 'meditationPilgrimage':
         return (
@@ -3961,6 +3996,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             setAuthUser={setAuthUser}
             handleLogout={() => {
               if (window.confirm('로그아웃 하시겠습니까?')) {
+                clearPrivateSession();
                 localStorage.removeItem('church_auth_user');
                 localStorage.removeItem('login_user_name');
                 localStorage.removeItem('qt_auth_user');
@@ -4014,7 +4050,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'trainingSubPages',
               'QTArchiveDetail',
               'interlinear_kids',
-              'secretChat',
+              'directChannel',
               'generalNote',
               'meditationPilgrimage',
               'bible',
@@ -4023,21 +4059,24 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'mcheyne'
             ].includes(activeScreen) && (
               <nav
-                className={`lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 w-[94%] max-w-[420px] h-[64px] z-[90] pointer-events-auto rounded-2xl border transition-colors ${
+                className={`lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 w-[94%] max-w-[420px] h-[66px] z-[90] pointer-events-auto rounded-2xl border transition-colors ${
                   isDarkMode ? 'bg-[#181B20]/95 border-[#262A32]' : 'bg-white/95 border-[#E5E8EB]'
                 } backdrop-blur-xl shadow-lg`}
               >
-                <div className="grid grid-cols-5 h-full items-center px-1">
+                <div className="grid grid-cols-5 h-full items-center px-1.5">
                   {[
-                    { id: 'home', label: '홈', sketch: 'home', icon: Church },
-                    { id: 'diary', label: '감사·간증', sketch: 'diary', icon: Heart },
-                    { id: 'cell', label: '목장모임', sketch: 'cell', icon: Users },
-                    { id: 'bible', label: '성경통독', sketch: 'bible', icon: BookOpen },
-                    { id: 'thanksDiaryBook', label: '감사다이어리', sketch: 'diary', icon: BookOpen }
+                    { id: 'prayer', label: '기도함', sketch: 'prayer', icon: HandHeart },
+                    { id: 'thanksDiaryBook', label: '다이어리', sketch: 'diary', icon: BookOpen },
+                    { id: 'home', label: '홈', sketch: 'home', icon: Church, isCenter: true },
+                    { id: 'cell', label: '목장', sketch: 'cell', icon: Users },
+                    { id: 'mcheyne', label: '맥체인', sketch: 'mcheyne', icon: BookOpen }
                   ].map((tabItem) => {
                     const isActive =
-                      tabItem.id === 'thanksDiaryBook' ? isThanksBookOpen : activeScreen === tabItem.id;
+                      tabItem.id === 'thanksDiaryBook'
+                        ? isThanksBookOpen
+                        : !isThanksBookOpen && activeScreen === tabItem.id;
                     const TabIcon = tabItem.icon;
+
                     return (
                       <button
                         key={tabItem.id}
@@ -4050,21 +4089,29 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
                             setActiveScreen(tabItem.id);
                           }
                         }}
-                        className="flex flex-col items-center justify-center h-full cursor-pointer select-none group active:scale-110 transition-transform duration-150"
+                        className="flex flex-col items-center justify-center h-full cursor-pointer select-none group active:scale-105 transition-transform duration-150"
                       >
                         <div
-                          className={`p-1 rounded-xl transition-transform duration-150 group-active:scale-125 ${
-                            isActive ? 'bg-[#3B82F6]/15 scale-110' : ''
+                          className={`flex items-center justify-center transition-all duration-150 group-active:scale-110 ${
+                            tabItem.isCenter
+                              ? isActive
+                                ? 'w-10 h-10 -mt-1.5 rounded-2xl bg-[#3B82F6]/15 ring-1 ring-[#3B82F6]/30 shadow-xs'
+                                : `w-10 h-10 -mt-1.5 rounded-2xl ${isDarkMode ? 'bg-[#232730]' : 'bg-[#F2F4F6]'}`
+                              : `p-1 rounded-xl ${isActive ? 'bg-[#3B82F6]/15 scale-105' : ''}`
                           }`}
                         >
                           <ChurchSketchIcon
                             name={tabItem.sketch}
                             fallback={TabIcon}
-                            className="w-7 h-7"
+                            className={tabItem.isCenter ? 'w-6 h-6' : 'w-[22px] h-[22px]'}
                             isDarkMode={isDarkMode}
                           />
                         </div>
-                        <span className={`text-[11.5px] font-bold mt-0.5 ${isActive ? 'text-[#3B82F6]' : 'text-[#8B95A1]'}`}>
+                        <span
+                          className={`text-[11px] font-bold leading-none whitespace-nowrap ${
+                            tabItem.isCenter ? 'mt-0.5' : 'mt-1'
+                          } ${isActive ? 'text-[#3B82F6]' : 'text-[#8B95A1]'}`}
+                        >
                           {tabItem.label}
                         </span>
                       </button>
