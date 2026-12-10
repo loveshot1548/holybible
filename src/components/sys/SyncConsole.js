@@ -379,10 +379,16 @@ export default function SyncConsole({
       } catch (_) {}
     };
 
-    const fetchStealth = () => {
-      supabase.from('private_sync_store').select('payload').eq('key', sk.stealthPayload).maybeSingle()
-        .then(({ data }) => data?.payload && applyPayload(data.payload))
-        .catch(() => {});
+    const fetchStealth = async () => {
+      if (!sk.stealthPayload) return;
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', sk.stealthPayload)
+          .maybeSingle();
+        if (data?.payload) applyPayload(data.payload);
+      } catch (_) {}
     };
     fetchStealth();
     const poll = setInterval(fetchStealth, 4000);

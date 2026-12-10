@@ -542,12 +542,16 @@ export default function PresetManager() {
           .upsert(sessionPayload, { onConflict: 'id' });
 
         if (!nextStatus) {
-          await supabase.from(tbl.missionStatus).upsert({
-            id: 1,
-            partner_status: 'idle',
-            partner_quick_reply: null,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'id' }).catch(() => {});
+          if (tbl.missionStatus) {
+            try {
+              await supabase.from(tbl.missionStatus).upsert({
+                id: 1,
+                partner_status: 'idle',
+                partner_quick_reply: null,
+                updated_at: new Date().toISOString()
+              }, { onConflict: 'id' });
+            } catch (_) {}
+          }
           setPartnerStatus('unread');
           setPartnerAuthPhoto(null);
         }
@@ -587,7 +591,7 @@ export default function PresetManager() {
         if (fileNameMatch && fileNameMatch[1]) {
           const targetFile = fileNameMatch[1];
           [bkt.auth, bkt.mission, bkt.chat].filter(Boolean).forEach(bName => {
-            supabase.storage.from(bName).remove([targetFile]).catch(() => {});
+            Promise.resolve(supabase.storage.from(bName).remove([targetFile])).catch(() => {});
           });
         }
       }
