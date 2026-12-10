@@ -1,13 +1,19 @@
 // src/games/jerusalem/components/GameEngine.js
-import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, Billboard } from '@react-three/drei';
-import * as THREE from 'three';
-import { useTycoonStore, MAP_SIZE } from '../core/store';
-import { BUILDINGS } from '../data/buildings';
+// AD 30 예루살렘 2.5D 아이소메트릭 디오라마 엔진 (Canvas2D 60fps · 실측 지형 + 자유배치 + AI PNG 자동 교체 로더)
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useTycoonStore, MAP_SIZE, getZoneIdAt } from '../core/store';
+import { BUILDINGS, getZoneMeta } from '../data/buildings';
 
-const TILE_SIZE = 2.0;
-const HALF_MAP = (MAP_SIZE * TILE_SIZE) / 2;
+const TILE_W = 84;
+const TILE_H = 42;
+const ELEV_PX = 16;
+
+const SEASON_LABELS = [
+  { name: '유월절', sub: '대순례 · 조세↑', color: '#D97706' },
+  { name: '오순절', sub: '초실절 · 곡물↑', color: '#15803D' },
+  { name: '초막절', sub: '수장절 · 기름/포도↑', color: '#B45309' },
+  { name: '수전절', sub: '빛의 절기 · 신앙↑', color: '#4338CA' }
+];
 
 const WALKER_THOUGHTS = {
   jesus: {
@@ -15,1620 +21,671 @@ const WALKER_THOUGHTS = {
     thoughts: [
       '수고하고 무거운 짐 진 자들아 다 내게로 오라 내가 너희를 쉬게 하리라.',
       '나는 생명의 떡이니 내게 오는 자는 결코 주리지 아니할 터이요.',
-      '누구든지 목마르거든 내게로 와서 마시라!'
+      '누구든지 목마르거든 내게로 와서 마시라.'
     ]
   },
   disciple: {
-    name: '열두 제자 & 물동이 배급원',
+    name: '열두 제자 · 말씀 전달자',
     thoughts: [
-      '생명의 빵과 갈릴리 생선을 백성들의 집으로 부지런히 나르고 있습니다!',
-      '실로암 아치 수로교의 맑은 물이 이 거리까지 시원하게 공급되고 있군요.',
-      '성전 예배의 기쁨이 온 예루살렘 거리에 가득합니다!'
+      '타분 화덕에서 갓 구운 보리떡과 갈릴리 염장 생선을 이웃과 나누고 있습니다.',
+      '실로암 못의 맑은 생명수가 아치 수로를 타고 온 다윗성에 흐르고 있습니다.',
+      '안식일이 다가오니 회당에 모여 토라 두루마리를 펼 준비를 해야겠습니다.'
     ]
   },
   merchant: {
-    name: '예루살렘 낙타 무역상단',
+    name: '다마스커스 대상 상인',
     thoughts: [
-      '감람산의 순수한 올리브 기름과 가나의 포도주를 낙타에 싣고 갑니다.',
-      '장터마다 곡식과 물고기가 넘쳐나니 성읍이 날마다 번창합니다!',
-      '다윗의 성문 안으로 평안을 비는 순례자들이 몰려옵니다.'
+      '감람산 기름틀에서 짠 순수 올리브유를 토기 암포라에 담아 왔습니다.',
+      '티로포에온 장터는 유월절 순례객들로 발 디딜 틈이 없군요!',
+      '갈릴리 막달라에서 가져온 염장 생선이 날개 돋친 듯 팔립니다.'
+    ]
+  },
+  pilgrim: {
+    name: '절기 순례객',
+    thoughts: [
+      '먼 길에서 예루살렘 성전산의 흰 대리석과 황금빛을 보니 눈물이 납니다.',
+      '미크베 수조에서 정결례를 마치고 성전 뜰로 올라가는 길입니다.',
+      '다락방 숙소와 따뜻한 무교병을 넉넉히 베풀어 주어 평안합니다.'
     ]
   }
 };
 
 // =====================================================================
-// ⛰️ 지형 고도(Elevation) 및 자연 생태계 판별기
+// 외부 호환용 지형 유틸 (기존 import 유지)
 // =====================================================================
 export const getNaturalTerrainType = (r, c) => {
-  if (c === MAP_SIZE - 1 || (r >= MAP_SIZE - 2 && c >= MAP_SIZE - 3)) {
-    return 'water';
-  }
-  if (r >= 2 && r <= 6 && c >= 2 && c <= 6) {
-    return 'zion_plateau';
-  }
-  if (c === MAP_SIZE - 2 || (r >= MAP_SIZE - 3 && c >= MAP_SIZE - 4)) {
-    return 'meadow';
-  }
+  const z = getZoneIdAt(r, c);
+  if (z === 'siloam_water') return 'water';
+  if (z === 'temple_mount') return 'zion_plateau';
   const hash = (r * 31 + c * 17) % 19;
-  if (hash === 0) return 'palm_tree';
-  if (hash === 1) return 'olive_tree';
+  if (z === 'kidron_olives') return hash % 3 === 0 ? 'olive_tree' : 'meadow';
+  if (hash === 0) return 'olive_tree';
+  if (hash === 1) return 'palm_tree';
   if (hash === 2) return 'cypress_tree';
   if (hash === 3) return 'desert_rock';
   return 'sand';
 };
 
-export const getTileElevation3D = (r, c, cell) => {
-  const terrain = getNaturalTerrainType(r, c);
-  if (!cell && terrain === 'water') return -0.32;
-  if (terrain === 'zion_plateau') return 0.55;
-  return 0.0;
+export const getTileElevation3D = (r, c) => {
+  const z = getZoneMeta(getZoneIdAt(r, c));
+  return z.elevation;
 };
 
-export const gridToWorld3D = (r, c, w = 1, h = 1, elev = 0) => {
-  const centerR = r + (h - 1) / 2;
-  const centerC = c + (w - 1) / 2;
-  const wx = (centerC - (MAP_SIZE - 1) / 2) * TILE_SIZE;
-  const wz = (centerR - (MAP_SIZE - 1) / 2) * TILE_SIZE;
-  return [wx, elev, wz];
-};
+export const gridToWorld3D = (r, c, w = 1, h = 1, elev = 0) => [
+  (c + (w - 1) / 2 - (MAP_SIZE - 1) / 2) * 2,
+  elev * 0.5,
+  (r + (h - 1) / 2 - (MAP_SIZE - 1) / 2) * 2
+];
 
 // =====================================================================
-// 🎨 고해상도 프로시저럴 텍스처 & 유기적 곡면 지오메트리(Lathe / Extrude) 캐시
+// AI 프리렌더 아이소메트릭 PNG 스프라이트 자동 로더
+// public/assets/jerusalem/buildings/{key}.png 에 이미지를 넣으면 자동 적용!
 // =====================================================================
-function makeCanvasTex(drawFn, w = 512, h = 512) {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  drawFn(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
+const SPRITE_KEYS = [
+  'house_1', 'house_2', 'house_3', 'house_4', 'house_5',
+  'temple', 'synagogue', 'beatitudes', 'gethsemane', 'golgotha',
+  'wheat_farm', 'fishery', 'olive_grove', 'vineyard', 'granary', 'caravan',
+  'bread_market', 'fish_market', 'sacrifice_market', 'money_changer',
+  'well', 'fountain', 'aqueduct', 'wall', 'gate', 'tower'
+];
 
-function makeAshlarWallTexture(baseHex = '#F5EBE0', mortarHex = '#D0BFA6') {
-  return makeCanvasTex((ctx, w, h) => {
-    ctx.fillStyle = baseHex;
-    ctx.fillRect(0, 0, w, h);
-    const rows = 8;
-    const rowH = h / rows;
-    for (let r = 0; r < rows; r++) {
-      const y = r * rowH;
-      ctx.fillStyle = r % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.03)';
-      ctx.fillRect(0, y, w, rowH);
-      ctx.strokeStyle = mortarHex;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(w, y);
-      ctx.stroke();
+function useSpriteAtlas() {
+  const atlasRef = useRef({});
+  const [, forceTick] = useState(0);
 
-      const cols = 4;
-      const colW = w / cols;
-      for (let c = 0; c < cols; c++) {
-        const x = c * colW + (r % 2) * (colW / 2);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x, y + rowH);
-        ctx.stroke();
-      }
-    }
-  }, 512, 512);
-}
-
-function makeBubbleBadgeTexture(icon = '🍞') {
-  return makeCanvasTex((ctx, w, h) => {
-    ctx.clearRect(0, 0, w, h);
-    const grad = ctx.createRadialGradient(w / 2, h / 2 - 10, 8, w / 2, h / 2 - 10, 76);
-    grad.addColorStop(0, '#FFFFFF');
-    grad.addColorStop(0.75, '#FEF3C7');
-    grad.addColorStop(1, '#FDE68A');
-
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(w / 2, h / 2 - 14, 72, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = '#F59E0B';
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(w / 2 - 18, h / 2 + 52);
-    ctx.lineTo(w / 2 + 18, h / 2 + 52);
-    ctx.lineTo(w / 2, h / 2 + 82);
-    ctx.closePath();
-    ctx.fillStyle = '#F59E0B';
-    ctx.fill();
-
-    ctx.font = '76px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(icon, w / 2, h / 2 - 10);
-  }, 200, 200);
-}
-
-// =====================================================================
-// 🏺 [유기적 3D 지오메트리 컴포넌트] — 박스(Box) 완전 배제!
-// 1) 진짜 반원통 기와골(Barrel Tiles)이 얹힌 지중해식 테라코타 박공지붕
-// 2) 아치 구멍이 실제로 뚫린 로마식 수로교 아치(ExtrudeGeometry)
-// 3) 물결치는 장터 패브릭 캐노피 & 물레 성형 암포라 항아리(LatheGeometry)
-// =====================================================================
-function MediterraneanTiledRoof3D({
-  width = 1.4,
-  length = 1.4,
-  height = 0.48,
-  color = '#C84B20',
-  ridgeColor = '#FDE68A',
-  position = [0, 0, 0],
-  rotationY = 0
-}) {
-  const slopeLen = Math.hypot(width / 2, height);
-  const slopeAngle = Math.atan2(height, width / 2);
-  const ribCount = Math.max(4, Math.floor(length / 0.24));
-
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      {/* 앞뒤 삼각 박공벽(Pediment Gable) */}
-      {[-length / 2 + 0.04, length / 2 - 0.04].map((gz, gi) => (
-        <mesh key={gi} position={[0, height / 2, gz]} rotation={[0, Math.PI / 4, 0]} scale={[width * 0.7, 1, 0.08]} castShadow>
-          <coneGeometry args={[1, height, 4]} />
-          <meshStandardMaterial color="#F5EBE0" roughness={0.6} />
-        </mesh>
-      ))}
-
-      {/* 좌측 경사 지붕판 & 반원통 기와골(Imbrex Ribs) */}
-      <group position={[-width / 4, height / 2, 0]} rotation={[0, 0, slopeAngle]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[slopeLen + 0.12, 0.05, length + 0.14]} />
-          <meshStandardMaterial color={color} roughness={0.55} />
-        </mesh>
-        {Array.from({ length: ribCount }).map((_, ri) => {
-          const rz = -length / 2 + 0.1 + (ri / Math.max(1, ribCount - 1)) * (length - 0.2);
-          return (
-            <mesh key={ri} position={[0, 0.035, rz]} rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.038, 0.042, slopeLen + 0.14, 8, 1, false, 0, Math.PI]} />
-              <meshStandardMaterial color={ri % 2 === 0 ? '#E05A2B' : '#B83D14'} roughness={0.5} />
-            </mesh>
-          );
-        })}
-      </group>
-
-      {/* 우측 경사 지붕판 & 반원통 기와골 */}
-      <group position={[width / 4, height / 2, 0]} rotation={[0, 0, -slopeAngle]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[slopeLen + 0.12, 0.05, length + 0.14]} />
-          <meshStandardMaterial color={color} roughness={0.55} />
-        </mesh>
-        {Array.from({ length: ribCount }).map((_, ri) => {
-          const rz = -length / 2 + 0.1 + (ri / Math.max(1, ribCount - 1)) * (length - 0.2);
-          return (
-            <mesh key={ri} position={[0, 0.035, rz]} rotation={[0, 0, Math.PI / 2]} castShadow>
-              <cylinderGeometry args={[0.038, 0.042, slopeLen + 0.14, 8, 1, false, 0, Math.PI]} />
-              <meshStandardMaterial color={ri % 2 === 0 ? '#E05A2B' : '#B83D14'} roughness={0.5} />
-            </mesh>
-          );
-        })}
-      </group>
-
-      {/* 상단 원통형 용마루(Ridge Tile) */}
-      <mesh position={[0, height + 0.03, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.055, 0.055, length + 0.18, 10]} />
-        <meshStandardMaterial color={ridgeColor} roughness={0.4} />
-      </mesh>
-    </group>
-  );
-}
-
-// 물레 성형 암포라(Amphora) 도자기 항아리 컴포넌트
-function ClayAmphora3D({ position = [0, 0, 0], scale = 1.0, color = '#C2410C' }) {
-  const latheGeo = useMemo(() => {
-    const pts = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(0.08, 0.02),
-      new THREE.Vector2(0.16, 0.14),
-      new THREE.Vector2(0.14, 0.26),
-      new THREE.Vector2(0.06, 0.34),
-      new THREE.Vector2(0.09, 0.40),
-      new THREE.Vector2(0.05, 0.41)
-    ];
-    return new THREE.LatheGeometry(pts, 14);
+  useEffect(() => {
+    let alive = true;
+    SPRITE_KEYS.forEach((key) => {
+      if (atlasRef.current[key] !== undefined) return;
+      atlasRef.current[key] = null;
+      const img = new Image();
+      img.onload = () => {
+        if (!alive) return;
+        atlasRef.current[key] = img;
+        forceTick((v) => v + 1);
+      };
+      img.onerror = () => {
+        atlasRef.current[key] = false;
+      };
+      img.src = `/assets/jerusalem/buildings/${key}.png`;
+    });
+    return () => { alive = false; };
   }, []);
 
-  return (
-    <mesh geometry={latheGeo} position={position} scale={[scale, scale, scale]} castShadow>
-      <meshStandardMaterial color={color} roughness={0.55} />
-    </mesh>
-  );
+  return atlasRef;
 }
 
-// 🌲 유기적 지중해 자연 나무 & 바위 컴포넌트
-function MediterraneanTree3D({ position, type = 'cypress', scale = 1.0 }) {
-  const groupRef = useRef();
+// =====================================================================
+// 아이소메트릭 좌표 투영 & 역투영
+// =====================================================================
+const isoProject = (r, c, elev = 0) => {
+  const x = (c - r) * (TILE_W / 2);
+  const y = (c + r) * (TILE_H / 2) - elev * ELEV_PX;
+  return { x, y };
+};
 
-  useFrame(({ clock }) => {
-    if (groupRef.current) {
-      groupRef.current.rotation.z = Math.sin(clock.elapsedTime * 1.6 + position[0]) * 0.03;
+const screenToGrid = (sx, sy, cam, canvasW, canvasH) => {
+  const wx = (sx - canvasW / 2) / cam.zoom + cam.x;
+  const wy = (sy - canvasH / 2) / cam.zoom + cam.y;
+
+  // 고도(2, 1, 0)를 높은 층부터 역검사하여 고지대 클릭 정밀도 확보
+  for (let tryElev = 2; tryElev >= 0; tryElev--) {
+    const adjY = wy + tryElev * ELEV_PX;
+    const c = Math.floor((wx / (TILE_W / 2) + adjY / (TILE_H / 2)) / 2);
+    const r = Math.floor((adjY / (TILE_H / 2) - wx / (TILE_W / 2)) / 2);
+    if (r >= 0 && r < MAP_SIZE && c >= 0 && c < MAP_SIZE) {
+      const realElev = Math.max(0, getZoneMeta(getZoneIdAt(r, c)).elevation);
+      if (realElev === tryElev) {
+        return { r, c };
+      }
     }
-  });
+  }
+  const c0 = Math.floor((wx / (TILE_W / 2) + wy / (TILE_H / 2)) / 2);
+  const r0 = Math.floor((wy / (TILE_H / 2) - wx / (TILE_W / 2)) / 2);
+  if (r0 >= 0 && r0 < MAP_SIZE && c0 >= 0 && c0 < MAP_SIZE) return { r: r0, c: c0 };
+  return null;
+};
+
+// =====================================================================
+// 2.5D 아이소메트릭 기본 도형 그리기 헬퍼 (중동 석회암 셰이딩)
+// =====================================================================
+function drawDiamond(ctx, cx, cy, w, h, fill, stroke = null, lw = 1) {
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - h / 2);
+  ctx.lineTo(cx + w / 2, cy);
+  ctx.lineTo(cx, cy + h / 2);
+  ctx.lineTo(cx - w / 2, cy);
+  ctx.closePath();
+  if (fill) {
+    ctx.fillStyle = fill;
+    ctx.fill();
+  }
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  }
+}
+
+function drawIsoPrism(ctx, cx, cy, w, h, height, topCol, leftCol, rightCol, strokeCol = null) {
+  const hw = w / 2;
+  const hh = h / 2;
+
+  // 좌측면 (햇빛 받는 밝은 면)
+  ctx.beginPath();
+  ctx.moveTo(cx - hw, cy);
+  ctx.lineTo(cx, cy + hh);
+  ctx.lineTo(cx, cy + hh - height);
+  ctx.lineTo(cx - hw, cy - height);
+  ctx.closePath();
+  ctx.fillStyle = leftCol;
+  ctx.fill();
+  if (strokeCol) {
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  // 우측면 (따뜻한 그림자 면)
+  ctx.beginPath();
+  ctx.moveTo(cx + hw, cy);
+  ctx.lineTo(cx, cy + hh);
+  ctx.lineTo(cx, cy + hh - height);
+  ctx.lineTo(cx + hw, cy - height);
+  ctx.closePath();
+  ctx.fillStyle = rightCol;
+  ctx.fill();
+  if (strokeCol) {
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  }
+
+  // 상단 평지붕 면
+  drawDiamond(ctx, cx, cy - height, w, h, topCol, strokeCol, 0.7);
+}
+
+function drawDome(ctx, cx, cy, rx, ry, baseCol, hiCol) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry * 0.45, 0, 0, Math.PI * 2);
+  ctx.fillStyle = baseCol;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, rx, Math.PI, 0, false);
+  ctx.closePath();
+  const grad = ctx.createRadialGradient(cx - rx * 0.3, cy - rx * 0.45, rx * 0.1, cx, cy, rx * 1.1);
+  grad.addColorStop(0, hiCol);
+  grad.addColorStop(1, baseCol);
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawWarmGlow(ctx, x, y, radius, alpha = 0.55) {
+  const grad = ctx.createRadialGradient(x, y, 1, x, y, radius);
+  grad.addColorStop(0, `rgba(255, 224, 130, ${alpha})`);
+  grad.addColorStop(0.5, `rgba(245, 158, 11, ${alpha * 0.45})`);
+  grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawNaturalTree(ctx, cx, cy, type, timeSec) {
+  const sway = Math.sin(timeSec * 1.8 + cx * 0.05) * 1.6;
+  ctx.save();
+  // 바닥 그림자
+  ctx.fillStyle = 'rgba(42, 28, 14, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 5, cy + 2, 11, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   if (type === 'palm_tree') {
-    return (
-      <group ref={groupRef} position={position} scale={[scale, scale, scale]}>
-        {/* 살짝 휘어진 유기적 야자수 기둥 */}
-        <mesh position={[0, 0.24, 0]} rotation={[0.05, 0, -0.06]} castShadow>
-          <cylinderGeometry args={[0.07, 0.11, 0.5, 10]} />
-          <meshStandardMaterial color="#78350F" roughness={0.85} />
-        </mesh>
-        <mesh position={[0.03, 0.68, -0.02]} rotation={[-0.04, 0, 0.08]} castShadow>
-          <cylinderGeometry args={[0.045, 0.07, 0.5, 10]} />
-          <meshStandardMaterial color="#854D0E" roughness={0.85} />
-        </mesh>
-        {/* 코코넛 열매 & 7장 아치형 야자 잎사귀 */}
-        {[0, 1, 2, 3, 4, 5, 6].map((i) => {
-          const ang = (i * Math.PI * 2) / 7;
-          return (
-            <group key={i} position={[0.05, 0.92, -0.03]} rotation={[0, ang, 0]}>
-              <mesh position={[0.28, -0.05, 0]} rotation={[0, 0, -0.42]} scale={[1.15, 0.12, 0.32]} castShadow>
-                <sphereGeometry args={[0.32, 10, 8]} />
-                <meshStandardMaterial color={i % 2 === 0 ? '#15803D' : '#22C55E'} roughness={0.55} />
-              </mesh>
-            </group>
-          );
-        })}
-      </group>
-    );
-  }
+    ctx.strokeStyle = '#6B4423';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.quadraticCurveTo(cx + 3, cy - 13, cx + sway, cy - 26);
+    ctx.stroke();
 
-  if (type === 'olive_tree') {
-    return (
-      <group ref={groupRef} position={position} scale={[scale, scale, scale]}>
-        <mesh position={[0, 0.25, 0]} rotation={[0.08, 0, -0.08]} castShadow>
-          <cylinderGeometry args={[0.07, 0.13, 0.5, 10]} />
-          <meshStandardMaterial color="#5C381E" roughness={0.9} />
-        </mesh>
-        {[
-          [0, 0.62, 0, 0.34, '#4D7C0F'],
-          [-0.20, 0.54, 0.14, 0.25, '#65A30D'],
-          [0.20, 0.56, -0.12, 0.26, '#3F6212'],
-          [0.08, 0.72, 0.15, 0.22, '#84CC16']
-        ].map(([lx, ly, lz, lr, col], idx) => (
-          <mesh key={idx} position={[lx, ly, lz]} scale={[1.15, 0.82, 1.05]} castShadow>
-            <dodecahedronGeometry args={[lr, 1]} />
-            <meshStandardMaterial color={col} roughness={0.75} />
-          </mesh>
-        ))}
-      </group>
-    );
-  }
+    const tx = cx + sway;
+    const ty = cy - 26;
+    [-2.4, -1.5, -0.6, 0.3, 1.2, 2.2].forEach((ang, i) => {
+      ctx.strokeStyle = i % 2 === 0 ? '#4D7C0F' : '#65A30D';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.quadraticCurveTo(
+        tx + Math.cos(ang) * 9,
+        ty + Math.sin(ang) * 4 - 4,
+        tx + Math.cos(ang) * 15,
+        ty + Math.sin(ang) * 6 + 3
+      );
+      ctx.stroke();
+    });
+  } else if (type === 'cypress_tree') {
+    ctx.fillStyle = '#4A2E14';
+    ctx.fillRect(cx - 1.5, cy - 7, 3, 7);
+    ctx.fillStyle = '#25422B';
+    ctx.beginPath();
+    ctx.ellipse(cx + sway * 0.4, cy - 19, 6.5, 14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#365E3D';
+    ctx.beginPath();
+    ctx.ellipse(cx - 1.5 + sway * 0.4, cy - 20, 3.8, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (type === 'desert_rock') {
+    ctx.fillStyle = '#A89B87';
+    ctx.beginPath();
+    ctx.moveTo(cx - 10, cy + 2);
+    ctx.lineTo(cx - 5, cy - 8);
+    ctx.lineTo(cx + 4, cy - 10);
+    ctx.lineTo(cx + 11, cy + 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#857764';
+    ctx.beginPath();
+    ctx.moveTo(cx + 2, cy - 9);
+    ctx.lineTo(cx + 11, cy + 1);
+    ctx.lineTo(cx + 1, cy + 4);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // 지중해 은빛 올리브 고목
+    ctx.strokeStyle = '#5B3E24';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx - 1, cy - 10);
+    ctx.stroke();
 
-  if (type === 'desert_rock') {
-    return (
-      <group position={position} scale={[scale, scale, scale]}>
-        <mesh position={[0, 0.14, 0]} rotation={[0.2, 0.5, -0.1]} scale={[1.3, 0.75, 1.1]} castShadow receiveShadow>
-          <dodecahedronGeometry args={[0.28, 1]} />
-          <meshStandardMaterial color="#A8A29E" roughness={0.9} />
-        </mesh>
-        <mesh position={[0.22, 0.09, 0.14]} rotation={[-0.3, 0.2, 0.4]} scale={[1.1, 0.65, 0.9]} castShadow>
-          <dodecahedronGeometry args={[0.18, 1]} />
-          <meshStandardMaterial color="#78716C" roughness={0.9} />
-        </mesh>
-      </group>
-    );
+    const puffs = [
+      [-6, -14, 7.5, '#6B8246'],
+      [5, -13, 7, '#586E38'],
+      [0, -18, 8.5, '#7D9654'],
+      [-2, -20, 5.5, '#96AE6B']
+    ];
+    puffs.forEach(([ox, oy, rad, col]) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(cx + ox + sway * 0.35, cy + oy, rad, 0, Math.PI * 2);
+      ctx.fill();
+    });
   }
-
-  // 기본: 다층 원추형 지중해 사이프러스(Cypress) 나무
-  return (
-    <group ref={groupRef} position={position} scale={[scale, scale, scale]}>
-      <mesh position={[0, 0.18, 0]} castShadow>
-        <cylinderGeometry args={[0.05, 0.08, 0.36, 8]} />
-        <meshStandardMaterial color="#451A03" roughness={0.85} />
-      </mesh>
-      <mesh position={[0, 0.55, 0]} castShadow>
-        <coneGeometry args={[0.25, 0.65, 12]} />
-        <meshStandardMaterial color="#14532D" roughness={0.65} />
-      </mesh>
-      <mesh position={[0, 0.82, 0]} castShadow>
-        <coneGeometry args={[0.20, 0.60, 12]} />
-        <meshStandardMaterial color="#15803D" roughness={0.6} />
-      </mesh>
-      <mesh position={[0, 1.06, 0]} castShadow>
-        <coneGeometry args={[0.13, 0.48, 12]} />
-        <meshStandardMaterial color="#16A34A" roughness={0.55} />
-      </mesh>
-    </group>
-  );
+  ctx.restore();
 }
 
 // =====================================================================
-// ⛵ 곡선 선체(`Lathe` + `Sphere`)를 가진 고대 로마/갈릴리 범선(Galley)
+// AD 30 중동 석회암 2.5D 프로시저럴 건물 렌더러 (AI PNG 없을 시 자동 렌더링)
 // =====================================================================
-function SailingRomanGalley({ startZ = -14, xPos = 20.5, speed = 1.2, dir = 1 }) {
-  const shipRef = useRef();
+function drawProceduralBuilding(ctx, cell, cx, cy, isLitNight, timeSec) {
+  const { type, level = 1, w = 1, h = 1 } = cell;
+  const fw = w * TILE_W * 0.86;
+  const fh = h * TILE_H * 0.86;
 
-  useFrame(({ clock }, delta) => {
-    if (!shipRef.current) return;
-    shipRef.current.position.z += delta * speed * dir;
-    if (dir > 0 && shipRef.current.position.z > 20) shipRef.current.position.z = -20;
-    if (dir < 0 && shipRef.current.position.z < -20) shipRef.current.position.z = 20;
+  // 바닥 드롭 섀도우
+  ctx.fillStyle = 'rgba(40, 26, 12, 0.22)';
+  drawDiamond(ctx, cx + 6, cy + 4, fw * 0.96, fh * 0.96, 'rgba(40, 26, 12, 0.20)');
 
-    shipRef.current.position.y = -0.24 + Math.sin(clock.elapsedTime * 2.4 + xPos) * 0.05;
-    shipRef.current.rotation.z = Math.sin(clock.elapsedTime * 1.9) * 0.04;
-  });
-
-  return (
-    <group ref={shipRef} position={[xPos, -0.24, startZ]} rotation={[0, dir > 0 ? 0 : Math.PI, 0]}>
-      {/* 유선형 배 선체 (반구를 길게 늘린 형태 — 박스 아님!) */}
-      <mesh position={[0, 0.22, 0]} scale={[0.52, 0.38, 1.45]} castShadow>
-        <sphereGeometry args={[1.0, 20, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2]} />
-        <meshStandardMaterial color="#78350F" roughness={0.55} side={THREE.DoubleSide} />
-      </mesh>
-      {/* 갑판 */}
-      <mesh position={[0, 0.21, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[0.48, 1.38, 1]}>
-        <circleGeometry args={[1.0, 20]} />
-        <meshStandardMaterial color="#B45309" roughness={0.7} />
-      </mesh>
-      {/* 선수/선미 우아한 백조 곡선 기둥 */}
-      <mesh position={[0, 0.42, 1.32]} rotation={[0.45, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.025, 0.065, 0.65, 10]} />
-        <meshStandardMaterial color="#F59E0B" metalness={0.6} />
-      </mesh>
-      <mesh position={[0, 0.46, -1.32]} rotation={[-0.45, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.025, 0.065, 0.72, 10]} />
-        <meshStandardMaterial color="#F59E0B" metalness={0.6} />
-      </mesh>
-      {/* 마스트 & 바람에 부풀어 오른 볼록한 돛 */}
-      <mesh position={[0, 1.0, 0]} castShadow>
-        <cylinderGeometry args={[0.03, 0.045, 1.6, 10]} />
-        <meshStandardMaterial color="#451A03" />
-      </mesh>
-      <mesh position={[0, 1.08, 0.1]} scale={[0.95, 0.85, 0.28]} castShadow>
-        <sphereGeometry args={[0.72, 18, 14, 0, Math.PI]} />
-        <meshStandardMaterial color="#FFFBEB" roughness={0.4} side={THREE.DoubleSide} />
-      </mesh>
-      {/* 양옆 노(Oars) 6개 */}
-      {[-0.45, 0, 0.45].map((oz, oi) => (
-        <React.Fragment key={oi}>
-          <mesh position={[-0.52, 0.1, oz]} rotation={[0, 0, -1.1]}>
-            <cylinderGeometry args={[0.012, 0.018, 0.65, 6]} />
-            <meshStandardMaterial color="#D97706" />
-          </mesh>
-          <mesh position={[0.52, 0.1, oz]} rotation={[0, 0, 1.1]}>
-            <cylinderGeometry args={[0.012, 0.018, 0.65, 6]} />
-            <meshStandardMaterial color="#D97706" />
-          </mesh>
-        </React.Fragment>
-      ))}
-    </group>
-  );
-}
-
-// =====================================================================
-// 🏛️ 24종 건물별 비(非)박스 유기적 고품격 3D 건축 렌더러
-// =====================================================================
-function AnnoBuilding3D({
-  cell,
-  grid,
-  textures,
-  sharedGeos,
-  isNight,
-  onSelectBuilding
-}) {
-  const { r, c, type, level = 1, w = 1, h = 1 } = cell;
-  const elev = getTileElevation3D(r, c, cell);
-  const [wx, wy, wz] = gridToWorld3D(r, c, w, h, elev);
-
-  const bw = w * TILE_SIZE * 0.88;
-  const bh = h * TILE_SIZE * 0.88;
-
-  const sailRef = useRef();
-  const smokeRef = useRef();
-
-  useFrame(({ clock }, delta) => {
-    if (sailRef.current) {
-      sailRef.current.rotation.z -= delta * 1.8;
-    }
-    if (smokeRef.current) {
-      smokeRef.current.position.y = 2.6 + Math.sin(clock.elapsedTime * 2.2) * 0.15;
-    }
-  });
-
-  const handleClick = (e) => {
-    e.stopPropagation();
-    if (onSelectBuilding) onSelectBuilding(r, c, cell);
-  };
-
-  // ── 🏠 1. 5단계 진화 주택 (유목민 천막 ➔ 돔 아도비 하우스 ➔ 아치 석조가옥 ➔ 중정 기와 빌라 ➔ 황금 돔 궁정) ──
+  // 1) 5단계 유대 가옥 (평지붕 · 백색 돔 · 중정)
   if (type === 'house') {
     if (level === 1) {
-      // Tier 1: 유목민 드리프트 천막 + 원형 러그 + 돌 화덕 모닥불 + 암포라 항아리
-      return (
-        <group position={[wx, wy, wz]} onClick={handleClick}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]} receiveShadow>
-            <circleGeometry args={[0.82, 24]} />
-            <meshStandardMaterial color="#B91C1C" roughness={0.85} />
-          </mesh>
-          {/* 유선형 벨 텐트(Bell Tent) */}
-          <mesh position={[-0.12, 0.22, -0.08]} castShadow>
-            <cylinderGeometry args={[0.48, 0.62, 0.42, 12]} />
-            <meshStandardMaterial color="#5C4033" roughness={0.8} />
-          </mesh>
-          <mesh position={[-0.12, 0.58, -0.08]} castShadow>
-            <coneGeometry args={[0.52, 0.38, 12]} />
-            <meshStandardMaterial color="#78350F" roughness={0.75} />
-          </mesh>
-          {/* 돌 화덕 & 모닥불 */}
-          <mesh position={[0.42, 0.14, 0.35]}>
-            <coneGeometry args={[0.14, 0.28, 10]} />
-            <meshBasicMaterial color="#F97316" />
-          </mesh>
-          <ClayAmphora3D position={[0.38, 0.02, -0.32]} scale={0.7} />
-        </group>
-      );
+      // 베두인 검은 염소털 장막
+      drawDiamond(ctx, cx, cy, 46, 23, '#9E7855');
+      ctx.fillStyle = '#4A3222';
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, cy + 2);
+      ctx.lineTo(cx, cy - 22);
+      ctx.lineTo(cx + 20, cy + 2);
+      ctx.lineTo(cx, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#332116';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 22);
+      ctx.lineTo(cx + 20, cy + 2);
+      ctx.lineTo(cx, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+      // 모닥불
+      if (isLitNight) drawWarmGlow(ctx, cx + 14, cy + 6, 18, 0.7);
+      ctx.fillStyle = '#F97316';
+      ctx.beginPath();
+      ctx.arc(cx + 14, cy + 6, 3, 0, Math.PI * 2);
+      ctx.fill();
+      return;
     }
 
     if (level === 2) {
-      // Tier 2: 고대 유대 돔 지붕 아도비 가옥 (네모 상자 대신 둥근 돔 지붕 + 아치 포치 + 나무 그늘막!)
-      return (
-        <group position={[wx, wy, wz]} onClick={handleClick}>
-          {/* 둥근 모서리 마당 석재 바닥 */}
-          <mesh position={[0, 0.05, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow>
-            <cylinderGeometry args={[1.05, 1.12, 0.10, 4]} />
-            <meshStandardMaterial color="#D6C5AF" roughness={0.8} />
-          </mesh>
-          {/* 본채 & 부드러운 반구형 진흙 돔(Mudbrick Dome) */}
-          <mesh position={[-0.12, 0.45, -0.1]} castShadow receiveShadow>
-            <boxGeometry args={[1.05, 0.72, 0.95]} />
-            <meshStandardMaterial map={textures.mudWall} roughness={0.75} />
-          </mesh>
-          <mesh position={[-0.12, 0.80, -0.1]} scale={[1.0, 0.62, 0.95]} castShadow>
-            <sphereGeometry args={[0.48, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#E6BA8E" roughness={0.7} />
-          </mesh>
-          {/* 정면 아치형 출입구 */}
-          <mesh position={[-0.12, 0.32, 0.38]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.18, 0.18, 0.06, 12, 1, false, 0, Math.PI]} />
-            <meshStandardMaterial color="#3E2009" />
-          </mesh>
-          {/* 마당 올리브 나무 & 암포라 항아리 2개 */}
-          <ClayAmphora3D position={[0.48, 0.10, 0.32]} scale={0.85} />
-          <ClayAmphora3D position={[0.32, 0.10, 0.46]} scale={0.7} color="#9A3412" />
-          <MediterraneanTree3D position={[0.48, 0.10, -0.38]} type="olive_tree" scale={0.7} />
-        </group>
-      );
+      // 갈릴리 흙벽돌 평지붕집 + 돌출 서까래 + 항아리
+      drawIsoPrism(ctx, cx, cy, 56, 28, 22, '#DFC39B', '#D4B082', '#AE875B', '#8C6842');
+      // 옥상 낮은 난간
+      drawDiamond(ctx, cx, cy - 22, 46, 23, '#C7A172');
+      // 어두운 아치 문
+      ctx.fillStyle = '#3B2314';
+      ctx.beginPath();
+      ctx.roundRect(cx - 16, cy - 8, 7, 11, [4, 4, 0, 0]);
+      ctx.fill();
+      if (isLitNight) {
+        drawWarmGlow(ctx, cx + 11, cy - 9, 14, 0.65);
+        ctx.fillStyle = '#FDE047';
+        ctx.fillRect(cx + 9, cy - 11, 4, 4);
+      }
+      return;
     }
 
     if (level === 3) {
-      // Tier 3: 예루살렘 아치 회랑 석조 가옥 + 반원통 테라코타 기와지붕 + 사이프러스 정원
-      return (
-        <group position={[wx, wy, wz]} onClick={handleClick}>
-          <mesh position={[0, 0.06, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow>
-            <cylinderGeometry args={[1.12, 1.18, 0.12, 4]} />
-            <meshStandardMaterial map={textures.ashlarWall} />
-          </mesh>
-          {/* ㄱ자 복합 건물: 2층 주동 + 1층 아치 윙 */}
-          <mesh position={[-0.18, 0.62, -0.15]} castShadow receiveShadow>
-            <boxGeometry args={[0.96, 1.02, 0.92]} />
-            <meshStandardMaterial map={textures.ashlarWall} roughness={0.5} />
-          </mesh>
-          <MediterraneanTiledRoof3D
-            width={1.06}
-            length={1.02}
-            height={0.38}
-            position={[-0.18, 1.13, -0.15]}
-          />
-          {/* 우측 1층 아치 포치 & 반구형 소형 돔 */}
-          <mesh position={[0.38, 0.42, 0.15]} castShadow receiveShadow>
-            <boxGeometry args={[0.62, 0.62, 0.72]} />
-            <meshStandardMaterial map={textures.ashlarWall} />
-          </mesh>
-          <mesh position={[0.38, 0.72, 0.15]} scale={[1, 0.65, 1]} castShadow>
-            <sphereGeometry args={[0.28, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#FAF5EB" />
-          </mesh>
-          <MediterraneanTree3D position={[-0.48, 0.12, 0.52]} type="cypress" scale={0.82} />
-          <ClayAmphora3D position={[0.12, 0.12, 0.55]} scale={0.75} />
-        </group>
-      );
+      // 예루살렘 석회암 평지붕 테라스 가옥 + 외벽 돌계단 + 옥상 차양
+      drawIsoPrism(ctx, cx, cy, 62, 31, 29, '#F3E7D3', '#E8D8BC', '#C4AF8D', '#A38C6B');
+      drawDiamond(ctx, cx, cy - 29, 50, 25, '#DFCBB0');
+      // 옥상 천막 차양
+      drawIsoPrism(ctx, cx - 8, cy - 31, 24, 12, 10, '#B84A2C', 'rgba(120,60,30,0.45)', 'rgba(90,40,20,0.45)');
+      // 아치형 창문 2개
+      const winCol = isLitNight ? '#FDE047' : '#4A3628';
+      ctx.fillStyle = winCol;
+      ctx.fillRect(cx - 18, cy - 16, 5, 7);
+      ctx.fillRect(cx + 12, cy - 16, 5, 7);
+      if (isLitNight) {
+        drawWarmGlow(ctx, cx - 15, cy - 13, 15, 0.6);
+        drawWarmGlow(ctx, cx + 14, cy - 13, 15, 0.6);
+      }
+      return;
     }
 
     if (level === 4) {
-      // Tier 4: 《Anno 117》 스타일 로마-유대 아트리움 중정 빌라 (기둥 회랑 + 분수 연못 + 입체 기와지붕)
-      return (
-        <group position={[wx, wy, wz]} onClick={handleClick}>
-          <mesh position={[0, 0.07, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow>
-            <cylinderGeometry args={[1.16, 1.22, 0.14, 4]} />
-            <meshStandardMaterial color="#F1ECE1" />
-          </mesh>
-          {/* 북쪽 2층 본관 + 진짜 기와골 박공지붕 */}
-          <mesh position={[0, 0.74, -0.28]} castShadow receiveShadow>
-            <boxGeometry args={[1.48, 1.22, 0.78]} />
-            <meshStandardMaterial map={textures.ashlarWall} roughness={0.4} />
-          </mesh>
-          <MediterraneanTiledRoof3D
-            width={1.60}
-            length={0.90}
-            height={0.46}
-            position={[0, 1.35, -0.28]}
-            rotationY={Math.PI / 2}
-          />
-          {/* 남쪽 중정 원형 분수 수조 & 원통 대리석 기둥 4개 */}
-          <mesh position={[0, 0.18, 0.36]} castShadow>
-            <cylinderGeometry args={[0.34, 0.38, 0.16, 20]} />
-            <meshStandardMaterial color="#FFFFFF" />
-          </mesh>
-          <mesh position={[0, 0.27, 0.36]} rotation={[-Math.PI / 2, 0, 0]}>
-            <circleGeometry args={[0.28, 20]} />
-            <meshStandardMaterial color="#0EA5E9" roughness={0.1} metalness={0.4} />
-          </mesh>
-          {[-0.58, -0.22, 0.22, 0.58].map((cx, ci) => (
-            <mesh key={ci} position={[cx, 0.42, 0.12]} castShadow>
-              <cylinderGeometry args={[0.045, 0.055, 0.62, 12]} />
-              <meshStandardMaterial color="#FFFFFF" />
-            </mesh>
-          ))}
-          <MediterraneanTree3D position={[-0.62, 0.14, 0.48]} type="cypress" scale={0.9} />
-          <MediterraneanTree3D position={[0.62, 0.14, 0.48]} type="cypress" scale={0.9} />
-        </group>
-      );
-    }
-
-    // Tier 5: 로마-헤롯식 황금 돔 & 열주 대리석 궁정 (최고 등급 귀족 Domus)
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        <mesh position={[0, 0.09, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow>
-          <cylinderGeometry args={[1.20, 1.26, 0.18, 4]} />
-          <meshStandardMaterial color="#FFFFFF" roughness={0.2} />
-        </mesh>
-        {/* 백색 대리석 궁전 본관 */}
-        <mesh position={[0, 0.82, -0.18]} castShadow receiveShadow>
-          <boxGeometry args={[1.52, 1.32, 0.96]} />
-          <meshStandardMaterial color="#FFFFFF" roughness={0.2} />
-        </mesh>
-        {/* 양옆 테라코타 기와 날개 지붕 + 중앙 황금 판테온 돔(Golden Dome)! */}
-        <MediterraneanTiledRoof3D
-          width={1.64}
-          length={1.06}
-          height={0.42}
-          color="#B91C1C"
-          ridgeColor="#FACC15"
-          position={[0, 1.48, -0.18]}
-          rotationY={Math.PI / 2}
-        />
-        <mesh position={[0, 1.68, -0.18]} castShadow>
-          <sphereGeometry args={[0.42, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color="#FACC15" metalness={0.85} roughness={0.15} />
-        </mesh>
-        {/* 전면 6개 대리석 코린트 원통 기둥 회랑 */}
-        {[-0.62, -0.37, -0.12, 0.12, 0.37, 0.62].map((cx, ci) => (
-          <mesh key={ci} position={[cx, 0.68, 0.36]} castShadow>
-            <cylinderGeometry args={[0.05, 0.06, 1.05, 14]} />
-            <meshStandardMaterial color="#F8FAFC" roughness={0.18} />
-          </mesh>
-        ))}
-        <MediterraneanTree3D position={[-0.68, 0.18, 0.56]} type="cypress" scale={1.0} />
-        <MediterraneanTree3D position={[0.68, 0.18, 0.56]} type="cypress" scale={1.0} />
-      </group>
-    );
-  }
-
-  // ── 👑 2. 헤롯 제2성전 (3x3 대성전 — 28개 원통 대리석 열주 회랑 & 아치 성문 & 황금 성소) ──
-  if (type === 'temple') {
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        {/* 2단 경사 석조 성전산 기단 */}
-        <mesh position={[0, 0.22, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[3.75, 3.98, 0.44, 4]} />
-          <meshStandardMaterial map={textures.ashlarWall} roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.52, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow>
-          <cylinderGeometry args={[3.55, 3.68, 0.18, 4]} />
-          <meshStandardMaterial color="#F5EFE6" roughness={0.3} />
-        </mesh>
-
-        {/* 솔로몬의 행각(Royal Stoa) — 사방을 둘러싼 28개의 진짜 원통형 대리석 열주(Columns)와 기와 지붕! */}
-        {[-2.25, 2.25].map((posZ, zIdx) => (
-          <group key={`stoa_row_z_${zIdx}`} position={[0, 0.60, posZ]}>
-            {[-2.1, -1.5, -0.9, -0.3, 0.3, 0.9, 1.5, 2.1].map((colX, ci) => (
-              <mesh key={ci} position={[colX, 0.42, 0]} castShadow>
-                <cylinderGeometry args={[0.065, 0.075, 0.84, 12]} />
-                <meshStandardMaterial color="#FFFFFF" roughness={0.25} />
-              </mesh>
-            ))}
-            <MediterraneanTiledRoof3D
-              width={0.62}
-              length={4.65}
-              height={0.24}
-              position={[0, 0.84, 0]}
-              rotationY={Math.PI / 2}
-            />
-          </group>
-        ))}
-        {[-2.25, 2.25].map((posX, xIdx) => (
-          <group key={`stoa_row_x_${xIdx}`} position={[posX, 0.60, 0]}>
-            {[-1.5, -0.9, -0.3, 0.3, 0.9, 1.5].map((colZ, ci) => (
-              <mesh key={ci} position={[0, 0.42, colZ]} castShadow>
-                <cylinderGeometry args={[0.065, 0.075, 0.84, 12]} />
-                <meshStandardMaterial color="#FFFFFF" roughness={0.25} />
-              </mesh>
-            ))}
-            <MediterraneanTiledRoof3D
-              width={0.62}
-              length={3.85}
-              height={0.24}
-              position={[0, 0.84, 0]}
-              rotationY={0}
-            />
-          </group>
-        ))}
-
-        {/* 내소 성소 본관(Heikhal) — 원통 코린트 황금 기둥 6개 & 아치형 성전 황금문 & 상단 황금 크라운 */}
-        <group position={[0, 0.62, -0.38]}>
-          {/* 성소 입구 5단 대리석 계단 */}
-          {[0, 1, 2, 3].map((st) => (
-            <mesh key={st} position={[0, 0.06 + st * 0.08, 1.15 - st * 0.10]} receiveShadow>
-              <boxGeometry args={[1.65 - st * 0.1, 0.08, 0.22]} />
-              <meshStandardMaterial color="#FFFFFF" />
-            </mesh>
-          ))}
-          {/* 성소 백색 대리석 본체 */}
-          <mesh position={[0, 1.35, 0]} castShadow receiveShadow>
-            <boxGeometry args={[2.55, 2.45, 1.95]} />
-            <meshStandardMaterial color="#FFFDF9" roughness={0.2} />
-          </mesh>
-          {/* 정면 6대 원통 황금 기둥 */}
-          {[-1.02, -0.64, -0.32, 0.32, 0.64, 1.02].map((colX, ci) => (
-            <group key={ci} position={[colX, 1.32, 1.02]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.085, 0.105, 2.38, 16]} />
-                <meshStandardMaterial color="#FDE047" metalness={0.82} roughness={0.18} />
-              </mesh>
-              <mesh position={[0, 1.20, 0]}>
-                <cylinderGeometry args={[0.13, 0.085, 0.12, 12]} />
-                <meshStandardMaterial color="#F59E0B" metalness={0.9} />
-              </mesh>
-            </group>
-          ))}
-          {/* 아치형 성소 황금문(Golden Archway) */}
-          <mesh position={[0, 0.85, 0.99]}>
-            <boxGeometry args={[0.56, 1.35, 0.06]} />
-            <meshStandardMaterial color="#92400E" metalness={0.7} />
-          </mesh>
-          <mesh position={[0, 1.52, 0.99]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.28, 0.28, 0.06, 16, 1, false, 0, Math.PI]} />
-            <meshStandardMaterial color="#FACC15" metalness={0.9} />
-          </mesh>
-          {/* 상단 순금 코니스 & 황금 첨탑 스파이크 난간 */}
-          <mesh position={[0, 2.65, 0]} castShadow>
-            <boxGeometry args={[2.75, 0.28, 2.15]} />
-            <meshStandardMaterial color="#FACC15" metalness={0.88} roughness={0.14} />
-          </mesh>
-          {Array.from({ length: 9 }).map((_, si) => (
-            <mesh key={si} position={[-1.2 + si * 0.3, 2.92, 1.02]} castShadow>
-              <coneGeometry args={[0.045, 0.26, 8]} />
-              <meshStandardMaterial color="#FEF08A" metalness={0.95} />
-            </mesh>
-          ))}
-        </group>
-
-        {/* 원통형 청동 바다(물두멍) & 놋번제단 연기 */}
-        <mesh position={[-0.85, 0.82, 1.15]} castShadow>
-          <cylinderGeometry args={[0.36, 0.24, 0.32, 20]} />
-          <meshStandardMaterial color="#D97706" metalness={0.75} roughness={0.25} />
-        </mesh>
-        <group position={[0.78, 0.62, 1.15]}>
-          <mesh position={[0, 0.22, 0]} rotation={[0, Math.PI / 4, 0]} castShadow>
-            <cylinderGeometry args={[0.48, 0.58, 0.44, 4]} />
-            <meshStandardMaterial color="#78350F" roughness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.52, 0]}>
-            <coneGeometry args={[0.22, 0.38, 12]} />
-            <meshBasicMaterial color="#EF4444" />
-          </mesh>
-          <group ref={smokeRef} position={[0, 1.1, 0]}>
-            {[0, 0.42, 0.85].map((sy, si) => (
-              <mesh key={si} position={[Math.sin(si * 2) * 0.12, sy, 0]}>
-                <sphereGeometry args={[0.16 + si * 0.08, 12, 12]} />
-                <meshBasicMaterial color="#F8FAFC" transparent opacity={0.55 - si * 0.15} />
-              </mesh>
-            ))}
-          </group>
-        </group>
-
-        <MediterraneanTree3D position={[-1.65, 0.62, 1.55]} type="cypress" scale={1.1} />
-        <MediterraneanTree3D position={[1.65, 0.62, 1.55]} type="cypress" scale={1.1} />
-      </group>
-    );
-  }
-
-  // ── 🕍 3. 가버나움 백색회당 (원통 코린트 열주 10개 & 진짜 기와 박공지붕 & 상단 원형 장미창) ──
-  if (type === 'synagogue') {
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        <mesh position={[0, 0.12, 0]} rotation={[0, Math.PI / 4, 0]} receiveShadow>
-          <cylinderGeometry args={[2.25, 2.38, 0.24, 4]} />
-          <meshStandardMaterial color="#E2E8F0" />
-        </mesh>
-        <mesh position={[0, 0.92, 0]} castShadow receiveShadow>
-          <boxGeometry args={[2.45, 1.38, 2.65]} />
-          <meshStandardMaterial map={textures.ashlarWall} color="#FFFFFF" roughness={0.25} />
-        </mesh>
-        <MediterraneanTiledRoof3D
-          width={2.68}
-          length={2.85}
-          height={0.72}
-          color="#1D4ED8"
-          ridgeColor="#F8FAFC"
-          position={[0, 1.61, 0]}
-        />
-        {/* 전면 6개 대리석 원통 기둥 & 아치 출입문 */}
-        {[-1.0, -0.6, -0.2, 0.2, 0.6, 1.0].map((cx, ci) => (
-          <mesh key={ci} position={[cx, 0.90, 1.38]} castShadow>
-            <cylinderGeometry args={[0.065, 0.075, 1.32, 14]} />
-            <meshStandardMaterial color="#FFFFFF" />
-          </mesh>
-        ))}
-        <MediterraneanTree3D position={[-1.38, 0.22, 1.38]} type="cypress" scale={0.95} />
-        <MediterraneanTree3D position={[1.38, 0.22, 1.38]} type="cypress" scale={0.95} />
-      </group>
-    );
-  }
-
-  // ── 🌉 4. 실로암 수로교 (ExtrudeGeometry로 진짜 반원형 아치 구멍이 뚫린 로마 석조 수로교!) ──
-  if (type === 'aqueduct') {
-    const hasWest = grid[r]?.[c - 1]?.type === 'aqueduct';
-    const hasEast = grid[r]?.[c + 1]?.type === 'aqueduct';
-    const hasNorth = grid[r - 1]?.[c]?.type === 'aqueduct';
-    const hasSouth = grid[r + 1]?.[c]?.type === 'aqueduct';
-    const rotY = (hasWest || hasEast) && !hasNorth && !hasSouth ? 0 : Math.PI / 2;
-
-    return (
-      <group position={[wx, wy, wz]} rotation={[0, rotY, 0]} onClick={handleClick}>
-        {/* 진짜 아치 구멍이 뚫린 압출 메쉬 */}
-        <mesh geometry={sharedGeos.aqueductArch} position={[0, 0, -0.24]} castShadow receiveShadow>
-          <meshStandardMaterial map={textures.ashlarWall} roughness={0.45} />
-        </mesh>
-        {/* 상단 흐르는 푸른 수로 물길 */}
-        <mesh position={[0, 1.48, 0]}>
-          <boxGeometry args={[2.02, 0.08, 0.34]} />
-          <meshStandardMaterial color="#0EA5E9" roughness={0.1} metalness={0.45} />
-        </mesh>
-      </group>
-    );
-  }
-
-  // ── 💧 5. 야곱의 우물 & ⛲ 광장 대리석 분수 (3단 원형 수반 & 물줄기) ──
-  if (type === 'well' || type === 'fountain') {
-    const isFountain = type === 'fountain';
-    const rad = isFountain ? 1.32 : 0.64;
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} receiveShadow>
-          <circleGeometry args={[rad * 1.25, 28]} />
-          <meshStandardMaterial color="#F1ECE1" roughness={0.5} />
-        </mesh>
-        {/* 1단 원형 대리석 수조 (토러스 림 + 수면) */}
-        <mesh position={[0, 0.22, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[rad, rad * 1.06, 0.28, 28]} />
-          <meshStandardMaterial color="#FFFFFF" roughness={0.22} />
-        </mesh>
-        <mesh position={[0, 0.36, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[rad, 0.07, 12, 28]} />
-          <meshStandardMaterial color="#E2E8F0" roughness={0.25} />
-        </mesh>
-        <mesh position={[0, 0.35, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <circleGeometry args={[rad * 0.92, 28]} />
-          <meshStandardMaterial color="#0284C7" roughness={0.08} metalness={0.5} />
-        </mesh>
-        {isFountain ? (
-          <>
-            {/* 2단 조각 수반 & 3단 물줄기 구체 */}
-            <mesh position={[0, 0.68, 0]} castShadow>
-              <cylinderGeometry args={[0.24, 0.36, 0.65, 18]} />
-              <meshStandardMaterial color="#FFFFFF" />
-            </mesh>
-            <mesh position={[0, 1.02, 0]} castShadow>
-              <cylinderGeometry args={[0.58, 0.18, 0.16, 20]} />
-              <meshStandardMaterial color="#F8FAFC" />
-            </mesh>
-            <mesh position={[0, 1.35, 0]}>
-              <sphereGeometry args={[0.24, 16, 16]} />
-              <meshStandardMaterial color="#BAE6FD" transparent opacity={0.78} />
-            </mesh>
-            {[
-              [-1.28, -1.28],
-              [1.28, -1.28],
-              [-1.28, 1.28],
-              [1.28, 1.28]
-            ].map(([tx, tz], ti) => (
-              <MediterraneanTree3D key={ti} position={[tx, 0.04, tz]} type="cypress" scale={0.9} />
-            ))}
-          </>
-        ) : (
-          <>
-            {/* 우물 양쪽 원통 기둥 & 기와 지붕 */}
-            {[-0.48, 0.48].map((px, pi) => (
-              <mesh key={pi} position={[px, 0.62, 0]} castShadow>
-                <cylinderGeometry args={[0.045, 0.055, 0.65, 10]} />
-                <meshStandardMaterial color="#78350F" />
-              </mesh>
-            ))}
-            <MediterraneanTiledRoof3D width={0.85} length={1.15} height={0.28} position={[0, 0.92, 0]} />
-            <ClayAmphora3D position={[0.55, 0.04, 0.42]} scale={0.85} />
-          </>
-        )}
-      </group>
-    );
-  }
-
-  // ── 🌾 6. 밀밭 풍차 · 포도원(나무 퍼골라 덩굴 & 오크통) · 올리브원 · 어선 선착장 · 곡물창고 ──
-  if (['wheat_farm', 'vineyard', 'olive_grove', 'fishery', 'granary'].includes(type)) {
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        {/* 네모 박스 바닥 대신 자연스러운 원형/타원형 경작지 마운드! */}
-        <mesh position={[0, 0.04, 0]} scale={[1.0, 0.12, 1.0]} receiveShadow>
-          <cylinderGeometry args={[1.72, 1.85, 0.6, 24]} />
-          <meshStandardMaterial
-            color={
-              type === 'wheat_farm'
-                ? '#D97706'
-                : type === 'fishery'
-                ? '#0284C7'
-                : '#4D7C0F'
-            }
-            roughness={0.85}
-          />
-        </mesh>
-
-        {type === 'wheat_farm' && (
-          <>
-            {/* 둥근 이랑 능선 & 황금 짚단 롤(Hay Bales) */}
-            {[-1.05, -0.55, -0.05, 0.45, 0.95].map((fz, fi) => (
-              <mesh key={fi} position={[0, 0.12, fz]} rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.14, 0.16, 2.8, 12, 1, false, 0, Math.PI]} />
-                <meshStandardMaterial color={fi % 2 === 0 ? '#FACC15' : '#EAB308'} roughness={0.8} />
-              </mesh>
-            ))}
-            {/* 테이퍼드 원통형 풍차 방앗간 & 반구형 돔 지붕 & 회전 돛 */}
-            <mesh position={[0, 0.88, -0.35]} castShadow receiveShadow>
-              <cylinderGeometry args={[0.42, 0.62, 1.55, 20]} />
-              <meshStandardMaterial map={textures.ashlarWall} />
-            </mesh>
-            <mesh position={[0, 1.64, -0.35]} castShadow>
-              <sphereGeometry args={[0.44, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-              <meshStandardMaterial color="#B45309" roughness={0.5} />
-            </mesh>
-            <group ref={sailRef} position={[0, 1.28, 0.16]}>
-              {[0, 1, 2, 3].map((bi) => (
-                <group key={bi} rotation={[0, 0, (bi * Math.PI) / 2]}>
-                  <mesh position={[0, 0.58, 0]} castShadow>
-                    <cylinderGeometry args={[0.02, 0.025, 1.15, 6]} />
-                    <meshStandardMaterial color="#451A03" />
-                  </mesh>
-                  <mesh position={[0.09, 0.64, 0]} castShadow>
-                    <planeGeometry args={[0.16, 0.92]} />
-                    <meshStandardMaterial color="#FFFBEB" side={THREE.DoubleSide} />
-                  </mesh>
-                </group>
-              ))}
-            </group>
-          </>
-        )}
-
-        {type === 'vineyard' && (
-          <>
-            {/* 네모 보라색 판자 완전 제거! ➔ 아치형 원목 포도 시렁(Trellis) 3열 & 주렁주렁 열린 보라색 포도송이 클러스터 & 와인 오크통! */}
-            {[-0.85, 0.0, 0.85].map((vz, vi) => (
-              <group key={vi} position={[0.25, 0.1, vz]}>
-                {[-0.9, 0, 0.9].map((px, pi) => (
-                  <mesh key={pi} position={[px, 0.28, 0]} castShadow>
-                    <cylinderGeometry args={[0.03, 0.04, 0.56, 8]} />
-                    <meshStandardMaterial color="#5C381E" />
-                  </mesh>
-                ))}
-                <mesh position={[0, 0.54, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-                  <cylinderGeometry args={[0.025, 0.025, 2.1, 8]} />
-                  <meshStandardMaterial color="#78350F" />
-                </mesh>
-                {/* 풍성한 초록 덩굴 잎 & 보라색 포도송이 구체들 */}
-                {[-0.7, -0.35, 0, 0.35, 0.7].map((gx, gi) => (
-                  <group key={gi} position={[gx, 0.52, 0]}>
-                    <mesh scale={[1.3, 0.7, 1.1]} castShadow>
-                      <dodecahedronGeometry args={[0.18, 1]} />
-                      <meshStandardMaterial color="#15803D" roughness={0.7} />
-                    </mesh>
-                    <mesh position={[0, -0.14, 0.05]} castShadow>
-                      <sphereGeometry args={[0.09, 10, 10]} />
-                      <meshStandardMaterial color="#9333EA" roughness={0.35} />
-                    </mesh>
-                  </group>
-                ))}
-              </group>
-            ))}
-            {/* 좌측 와이너리 석조 오두막 & 오크 와인 숙성통 */}
-            <mesh position={[-1.05, 0.45, -0.75]} castShadow>
-              <cylinderGeometry args={[0.45, 0.52, 0.75, 16]} />
-              <meshStandardMaterial map={textures.ashlarWall} />
-            </mesh>
-            <mesh position={[-1.05, 0.98, -0.75]} castShadow>
-              <coneGeometry args={[0.55, 0.45, 16]} />
-              <meshStandardMaterial color="#B91C1C" />
-            </mesh>
-          </>
-        )}
-
-        {type === 'olive_grove' && (
-          <>
-            {/* 원형 석조 올리브 기름틀(Olive Press Millstone) & 6그루 고목 올리브 과수원 */}
-            <group position={[-0.85, 0.12, -0.85]}>
-              <mesh position={[0, 0.15, 0]} castShadow>
-                <cylinderGeometry args={[0.48, 0.54, 0.28, 20]} />
-                <meshStandardMaterial color="#D6C5AF" />
-              </mesh>
-              <mesh position={[0, 0.38, 0.18]} rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.24, 0.24, 0.14, 18]} />
-                <meshStandardMaterial color="#78716C" />
-              </mesh>
-            </group>
-            {[
-              [0.65, -0.85],
-              [-0.85, 0.65],
-              [0.10, 0.05],
-              [0.95, 0.15],
-              [0.15, 0.95],
-              [0.95, 0.95]
-            ].map(([tx, tz], ti) => (
-              <MediterraneanTree3D key={ti} position={[tx, 0.08, tz]} type="olive_tree" scale={0.92} />
-            ))}
-          </>
-        )}
-
-        {type === 'granary' && (
-          <>
-            {/* 물레 성형 곡선형 점토 곡물 사일로(Domed Beehive Silos) 3기 */}
-            {[
-              [-0.65, -0.35, 1.05],
-              [0.65, -0.35, 1.05],
-              [0.0, 0.55, 0.88]
-            ].map(([sx, sz, sScale], gi) => (
-              <group key={gi} position={[sx, 0.08, sz]} scale={[sScale, sScale, sScale]}>
-                <mesh position={[0, 0.62, 0]} castShadow receiveShadow>
-                  <cylinderGeometry args={[0.42, 0.58, 1.24, 20]} />
-                  <meshStandardMaterial map={textures.mudWall} roughness={0.65} />
-                </mesh>
-                <mesh position={[0, 1.22, 0]} castShadow>
-                  <sphereGeometry args={[0.43, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                  <meshStandardMaterial color="#B45309" roughness={0.5} />
-                </mesh>
-              </group>
-            ))}
-          </>
-        )}
-
-        {type === 'fishery' && (
-          <>
-            {/* 원통 말뚝 목조 부두 & 곡선 선체 어선 */}
-            {[-0.8, -0.3, 0.2, 0.7].map((px, pi) => (
-              <mesh key={pi} position={[px, 0.24, -0.45]} castShadow>
-                <cylinderGeometry args={[0.05, 0.06, 0.55, 8]} />
-                <meshStandardMaterial color="#451A03" />
-              </mesh>
-            ))}
-            <mesh position={[-0.05, 0.48, -0.45]} castShadow>
-              <boxGeometry args={[1.8, 0.08, 0.55]} />
-              <meshStandardMaterial color="#78350F" />
-            </mesh>
-            {/* 곡선 어선 */}
-            <group position={[0.45, 0.18, 0.45]} rotation={[0, 0.4, 0]}>
-              <mesh scale={[0.42, 0.28, 1.05]} castShadow>
-                <sphereGeometry args={[0.8, 16, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2]} />
-                <meshStandardMaterial color="#78350F" side={THREE.DoubleSide} />
-              </mesh>
-              <mesh position={[0, 0.55, 0]} scale={[0.7, 0.7, 0.2]} castShadow>
-                <sphereGeometry args={[0.55, 14, 10, 0, Math.PI]} />
-                <meshStandardMaterial color="#FFFFFF" side={THREE.DoubleSide} />
-              </mesh>
-            </group>
-          </>
-        )}
-      </group>
-    );
-  }
-
-  // ── 🍞 7. 상업 장터 (네모 지붕 완전 제거! ➔ 아치형 베두인/로마 마켓 텐트 캐노피 & 원통 광주리 & 암포라 항아리) ──
-  if (['bread_market', 'fish_market', 'sacrifice_market', 'money_changer', 'caravan'].includes(type)) {
-    const awningColor =
-      type === 'fish_market' ? '#0284C7' :
-      type === 'bread_market' ? '#EA580C' :
-      type === 'sacrifice_market' ? '#9333EA' :
-      type === 'money_changer' ? '#EAB308' : '#B45309';
-
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        {/* 원형 모자이크 장터 광장 바닥 */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} receiveShadow>
-          <circleGeometry args={[bw * 0.54, 28]} />
-          <meshStandardMaterial color="#F5EFE6" roughness={0.5} />
-        </mesh>
-
-        {/* 뒤쪽 아치형 석조 아케이드 & 반구형 황금/화이트 돔 */}
-        <mesh position={[0, 0.52, -bh * 0.22]} castShadow receiveShadow>
-          <cylinderGeometry args={[bw * 0.36, bw * 0.40, 0.88, 18]} />
-          <meshStandardMaterial map={textures.ashlarWall} />
-        </mesh>
-        <mesh position={[0, 0.94, -bh * 0.22]} castShadow>
-          <sphereGeometry args={[bw * 0.36, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color={awningColor} roughness={0.45} />
-        </mesh>
-
-        {/* 앞쪽 곡선형 볼트 텐트 캐노피(Vaulted Market Awning) 2동 & 원통 나무 기둥 */}
-        {[-0.55, 0.55].map((tx, ti) => (
-          <group key={ti} position={[tx, 0.68, bh * 0.18]}>
-            <mesh rotation={[Math.PI / 2, 0, 0]} scale={[1.0, 0.55, 1.0]} castShadow>
-              <cylinderGeometry args={[0.46, 0.46, 0.95, 16, 1, false, 0, Math.PI]} />
-              <meshStandardMaterial color={ti === 0 ? awningColor : '#FFFBEB'} side={THREE.DoubleSide} roughness={0.5} />
-            </mesh>
-            {[-0.38, 0.38].map((px, pi) => (
-              <mesh key={pi} position={[px, -0.34, 0.38]} castShadow>
-                <cylinderGeometry args={[0.025, 0.03, 0.68, 8]} />
-                <meshStandardMaterial color="#451A03" />
-              </mesh>
-            ))}
-          </group>
-        ))}
-
-        {/* 장터 매대 위 둥근 곡물/생선 자루 & 암포라 항아리들 */}
-        {[-0.65, -0.22, 0.22, 0.65].map((bx, bi) => (
-          <group key={bi} position={[bx, 0.18, bh * 0.22]}>
-            <mesh castShadow>
-              <cylinderGeometry args={[0.16, 0.13, 0.24, 14]} />
-              <meshStandardMaterial color="#A16207" />
-            </mesh>
-            <mesh position={[0, 0.14, 0]}>
-              <sphereGeometry args={[0.14, 12, 10]} />
-              <meshStandardMaterial color={bi % 2 === 0 ? '#FDE047' : awningColor} />
-            </mesh>
-          </group>
-        ))}
-        <ClayAmphora3D position={[-0.95, 0.03, 0.45]} scale={0.9} />
-        <ClayAmphora3D position={[0.95, 0.03, 0.45]} scale={0.85} color="#9A3412" />
-      </group>
-    );
-  }
-
-  // ── ✝️ 8. 골고다 언덕 · 팔복 동산 · 겟세마네 (다면체 자연 바위 암반 언덕!) ──
-  if (['golgotha', 'beatitudes', 'gethsemane'].includes(type)) {
-    const isGolgotha = type === 'golgotha';
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        {/* 네모 박스 대신 겹쳐진 다면체 자연 바위 언덕(Organic Rock Mound) */}
-        <mesh position={[0, 0.28, 0]} scale={[1.45, 0.55, 1.35]} castShadow receiveShadow>
-          <dodecahedronGeometry args={[1.15, 1]} />
-          <meshStandardMaterial color={isGolgotha ? '#78716C' : '#65A30D'} roughness={0.9} />
-        </mesh>
-        <mesh position={[-0.25, 0.56, -0.15]} scale={[1.15, 0.65, 1.05]} castShadow receiveShadow>
-          <dodecahedronGeometry args={[0.82, 1]} />
-          <meshStandardMaterial color={isGolgotha ? '#57534E' : '#4D7C0F'} roughness={0.88} />
-        </mesh>
-        {isGolgotha ? (
-          [-0.58, 0, 0.58].map((cx, ci) => (
-            <group key={ci} position={[cx, 0.78, 0]}>
-              <mesh position={[0, ci === 1 ? 0.58 : 0.42, 0]} castShadow>
-                <cylinderGeometry args={[0.045, 0.055, ci === 1 ? 1.15 : 0.85, 8]} />
-                <meshStandardMaterial color="#451A03" />
-              </mesh>
-              <mesh position={[0, ci === 1 ? 0.82 : 0.58, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.04, 0.04, 0.52, 8]} />
-                <meshStandardMaterial color="#451A03" />
-              </mesh>
-            </group>
-          ))
-        ) : (
-          <>
-            <MediterraneanTree3D position={[-0.65, 0.68, -0.35]} type="olive_tree" scale={1.1} />
-            <MediterraneanTree3D position={[0.55, 0.58, 0.35]} type="olive_tree" scale={1.05} />
-            <MediterraneanTree3D position={[0.15, 0.72, -0.45]} type="cypress" scale={0.95} />
-          </>
-        )}
-      </group>
-    );
-  }
-
-  // ── 🧱 9. 원통형 망대(Tower) · 아치 성문(Gate) · 성벽(Wall) ──
-  if (type === 'tower') {
-    return (
-      <group position={[wx, wy, wz]} onClick={handleClick}>
-        <mesh position={[0, 0.95, 0]} castShadow receiveShadow>
-          <cylinderGeometry args={[0.62, 0.76, 1.9, 18]} />
-          <meshStandardMaterial map={textures.ashlarWall} roughness={0.5} />
-        </mesh>
-        <mesh position={[0, 2.15, 0]} castShadow>
-          <coneGeometry args={[0.74, 0.65, 18]} />
-          <meshStandardMaterial color="#B91C1C" roughness={0.45} />
-        </mesh>
-      </group>
-    );
-  }
-
-  return (
-    <group position={[wx, wy, wz]} onClick={handleClick}>
-      <mesh position={[0, 0.55, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[bw * 0.48, bw * 0.52, 1.1, 12]} />
-        <meshStandardMaterial map={textures.ashlarWall} roughness={0.5} />
-      </mesh>
-    </group>
-  );
-}
-
-// =====================================================================
-// 🚶‍♂️ 유선형 3D 시민·제자·예수님·낙타 상단 보행자(Walker)
-// =====================================================================
-function AnnoWalker3D({ walker, idx, grid, onWalkerClick }) {
-  const groupRef = useRef();
-  const interpRef = useRef({ r: walker.r, c: walker.c });
-
-  useFrame(({ clock }, delta) => {
-    if (!groupRef.current) return;
-    const prev = interpRef.current;
-    prev.r += (walker.r - prev.r) * Math.min(1, delta * 5.0);
-    prev.c += (walker.c - prev.c) * Math.min(1, delta * 5.0);
-
-    const gr = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(prev.r)));
-    const gc = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(prev.c)));
-    const elev = getTileElevation3D(gr, gc, grid[gr]?.[gc]);
-    const [wx, wy, wz] = gridToWorld3D(prev.r, prev.c, 1, 1, elev);
-
-    const bounce = Math.abs(Math.sin(clock.elapsedTime * 7.5 + idx)) * 0.06;
-    groupRef.current.position.set(wx, wy + 0.12 + bounce, wz);
-  });
-
-  return (
-    <group
-      ref={groupRef}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (onWalkerClick) {
-          const pool = WALKER_THOUGHTS[walker.type] || WALKER_THOUGHTS.merchant;
-          const randomThought = pool.thoughts[idx % pool.thoughts.length];
-          onWalkerClick({ type: walker.type, name: pool.name, thought: randomThought });
-        }
-      }}
-    >
-      {walker.type === 'jesus' ? (
-        <group>
-          <mesh position={[0, 0.25, 0]} castShadow>
-            <capsuleGeometry args={[0.11, 0.22, 8, 12]} />
-            <meshStandardMaterial color="#FFFFFF" />
-          </mesh>
-          <mesh position={[0, 0.54, 0]} castShadow>
-            <sphereGeometry args={[0.12, 14, 14]} />
-            <meshStandardMaterial color="#FDE68A" />
-          </mesh>
-          <mesh position={[0, 0.62, -0.02]}>
-            <ringGeometry args={[0.14, 0.19, 20]} />
-            <meshBasicMaterial color="#FACC15" side={THREE.DoubleSide} />
-          </mesh>
-        </group>
-      ) : walker.type === 'disciple' ? (
-        <group>
-          <mesh position={[0, 0.22, 0]} castShadow>
-            <capsuleGeometry args={[0.10, 0.20, 8, 12]} />
-            <meshStandardMaterial color={idx % 2 === 0 ? '#0284C7' : '#15803D'} />
-          </mesh>
-          <mesh position={[0, 0.48, 0]} castShadow>
-            <sphereGeometry args={[0.11, 12, 12]} />
-            <meshStandardMaterial color="#FDE68A" />
-          </mesh>
-          <ClayAmphora3D position={[0, 0.58, 0]} scale={0.42} />
-        </group>
-      ) : (
-        <group>
-          <mesh position={[0, 0.24, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <capsuleGeometry args={[0.13, 0.24, 8, 12]} />
-            <meshStandardMaterial color="#B45309" />
-          </mesh>
-          <mesh position={[0, 0.38, 0]} castShadow>
-            <sphereGeometry args={[0.15, 12, 12]} />
-            <meshStandardMaterial color="#FACC15" />
-          </mesh>
-          <mesh position={[0, 0.44, 0.24]} castShadow>
-            <sphereGeometry args={[0.10, 12, 12]} />
-            <meshStandardMaterial color="#92400E" />
-          </mesh>
-        </group>
-      )}
-    </group>
-  );
-}
-
-function HarvestBubble3D({ bubble, grid, onHarvestBubbleClick }) {
-  const bRef = useRef();
-  const elev = getTileElevation3D(bubble.r, bubble.c, grid[bubble.r]?.[bubble.c]);
-  const [wx, wy, wz] = gridToWorld3D(bubble.r, bubble.c, 1, 1, elev);
-  const badgeTex = useMemo(() => makeBubbleBadgeTexture(bubble.icon || '🍞'), [bubble.icon]);
-
-  useFrame(({ clock }) => {
-    if (bRef.current) {
-      bRef.current.position.y = wy + 2.45 + Math.sin(clock.elapsedTime * 3.5 + bubble.r) * 0.14;
-    }
-  });
-
-  return (
-    <Billboard
-      ref={bRef}
-      position={[wx, wy + 2.45, wz]}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (onHarvestBubbleClick) onHarvestBubbleClick(bubble);
-      }}
-    >
-      <mesh>
-        <planeGeometry args={[1.15, 1.15]} />
-        <meshBasicMaterial map={badgeTex} transparent depthTest={false} />
-      </mesh>
-    </Billboard>
-  );
-}
-
-// =====================================================================
-// 🌍 《Anno 117: Pax Romana》 유기적 해안선 섬 지형 & 도시 마스터 씬
-// =====================================================================
-function AnnoJerusalemScene({
-  overlayMode,
-  timeOfDay,
-  harvestBubbles,
-  onHarvestBubbleClick,
-  onWalkerClick
-}) {
-  const { grid, walkers, selectedTool, buildAt, demolishAt, setInspectedTile } = useTycoonStore();
-  const [hoverCoord, setHoverCoord] = useState(null);
-
-  const controlsRef = useRef();
-  const { camera } = useThree();
-
-  useEffect(() => {
-    window.tycoonViewport = {
-      scale: {
-        x: 1.0,
-        set: (nextScale) => {
-          const factor = 1 / Math.max(0.45, Math.min(2.2, nextScale));
-          camera.position.set(22 * factor, 23 * factor, 22 * factor);
-          camera.updateProjectionMatrix();
-        }
-      },
-      moveCenter: (worldX, worldY) => {
-        if (!controlsRef.current) return;
-        const tx = THREE.MathUtils.clamp(worldX / 35, -12, 12);
-        const tz = THREE.MathUtils.clamp((worldY - 100) / 25, -12, 12);
-        controlsRef.current.target.set(tx, 0, tz);
-        controlsRef.current.update();
+      // 시온산 2층 중정 돔 저택 (백색 반구형 돔 + 아치 회랑)
+      drawIsoPrism(ctx, cx, cy, 68, 34, 34, '#F7EFE0', '#EFE2CB', '#CBB898', '#A69070');
+      drawIsoPrism(ctx, cx - 6, cy - 34, 40, 20, 14, '#FAF4E8', '#EFE2CB', '#CBB898', '#A69070');
+      drawDome(ctx, cx - 6, cy - 48, 12, 12, '#D8C7AE', '#FFFDF8');
+      // 중정 녹음
+      ctx.fillStyle = '#5D7A3A';
+      ctx.beginPath();
+      ctx.arc(cx + 14, cy - 32, 6, 0, Math.PI * 2);
+      ctx.fill();
+      if (isLitNight) {
+        drawWarmGlow(ctx, cx - 16, cy - 18, 18, 0.7);
+        drawWarmGlow(ctx, cx + 14, cy - 18, 18, 0.7);
+        ctx.fillStyle = '#FEF08A';
+        ctx.fillRect(cx - 18, cy - 20, 5, 8);
+        ctx.fillRect(cx + 12, cy - 20, 5, 8);
       }
-    };
-    return () => {
-      delete window.tycoonViewport;
-    };
-  }, [camera]);
+      return;
+    }
 
-  const textures = useMemo(() => ({
-    ashlarWall: makeAshlarWallTexture('#F5EBE0', '#D0BFA6'),
-    mudWall: makeAshlarWallTexture('#D9A773', '#A47551')
-  }), []);
-
-  // 진짜 아치 구멍이 뚫린 수로교 ExtrudeGeometry 캐시
-  const sharedGeos = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(-1.0, 0);
-    shape.lineTo(-1.0, 1.48);
-    shape.lineTo(1.0, 1.48);
-    shape.lineTo(1.0, 0);
-    shape.lineTo(0.58, 0);
-    shape.lineTo(0.58, 0.62);
-    shape.absarc(0, 0.62, 0.58, 0, Math.PI, false);
-    shape.lineTo(-0.58, 0);
-    shape.closePath();
-
-    const aqueductArch = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.48,
-      bevelEnabled: true,
-      bevelSegments: 3,
-      steps: 1,
-      bevelSize: 0.03,
-      bevelThickness: 0.03
+    // Tier 5: 상부 도시 대제사장 대리석 중정 궁정 (순백 대리석 + 황금 테두리 + 쌍둥이 백색 돔)
+    drawIsoPrism(ctx, cx, cy, 74, 37, 40, '#FFFFFF', '#F3EDE2', '#D5C9B6', '#B3A189');
+    drawIsoPrism(ctx, cx, cy - 40, 50, 25, 16, '#FFFDF9', '#F4EFE6', '#D5C9B6', '#C2A878');
+    drawDome(ctx, cx - 10, cy - 56, 12, 12, '#E5D3B3', '#FFFFFF');
+    drawDome(ctx, cx + 11, cy - 55, 9, 9, '#F59E0B', '#FEF08A');
+    // 전면 대리석 기둥 3개
+    [-16, -8, 0].forEach((ox) => {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(cx + ox - 8, cy - 24, 3, 22);
     });
-    return { aqueductArch };
-  }, []);
-
-  const isNight = timeOfDay === 'night' || timeOfDay === 'sunset';
-
-  const handleTileInteraction = (r, c) => {
-    const clicked = grid[r]?.[c];
-    if (selectedTool === 'inspect') {
-      if (clicked) {
-        const rootR = clicked.isRoot ? r : clicked.rootR;
-        const rootC = clicked.isRoot ? c : clicked.rootC;
-        const rootCell = grid[rootR]?.[rootC];
-        if (rootCell) setInspectedTile({ ...rootCell, r: rootR, c: rootC });
-      }
-      return;
+    if (isLitNight) {
+      drawWarmGlow(ctx, cx, cy - 26, 28, 0.78);
     }
+    return;
+  }
 
-    if (selectedTool === 'demolish') {
-      demolishAt(r, c);
-      return;
+  // 2) 헤롯 제2성전 (3x3 초대형 복합체: 솔로몬 행각 + 번제단 연기 + 백색·황금 헤이칼 성소)
+  if (type === 'temple') {
+    // 2단 백색 석회암 성전 기단
+    drawIsoPrism(ctx, cx, cy, fw, fh, 16, '#F7F0E2', '#EFE5D1', '#CDBCA2', '#A89272');
+    // 외곽 열주 회랑(솔로몬의 행각)
+    drawIsoPrism(ctx, cx, cy - 16, fw * 0.94, fh * 0.94, 14, '#E8DAC2', '#F5EFE4', '#D2C2A8', '#B39F82');
+    drawDiamond(ctx, cx, cy - 30, fw * 0.78, fh * 0.78, '#FBF7EE', '#D8C5A5', 1);
+
+    // 중앙 헤이칼(성소 본관 — 순백 대리석 + 황금 띠 + 황금 대문)
+    drawIsoPrism(ctx, cx - 8, cy - 32, 92, 46, 74, '#FFFDF8', '#FFFFFF', '#E2D6C3', '#C4AE88');
+    // 상단 순금 코니스
+    drawIsoPrism(ctx, cx - 8, cy - 106, 98, 49, 9, '#FDE047', '#F59E0B', '#B45309', '#92400E');
+    // 황금 성소 정문(니카노르 문)
+    ctx.fillStyle = '#D97706';
+    ctx.beginPath();
+    ctx.roundRect(cx + 8, cy - 66, 16, 30, [8, 8, 0, 0]);
+    ctx.fill();
+    ctx.strokeStyle = '#FEF08A';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 놋번제단 & 피어오르는 향 연기
+    drawIsoPrism(ctx, cx + 38, cy - 20, 32, 16, 14, '#92400E', '#78350F', '#451A03');
+    const flameR = 5 + Math.sin(timeSec * 8) * 1.4;
+    drawWarmGlow(ctx, cx + 38, cy - 38, isLitNight ? 42 : 24, isLitNight ? 0.85 : 0.55);
+    ctx.fillStyle = '#F97316';
+    ctx.beginPath();
+    ctx.arc(cx + 38, cy - 37, flameR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 향 연기 파티클 3개
+    for (let i = 0; i < 3; i++) {
+      const p = (timeSec * 0.45 + i * 0.33) % 1;
+      ctx.fillStyle = `rgba(255, 250, 240, ${(1 - p) * 0.55})`;
+      ctx.beginPath();
+      ctx.arc(cx + 38 + Math.sin(timeSec * 2 + i) * 6, cy - 42 - p * 38, 4 + p * 8, 0, Math.PI * 2);
+      ctx.fill();
     }
-
-    const bMeta = BUILDINGS[selectedTool];
-    if (bMeta) {
-      const built = buildAt(r, c, bMeta);
-      if (!built && clicked) {
-        const rootR = clicked.isRoot ? r : clicked.rootR;
-        const rootC = clicked.isRoot ? c : clicked.rootC;
-        const rootCell = grid[rootR]?.[rootC];
-        if (rootCell) setInspectedTile({ ...rootCell, r: rootR, c: rootC });
-      }
+    if (isLitNight) {
+      drawWarmGlow(ctx, cx + 16, cy - 52, 46, 0.72);
     }
-  };
+    return;
+  }
 
-  const rootBuildings = useMemo(() => {
-    const list = [];
-    for (let r = 0; r < MAP_SIZE; r++) {
-      for (let c = 0; c < MAP_SIZE; c++) {
-        const cell = grid[r]?.[c];
-        if (cell && cell.isRoot && cell.type !== 'road' && cell.type !== 'plaza') {
-          list.push({ ...cell, r, c });
-        }
-      }
+  // 3) 유대 보리밭 & 나귀 맷돌 (NO European windmill!)
+  if (type === 'wheat_farm') {
+    drawDiamond(ctx, cx, cy, fw, fh, '#CFA254', '#A67C35', 1);
+    // 계단식 황금 보리 이랑
+    for (let i = -2; i <= 2; i++) {
+      ctx.strokeStyle = i % 2 === 0 ? '#EAB308' : '#CA8A04';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx - 46 + i * 7, cy - 8 + i * 4);
+      ctx.lineTo(cx + 12 + i * 7, cy - 32 + i * 4);
+      ctx.stroke();
     }
-    return list;
-  }, [grid]);
+    // 석조 연자맷돌 + 회전하는 목재 막대와 나귀
+    drawIsoPrism(ctx, cx + 22, cy + 4, 28, 14, 10, '#D6C8B2', '#B8A890', '#8F7E68');
+    const ang = timeSec * 1.4;
+    const armX = cx + 22 + Math.cos(ang) * 16;
+    const armY = cy - 4 + Math.sin(ang) * 8;
+    ctx.strokeStyle = '#5C381E';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(cx + 22, cy - 6);
+    ctx.lineTo(armX, armY);
+    ctx.stroke();
+    ctx.fillStyle = '#78716C';
+    ctx.beginPath();
+    ctx.arc(armX, armY, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
 
-  return (
-    <group>
-      {/* 1. 지중해/갈릴리 에메랄드빛 대해(Ocean) & 유기적인 둥근 해안선 백사장(Organic Island Coastline) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.36, 0]} receiveShadow>
-        <planeGeometry args={[140, 140]} />
-        <meshStandardMaterial color="#0369A1" roughness={0.14} metalness={0.38} />
-      </mesh>
-      {/* 네모 판자 대신 부드럽게 경사진 팔각/원형 해안 모래톱과 암반 기단 */}
-      <mesh position={[-1.2, -0.32, -1.2]} receiveShadow>
-        <cylinderGeometry args={[23.5, 25.8, 0.36, 36]} />
-        <meshStandardMaterial color="#E6D2B2" roughness={0.85} />
-      </mesh>
-      <mesh position={[-1.2, -0.16, -1.2]} receiveShadow>
-        <cylinderGeometry args={[21.2, 23.2, 0.24, 36]} />
-        <meshStandardMaterial color="#DFC9A6" roughness={0.82} />
-      </mesh>
+  // 4) 타분 화덕 빵 장터 & 어물전 & 제물 장터 & 카라반사라이
+  if (['bread_market', 'fish_market', 'sacrifice_market', 'caravan', 'fishery'].includes(type)) {
+    const stripe =
+      type === 'bread_market' ? '#C2410C' :
+      type === 'fish_market' || type === 'fishery' ? '#0E7490' :
+      type === 'sacrifice_market' ? '#7E22CE' : '#92400E';
 
-      {/* 바다를 항해하는 로마/갈릴리 범선 2척 */}
-      <SailingRomanGalley startZ={-12} xPos={HALF_MAP + 4.2} speed={1.3} dir={1} />
-      <SailingRomanGalley startZ={10} xPos={HALF_MAP + 7.2} speed={0.95} dir={-1} />
+    drawDiamond(ctx, cx, cy, fw, fh, '#E9DBC2', '#BFA886', 1);
+    // 뒤쪽 석조 상점 벽체
+    drawIsoPrism(ctx, cx - 12, cy - 12, fw * 0.56, fh * 0.56, 26, '#F4E9D6', '#E8D8BC', '#C7B293', '#A38C6B');
+    // 중동 줄무늬 천막 차양 2동
+    drawIsoPrism(ctx, cx + 18, cy + 8, 42, 21, 18, stripe, 'rgba(92,56,30,0.45)', 'rgba(60,36,18,0.45)');
+    drawDiamond(ctx, cx + 18, cy - 10, 42, 21, stripe, '#FFFBEB', 1.2);
+    if (type === 'bread_market') {
+      // 타분(Tabun) 진흙 돔 화덕 + 연기
+      drawDome(ctx, cx - 22, cy + 12, 11, 11, '#A45A2A', '#D97706');
+      const p = (timeSec * 0.6) % 1;
+      ctx.fillStyle = `rgba(255, 248, 235, ${(1 - p) * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(cx - 22, cy - 2 - p * 18, 3 + p * 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (isLitNight) drawWarmGlow(ctx, cx + 10, cy - 4, 28, 0.72);
+    return;
+  }
 
-      {/* 2. 16x16 유기적 지형 마운드 & 둥근 조약돌 도로 & 자연 식생 */}
-      {Array.from({ length: MAP_SIZE }).map((_, r) =>
-        Array.from({ length: MAP_SIZE }).map((__, c) => {
-          const cell = grid[r]?.[c];
-          const terrain = getNaturalTerrainType(r, c);
-          const elev = getTileElevation3D(r, c, cell);
-          const [wx, wy, wz] = gridToWorld3D(r, c, 1, 1, 0);
-          const isHovered = hoverCoord && hoverCoord.r === r && hoverCoord.c === c;
+  // 5) 감람산 올리브원 & 기름틀 / 포도원 / 겟세마네
+  if (['olive_grove', 'vineyard', 'gethsemane'].includes(type)) {
+    drawDiamond(ctx, cx, cy, fw, fh, type === 'vineyard' ? '#A7B673' : '#B9BA7D', '#8C8E56', 1);
+    if (type === 'vineyard') {
+      // 돌담 + 포도 시렁 + 암반 포도즙틀
+      drawIsoPrism(ctx, cx - 22, cy - 10, 26, 13, 12, '#7E22CE', '#B8A890', '#8E7D68');
+      [-12, 6, 24].forEach((ox) => {
+        ctx.strokeStyle = '#5C381E';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + ox - 16, cy + 8);
+        ctx.lineTo(cx + ox + 16, cy - 8);
+        ctx.stroke();
+        ctx.fillStyle = '#4D7C0F';
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#7E22CE';
+        ctx.beginPath();
+        ctx.arc(cx + ox + 2, cy + 2, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else {
+      // 석조 올리브 기름틀 + 올리브 고목 4그루
+      drawIsoPrism(ctx, cx - 18, cy - 6, 24, 12, 10, '#D6C5AF', '#B5A38C', '#8F7C65');
+      [[-24, 10], [18, -10], [4, 14], [24, 6]].forEach(([ox, oy]) => {
+        drawNaturalTree(ctx, cx + ox, cy + oy, 'olive_tree', timeSec);
+      });
+    }
+    return;
+  }
 
-          if (!cell && terrain === 'water') {
-            return (
-              <mesh
-                key={`tile_${r}_${c}`}
-                rotation={[-Math.PI / 2, 0, 0]}
-                position={[wx, -0.30, wz]}
-                onPointerMove={(e) => {
-                  e.stopPropagation();
-                  if (!hoverCoord || hoverCoord.r !== r || hoverCoord.c !== c) setHoverCoord({ r, c });
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleTileInteraction(r, c);
-                }}
-              >
-                <planeGeometry args={[TILE_SIZE, TILE_SIZE]} />
-                <meshBasicMaterial color={isHovered ? '#38BDF8' : '#0284C7'} transparent opacity={isHovered ? 0.45 : 0.0} />
-              </mesh>
-            );
-          }
+  // 6) 미크베 정결례 수조(fountain) & 석조 저수조(well)
+  if (type === 'fountain' || type === 'well') {
+    const isLarge = type === 'fountain';
+    drawIsoPrism(ctx, cx, cy, fw * 0.9, fh * 0.9, isLarge ? 12 : 9, '#F3E9D8', '#E2D2B8', '#BEA98A', '#9A8466');
+    const shimmer = Math.sin(timeSec * 3.5) * 0.12 + 0.85;
+    drawDiamond(ctx, cx, cy - (isLarge ? 12 : 9), fw * 0.62, fh * 0.62, `rgba(24, 138, 162, ${shimmer})`, '#E0F2FE', 1);
+    if (isLarge) {
+      // 정결 수조 분할 계단선
+      ctx.strokeStyle = '#F3E9D8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 12);
+      ctx.lineTo(cx + 12, cy - 12);
+      ctx.stroke();
+      drawNaturalTree(ctx, cx - 34, cy - 6, 'cypress_tree', timeSec);
+      drawNaturalTree(ctx, cx + 34, cy - 6, 'cypress_tree', timeSec);
+    }
+    return;
+  }
 
-          let topColor = (r + c) % 2 === 0 ? '#E5D3B3' : '#DEC9A4';
-          if (terrain === 'zion_plateau') topColor = '#F3EAE0';
-          if (!cell && terrain === 'meadow') topColor = (r + c) % 2 === 0 ? '#65A30D' : '#4D7C0F';
-          if (isHovered) topColor = '#FDE047';
+  // 7) 유대 백색 회당 & 마가의 다락방(beatitudes)
+  if (type === 'synagogue' || type === 'beatitudes') {
+    drawIsoPrism(ctx, cx, cy, fw * 0.88, fh * 0.88, 38, '#FAF5EC', '#FFFFFF', '#DDD0BC', '#B5A184');
+    if (type === 'synagogue') {
+      drawDome(ctx, cx, cy - 38, 18, 16, '#E2D5C1', '#FFFFFF');
+      [-22, -10, 2, 14].forEach((ox) => {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(cx + ox, cy - 28, 3.5, 24);
+      });
+    } else {
+      // 마가의 다락방: 2층 넓은 회랑 + 외부 돌계단 + 황금 촛불
+      drawIsoPrism(ctx, cx, cy - 38, fw * 0.68, fh * 0.68, 16, '#F5EBD6', '#EFE0C6', '#CBB592', '#A8906D');
+      drawDome(ctx, cx + 10, cy - 54, 11, 11, '#D97706', '#FDE68A');
+    }
+    if (isLitNight) drawWarmGlow(ctx, cx, cy - 24, 34, 0.78);
+    return;
+  }
 
-          const hasNorthRoad = ['road', 'plaza', 'gate'].includes(grid[r - 1]?.[c]?.type);
-          const hasSouthRoad = ['road', 'plaza', 'gate'].includes(grid[r + 1]?.[c]?.type);
-          const hasWestRoad = ['road', 'plaza', 'gate'].includes(grid[r]?.[c - 1]?.type);
-          const hasEastRoad = ['road', 'plaza', 'gate'].includes(grid[r]?.[c + 1]?.type);
+  // 8) 골고다 언덕 & 빈 무덤
+  if (type === 'golgotha') {
+    // 채석장 석회암 바위 언덕
+    drawIsoPrism(ctx, cx, cy, fw * 0.92, fh * 0.92, 24, '#B9A994', '#9A8A75', '#756654', '#574B3D');
+    drawIsoPrism(ctx, cx - 8, cy - 24, fw * 0.56, fh * 0.56, 16, '#C9B9A3', '#A6957F', '#7F6F5B');
+    // 세 십자가
+    [[-18, -36, 20], [-6, -42, 28], [6, -35, 19]].forEach(([ox, oy, ch]) => {
+      ctx.strokeStyle = '#4A2C16';
+      ctx.lineWidth = ch > 22 ? 3.2 : 2.3;
+      ctx.beginPath();
+      ctx.moveTo(cx + ox, cy + oy);
+      ctx.lineTo(cx + ox, cy + oy - ch);
+      ctx.moveTo(cx + ox - ch * 0.32, cy + oy - ch * 0.7);
+      ctx.lineTo(cx + ox + ch * 0.32, cy + oy - ch * 0.7);
+      ctx.stroke();
+    });
+    // 우측 아래 굴림돌 빈 무덤
+    ctx.fillStyle = '#29221C';
+    ctx.beginPath();
+    ctx.arc(cx + 26, cy - 8, 6.5, Math.PI, 0);
+    ctx.fill();
+    ctx.fillStyle = '#D6C8B2';
+    ctx.beginPath();
+    ctx.arc(cx + 34, cy - 5, 6, 0, Math.PI * 2);
+    ctx.fill();
+    if (isLitNight) drawWarmGlow(ctx, cx - 6, cy - 58, 36, 0.65);
+    return;
+  }
 
-          return (
-            <group key={`tile_${r}_${c}`} position={[wx, elev, wz]}>
-              {/* 시온산 고지대는 부드러운 원추형 언덕 마운드로 융기 (네모 절벽 배제!) */}
-              {elev > 0 && (
-                <mesh position={[0, -elev / 2, 0]} receiveShadow castShadow>
-                  <cylinderGeometry args={[TILE_SIZE * 0.78, TILE_SIZE * 0.96, elev, 16]} />
-                  <meshStandardMaterial color="#D6C1A0" roughness={0.85} />
-                </mesh>
-              )}
+  // 9) 토기 저장고(granary) — 점토 돔 사일로 3기
+  if (type === 'granary') {
+    drawDiamond(ctx, cx, cy, fw, fh, '#DFCBB0', '#B59B76', 1);
+    [[-20, -6, 16], [14, -10, 15], [0, 10, 14]].forEach(([ox, oy, rad]) => {
+      drawIsoPrism(ctx, cx + ox, cy + oy, rad * 1.9, rad * 0.95, 22, '#D4AC7A', '#C89B65', '#9C7345');
+      drawDome(ctx, cx + ox, cy + oy - 22, rad * 0.85, rad * 0.85, '#B47B44', '#E8C698');
+    });
+    return;
+  }
 
-              {/* 타일 바닥면 (각진 테두리 없이 매끄럽게 블렌딩) */}
-              <mesh
-                rotation={[-Math.PI / 2, 0, 0]}
-                position={[0, 0.01, 0]}
-                receiveShadow
-                onPointerMove={(e) => {
-                  e.stopPropagation();
-                  if (!hoverCoord || hoverCoord.r !== r || hoverCoord.c !== c) {
-                    setHoverCoord({ r, c });
-                  }
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleTileInteraction(r, c);
-                }}
-              >
-                <circleGeometry args={[TILE_SIZE * 0.74, 16]} />
-                <meshStandardMaterial color={topColor} roughness={0.82} />
-              </mesh>
+  // 10) 실로암 아치 수로(aqueduct)
+  if (type === 'aqueduct') {
+    drawIsoPrism(ctx, cx, cy, 62, 31, 30, '#38BDF8', '#EFE2CB', '#C7B496', '#9E896B');
+    // 아치 구멍 표현
+    ctx.fillStyle = '#5E4B35';
+    ctx.beginPath();
+    ctx.arc(cx - 14, cy - 4, 7, Math.PI, 0);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cx + 14, cy - 4, 7, Math.PI, 0);
+    ctx.fill();
+    return;
+  }
 
-              {/* 🛤️ 유기적 조약돌 로마 도로(Cobblestone Path) & 원형 광장 메달리온 */}
-              {(cell?.type === 'road' || cell?.type === 'plaza') && (
-                <group position={[0, 0.025, 0]}>
-                  <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-                    <circleGeometry args={[cell.type === 'plaza' ? 0.88 : 0.56, 20]} />
-                    <meshStandardMaterial color={cell.type === 'plaza' ? '#F8FAFC' : '#B8A68E'} roughness={0.65} />
-                  </mesh>
-                  {cell.type === 'plaza' && (
-                    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
-                      <ringGeometry args={[0.52, 0.64, 24]} />
-                      <meshBasicMaterial color="#D97706" side={THREE.DoubleSide} />
-                    </mesh>
-                  )}
-                  {hasNorthRoad && (
-                    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -0.5]}>
-                      <planeGeometry args={[0.92, 1.0]} />
-                      <meshStandardMaterial color="#B8A68E" roughness={0.65} />
-                    </mesh>
-                  )}
-                  {hasSouthRoad && (
-                    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0.5]}>
-                      <planeGeometry args={[0.92, 1.0]} />
-                      <meshStandardMaterial color="#B8A68E" roughness={0.65} />
-                    </mesh>
-                  )}
-                  {hasWestRoad && (
-                    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-0.5, 0, 0]}>
-                      <planeGeometry args={[1.0, 0.92]} />
-                      <meshStandardMaterial color="#B8A68E" roughness={0.65} />
-                    </mesh>
-                  )}
-                  {hasEastRoad && (
-                    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.5, 0, 0]}>
-                      <planeGeometry args={[1.0, 0.92]} />
-                      <meshStandardMaterial color="#B8A68E" roughness={0.65} />
-                    </mesh>
-                  )}
-                </group>
-              )}
+  // 11) 성벽(wall) · 성문(gate) · 안토니아 망대(tower) · 환전소(money_changer)
+  if (type === 'tower') {
+    drawIsoPrism(ctx, cx, cy, 52, 26, 56, '#EFE4CE', '#E2D3B8', '#B8A586', '#8E7A5D');
+    drawIsoPrism(ctx, cx, cy - 56, 58, 29, 8, '#F6EDE0', '#D9C8AA', '#AD9A7B', '#8E7A5D');
+    if (isLitNight) drawWarmGlow(ctx, cx, cy - 66, 28, 0.8);
+    return;
+  }
 
-              {/* 자연 나무 & 바위 생태계 */}
-              {!cell && ['palm_tree', 'olive_tree', 'cypress_tree', 'desert_rock'].includes(terrain) && (
-                <MediterraneanTree3D
-                  position={[0, 0.02, 0]}
-                  type={terrain}
-                  scale={0.95}
-                />
-              )}
-            </group>
-          );
-        })
-      )}
+  if (type === 'gate') {
+    drawIsoPrism(ctx, cx, cy, fw * 0.94, fh * 0.94, 42, '#EFE4CE', '#E2D3B8', '#B8A586', '#8E7A5D');
+    ctx.fillStyle = '#3B2818';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 4, 14, Math.PI, 0);
+    ctx.fill();
+    if (isLitNight) drawWarmGlow(ctx, cx, cy - 12, 26, 0.72);
+    return;
+  }
 
-      {/* 3. 건설 프리뷰 원형/타원형 홀로그램 링 */}
-      {hoverCoord && selectedTool !== 'inspect' && selectedTool !== 'demolish' && BUILDINGS[selectedTool] && (() => {
-        const bMeta = BUILDINGS[selectedTool];
-        const w = bMeta.w || 1;
-        const h = bMeta.h || 1;
-        const { r, c } = hoverCoord;
-        const elev = getTileElevation3D(r, c, grid[r]?.[c]);
-        const [px, py, pz] = gridToWorld3D(r, c, w, h, elev);
+  if (type === 'money_changer') {
+    drawIsoPrism(ctx, cx, cy, 52, 26, 20, '#1E3A8A', '#EFE2CB', '#C8B494', '#9A8466');
+    drawDiamond(ctx, cx, cy - 20, 54, 27, '#1D4ED8', '#FACC15', 1.4);
+    if (isLitNight) drawWarmGlow(ctx, cx, cy - 10, 18, 0.65);
+    return;
+  }
 
-        let canBuild = true;
-        for (let dr = 0; dr < h; dr++) {
-          for (let dc = 0; dc < w; dc++) {
-            if (r + dr >= MAP_SIZE || c + dc >= MAP_SIZE || grid[r + dr]?.[c + dc]) {
-              canBuild = false;
-            }
-          }
-        }
-
-        const rad = Math.max(w, h) * TILE_SIZE * 0.48;
-        return (
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[px, py + 0.08, pz]}>
-            <circleGeometry args={[rad, 32]} />
-            <meshBasicMaterial color={canBuild ? '#34D399' : '#F87171'} transparent opacity={0.55} />
-          </mesh>
-        );
-      })()}
-
-      {/* 4. 오버레이 반경 링 표시 */}
-      {overlayMode !== 'normal' &&
-        rootBuildings.map((b) => {
-          let rad = 0;
-          let col = '#38BDF8';
-          if (overlayMode === 'water' && ['well', 'aqueduct', 'fountain'].includes(b.type)) {
-            rad = b.type === 'fountain' ? 9.5 : 7.0;
-            col = '#0284C7';
-          } else if (overlayMode === 'food' && ['bread_market', 'fish_market', 'wheat_farm', 'fishery', 'granary'].includes(b.type)) {
-            rad = 9.0;
-            col = '#22C55E';
-          } else if (overlayMode === 'faith' && ['synagogue', 'temple', 'golgotha', 'beatitudes'].includes(b.type)) {
-            rad = b.type === 'temple' ? 14.0 : 9.5;
-            col = '#F59E0B';
-          }
-          if (rad <= 0) return null;
-          const elev = getTileElevation3D(b.r, b.c, b);
-          const [bx, by, bz] = gridToWorld3D(b.r, b.c, b.w, b.h, elev);
-          return (
-            <mesh key={`ov_${b.r}_${b.c}`} rotation={[-Math.PI / 2, 0, 0]} position={[bx, by + 0.12, bz]}>
-              <ringGeometry args={[rad * 0.92, rad, 48]} />
-              <meshBasicMaterial color={col} transparent opacity={0.75} side={THREE.DoubleSide} />
-            </mesh>
-          );
-        })}
-
-      {/* 5. 유기적 3D 건축물 렌더링 */}
-      {rootBuildings.map((cell) => (
-        <AnnoBuilding3D
-          key={`bldg_${cell.r}_${cell.c}`}
-          cell={cell}
-          grid={grid}
-          textures={textures}
-          sharedGeos={sharedGeos}
-          isNight={isNight}
-          onSelectBuilding={(r, c) => handleTileInteraction(r, c)}
-        />
-      ))}
-
-      {/* 6. 3D 보행자(Walkers) 렌더링 */}
-      {(walkers || []).map((wk, idx) => (
-        <AnnoWalker3D
-          key={wk.id || idx}
-          walker={wk}
-          idx={idx}
-          grid={grid}
-          onWalkerClick={onWalkerClick}
-        />
-      ))}
-
-      {/* 7. 3D 터치 수확 버블 렌더링 */}
-      {(harvestBubbles || []).map((bubble) => (
-        <HarvestBubble3D
-          key={bubble.id}
-          bubble={bubble}
-          grid={grid}
-          onHarvestBubbleClick={onHarvestBubbleClick}
-        />
-      ))}
-
-      <OrbitControls
-        ref={controlsRef}
-        enableRotate={true}
-        enablePan={true}
-        enableZoom={true}
-        screenSpacePanning={true}
-        enableDamping={true}
-        dampingFactor={0.07}
-        minDistance={7}
-        maxDistance={52}
-        maxPolarAngle={Math.PI / 2.15}
-      />
-    </group>
-  );
+  // 기본: 헤롯식 석회암 성벽
+  drawIsoPrism(ctx, cx, cy, fw * 0.9, fh * 0.9, 28, '#E8DAC2', '#DFCFB4', '#B5A182', '#8C785A');
 }
 
+// =====================================================================
+// 메인 컴포넌트: AD 30 예루살렘 2.5D 하이브리드 디오라마 엔진
+// =====================================================================
 export default function GameEngine({
   overlayMode = 'normal',
   timeOfDay = 'day',
@@ -1637,55 +694,716 @@ export default function GameEngine({
   onHarvestBubbleClick,
   onWalkerClick
 }) {
-  const bgStyle =
-    timeOfDay === 'night'
-      ? '#090D16'
-      : timeOfDay === 'sunset'
-      ? '#2B1206'
-      : '#0C4A6E';
+  const {
+    grid,
+    walkers,
+    selectedTool,
+    buildAt,
+    demolishAt,
+    setInspectedTile,
+    dayOfWeek,
+    isSabbath,
+    sabbathBlessing,
+    seasonIdx,
+    pilgrims,
+    pilgrimCapacity,
+    activeDilemma,
+    resolveDilemma
+  } = useTycoonStore();
+
+  const canvasRef = useRef(null);
+  const spriteAtlasRef = useSpriteAtlas();
+
+  const camRef = useRef({ x: 0, y: 270, zoom: 1.0 });
+  const dragRef = useRef({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    camStartX: 0,
+    camStartY: 0,
+    pinchDist: null,
+    pinchZoom: 1
+  });
+  const walkerInterpRef = useRef({});
+  const dustEffectsRef = useRef([]);
+  const [hoverCoord, setHoverCoord] = useState(null);
+  const [paintMode, setPaintMode] = useState(false);
+
+  const isLinearTool = ['road', 'wall', 'aqueduct', 'plaza'].includes(selectedTool);
+
+  // 기존 미니맵 / 줌 버튼 호환 브릿지
+  useEffect(() => {
+    window.tycoonViewport = {
+      scale: {
+        get x() {
+          return camRef.current.zoom;
+        },
+        set: (nextScale) => {
+          camRef.current.zoom = Math.max(0.45, Math.min(2.1, nextScale));
+        }
+      },
+      moveCenter: (worldX, worldY) => {
+        camRef.current.x = Math.max(-680, Math.min(680, worldX));
+        camRef.current.y = Math.max(-80, Math.min(680, worldY));
+      }
+    };
+    return () => {
+      delete window.tycoonViewport;
+    };
+  }, []);
+
+  const spawnBuildDust = useCallback((r, c) => {
+    const elev = Math.max(0, getZoneMeta(getZoneIdAt(r, c)).elevation);
+    const pt = isoProject(r, c, elev);
+    dustEffectsRef.current.push({ x: pt.x, y: pt.y, startedAt: performance.now() });
+  }, []);
+
+  const handleTileAction = useCallback(
+    (r, c) => {
+      const clicked = grid[r]?.[c];
+
+      // 1) 수확 버블 클릭 우선 판정
+      const hitBubble = (harvestBubbles || []).find((b) => Math.abs(b.r - r) <= 1 && Math.abs(b.c - c) <= 1);
+      if (hitBubble && selectedTool === 'inspect' && onHarvestBubbleClick) {
+        onHarvestBubbleClick(hitBubble);
+        return;
+      }
+
+      // 2) 보행자(Walker) 클릭 판정 (조회 모드일 때)
+      if (selectedTool === 'inspect' && onWalkerClick) {
+        const hitWalker = (walkers || []).find((w, idx) => {
+          const interp = walkerInterpRef.current[w.id || idx] || { r: w.r, c: w.c };
+          return Math.hypot(interp.r - r, interp.c - c) < 0.85;
+        });
+        if (hitWalker) {
+          const pool = WALKER_THOUGHTS[hitWalker.type] || WALKER_THOUGHTS.pilgrim;
+          const thought = pool.thoughts[Math.floor(Math.random() * pool.thoughts.length)];
+          onWalkerClick({ type: hitWalker.type, name: pool.name, thought });
+          return;
+        }
+      }
+
+      if (selectedTool === 'inspect') {
+        if (clicked) {
+          const rootR = clicked.isRoot ? r : clicked.rootR;
+          const rootC = clicked.isRoot ? c : clicked.rootC;
+          const rootCell = grid[rootR]?.[rootC];
+          if (rootCell) setInspectedTile({ ...rootCell, r: rootR, c: rootC });
+        }
+        return;
+      }
+
+      if (selectedTool === 'demolish') {
+        demolishAt(r, c);
+        spawnBuildDust(r, c);
+        return;
+      }
+
+      const bMeta = BUILDINGS[selectedTool];
+      if (bMeta) {
+        const built = buildAt(r, c, bMeta);
+        if (built) {
+          spawnBuildDust(r, c);
+        } else if (clicked) {
+          const rootR = clicked.isRoot ? r : clicked.rootR;
+          const rootC = clicked.isRoot ? c : clicked.rootC;
+          const rootCell = grid[rootR]?.[rootC];
+          if (rootCell) setInspectedTile({ ...rootCell, r: rootR, c: rootC });
+        }
+      }
+    },
+    [grid, walkers, selectedTool, harvestBubbles, buildAt, demolishAt, setInspectedTile, onHarvestBubbleClick, onWalkerClick, spawnBuildDust]
+  );
+
+  // =====================================================================
+  // 메인 60fps 2.5D 아이소메트릭 렌더링 루프
+  // =====================================================================
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    let rafId = 0;
+
+    const renderFrame = (nowMs) => {
+      const timeSec = nowMs * 0.001;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const rect = canvas.getBoundingClientRect();
+      const cw = Math.max(300, Math.floor(rect.width));
+      const ch = Math.max(300, Math.floor(rect.height));
+
+      if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+        canvas.width = Math.floor(cw * dpr);
+        canvas.height = Math.floor(ch * dpr);
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const isLitNight = timeOfDay === 'night' || isSabbath;
+      const isSunset = timeOfDay === 'sunset' && !isLitNight;
+
+      // 1) 유대 산지 하늘 & 지평선 배경 (바다 제거 -> 따뜻한 예루살렘 구릉 분위기)
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, ch);
+      if (isLitNight) {
+        bgGrad.addColorStop(0, '#0C1222');
+        bgGrad.addColorStop(1, '#1B2236');
+      } else if (isSunset) {
+        bgGrad.addColorStop(0, '#4A1D12');
+        bgGrad.addColorStop(0.55, '#9A4A28');
+        bgGrad.addColorStop(1, '#D99357');
+      } else {
+        bgGrad.addColorStop(0, '#D8CCB4');
+        bgGrad.addColorStop(0.5, '#CBB896');
+        bgGrad.addColorStop(1, '#B39B74');
+      }
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, cw, ch);
+
+      const cam = camRef.current;
+      ctx.save();
+      ctx.translate(cw / 2, ch / 2);
+      ctx.scale(cam.zoom, cam.zoom);
+      ctx.translate(-cam.x, -cam.y);
+
+      // 2) 디오라마 대지 암반 받침(Sculpted Judean Plateau Base)
+      const baseCenter = isoProject((MAP_SIZE - 1) / 2, (MAP_SIZE - 1) / 2, 0);
+      drawIsoPrism(
+        ctx,
+        baseCenter.x,
+        baseCenter.y + 38,
+        MAP_SIZE * TILE_W + 40,
+        MAP_SIZE * TILE_H + 20,
+        36,
+        '#C4AE88',
+        '#9A8361',
+        '#7A6547',
+        '#635036'
+      );
+
+      // 3) 16x16 지형 타일 · 고도 절벽(통곡의 벽 석재층) · 도로 · 실로암 못
+      for (let sum = 0; sum <= (MAP_SIZE - 1) * 2; sum++) {
+        for (let r = 0; r < MAP_SIZE; r++) {
+          const c = sum - r;
+          if (c < 0 || c >= MAP_SIZE) continue;
+
+          const zoneId = getZoneIdAt(r, c);
+          const zoneMeta = getZoneMeta(zoneId);
+          const elev = Math.max(0, zoneMeta.elevation);
+          const pt = isoProject(r, c, elev);
+          const cell = grid[r]?.[c];
+
+          // 고도 절벽 측면 렌더링 (성전산은 헤롯식 마름돌 석축)
+          if (elev > 0) {
+            const cliffH = elev * ELEV_PX;
+            const leftCol = zoneId === 'temple_mount' ? '#DFCBB0' : '#BFA886';
+            const rightCol = zoneId === 'temple_mount' ? '#BCA382' : '#9E8766';
+            drawIsoPrism(ctx, pt.x, pt.y + cliffH, TILE_W, TILE_H, cliffH, zoneMeta.groundColor, leftCol, rightCol);
+            // 헤롯 성전산 마름돌 줄눈
+            if (zoneId === 'temple_mount') {
+              ctx.strokeStyle = 'rgba(120, 92, 58, 0.35)';
+              ctx.lineWidth = 0.8;
+              for (let s = 1; s <= 2; s++) {
+                const yy = pt.y + s * 10;
+                ctx.beginPath();
+                ctx.moveTo(pt.x - TILE_W / 2, yy);
+                ctx.lineTo(pt.x, yy + TILE_H / 2);
+                ctx.lineTo(pt.x + TILE_W / 2, yy);
+                ctx.stroke();
+              }
+            }
+          }
+
+          // 기본 지형 다이아몬드
+          if (zoneId === 'siloam_water') {
+            const shimmer = 0.85 + Math.sin(timeSec * 3 + r + c) * 0.1;
+            drawDiamond(ctx, pt.x, pt.y + 4, TILE_W, TILE_H, `rgba(38, 138, 156, ${shimmer})`, '#B8D8DE', 0.9);
+            ctx.strokeStyle = 'rgba(224, 242, 254, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(pt.x - 14 + Math.sin(timeSec * 2 + c) * 3, pt.y + 4);
+            ctx.lineTo(pt.x + 12 + Math.sin(timeSec * 2 + c) * 3, pt.y + 4);
+            ctx.stroke();
+          } else {
+            const checker = (r + c) % 2 === 0 ? 0 : -5;
+            drawDiamond(ctx, pt.x, pt.y, TILE_W, TILE_H, zoneMeta.groundColor, 'rgba(92, 70, 42, 0.14)', 0.7);
+            if (checker < 0) {
+              drawDiamond(ctx, pt.x, pt.y, TILE_W, TILE_H, 'rgba(60, 40, 18, 0.035)');
+            }
+          }
+
+          // 헤롯 제2성전 권장 랜드마크 슬롯 (r:2..4, c:10..12) 황금 윤곽 표시
+          if (r >= 2 && r <= 4 && c >= 10 && c <= 12 && !cell) {
+            drawDiamond(ctx, pt.x, pt.y, TILE_W - 4, TILE_H - 2, 'rgba(217, 119, 6, 0.12)', 'rgba(217, 119, 6, 0.5)', 1);
+          }
+
+          // 도로 & 성전 뜰 광장 렌더링
+          if (cell?.type === 'road' || cell?.type === 'plaza') {
+            drawDiamond(
+              ctx,
+              pt.x,
+              pt.y - 1,
+              TILE_W * (cell.type === 'plaza' ? 0.95 : 0.78),
+              TILE_H * (cell.type === 'plaza' ? 0.95 : 0.78),
+              cell.type === 'plaza' ? '#F3EAE0' : '#B9A68B',
+              '#8E7A60',
+              0.8
+            );
+            if (cell.type === 'plaza') {
+              drawDiamond(ctx, pt.x, pt.y - 1, TILE_W * 0.52, TILE_H * 0.52, null, '#C9A25B', 1.2);
+            }
+          }
+
+          // 비어있는 타일의 자연 식생 (올리브·야자·사이프러스·석회암)
+          if (!cell && zoneId !== 'siloam_water' && !(r >= 2 && r <= 4 && c >= 10 && c <= 12)) {
+            const nat = getNaturalTerrainType(r, c);
+            if (['olive_tree', 'palm_tree', 'cypress_tree', 'desert_rock'].includes(nat)) {
+              drawNaturalTree(ctx, pt.x, pt.y, nat, timeSec);
+            }
+          }
+        }
+      }
+
+      // 4) 구역 오버레이 반경 표시
+      if (overlayMode !== 'normal') {
+        for (let r = 0; r < MAP_SIZE; r++) {
+          for (let c = 0; c < MAP_SIZE; c++) {
+            const cell = grid[r]?.[c];
+            if (!cell || !cell.isRoot) continue;
+            let rad = 0;
+            let col = 'rgba(56, 189, 248, 0.35)';
+            if (overlayMode === 'water' && ['well', 'aqueduct', 'fountain'].includes(cell.type)) {
+              rad = cell.type === 'fountain' ? 5.5 : 4.2;
+              col = 'rgba(14, 165, 233, 0.32)';
+            } else if (overlayMode === 'food' && ['bread_market', 'fish_market', 'wheat_farm', 'fishery', 'granary'].includes(cell.type)) {
+              rad = 5.0;
+              col = 'rgba(34, 197, 94, 0.30)';
+            } else if (overlayMode === 'faith' && ['synagogue', 'temple', 'golgotha', 'beatitudes', 'gethsemane'].includes(cell.type)) {
+              rad = cell.type === 'temple' ? 8.0 : 5.8;
+              col = 'rgba(245, 158, 11, 0.32)';
+            }
+            if (rad > 0) {
+              const elev = Math.max(0, getZoneMeta(getZoneIdAt(r, c)).elevation);
+              const pt = isoProject(r + ((cell.h || 1) - 1) / 2, c + ((cell.w || 1) - 1) / 2, elev);
+              ctx.save();
+              ctx.beginPath();
+              ctx.ellipse(pt.x, pt.y, rad * TILE_W * 0.5, rad * TILE_H * 0.5, 0, 0, Math.PI * 2);
+              ctx.fillStyle = col;
+              ctx.fill();
+              ctx.strokeStyle = col.replace('0.3', '0.8');
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+        }
+      }
+
+      // 5) 건설 호버 프리뷰
+      if (hoverCoord) {
+        const { r, c } = hoverCoord;
+        const bMeta = BUILDINGS[selectedTool];
+        const w = bMeta?.w || 1;
+        const h = bMeta?.h || 1;
+        let canBuild = selectedTool === 'inspect' || selectedTool === 'demolish';
+        if (bMeta) {
+          canBuild = true;
+          for (let dr = 0; dr < h; dr++) {
+            for (let dc = 0; dc < w; dc++) {
+              const nr = r + dr;
+              const nc = c + dc;
+              if (
+                nr >= MAP_SIZE ||
+                nc >= MAP_SIZE ||
+                getZoneIdAt(nr, nc) === 'siloam_water' ||
+                grid[nr]?.[nc] !== null
+              ) {
+                canBuild = false;
+              }
+            }
+          }
+        }
+        const elev = Math.max(0, getZoneMeta(getZoneIdAt(r, c)).elevation);
+        const pt = isoProject(r + (h - 1) / 2, c + (w - 1) / 2, elev);
+        drawDiamond(
+          ctx,
+          pt.x,
+          pt.y - 2,
+          w * TILE_W,
+          h * TILE_H,
+          canBuild ? 'rgba(52, 211, 153, 0.36)' : 'rgba(248, 113, 113, 0.42)',
+          canBuild ? '#10B981' : '#EF4444',
+          2
+        );
+      }
+
+      // 6) Y-Sorted 2.5D 건축물 + 보행자(Walkers) 렌더링 (앞뒤 깊이 완벽 정렬)
+      const renderables = [];
+
+      for (let r = 0; r < MAP_SIZE; r++) {
+        for (let c = 0; c < MAP_SIZE; c++) {
+          const cell = grid[r]?.[c];
+          if (!cell || !cell.isRoot || cell.type === 'road' || cell.type === 'plaza') continue;
+          const bw = cell.w || 1;
+          const bh = cell.h || 1;
+          const elev = Math.max(0, getZoneMeta(getZoneIdAt(r, c)).elevation);
+          const centerR = r + (bh - 1) / 2;
+          const centerC = c + (bw - 1) / 2;
+          const pt = isoProject(centerR, centerC, elev);
+          renderables.push({
+            kind: 'building',
+            depth: r + bh - 0.5 + (c + bw - 0.5),
+            cell,
+            x: pt.x,
+            y: pt.y
+          });
+        }
+      }
+
+      // 보행자 위치 부드러운 보간
+      (walkers || []).forEach((wk, idx) => {
+        const key = wk.id || idx;
+        const prev = walkerInterpRef.current[key] || { r: wk.r, c: wk.c };
+        prev.r += (wk.r - prev.r) * 0.08;
+        prev.c += (wk.c - prev.c) * 0.08;
+        walkerInterpRef.current[key] = prev;
+
+        const gr = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(prev.r)));
+        const gc = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(prev.c)));
+        const elev = Math.max(0, getZoneMeta(getZoneIdAt(gr, gc)).elevation);
+        const pt = isoProject(prev.r, prev.c, elev);
+        renderables.push({
+          kind: 'walker',
+          depth: prev.r + prev.c + 0.2,
+          wk,
+          idx,
+          x: pt.x,
+          y: pt.y
+        });
+      });
+
+      renderables.sort((a, b) => a.depth - b.depth);
+
+      renderables.forEach((item) => {
+        if (item.kind === 'building') {
+          const { cell, x, y } = item;
+          const sprKey = cell.type === 'house' ? `house_${cell.level || 1}` : cell.type;
+          const aiImg = spriteAtlasRef.current[sprKey];
+
+          if (aiImg && aiImg.complete && aiImg.naturalWidth > 0) {
+            // AI 생성 투명 PNG 아이소메트릭 스프라이트 자동 렌더링!
+            const drawW = (cell.w || 1) * TILE_W * 1.08;
+            const drawH = drawW * (aiImg.naturalHeight / aiImg.naturalWidth);
+            ctx.fillStyle = 'rgba(35, 22, 10, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(x, y + 2, drawW * 0.42, drawW * 0.21, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.drawImage(aiImg, x - drawW / 2, y + (cell.h || 1) * (TILE_H * 0.42) - drawH, drawW, drawH);
+            if (isLitNight) drawWarmGlow(ctx, x, y - drawH * 0.32, drawW * 0.35, 0.45);
+          } else {
+            // 내장 AD 30 중동 석회암 2.5D 프로시저럴 렌더링
+            drawProceduralBuilding(ctx, cell, x, y, isLitNight, timeSec);
+          }
+        } else {
+          // 보행자 (예수님, 제자, 대상, 순례객)
+          const { wk, idx, x, y } = item;
+          const bob = Math.abs(Math.sin(timeSec * 6.5 + idx)) * 2.5;
+          ctx.fillStyle = 'rgba(0,0,0,0.28)';
+          ctx.beginPath();
+          ctx.ellipse(x, y + 1, 5.5, 2.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          const robeCol =
+            wk.type === 'jesus' ? '#FFFFFF' :
+            wk.type === 'disciple' ? '#1D4ED8' :
+            wk.type === 'merchant' ? '#B45309' : '#9333EA';
+
+          ctx.fillStyle = robeCol;
+          ctx.beginPath();
+          ctx.roundRect(x - 4, y - 14 - bob, 8, 13, 3);
+          ctx.fill();
+
+          ctx.fillStyle = '#FDE68A';
+          ctx.beginPath();
+          ctx.arc(x, y - 17 - bob, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (wk.type === 'jesus') {
+            ctx.strokeStyle = '#FACC15';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.arc(x, y - 18 - bob, 6, 0, Math.PI * 2);
+            ctx.stroke();
+            if (isLitNight) drawWarmGlow(ctx, x, y - 14, 18, 0.55);
+          }
+        }
+      });
+
+      // 7) 랜드마크 지명 라벨 (성전산 미완공 안내 & 실로암 못)
+      const templeSlotEmpty = !grid[2]?.[10];
+      if (templeSlotEmpty) {
+        const tp = isoProject(3, 11, 2);
+        ctx.fillStyle = 'rgba(28, 20, 12, 0.72)';
+        ctx.beginPath();
+        ctx.roundRect(tp.x - 62, tp.y - 16, 124, 22, 11);
+        ctx.fill();
+        ctx.fillStyle = '#FDE68A';
+        ctx.font = 'bold 10.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('성전산 · 헤롯 성전(3×3)', tp.x, tp.y - 2);
+      }
+
+      const sp = isoProject(13.5, 11.5, 0);
+      ctx.fillStyle = 'rgba(12, 52, 72, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(sp.x - 46, sp.y + 10, 92, 20, 10);
+      ctx.fill();
+      ctx.fillStyle = '#BAE6FD';
+      ctx.font = 'bold 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('기혼샘 · 실로암 못', sp.x, sp.y + 23);
+
+      // 8) 건축 먼지 파티클 효과
+      dustEffectsRef.current = dustEffectsRef.current.filter((d) => nowMs - d.startedAt < 650);
+      dustEffectsRef.current.forEach((d) => {
+        const p = (nowMs - d.startedAt) / 650;
+        ctx.strokeStyle = `rgba(245, 225, 190, ${(1 - p) * 0.75})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, 12 + p * 34, 6 + p * 17, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+
+      // 9) 터치 수확 버블
+      (harvestBubbles || []).forEach((b) => {
+        const elev = Math.max(0, getZoneMeta(getZoneIdAt(b.r, b.c)).elevation);
+        const pt = isoProject(b.r, b.c, elev);
+        const by = pt.y - 54 + Math.sin(timeSec * 3.5 + b.r) * 4;
+        ctx.fillStyle = '#FFFBEB';
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pt.x, by, 14, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.font = '15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(b.icon || '🍞', pt.x, by + 1);
+      });
+
+      ctx.restore();
+
+      // 10) 낮/노을/안식일(밤) 대기 컬러 필터
+      if (isLitNight) {
+        ctx.fillStyle = 'rgba(10, 18, 42, 0.24)';
+        ctx.fillRect(0, 0, cw, ch);
+      } else if (isSunset) {
+        ctx.fillStyle = 'rgba(180, 75, 25, 0.14)';
+        ctx.fillRect(0, 0, cw, ch);
+      }
+
+      rafId = requestAnimationFrame(renderFrame);
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [grid, walkers, hoverCoord, selectedTool, overlayMode, timeOfDay, isSabbath, harvestBubbles, spriteAtlasRef]);
+
+  // =====================================================================
+  // 마우스 & 터치 입력 핸들러 (드래그 팬 · 휠/핀치 줌 · 탭 건설 · 연속 도로)
+  // =====================================================================
+  const getCanvasPoint = (clientX, clientY) => {
+    const rect = canvasRef.current.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top, w: rect.width, h: rect.height };
+  };
+
+  const handlePointerDown = (e) => {
+    const pt = getCanvasPoint(e.clientX, e.clientY);
+    dragRef.current = {
+      active: true,
+      moved: false,
+      startX: pt.x,
+      startY: pt.y,
+      camStartX: camRef.current.x,
+      camStartY: camRef.current.y,
+      pinchDist: null,
+      pinchZoom: camRef.current.zoom
+    };
+    if (paintMode && isLinearTool) {
+      const coord = screenToGrid(pt.x, pt.y, camRef.current, pt.w, pt.h);
+      if (coord) handleTileAction(coord.r, coord.c);
+    }
+  };
+
+  const handlePointerMove = (e) => {
+    const pt = getCanvasPoint(e.clientX, e.clientY);
+    const coord = screenToGrid(pt.x, pt.y, camRef.current, pt.w, pt.h);
+    setHoverCoord((prev) =>
+      prev?.r === coord?.r && prev?.c === coord?.c ? prev : coord
+    );
+
+    if (!dragRef.current.active) return;
+
+    if (paintMode && isLinearTool) {
+      dragRef.current.moved = true;
+      if (coord) handleTileAction(coord.r, coord.c);
+      return;
+    }
+
+    const dx = pt.x - dragRef.current.startX;
+    const dy = pt.y - dragRef.current.startY;
+    if (Math.hypot(dx, dy) > 7) dragRef.current.moved = true;
+
+    if (dragRef.current.moved) {
+      camRef.current.x = Math.max(-720, Math.min(720, dragRef.current.camStartX - dx / camRef.current.zoom));
+      camRef.current.y = Math.max(-100, Math.min(720, dragRef.current.camStartY - dy / camRef.current.zoom));
+    }
+  };
+
+  const handlePointerUp = (e) => {
+    if (!dragRef.current.active) return;
+    const wasMoved = dragRef.current.moved;
+    dragRef.current.active = false;
+    if (!wasMoved) {
+      const pt = getCanvasPoint(e.clientX, e.clientY);
+      const coord = screenToGrid(pt.x, pt.y, camRef.current, pt.w, pt.h);
+      if (coord) handleTileAction(coord.r, coord.c);
+    }
+  };
+
+  const handleWheel = (e) => {
+    const delta = e.deltaY > 0 ? 0.92 : 1.08;
+    camRef.current.zoom = Math.max(0.45, Math.min(2.1, camRef.current.zoom * delta));
+  };
+
+  const handleTouchStart = (e) => {
+    if (e.touches.length === 2) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      dragRef.current.pinchDist = dist;
+      dragRef.current.pinchZoom = camRef.current.zoom;
+      dragRef.current.moved = true;
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches.length === 2 && dragRef.current.pinchDist) {
+      const dist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const ratio = dist / dragRef.current.pinchDist;
+      camRef.current.zoom = Math.max(0.45, Math.min(2.1, dragRef.current.pinchZoom * ratio));
+    }
+  };
+
+  const hoveredZone = hoverCoord ? getZoneMeta(getZoneIdAt(hoverCoord.r, hoverCoord.c)) : null;
+  const seasonMeta = SEASON_LABELS[seasonIdx % 4] || SEASON_LABELS[0];
 
   return (
-    <div
-      style={{ backgroundColor: bgStyle }}
-      className="flex-1 relative overflow-hidden w-full h-full cursor-grab active:cursor-grabbing touch-none select-none"
-    >
-      <Canvas
-        shadows
-        camera={{ position: [20, 21, 20], fov: 35, near: 0.1, far: 250 }}
-        gl={{ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: timeOfDay === 'night' ? 0.85 : 1.22 }}
-      >
-        <ambientLight
-          intensity={timeOfDay === 'night' ? 0.55 : timeOfDay === 'sunset' ? 0.95 : 1.35}
-          color={timeOfDay === 'night' ? '#93C5FD' : timeOfDay === 'sunset' ? '#FDBA74' : '#FFFBEB'}
-        />
-        <hemisphereLight
-          args={[
-            timeOfDay === 'night' ? '#1E3A8A' : '#FFF7ED',
-            '#78350F',
-            timeOfDay === 'night' ? 0.45 : 1.1
-          ]}
-        />
-        <directionalLight
-          position={timeOfDay === 'sunset' ? [-28, 16, 22] : [-20, 32, 24]}
-          intensity={timeOfDay === 'night' ? 0.6 : 1.85}
-          color={timeOfDay === 'sunset' ? '#FB923C' : '#FFFBEB'}
-          castShadow
-          shadow-mapSize={[2048, 2048]}
-          shadow-camera-left={-26}
-          shadow-camera-right={26}
-          shadow-camera-top={26}
-          shadow-camera-bottom={-26}
-          shadow-bias={-0.0005}
-        />
+    <div className="flex-1 relative overflow-hidden w-full h-full select-none touch-none">
+      <canvas
+        ref={canvasRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        className="w-full h-full block cursor-grab active:cursor-grabbing"
+      />
 
-        <AnnoJerusalemScene
-          overlayMode={overlayMode}
-          timeOfDay={timeOfDay}
-          harvestBubbles={harvestBubbles}
-          onHarvestBubbleClick={onHarvestBubbleClick}
-          onWalkerClick={onWalkerClick}
-        />
-      </Canvas>
+      {/* 상단 1줄 컴팩트 AD 30 상태 스트립 (안식일 7일 · 절기 · 순례객 · 구역 시너지) */}
+      <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 flex flex-wrap items-center justify-between gap-1.5 z-20">
+        <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1E160E]/88 border border-[#C6A26B]/45 text-[#FAF0DC] text-[11px] font-bold backdrop-blur-md shadow-md">
+          <span style={{ color: seasonMeta.color }} className="font-black">
+            {seasonMeta.name}
+          </span>
+          <span className="text-white/30">|</span>
+          <div className="flex items-center gap-0.5" title="6일 생산 후 7일째 안식일(등불 점등)">
+            {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+              <span
+                key={d}
+                className={`w-3.5 h-3.5 rounded-full text-[8.5px] flex items-center justify-center font-mono ${
+                  d === 7
+                    ? dayOfWeek === 7
+                      ? 'bg-amber-400 text-[#1E160E] font-black shadow-[0_0_8px_#FACC15]'
+                      : 'bg-amber-900/60 text-amber-200'
+                    : d <= dayOfWeek
+                    ? 'bg-[#D97706] text-white'
+                    : 'bg-white/10 text-white/45'
+                }`}
+              >
+                {d === 7 ? '안' : d}
+              </span>
+            ))}
+          </div>
+          {isSabbath && <span className="text-amber-300 text-[10px]">안식일</span>}
+          {!isSabbath && sabbathBlessing && <span className="text-emerald-300 text-[10px]">축복+20%</span>}
+          <span className="text-white/30 hidden sm:inline">|</span>
+          <span className="text-sky-200 hidden sm:inline">
+            순례객 {pilgrims}/{pilgrimCapacity}
+          </span>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          {isLinearTool && (
+            <button
+              type="button"
+              onClick={() => setPaintMode((v) => !v)}
+              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer shadow-md ${
+                paintMode
+                  ? 'bg-amber-600 border-amber-400 text-white'
+                  : 'bg-[#1E160E]/85 border-[#C6A26B]/40 text-[#FAF0DC]'
+              }`}
+            >
+              연속 시공 {paintMode ? 'ON' : 'OFF'}
+            </button>
+          )}
+          {hoveredZone && (
+            <div className="px-3 py-1.5 rounded-xl bg-[#1E160E]/88 border border-[#C6A26B]/45 text-[#FAF0DC] text-[11px] backdrop-blur-md shadow-md">
+              <span className="font-black text-amber-300 mr-1.5">{hoveredZone.name}</span>
+              <span className="text-white/80 hidden md:inline">{hoveredZone.bonusLabel}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 신약 시대 딜레마 경영 이벤트 카드 모달 */}
+      {activeDilemma && (
+        <div className="absolute inset-0 z-40 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#FAF3E6] border-2 border-[#B88C4A] text-[#2A1D12] shadow-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#D8C3A0] pb-2.5">
+              <span className="px-2.5 py-0.5 rounded-md bg-[#9A3412] text-white text-[11px] font-bold">
+                {activeDilemma.badge}
+              </span>
+              <span className="text-[11px] font-bold text-[#8C6239]">{activeDilemma.verse}</span>
+            </div>
+
+            <div className="space-y-1.5">
+              <h3 className="text-[17px] font-black tracking-tight">{activeDilemma.title}</h3>
+              <p className="text-[13px] leading-relaxed text-[#4E3A26] break-keep">{activeDilemma.desc}</p>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              {activeDilemma.choices.map((ch, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => resolveDilemma(idx)}
+                  className="w-full text-left p-3 rounded-xl bg-white hover:bg-[#FEF3C7] border border-[#D4B98C] transition-colors cursor-pointer space-y-0.5 shadow-2xs"
+                >
+                  <div className="text-[13px] font-black text-[#1F140A]">{ch.label}</div>
+                  <div className="text-[11.5px] font-bold text-[#9A3412]">{ch.effectDesc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

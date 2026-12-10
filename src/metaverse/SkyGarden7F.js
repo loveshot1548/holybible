@@ -365,11 +365,138 @@ function LegoBuildSnapGrid({ position, rotationY = 0 }) {
 // =====================================================================
 function SlopedLegoTree3D({ tree }) {
   const { x, z, baseY = 0.5, variant = 'oak', scale = 1.0 } = tree;
-  const glbUrl = TREE_GLB_MAP[variant] || '/models/trees/oak_tree.glb';
+  const swayRef = useRef();
+  useFrame(({ clock }) => {
+    if (swayRef.current) {
+      swayRef.current.rotation.z = Math.sin(clock.elapsedTime * 1.4 + x * 0.6 + z * 0.4) * 0.022;
+    }
+  });
+
+  if (variant === 'palm') {
+    return (
+      <group position={[x, baseY, z]} scale={[scale, scale, scale]}>
+        {/* 레고 테크닉/브릭 마디형 곡선 야자수 기둥 */}
+        {[0, 1, 2, 3, 4].map((i) => (
+          <mesh key={i} position={[i * 0.07, 0.24 + i * 0.42, -i * 0.02]} rotation={[0, 0, -0.06 * i]} castShadow>
+            <cylinderGeometry args={[0.17 - i * 0.015, 0.21 - i * 0.015, 0.44, 10]} />
+            <meshPhysicalMaterial color={i % 2 === 0 ? '#8B5A2B' : '#7C4728'} {...ABS_MAT} />
+          </mesh>
+        ))}
+        <group ref={swayRef} position={[0.32, 2.25, -0.08]}>
+          {[[0.13, -0.06, 0.08], [-0.11, -0.08, 0.09], [0.02, -0.07, -0.12]].map(([cx, cy, cz], ci) => (
+            <mesh key={ci} position={[cx, cy, cz]} castShadow><sphereGeometry args={[0.10, 10, 10]} /><meshPhysicalMaterial color="#5C3A21" {...ABS_MAT} /></mesh>
+          ))}
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => {
+            const ang = (i * Math.PI * 2) / 7;
+            return (
+              <group key={i} rotation={[0, ang, 0]}>
+                <RoundedBox args={[0.92, 0.07, 0.28]} position={[0.48, -0.06, 0]} rotation={[0, 0, -0.34]} radius={0.025} castShadow>
+                  <meshPhysicalMaterial color={i % 2 === 0 ? '#237841' : '#4B9F4A'} {...ABS_MAT} />
+                </RoundedBox>
+                <mesh position={[0.55, -0.04, 0]} rotation={[0, 0, -0.34]}>
+                  <cylinderGeometry args={[0.07, 0.07, 0.05, 8]} />
+                  <meshPhysicalMaterial color="#4B9F4A" {...ABS_MAT} />
+                </mesh>
+              </group>
+            );
+          })}
+        </group>
+      </group>
+    );
+  }
+
+  if (variant === 'pine' || variant === 'snow_pine') {
+    const isSnow = variant === 'snow_pine';
+    return (
+      <group position={[x, baseY, z]} scale={[scale, scale, scale]}>
+        <RoundedBox args={[0.46, 0.16, 0.46]} position={[0, 0.08, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#5B321A" {...ABS_MAT} /></RoundedBox>
+        <mesh position={[0, 0.50, 0]} castShadow><cylinderGeometry args={[0.16, 0.22, 0.85, 10]} /><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></mesh>
+        <group ref={swayRef} position={[0, 0.82, 0]}>
+          {[
+            { y: 0.12, w: 1.48, col: '#14532D' },
+            { y: 0.46, w: 1.24, col: '#166534' },
+            { y: 0.80, w: 0.98, col: '#15803D' },
+            { y: 1.14, w: 0.72, col: isSnow ? '#E2E8F0' : '#237841' },
+            { y: 1.44, w: 0.44, col: isSnow ? '#FFFFFF' : '#4B9F4A' }
+          ].map((tier, ti) => (
+            <group key={ti} position={[0, tier.y, 0]} rotation={[0, ti * 0.4, 0]}>
+              <RoundedBox args={[tier.w, 0.22, tier.w * 0.46]} radius={0.025} castShadow receiveShadow><meshPhysicalMaterial color={tier.col} {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[tier.w * 0.46, 0.22, tier.w]} radius={0.025} castShadow receiveShadow><meshPhysicalMaterial color={tier.col} {...ABS_MAT} /></RoundedBox>
+              {isSnow && ti < 3 && (
+                <RoundedBox args={[tier.w * 0.88, 0.06, tier.w * 0.36]} position={[0, 0.12, 0]} radius={0.015}><meshPhysicalMaterial color="#FFFFFF" {...ABS_MAT} /></RoundedBox>
+              )}
+            </group>
+          ))}
+          <mesh position={[0, 1.66, 0]} castShadow><coneGeometry args={[0.18, 0.28, 8]} /><meshPhysicalMaterial color={isSnow ? '#FFFFFF' : '#4B9F4A'} {...ABS_MAT} /></mesh>
+        </group>
+      </group>
+    );
+  }
+
+  // 레고 보태니컬(Botanical) 다층 잎 플레이트 + 뿌리/가지 + 스터드 트리 (image_41fd26.jpg 스타일)
+  const isSakura = variant === 'sakura';
+  const leafColors = isSakura
+    ? ['#F472B6', '#F9A8D4', '#FBCFE8', '#EC4899', '#FFFFFF']
+    : ['#15803D', '#237841', '#4B9F4A', '#166534', '#84CC16'];
+
+  const leafPlates = [
+    // 하단 넓게 퍼진 잎 플레이트 층
+    { p: [0, 0.0, 0], s: [1.55, 0.14, 1.35], c: leafColors[0] },
+    { p: [-0.52, 0.10, 0.38], s: [0.85, 0.14, 0.78], c: leafColors[1] },
+    { p: [0.54, 0.12, -0.34], s: [0.88, 0.14, 0.82], c: leafColors[2] },
+    { p: [-0.38, 0.14, -0.48], s: [0.78, 0.14, 0.72], c: leafColors[3] },
+    { p: [0.42, 0.10, 0.44], s: [0.76, 0.14, 0.76], c: leafColors[1] },
+    // 중단 레이어
+    { p: [0, 0.26, 0], s: [1.28, 0.15, 1.15], c: leafColors[1] },
+    { p: [-0.36, 0.36, 0.22], s: [0.72, 0.14, 0.68], c: leafColors[2] },
+    { p: [0.38, 0.38, -0.18], s: [0.74, 0.14, 0.66], c: leafColors[0] },
+    // 상단 크라운
+    { p: [0, 0.50, 0.04], s: [0.88, 0.15, 0.84], c: leafColors[2] },
+    { p: [0.06, 0.64, -0.04], s: [0.54, 0.13, 0.54], c: leafColors[4] }
+  ];
 
   return (
     <group position={[x, baseY, z]} scale={[scale, scale, scale]}>
-      <SafeLegoGlb url={glbUrl} scale={1.0} />
+      {/* 뿌리 4방향 경사 브릭 */}
+      {[0, 1, 2, 3].map((ri) => (
+        <group key={ri} rotation={[0, (ri * Math.PI) / 2 + 0.4, 0]}>
+          <RoundedBox args={[0.24, 0.24, 0.42]} position={[0, 0.12, 0.22]} rotation={[0.35, 0, 0]} radius={0.02} castShadow>
+            <meshPhysicalMaterial color="#5B321A" {...ABS_MAT} />
+          </RoundedBox>
+        </group>
+      ))}
+      {/* 줄기 + Y자 뻗은 레고 가지 3개 */}
+      <mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.18, 0.25, 1.10, 10]} /><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></mesh>
+      <RoundedBox args={[0.16, 0.62, 0.16]} position={[-0.28, 1.18, 0.14]} rotation={[0.2, 0, 0.58]} radius={0.02} castShadow><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></RoundedBox>
+      <RoundedBox args={[0.16, 0.64, 0.16]} position={[0.30, 1.22, -0.12]} rotation={[-0.18, 0, -0.56]} radius={0.02} castShadow><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></RoundedBox>
+      <RoundedBox args={[0.14, 0.52, 0.14]} position={[0.04, 1.24, 0.24]} rotation={[0.52, 0, -0.1]} radius={0.02} castShadow><meshPhysicalMaterial color="#5B321A" {...ABS_MAT} /></RoundedBox>
+
+      {/* 다층 레고 잎 플레이트 + 상단 스터드 + 1x1 꽃 브릭 */}
+      <group ref={swayRef} position={[0, 1.48, 0]}>
+        {leafPlates.map((lp, idx) => (
+          <group key={idx} position={lp.p}>
+            <RoundedBox args={lp.s} radius={0.028} castShadow receiveShadow>
+              <meshPhysicalMaterial color={lp.c} {...ABS_MAT} />
+            </RoundedBox>
+            {/* 레고 플레이트 상단 스터드 2개 */}
+            <mesh position={[-lp.s[0] * 0.24, lp.s[1] / 2 + 0.035, 0]}>
+              <cylinderGeometry args={[0.085, 0.085, 0.06, 8]} />
+              <meshPhysicalMaterial color={lp.c} {...ABS_MAT} />
+            </mesh>
+            <mesh position={[lp.s[0] * 0.24, lp.s[1] / 2 + 0.035, 0]}>
+              <cylinderGeometry args={[0.085, 0.085, 0.06, 8]} />
+              <meshPhysicalMaterial color={lp.c} {...ABS_MAT} />
+            </mesh>
+          </group>
+        ))}
+        {/* 1x1 원형 꽃/열매 스터드 장식 */}
+        {[[-0.64, 0.20, 0.44], [0.62, 0.22, -0.38], [0.0, 0.74, 0.06], [-0.42, 0.46, 0.28], [0.46, 0.20, 0.48]].map(([fx, fy, fz], fi) => (
+          <mesh key={fi} position={[fx, fy, fz]}>
+            <cylinderGeometry args={[0.085, 0.085, 0.07, 8]} />
+            <meshPhysicalMaterial color={isSakura ? '#FFFFFF' : fi % 2 === 0 ? '#FACC15' : '#FB7185'} {...ABS_MAT} />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }
@@ -377,6 +504,47 @@ function SlopedLegoTree3D({ tree }) {
 // =====================================================================
 // 4. 정품 LEGO ABS 브릭 파츠 렌더러 (6면 스냅 조립)
 // =====================================================================
+
+function LegoCurvedSlopeMesh({ w, h, d, physProps, isGhost }) {
+  const geo = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-d / 2, 0);
+    shape.lineTo(d / 2, 0);
+    shape.lineTo(d / 2, h * 0.18);
+    shape.quadraticCurveTo(d * 0.12, h * 0.85, -d * 0.18, h);
+    shape.lineTo(-d / 2, h);
+    shape.closePath();
+    const g = new THREE.ExtrudeGeometry(shape, { depth: w - 0.018, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 3 });
+    g.center();
+    g.rotateY(Math.PI / 2);
+    return g;
+  }, [w, h, d]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} position={[0, h / 2, 0]} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></mesh>;
+}
+
+function LegoCurvedArchMesh({ w, h, d, physProps, isGhost }) {
+  const geo = useMemo(() => {
+    const hw = (w - 0.018) / 2;
+    const archR = Math.max(0.22, hw - STUD_UNIT * 0.72);
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw, 0);
+    shape.lineTo(-hw, h);
+    shape.lineTo(hw, h);
+    shape.lineTo(hw, 0);
+    shape.lineTo(archR, 0);
+    shape.lineTo(archR, h * 0.34);
+    shape.absarc(0, h * 0.34, archR, 0, Math.PI, false);
+    shape.lineTo(-archR, 0);
+    shape.closePath();
+    const g = new THREE.ExtrudeGeometry(shape, { depth: d - 0.018, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 3 });
+    g.translate(0, 0, -(d - 0.018) / 2);
+    return g;
+  }, [w, h, d]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} position={[0, 0, 0]} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></mesh>;
+}
+
 function LegoPiece3D({
   part,
   isGhost = false,
@@ -443,17 +611,9 @@ function LegoPiece3D({
       {part.shape === 'round_1x1' ? (
         <mesh position={[0, h / 2, 0]} castShadow={!isGhost} receiveShadow={!isGhost}><cylinderGeometry args={[0.235, 0.235, h, 18]} /><meshPhysicalMaterial {...physProps} /></mesh>
       ) : part.shape === 'slope_2x2' ? (
-        <group>
-          <RoundedBox args={[w - 0.014, h * 0.34, d - 0.014]} position={[0, h * 0.17, 0]} radius={0.016} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[w - 0.014, h * 0.34, d * 0.72]} position={[0, h * 0.50, -d * 0.14]} radius={0.016} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[w - 0.014, h * 0.34, d * 0.48]} position={[0, h * 0.83, -d * 0.26]} radius={0.016} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-        </group>
+        <LegoCurvedSlopeMesh w={w} h={h} d={d} physProps={physProps} isGhost={isGhost} />
       ) : part.shape === 'arch_1x4' ? (
-        <group>
-          <RoundedBox args={[STUD_UNIT - 0.014, h, d - 0.014]} position={[-(w / 2) + STUD_UNIT / 2, h / 2, 0]} radius={0.016} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[STUD_UNIT - 0.014, h, d - 0.014]} position={[(w / 2) - STUD_UNIT / 2, h / 2, 0]} radius={0.016} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[w - 0.014, 0.26, d - 0.014]} position={[0, h - 0.13, 0]} radius={0.016} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-        </group>
+        <LegoCurvedArchMesh w={w} h={h} d={d} physProps={physProps} isGhost={isGhost} />
       ) : part.shape === 'window_1x2' ? (
         <group>
           <RoundedBox args={[w - 0.014, 0.12, d - 0.014]} position={[0, 0.06, 0]} radius={0.012} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
@@ -662,17 +822,124 @@ function RoamingAnimal3D({ animal, blockMap, legoPieces, propsList, biome, mode,
   const sc = (meta.scale || 0.9) * (1 + Math.min(0.28, ((animal.level || 1) - 1) * 0.06));
   const t = animal.type;
 
+  const isSheep = t === 'sheep';
+  const isChick = t === 'chick' || t === 'penguin';
+  const isLongNeck = t === 'giraffe';
+  const isElephant = t === 'elephant';
+  const isLion = t === 'lion';
+  const isRabbit = t === 'rabbit';
+  const isDogOrFox = t === 'dog' || t === 'fox' || t === 'cat' || t === 'tiger';
+
   return (
     <group ref={groupRef} position={[animal.x, 0.5, animal.z]} scale={[sc, sc, sc]} onClick={(e) => { e.stopPropagation(); if (mode === 'break') onRemove(animal.id); else onPet(animal, meta); }}>
-      {ANIMAL_GLB_SET.has(t) ? (
-        <SafeLegoGlb url={`/models/animals/${t}.glb`} rotation={[0, Math.PI, 0]} scale={1.0} />
+      {isChick ? (
+        <group>
+          <mesh position={[0, 0.24, 0]} scale={[1, 0.92, 1.15]} castShadow><sphereGeometry args={[0.20, 14, 12]} /><meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} /></mesh>
+          <mesh position={[0, 0.42, 0.10]} castShadow><sphereGeometry args={[0.14, 14, 12]} /><meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} /></mesh>
+          {/* 부리 & 날개 & 눈 */}
+          <mesh position={[0, 0.40, 0.25]} rotation={[Math.PI / 2, 0, 0]}><coneGeometry args={[0.045, 0.10, 8]} /><meshPhysicalMaterial color="#F97316" {...ABS_MAT} /></mesh>
+          {[-0.06, 0.06].map((ex, ei) => (<mesh key={ei} position={[ex, 0.45, 0.22]}><sphereGeometry args={[0.022, 8, 8]} /><meshBasicMaterial color="#18181B" /></mesh>))}
+          {[-0.19, 0.19].map((wx, wi) => (<mesh key={wi} position={[wx, 0.26, 0]} rotation={[0, 0, wi === 0 ? 0.35 : -0.35]} scale={[0.35, 0.85, 1.1]}><sphereGeometry args={[0.12, 10, 8]} /><meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} /></mesh>))}
+          {[-0.07, 0.07].map((fx, fi) => (<mesh key={fi} position={[fx, 0.05, 0]}><cylinderGeometry args={[0.02, 0.03, 0.10, 8]} /><meshPhysicalMaterial color="#F97316" {...ABS_MAT} /></mesh>))}
+        </group>
       ) : (
         <group>
-          <RoundedBox args={[0.50, 0.38, 0.72]} position={[0, 0.38, 0]} radius={0.03} castShadow><meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} /></RoundedBox>
-          <RoundedBox args={[0.36, 0.34, 0.34]} position={[0, 0.54, 0.38]} radius={0.03} castShadow><meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} /></RoundedBox>
-          {[[-0.16, 0.22], [0.16, 0.22], [-0.16, -0.22], [0.16, -0.22]].map(([lx, lz], i) => (
-            <RoundedBox key={i} args={[0.12, 0.22, 0.12]} position={[lx, 0.11, lz]} radius={0.015} castShadow><meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} /></RoundedBox>
+          {/* 곡면 레고 바디 (양은 복슬복슬 구름 양털, 일반 동물은 캡슐 곡면) */}
+          {isSheep ? (
+            <group position={[0, 0.38, 0]}>
+              <mesh scale={[1.05, 0.9, 1.25]} castShadow><dodecahedronGeometry args={[0.28, 1]} /><meshPhysicalMaterial color="#F8FAFC" {...ABS_MAT} /></mesh>
+              {[[-0.16, 0.06, 0.14], [0.16, 0.06, 0.14], [-0.14, 0.06, -0.16], [0.14, 0.06, -0.16]].map(([wx, wy, wz], wi) => (
+                <mesh key={wi} position={[wx, wy, wz]} castShadow><sphereGeometry args={[0.15, 10, 10]} /><meshPhysicalMaterial color="#FFFFFF" {...ABS_MAT} /></mesh>
+              ))}
+            </group>
+          ) : (
+            <mesh position={[0, 0.38, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <capsuleGeometry args={[0.22, 0.34, 8, 14]} />
+              <meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} />
+            </mesh>
+          )}
+
+          {/* 기린 목 */}
+          {isLongNeck && (
+            <mesh position={[0, 0.72, 0.26]} rotation={[0.22, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.09, 0.12, 0.62, 10]} />
+              <meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} />
+            </mesh>
+          )}
+
+          {/* 머리 + 주둥이 + 눈 + 귀 */}
+          <group position={[0, isLongNeck ? 1.02 : 0.56, isLongNeck ? 0.36 : 0.38]}>
+            <mesh castShadow><sphereGeometry args={[0.18, 14, 12]} /><meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} /></mesh>
+            {/* 주둥이 */}
+            <mesh position={[0, -0.04, 0.16]} scale={[1, 0.78, 1]} castShadow>
+              <sphereGeometry args={[0.095, 12, 10]} />
+              <meshPhysicalMaterial color={isSheep ? '#334155' : '#FEF3C7'} {...ABS_MAT} />
+            </mesh>
+            {/* 코 */}
+            <mesh position={[0, -0.01, 0.245]}><sphereGeometry args={[0.032, 8, 8]} /><meshBasicMaterial color="#18181B" /></mesh>
+            {/* 반짝이는 눈 2개 */}
+            {[-0.075, 0.075].map((ex, ei) => (
+              <group key={ei} position={[ex, 0.04, 0.145]}>
+                <mesh><sphereGeometry args={[0.028, 10, 10]} /><meshBasicMaterial color="#18181B" /></mesh>
+                <mesh position={[0.008, 0.01, 0.022]}><sphereGeometry args={[0.009, 6, 6]} /><meshBasicMaterial color="#FFFFFF" /></mesh>
+              </group>
+            ))}
+            {/* 귀 (토끼는 긴 귀, 코끼리는 큰 부채 귀, 강아지/양/고양이 맞춤 귀) */}
+            {[-1, 1].map((side) => (
+              <mesh
+                key={side}
+                position={[side * (isElephant ? 0.22 : 0.13), isRabbit ? 0.24 : isDogOrFox ? 0.14 : 0.06, isElephant ? -0.02 : -0.01]}
+                rotation={[0, 0, side * (isRabbit ? -0.15 : isElephant ? -0.25 : -0.45)]}
+                scale={isElephant ? [0.4, 1.3, 1.1] : isRabbit ? [0.45, 1.8, 0.4] : [0.55, 0.95, 0.45]}
+                castShadow
+              >
+                <sphereGeometry args={[0.11, 10, 10]} />
+                <meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} />
+              </mesh>
+            ))}
+            {/* 사자 갈기 */}
+            {isLion && (
+              <mesh position={[0, 0, -0.04]} castShadow>
+                <torusGeometry args={[0.19, 0.075, 10, 16]} />
+                <meshPhysicalMaterial color="#9A3412" {...ABS_MAT} />
+              </mesh>
+            )}
+            {/* 코끼리 긴 코 */}
+            {isElephant && (
+              <mesh position={[0, -0.12, 0.24]} rotation={[0.45, 0, 0]} castShadow>
+                <cylinderGeometry args={[0.04, 0.065, 0.34, 10]} />
+                <meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} />
+              </mesh>
+            )}
+          </group>
+
+          {/* 4개 원통형 다리 & 발굽 */}
+          {[[-0.14, 0.20], [0.14, 0.20], [-0.14, -0.20], [0.14, -0.20]].map(([lx, lz], i) => (
+            <group key={i} position={[lx, 0.14, lz]}>
+              <mesh castShadow><cylinderGeometry args={[0.055, 0.050, 0.26, 10]} /><meshPhysicalMaterial color={isSheep ? '#1E293B' : meta.bodyColor} {...ABS_MAT} /></mesh>
+            </group>
           ))}
+
+          {/* 레고 크리에이터 시그니처 등 스터드 2개 */}
+          {!isSheep && (
+            <>
+              <mesh position={[0, 0.61, 0.08]}><cylinderGeometry args={[0.075, 0.075, 0.05, 10]} /><meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} /></mesh>
+              <mesh position={[0, 0.61, -0.10]}><cylinderGeometry args={[0.075, 0.075, 0.05, 10]} /><meshPhysicalMaterial color={meta.bodyColor} {...ABS_MAT} /></mesh>
+            </>
+          )}
+          {/* 코끼리 상아 2개 */}
+          {isElephant && [-0.09, 0.09].map((tx, ti) => (
+            <mesh key={ti} position={[tx, 0.44, 0.62]} rotation={[0.9, 0, ti === 0 ? 0.15 : -0.15]} castShadow>
+              <coneGeometry args={[0.032, 0.22, 8]} />
+              <meshPhysicalMaterial color="#FFFFFF" {...ABS_MAT} />
+            </mesh>
+          ))}
+
+          {/* 꼬리 */}
+          <mesh position={[0, 0.44, -0.38]} rotation={[-0.6, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.035, 0.14, 6, 8]} />
+            <meshPhysicalMaterial color={meta.headColor} {...ABS_MAT} />
+          </mesh>
         </group>
       )}
     </group>
@@ -681,24 +948,103 @@ function RoamingAnimal3D({ animal, blockMap, legoPieces, propsList, biome, mode,
 
 function SwimmingFish3D({ fish }) {
   const meta = FISH_META_MAP[fish.type] || FISH_CATALOG[0];
-  const groupRef = useRef(), tailRef = useRef(), stRef = useRef({ z: fish.z, dir: 1 });
+  const groupRef = useRef(), tailRef = useRef(), stRef = useRef({ z: fish.z, dir: fish.dir || 1 });
   useFrame(({ clock }, delta) => {
     const st = stRef.current;
-    st.z += st.dir * delta * 0.75;
-    const [minZ, maxZ] = fish.rangeZ || [-6, 6];
+    st.z += st.dir * delta * 0.85;
+    const [minZ, maxZ] = fish.rangeZ || [-7, 7];
     if (st.z > maxZ) { st.z = maxZ; st.dir = -1; }
     if (st.z < minZ) { st.z = minZ; st.dir = 1; }
     if (groupRef.current) {
-      groupRef.current.position.set(fish.x + Math.sin(clock.elapsedTime * 1.3 + fish.z) * 0.35, 0.16 + Math.sin(clock.elapsedTime * 2.5 + fish.x) * 0.04, st.z);
+      groupRef.current.position.set(
+        fish.x + Math.sin(clock.elapsedTime * 1.4 + fish.z) * 0.32,
+        0.34 + Math.sin(clock.elapsedTime * 2.8 + fish.x) * 0.04,
+        st.z
+      );
       groupRef.current.rotation.y = st.dir > 0 ? 0 : Math.PI;
     }
-    if (tailRef.current) tailRef.current.rotation.y = Math.sin(clock.elapsedTime * 10) * 0.45;
+    if (tailRef.current) tailRef.current.rotation.y = Math.sin(clock.elapsedTime * 11) * 0.48;
   });
-  const s = meta.size || 0.9;
+  const s = (meta.size || 0.95) * 1.05;
   return (
-    <group ref={groupRef} position={[fish.x, 0.16, fish.z]} scale={[s, s, s]}>
-      <RoundedBox args={[0.16, 0.20, 0.36]} radius={0.03}><meshPhysicalMaterial color={meta.body} roughness={0.14} clearcoat={0.9} /></RoundedBox>
-      <RoundedBox ref={tailRef} args={[0.06, 0.18, 0.16]} position={[0, 0, -0.22]} radius={0.02}><meshPhysicalMaterial color={meta.tail} roughness={0.14} clearcoat={0.9} /></RoundedBox>
+    <group ref={groupRef} position={[fish.x, 0.34, fish.z]} scale={[s, s, s]}>
+      {/* 유선형 물고기 몸통 + 등지느러미 + 눈 + 꼬리지느러미 */}
+      <mesh scale={[0.55, 0.72, 1.35]}><sphereGeometry args={[0.17, 12, 10]} /><meshPhysicalMaterial color={meta.body} roughness={0.12} clearcoat={0.95} /></mesh>
+      <mesh position={[0, 0.13, -0.02]} rotation={[-0.35, 0, 0]}><coneGeometry args={[0.04, 0.14, 4]} /><meshPhysicalMaterial color={meta.tail} {...ABS_MAT} /></mesh>
+      {[-0.075, 0.075].map((ex, i) => (<mesh key={i} position={[ex, 0.03, 0.14]}><sphereGeometry args={[0.022, 8, 8]} /><meshBasicMaterial color="#18181B" /></mesh>))}
+      <group ref={tailRef} position={[0, 0, -0.22]}>
+        <mesh rotation={[Math.PI / 2, 0, 0]} scale={[0.28, 1, 1.2]}><coneGeometry args={[0.14, 0.20, 4]} /><meshPhysicalMaterial color={meta.tail} roughness={0.14} clearcoat={0.9} /></mesh>
+      </group>
+    </group>
+  );
+}
+
+// ★ 물속 연잎 · 연꽃 · 추가 잉어/열대어 생태계 (물 타일 자동 감지)
+function WaterEcosystem3D({ blockMap }) {
+  const { pads, extraFish } = useMemo(() => {
+    const waterTiles = [];
+    Object.entries(blockMap || {}).forEach(([k, type]) => {
+      if (type === 'water') {
+        const [x, y, z] = k.split(',').map(Number);
+        if (y === 0) waterTiles.push({ x, z });
+      }
+    });
+    const padList = [];
+    const fishList = [];
+    waterTiles.forEach((wt, idx) => {
+      const h = Math.abs(wt.x * 37 + wt.z * 17) % 11;
+      if (h === 0 && padList.length < 18) {
+        padList.push({
+          id: `pad_${wt.x}_${wt.z}`,
+          x: wt.x + ((idx % 3) - 1) * 0.14,
+          z: wt.z + (((idx + 1) % 3) - 1) * 0.14,
+          hasLotus: (wt.x + wt.z) % 2 === 0,
+          lotusColor: (wt.x * 3 + wt.z) % 3 === 0 ? '#FFFFFF' : '#F472B6',
+          rot: (idx * 1.1) % (Math.PI * 2)
+        });
+      }
+      if (h === 3 && fishList.length < 10) {
+        const fMeta = FISH_CATALOG[fishList.length % FISH_CATALOG.length];
+        fishList.push({
+          id: `auto_fish_${wt.x}_${wt.z}`,
+          type: fMeta.id,
+          x: wt.x,
+          z: wt.z,
+          dir: fishList.length % 2 === 0 ? 1 : -1,
+          rangeZ: [wt.z - 2.5, wt.z + 2.5]
+        });
+      }
+    });
+    return { pads: padList, extraFish: fishList };
+  }, [blockMap]);
+
+  return (
+    <group>
+      {pads.map((p) => (
+        <group key={p.id} position={[p.x, 0.505, p.z]} rotation={[0, p.rot, 0]}>
+          {/* V자 홈이 파인 둥근 연잎 */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+            <circleGeometry args={[0.34, 16, 0.25, Math.PI * 1.85]} />
+            <meshPhysicalMaterial color="#16A34A" {...ABS_MAT} side={THREE.DoubleSide} />
+          </mesh>
+          {/* 다층 곡선 꽃잎 연꽃 */}
+          {p.hasLotus && (
+            <group position={[0, 0.05, 0]}>
+              {[0, 1, 2, 3, 4, 5].map((pi) => {
+                const a = (pi / 6) * Math.PI * 2;
+                return (
+                  <mesh key={pi} position={[Math.cos(a) * 0.08, 0.04, Math.sin(a) * 0.08]} rotation={[0.55, -a, 0]} scale={[0.55, 1.2, 0.35]}>
+                    <sphereGeometry args={[0.09, 8, 8]} />
+                    <meshPhysicalMaterial color={p.lotusColor} {...ABS_MAT} />
+                  </mesh>
+                );
+              })}
+              <mesh position={[0, 0.06, 0]}><sphereGeometry args={[0.055, 10, 10]} /><meshPhysicalMaterial color="#FACC15" {...ABS_MAT} /></mesh>
+            </group>
+          )}
+        </group>
+      ))}
+      {extraFish.map((ef) => <SwimmingFish3D key={ef.id} fish={ef} />)}
     </group>
   );
 }
@@ -951,14 +1297,31 @@ function WorldProp3D({ prop, propsList, mode, isNight, onToggleDoor, onRemovePro
 
           {prop.type === 'cart' && (
             <group>
-              <RoundedBox args={[0.82, 0.10, 1.08]} position={[0, 0.34, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></RoundedBox>
-              {[-0.38, 0.38].map((sx, i) => (<RoundedBox key={i} args={[0.07, 0.26, 1.08]} position={[sx, 0.48, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>))}
-              <RoundedBox args={[0.82, 0.26, 0.07]} position={[0, 0.48, -0.51]} radius={0.015} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>
-              {[-0.46, 0.46].map((wx, i) => (<mesh key={i} position={[wx, 0.24, -0.05]} rotation={[0, 0, Math.PI / 2]} castShadow><torusGeometry args={[0.21, 0.042, 8, 16]} /><meshPhysicalMaterial color="#18181B" roughness={0.25} /></mesh>))}
+              {/* 수레 본체 + 전면 손잡이 2개 */}
+              <RoundedBox args={[0.80, 0.09, 1.06]} position={[0, 0.34, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></RoundedBox>
+              {[-0.37, 0.37].map((sx, i) => (<RoundedBox key={i} args={[0.07, 0.26, 1.06]} position={[sx, 0.48, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>))}
+              <RoundedBox args={[0.80, 0.26, 0.07]} position={[0, 0.48, -0.50]} radius={0.015} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>
+              {[-0.28, 0.28].map((hx, i) => (<mesh key={i} position={[hx, 0.34, 0.74]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.028, 0.028, 0.48, 8]} /><meshPhysicalMaterial color="#5B321A" {...ABS_MAT} /></mesh>))}
+              {/* 바퀴 차축 */}
+              <mesh position={[0, 0.23, -0.04]} rotation={[0, 0, Math.PI / 2]} castShadow><cylinderGeometry args={[0.032, 0.032, 1.04, 10]} /><meshPhysicalMaterial color="#334155" metalness={0.5} roughness={0.3} /></mesh>
+              {/* 정방향 좌·우 수레 바퀴 (Y축 90도 회전 + 허브 + 십자 바퀴살) */}
+              {[-0.47, 0.47].map((wx, i) => (
+                <group key={i} position={[wx, 0.23, -0.04]} rotation={[0, Math.PI / 2, 0]}>
+                  <mesh castShadow><torusGeometry args={[0.21, 0.042, 10, 18]} /><meshPhysicalMaterial color="#18181B" roughness={0.28} /></mesh>
+                  <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.06, 0.06, 0.06, 10]} /><meshPhysicalMaterial color="#D97706" {...ABS_MAT} /></mesh>
+                  <mesh><boxGeometry args={[0.38, 0.035, 0.025]} /><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></mesh>
+                  <mesh><boxGeometry args={[0.035, 0.38, 0.025]} /><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></mesh>
+                </group>
+              ))}
             </group>
           )}
 
-          {prop.type === 'hay_bale' && (<RoundedBox args={[0.82, 0.58, 0.62]} position={[0, 0.29, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#EAB308" {...ABS_MAT} /></RoundedBox>)}
+          {prop.type === 'hay_bale' && (
+            <group position={[0, 0.30, 0]} rotation={[0, 0, Math.PI / 2]}>
+              <mesh castShadow><cylinderGeometry args={[0.30, 0.30, 0.78, 16]} /><meshPhysicalMaterial color="#EAB308" {...ABS_MAT} /></mesh>
+              {[-0.22, 0.22].map((ty, i) => (<mesh key={i} position={[0, ty, 0]}><cylinderGeometry args={[0.308, 0.308, 0.04, 16]} /><meshPhysicalMaterial color="#92400E" {...ABS_MAT} /></mesh>))}
+            </group>
+          )}
           {prop.type === 'bucket' && (<mesh position={[0, 0.18, 0]} castShadow><cylinderGeometry args={[0.18, 0.14, 0.34, 12]} /><meshPhysicalMaterial color="#0055BF" {...ABS_MAT} /></mesh>)}
           {isFence && (
             <group>
@@ -979,10 +1342,54 @@ function WorldProp3D({ prop, propsList, mode, isNight, onToggleDoor, onRemovePro
           {prop.type === 'pew' && (<group><RoundedBox args={[1.85, 0.10, 0.48]} position={[0, 0.36, 0]} radius={0.02}><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox><RoundedBox args={[1.80, 0.05, 0.40]} position={[0, 0.43, 0]} radius={0.015}><meshPhysicalMaterial color="#C91A09" {...ABS_MAT} /></RoundedBox><RoundedBox args={[1.85, 0.46, 0.09]} position={[0, 0.64, -0.22]} radius={0.02}><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></RoundedBox></group>)}
           {prop.type === 'speaker' && (<RoundedBox args={[0.48, 0.84, 0.42]} position={[0, 0.42, 0]} radius={0.02}><meshPhysicalMaterial color="#18181B" {...ABS_MAT} /></RoundedBox>)}
           {prop.type === 'torch' && (<group><mesh position={[0, 0.56, 0]}><cylinderGeometry args={[0.06, 0.075, 1.12, 8]} /><meshPhysicalMaterial color="#18181B" {...ABS_MAT} /></mesh><RoundedBox args={[0.28, 0.32, 0.28]} position={[0, 1.18, 0]} radius={0.02}><meshStandardMaterial color="#FFE047" emissive="#F59E0B" emissiveIntensity={isNight ? 2.2 : 0.9} /></RoundedBox><pointLight position={[0, 1.32, 0]} intensity={isNight ? 3.8 : 0.8} distance={isNight ? 11 : 4.5} color="#FFE047" /></group>)}
-          {prop.type === 'flower' && (<group><RoundedBox args={[0.42, 0.34, 0.42]} position={[0, 0.17, 0]} radius={0.02}><meshPhysicalMaterial color="#D01012" {...ABS_MAT} /></RoundedBox><RoundedBox args={[0.36, 0.24, 0.36]} position={[0, 0.44, 0]} radius={0.02}><meshPhysicalMaterial color="#237841" {...ABS_MAT} /></RoundedBox></group>)}
-          {prop.type === 'table' && (<RoundedBox args={[0.94, 0.10, 0.94]} position={[0, 0.72, 0]} radius={0.02}><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>)}
-          {prop.type === 'chair' && (<RoundedBox args={[0.46, 0.08, 0.46]} position={[0, 0.38, 0]} radius={0.015}><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>)}
-          {prop.type === 'bed' && (<RoundedBox args={[0.92, 0.32, 1.55]} position={[0, 0.20, 0]} radius={0.02}><meshPhysicalMaterial color="#D01012" {...ABS_MAT} /></RoundedBox>)}
+          {prop.type === 'flower' && (
+            <group>
+              {/* 원형 테라코타 화분 + 흙 + 곡선 줄기 + 다층 꽃잎 3송이 */}
+              <mesh position={[0, 0.16, 0]} castShadow><cylinderGeometry args={[0.24, 0.17, 0.32, 14]} /><meshPhysicalMaterial color="#C2410C" {...ABS_MAT} /></mesh>
+              <mesh position={[0, 0.31, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.24, 0.032, 8, 16]} /><meshPhysicalMaterial color="#EA580C" {...ABS_MAT} /></mesh>
+              <mesh position={[0, 0.30, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.21, 14]} /><meshStandardMaterial color="#5B321A" roughness={0.8} /></mesh>
+              {[
+                { fx: 0, fz: 0, h: 0.36, col: '#F43F5E' },
+                { fx: -0.11, fz: 0.08, h: 0.28, col: '#FACC15' },
+                { fx: 0.11, fz: -0.06, h: 0.30, col: '#A855F7' }
+              ].map((fl, fi) => (
+                <group key={fi} position={[fl.fx, 0.30, fl.fz]}>
+                  <mesh position={[0, fl.h / 2, 0]}><cylinderGeometry args={[0.018, 0.022, fl.h, 8]} /><meshPhysicalMaterial color="#16A34A" {...ABS_MAT} /></mesh>
+                  <mesh position={[0.05, fl.h * 0.45, 0]} rotation={[0, 0, -0.6]} scale={[1.3, 0.35, 0.6]}><sphereGeometry args={[0.06, 8, 6]} /><meshPhysicalMaterial color="#22C55E" {...ABS_MAT} /></mesh>
+                  <group position={[0, fl.h, 0]}>
+                    {[0, 1, 2, 3, 4].map((pi) => {
+                      const a = (pi / 5) * Math.PI * 2;
+                      return <mesh key={pi} position={[Math.cos(a) * 0.055, 0, Math.sin(a) * 0.055]}><sphereGeometry args={[0.048, 8, 8]} /><meshPhysicalMaterial color={fl.col} {...ABS_MAT} /></mesh>;
+                    })}
+                    <mesh position={[0, 0.02, 0]}><sphereGeometry args={[0.042, 8, 8]} /><meshPhysicalMaterial color="#FEF08A" {...ABS_MAT} /></mesh>
+                  </group>
+                </group>
+              ))}
+            </group>
+          )}
+          {prop.type === 'table' && (
+            <group>
+              <mesh position={[0, 0.70, 0]} castShadow><cylinderGeometry args={[0.52, 0.52, 0.08, 18]} /><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></mesh>
+              <mesh position={[0, 0.35, 0]} castShadow><cylinderGeometry args={[0.09, 0.14, 0.68, 12]} /><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></mesh>
+              <mesh position={[0, 0.04, 0]}><cylinderGeometry args={[0.32, 0.34, 0.08, 16]} /><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></mesh>
+            </group>
+          )}
+          {prop.type === 'chair' && (
+            <group>
+              <RoundedBox args={[0.46, 0.07, 0.46]} position={[0, 0.38, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.46, 0.42, 0.07]} position={[0, 0.62, -0.20]} radius={0.02} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>
+              {[[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]].map(([lx, lz], i) => (<mesh key={i} position={[lx, 0.19, lz]}><cylinderGeometry args={[0.032, 0.032, 0.38, 8]} /><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></mesh>))}
+            </group>
+          )}
+          {prop.type === 'bed' && (
+            <group>
+              <RoundedBox args={[0.96, 0.24, 1.62]} position={[0, 0.16, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.98, 0.62, 0.10]} position={[0, 0.34, -0.76]} radius={0.03} castShadow><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.88, 0.16, 1.48]} position={[0, 0.32, 0.02]} radius={0.04}><meshPhysicalMaterial color="#FFFFFF" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.90, 0.14, 0.96]} position={[0, 0.36, 0.28]} radius={0.04}><meshPhysicalMaterial color="#DC2626" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.56, 0.12, 0.30]} position={[0, 0.43, -0.50]} radius={0.05}><meshPhysicalMaterial color="#FEF3C7" {...ABS_MAT} /></RoundedBox>
+            </group>
+          )}
           {prop.type === 'window' && (<RoundedBox args={[0.92, 0.96, 0.14]} position={[0, 0.48, 0]} radius={0.02}><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></RoundedBox>)}
           {prop.type === 'mirror' && (<RoundedBox args={[0.64, 1.48, 0.08]} position={[0, 0.74, 0]} radius={0.02}><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>)}
         </>
@@ -1066,6 +1473,125 @@ function LegoNpcHatAccessory({ hatType }) {
 // =====================================================================
 // 10. 아치형 다리 · 물레방아 · 구름 · 복셀 메시 · NPC · 플레이어 물리 리그
 // =====================================================================
+
+// =====================================================================
+// ★ LEGO CITY 마스터 랜드마크 (회전 대관람차 · 다층 모듈러 타워 · 주행 차량 · 시티 사인)
+// =====================================================================
+function LegoCityMasterLandmarks({ isNight }) {
+  const ferrisRef = useRef();
+  const car1Ref = useRef();
+  const car2Ref = useRef();
+
+  useFrame(({ clock }, delta) => {
+    if (ferrisRef.current) ferrisRef.current.rotation.z += delta * 0.35;
+    const t = clock.elapsedTime;
+    // 도로 위를 달리는 레고 스포츠카 & 택시
+    if (car1Ref.current) {
+      const zPos = ((t * 2.8 + 16) % 32) - 16;
+      car1Ref.current.position.set(1.15, 0.56, zPos);
+    }
+    if (car2Ref.current) {
+      const xPos = 16 - ((t * 2.4 + 16) % 32);
+      car2Ref.current.position.set(xPos, 0.56, -1.15);
+    }
+  });
+
+  const gondolaColors = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#EC4899', '#8B5CF6', '#06B6D4', '#EAB308'];
+
+  return (
+    <group>
+      {/* 1. 회전하는 레고 시티 대관람차 (Ferris Wheel — 북측 광장 랜드마크) */}
+      <group position={[-11.5, 0.5, -13.5]} rotation={[0, 0.35, 0]}>
+        {/* A-프레임 지지대 */}
+        {[-0.65, 0.65].map((dz, di) => (
+          <group key={di} position={[0, 0, dz]}>
+            <RoundedBox args={[0.24, 5.4, 0.24]} position={[-1.3, 2.5, 0]} rotation={[0, 0, -0.24]} radius={0.02} castShadow><meshPhysicalMaterial color="#E2E8F0" {...ABS_MAT} /></RoundedBox>
+            <RoundedBox args={[0.24, 5.4, 0.24]} position={[1.3, 2.5, 0]} rotation={[0, 0, 0.24]} radius={0.02} castShadow><meshPhysicalMaterial color="#E2E8F0" {...ABS_MAT} /></RoundedBox>
+          </group>
+        ))}
+        {/* 승강 플랫폼 */}
+        <RoundedBox args={[3.8, 0.36, 2.2]} position={[0, 0.18, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#334155" {...ABS_MAT} /></RoundedBox>
+
+        {/* 회전 휠 & 8개 컬러 곤돌라 */}
+        <group ref={ferrisRef} position={[0, 5.1, 0]}>
+          <mesh castShadow><torusGeometry args={[3.4, 0.12, 10, 24]} /><meshPhysicalMaterial color="#FACC15" {...ABS_MAT} /></mesh>
+          <mesh castShadow><torusGeometry args={[2.1, 0.08, 8, 20]} /><meshPhysicalMaterial color="#38BDF8" {...ABS_MAT} /></mesh>
+          <mesh rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.45, 0.45, 1.55, 14]} /><meshPhysicalMaterial color="#DC2626" {...ABS_MAT} /></mesh>
+          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+            const ang = (i / 8) * Math.PI * 2;
+            const gx = Math.cos(ang) * 3.4;
+            const gy = Math.sin(ang) * 3.4;
+            return (
+              <React.Fragment key={i}>
+                <RoundedBox args={[6.8, 0.08, 0.08]} rotation={[0, 0, ang]} radius={0.01}><meshPhysicalMaterial color="#F8FAFC" {...ABS_MAT} /></RoundedBox>
+                <group position={[gx, gy, 0]}>
+                  <RoundedBox args={[0.78, 0.72, 0.86]} radius={0.06} castShadow>
+                    <meshPhysicalMaterial color={gondolaColors[i]} {...ABS_MAT} />
+                  </RoundedBox>
+                  <RoundedBox args={[0.62, 0.28, 0.90]} position={[0, 0.08, 0]} radius={0.02}>
+                    <meshStandardMaterial color="#BAE6FD" emissive="#38BDF8" emissiveIntensity={isNight ? 1.4 : 0.3} />
+                  </RoundedBox>
+                </group>
+              </React.Fragment>
+            );
+          })}
+        </group>
+      </group>
+
+      {/* 2. 다층 유럽풍 레고 모듈러 시계탑 빌딩 (북동 코너) */}
+      <group position={[12.5, 0.5, -13.0]}>
+        {/* 1~3층 본체 (베이지 + 화이트 몰딩 + 아치형 창문) */}
+        <RoundedBox args={[4.4, 5.4, 3.6]} position={[0, 2.7, 0]} radius={0.04} castShadow receiveShadow>
+          <meshPhysicalMaterial color="#F3E5AB" {...ABS_MAT} />
+        </RoundedBox>
+        {/* 층간 화이트 코니스 몰딩 */}
+        {[1.8, 3.6, 5.4].map((my, mi) => (
+          <RoundedBox key={mi} args={[4.68, 0.18, 3.88]} position={[0, my, 0]} radius={0.02} castShadow>
+            <meshPhysicalMaterial color="#F8FAFC" {...ABS_MAT} />
+          </RoundedBox>
+        ))}
+        {/* 1층 스트라이프 카페 어닝 */}
+        {[-1.4, -0.7, 0, 0.7, 1.4].map((ax, ai) => (
+          <RoundedBox key={ai} args={[0.68, 0.10, 0.85]} position={[ax, 1.55, 2.05]} rotation={[0.35, 0, 0]} radius={0.015} castShadow>
+            <meshPhysicalMaterial color={ai % 2 === 0 ? '#DC2626' : '#FFFFFF'} {...ABS_MAT} />
+          </RoundedBox>
+        ))}
+        {/* 2·3층 발광 창문 그리드 */}
+        {[2.65, 4.45].map((wy, wi) =>
+          [-1.35, -0.45, 0.45, 1.35].map((wx, xi) => (
+            <group key={`${wi}_${xi}`} position={[wx, wy, 1.82]}>
+              <RoundedBox args={[0.64, 0.96, 0.08]} radius={0.02}><meshPhysicalMaterial color="#334155" {...ABS_MAT} /></RoundedBox>
+              <mesh position={[0, 0, 0.045]}><planeGeometry args={[0.50, 0.80]} /><meshStandardMaterial color="#FEF08A" emissive="#F59E0B" emissiveIntensity={isNight ? 1.8 : 0.35} /></mesh>
+            </group>
+          ))
+        )}
+        {/* 중앙 시계탑 & 뾰족 지붕 */}
+        <RoundedBox args={[1.8, 2.2, 1.8]} position={[0, 6.5, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#E5D392" {...ABS_MAT} /></RoundedBox>
+        <mesh position={[0, 6.6, 0.93]}><circleGeometry args={[0.56, 18]} /><meshStandardMaterial color="#FFFFFF" emissive="#FEF3C7" emissiveIntensity={isNight ? 1.2 : 0.2} /></mesh>
+        <mesh position={[0, 8.35, 0]} castShadow><coneGeometry args={[1.38, 1.65, 4]} /><meshPhysicalMaterial color="#1E3A8A" {...ABS_MAT} /></mesh>
+      </group>
+
+      {/* 3. 움직이는 레고 시티 주행 차량 2대 (도로 순환) */}
+      <group ref={car1Ref} position={[1.15, 0.56, 0]}>
+        <RoundedBox args={[0.92, 0.34, 1.85]} position={[0, 0.24, 0]} radius={0.05} castShadow><meshPhysicalMaterial color="#DC2626" {...ABS_MAT} /></RoundedBox>
+        <RoundedBox args={[0.80, 0.32, 0.92]} position={[0, 0.52, -0.10]} radius={0.05} castShadow><meshPhysicalMaterial color="#BAE6FD" transparent opacity={0.78} roughness={0.05} clearcoat={1} /></RoundedBox>
+        {[[-0.46, 0.55], [0.46, 0.55], [-0.46, -0.55], [0.46, -0.55]].map(([wx, wz], wi) => (
+          <mesh key={wi} position={[wx, 0.16, wz]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.17, 0.17, 0.14, 12]} /><meshPhysicalMaterial color="#18181B" roughness={0.4} /></mesh>
+        ))}
+      </group>
+
+      <group ref={car2Ref} position={[0, 0.56, -1.15]} rotation={[0, -Math.PI / 2, 0]}>
+        <RoundedBox args={[0.92, 0.34, 1.85]} position={[0, 0.24, 0]} radius={0.05} castShadow><meshPhysicalMaterial color="#FACC15" {...ABS_MAT} /></RoundedBox>
+        <RoundedBox args={[0.80, 0.34, 0.98]} position={[0, 0.52, -0.05]} radius={0.05} castShadow><meshPhysicalMaterial color="#BAE6FD" transparent opacity={0.78} roughness={0.05} clearcoat={1} /></RoundedBox>
+        <RoundedBox args={[0.38, 0.14, 0.18]} position={[0, 0.74, 0]} radius={0.02}><meshStandardMaterial color="#FFFFFF" emissive="#FEF08A" emissiveIntensity={1.2} /></RoundedBox>
+        {[[-0.46, 0.55], [0.46, 0.55], [-0.46, -0.55], [0.46, -0.55]].map(([wx, wz], wi) => (
+          <mesh key={wi} position={[wx, 0.16, wz]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.17, 0.17, 0.14, 12]} /><meshPhysicalMaterial color="#18181B" roughness={0.4} /></mesh>
+        ))}
+      </group>
+    </group>
+  );
+}
+
 function AmbientWorldDetails({ biome, isNight }) {
   const cloudsRef = useRef(), wheelRef = useRef();
   const stars = useMemo(() => Array.from({ length: 80 }).map((_, i) => {
@@ -1100,6 +1626,7 @@ function AmbientWorldDetails({ biome, isNight }) {
         ))}
       </group>
 
+      {biome === 'city' && <LegoCityMasterLandmarks isNight={isNight} />}
       {biome === 'meadow' && (
         <group>
           <group position={[0, 0, br.centerZ]}>
@@ -1342,14 +1869,38 @@ function PlayerRig({
     vyRef.current -= (swimRef.current ? 14.0 : 21.0) * dt;
     let ny = cy + vyRef.current * dt;
 
+    // ★ 강화된 경계 클램핑 + 브릭/계단/다리 충돌 및 자동 계단 오르기(step-up)
+    const maxBound = worldRadius - 0.55;
+    wantX = THREE.MathUtils.clamp(wantX, -maxBound, maxBound);
+    wantZ = THREE.MathUtils.clamp(wantZ, -maxBound, maxBound);
+
+    // 아치형 다리 위에서는 난간 밖으로 추락하지 않도록 Z폭 보호
+    const onMeadowBridge =
+      biome === 'meadow' &&
+      Math.abs(cz - MEADOW_BRIDGE_SPEC.centerZ) <= 1.05 &&
+      cx >= -3.35 && cx <= 3.35 &&
+      cy >= MEADOW_BRIDGE_SPEC.baseY - 0.15;
+    if (onMeadowBridge && wantX >= -3.15 && wantX <= 3.15) {
+      wantZ = THREE.MathUtils.clamp(wantZ, MEADOW_BRIDGE_SPEC.centerZ - 0.82, MEADOW_BRIDGE_SPEC.centerZ + 0.82);
+    }
+
+    const canStepTo = (tx, tz) => {
+      if (Math.abs(tx) > maxBound || Math.abs(tz) > maxBound) return false;
+      const targetSurf = getSurfaceInfo(blockMap, tx, tz, legoPieces, biome, propsList);
+      const stepDelta = targetSurf.y - cy;
+      // 0.65m 이하 단차(계단·레고 브릭·아치 다리)는 자연스럽게 등반 허용
+      if (stepDelta > 0.65) return false;
+      return canPlayerMoveTo(blockMap, propsList, Math.max(cy, ny, targetSurf.y - 0.1), tx, tz, worldRadius, legoPieces, trees, biome);
+    };
+
     let nx = cx, nz = cz;
     if (isMoving) {
-      if (canPlayerMoveTo(blockMap, propsList, Math.max(cy, ny), wantX, cz, worldRadius, legoPieces, trees, biome)) nx = wantX;
-      if (canPlayerMoveTo(blockMap, propsList, Math.max(cy, ny), nx, wantZ, worldRadius, legoPieces, trees, biome)) nz = wantZ;
+      if (canStepTo(wantX, cz)) nx = wantX;
+      if (canStepTo(nx, wantZ)) nz = wantZ;
       if (nx === cx && nz === cz && walkTarget) clearWalkTarget();
     }
 
-    const surf = getSurfaceBelow(blockMap, nx, Math.max(cy, ny) + 0.2, nz, legoPieces, biome, propsList);
+    const surf = getSurfaceBelow(blockMap, nx, Math.max(cy, ny) + 0.68, nz, legoPieces, biome, propsList);
     if (ny <= surf.y) {
       ny = surf.y;
       vyRef.current = 0;
@@ -1374,14 +1925,20 @@ function PlayerRig({
     const actuallyMoved = Math.abs(nx - cx) > 0.0005 || Math.abs(nz - cz) > 0.0005;
     if (actuallyMoved && (groundedRef.current || nowInWater)) {
       stepTimerRef.current += dt;
-      if (stepTimerRef.current >= (nowInWater ? 0.38 : 0.34)) {
+      if (stepTimerRef.current >= (nowInWater ? 0.36 : 0.34)) {
         stepTimerRef.current = 0;
         playSfx(nowInWater ? 'splash' : 'step', soundMuted);
         if (nowInWater && onWaterSplash) onWaterSplash(nx, ny + 0.18, nz);
       }
     }
 
-    const bobOffset = nowInWater ? Math.sin(clock.elapsedTime * 3.6) * 0.06 : 0;
+    // ★ 자연스러운 수영 자세 (전방 엎드림 각도 + 롤링 스트로크 + 수면 잠김)
+    const targetPitch = nowInWater ? (actuallyMoved ? 0.88 : 0.22) : 0;
+    const targetRoll = nowInWater && actuallyMoved ? Math.sin(clock.elapsedTime * 6.5) * 0.18 : 0;
+    playerGroupRef.current.rotation.x = THREE.MathUtils.lerp(playerGroupRef.current.rotation.x, targetPitch, dt * 8);
+    playerGroupRef.current.rotation.z = THREE.MathUtils.lerp(playerGroupRef.current.rotation.z, targetRoll, dt * 8);
+
+    const bobOffset = nowInWater ? -0.26 + Math.sin(clock.elapsedTime * 3.8) * 0.055 : 0;
     const renderY = ny + bobOffset;
 
     if (actuallyMoved || Math.abs(ny - cy) > 0.004 || nowInWater) {
@@ -1988,7 +2545,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       {/* 3. 고해상도 스튜디오 PBR 3D 캔버스 */}
       <Canvas
         shadows
-        dpr={[1, 2]}
+        dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isNight ? 0.82 : 1.12 }}
       >
         <color attach="background" args={[bgHex]} />
@@ -1998,7 +2555,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <PerspectiveCamera makeDefault position={[2, 4.9, 11.2]} fov={44} near={0.1} far={180} />
         <CameraActionBridge controlsRef={controlsRef} playerPosRef={playerPosRef} playerRotRef={playerRotRef} camCommandRef={camCommandRef} />
 
-        <Environment resolution={256} frames={1}>
+        <Environment resolution={128} frames={1}>
           <Lightformer form="rect" intensity={2.4} position={[0, 14, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[26, 26, 1]} color="#FFFFFF" />
           <Lightformer form="rect" intensity={1.7} position={[-14, 8, 12]} rotation={[0, Math.PI / 4, 0]} scale={[18, 12, 1]} color="#FFF7E6" />
           <Lightformer form="rect" intensity={1.3} position={[14, 6, -10]} rotation={[0, -Math.PI / 3, 0]} scale={[18, 12, 1]} color="#E0F2FE" />
@@ -2011,7 +2568,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           intensity={isNight ? 0.25 : 1.65}
           color={timeOfDay === 'sunset' ? '#F59E0B' : '#FFF9ED'}
           castShadow
-          shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]}
+          shadow-mapSize={isMobile ? [512, 512] : [1024, 1024]}
           shadow-camera-left={-28}
           shadow-camera-right={28}
           shadow-camera-top={28}
@@ -2074,6 +2631,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         {(world.crops || []).map((c) => <GrowingCrop3D key={c.id} crop={c} nowTs={nowTs} mode={mode} onWaterCrop={handleWaterCrop} onHarvest={handleHarvestCrop} onRemove={handleRemoveCrop} />)}
         {(world.animals || []).map((a) => <RoamingAnimal3D key={a.id} animal={a} blockMap={world.blocks} legoPieces={legoPieces} propsList={world.props || []} biome={world.biome} mode={mode} onPet={handlePetAnimal} onRemove={handleRemoveAnimal} />)}
         {(world.fish || []).map((f) => <SwimmingFish3D key={f.id} fish={f} />)}
+        <WaterEcosystem3D blockMap={world.blocks} />
         {(world.chests || []).map((ch) => <TreasureChest3D key={ch.id} chest={ch} opened={Boolean(meta.openedChests[ch.id])} onOpen={handleOpenChest} />)}
         {(world.npcs || []).map((n) => <AutonomousNpcAvatar key={n.id} npc={n} blockMap={world.blocks} legoPieces={legoPieces} propsList={world.props || []} biome={world.biome} mode={mode} isBandPlaying={isBandPlaying} onSelectNpc={setSelectedNpcDialog} onRemoveNpc={handleRemoveNpc} />)}
 

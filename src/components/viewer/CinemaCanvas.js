@@ -1,4 +1,5 @@
-// src/components/viewer/CinemaCanvas.js (Pro Compositor — ColorBypass · Exposure EV · TextAnimator 1:1 Sync · Optional PunchZoom)
+// src/components/viewer/CinemaCanvas.js
+// CapCut / DaVinci Resolve급 WebGL2 GPU 컴포지터 · A/B 분할 색보정 비교 · 릴스 세이프존 · SMPTE 타임코드 · 키프레임 기즈모
 import React, { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { useNLEStore } from '../../store/useNLEStore';
 import { TRANSITIONS, FILTERS, computeClipMotion } from '../../engine/EffectsLibrary';
@@ -6,11 +7,20 @@ import { audioDSP } from '../../engine/AudioDSP';
 import { generateCSSNativeFilter } from '../../engine/ColorMatrixEngine';
 import { OpenCapReelsEngine } from '../../engine/OpenCapReelsEngine';
 import { evaluateClipTransform } from '../../engine/KeyframeEngine';
+import { CinemaWebGLRenderer } from '../../engine/CinemaWebGLRenderer';
 
 const getTrackZIndex = (trackId = 'V1') => {
   if (trackId.startsWith('T')) return 100 + (parseInt(trackId.slice(1), 10) || 1) * 10;
   if (trackId.startsWith('V')) return (parseInt(trackId.slice(1), 10) || 1) * 10;
   return 10;
+};
+
+const formatSMPTE = (sec = 0, fps = 30) => {
+  const safe = Math.max(0, sec);
+  const mins = Math.floor(safe / 60).toString().padStart(2, '0');
+  const secs = Math.floor(safe % 60).toString().padStart(2, '0');
+  const frames = Math.floor((safe % 1) * fps).toString().padStart(2, '0');
+  return `${mins}:${secs}:${frames}`;
 };
 
 const UNIFIED_LUT_CSS = {
@@ -27,31 +37,71 @@ const UNIFIED_LUT_CSS = {
   cinema_noir: 'grayscale(1) contrast(1.38) brightness(0.94)'
 };
 
-function computeCameraShakeTransform(dynamics, playhead) {
-  if (!dynamics || !dynamics.shakeType || dynamics.shakeType === 'none' || !dynamics.shakeIntensity) return '';
-  const amp = (dynamics.shakeIntensity / 100) * 14;
-  const t = playhead * (dynamics.shakeSpeed || 1.0);
+// =====================================================================
+// WebGL2 GPU 실시간 셰이더 캔버스 레이어 (CORS/미지원 시 자동 DOM 폴백)
+// =====================================================================
+function WebGLShaderSurface({ mediaEl, clip, playhead, isActive, onFallback }) {
+  const canvasRef = useRef(null);
+  const rendererRef = useRef(null);
 
-  if (dynamics.shakeType === 'handheld') {
-    return `translate(${(Math.sin(t * 5.2) * amp * 0.6).toFixed(1)}px, ${(Math.cos(t * 4.1) * amp * 0.6).toFixed(1)}px) rotate(${(Math.sin(t * 2.3) * amp * 0.12).toFixed(2)}deg)`;
-  }
-  if (dynamics.shakeType === 'chase') {
-    return `translate(${(Math.sin(t * 18) * amp).toFixed(1)}px, ${(Math.cos(t * 22) * amp * 0.8).toFixed(1)}px) rotate(${(Math.sin(t * 14) * amp * 0.2).toFixed(2)}deg)`;
-  }
-  if (dynamics.shakeType === 'heartbeat') {
-    return `scale(${(1 + Math.pow(Math.max(0, Math.sin(t * 6)), 4) * (amp * 0.008)).toFixed(3)})`;
-  }
-  if (dynamics.shakeType === 'earthquake') {
-    return `translate(${((Math.sin(t * 45) + Math.cos(t * 31)) * amp * 0.85).toFixed(1)}px, ${((Math.cos(t * 41) - Math.sin(t * 29)) * amp * 0.85).toFixed(1)}px)`;
-  }
-  return '';
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const renderer = new CinemaWebGLRenderer(canvas);
+    if (!renderer.ready) {
+      onFallback?.();
+      return;
+    }
+    rendererRef.current = renderer;
+    return () => {
+      renderer.dispose();
+      rendererRef.current = null;
+    };
+  }, [onFallback]);
+
+  useEffect(() => {
+    if (!isActive || !rendererRef.current || !mediaEl) return;
+    let rafId = 0;
+
+    const drawLoop = () => {
+      const el = mediaEl;
+      const isReady = el && (
+        (el.tagName === 'VIDEO' && el.readyState >= 2 && el.videoWidth > 0) ||
+        (el.tagName === 'IMG' && el.complete && el.naturalWidth > 0)
+      );
+      if (isReady && rendererRef.current?.ready) {
+        try {
+          rendererRef.current.renderFrame(el, clip, playhead);
+        } catch (_) {
+          // CORS tainted texture 시 안전하게 DOM 렌더러로 폴백
+          onFallback?.();
+          return;
+        }
+      }
+      if (el?.tagName === 'VIDEO' && !el.paused) {
+        rafId = requestAnimationFrame(drawLoop);
+      }
+    };
+
+    drawLoop();
+    return () => { if (rafId) cancelAnimationFrame(rafId); };
+  }, [mediaEl, clip, playhead, isActive, onFallback]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={540}
+      height={960}
+      className="w-full h-full object-cover pointer-events-none select-none"
+    />
+  );
 }
 
 export default function CinemaCanvas() {
   const {
     entities, mediaPool, playhead, isPlaying, playbackRate = 1.0,
     setIsPlaying, setPlayhead, projectDuration = 10,
-    selectedClipId, selectClip, updateClip, setKeyframe
+    selectedClipId, selectClip, updateClip, setKeyframe, toggleKeyframeAtPlayhead
   } = useNLEStore();
 
   const mediaRefs = useRef({});
@@ -66,6 +116,13 @@ export default function CinemaCanvas() {
   const [snapGuideX, setSnapGuideX] = useState(false);
   const [snapGuideY, setSnapGuideY] = useState(false);
   const [grainSeed, setGrainSeed] = useState(1);
+
+  // Pro Viewer HUD 토글 (WebGL2 GPU 가속 · A/B 분할 비교 · 릴스 세이프존)
+  const [gpuEnabled, setGpuEnabled] = useState(true);
+  const [gpuFailedIds, setGpuFailedIds] = useState({});
+  const [showSafeZone, setShowSafeZone] = useState(false);
+  const [abCompare, setAbCompare] = useState(false);
+  const [abSplitPct, setAbSplitPct] = useState(50);
 
   const resolveClipUrl = useCallback((clip) => {
     if (clip?.url) return clip.url;
@@ -145,7 +202,6 @@ export default function CinemaCanvas() {
     });
   }, [allVisualClips, playhead]);
 
-  // ★ 강제 3.6초 펀치 줌 제거: 클립에 dynamicPunchZoom이 켜진 경우에만 적용
   const hasPunchZoomClip = useMemo(() => activeClips.some((c) => Boolean(c.dynamicPunchZoom)), [activeClips]);
   const punchZoom = useMemo(() => {
     if (!hasPunchZoomClip) return { scale: 1.0, offsetX: 0, offsetY: 0 };
@@ -202,6 +258,14 @@ export default function CinemaCanvas() {
       };
     }
     return tf;
+  }, [selectedClip, playhead]);
+
+  const hasKeyframeHere = useMemo(() => {
+    if (!selectedClip?.keyframes) return false;
+    const localTime = Math.max(0, playhead - (selectedClip.start || 0));
+    return Object.values(selectedClip.keyframes).some((arr) =>
+      Array.isArray(arr) && arr.some((k) => Math.abs(k.time - localTime) < 0.06)
+    );
   }, [selectedClip, playhead]);
 
   const startGizmoAction = (e, mode, handleType = null) => {
@@ -294,7 +358,11 @@ export default function CinemaCanvas() {
     return false;
   }, []);
 
-  const renderMediaElement = useCallback((clip, sourceUrl, extraClass = '') => {
+  const markGpuFallback = useCallback((clipId) => {
+    setGpuFailedIds((prev) => (prev[clipId] ? prev : { ...prev, [clipId]: true }));
+  }, []);
+
+  const renderMediaElement = useCallback((clip, sourceUrl, extraClass = '', isActive = false, useWebGL = false) => {
     const grid = clip.gridConfig || { mode: 'single' };
     const resolvedUrl = resolveClipUrl(clip) || sourceUrl;
     const isVideo = isVideoSource(clip, resolvedUrl);
@@ -350,32 +418,74 @@ export default function CinemaCanvas() {
       );
     }
 
-    if (isVideo) {
-      const isTrackMuted = Boolean(entities?.tracks?.[clip.trackId]?.muted);
-      const clipVolume = isTrackMuted ? 0 : clip.volume ?? 100;
+    const mediaNode = isVideo ? (
+      <video
+        ref={(el) => {
+          if (el && resolvedUrl) {
+            mediaRefs.current[clip.id] = el;
+            if (typeof audioDSP?.connectMedia === 'function') audioDSP.connectMedia(el, clip.trackId || 'V1');
+          }
+        }}
+        src={resolvedUrl}
+        crossOrigin="anonymous"
+        className={`w-full h-full pointer-events-none select-none object-cover ${extraClass} ${useWebGL ? 'opacity-0 absolute inset-0' : ''}`}
+        playsInline
+        muted={Boolean(entities?.tracks?.[clip.trackId]?.muted) || (clip.volume ?? 100) === 0}
+        loop
+        preload="auto"
+      />
+    ) : (
+      <img
+        ref={(el) => { if (el) mediaRefs.current[clip.id] = el; }}
+        src={resolvedUrl}
+        crossOrigin="anonymous"
+        className={`w-full h-full pointer-events-none select-none object-cover ${extraClass} ${useWebGL ? 'opacity-0 absolute inset-0' : ''}`}
+        alt={clip.name || ''}
+        loading="eager"
+        decoding="async"
+      />
+    );
 
-      return (
-        <video
-          ref={(el) => {
-            if (el && resolvedUrl) {
-              mediaRefs.current[clip.id] = el;
-              if (typeof audioDSP?.connectMedia === 'function') audioDSP.connectMedia(el, clip.trackId || 'V1');
-            }
-          }}
-          src={resolvedUrl}
-          className={`w-full h-full pointer-events-none select-none object-cover ${extraClass}`}
-          playsInline
-          muted={clipVolume === 0}
-          loop
-          preload="auto"
-        />
-      );
-    }
+    if (!useWebGL) return mediaNode;
 
-    return <img src={resolvedUrl} className={`w-full h-full pointer-events-none select-none object-cover ${extraClass}`} alt={clip.name || ''} loading="eager" decoding="async" />;
-  }, [resolveClipUrl, isVideoSource, entities?.tracks]);
+    return (
+      <div className="relative w-full h-full">
+        {mediaNode}
+        {/* A/B 분할 비교 시 좌측은 원본(Bypass), 우측은 GPU 그레이딩 */}
+        {abCompare ? (
+          <>
+            <div className="absolute inset-0" style={{ clipPath: `inset(0 ${100 - abSplitPct}% 0 0)` }}>
+              <WebGLShaderSurface
+                mediaEl={mediaRefs.current[clip.id]}
+                clip={{ ...clip, colorBypass: true, filmic: { stock: 'none', halationStrength: 0, grainAmount: 0 }, optics: {} }}
+                playhead={playhead}
+                isActive={isActive}
+                onFallback={() => markGpuFallback(clip.id)}
+              />
+            </div>
+            <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${abSplitPct}%)` }}>
+              <WebGLShaderSurface
+                mediaEl={mediaRefs.current[clip.id]}
+                clip={clip}
+                playhead={playhead}
+                isActive={isActive}
+                onFallback={() => markGpuFallback(clip.id)}
+              />
+            </div>
+          </>
+        ) : (
+          <WebGLShaderSurface
+            mediaEl={mediaRefs.current[clip.id]}
+            clip={clip}
+            playhead={playhead}
+            isActive={isActive}
+            onFallback={() => markGpuFallback(clip.id)}
+          />
+        )}
+      </div>
+    );
+  }, [resolveClipUrl, isVideoSource, entities?.tracks, abCompare, abSplitPct, playhead, markGpuFallback]);
 
-  // ★ TextAnimator 전체 스타일(외곽선·배경박스·그림자·자간·행간·정렬) 1:1 반영
   const renderTextClip = (clip) => {
     const style = clip.style || {};
     const fontSize = style.fontSize || 22;
@@ -396,7 +506,7 @@ export default function CinemaCanvas() {
 
     if (isHeroTitle) {
       return (
-        <div className="flex flex-col items-center justify-center text-center px-4 pointer-events-none select-none animate-fade-in">
+        <div className="flex flex-col items-center justify-center text-center px-4 pointer-events-none select-none">
           <span className="text-[10px] font-mono tracking-[0.25em] text-[#00E5FF] uppercase font-bold mb-1 opacity-90 drop-shadow">PROLOGUE</span>
           <h2 style={{ fontFamily, fontSize: `${Math.min(26, fontSize)}px`, letterSpacing: '0.08em', lineHeight: 1.25, fontWeight: 900, color, textShadow: '0 2px 14px rgba(0,0,0,0.9), 0 0 25px rgba(0,229,255,0.45)' }} className="break-keep font-black">
             {clip.content || 'THE MOMENT'}
@@ -479,230 +589,314 @@ export default function CinemaCanvas() {
   };
 
   return (
-    <div className="relative w-full h-full flex items-center justify-center p-2 select-none overflow-hidden" onClick={() => selectClip(null)}>
+    <div className="relative w-full h-full flex flex-col items-center justify-center p-1.5 sm:p-2 select-none overflow-hidden gap-1.5" onClick={() => selectClip(null)}>
       <div className="hidden">
         {allAudioClips.map((clip) => (
           <audio key={clip.id} ref={(el) => { if (el) audioRefs.current[clip.id] = el; }} src={resolveClipUrl(clip)} preload="auto" />
         ))}
       </div>
 
-      <svg className="absolute w-0 h-0 pointer-events-none">
-        <filter id="cinematic-film-grain" x="0%" y="0%" width="100%" height="100%">
-          <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" seed={grainSeed} result="noise" />
-          <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.14 0" in="noise" result="coloredNoise" />
-          <feBlend mode="overlay" in="SourceGraphic" in2="coloredNoise" />
-        </filter>
-      </svg>
-
-      <div
-        ref={viewportRef}
-        data-cinema-viewport="true"
-        onClick={(e) => { e.stopPropagation(); handleViewportDoubleTap(); }}
-        style={{ isolation: 'isolate' }}
-        className="relative z-0 h-full max-h-[660px] aspect-[9/16] bg-[#020305] border border-white/10 rounded-2xl shadow-[0_25px_80px_rgba(0,0,0,0.98)] overflow-hidden flex items-center justify-center ring-1 ring-white/10 cursor-pointer"
-        title="더블 탭 시 0초로 이동"
-      >
-        {activeClips.length === 0 && (
-          <div className="flex flex-col items-center justify-center text-center p-6 space-y-2 pointer-events-none z-0">
-            <span className="text-3xl font-mono font-black text-zinc-700 tracking-wider">1080×1920</span>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-[#00E5FF] font-bold">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" />NO SIGNAL • 9:16
-            </div>
-            <p className="text-[11px] text-zinc-500 font-medium">미디어 풀에서 영상이나 사진을 등록해주세요</p>
-          </div>
-        )}
-
-        {snapGuideX && <div className="absolute top-0 bottom-0 left-1/2 w-px -translate-x-1/2 bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] pointer-events-none z-[180]" />}
-        {snapGuideY && <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] pointer-events-none z-[180]" />}
-
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none transition-transform duration-300 ease-out" style={{ transform: `translate(${punchZoom.offsetX}px, ${punchZoom.offsetY}px) scale(${punchZoom.scale})` }}>
-          {[...allVisualClips]
-            .sort((a, b) => getTrackZIndex(a.trackId) - getTrackZIndex(b.trackId))
-            .map((clip) => {
-              const start = clip.start || 0;
-              const duration = clip.duration || 3.5;
-              const inPoint = clip.inPoint || clip.mediaOffset || 0;
-              const isActive = playhead >= start - 0.001 && playhead < start + duration;
-              const zIndex = getTrackZIndex(clip.trackId);
-
-              if (clip.type === 'adjustment') {
-                if (!isActive) return null;
-                const adjColorFilter = clip.colorBypass ? '' : generateCSSNativeFilter(clip.color || {});
-                const lutObj = !clip.colorBypass && clip.filterPreset && FILTERS?.[clip.filterPreset];
-                const adjBlur = clip.fx?.blur ? `blur(${clip.fx.blur}px)` : '';
-                const backdropVal = `${adjColorFilter} ${lutObj?.filter || ''} ${adjBlur}`.trim();
-                return (
-                  <div key={clip.id} onClick={(e) => { e.stopPropagation(); selectClip(clip.id); }} className="absolute inset-0 pointer-events-none" style={{ zIndex, backdropFilter: backdropVal || 'none', WebkitBackdropFilter: backdropVal || 'none' }} />
-                );
-              }
-
-              const rawTf = evaluateClipTransform(clip, playhead);
-              const tf = clip.type === 'text' && clip.style
-                ? {
-                    ...rawTf,
-                    x: clip.transform?.x ?? clip.style.positionX ?? rawTf.x,
-                    y: clip.transform?.y ?? clip.style.positionY ?? rawTf.y,
-                    scale: clip.transform?.scale ?? clip.style.scale ?? rawTf.scale,
-                    rotate: clip.transform?.rotate ?? clip.style.rotation ?? rawTf.rotate
-                  }
-                : rawTf;
-
-              const crop = clip.crop || { left: 0, right: 0, top: 0, bottom: 0, softness: 0 };
-              const fx = clip.fx || {};
-              const filmic = clip.filmic || {};
-              const optics = clip.optics || {};
-              const dynamics = clip.dynamics || {};
-              const maskCfg = clip.maskConfig || {};
-
-              const mergedColor = {
-                ...(clip.color || {}),
-                ...(clip.colorGrade ? {
-                  contrast: clip.colorGrade.contrast,
-                  saturation: clip.colorGrade.saturation,
-                  exposure: clip.colorGrade.exposure,
-                  temperature: 6500 + (clip.colorGrade.temperature || 0) * 35,
-                  tint: clip.colorGrade.tint || 0
-                } : {})
-              };
-
-              const timeFromStart = Math.max(0, playhead - start);
-              const timeToEnd = Math.max(0, start + duration - playhead);
-              const currentClipUrl = resolveClipUrl(clip);
-              const isVideo = isVideoSource(clip, currentClipUrl);
-
-              if (isVideo && mediaRefs.current[clip.id]) {
-                const vRef = mediaRefs.current[clip.id];
-                const targetTime = Math.max(0, inPoint + timeFromStart * (clip.speed || 1.0));
-                const isTrackMuted = Boolean(entities?.tracks?.[clip.trackId]?.muted);
-                const clipVolume = isTrackMuted ? 0 : clip.volume ?? 100;
-
-                vRef.volume = Math.max(0, Math.min(1, clipVolume / 100));
-                vRef.muted = clipVolume === 0;
-                vRef.playbackRate = Math.max(0.25, Math.min(4.0, Math.abs((clip.speed || 1.0) * (playbackRate || 1.0))));
-
-                if (isActive) {
-                  if (isPlaying && playbackRate > 0) {
-                    if (vRef.paused) vRef.play().catch(() => { vRef.muted = true; vRef.play().catch(() => {}); });
-                    if (Math.abs(vRef.currentTime - targetTime) > 0.25) vRef.currentTime = targetTime;
-                  } else {
-                    if (!vRef.paused) vRef.pause();
-                    if (Math.abs(vRef.currentTime - targetTime) > 0.04) vRef.currentTime = targetTime;
-                  }
-                } else if (!vRef.paused) {
-                  vRef.pause();
-                }
-              }
-
-              let transTransform = '';
-              let transOpacity = tf.opacity / 100;
-              let transFilter = '';
-              let transClipPath = '';
-              const transDur = clip.transitionDuration || 0.4;
-
-              if (isActive && clip.transition && clip.transition !== 'none' && timeToEnd <= transDur && timeToEnd >= 0) {
-                const progress = 1 - timeToEnd / transDur;
-                const transEngine = TRANSITIONS[clip.transition] || TRANSITIONS.none;
-                if (transEngine?.compute) {
-                  const res = transEngine.compute(progress);
-                  transTransform = res.transform || '';
-                  if (res.opacity !== undefined) transOpacity = res.opacity;
-                  if (res.filter) transFilter = res.filter;
-                  if (res.clipPath) transClipPath = res.clipPath;
-                }
-              }
-
-              const motionTransform = typeof computeClipMotion === 'function' ? computeClipMotion(clip.animation, timeFromStart, duration) : '';
-              const shakeTransform = computeCameraShakeTransform(dynamics, playhead);
-
-              const totalScale = tf.scale / 100;
-              const compTransform = `translate(${tf.x}px, ${tf.y}px) scale(${totalScale * (tf.flipH ? -1 : 1)}, ${totalScale * (tf.flipV ? -1 : 1)}) rotate(${tf.rotate}deg) ${transTransform} ${motionTransform} ${shakeTransform}`.trim();
-
-              // ★ colorBypass 시 색보정·LUT 완전 우회 + exposure EV 반영
-              const exposureEv = Number(mergedColor.exposure || 0);
-              const exposureFilter = !clip.colorBypass && exposureEv !== 0 ? `brightness(${Math.max(0.15, Math.pow(2, exposureEv * 0.5)).toFixed(2)})` : '';
-              const nativeColorFilter = clip.colorBypass ? '' : generateCSSNativeFilter(mergedColor);
-              const lutKey = filmic.stock && filmic.stock !== 'none' ? filmic.stock : mergedColor.lut;
-              const unifiedLutCss = clip.colorBypass ? '' : ((lutKey && UNIFIED_LUT_CSS[lutKey]) || (clip.filterPreset && FILTERS?.[clip.filterPreset]?.filter) || '');
-              const blurVal = (fx.blur || 0) + (optics.blurRadius || 0);
-              const fxBlur = blurVal > 0 ? `blur(${blurVal}px)` : '';
-              const chromaticDrop = optics.chromatic > 0 ? `drop-shadow(${optics.chromatic * 0.25}px 0 0 rgba(255,0,60,0.45)) drop-shadow(${-optics.chromatic * 0.25}px 0 0 rgba(0,229,255,0.45))` : '';
-              const grainFilter = (filmic.grainAmount > 0 || clip.filmGrain > 0) ? 'url(#cinematic-film-grain)' : '';
-
-              const compFilter = `${nativeColorFilter} ${exposureFilter} ${unifiedLutCss} ${fxBlur} ${chromaticDrop} ${grainFilter} ${transFilter}`.trim();
-              const clipPathStyle = transClipPath || `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}% round ${crop.softness || 0}px)`;
-              const objectFitClass = clip.scaling === 'fit' ? 'object-contain' : 'object-cover';
-
-              const hasMask = Boolean(maskCfg.enabled && maskCfg.maskDataUrl);
-              const halationStrength = filmic.halationStrength || (fx.halation ? 45 : 0);
-              const vignetteAmt = optics.vignetteAmount ?? 35;
-
-              return (
-                <div
-                  key={clip.id}
-                  onClick={(e) => { e.stopPropagation(); if (isActive) selectClip(clip.id); }}
-                  className={`absolute inset-0 flex items-center justify-center select-none ${isActive ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none opacity-0'}`}
-                  style={{
-                    transform: compTransform,
-                    filter: clip.type === 'text' ? 'none' : (compFilter || 'none'),
-                    clipPath: clip.type === 'text' ? 'none' : clipPathStyle,
-                    maskImage: hasMask ? `url(${maskCfg.maskDataUrl})` : undefined,
-                    WebkitMaskImage: hasMask ? `url(${maskCfg.maskDataUrl})` : undefined,
-                    maskSize: hasMask ? 'cover' : undefined,
-                    WebkitMaskSize: hasMask ? 'cover' : undefined,
-                    opacity: isActive ? transOpacity : 0,
-                    mixBlendMode: dynamics.blendMode || tf.blendMode,
-                    zIndex: isActive ? zIndex : 0
-                  }}
-                >
-                  {clip.type === 'text' ? renderTextClip(clip) : renderMediaElement(clip, currentClipUrl, objectFitClass)}
-
-                  {fx.letterbox && timeFromStart <= 2.0 && (
-                    <div className="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between overflow-hidden">
-                      <div className="w-full bg-black transition-all ease-out" style={{ height: `${Math.max(0, (1 - timeFromStart / 2.0) * 12)}%` }} />
-                      <div className="w-full bg-black transition-all ease-out" style={{ height: `${Math.max(0, (1 - timeFromStart / 2.0) * 12)}%` }} />
-                    </div>
-                  )}
-
-                  {halationStrength > 0 && clip.type !== 'text' && (
-                    <div className="absolute inset-0 pointer-events-none z-24 mix-blend-screen" style={{ opacity: (halationStrength / 100) * 0.65, background: 'radial-gradient(ellipse at center, rgba(239,68,68,0.5) 0%, rgba(245,158,11,0.22) 45%, transparent 75%)', filter: `blur(${filmic.halationRadius || 20}px)` }} />
-                  )}
-
-                  {optics.anamorphicStreak > 0 && clip.type !== 'text' && (
-                    <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-6 pointer-events-none z-25 mix-blend-screen" style={{ opacity: (optics.anamorphicStreak / 100) * 0.85, background: `linear-gradient(90deg, transparent 0%, ${optics.streakColor || '#38BDF8'} 50%, transparent 100%)`, filter: 'blur(8px)' }} />
-                  )}
-
-                  {clip.type !== 'text' && vignetteAmt > 0 && (
-                    <div className="absolute inset-0 pointer-events-none z-22" style={{ background: `radial-gradient(circle, transparent ${Math.max(25, 95 - vignetteAmt * 0.6)}%, rgba(0,0,0,${(vignetteAmt / 100) * 0.85}) 100%)` }} />
-                  )}
-                </div>
-              );
-            })}
+      {/* 상단 프로 뷰어 HUD 바 (WebGL2 GPU · A/B 비교 · 릴스 세이프존 · 키프레임) */}
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[460px] flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl bg-[#101218]/90 border border-white/10 text-[10px] font-mono shrink-0">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setGpuEnabled((v) => !v)}
+            className={`px-2 py-0.5 rounded font-bold border cursor-pointer ${gpuEnabled ? 'bg-amber-500/20 border-amber-500/60 text-amber-300' : 'bg-white/5 border-white/10 text-zinc-400'}`}
+            title="WebGL2 GPU 셰이더 실시간 컬러/광학 가속"
+          >
+            {gpuEnabled ? 'GPU WebGL2' : 'CSS Mode'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAbCompare((v) => !v)}
+            className={`px-2 py-0.5 rounded font-bold border cursor-pointer ${abCompare ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-[#00E5FF]' : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'}`}
+            title="원본 vs 색보정 A/B 분할 비교"
+          >
+            A|B 비교
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSafeZone((v) => !v)}
+            className={`px-2 py-0.5 rounded font-bold border cursor-pointer ${showSafeZone ? 'bg-rose-500/20 border-rose-500 text-rose-300' : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'}`}
+            title="인스타그램 릴스 / 쇼츠 UI 가림 세이프존 표시"
+          >
+            세이프존
+          </button>
         </div>
 
-        {/* 선택 클립 통합 기즈모 */}
-        {selectedClip && isSelectedClipActive && selectedClip.type !== 'adjustment' && selectedEvaluatedTf && (
-          <div className="absolute inset-0 z-[170] pointer-events-none border-2 border-[#00E5FF] shadow-[0_0_15px_rgba(0,229,255,0.6)]" style={{ transform: `translate(${selectedEvaluatedTf.x}px, ${selectedEvaluatedTf.y}px) scale(${selectedEvaluatedTf.scale / 100}) rotate(${selectedEvaluatedTf.rotate}deg)` }}>
-            <div onPointerDown={(e) => startGizmoAction(e, 'move')} className="absolute inset-4 cursor-move pointer-events-auto bg-[#00E5FF]/5 hover:bg-[#00E5FF]/15 touch-none" />
-            {gizmoAction && (
-              <div className="absolute top-2 left-2 bg-black/90 backdrop-blur-md px-2.5 py-1 rounded font-mono text-[9px] text-[#00E5FF] font-black border border-white/20 pointer-events-none shadow-lg">
-                X: {Math.round(selectedEvaluatedTf.x)}px • Y: {Math.round(selectedEvaluatedTf.y)}px • {Math.round(selectedEvaluatedTf.scale)}% • {Math.round(selectedEvaluatedTf.rotate)}°
+        <div className="flex items-center gap-1.5">
+          {selectedClip && isSelectedClipActive && typeof toggleKeyframeAtPlayhead === 'function' && (
+            <button
+              type="button"
+              onClick={() => toggleKeyframeAtPlayhead(selectedClip.id)}
+              className={`px-2 py-0.5 rounded font-bold border cursor-pointer ${hasKeyframeHere ? 'bg-amber-400 text-black border-amber-300' : 'bg-white/5 border-white/15 text-amber-300 hover:bg-amber-500/20'}`}
+              title="현재 재생 위치에 키프레임 추가/삭제"
+            >
+              ◆ KF
+            </button>
+          )}
+          <span className="text-[#00E5FF] font-black">{formatSMPTE(playhead)}</span>
+          <span className="text-zinc-600">/</span>
+          <span className="text-zinc-400">{formatSMPTE(projectDuration)}</span>
+        </div>
+      </div>
+
+      {/* 중앙 9:16 마스터 시네마 뷰포트 */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center relative">
+        <div
+          ref={viewportRef}
+          data-cinema-viewport="true"
+          onClick={(e) => { e.stopPropagation(); handleViewportDoubleTap(); }}
+          style={{ isolation: 'isolate' }}
+          className="relative z-0 h-full max-h-[620px] aspect-[9/16] bg-[#020305] border border-white/12 rounded-2xl shadow-[0_25px_80px_rgba(0,0,0,0.98)] overflow-hidden flex items-center justify-center ring-1 ring-white/10 cursor-pointer"
+          title="더블 탭 시 0초로 이동"
+        >
+          {activeClips.length === 0 && (
+            <div className="flex flex-col items-center justify-center text-center p-6 space-y-2 pointer-events-none z-0">
+              <span className="text-3xl font-mono font-black text-zinc-700 tracking-wider">1080×1920</span>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-[10px] font-mono text-[#00E5FF] font-bold">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" />NO SIGNAL • 9:16
               </div>
-            )}
-            {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((pos) => (
-              <div
-                key={pos}
-                onPointerDown={(e) => startGizmoAction(e, 'scale', pos)}
-                className={`absolute w-4.5 h-4.5 bg-white border-2 border-[#00E5FF] rounded-xs cursor-nwse-resize pointer-events-auto shadow-md active:scale-125 transition-transform touch-none ${
-                  pos === 'top-left' ? '-top-2.5 -left-2.5' : pos === 'top-right' ? '-top-2.5 -right-2.5' : pos === 'bottom-left' ? '-bottom-2.5 -left-2.5' : '-bottom-2.5 -right-2.5'
-                }`}
-              />
-            ))}
-            <div className="absolute left-1/2 -top-11 -translate-x-1/2 flex flex-col items-center pointer-events-auto">
-              <div onPointerDown={(e) => startGizmoAction(e, 'rotate')} className="w-5.5 h-5.5 rounded-full bg-[#00E5FF] border-2 border-white shadow-2xl cursor-grab active:cursor-grabbing hover:scale-125 transition-transform flex items-center justify-center text-[10px] text-black font-black touch-none">↻</div>
-              <div className="w-0.5 h-5.5 bg-[#00E5FF]" />
+              <p className="text-[11px] text-zinc-500 font-medium">미디어 풀에서 영상이나 사진을 등록해주세요</p>
             </div>
+          )}
+
+          {snapGuideX && <div className="absolute top-0 bottom-0 left-1/2 w-px -translate-x-1/2 bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] pointer-events-none z-[180]" />}
+          {snapGuideY && <div className="absolute left-0 right-0 top-1/2 h-px -translate-y-1/2 bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] pointer-events-none z-[180]" />}
+
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none transition-transform duration-300 ease-out" style={{ transform: `translate(${punchZoom.offsetX}px, ${punchZoom.offsetY}px) scale(${punchZoom.scale})` }}>
+            {[...allVisualClips]
+              .sort((a, b) => getTrackZIndex(a.trackId) - getTrackZIndex(b.trackId))
+              .map((clip) => {
+                const start = clip.start || 0;
+                const duration = clip.duration || 3.5;
+                const inPoint = clip.inPoint || clip.mediaOffset || 0;
+                const isActive = playhead >= start - 0.001 && playhead < start + duration;
+                const zIndex = getTrackZIndex(clip.trackId);
+
+                if (clip.type === 'adjustment') {
+                  if (!isActive) return null;
+                  const adjColorFilter = clip.colorBypass ? '' : generateCSSNativeFilter(clip.color || {});
+                  const lutObj = !clip.colorBypass && clip.filterPreset && FILTERS?.[clip.filterPreset];
+                  const adjBlur = clip.fx?.blur ? `blur(${clip.fx.blur}px)` : '';
+                  const backdropVal = `${adjColorFilter} ${lutObj?.filter || ''} ${adjBlur}`.trim();
+                  return (
+                    <div key={clip.id} onClick={(e) => { e.stopPropagation(); selectClip(clip.id); }} className="absolute inset-0 pointer-events-none" style={{ zIndex, backdropFilter: backdropVal || 'none', WebkitBackdropFilter: backdropVal || 'none' }} />
+                  );
+                }
+
+                const rawTf = evaluateClipTransform(clip, playhead);
+                const tf = clip.type === 'text' && clip.style
+                  ? {
+                      ...rawTf,
+                      x: clip.transform?.x ?? clip.style.positionX ?? rawTf.x,
+                      y: clip.transform?.y ?? clip.style.positionY ?? rawTf.y,
+                      scale: clip.transform?.scale ?? clip.style.scale ?? rawTf.scale,
+                      rotate: clip.transform?.rotate ?? clip.style.rotation ?? rawTf.rotate
+                    }
+                  : rawTf;
+
+                const crop = clip.crop || { left: 0, right: 0, top: 0, bottom: 0, softness: 0 };
+                const fx = clip.fx || {};
+                const filmic = clip.filmic || {};
+                const optics = clip.optics || {};
+                const dynamics = clip.dynamics || {};
+                const maskCfg = clip.maskConfig || {};
+
+                const timeFromStart = Math.max(0, playhead - start);
+                const timeToEnd = Math.max(0, start + duration - playhead);
+                const currentClipUrl = resolveClipUrl(clip);
+                const isVideo = isVideoSource(clip, currentClipUrl);
+                const isMatrixGrid = clip.gridConfig?.mode === 'matrix' && ((clip.gridConfig?.rows || 1) > 1 || (clip.gridConfig?.cols || 1) > 1);
+                const useWebGL = gpuEnabled && !gpuFailedIds[clip.id] && clip.type !== 'text' && !isMatrixGrid;
+
+                if (isVideo && mediaRefs.current[clip.id]) {
+                  const vRef = mediaRefs.current[clip.id];
+                  const targetTime = Math.max(0, inPoint + timeFromStart * (clip.speed || 1.0));
+                  const isTrackMuted = Boolean(entities?.tracks?.[clip.trackId]?.muted);
+                  const clipVolume = isTrackMuted ? 0 : clip.volume ?? 100;
+
+                  vRef.volume = Math.max(0, Math.min(1, clipVolume / 100));
+                  vRef.muted = clipVolume === 0;
+                  vRef.playbackRate = Math.max(0.25, Math.min(4.0, Math.abs((clip.speed || 1.0) * (playbackRate || 1.0))));
+
+                  if (isActive) {
+                    if (isPlaying && playbackRate > 0) {
+                      if (vRef.paused) vRef.play().catch(() => { vRef.muted = true; vRef.play().catch(() => {}); });
+                      if (Math.abs(vRef.currentTime - targetTime) > 0.25) vRef.currentTime = targetTime;
+                    } else {
+                      if (!vRef.paused) vRef.pause();
+                      if (Math.abs(vRef.currentTime - targetTime) > 0.04) vRef.currentTime = targetTime;
+                    }
+                  } else if (!vRef.paused) {
+                    vRef.pause();
+                  }
+                }
+
+                let transTransform = '';
+                let transOpacity = tf.opacity / 100;
+                let transFilter = '';
+                let transClipPath = '';
+                const transDur = clip.transitionDuration || 0.4;
+
+                if (!useWebGL && isActive && clip.transition && clip.transition !== 'none' && timeToEnd <= transDur && timeToEnd >= 0) {
+                  const progress = 1 - timeToEnd / transDur;
+                  const transEngine = TRANSITIONS[clip.transition] || TRANSITIONS.none;
+                  if (transEngine?.compute) {
+                    const res = transEngine.compute(progress);
+                    transTransform = res.transform || '';
+                    if (res.opacity !== undefined) transOpacity = res.opacity;
+                    if (res.filter) transFilter = res.filter;
+                    if (res.clipPath) transClipPath = res.clipPath;
+                  }
+                }
+
+                const motionTransform = typeof computeClipMotion === 'function' ? computeClipMotion(clip.animation, timeFromStart, duration) : '';
+                const totalScale = tf.scale / 100;
+                const compTransform = `translate(${tf.x}px, ${tf.y}px) scale(${totalScale * (tf.flipH ? -1 : 1)}, ${totalScale * (tf.flipV ? -1 : 1)}) rotate(${tf.rotate}deg) ${transTransform} ${motionTransform}`.trim();
+
+                // CSS 폴백 필터 (WebGL2 미사용 또는 매트릭스 그리드일 때만 적용)
+                let compFilter = 'none';
+                if (!useWebGL && clip.type !== 'text') {
+                  const mergedColor = {
+                    ...(clip.color || {}),
+                    ...(clip.colorGrade ? {
+                      contrast: clip.colorGrade.contrast,
+                      saturation: clip.colorGrade.saturation,
+                      exposure: clip.colorGrade.exposure,
+                      temperature: 6500 + (clip.colorGrade.temperature || 0) * 35,
+                      tint: clip.colorGrade.tint || 0
+                    } : {})
+                  };
+                  const exposureEv = Number(mergedColor.exposure || 0);
+                  const exposureFilter = !clip.colorBypass && exposureEv !== 0 ? `brightness(${Math.max(0.15, Math.pow(2, exposureEv * 0.5)).toFixed(2)})` : '';
+                  const nativeColorFilter = clip.colorBypass ? '' : generateCSSNativeFilter(mergedColor);
+                  const lutKey = filmic.stock && filmic.stock !== 'none' ? filmic.stock : mergedColor.lut;
+                  const unifiedLutCss = clip.colorBypass ? '' : ((lutKey && UNIFIED_LUT_CSS[lutKey]) || (clip.filterPreset && FILTERS?.[clip.filterPreset]?.filter) || '');
+                  const blurVal = (fx.blur || 0) + (optics.blurRadius || 0);
+                  const fxBlur = blurVal > 0 ? `blur(${blurVal}px)` : '';
+                  compFilter = `${nativeColorFilter} ${exposureFilter} ${unifiedLutCss} ${fxBlur} ${transFilter}`.trim() || 'none';
+                }
+
+                const clipPathStyle = transClipPath || `inset(${crop.top}% ${crop.right}% ${crop.bottom}% ${crop.left}% round ${crop.softness || 0}px)`;
+                const objectFitClass = clip.scaling === 'fit' ? 'object-contain' : 'object-cover';
+                const hasMask = Boolean(maskCfg.enabled && maskCfg.maskDataUrl);
+
+                return (
+                  <div
+                    key={clip.id}
+                    onClick={(e) => { e.stopPropagation(); if (isActive) selectClip(clip.id); }}
+                    className={`absolute inset-0 flex items-center justify-center select-none ${isActive ? 'cursor-pointer pointer-events-auto' : 'pointer-events-none opacity-0'}`}
+                    style={{
+                      transform: compTransform,
+                      filter: compFilter,
+                      clipPath: clip.type === 'text' ? 'none' : clipPathStyle,
+                      maskImage: hasMask ? `url(${maskCfg.maskDataUrl})` : undefined,
+                      WebkitMaskImage: hasMask ? `url(${maskCfg.maskDataUrl})` : undefined,
+                      maskSize: hasMask ? 'cover' : undefined,
+                      WebkitMaskSize: hasMask ? 'cover' : undefined,
+                      opacity: isActive ? transOpacity : 0,
+                      mixBlendMode: dynamics.blendMode || tf.blendMode,
+                      zIndex: isActive ? zIndex : 0
+                    }}
+                  >
+                    {clip.type === 'text' ? renderTextClip(clip) : renderMediaElement(clip, currentClipUrl, objectFitClass, isActive, useWebGL)}
+
+                    {fx.letterbox && timeFromStart <= 2.0 && (
+                      <div className="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between overflow-hidden">
+                        <div className="w-full bg-black transition-all ease-out" style={{ height: `${Math.max(0, (1 - timeFromStart / 2.0) * 12)}%` }} />
+                        <div className="w-full bg-black transition-all ease-out" style={{ height: `${Math.max(0, (1 - timeFromStart / 2.0) * 12)}%` }} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
           </div>
-        )}
+
+          {/* DaVinci 스타일 A/B 분할 비교 드래그 핸들 */}
+          {abCompare && (
+            <div
+              style={{ left: `${abSplitPct}%` }}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                const rect = viewportRef.current?.getBoundingClientRect();
+                if (!rect) return;
+                const onMove = (ev) => {
+                  const pct = Math.max(5, Math.min(95, ((ev.clientX - rect.left) / rect.width) * 100));
+                  setAbSplitPct(Math.round(pct));
+                };
+                const onUp = () => {
+                  window.removeEventListener('pointermove', onMove);
+                  window.removeEventListener('pointerup', onUp);
+                };
+                window.addEventListener('pointermove', onMove);
+                window.addEventListener('pointerup', onUp);
+              }}
+              className="absolute top-0 bottom-0 w-0.5 bg-[#00E5FF] z-[185] cursor-ew-resize shadow-[0_0_10px_#00E5FF]"
+            >
+              <div className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 px-1.5 py-1 rounded-full bg-[#00E5FF] text-black font-mono text-[9px] font-black shadow-lg">
+                ◀▶
+              </div>
+              <span className="absolute top-3 right-2 px-1.5 py-0.5 rounded bg-black/75 text-zinc-300 font-mono text-[8.5px] font-bold pointer-events-none">BEFORE</span>
+              <span className="absolute top-3 left-2 px-1.5 py-0.5 rounded bg-[#00E5FF]/90 text-black font-mono text-[8.5px] font-black pointer-events-none">AFTER</span>
+            </div>
+          )}
+
+          {/* Instagram Reels / YouTube Shorts 세이프존 오버레이 */}
+          {showSafeZone && (
+            <div className="absolute inset-0 z-[175] pointer-events-none">
+              <div className="absolute top-0 inset-x-0 h-[12%] bg-rose-500/15 border-b border-dashed border-rose-400/70 flex items-end justify-center pb-1">
+                <span className="text-[8.5px] font-mono text-rose-300 font-bold">TOP UI ZONE</span>
+              </div>
+              <div className="absolute bottom-0 inset-x-0 h-[22%] bg-rose-500/18 border-t border-dashed border-rose-400/70 flex items-start justify-center pt-1">
+                <span className="text-[8.5px] font-mono text-rose-300 font-bold">REELS CAPTION & AUDIO ZONE (자막 회피)</span>
+              </div>
+              <div className="absolute right-0 top-[42%] bottom-[22%] w-[16%] bg-rose-500/15 border-l border-dashed border-rose-400/70 flex items-center justify-center">
+                <span className="text-[8px] font-mono text-rose-300 font-bold -rotate-90 whitespace-nowrap">LIKE/SHARE</span>
+              </div>
+            </div>
+          )}
+
+          {/* 선택 클립 통합 기즈모 */}
+          {selectedClip && isSelectedClipActive && selectedClip.type !== 'adjustment' && selectedEvaluatedTf && (
+            <div className="absolute inset-0 z-[170] pointer-events-none border-2 border-[#00E5FF] shadow-[0_0_15px_rgba(0,229,255,0.6)]" style={{ transform: `translate(${selectedEvaluatedTf.x}px, ${selectedEvaluatedTf.y}px) scale(${selectedEvaluatedTf.scale / 100}) rotate(${selectedEvaluatedTf.rotate}deg)` }}>
+              <div onPointerDown={(e) => startGizmoAction(e, 'move')} className="absolute inset-4 cursor-move pointer-events-auto bg-[#00E5FF]/5 hover:bg-[#00E5FF]/15 touch-none" />
+              {gizmoAction && (
+                <div className="absolute top-2 left-2 bg-black/90 backdrop-blur-md px-2.5 py-1 rounded font-mono text-[9px] text-[#00E5FF] font-black border border-white/20 pointer-events-none shadow-lg">
+                  X: {Math.round(selectedEvaluatedTf.x)}px • Y: {Math.round(selectedEvaluatedTf.y)}px • {Math.round(selectedEvaluatedTf.scale)}% • {Math.round(selectedEvaluatedTf.rotate)}°
+                </div>
+              )}
+              {['top-left', 'top-right', 'bottom-left', 'bottom-right'].map((pos) => (
+                <div
+                  key={pos}
+                  onPointerDown={(e) => startGizmoAction(e, 'scale', pos)}
+                  className={`absolute w-4.5 h-4.5 bg-white border-2 border-[#00E5FF] rounded-xs cursor-nwse-resize pointer-events-auto shadow-md active:scale-125 transition-transform touch-none ${
+                    pos === 'top-left' ? '-top-2.5 -left-2.5' : pos === 'top-right' ? '-top-2.5 -right-2.5' : pos === 'bottom-left' ? '-bottom-2.5 -left-2.5' : '-bottom-2.5 -right-2.5'
+                  }`}
+                />
+              ))}
+              <div className="absolute left-1/2 -top-11 -translate-x-1/2 flex flex-col items-center pointer-events-auto">
+                <div onPointerDown={(e) => startGizmoAction(e, 'rotate')} className="w-5.5 h-5.5 rounded-full bg-[#00E5FF] border-2 border-white shadow-2xl cursor-grab active:cursor-grabbing hover:scale-125 transition-transform flex items-center justify-center text-[10px] text-black font-black touch-none">↻</div>
+                <div className="w-0.5 h-5.5 bg-[#00E5FF]" />
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 하단 프레임 정밀 트랜스포트 바 */}
+      <div onClick={(e) => e.stopPropagation()} className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#101218]/92 border border-white/10 text-[10.5px] font-mono shrink-0 shadow-lg">
+        <button type="button" onClick={() => { setIsPlaying(false); setPlayhead(0); }} className="px-2 py-0.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer" title="처음으로">⏮</button>
+        <button type="button" onClick={() => { setIsPlaying(false); setPlayhead(Math.max(0, Number((playhead - 1 / 30).toFixed(3)))); }} className="px-1.5 py-0.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer" title="-1 프레임">-1F</button>
+        <button
+          type="button"
+          onClick={() => setIsPlaying(!isPlaying)}
+          className="px-3 py-0.5 rounded-full bg-[#00E5FF] text-black font-black cursor-pointer"
+        >
+          {isPlaying ? '❚❚' : '▶'}
+        </button>
+        <button type="button" onClick={() => { setIsPlaying(false); setPlayhead(Math.min(projectDuration, Number((playhead + 1 / 30).toFixed(3)))); }} className="px-1.5 py-0.5 rounded hover:bg-white/10 text-zinc-300 cursor-pointer" title="+1 프레임">+1F</button>
       </div>
     </div>
   );

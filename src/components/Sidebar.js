@@ -31,6 +31,7 @@ import {
 
 // 서버 세션 검증 통과 시에만 브라우저가 청크를 동적 다운로드 (일반 성도 0바이트)
 const SyncConsole = React.lazy(() => import('./sys/SyncConsole'));
+const SpringAdminChat = React.lazy(() => import('./SpringAdminChat'));
 
 export const MENU_GROUPS = [
   {
@@ -100,6 +101,7 @@ export default function Sidebar({
   const isDark = isDarkMode;
 
   const [isSlim, setIsSlim] = useState(false);
+  const [isAdminChatOpen, setIsAdminChatOpen] = useState(false);
   const [expandedGroup, setExpandedGroup] = useState('HOME');
   const [logoStatus, setLogoStatus] = useState({
     sparkle: false,
@@ -120,6 +122,8 @@ export default function Sidebar({
     vault.role === 'owner' ||
     isExplicitAdmin ||
     ['관리자', '운영자', '목자', '전도사', '목사'].includes(currentUserRole);
+
+const canAccessAdminChat = vault.role === 'owner' || currentUserName === '\uAE40\uC218\uC5F0';
 
   useEffect(() => {
     if (!vault.authorized) {
@@ -153,6 +157,17 @@ export default function Sidebar({
 
   return (
     <>
+      {canAccessAdminChat && isAdminChatOpen && (
+        <Suspense fallback={null}>
+          <SpringAdminChat
+            isOpen={isAdminChatOpen}
+            onClose={() => setIsAdminChatOpen(false)}
+            currentUserName={currentUserName || '관리자'}
+            isDarkMode={isDarkMode}
+          />
+        </Suspense>
+      )}
+
       {vault.authorized && (
         <Suspense fallback={null}>
           <SyncConsole
@@ -319,6 +334,22 @@ export default function Sidebar({
         </div>
 
         <div className={`shrink-0 p-4 border-t ${ui.border} flex flex-col gap-2.5`}>
+          {canAccessAdminChat && (
+            <button
+              onClick={() => {
+                setIsAdminChatOpen(true);
+                if (window.innerWidth < 768) setIsSidebarOpen(false);
+              }}
+              title={isSlim ? '관리자 호출' : undefined}
+              className={`w-full flex items-center gap-2.5 rounded-xl text-[14px] font-medium transition-colors duration-200 cursor-pointer ${
+                isSlim ? 'justify-center p-3' : 'px-3 py-2.5'
+              } ${isAdminChatOpen ? `${ui.activeBg} ${ui.activeText} shadow-xs font-bold` : `${ui.textPrimary} ${ui.hoverBg}`}`}
+            >
+              <MessageCircle className="shrink-0 w-[18px] h-[18px] text-[#F472B6]" />
+              {!isSlim && <span className="font-bold">관리자 호출</span>}
+            </button>
+          )}
+
           {canAccessAdmin && (
             <button
               onClick={() => {

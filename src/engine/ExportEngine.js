@@ -1,4 +1,5 @@
-// src/engine/ExportEngine.js (Commercial SaaS Master Export Engine — Offscreen 1080x1920 Compositor + Multi-Track Audio Mix + Video Seek Sync)
+// src/engine/ExportEngine.js
+// Commercial SaaS Master Export Engine — WebGL2 GPU Shader Compositor + 4-Band EQ/Pan/Ducking OfflineAudioContext + H.264 MP4
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { FFmpeg } from '@ffmpeg/ffmpeg';
 import { toBlobURL } from '@ffmpeg/util';
@@ -7,14 +8,28 @@ import { evaluateClipTransform } from './KeyframeEngine';
 import { generateCSSNativeFilter } from './ColorMatrixEngine';
 import { FILTERS, TRANSITIONS } from './EffectsLibrary';
 import { OpenCapReelsEngine, VIRAL_CAPTION_STYLES } from './OpenCapReelsEngine';
+import { CinemaWebGLRenderer } from './CinemaWebGLRenderer';
 
 /**
- * 1080x1920 오프스크린 컴포지터용 미디어 로더
+ * 1080x1920 오프스크린 컴포지터용 미디어 로더 (마스크 이미지 포함)
  */
 async function preloadVisualAssets(clips) {
   const assetMap = new Map();
   await Promise.all(
     clips.map(async (clip) => {
+      if (clip.maskConfig?.enabled && clip.maskConfig?.maskDataUrl && !assetMap.has(`mask_${clip.id}`)) {
+        await new Promise((resolve) => {
+          const mImg = new Image();
+          mImg.crossOrigin = 'anonymous';
+          mImg.onload = () => {
+            assetMap.set(`mask_${clip.id}`, { type: 'mask', el: mImg });
+            resolve();
+          };
+          mImg.onerror = () => resolve();
+          mImg.src = clip.maskConfig.maskDataUrl;
+        });
+      }
+
       if (!clip.url || assetMap.has(clip.id)) return;
       if (clip.type === 'image') {
         await new Promise((resolve) => {
@@ -70,13 +85,19 @@ function seekVideoExact(videoEl, targetSec) {
 }
 
 /**
- * OfflineAudioContext 기반 멀티트랙 오디오 믹싱 (A1~A3 + 비디오 오디오 + 볼륨/페이드)
+ * OfflineAudioContext 기반 멀티트랙 오디오 믹싱
+ * (A1~A3 + 비디오 오디오 + 볼륨/페이드 + 4-Band EQ + 스테레오 패닝 + 오토 더킹)
  */
 async function mixProjectAudioToWav(clips, totalDurationSec) {
   const audioSources = clips.filter(
     (c) => (c.type === 'audio' || c.type === 'video') && c.url && (c.volume ?? 100) > 0 && !c._trackMuted
   );
   if (audioSources.length === 0) return null;
+
+  // 음성/대사 구간(V1, A1) 수집 -> A2 오토 더킹(Sidechain) 자동화
+  const speechIntervals = audioSources
+    .filter((c) => c.trackId === 'V1' || c.trackId === 'A1')
+    .map((c) => ({ start: Math.max(0, c.start || 0), end: Math.max(0, (c.start || 0) + (c.duration || 0)) }));
 
   const sampleRate = 48000;
   const totalSamples = Math.max(1, Math.ceil(totalDurationSec * sampleRate));
@@ -93,6 +114,37 @@ async function mixProjectAudioToWav(clips, totalDurationSec) {
       src.buffer = decoded;
       src.playbackRate.value = Math.max(0.25, Math.min(4.0, clip.speed || 1.0));
 
+      let tailNode = src;
+
+      // 1. 4-Band Parametric EQ (AudioInspector 1:1 반영)
+      const eq = clip.eq || {};
+      if (eq.low || eq.mid || eq.high || eq.air) {
+        const bands = [
+          { type: 'lowshelf', freq: 250, gain: eq.low || 0 },
+          { type: 'peaking', freq: 1000, gain: eq.mid || 0 },
+          { type: 'peaking', freq: 4000, gain: eq.high || 0 },
+          { type: 'highshelf', freq: 10000, gain: eq.air || 0 }
+        ];
+        bands.forEach((b) => {
+          if (Math.abs(b.gain) < 0.05) return;
+          const filter = offlineCtx.createBiquadFilter();
+          filter.type = b.type;
+          filter.frequency.value = b.freq;
+          filter.gain.value = b.gain;
+          tailNode.connect(filter);
+          tailNode = filter;
+        });
+      }
+
+      // 2. Stereo Panning
+      if (typeof offlineCtx.createStereoPanner === 'function' && clip.pan) {
+        const panner = offlineCtx.createStereoPanner();
+        panner.pan.value = Math.max(-1, Math.min(1, (clip.pan || 0) / 100));
+        tailNode.connect(panner);
+        tailNode = panner;
+      }
+
+      // 3. Gain + Fade In/Out + Auto Ducking
       const gainNode = offlineCtx.createGain();
       const baseVol = Math.max(0, Math.min(2.0, (clip.volume ?? 100) / 100));
       const start = Math.max(0, clip.start || 0);
@@ -100,6 +152,24 @@ async function mixProjectAudioToWav(clips, totalDurationSec) {
       const offset = Math.max(0, clip.inPoint || clip.mediaOffset || 0);
 
       gainNode.gain.setValueAtTime(baseVol, start);
+
+      if (clip.autoDucking && clip.trackId === 'A2' && speechIntervals.length > 0) {
+        const duckDb = clip.duckingAmount ?? -18;
+        const duckLinear = baseVol * Math.pow(10, duckDb / 20);
+        const attack = Math.max(0.05, (clip.duckingAttack ?? 120) / 1000);
+        const release = Math.max(0.1, (clip.duckingRelease ?? 350) / 1000);
+
+        speechIntervals.forEach((iv) => {
+          if (iv.end <= start || iv.start >= start + dur) return;
+          const dStart = Math.max(start, iv.start);
+          const dEnd = Math.min(start + dur, iv.end);
+          gainNode.gain.setValueAtTime(baseVol, Math.max(start, dStart - 0.01));
+          gainNode.gain.linearRampToValueAtTime(duckLinear, dStart + attack);
+          gainNode.gain.setValueAtTime(duckLinear, Math.max(dStart + attack, dEnd - 0.01));
+          gainNode.gain.linearRampToValueAtTime(baseVol, Math.min(start + dur, dEnd + release));
+        });
+      }
+
       if (clip.fadeIn > 0) {
         gainNode.gain.setValueAtTime(0.001, start);
         gainNode.gain.linearRampToValueAtTime(baseVol, start + Math.min(clip.fadeIn, dur * 0.45));
@@ -110,7 +180,7 @@ async function mixProjectAudioToWav(clips, totalDurationSec) {
         gainNode.gain.linearRampToValueAtTime(0.001, start + dur);
       }
 
-      src.connect(gainNode);
+      tailNode.connect(gainNode);
       gainNode.connect(offlineCtx.destination);
       src.start(start, offset, dur);
       mixedCount++;
@@ -192,9 +262,9 @@ export function useExportEngine() {
   };
 
   /**
-   * 1080x1920 오프스크린 캔버스에 현재 시각(t)의 모든 레이어(비디오·이미지·색보정·트랜지션·자막) 합성
+   * 1080x1920 오프스크린 캔버스에 WebGL2 GPU 셰이더 + 키프레임/셰이크 + 마스크 + 자막 1:1 합성
    */
-  const drawFrameAtTime = async (ctx, width, height, t, visualClips, textClips, assetMap) => {
+  const drawFrameAtTime = async (ctx, width, height, t, visualClips, textClips, assetMap, gpuContext) => {
     ctx.fillStyle = '#020305';
     ctx.fillRect(0, 0, width, height);
 
@@ -220,26 +290,52 @@ export function useExportEngine() {
       const drawH = srcH * baseScale;
 
       let alpha = Math.max(0, Math.min(1, (tf.opacity ?? 100) / 100));
-      const transDur = clip.transitionDuration || 0.4;
-      if (clip.transition && clip.transition !== 'none' && timeToEnd <= transDur) {
-        const p = 1 - timeToEnd / transDur;
-        const transObj = TRANSITIONS[clip.transition];
-        if (transObj?.compute) {
-          const res = transObj.compute(p);
-          if (res.opacity !== undefined) alpha *= res.opacity;
+      let drawSource = asset.el;
+      let usedGpu = false;
+
+      // ★ WebGL2 GPU 셰이더 1:1 렌더링 (Lift/Gamma/Gain, 필름 스톡, 할레이션, 렌즈 왜곡, 플레어, 그레인, GPU 트랜지션)
+      if (gpuContext?.renderer?.ready) {
+        try {
+          if (gpuContext.canvas.width !== Math.min(1080, srcW) || gpuContext.canvas.height !== Math.min(1920, srcH)) {
+            gpuContext.canvas.width = Math.max(2, Math.min(1080, srcW));
+            gpuContext.canvas.height = Math.max(2, Math.min(1920, srcH));
+          }
+          if (gpuContext.renderer.renderFrame(asset.el, clip, t)) {
+            drawSource = gpuContext.canvas;
+            usedGpu = true;
+          }
+        } catch (_) {
+          usedGpu = false;
         }
       }
 
-      const cssColor = generateCSSNativeFilter(clip.color || {});
-      const lutCss = clip.filterPreset && FILTERS[clip.filterPreset]?.filter ? FILTERS[clip.filterPreset].filter : '';
+      if (!usedGpu) {
+        const transDur = clip.transitionDuration || 0.4;
+        if (clip.transition && clip.transition !== 'none' && timeToEnd <= transDur) {
+          const p = 1 - timeToEnd / transDur;
+          const transObj = TRANSITIONS[clip.transition];
+          if (transObj?.compute) {
+            const res = transObj.compute(p);
+            if (res.opacity !== undefined) alpha *= res.opacity;
+          }
+        }
+      }
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.filter = `${cssColor} ${lutCss}`.trim() || 'none';
+      ctx.globalCompositeOperation = tf.blendMode && tf.blendMode !== 'normal' ? tf.blendMode : 'source-over';
+      if (!usedGpu && !clip.colorBypass) {
+        const cssColor = generateCSSNativeFilter(clip.color || {});
+        const lutCss = clip.filterPreset && FILTERS[clip.filterPreset]?.filter ? FILTERS[clip.filterPreset].filter : '';
+        ctx.filter = `${cssColor} ${lutCss}`.trim() || 'none';
+      } else {
+        ctx.filter = 'none';
+      }
+
       ctx.translate(width / 2 + tf.x * 2, height / 2 + tf.y * 2);
       ctx.rotate((tf.rotate * Math.PI) / 180);
       ctx.scale((tf.scale / 100) * (tf.flipH ? -1 : 1), (tf.scale / 100) * (tf.flipV ? -1 : 1));
-      ctx.drawImage(asset.el, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.drawImage(drawSource, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
     }
 
@@ -250,7 +346,7 @@ export function useExportEngine() {
   };
 
   /**
-   * 마스터 렌더링 진입점 (1080x1920 오프스크린 합성 + 유음 MP4 출력)
+   * 마스터 렌더링 진입점 (WebGL2 GPU 합성 + 멀티트랙 EQ/더킹 오디오 + H.264 MP4 출력)
    */
   const renderProject = useCallback(async (_unusedEl, _unusedAudio, durationSec, options = {}) => {
     const fps = options.fps || 30;
@@ -261,7 +357,6 @@ export function useExportEngine() {
     const targetDuration = Math.max(1, durationSec || state.projectDuration || 5);
     const filename = `GTC_REELS_${Date.now()}.mp4`;
 
-    // 트랙 순서대로 클립 수집 (숨김 트랙 제외)
     const visualClips = [];
     const textClips = [];
     const allAudioClips = [];
@@ -286,16 +381,23 @@ export function useExportEngine() {
 
     state.setIsPlaying(false);
 
+    // 오프스크린 WebGL2 GPU 컴포지터 초기화
+    const gpuCanvas = document.createElement('canvas');
+    gpuCanvas.width = width;
+    gpuCanvas.height = height;
+    const gpuRenderer = new CinemaWebGLRenderer(gpuCanvas);
+    const gpuContext = { canvas: gpuCanvas, renderer: gpuRenderer };
+
     try {
       setExportProgress(5);
-      setStatusText('1/4. 미디어 에셋 및 오디오 트랙 준비 중...');
+      setStatusText('1/4. 미디어 에셋 및 4-Band EQ/더킹 오디오 믹싱 중...');
       const [assetMap, mixedWavBytes] = await Promise.all([
         preloadVisualAssets(visualClips),
         mixProjectAudioToWav(allAudioClips, targetDuration)
       ]);
 
       setExportProgress(18);
-      setStatusText('2/4. 1080×1920 오프스크린 프레임 합성 중...');
+      setStatusText(`2/4. ${width}×${height} ${gpuRenderer.ready ? 'WebGL2 GPU' : '2D'} 프레임 합성 중...`);
 
       const offCanvas = document.createElement('canvas');
       offCanvas.width = width;
@@ -316,10 +418,10 @@ export function useExportEngine() {
 
       for (let i = 0; i < totalFrames; i++) {
         const t = i / fps;
-        await drawFrameAtTime(ctx, width, height, t, visualClips, textClips, assetMap);
+        await drawFrameAtTime(ctx, width, height, t, visualClips, textClips, assetMap, gpuContext);
         await new Promise((r) => setTimeout(r, Math.round(1000 / fps)));
         setExportProgress(Math.min(72, 18 + Math.round((i / totalFrames) * 54)));
-        setStatusText(`프레임 렌더링 중... (${i + 1}/${totalFrames})`);
+        setStatusText(`GPU 프레임 렌더링 중... (${i + 1}/${totalFrames})`);
       }
 
       recorder.stop();
@@ -365,6 +467,7 @@ export function useExportEngine() {
       console.error('[ExportEngine] 렌더링 오류:', err);
       alert('영상 내보내기 실패: ' + err.message);
     } finally {
+      gpuRenderer.dispose();
       useNLEStore.setState({ isPlaying: false, playhead: 0 });
       setTimeout(() => {
         setExportProgress(0);

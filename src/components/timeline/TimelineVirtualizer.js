@@ -33,11 +33,92 @@ const SvgZoomOut = () => (
   </svg>
 );
 
+
+// =====================================================================
+// 실제 Web Audio API 디코딩 기반 오디오 피크 파형 렌더러 (URL별 캐시)
+// =====================================================================
+const waveformPeakCache = new Map();
+
+function RealAudioWaveform({ url, widthPx = 180 }) {
+  const canvasRef = useRef(null);
+  const [peaks, setPeaks] = useState(() => (url && waveformPeakCache.has(url) ? waveformPeakCache.get(url) : null));
+
+  useEffect(() => {
+    if (!url) return;
+    if (waveformPeakCache.has(url)) {
+      setPeaks(waveformPeakCache.get(url));
+      return;
+    }
+    let alive = true;
+    const decode = async () => {
+      try {
+        const res = await fetch(url);
+        const buf = await res.arrayBuffer();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const audioBuf = await ctx.decodeAudioData(buf);
+        const raw = audioBuf.getChannelData(0);
+        const bins = 96;
+        const step = Math.max(1, Math.floor(raw.length / bins));
+        const out = [];
+        for (let i = 0; i < bins; i++) {
+          let maxVal = 0;
+          const start = i * step;
+          const end = Math.min(raw.length, start + step);
+          for (let j = start; j < end; j += 8) {
+            const v = Math.abs(raw[j]);
+            if (v > maxVal) maxVal = v;
+          }
+          out.push(maxVal);
+        }
+        await ctx.close();
+        waveformPeakCache.set(url, out);
+        if (alive) setPeaks(out);
+      } catch (_) {
+        // CORS 등으로 디코딩 실패 시 결정론적 폴백 파형
+        const fallback = Array.from({ length: 64 }, (_, i) => 0.25 + Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.35)) * 0.7);
+        waveformPeakCache.set(url, fallback);
+        if (alive) setPeaks(fallback);
+      }
+    };
+    decode();
+    return () => { alive = false; };
+  }, [url]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !peaks) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(52, 211, 153, 0.55)';
+    const barW = Math.max(1.5, w / peaks.length - 1);
+    peaks.forEach((pk, idx) => {
+      const bh = Math.max(2, pk * (h - 4));
+      const x = (idx / peaks.length) * w;
+      ctx.fillRect(x, (h - bh) / 2, barW, bh);
+    });
+  }, [peaks, widthPx]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={Math.max(80, Math.min(600, Math.round(widthPx)))}
+      height={28}
+      className="absolute inset-0 w-full h-full opacity-75 pointer-events-none"
+    />
+  );
+}
+
 export default function TimelineVirtualizer() {
   const {
     tracks, trackList, entities, playhead, projectDuration = 30, selectedClipId,
-    selectClip, setSelectedClipId, isMagnetic = true, addTrack, updateClip,
-    moveAndTrimClip, splitClip, deleteClip, setPlayhead, isPlaying, setIsPlaying,
+    selectClip, setSelectedClipId, isMagnetic = true, toggleMagnetic, addTrack, updateClip,
+    moveAndTrimClip, splitClip, deleteClip, duplicateClip, toggleKeyframeAtPlayhead,
+    addAdjustmentLayer, undo, redo, past = [], future = [],
+    setPlayhead, isPlaying, setIsPlaying,
     zoomScale = 70, setZoomScale, beatMarkers = [], toggleTrackFlag
   } = useNLEStore();
 
@@ -271,7 +352,42 @@ export default function TimelineVirtualizer() {
   }, [setZoomScale]);
 
   return (
-    <div onWheel={handleTimelineWheel} className="flex-1 flex overflow-hidden bg-[#0A0B0E] relative border-t border-[#1C202B] select-none text-zinc-300 font-sans">
+    <div className="flex-1 flex flex-col overflow-hidden bg-[#0A0B0E] border-t border-[#1C202B] select-none text-zinc-300 font-sans">
+      {/* Pro NLE 타임라인 액션 툴바 (CapCut / DaVinci Edit Page 스타일) */}
+      <div className="h-8 px-2.5 bg-[#0F1117] border-b border-[#1C202B] flex items-center justify-between gap-2 shrink-0 text-[10.5px] font-bold">
+        <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+          <button type="button" onClick={() => undo && undo()} disabled={!past?.length} className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 disabled:opacity-30 cursor-pointer" title="실행 취소 (Ctrl+Z)">↩</button>
+          <button type="button" onClick={() => redo && redo()} disabled={!future?.length} className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/10 disabled:opacity-30 cursor-pointer" title="다시 실행 (Ctrl+Y)">↪</button>
+          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+          <button type="button" onClick={() => splitClip && splitClip()} disabled={!selectedClipId} className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/15 disabled:opacity-35 text-zinc-100 cursor-pointer whitespace-nowrap" title="플레이헤드 위치에서 클립 분할 (B)">✂ 분할</button>
+          <button type="button" onClick={() => selectedClipId && duplicateClip && duplicateClip(selectedClipId)} disabled={!selectedClipId} className="px-2 py-0.5 rounded bg-white/5 hover:bg-white/15 disabled:opacity-35 text-zinc-200 cursor-pointer whitespace-nowrap" title="선택 클립 복제">❐ 복제</button>
+          <button type="button" onClick={() => selectedClipId && toggleKeyframeAtPlayhead && toggleKeyframeAtPlayhead(selectedClipId)} disabled={!selectedClipId} className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 disabled:opacity-35 text-amber-300 cursor-pointer whitespace-nowrap" title="현재 위치 키프레임 추가/제거">◆ 키프레임</button>
+          <button type="button" onClick={() => addAdjustmentLayer && addAdjustmentLayer()} className="px-2 py-0.5 rounded bg-purple-500/15 hover:bg-purple-500/25 border border-purple-500/35 text-purple-300 cursor-pointer whitespace-nowrap" title="전체 트랙 색보정용 조정 레이어 추가">조정레이어</button>
+          <button type="button" onClick={() => selectedClipId && deleteClip && deleteClip(selectedClipId)} disabled={!selectedClipId} className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 disabled:opacity-35 text-rose-300 cursor-pointer whitespace-nowrap" title="선택 클립 삭제 (Del)">삭제</button>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleMagnetic && toggleMagnetic()}
+            className={`px-2 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${isMagnetic ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-[#00E5FF]' : 'bg-white/5 border-white/10 text-zinc-500'}`}
+            title="마그네틱 자석 스냅"
+          >
+            SNAP {isMagnetic ? 'ON' : 'OFF'}
+          </button>
+          <input
+            type="range"
+            min="30"
+            max="220"
+            value={timelineZoom}
+            onChange={(e) => handleManualZoomChange(Number(e.target.value))}
+            className="w-16 sm:w-20 h-1 accent-[#00E5FF] bg-zinc-800 rounded cursor-pointer"
+            title="타임라인 확대/축소"
+          />
+        </div>
+      </div>
+
+      <div onWheel={handleTimelineWheel} className="flex-1 flex overflow-hidden relative">
       {/* [1] 좌측 트랙 헤더 (useNLEStore toggleTrackFlag 100% 직결) */}
       <div className="w-24 md:w-28 bg-[#0D0E13] border-r border-[#1C202B] flex flex-col shrink-0 z-20 shadow-md">
         <div className="h-7 border-b border-[#1C202B] bg-[#090A0D] flex items-center justify-between px-2">
@@ -446,11 +562,7 @@ export default function TimelineVirtualizer() {
                       )}
 
                       {isAudio && (
-                        <div className="absolute inset-0 opacity-40 flex items-center pointer-events-none overflow-hidden px-1">
-                          <svg className="w-full h-4/5 text-emerald-400" preserveAspectRatio="none" viewBox="0 0 100 24">
-                            <path d="M0 12 Q 10 2, 20 12 T 40 12 T 60 12 T 80 12 T 100 12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-                          </svg>
-                        </div>
+                        <RealAudioWaveform url={clip.url} widthPx={(clip.duration || 3.5) * timelineZoom} />
                       )}
 
                       {isDucked && (
@@ -459,17 +571,28 @@ export default function TimelineVirtualizer() {
                         </div>
                       )}
 
-                      {/* 키프레임 다이아몬드(◆) 마커 */}
+                      {/* 클릭 가능한 키프레임 다이아몬드(◆) 마커 */}
                       {kfTimes.map((kt, ki) => (
-                        <span
+                        <button
                           key={ki}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.stopPropagation();
+                            setPlayhead(Number(((clip.start || 0) + kt).toFixed(2)));
+                            commitSelectClip(clip.id);
+                          }}
                           style={{ left: `${kt * timelineZoom}px` }}
-                          className="absolute bottom-0.5 -translate-x-1/2 text-[9px] text-amber-400 drop-shadow pointer-events-none z-20"
-                          title={`Keyframe @ ${kt}s`}
+                          className="absolute bottom-0.5 -translate-x-1/2 text-[10px] text-amber-400 hover:text-white hover:scale-125 drop-shadow cursor-pointer z-30 transition-transform"
+                          title={`키프레임 이동 (${kt}s)`}
                         >
                           ◆
-                        </span>
+                        </button>
                       ))}
+
+                      {/* 트랜지션 & 속도 뱃지 */}
+                      {clip.transition && clip.transition !== 'none' && (
+                        <span className="absolute left-0 top-0 bottom-0 w-1.5 bg-amber-400/80 pointer-events-none z-20" title={`트랜지션: ${clip.transition}`} />
+                      )}
 
                       <div className="flex items-center gap-1.5 z-10 pointer-events-none truncate pr-1">
                         <span className="text-[8px] font-mono font-black px-1 rounded bg-black/60 text-sky-300 border border-white/10 shrink-0">
@@ -480,9 +603,16 @@ export default function TimelineVirtualizer() {
                         </span>
                       </div>
 
-                      <span className="text-[8.5px] font-mono font-bold text-zinc-300/80 pointer-events-none pl-1 shrink-0 z-10">
-                        {clip.duration?.toFixed(1)}s
-                      </span>
+                      <div className="flex items-center gap-1 pointer-events-none pl-1 shrink-0 z-10">
+                        {clip.speed && clip.speed !== 1 && (
+                          <span className="text-[8px] font-mono font-black px-1 rounded bg-amber-500/25 text-amber-300 border border-amber-400/30">
+                            {clip.speed}x
+                          </span>
+                        )}
+                        <span className="text-[8.5px] font-mono font-bold text-zinc-300/80">
+                          {clip.duration?.toFixed(1)}s
+                        </span>
+                      </div>
 
                       <div
                         onMouseDown={(e) => { e.stopPropagation(); if (isLocked) return; commitSelectClip(clip.id); dragState.current = { mode: 'trim-right', clipId: clip.id, clipType: clip.type, startTrackId: t.id, currentTrackId: t.id, origStart: clip.start || 0, origDuration: clip.duration || 3.5, origInPoint: clip.inPoint || clip.mediaOffset || 0, startX: e.clientX }; }}
@@ -505,6 +635,7 @@ export default function TimelineVirtualizer() {
         <span className="text-[9.5px] font-mono font-bold text-[#00E5FF] px-1">{timelineZoom}px/s</span>
         <button onClick={() => handleManualZoomChange(timelineZoom + 15)} className="p-1 hover:bg-white/10 rounded text-zinc-400 hover:text-white cursor-pointer"><SvgZoomIn /></button>
         <button onClick={() => handleManualZoomChange(70)} className="px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold bg-white/5 hover:bg-white/15 text-zinc-300 ml-0.5 cursor-pointer">FIT</button>
+      </div>
       </div>
     </div>
   );

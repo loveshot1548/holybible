@@ -597,7 +597,7 @@ export default function MobileLayout({
                       isSelected ? 'bg-purple-800 border-white ring-1 ring-purple-400 z-20' : 'bg-purple-950/90 border-purple-500/70 z-10'
                     }`}
                   >
-                    <span className="text-[8px] font-black text-purple-100 truncate pr-1 pointer-events-none">🎨 {adj.name || '조정 레이어'}</span>
+                    <span className="text-[8px] font-black text-purple-100 truncate pr-1 pointer-events-none">{adj.name || '조정 레이어'}</span>
                     <span className="text-[7px] font-mono font-black px-1 bg-black/60 rounded text-purple-300 pointer-events-none">ADJ</span>
                   </div>
                 );
@@ -700,7 +700,7 @@ export default function MobileLayout({
           <>
             <button onClick={() => fileInputRef.current?.click()} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-white active:scale-95 cursor-pointer"><span className="w-6 h-6 flex items-center justify-center text-lg font-black text-[#00E5FF] bg-[#00E5FF]/10 rounded-full">+</span><span className="text-[9px] font-bold">미디어</span><input ref={fileInputRef} type="file" accept="video/*,image/*,audio/*" multiple onChange={handleFileUpload} className="hidden" /></button>
             <button onClick={() => { triggerHaptic(15); handleAddText(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-zinc-300 active:scale-95 cursor-pointer"><IconText /><span className="text-[9px] font-bold">텍스트</span></button>
-            <button onClick={() => { triggerHaptic(15); handleMagicWandAutoEdit(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-[#C59B51] active:scale-95 cursor-pointer"><IconMagic /><span className="text-[9px] font-black">AI마법봉</span></button>
+            <button onClick={() => { triggerHaptic(15); handleMagicWandAutoEdit(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-[#C59B51] active:scale-95 cursor-pointer"><IconMagic /><span className="text-[9px] font-black">자동편집</span></button>
             {typeof handleAutoSilenceCut === 'function' && (
               <button onClick={() => { triggerHaptic(20); handleAutoSilenceCut(); }} className="min-w-[56px] py-1.5 flex flex-col items-center justify-center gap-1 text-rose-300 active:scale-95 cursor-pointer"><span className="text-base">✂️</span><span className="text-[9px] font-bold">무음컷</span></button>
             )}
@@ -762,7 +762,7 @@ export default function MobileLayout({
                   <span className="text-zinc-300 font-bold block">자막 폼 프리셋 선택</span>
                   <div className="grid grid-cols-2 gap-2">
                     <button onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), preset: 'sermon-badge', badgeText: '적용질문' } })} className={`p-3 rounded-xl border text-left flex flex-col gap-1 cursor-pointer ${selectedClip.style?.preset === 'sermon-badge' ? 'border-[#00E5FF] bg-sky-950/70' : 'border-white/10 bg-black'}`}>
-                      <span className="text-[11px] font-black text-sky-300">🏷️ 설교 적용질문 뱃지</span>
+                      <span className="text-[11px] font-black text-sky-300">에디토리얼 뱃지</span>
                       <span className="text-[9px] text-zinc-400">네이비 뱃지 + 그라데이션 박스</span>
                     </button>
                     <button onClick={() => updateClip(selectedClip.id, { style: { ...(selectedClip.style || {}), preset: 'standard' } })} className={`p-3 rounded-xl border text-left flex flex-col gap-1 cursor-pointer ${selectedClip.style?.preset === 'standard' || !selectedClip.style?.preset ? 'border-[#00E5FF] bg-zinc-800' : 'border-white/10 bg-black'}`}>
@@ -833,7 +833,7 @@ export default function MobileLayout({
                   {/* 클립별 다이내믹 펀치 줌 ON/OFF */}
                   <div className="flex items-center justify-between pt-2 border-t border-white/10">
                     <div>
-                      <span className="text-xs font-bold text-zinc-200 block">⚡ 다이내믹 펀치 줌 (3.6초)</span>
+                      <span className="text-xs font-bold text-zinc-200 block">다이내믹 펀치 줌 (3.6초)</span>
                       <span className="text-[10px] text-zinc-500">릴스 몰입용 주기적 1.18x 클로즈업</span>
                     </div>
                     <input
@@ -846,7 +846,7 @@ export default function MobileLayout({
 
                   <div className="flex gap-2 pt-1">
                     <button onClick={() => { handleUpdateTransform('scale', 100); handleUpdateTransform('positionX', 0); handleUpdateTransform('positionY', 0); handleUpdateTransform('rotation', 0); }} className="flex-1 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl font-bold text-zinc-300 cursor-pointer">위치/크기 리셋</button>
-                    <button onClick={() => setShowMaskEditor(true)} className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 text-white font-bold rounded-xl shadow-md cursor-pointer">✨ 마스크 편집</button>
+                    <button onClick={() => setShowMaskEditor(true)} className="flex-1 py-2.5 bg-gradient-to-r from-sky-600 to-indigo-600 text-white font-bold rounded-xl shadow-md cursor-pointer">마스크 편집</button>
                   </div>
                 </div>
               )}

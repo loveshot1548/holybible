@@ -343,6 +343,74 @@ export const useNLEStore = create(
         else clip.keyframes = {};
       }),
 
+
+      // =======================================================================
+      // CapCut / DaVinci Pro 확장 액션 (클립 복제 · 원클릭 키프레임 토글 · 속도 제어)
+      // =======================================================================
+      duplicateClip: (clipId) => set((state) => {
+        const orig = state.entities.clips[clipId];
+        if (!orig) return;
+        const track = state.entities.tracks[orig.trackId];
+        if (!track || track.locked) return;
+
+        get().recordHistory();
+        const newId = `clip_${Date.now()}_dup`;
+        const newStart = Number(((orig.start || 0) + (orig.duration || 3.5)).toFixed(3));
+        state.entities.clips[newId] = {
+          ...JSON.parse(JSON.stringify(orig)),
+          id: newId,
+          start: newStart
+        };
+        track.clipIds.push(newId);
+        state.selectedClipId = newId;
+        recalcProjectDuration(state);
+      }),
+
+      toggleKeyframeAtPlayhead: (clipId) => set((state) => {
+        const clip = state.entities.clips[clipId];
+        if (!clip) return;
+        const localTime = Math.max(0, Number(((state.playhead || 0) - (clip.start || 0)).toFixed(2)));
+        if (localTime > (clip.duration || 0)) return;
+
+        get().recordHistory();
+        if (!clip.keyframes) clip.keyframes = {};
+        const props = [
+          ['x', clip.transform?.x ?? clip.positionX ?? 0],
+          ['y', clip.transform?.y ?? clip.positionY ?? 0],
+          ['scale', clip.transform?.scale ?? clip.scale ?? 100],
+          ['rotate', clip.transform?.rotate ?? clip.rotation ?? 0],
+          ['opacity', clip.opacity ?? 100]
+        ];
+
+        const alreadyExists = props.some(([p]) =>
+          (clip.keyframes[p] || []).some((k) => Math.abs(k.time - localTime) < 0.06)
+        );
+
+        props.forEach(([p, val]) => {
+          if (!clip.keyframes[p]) clip.keyframes[p] = [];
+          if (alreadyExists) {
+            clip.keyframes[p] = clip.keyframes[p].filter((k) => Math.abs(k.time - localTime) >= 0.06);
+          } else {
+            clip.keyframes[p].push({ time: localTime, value: val, easing: 'easeInOut' });
+            clip.keyframes[p].sort((a, b) => a.time - b.time);
+          }
+        });
+      }),
+
+      setClipSpeed: (clipId, nextSpeed) => set((state) => {
+        const clip = state.entities.clips[clipId];
+        if (!clip || state.entities.tracks[clip.trackId]?.locked) return;
+        const clamped = Math.max(0.25, Math.min(4.0, Number(nextSpeed) || 1.0));
+        const prevSpeed = clip.speed || 1.0;
+        if (Math.abs(clamped - prevSpeed) < 0.01) return;
+
+        get().recordHistory();
+        const ratio = prevSpeed / clamped;
+        clip.speed = clamped;
+        clip.duration = Math.max(0.3, Number(((clip.duration || 3.5) * ratio).toFixed(2)));
+        recalcProjectDuration(state);
+      }),
+
       deleteClip: (clipId) => set((state) => {
         if (!clipId || !state.entities.clips[clipId]) return;
         const clip = state.entities.clips[clipId];

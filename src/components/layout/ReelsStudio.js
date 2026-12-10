@@ -58,11 +58,11 @@ const SCRIPTURE_PRESETS = [
 ];
 
 const REELS_CAPTION_STYLES = [
-  { id: 'hormozi_neon', label: '🔥 호르모지 네온 옐로우 (100만뷰 바이럴 팝업)', preset: 'hormozi', bg: 'transparent', color: '#FFE600', stroke: '#000000' },
-  { id: 'sermon_badge', label: '🏷️ 설교 적용질문 뱃지 폼 (블루 그라데이션)', preset: 'sermon-badge', bg: 'linear-gradient(135deg, rgba(3,105,161,0.9), rgba(14,116,144,0.95))', color: '#FFFFFF', stroke: '#000000' },
-  { id: 'cyberpunk_cyan', label: '⚡ 사이버펑크 네온 시안 (단어 바운스)', preset: 'standard', bg: 'rgba(0,0,0,0.7)', color: '#00E5FF', stroke: '#000000' },
-  { id: 'minimal_box', label: '📄 알리 압달 미니멀 클린 뱃지', preset: 'standard', bg: 'rgba(255,255,255,0.95)', color: '#000000', stroke: 'transparent' },
-  { id: 'gradient_gold', label: '✨ 은혜 골드 (성경 구절 딥 다크 박스)', preset: 'standard', bg: 'rgba(20,15,5,0.85)', color: '#FFD700', stroke: '#5A4500' }
+  { id: 'hormozi_neon', label: 'Bold Kinetic Yellow (단어 강조 팝업)', preset: 'hormozi', bg: 'transparent', color: '#FFE600', stroke: '#000000' },
+  { id: 'sermon_badge', label: 'Editorial Badge Card (상단 라벨 카드)', preset: 'sermon-badge', bg: 'linear-gradient(135deg, rgba(3,105,161,0.9), rgba(14,116,144,0.95))', color: '#FFFFFF', stroke: '#000000' },
+  { id: 'cyberpunk_cyan', label: 'Cyan Accent Bar (시안 하이라이트)', preset: 'standard', bg: 'rgba(0,0,0,0.7)', color: '#00E5FF', stroke: '#000000' },
+  { id: 'minimal_box', label: 'Clean White Pill (미니멀 화이트)', preset: 'standard', bg: 'rgba(255,255,255,0.95)', color: '#000000', stroke: 'transparent' },
+  { id: 'gradient_gold', label: 'Scripture Gold (딥 다크 골드)', preset: 'standard', bg: 'rgba(20,15,5,0.85)', color: '#FFD700', stroke: '#5A4500' }
 ];
 
 const STUDIO_FONTS = [
@@ -225,7 +225,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
     });
 
     selectClip(secondClipId);
-    showToast('✂️ 클립이 분할되었습니다.');
+    showToast('클립이 분할되었습니다.');
   }, [entities.clips, entities.tracks, playhead, selectedClipId, updateClip, addClipToTrack, selectClip, showToast]);
 
   const handleTogglePlay = useCallback(() => {
@@ -242,7 +242,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
   const handleRewindToStart = useCallback(() => {
     setIsPlaying(false);
     setPlayhead(0);
-    showToast('⏮ 0초로 이동했습니다.');
+    showToast('00:00:00 시작점으로 이동했습니다.');
   }, [setIsPlaying, setPlayhead, showToast]);
 
   useEffect(() => {
@@ -303,7 +303,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
       if ((e.ctrlKey || e.metaKey) && key === 's') {
         e.preventDefault();
         ProjectSerializer.exportProject();
-        showToast('💾 프로젝트가 저장되었습니다.');
+        showToast('프로젝트가 저장되었습니다.');
         return;
       }
       if ((e.ctrlKey || e.metaKey) && key === 'z') {
@@ -405,7 +405,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
     setPlayhead(0);
     setIsPlaying(false);
     if (fileInputRef.current) fileInputRef.current.value = '';
-    showToast(`✨ 미디어 ${files.length}개가 타임라인에 등록되었습니다.`);
+    showToast(`미디어 ${files.length}개가 타임라인에 등록되었습니다.`);
   }, [addMedia, entities, playhead, projectDuration, uploadMode, setPlayhead, setIsPlaying, showToast]);
 
   const handleAutoSequenceAllClips = useCallback(() => {
@@ -426,7 +426,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
     });
 
     useNLEStore.setState({ projectDuration: Math.max(cursor, 3.5), playhead: 0, isPlaying: false });
-    showToast(`🎞 총 ${sortedClips.length}장이 0초부터 ${cursor.toFixed(1)}초까지 순차 정렬되었습니다.`);
+    showToast(`총 ${sortedClips.length}개 클립이 0초부터 ${cursor.toFixed(1)}초까지 순차 정렬되었습니다.`);
   }, [updateClip, showToast]);
 
   const applyVideoWallLayout = useCallback((mode) => {
@@ -456,7 +456,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
     });
 
     setShowGridWallModal(false);
-    showToast(`📐 그리드 레이아웃(${mode})이 적용되었습니다.`);
+    showToast(`그리드 레이아웃(${mode})이 적용되었습니다.`);
   }, [updateClip, showToast]);
 
   const runMagicAction = useCallback(async (actionType, stylePresetKey = 'HOLY_CINEMATIC', chosenSource = magicSourceMode) => {
@@ -465,13 +465,13 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
 
     if (actionType === 'all' || actionType === 'blockbuster') {
       setShowMagicModal(false);
-      showToast('🎬 할리우드 4막 사역 오케스트레이션 가동 중...');
+      showToast('자동 편집 시퀀스 생성 중...');
       try {
         const result = await BlockbusterDirectorEngine.directBlockbusterReels({
           stylePreset: stylePresetKey, sourceMode: chosenSource, scriptureQuery: captionInput.trim(),
           onProgress: (_pct, msg) => showToast(msg)
         });
-        showToast(`✨ [${result.badge || '사역'}: ${result.hook || '은혜'}] 완성!`);
+        showToast(`[${result.badge || '자동편집'}] 시퀀스 구성이 완료되었습니다.`);
       } catch (err) {
         showToast('연출 오류: ' + err.message);
       }
@@ -480,21 +480,21 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
 
     if (actionType === 'reframe') {
       await aiVisionEngine.autoReframeAllClips();
-      showToast('📐 피사체 중심 9:16 스마트 리프레이밍 완료');
+      showToast('9:16 피사체 중심 오토 리프레이밍 완료');
     } else if (actionType === 'beat') {
       await BeatSyncEngine.analyzeAndAutoSync();
-      showToast('🎵 10ms 단위 비트 칼박 점프컷 정렬 완료');
+      showToast('비트 싱크 컷 정렬 완료');
     } else if (actionType === 'grade') {
       allClips.filter((c) => c.type === 'video' || c.type === 'image').forEach((c) => {
         updateClip(c.id, { filterPreset: 'tealAndOrange', lutMode: 1, color: { lift: -4, gamma: 110, gain: 108, saturation: 125, temperature: 6200, tint: 4 } });
       });
-      showToast('🎨 다빈치 리졸브 3D LUT 컬러 사이언스 적용 완료');
+      showToast('시네마틱 컬러 그레이딩 적용 완료');
     } else if (actionType === 'hook') {
       const firstClip = allClips.find((c) => c.start === 0 && (c.type === 'video' || c.type === 'image'));
       if (firstClip) {
         updateClip(firstClip.id, { scale: 118, transform: { ...(firstClip.transform || {}), scale: 118, x: 0, y: 0 }, animation: 'popIn', transition: 'filmBurn' });
       }
-      showToast('🎯 3초 바이럴 펀치 후크 연출 완료');
+      showToast('오프닝 펀치 줌 연출 적용 완료');
     }
     setShowMagicModal(false);
   }, [entities?.clips, mediaPool, captionInput, magicSourceMode, updateClip, showToast]);
@@ -510,10 +510,10 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
       return showToast('무음을 제거할 영상 또는 오디오 클립을 먼저 선택하세요.');
     }
 
-    showToast('✂️ 오디오 파형 분석 및 무음 구간 자동 컷팅 중...');
+    showToast('오디오 파형 분석 및 무음 구간 컷팅 중...');
     const res = await OpenCapReelsEngine.autoCutSilenceFromClip(targetClip.id);
     if (res.silencesRemoved > 0) {
-      showToast(`✂️ 무음 ${res.silencesRemoved}구간 제거 완료! (${res.savedSeconds}초 단축)`);
+      showToast(`무음 ${res.silencesRemoved}구간 제거 완료 (${res.savedSeconds}초 단축)`);
     } else {
       showToast('제거할 뚜렷한 무음 구간이 감지되지 않았습니다.');
     }
@@ -525,12 +525,12 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
     if (videoClips.length === 0 && (mediaPool?.length || 0) === 0) return showToast('편집할 영상이나 사진을 먼저 등록해주세요.');
 
     setShowMagicModal(false);
-    showToast('⚡ OpenCap 바이럴 릴스 오케스트레이션 가동 중...');
+    showToast('자동 릴스 마스터 시퀀스 생성 중...');
     try {
       await BlockbusterDirectorEngine.directBlockbusterReels({
         stylePreset: 'VIRAL_REELS_PRO', sourceMode: magicSourceMode, onProgress: (_pct, msg) => showToast(msg)
       });
-      showToast('🎉 OpenCap 100만뷰 바이럴 릴스 완성!');
+      showToast('자동 릴스 시퀀스 구성이 완료되었습니다.');
     } catch (err) {
       showToast('바이럴 생성 오류: ' + err.message);
     }
@@ -551,7 +551,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
     }
     if (typeof audioDSP?.setDucking === 'function') audioDSP.setDucking(duckingSettings.enabled, 'A2', duckingSettings.reductionDb);
     setShowDuckingModal(false);
-    showToast('🎛️ 오디오 더킹 DSP 설정이 적용되었습니다.');
+    showToast('오디오 더킹 DSP 설정이 적용되었습니다.');
   };
 
   const handleExport = useCallback(() => {
@@ -590,7 +590,7 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
 
       setCaptionInput('');
       setShowCaptionModal(false);
-      showToast('💬 키네틱 단어 팝업 자막이 타임라인에 배치되었습니다.');
+      showToast('자막 클립이 타임라인에 배치되었습니다.');
     } catch (e) {
       showToast('자막 생성 실패: ' + e.message);
     } finally {
@@ -628,97 +628,165 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
         </div>
       )}
 
-      {/* 1. AI DIRECTING STUDIO PRO 모달 */}
+      {/* 1. AUTO EDIT & SMART DIRECTOR 모달 (DaVinci / CapCut Pro 모노크롬 스타일) */}
       {showMagicModal && (
-        <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in select-none">
-          <div className="w-full max-w-lg bg-[#11131A] border border-white/15 rounded-3xl p-5 shadow-2xl flex flex-col gap-3.5 max-h-[92vh] overflow-y-auto hide-scrollbar">
-            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-[#C59B51]/20 text-[#C59B51]"><SvgMagicWand /></span>
+        <div
+          onClick={() => setShowMagicModal(false)}
+          className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] bg-[#111216] border border-zinc-800 rounded-xl shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col max-h-[90vh]"
+          >
+            {/* 헤더 */}
+            <div className="px-4 py-3 bg-[#16181F] border-b border-zinc-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <span className="w-1.5 h-4 rounded-full bg-[#00E5FF]" />
                 <div>
-                  <h3 className="text-sm font-black text-white">AI DIRECTING STUDIO PRO</h3>
-                  <span className="text-[10px] text-zinc-400 font-mono">OPENCAP & HOLLYWOOD 4-ACT ORCHESTRATION</span>
+                  <h3 className="text-[12.5px] font-bold text-zinc-100 tracking-tight leading-none">Auto Edit & Smart Director</h3>
+                  <span className="text-[10px] text-zinc-500 font-mono block mt-0.5">TIMELINE AUTOMATION · GRADE · CUT</span>
                 </div>
               </div>
-              <button onClick={() => setShowMagicModal(false)} className="text-zinc-400 hover:text-white p-1 cursor-pointer"><SvgClose /></button>
+              <button
+                type="button"
+                onClick={() => setShowMagicModal(false)}
+                className="w-7 h-7 rounded-md bg-zinc-800/70 hover:bg-zinc-700 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <SvgClose />
+              </button>
             </div>
 
-            <button onClick={handleExecuteOpenCapViralReel} className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500 via-rose-600 to-purple-600 text-white font-black text-xs cursor-pointer shadow-lg active:scale-98 transition-all flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="p-1 rounded-lg bg-black/30"><SvgZap /></span>
+            <div className="p-4 space-y-4 overflow-y-auto hide-scrollbar">
+              {/* 1. 원클릭 자동 시퀀스 마스터 */}
+              <button
+                type="button"
+                onClick={handleExecuteOpenCapViralReel}
+                className="w-full px-3.5 py-3 rounded-lg bg-[#00E5FF] hover:bg-[#1eeaff] text-[#090B0E] transition-colors cursor-pointer flex items-center justify-between group"
+              >
                 <div className="text-left">
-                  <span className="block text-[13px] font-black">⚡ OpenCap 100만뷰 원클릭 자동 완성</span>
-                  <span className="block text-[9.5px] text-white/80 font-normal">키네틱 단어 팝업 + 4막 몽타주 + 물리 사운드 일괄 완성</span>
+                  <span className="block text-[12.5px] font-black tracking-tight">원클릭 자동 릴스 시퀀스 생성</span>
+                  <span className="block text-[10.5px] text-black/75 font-medium mt-0.5">키네틱 자막 · 컷 편집 · 컬러 룩 · 오디오 밸런스 일괄 적용</span>
+                </div>
+                <span className="font-mono text-xs font-black px-2 py-1 rounded bg-black/15 group-hover:bg-black/25">RUN</span>
+              </button>
+
+              {/* 2. 연동 데이터 소스 선택 */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono text-zinc-400 font-semibold uppercase tracking-wider">Script & Data Source</span>
+                  <span className="text-[10px] font-mono text-zinc-500">LOCAL DB SYNC</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1 bg-[#0B0C10] p-1 rounded-lg border border-zinc-800">
+                  {[
+                    { id: 'auto', label: '자동 감지' },
+                    { id: 'qt', label: '오늘 QT' },
+                    { id: 'sermon', label: '주일 설교' },
+                    { id: 'cell', label: '목장 나눔' }
+                  ].map((src) => (
+                    <button
+                      key={src.id}
+                      type="button"
+                      onClick={() => setMagicSourceMode(src.id)}
+                      className={`py-1.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        magicSourceMode === src.id
+                          ? 'bg-zinc-800 text-white border border-zinc-600 shadow-xs'
+                          : 'text-zinc-500 hover:text-zinc-300 border border-transparent'
+                      }`}
+                    >
+                      {src.label}
+                    </button>
+                  ))}
                 </div>
               </div>
-              <span className="text-lg">➔</span>
-            </button>
 
-            <div className="space-y-1.5 bg-black/40 p-3 rounded-2xl border border-white/10">
-              <div className="flex items-center justify-between">
-                <span className="text-[10.5px] font-mono text-[#00E5FF] font-black tracking-wider">사역 데이터 소스</span>
-                <span className="text-[9.5px] text-zinc-500 font-bold">우리 앱 DB 100% 직결</span>
+              {/* 3. 시네마틱 편집 룩 프리셋 */}
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-mono text-zinc-400 font-semibold uppercase tracking-wider block">Look & Pacing Presets</span>
+                <div className="space-y-1.5">
+                  {[
+                    {
+                      key: 'HOLY_CINEMATIC',
+                      tag: '2.39:1',
+                      accent: 'bg-sky-400',
+                      title: 'Cinematic Widescreen',
+                      desc: '아나모픽 레터박스 · Teal & Orange 그레이딩 · 안정적 컷 호흡'
+                    },
+                    {
+                      key: 'DARK_KNIGHT_TRAILER',
+                      tag: 'HIGH-CONTRAST',
+                      accent: 'bg-amber-400',
+                      title: 'Dynamic Fast Cut',
+                      desc: '고대비 톤 매핑 · 빠른 비트 전환 · 임팩트 사운드 라이저'
+                    },
+                    {
+                      key: 'A24_SANCTUARY_DOCU',
+                      tag: '35MM FILM',
+                      accent: 'bg-emerald-400',
+                      title: 'Film Documentary',
+                      desc: 'Kodak Portra 웜 톤 · 35mm 소프트 그레인 · 차분한 디졸브'
+                    }
+                  ].map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      onClick={() => runMagicAction('blockbuster', p.key, magicSourceMode)}
+                      className="w-full px-3 py-2.5 rounded-lg bg-[#16181F] hover:bg-[#1C1F29] border border-zinc-800 hover:border-zinc-600 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`w-1.5 h-7 rounded-full shrink-0 ${p.accent}`} />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[12px] font-bold text-zinc-100">{p.title}</span>
+                            <span className="text-[9px] font-mono text-zinc-400 bg-black/50 px-1.5 py-0.5 rounded border border-zinc-800">{p.tag}</span>
+                          </div>
+                          <p className="text-[10.5px] text-zinc-400 truncate mt-0.5">{p.desc}</p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold text-zinc-500 group-hover:text-[#00E5FF] shrink-0">APPLY</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
-                {[
-                  { id: 'auto', label: '⚡ 스마트 자동', desc: '오늘 작성 기록 감지' },
-                  { id: 'qt', label: '🌿 오늘 나의 QT', desc: '황금구절 & 한줄은혜' },
-                  { id: 'sermon', label: '🏛️ 주일 강단설교', desc: '나를 찌른 말씀·3대지' },
-                  { id: 'cell', label: '💌 목장 감사나눔', desc: '감사피드 & 모임지' }
-                ].map((src) => (
+
+              {/* 4. 개별 편집 자동화 도구 */}
+              <div className="pt-3 border-t border-zinc-800 space-y-1.5">
+                <span className="text-[10px] font-mono text-zinc-400 font-semibold uppercase tracking-wider block">Precision Tools</span>
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
-                    key={src.id}
                     type="button"
-                    onClick={() => setMagicSourceMode(src.id)}
-                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
-                      magicSourceMode === src.id ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-white shadow-sm' : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
-                    }`}
+                    onClick={() => { setShowMagicModal(false); handleAutoSilenceCut(); }}
+                    className="px-3 py-2 rounded-lg bg-[#16181F] hover:bg-[#1E212B] border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-[11px] text-left cursor-pointer flex items-center justify-between"
                   >
-                    <span className="text-[11px] font-black block text-white">{src.label}</span>
-                    <span className="text-[9px] text-zinc-400 block truncate">{src.desc}</span>
+                    <span>무음 구간 점프컷</span>
+                    <span className="text-[9.5px] font-mono text-zinc-500">CUT</span>
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => { setShowMagicModal(false); handleAutoSequenceAllClips(); }}
+                    className="px-3 py-2 rounded-lg bg-[#16181F] hover:bg-[#1E212B] border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-[11px] text-left cursor-pointer flex items-center justify-between"
+                  >
+                    <span>클립 순차 정렬</span>
+                    <span className="text-[9.5px] font-mono text-zinc-500">SEQ</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runMagicAction('reframe')}
+                    className="px-3 py-2 rounded-lg bg-[#16181F] hover:bg-[#1E212B] border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-[11px] text-left cursor-pointer flex items-center justify-between"
+                  >
+                    <span>9:16 오토 리프레임</span>
+                    <span className="text-[9.5px] font-mono text-zinc-500">FIT</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runMagicAction('beat')}
+                    className="px-3 py-2 rounded-lg bg-[#16181F] hover:bg-[#1E212B] border border-zinc-800 hover:border-zinc-600 text-zinc-200 font-semibold text-[11px] text-left cursor-pointer flex items-center justify-between"
+                  >
+                    <span>비트 싱크 컷팅</span>
+                    <span className="text-[9.5px] font-mono text-zinc-500">BPM</span>
+                  </button>
+                </div>
               </div>
             </div>
-
-            <div className="space-y-1.5">
-              <span className="text-[10.5px] font-mono text-zinc-400 font-bold tracking-wider block">할리우드 서사 스타일 선택</span>
-              <div className="grid grid-cols-1 gap-2">
-                <button onClick={() => runMagicAction('blockbuster', 'HOLY_CINEMATIC', magicSourceMode)} className="p-3.5 rounded-2xl bg-gradient-to-r from-sky-950/80 via-[#0e3b5e]/90 to-cyan-900/80 border border-[#00E5FF]/50 text-white font-bold text-left flex items-center justify-between cursor-pointer">
-                  <div className="space-y-0.5 max-w-[85%]">
-                    <div className="text-xs font-black text-[#00E5FF]">🎬 인셉션 시네마틱 (Holy Cinematic)</div>
-                    <div className="text-[10px] text-zinc-300">2.39:1 레터박스 + 틸&오렌지 + 인셉션 브람 타격음</div>
-                  </div>
-                  <span className="text-base text-[#00E5FF] font-black">▶</span>
-                </button>
-                <button onClick={() => runMagicAction('blockbuster', 'DARK_KNIGHT_TRAILER', magicSourceMode)} className="p-3 rounded-2xl bg-gradient-to-r from-rose-950/80 via-amber-950/80 to-zinc-900 border border-rose-500/40 text-white font-bold text-left flex items-center justify-between cursor-pointer">
-                  <div className="space-y-0.5 max-w-[85%]">
-                    <div className="text-xs font-black text-rose-300">⚡ 다크나이트 에픽 예고편</div>
-                    <div className="text-[10px] text-zinc-300">고대비 느와르 + 808 서브우퍼 붐 + 텐션 라이저</div>
-                  </div>
-                  <span className="text-base text-rose-300 font-black">▶</span>
-                </button>
-                <button onClick={() => runMagicAction('blockbuster', 'A24_SANCTUARY_DOCU', magicSourceMode)} className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/80 via-stone-900 to-zinc-900 border border-emerald-500/40 text-white font-bold text-left flex items-center justify-between cursor-pointer">
-                  <div className="space-y-0.5 max-w-[85%]">
-                    <div className="text-xs font-black text-emerald-300">🕊️ A24 감성 필름 다큐</div>
-                    <div className="text-[10px] text-zinc-300">코닥 포트라 따뜻한 톤 + 35mm 소프트 그레인</div>
-                  </div>
-                  <span className="text-base text-emerald-300 font-black">▶</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="pt-2 border-t border-white/10 space-y-1.5">
-              <span className="text-[10px] font-mono text-zinc-400 font-bold block">INDIVIDUAL AI MACROS</span>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button onClick={() => { setShowMagicModal(false); handleAutoSilenceCut(); }} className="p-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-bold text-[11px] text-left cursor-pointer">✂️ 무음 구간 자동 점프컷</button>
-                <button onClick={() => { setShowMagicModal(false); handleAutoSequenceAllClips(); }} className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-[11px] text-left cursor-pointer">🎞️ 사진 전원 순차 나열</button>
-                <button onClick={() => runMagicAction('reframe')} className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-[11px] text-left cursor-pointer">📐 9:16 스마트 리프레이밍</button>
-                <button onClick={() => runMagicAction('beat')} className="p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-[11px] text-left cursor-pointer">🎵 10ms 비트 칼박 점프컷</button>
-              </div>
-            </div>
-
-            <button onClick={() => setShowMagicModal(false)} className="w-full py-2 text-zinc-400 hover:text-white text-xs font-bold cursor-pointer">창 닫기</button>
           </div>
         </div>
       )}

@@ -254,16 +254,16 @@ export default function DesktopLayout({
             9:16 프레임 {reelsFrameMode ? 'ON' : 'OFF'}
           </button>
 
-          <button onClick={handleMagicWandAutoEdit} className="px-3 py-1 rounded-lg bg-gradient-to-r from-[#C59B51] to-amber-600 text-black text-xs font-black cursor-pointer shadow-sm active:scale-95">
-            🪄 마법봉 AI 디렉터
+          <button onClick={handleMagicWandAutoEdit} className="px-3 py-1 rounded-lg bg-[#00E5FF]/15 hover:bg-[#00E5FF]/25 border border-[#00E5FF]/50 text-[#00E5FF] text-xs font-bold cursor-pointer shadow-sm active:scale-95">
+            Auto Edit
           </button>
 
           <button onClick={handleOpenDuckingModal} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${duckingSettings?.enabled ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-white/5 border-white/10 text-zinc-400'}`}>
-            🎛️ 오디오 더킹 {duckingSettings?.enabled ? 'ACTIVE' : 'OFF'}
+            오디오 더킹 {duckingSettings?.enabled ? 'ACTIVE' : 'OFF'}
           </button>
 
           <button onClick={() => setActiveInspectorTab('grid')} className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${activeInspectorTab === 'grid' ? 'bg-[#00E5FF] text-black border-[#00E5FF] font-black' : 'bg-sky-500/20 border-sky-500/40 text-[#00E5FF]'}`}>
-            📐 그리드 튜너
+            그리드 튜너
           </button>
 
           {typeof handleAutoSequenceAllClips === 'function' && (
@@ -286,7 +286,7 @@ export default function DesktopLayout({
           <button onClick={undo} disabled={historyIndex <= 0} className="w-7 h-7 rounded-lg bg-white/5 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer hover:bg-white/10">↶</button>
           <button onClick={redo} className="w-7 h-7 rounded-lg bg-white/5 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer hover:bg-white/10">↷</button>
           <button onClick={handleExport} className="ml-1 px-4 py-1.5 rounded-lg bg-[#00E5FF] hover:bg-[#00d0e8] text-black font-black text-xs tracking-wider shadow-sm active:scale-95 cursor-pointer">
-            영상 내보내기 💾
+            내보내기 (MP4)
           </button>
         </div>
       </header>
@@ -314,7 +314,7 @@ export default function DesktopLayout({
           <div className="flex-1 overflow-y-auto p-2.5 space-y-2 hide-scrollbar">
             {filteredMediaPool.length === 0 ? (
               <label className="h-48 border-2 border-dashed border-white/10 hover:border-zinc-500 rounded-2xl flex flex-col items-center justify-center text-center p-4 cursor-pointer bg-white/[0.01]">
-                <span className="text-2xl mb-1 text-zinc-400">📁</span>
+                <span className="text-xs font-mono text-[#00E5FF] mb-1.5 px-2 py-0.5 rounded bg-[#00E5FF]/10 border border-[#00E5FF]/30">IMPORT MEDIA</span>
                 <span className="text-xs font-bold text-zinc-300">미디어 파일 등록</span>
                 <span className="text-[11px] text-zinc-500 mt-0.5">영상, 사진, 음악 파일 선택</span>
                 <input ref={fileInputRef} type="file" accept="video/*,image/*,audio/*" multiple onChange={handleFileUpload} className="hidden" />
@@ -392,7 +392,7 @@ export default function DesktopLayout({
               <div className="bg-[#151821] p-3 rounded-xl border border-white/10 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-black uppercase tracking-wider text-zinc-300">
-                    {selectedClip.type === 'audio' ? '🎵 오디오 트랙 변경 (A)' : selectedClip.type === 'text' ? '💬 자막 트랙 변경 (T)' : '🎬 비디오/이미지 트랙 변경 (V)'}
+                    {selectedClip.type === 'audio' ? '오디오 트랙 (A)' : selectedClip.type === 'text' ? '자막 트랙 (T)' : '비디오 트랙 (V)'}
                   </span>
                   <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">현재: {currentTrackOfSelectedClip}</span>
                 </div>
@@ -418,7 +418,7 @@ export default function DesktopLayout({
                     {(selectedClip.type === 'video' || selectedClip.type === 'image') && (
                       <div className="bg-[#151821] p-3.5 rounded-xl border border-white/10 space-y-3">
                         <div className="flex items-center justify-between pb-1.5 border-b border-white/10">
-                          <span className="text-xs font-black text-white">📐 정밀 트랜스폼 · 키프레임</span>
+                          <span className="text-xs font-black text-white">TRANSFORM & KEYFRAME</span>
                           <select value={keyframeEasing} onChange={(e) => setKeyframeEasing(e.target.value)} className="bg-black border border-white/15 rounded px-1.5 py-0.5 text-[10px] font-mono text-[#00E5FF] outline-none cursor-pointer">
                             <option value="linear">Linear</option>
                             <option value="easeIn">Ease In</option>
@@ -481,7 +481,7 @@ export default function DesktopLayout({
                         {/* 클립별 다이내믹 펀치 줌 ON/OFF 토글 */}
                         <div className="flex items-center justify-between pt-2 border-t border-white/10">
                           <div>
-                            <span className="text-[11px] font-bold text-zinc-200 block">⚡ 다이내믹 펀치 줌 (3.6초)</span>
+                            <span className="text-[11px] font-bold text-zinc-200 block">다이내믹 펀치 줌 (3.6초)</span>
                             <span className="text-[9.5px] text-zinc-500">릴스 몰입용 주기적 1.18x 클로즈업</span>
                           </div>
                           <input
@@ -493,7 +493,7 @@ export default function DesktopLayout({
                         </div>
 
                         <button onClick={() => setShowMaskEditor(true)} className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[#00E5FF] font-black text-xs flex items-center justify-center gap-2 cursor-pointer">
-                          ✨ 스마트 마스크 펜툴 & 브러시 편집
+                          마스크 펜툴 · 브러시 편집
                         </button>
                       </div>
                     )}
@@ -515,22 +515,22 @@ export default function DesktopLayout({
       {/* 3. 하단 멀티트랙 타임라인 및 툴바 */}
       <div className="h-72 bg-[#0C0D11] flex flex-col shrink-0">
         <div className="h-9 px-3 border-b border-white/10 flex items-center bg-[#111317] gap-2 overflow-x-auto shrink-0">
-          <button onClick={splitClip} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold text-xs cursor-pointer">✂️ 분할 (B)</button>
+          <button onClick={splitClip} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold text-xs cursor-pointer">분할 (B)</button>
           <button onClick={() => deleteClip(selectedClipId)} disabled={!selectedClipId} className="px-2.5 py-1 rounded-lg bg-rose-950/60 border border-rose-800 text-rose-300 font-bold text-xs cursor-pointer disabled:opacity-30">삭제 (Del)</button>
           <span className="w-px h-3.5 bg-white/10 mx-0.5" />
 
           {typeof handleAutoSilenceCut === 'function' && (
             <button onClick={handleAutoSilenceCut} className="px-2.5 py-1 bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-rose-300 font-bold text-xs rounded-lg cursor-pointer" title="선택된 영상/오디오의 무음 구간을 자동으로 잘라내고 이어붙입니다">
-              ✂️ 무음 자동 컷
+              무음 자동 컷
             </button>
           )}
-          <button onClick={handleAutoBeatCut} className="px-2.5 py-1 bg-amber-950/60 hover:bg-amber-900 border border-amber-600 text-amber-300 font-bold text-xs rounded-lg cursor-pointer">🎵 비트 자동 컷팅</button>
+          <button onClick={handleAutoBeatCut} className="px-2.5 py-1 bg-amber-950/60 hover:bg-amber-900 border border-amber-600 text-amber-300 font-bold text-xs rounded-lg cursor-pointer">비트 컷팅</button>
           <button onClick={toggleMagnetic} className={`px-2.5 py-1 rounded-lg font-bold text-xs border cursor-pointer ${isMagnetic ? 'bg-[#00E5FF]/20 border-[#00E5FF] text-[#00E5FF]' : 'bg-white/5 border-white/10 text-zinc-400'}`}>자석 {isMagnetic ? 'ON' : 'OFF'}</button>
           <button onClick={handleAddText} className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-white font-bold text-xs cursor-pointer">+ 자막 / 성경</button>
           <button onClick={() => addAdjustmentLayer(playhead, 5)} className="px-2.5 py-1 rounded-lg bg-purple-950/60 hover:bg-purple-900 border border-purple-500/50 text-purple-300 font-bold text-xs cursor-pointer">+ 조정 레이어</button>
           <span className="w-px h-3.5 bg-white/10 mx-0.5" />
-          <button onClick={() => { if (mediaPool?.length > 0) applyGraceTemplate(mediaPool[0]); else alert('미디어를 먼저 등록하세요.'); }} className="px-2.5 py-1 bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-600 text-emerald-300 font-bold text-xs rounded-lg cursor-pointer">✨ 오늘의 은혜 템플릿</button>
-          <button onClick={() => setShowPrompter(true)} className="px-2.5 py-1 bg-rose-950/60 hover:bg-rose-900 border border-rose-700 text-rose-300 font-bold text-xs rounded-lg cursor-pointer">🎙️ 프롬프터</button>
+          <button onClick={() => { if (mediaPool?.length > 0) applyGraceTemplate(mediaPool[0]); else alert('미디어를 먼저 등록하세요.'); }} className="px-2.5 py-1 bg-emerald-950/60 hover:bg-emerald-900 border border-emerald-600 text-emerald-300 font-bold text-xs rounded-lg cursor-pointer">기본 템플릿</button>
+          <button onClick={() => setShowPrompter(true)} className="px-2.5 py-1 bg-rose-950/60 hover:bg-rose-900 border border-rose-700 text-rose-300 font-bold text-xs rounded-lg cursor-pointer">프롬프터</button>
         </div>
 
         <div className="flex-1 flex overflow-hidden">
