@@ -1,16 +1,16 @@
 // src/pages/JuboStudio.js
-// 해성 유치부 양면 주보 자동화 스튜디오 v7 (교회 고유 원본 디자인·공식 CI 100% 보존 + 초선명 벡터 표/텍스트 복원 + 출판 학습지 15종)
-// - 기존 저해상도 스캔 배경 완전 제거 -> 앞·뒤면 모든 선·표·타이포·하트·로고·시계 100% 초선명 벡터 재구축
-// - 고정 문구(표지 제목·표어·교역자/교사 명단·교회 주소·1·2부 예배 순서 항목·가정신앙교육 문구) 전체 편집·영구 저장 지원
-// - 만점왕·윙크 화풍 출판 일러스트 팩 19종(표지·새싹 마스코트 + 활동지 17장) 연동 및 15종 활동지(이모지 0개)
-// - 하나바이블 6과정 사진 자동 분석(원클릭) + 확장 가능 프리셋 + 무의존성 ISO/IEC 18004 QR SVG 엔진 + A4 가로 양면 인쇄
+// 해성 유치부 양면 주보 자동화 스튜디오 v8 (단일 완성 파일 · 6대 고도화 완료)
+// - 교회 공식 CI 로고 · 원본 겉면 디자인 · 원본 새싹 마스코트 100% 무손실 보존
+// - PC·모바일 완벽 대응 주일(일요일) 전용 스마트 캘린더 + 기준 월 연동
+// - 1·2부 예배 순서 '제목' 칸 넘침 완전 해결(퍼센트 colgroup + 자동 폰트/래핑) & 인쇄 고대비 보정
+// - 붓글씨 캘리그라피 생일 축하 카드(케이크·가랜드·풍선 벡터)
+// - 원본 한글(.hwp/.hwpx) 내장 이미지·텍스트 자동 추출 + IndexedDB 300DPI 영구 자산 업로드 센터
+// - 모바일 전용 편집/미리보기 전환 바 · 월간 섬김 명단 -> 예배 순서 1클릭 동기화 · 출판 학습지 15종
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Printer,
   RotateCcw,
-  Download,
-  Upload,
   Calendar,
   FileText,
   Users,
@@ -32,7 +32,13 @@ import {
   X,
   RefreshCw,
   Wand2,
-  Sliders
+  Sliders,
+  FolderUp,
+  FileUp,
+  ChevronLeft,
+  ChevronRight,
+  Edit3,
+  CheckCircle2
 } from 'lucide-react';
 
 const STORAGE_KEY = 'haesung_jubo_studio_v1';
@@ -2233,7 +2239,7 @@ function WordSearchSvg({ data }) {
 
 // =====================================================================
 // 6. 출판 학습지급(만점왕·윙크) 일러스트 팩 19종 + 고해상도 벡터 오버레이
-//    - 표지 일러스트(cover_jesus.png) + 새싹 마스코트(mascot_sprout.png)
+//    - 원본 새싹 마스코트(mascot_sprout.png) + 활동지 17장
 //    - 활동지 그림팩 17장 (미로 4 · 숨은그림 3 · 틀린그림 2세트 · 색칠 4 · 보드 2 · 빙고 1 · 액자 1)
 // =====================================================================
 const BULLETIN_ART_BASE = '/jubo';
@@ -2991,11 +2997,15 @@ function ActivitySheetRouter({ data, artOverrides, brokenKeys, onArtError }) {
 }
 
 // =====================================================================
-// 7. 기본 주보 데이터 (원본 고정 문구 포함 전체 편집 가능)
+
+// =====================================================================
+// 7. 기본 주보 데이터 (원본 고정 문구 + 생일 캘리그라피 포함 전체 편집 가능)
 // =====================================================================
 const DEFAULT_FIXED_CONFIG = {
   newsBannerTitle: '해성 유치부 소식',
   rosterTitleSuffix: '월 예배 섬김&생일 명단',
+  birthdayCalligraphy: '생일 축하해요!',
+  birthdayBlessing: '축복해요',
   coverTitle: '해성 유치부',
   coverMottoLine1: '표어: [r:사랑] 듬뿍! [b:은혜] 듬뿍!',
   coverMottoLine2: '[g:예수님을] 닮아가요!',
@@ -3095,7 +3105,871 @@ const DEFAULT_JUBO_DATA = {
 };
 
 // =====================================================================
-// 8. 100% 초선명 벡터 A4 가로 주보 마스터 (겉면/속면 — 300DPI 무손실 인쇄)
+// 8. IndexedDB 300DPI 영구 자산 저장소 + 무의존성 HWP(OLE2)/HWPX(ZIP) 원본 파서
+// =====================================================================
+const IDB_NAME = 'haesung_jubo_assets_v1';
+const IDB_STORE = 'assets';
+
+function openAssetDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadAllSavedAssets() {
+  try {
+    const db = await openAssetDb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const out = {};
+      const req = tx.objectStore(IDB_STORE).openCursor();
+      req.onsuccess = (e) => {
+        const cursor = e.target.result;
+        if (cursor) {
+          out[cursor.key] = cursor.value;
+          cursor.continue();
+        } else {
+          resolve(out);
+        }
+      };
+      req.onerror = () => resolve({});
+    });
+  } catch (_) {
+    return {};
+  }
+}
+
+async function savePersistedAsset(key, dataUrl) {
+  try {
+    const db = await openAssetDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(dataUrl, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
+}
+
+async function removePersistedAsset(key) {
+  try {
+    const db = await openAssetDb();
+    await new Promise((resolve) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (_) {}
+}
+
+async function inflateRawBytes(bytes) {
+  if (typeof DecompressionStream === 'undefined') return bytes;
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+}
+
+function detectImageMime(bytes) {
+  if (!bytes || bytes.length < 12) return null;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return 'image/gif';
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return 'image/bmp';
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45) return 'image/webp';
+  return null;
+}
+
+function bytesToDataUrl(bytes, mime) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(new Blob([bytes], { type: mime }));
+  });
+}
+
+function measureImageSize(dataUrl) {
+  return new Promise((resolve) => {
+    if (!dataUrl) {
+      resolve({ width: 0, height: 0 });
+      return;
+    }
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve({ width: 0, height: 0 });
+    img.src = dataUrl;
+  });
+}
+
+async function parseHwpxBuffer(buffer) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const decoder = new TextDecoder('utf-8');
+
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error('올바른 HWPX(ZIP) 구조가 아닙니다.');
+
+  const cdEntries = view.getUint16(eocdOffset + 10, true);
+  let pos = view.getUint32(eocdOffset + 16, true);
+  const images = [];
+  const texts = [];
+
+  for (let i = 0; i < cdEntries; i++) {
+    if (pos + 46 > bytes.length || view.getUint32(pos, true) !== 0x02014b50) break;
+    const method = view.getUint16(pos + 10, true);
+    const compSize = view.getUint32(pos + 20, true);
+    const nameLen = view.getUint16(pos + 28, true);
+    const extraLen = view.getUint16(pos + 30, true);
+    const commentLen = view.getUint16(pos + 32, true);
+    const localOffset = view.getUint32(pos + 42, true);
+    const name = decoder.decode(bytes.subarray(pos + 46, pos + 46 + nameLen));
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    const lower = name.toLowerCase();
+    const isBinImg = lower.startsWith('bindata/') || /\.(png|jpe?g|gif|bmp|webp)$/.test(lower);
+    const isSectionXml = lower.startsWith('contents/section') && lower.endsWith('.xml');
+    if (!isBinImg && !isSectionXml) continue;
+
+    if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) continue;
+    const lNameLen = view.getUint16(localOffset + 26, true);
+    const lExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+
+    let fileBytes = rawSlice;
+    if (method === 8) {
+      try { fileBytes = await inflateRawBytes(rawSlice); } catch (_) { continue; }
+    }
+
+    if (isBinImg) {
+      const mime = detectImageMime(fileBytes);
+      if (mime) {
+        const dataUrl = await bytesToDataUrl(fileBytes, mime);
+        const dim = await measureImageSize(dataUrl);
+        if (dim.width > 0) {
+          images.push({ name: name.split('/').pop(), dataUrl, width: dim.width, height: dim.height, sizeKB: Math.max(1, Math.round(fileBytes.length / 1024)) });
+        }
+      }
+    } else if (isSectionXml) {
+      const cleaned = decoder
+        .decode(fileBytes)
+        .replace(/<\/hp:p>/gi, '\n')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+        .replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (cleaned) texts.push(cleaned);
+    }
+  }
+
+  return { fileType: 'HWPX', images, extractedText: texts.join('\n\n') };
+}
+
+async function parseHwpOle2Buffer(buffer) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  const sectorSize = 1 << view.getUint16(30, true);
+  const miniSectorSize = 1 << view.getUint16(32, true);
+  const firstDirSector = view.getInt32(48, true);
+  const miniCutoff = view.getUint32(56, true);
+  const firstMiniFatSector = view.getInt32(60, true);
+  const firstDifatSector = view.getInt32(68, true);
+
+  const sectorOffset = (sec) => (sec + 1) * sectorSize;
+  const fatSectors = [];
+  for (let i = 0; i < 109; i++) {
+    const s = view.getInt32(76 + i * 4, true);
+    if (s >= 0) fatSectors.push(s);
+  }
+  let difatSec = firstDifatSector;
+  for (let g = 0; difatSec >= 0 && g < 128; g++) {
+    const off = sectorOffset(difatSec);
+    if (off + sectorSize > bytes.length) break;
+    const cnt = sectorSize / 4 - 1;
+    for (let i = 0; i < cnt; i++) {
+      const s = view.getInt32(off + i * 4, true);
+      if (s >= 0) fatSectors.push(s);
+    }
+    difatSec = view.getInt32(off + cnt * 4, true);
+  }
+
+  const fat = [];
+  fatSectors.forEach((sec) => {
+    const off = sectorOffset(sec);
+    if (off + sectorSize <= bytes.length) {
+      for (let i = 0; i < sectorSize / 4; i++) fat.push(view.getInt32(off + i * 4, true));
+    }
+  });
+
+  const readChain = (startSec, sizeLimit) => {
+    const chunks = [];
+    let cur = startSec, total = 0;
+    for (let g = 0; cur >= 0 && cur < fat.length && g < 100000; g++) {
+      const off = sectorOffset(cur);
+      if (off + sectorSize > bytes.length) break;
+      chunks.push(bytes.subarray(off, off + sectorSize));
+      total += sectorSize;
+      if (sizeLimit && total >= sizeLimit) break;
+      cur = fat[cur];
+    }
+    const out = new Uint8Array(sizeLimit ? Math.min(total, sizeLimit) : total);
+    let p = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      const len = Math.min(chunks[i].length, out.length - p);
+      if (len <= 0) break;
+      out.set(chunks[i].subarray(0, len), p);
+      p += len;
+    }
+    return out;
+  };
+
+  const dirBytes = readChain(firstDirSector);
+  const dirView = new DataView(dirBytes.buffer, dirBytes.byteOffset, dirBytes.byteLength);
+  const utf16 = new TextDecoder('utf-16le');
+  const entries = [];
+  for (let off = 0; off + 128 <= dirBytes.length; off += 128) {
+    const nameByteLen = dirView.getUint16(off + 64, true);
+    const type = dirBytes[off + 66];
+    if (type === 0 || nameByteLen < 2 || nameByteLen > 64) continue;
+    entries.push({
+      name: utf16.decode(dirBytes.subarray(off, off + nameByteLen - 2)),
+      type,
+      startSec: dirView.getInt32(off + 116, true),
+      size: dirView.getUint32(off + 120, true)
+    });
+  }
+
+  const rootEntry = entries.find((e) => e.type === 5);
+  const miniStream = rootEntry && rootEntry.startSec >= 0 ? readChain(rootEntry.startSec, rootEntry.size) : new Uint8Array(0);
+  const miniFatBytes = firstMiniFatSector >= 0 ? readChain(firstMiniFatSector) : new Uint8Array(0);
+  const miniFatView = new DataView(miniFatBytes.buffer, miniFatBytes.byteOffset, miniFatBytes.byteLength);
+  const miniFat = [];
+  for (let i = 0; i + 4 <= miniFatBytes.length; i += 4) miniFat.push(miniFatView.getInt32(i, true));
+
+  const readEntryStream = (entry) => {
+    if (entry.size === 0 || entry.startSec < 0) return new Uint8Array(0);
+    if (entry.size < miniCutoff && miniStream.length > 0) {
+      const out = new Uint8Array(entry.size);
+      let cur = entry.startSec, p = 0;
+      for (let g = 0; cur >= 0 && cur < miniFat.length && p < entry.size && g < 100000; g++) {
+        const off = cur * miniSectorSize;
+        const len = Math.min(miniSectorSize, entry.size - p, miniStream.length - off);
+        if (len <= 0) break;
+        out.set(miniStream.subarray(off, off + len), p);
+        p += len;
+        cur = miniFat[cur];
+      }
+      return out;
+    }
+    return readChain(entry.startSec, entry.size);
+  };
+
+  let extractedText = '';
+  const images = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.type !== 2) continue;
+    const lower = e.name.toLowerCase();
+    if (lower === 'prvtext') {
+      extractedText = utf16.decode(readEntryStream(e)).replace(/\u0000/g, '').trim();
+      continue;
+    }
+    if (/\.(png|jpe?g|gif|bmp|webp)$/.test(lower) || lower.startsWith('bin')) {
+      const raw = readEntryStream(e);
+      let candidate = raw;
+      let mime = detectImageMime(candidate);
+      if (!mime) {
+        try {
+          const inflated = await inflateRawBytes(raw);
+          const m2 = detectImageMime(inflated);
+          if (m2) { candidate = inflated; mime = m2; }
+        } catch (_) {}
+      }
+      if (mime) {
+        const dataUrl = await bytesToDataUrl(candidate, mime);
+        const dim = await measureImageSize(dataUrl);
+        if (dim.width > 0) {
+          images.push({ name: e.name, dataUrl, width: dim.width, height: dim.height, sizeKB: Math.max(1, Math.round(candidate.length / 1024)) });
+        }
+      }
+    }
+  }
+  return { fileType: 'HWP', images, extractedText };
+}
+
+async function parseOriginalHwpOrHwpx(file) {
+  const buffer = await file.arrayBuffer();
+  const sig = new Uint8Array(buffer, 0, Math.min(8, buffer.byteLength));
+  if (sig[0] === 0x50 && sig[1] === 0x4b && sig[2] === 0x03 && sig[3] === 0x04) return parseHwpxBuffer(buffer);
+  if (sig[0] === 0xd0 && sig[1] === 0xcf && sig[2] === 0x11 && sig[3] === 0xe0) return parseHwpOle2Buffer(buffer);
+  throw new Error('지원하지 않는 파일 형식입니다. .hwp 또는 .hwpx 파일을 선택해 주세요.');
+}
+
+// =====================================================================
+// 9. 내장 UI 컴포넌트: 주일 전용 날짜 선택기 / 캘리그라피 생일 카드 / HWP 업로드 모달
+// =====================================================================
+const CALENDAR_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+function getNearestSunday(base = new Date()) {
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  const day = d.getDay();
+  d.setDate(d.getDate() + (day === 0 ? 0 : 7 - day));
+  return d;
+}
+
+function parseJuboDate(dateStr) {
+  const m = String(dateStr || '').match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
+  if (m) {
+    const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (!Number.isNaN(dt.getTime())) return dt;
+  }
+  return getNearestSunday(new Date());
+}
+
+function formatJuboDate(dt) {
+  return `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')}.`;
+}
+
+function SundayDatePicker({ dateStr, month, onChangeDate, onChangeMonth }) {
+  const selectedDate = useMemo(() => parseJuboDate(dateStr), [dateStr]);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [viewYear, setViewYear] = useState(selectedDate.getFullYear());
+  const [viewMonth, setViewMonth] = useState(selectedDate.getMonth());
+
+  const applyDate = (dt) => {
+    onChangeDate(formatJuboDate(dt), String(dt.getMonth() + 1));
+    setViewYear(dt.getFullYear());
+    setViewMonth(dt.getMonth());
+  };
+
+  const shiftWeek = (deltaWeeks) => {
+    applyDate(new Date(selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate() + deltaWeeks * 7));
+  };
+
+  const jumpThisSunday = () => {
+    applyDate(getNearestSunday(new Date()));
+    setCalendarOpen(false);
+  };
+
+  const stepMonth = (delta) => {
+    const cur = Number(month) || selectedDate.getMonth() + 1;
+    let nxt = cur + delta;
+    if (nxt < 1) nxt = 12;
+    if (nxt > 12) nxt = 1;
+    onChangeMonth(String(nxt));
+  };
+
+  const moveCalendarMonth = (delta) => {
+    const dt = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(dt.getFullYear());
+    setViewMonth(dt.getMonth());
+  };
+
+  const calendarCells = useMemo(() => {
+    const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < firstDay; i++) cells.push(null);
+    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(viewYear, viewMonth, d));
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  const today = new Date();
+  const isSameDay = (a, b) =>
+    a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const weekdayLabel = CALENDAR_WEEKDAYS[selectedDate.getDay()] || '일';
+
+  return (
+    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-black text-slate-600">표지 날짜 · 기준 월</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={jumpThisSunday}
+            className="px-2 py-0.5 rounded-md bg-[#F0F7EA] hover:bg-[#E1EFD5] border border-[#C2D7AE] text-[#2D5016] text-[10.5px] font-bold cursor-pointer"
+          >
+            이번 주일
+          </button>
+          <button
+            type="button"
+            onClick={() => setManualOpen((v) => !v)}
+            className={`px-2 py-0.5 rounded-md border text-[10.5px] font-bold flex items-center gap-0.5 cursor-pointer ${
+              manualOpen ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <Edit3 className="w-2.5 h-2.5" />
+            직접 입력
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <div className="sm:col-span-8 flex items-center bg-white border border-slate-200 rounded-xl p-1 gap-1 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => shiftWeek(-1)}
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 active:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
+            title="지난 주 (-7일)"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setViewYear(selectedDate.getFullYear());
+              setViewMonth(selectedDate.getMonth());
+              setCalendarOpen((v) => !v);
+            }}
+            className={`flex-1 min-w-0 h-8 px-2 rounded-lg flex items-center justify-center gap-1.5 text-[12.5px] font-black transition-colors cursor-pointer ${
+              calendarOpen ? 'bg-[#3F6B22] text-white' : 'hover:bg-emerald-50 text-slate-800'
+            }`}
+          >
+            <Calendar className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{dateStr || formatJuboDate(selectedDate)}</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded-full shrink-0 font-bold leading-none ${
+                calendarOpen
+                  ? 'bg-white/20 text-white'
+                  : selectedDate.getDay() === 0
+                  ? 'bg-[#EAF4E1] text-[#3F6B22]'
+                  : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              {selectedDate.getDay() === 0 ? '주일' : `${weekdayLabel}요일`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => shiftWeek(1)}
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 active:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 cursor-pointer"
+            title="다음 주 (+7일)"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="sm:col-span-4 flex items-center justify-between bg-white border border-slate-200 rounded-xl p-1 shadow-2xs">
+          <button
+            type="button"
+            onClick={() => stepMonth(-1)}
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+            title="이전 달"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <span className="text-[12.5px] font-black text-slate-800 select-none">{month || selectedDate.getMonth() + 1}월</span>
+          <button
+            type="button"
+            onClick={() => stepMonth(1)}
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 text-slate-600 flex items-center justify-center cursor-pointer"
+            title="다음 달"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {manualOpen && (
+        <div className="flex items-center gap-1.5 pt-0.5">
+          <input
+            type="text"
+            value={dateStr}
+            onChange={(e) => onChangeDate(e.target.value, null)}
+            placeholder="예: 2026.12.25."
+            className="flex-1 px-2.5 py-1.5 rounded-lg text-[12px] bg-white border border-slate-200 focus:border-emerald-600 outline-none font-bold text-slate-800"
+          />
+          <input
+            type="text"
+            value={month}
+            onChange={(e) => onChangeMonth(e.target.value.replace(/[^0-9]/g, '').slice(0, 2))}
+            placeholder="월"
+            className="w-14 px-2 py-1.5 rounded-lg text-[12px] text-center bg-white border border-slate-200 focus:border-emerald-600 outline-none font-bold text-slate-800"
+          />
+        </div>
+      )}
+
+      {calendarOpen && (
+        <div className="p-2.5 rounded-xl bg-white border border-[#C2D7AE] shadow-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <button type="button" onClick={() => moveCalendarMonth(-1)} className="w-7 h-7 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer">
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-[12.5px] font-black text-slate-800">{viewYear}년 {viewMonth + 1}월</span>
+            <button type="button" onClick={() => moveCalendarMonth(1)} className="w-7 h-7 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer">
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10.5px] font-black">
+            {CALENDAR_WEEKDAYS.map((w, i) => (
+              <div key={w} className={`py-1 ${i === 0 ? 'text-[#3F6B22]' : i === 6 ? 'text-blue-600' : 'text-slate-400'}`}>
+                {w}
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1">
+            {calendarCells.map((dt, idx) => {
+              if (!dt) return <div key={`empty_${idx}`} className="h-8" />;
+              const isSun = dt.getDay() === 0;
+              const isSel = isSameDay(dt, selectedDate);
+              const isToday = isSameDay(dt, today);
+              return (
+                <button
+                  key={dt.toISOString()}
+                  type="button"
+                  onClick={() => {
+                    applyDate(dt);
+                    setCalendarOpen(false);
+                  }}
+                  className={`h-8 rounded-lg text-[11.5px] font-bold flex items-center justify-center cursor-pointer transition-colors ${
+                    isSel
+                      ? 'bg-[#3F6B22] text-white font-black shadow-2xs'
+                      : isSun
+                      ? 'bg-[#F0F7EA] text-[#2D5016] font-black hover:bg-[#DFECCF]'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  } ${isToday && !isSel ? 'ring-1 ring-[#3F6B22]' : ''}`}
+                >
+                  {dt.getDate()}
+                </button>
+              );
+            })}
+          </div>
+          <div className="text-[10px] text-slate-400 text-center">연두색 칸이 주일(일요일)입니다. 날짜 선택 시 기준 월이 자동 변경됩니다.</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingText }) {
+  const names = String(birthdays || '').trim() || '축하해요!';
+  const nameFontSize = names.length <= 6 ? 13.6 : names.length <= 14 ? 12.2 : 10.6;
+
+  return (
+    <div
+      style={{
+        marginTop: 5,
+        width: '100%',
+        height: 64,
+        borderRadius: 11,
+        border: '1.4px solid #8EAE70',
+        background: 'linear-gradient(135deg, #FFFDF7 0%, #FFF7E5 52%, #FFFBF2 100%)',
+        position: 'relative',
+        overflow: 'hidden',
+        boxSizing: 'border-box',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: '4px 10px'
+      }}
+    >
+      <div style={{ position: 'absolute', inset: 3, borderRadius: 8, border: '1px dashed #E5BE6A', pointerEvents: 'none' }} />
+
+      {/* 상단 좌·우 파스텔 가랜드 */}
+      <svg width="392" height="16" viewBox="0 0 392 16" style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: 16, pointerEvents: 'none' }}>
+        <path d="M4 2 Q52 14 104 2" fill="none" stroke="#C7B28E" strokeWidth="1" />
+        <polygon points="18,5 28,7 22,13" fill="#F48C72" />
+        <polygon points="36,8 46,9 41,15" fill="#F6C84C" />
+        <polygon points="55,9 65,8 60,15" fill="#8DB56E" />
+        <polygon points="74,7 84,5 80,13" fill="#7CC4EA" />
+        <path d="M288 2 Q340 14 388 2" fill="none" stroke="#C7B28E" strokeWidth="1" />
+        <polygon points="308,5 318,7 312,13" fill="#7CC4EA" />
+        <polygon points="327,8 337,9 332,15" fill="#8DB56E" />
+        <polygon points="346,9 356,8 351,15" fill="#F6C84C" />
+        <polygon points="365,7 375,5 371,13" fill="#F48C72" />
+      </svg>
+
+      {/* 좌측: 벡터 생일 케이크 & 촛불 */}
+      <svg width="42" height="44" viewBox="0 0 48 50" style={{ flexShrink: 0, position: 'relative', zIndex: 2, marginTop: 4 }}>
+        <ellipse cx="24" cy="43" rx="18" ry="3.4" fill="#F3E5C8" stroke="#9A7D56" strokeWidth="1.2" />
+        <rect x="10" y="29" width="28" height="13" rx="3" fill="#FDE68A" stroke="#785636" strokeWidth="1.4" />
+        <path d="M10 34 Q14 37 18 34 T26 34 T34 34 T38 34" fill="none" stroke="#F472B6" strokeWidth="2.2" strokeLinecap="round" />
+        <rect x="14" y="20" width="20" height="10" rx="2.8" fill="#FFFDF7" stroke="#785636" strokeWidth="1.4" />
+        <path d="M14 23 Q17 26.5 20 23 T26 23 T32 23 L34 23" fill="none" stroke="#FB7185" strokeWidth="2.1" strokeLinecap="round" />
+        <rect x="22.3" y="10" width="3.4" height="10" rx="1.2" fill="#60A5FA" stroke="#785636" strokeWidth="1.1" />
+        <path d="M24 3 C26.6 6.2 26.6 9 24 10 C21.4 9 21.4 6.2 24 3 Z" fill="#FACC15" stroke="#EA580C" strokeWidth="1.1" />
+        <circle cx="24" cy="7.5" r="1.2" fill="#FFFBEB" />
+        <path d="M8 14 L9.2 16.5 L12 17 L9.2 17.8 L8 20.5 L6.8 17.8 L4 17 L6.8 16.5 Z" fill="#F59E0B" />
+      </svg>
+
+      {/* 중앙: 붓글씨 캘리그라피 + 이달의 생일자 이름 */}
+      <div style={{ flex: 1, minWidth: 0, textAlign: 'center', position: 'relative', zIndex: 2, padding: '0 4px' }}>
+        <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+          <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
+            <path d="M6 1 L7.2 4.5 L11 6 L7.2 7.5 L6 11 L4.8 7.5 L1 6 L4.8 4.5 Z" fill="#F59E0B" />
+          </svg>
+          <span
+            style={{
+              fontFamily: "'Nanum Brush Script', 'Gaegu', 'Nanum Pen Script', cursive",
+              fontSize: 21,
+              fontWeight: 700,
+              lineHeight: 1,
+              color: '#D94F3D',
+              letterSpacing: '0.03em',
+              textShadow: '0 1px 0 rgba(255,255,255,0.9)'
+            }}
+          >
+            {calligraphyText || '생일 축하해요!'}
+          </span>
+          <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
+            <path d="M6 1 L7.2 4.5 L11 6 L7.2 7.5 L6 11 L4.8 7.5 L1 6 L4.8 4.5 Z" fill="#F59E0B" />
+          </svg>
+        </div>
+
+        <svg width="124" height="5" viewBox="0 0 124 5" style={{ display: 'block', margin: '0 auto 3px' }}>
+          <path d="M4 3.2 Q62 0.2 120 3.2" fill="none" stroke="#E5A93B" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
+        </svg>
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'nowrap' }}>
+          <span style={{ backgroundColor: '#6B953F', color: '#FFFFFF', fontSize: 9.6, fontWeight: 900, padding: '2px 7px', borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}>
+            {month}월 생일자
+          </span>
+          <span style={{ fontSize: nameFontSize, fontWeight: 900, color: '#1F2937', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {names}
+          </span>
+          {names.length <= 8 && blessingText && (
+            <span style={{ fontSize: 9.2, fontWeight: 800, color: '#9A6B32', whiteSpace: 'nowrap', flexShrink: 0 }}>
+              · {blessingText}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 우측: 파스텔 풍선 & 하트 */}
+      <svg width="38" height="44" viewBox="0 0 44 50" style={{ flexShrink: 0, position: 'relative', zIndex: 2, marginTop: 4 }}>
+        <path d="M15 27 Q13 36 18 45" fill="none" stroke="#A78B71" strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M29 29 Q31 38 25 46" fill="none" stroke="#A78B71" strokeWidth="1.2" strokeLinecap="round" />
+        <ellipse cx="15" cy="17" rx="9" ry="10.5" fill="#FDA4AF" stroke="#785636" strokeWidth="1.3" />
+        <path d="M11 12 Q12 10 14 10.5" fill="none" stroke="#FFFFFF" strokeWidth="1.8" strokeLinecap="round" opacity="0.85" />
+        <polygon points="15,27 13,29.5 17,29.5" fill="#FB7185" />
+        <ellipse cx="29" cy="20" rx="8.2" ry="9.6" fill="#A7E07B" stroke="#785636" strokeWidth="1.3" />
+        <path d="M25.5 15.5 Q26.5 13.8 28.2 14.2" fill="none" stroke="#FFFFFF" strokeWidth="1.7" strokeLinecap="round" opacity="0.85" />
+        <polygon points="29,29.3 27.2,31.6 30.8,31.6" fill="#7AC143" />
+        <path d="M36 9 C36 9 32.5 6.8 32.5 4.8 C32.5 3.6 33.4 2.8 34.4 2.8 C35.1 2.8 35.7 3.2 36 3.8 C36.3 3.2 36.9 2.8 37.6 2.8 C38.6 2.8 39.5 3.6 39.5 4.8 C39.5 6.8 36 9 36 9 Z" fill="#F43F5E" />
+      </svg>
+    </div>
+  );
+}
+
+function OriginalAssetModal({ open, onClose, outerBg, logoSrc, mascotSrc, onApplySlot, onResetSlot, onBatchUploadActivities, onToast }) {
+  const [parsing, setParsing] = useState(false);
+  const [parseResult, setParseResult] = useState(null);
+  const [parseError, setParseError] = useState('');
+  const [resInfo, setResInfo] = useState({ outer: null, logo: null, mascot: null });
+
+  const hwpInputRef = useRef(null);
+  const outerInputRef = useRef(null);
+  const logoInputRef = useRef(null);
+  const mascotInputRef = useRef(null);
+  const batchInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    Promise.all([measureImageSize(outerBg), measureImageSize(logoSrc), measureImageSize(mascotSrc)]).then(([outer, logo, mascot]) => {
+      if (alive) setResInfo({ outer, logo, mascot });
+    });
+    return () => { alive = false; };
+  }, [open, outerBg, logoSrc, mascotSrc]);
+
+  if (!open) return null;
+
+  const handleHwpFile = async (file) => {
+    if (!file) return;
+    setParsing(true);
+    setParseError('');
+    setParseResult(null);
+    try {
+      const result = await parseOriginalHwpOrHwpx(file);
+      setParseResult({ ...result, fileName: file.name });
+      onToast(
+        result.images.length > 0
+          ? `${result.fileType} 원본에서 고화질 이미지 ${result.images.length}장을 추출했습니다!`
+          : `${result.fileType} 분석 완료 (내장 비트맵 이미지 없음)`
+      );
+    } catch (err) {
+      setParseError(err.message || 'HWP 분석 중 오류가 발생했습니다.');
+    } finally {
+      setParsing(false);
+    }
+  };
+
+  const handleSingleImageUpload = (file, slotKey, slotLabel) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      await onApplySlot(slotKey, ev.target.result);
+      onToast(`${slotLabel} 고화질 원본이 영구 저장되었습니다.`);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const qualityBadge = (dim, hdThreshold) => {
+    if (!dim || !dim.width) return { label: '확인 중', cls: 'bg-slate-100 text-slate-500' };
+    return dim.width >= hdThreshold
+      ? { label: `${dim.width}×${dim.height} · 300DPI급`, cls: 'bg-emerald-50 text-emerald-700 border border-emerald-200' }
+      : { label: `${dim.width}×${dim.height} · 표준`, cls: 'bg-amber-50 text-amber-700 border border-amber-200' };
+  };
+
+  const slots = [
+    { key: 'jubo_outer_master', label: '겉면 원본 마스터 (4·1면)', desc: '표지·어린이 일러스트 배경 (2048×1448 이상 권장)', preview: outerBg, dim: resInfo.outer, hdMin: 1800, ref: outerInputRef },
+    { key: 'haesung_official_logo', label: '해성교회 공식 CI 로고', desc: '원본 PNG 또는 SVG (절대 변형 없음)', preview: logoSrc, dim: resInfo.logo, hdMin: 500, ref: logoInputRef },
+    { key: 'mascot_sprout', label: '따라쓰기 원본 마스코트', desc: '하나바이블 새싹 캐릭터 원본 PNG/SVG', preview: mascotSrc, dim: resInfo.mascot, hdMin: 260, ref: mascotInputRef }
+  ];
+
+  return (
+    <div onClick={onClose} className="fixed inset-0 z-[320] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[680px] max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        <div className="shrink-0 px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/70">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-[#EAF4E1] border border-[#C2D7AE] text-[#3F6B22] flex items-center justify-center shrink-0">
+              <FolderUp className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-[13.5px] font-black text-slate-900 truncate">원본 HWP · 고화질 마스터 업로드 센터</h2>
+              <p className="text-[10.5px] text-slate-500 truncate">한글(.hwp/.hwpx) 내장 그림 자동 추출 · IndexedDB 300DPI 영구 보관</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-slate-200/70 text-slate-500 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className="p-3.5 rounded-xl bg-[#F4F8F0] border border-[#C2D7AE] space-y-2.5">
+            <input ref={hwpInputRef} type="file" accept=".hwp,.hwpx" onChange={(e) => { handleHwpFile(e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-[12px] font-black text-[#2D5016]">1. 한글 원본 파일 (.hwp / .hwpx) 바로 올리기</div>
+                <div className="text-[10.5px] text-slate-600 mt-0.5">원본 문서 안에 내장된 고화질 PNG/JPG 그림과 텍스트를 자동으로 꺼냅니다.</div>
+              </div>
+              <button type="button" onClick={() => hwpInputRef.current?.click()} disabled={parsing} className="px-3 py-2 rounded-lg bg-[#3F6B22] hover:bg-[#32571A] text-white text-[11.5px] font-black flex items-center gap-1.5 cursor-pointer shrink-0">
+                {parsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
+                {parsing ? '원본 분석 중...' : 'HWP / HWPX 선택'}
+              </button>
+            </div>
+
+            {parseError && <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">{parseError}</div>}
+
+            {parseResult && (
+              <div className="p-3 rounded-xl bg-white border border-[#C2D7AE] space-y-3">
+                <div className="text-[11px] font-black text-slate-700">
+                  추출 완료: {parseResult.fileName} ({parseResult.fileType}) — 원본 이미지 {parseResult.images.length}장
+                </div>
+                {parseResult.images.length > 0 ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[240px] overflow-y-auto pr-1">
+                    {parseResult.images.map((img, idx) => (
+                      <div key={idx} className="p-2 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <img src={img.dataUrl} alt={img.name} className="w-14 h-14 rounded-lg object-contain bg-white border border-slate-200 shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[11px] font-black text-slate-800 truncate">{img.name}</div>
+                            <div className="text-[10px] font-mono text-emerald-700 font-bold">{img.width}×{img.height}px ({img.sizeKB}KB)</div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {[
+                            { k: 'jubo_outer_master', t: '겉면 적용' },
+                            { k: 'haesung_official_logo', t: '로고 적용' },
+                            { k: 'mascot_sprout', t: '마스코트' }
+                          ].map((btn) => (
+                            <button
+                              key={btn.k}
+                              type="button"
+                              onClick={async () => { await onApplySlot(btn.k, img.dataUrl); onToast(`[${img.name}] → ${btn.t} 완료!`); }}
+                              className="py-1 px-1.5 rounded-md bg-white hover:bg-[#3F6B22] hover:text-white border border-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer transition-colors"
+                            >
+                              {btn.t}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-slate-600 bg-amber-50 border border-amber-200 rounded-lg p-2.5 leading-relaxed">
+                    그림이 한글 전용 벡터(WMF/EMF) 또는 암호화 형식입니다. 한글에서 <b>[다른 이름으로 저장 → HWPX]</b> 또는 <b>[그림으로 저장(PNG 300DPI)]</b> 후 아래 슬롯에 올려주세요.
+                  </div>
+                )}
+
+                {parseResult.extractedText && (
+                  <textarea readOnly rows={3} value={parseResult.extractedText} className="w-full p-2 rounded-lg text-[10.5px] bg-slate-50 border border-slate-200 text-slate-700 resize-none" />
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-[12px] font-black text-slate-800 flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5 text-[#3F6B22]" />
+              <span>2. 핵심 원본 이미지 고화질 교체 (300DPI 인쇄용)</span>
+            </div>
+            {slots.map((s) => {
+              const badge = qualityBadge(s.dim, s.hdMin);
+              return (
+                <div key={s.key} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3">
+                  <input ref={s.ref} type="file" accept="image/*,.svg" onChange={(e) => { handleSingleImageUpload(e.target.files?.[0], s.key, s.label); e.target.value = ''; }} className="hidden" />
+                  <div className="w-16 h-12 rounded-lg bg-white border border-slate-200 overflow-hidden flex items-center justify-center shrink-0">
+                    {s.preview ? <img src={s.preview} alt={s.label} className="w-full h-full object-contain" /> : <ImageIcon className="w-4 h-4 text-slate-300" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11.5px] font-black text-slate-800">{s.label}</span>
+                      <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-mono font-bold ${badge.cls}`}>{badge.label}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5 truncate">{s.desc}</div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button type="button" onClick={() => s.ref.current?.click()} className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-[#3F6B22] hover:text-white border border-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer">교체</button>
+                    <button type="button" onClick={() => onResetSlot(s.key, s.label)} className="p-1.5 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-slate-500 hover:text-rose-600 cursor-pointer" title="기본 원본으로 복원">
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="p-3 rounded-xl bg-white border border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[11.5px] font-black text-slate-800">3. 활동지 고화질 그림팩 일괄 불러오기</div>
+              <div className="text-[10px] text-slate-500">미로·숨은그림·틀린그림·색칠·보드·빙고 PNG를 한꺼번에 선택하세요.</div>
+            </div>
+            <input ref={batchInputRef} type="file" accept="image/*" multiple onChange={(e) => { onBatchUploadActivities(e.target.files); e.target.value = ''; }} className="hidden" />
+            <button type="button" onClick={() => batchInputRef.current?.click()} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0">
+              <Check className="w-3.5 h-3.5" /> 여러 장 선택
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// 10. 100% 초선명 벡터 A4 가로 주보 마스터 (겉면/속면 — 300DPI 무손실 인쇄)
 // =====================================================================
 function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
   const fontFamily = "'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
@@ -3103,44 +3977,33 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
   const resolvedLogo = logoSrc || OFFICIAL_HAESUNG_LOGO_URL;
 
   return (
-    <div
-      style={{
-        width: 1024,
-        height: 724,
-        position: 'relative',
-        overflow: 'hidden',
-        backgroundColor: '#FFFFFF',
-        fontFamily
-      }}
-    >
-      {/* 1) 해성 유치부 원본 고유 디자인 마스터 100% 보존 (어린이 캐릭터·표지 타이틀·사과나무·예수님·동물 일러스트) */}
-      <img
-        src={bgSrc}
-        alt="해성 유치부 주보 겉면 원본 마스터"
-        style={{ width: 1024, height: 724, display: 'block', objectFit: 'fill', userSelect: 'none' }}
-      />
+    <div style={{ width: 1024, height: 724, position: 'relative', overflow: 'hidden', backgroundColor: '#FFFFFF', fontFamily }}>
+      {/* 1) 해성 유치부 원본 고유 디자인 마스터 100% 보존 */}
+      <img src={bgSrc} alt="해성 유치부 주보 겉면 원본 마스터" style={{ width: 1024, height: 724, display: 'block', objectFit: 'fill', userSelect: 'none' }} />
 
-      {/* 2) 우측 상단 표지 날짜 (원본 녹색 박스 정중앙) */}
+      {/* 2) 우측 상단 표지 날짜 (녹색 박스 픽셀 정중앙: 712, 42, 120×30) */}
       <div
         style={{
           position: 'absolute',
-          left: 711,
-          top: 40,
-          width: 121,
-          height: 33,
+          left: 712,
+          top: 42,
+          width: 120,
+          height: 30,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 17.5,
+          fontSize: (data.dateStr || '').length > 11 ? 14.5 : 17.2,
           fontWeight: 900,
           letterSpacing: '0.02em',
-          color: '#4F7A28'
+          color: '#4F7A28',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden'
         }}
       >
         {data.dateStr}
       </div>
 
-      {/* 3) 좌측 상단 해성 유치부 소식 (원본 흰색 카드 내부) */}
+      {/* 3) 좌측 상단 해성 유치부 소식 */}
       <div
         style={{
           position: 'absolute',
@@ -3167,18 +4030,18 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
         ))}
       </div>
 
-      {/* 4) 좌측 중단 월간 섬김&생일 명단 타이틀 (원본 연두 배지 정중앙) */}
+      {/* 4) 좌측 중단 월간 섬김&생일 명단 타이틀 (배지 정중앙) */}
       <div
         style={{
           position: 'absolute',
-          left: 168,
-          top: 414,
-          width: 188,
-          height: 23,
+          left: 158,
+          top: 407,
+          width: 196,
+          height: 36,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 12.8,
+          fontSize: 13,
           fontWeight: 900,
           color: '#18181B',
           letterSpacing: '-0.02em'
@@ -3187,7 +4050,7 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
         {data.month}{fx.rosterTitleSuffix}
       </div>
 
-      {/* 5) 좌측 하단 섬김 표 & 생일자 박스 (기존 깨지고 잘린 선을 100% 초선명 벡터로 칼복원) */}
+      {/* 5) 좌측 하단 섬김 표 + 캘리그라피 생일 축하 카드 */}
       <div
         style={{
           position: 'absolute',
@@ -3196,7 +4059,7 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
           width: 396,
           height: 197,
           backgroundColor: '#FFFFFF',
-          padding: '2px 2px 3px',
+          padding: '1px 2px 2px',
           boxSizing: 'border-box',
           display: 'flex',
           flexDirection: 'column',
@@ -3209,34 +4072,25 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
             borderCollapse: 'collapse',
             tableLayout: 'fixed',
             border: '1.3px solid #7E9F5E',
-            fontSize: 11,
+            fontSize: 10.8,
             fontWeight: 800,
-            color: '#18181B'
+            color: '#18181B',
+            boxSizing: 'border-box'
           }}
         >
           <colgroup>
-            <col style={{ width: '26px' }} />
-            <col style={{ width: '49px' }} />
-            <col style={{ width: '47px' }} />
-            <col style={{ width: '49px' }} />
-            <col style={{ width: '123px' }} />
-            <col style={{ width: '49px' }} />
-            <col style={{ width: '49px' }} />
+            <col style={{ width: '6%' }} />
+            <col style={{ width: '11.5%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '35.5%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '12%' }} />
           </colgroup>
           <thead>
-            <tr style={{ backgroundColor: '#C2D7AE', height: 24 }}>
+            <tr style={{ backgroundColor: '#C2D7AE', height: 23 }}>
               {['주', '사회', '찬양', '기도', '2부 순서(행사)', '헌금', '청소'].map((h) => (
-                <th
-                  key={h}
-                  style={{
-                    border: '1px solid #8EAE70',
-                    textAlign: 'center',
-                    fontWeight: 900,
-                    fontSize: 10.8,
-                    color: '#18181B',
-                    padding: '1px'
-                  }}
-                >
+                <th key={h} style={{ border: '1px solid #8EAE70', textAlign: 'center', fontWeight: 900, fontSize: 10.6, color: '#18181B', padding: '1px' }}>
                   {h}
                 </th>
               ))}
@@ -3244,29 +4098,21 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
           </thead>
           <tbody>
             {(data.rosterRows || []).slice(0, 4).map((row, rIdx) => (
-              <tr key={rIdx} style={{ height: 25.5 }}>
+              <tr key={rIdx} style={{ height: 25 }}>
                 <td style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 900 }}>{row.week}</td>
-                {rIdx === 0 && (
-                  <td rowSpan={4} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800 }}>
-                    {data.rosterPresider}
-                  </td>
-                )}
-                {rIdx === 0 && (
-                  <td rowSpan={4} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800 }}>
-                    {data.rosterPraise}
-                  </td>
-                )}
+                {rIdx === 0 && <td rowSpan={4} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>{data.rosterPresider}</td>}
+                {rIdx === 0 && <td rowSpan={4} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>{data.rosterPraise}</td>}
                 <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.prayer}</td>
                 <td
                   style={{
                     border: '1px solid #CFDDC2',
                     textAlign: 'center',
-                    fontSize: (row.activity || '').length > 13 ? 9.5 : 10.6,
+                    fontSize: (row.activity || '').length > 14 ? 9.4 : 10.4,
+                    lineHeight: 1.15,
                     letterSpacing: '-0.04em',
-                    padding: '0 2px',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis'
+                    padding: '0 3px',
+                    wordBreak: 'keep-all',
+                    overflow: 'hidden'
                   }}
                 >
                   {row.activity}
@@ -3278,25 +4124,12 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
           </tbody>
         </table>
 
-        {/* 생일자 박스 (원본 잘림 선 완전 복원) */}
-        <div
-          style={{
-            marginTop: 7,
-            marginLeft: 32,
-            marginRight: 32,
-            height: 54,
-            border: '1.3px solid #7E9F5E',
-            backgroundColor: '#FFFFFF',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 13.2,
-            fontWeight: 900,
-            color: '#18181B'
-          }}
-        >
-          {data.month}월 생일자 : {data.birthdays}
-        </div>
+        <BirthdayCelebrationBox
+          month={data.month}
+          birthdays={data.birthdays}
+          calligraphyText={fx.birthdayCalligraphy}
+          blessingText={fx.birthdayBlessing}
+        />
       </div>
 
       {/* 6) 우측 하단 해성교회 공식 로고(원본 그대로) + 초선명 교사 명단 + 주소/예배시간 */}
@@ -3316,44 +4149,10 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
         }}
       >
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', minHeight: 0 }}>
-          {/* 좌측: 진짜 해성교회 공식 CI 로고 (원본 100% 보존, 절대 변형 없음) */}
-          <div
-            style={{
-              width: 210,
-              height: '100%',
-              borderRight: '1.2px solid #8EAE70',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '6px 8px',
-              boxSizing: 'border-box',
-              backgroundColor: '#FFFFFF'
-            }}
-          >
-            <img
-              src={resolvedLogo}
-              alt="대한예수교장로회 해성교회 공식 로고"
-              style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block', userSelect: 'none' }}
-            />
+          <div style={{ width: 210, height: '100%', borderRight: '1.2px solid #8EAE70', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '6px 8px', boxSizing: 'border-box', backgroundColor: '#FFFFFF' }}>
+            <img src={resolvedLogo} alt="대한예수교장로회 해성교회 공식 로고" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block', userSelect: 'none' }} />
           </div>
-
-          {/* 우측: 교역자 · 교사 명단 (고정 정보 탭에서 수정 가능 · 초선명 벡터) */}
-          <div
-            style={{
-              flex: 1,
-              height: '100%',
-              padding: '5px 10px',
-              boxSizing: 'border-box',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              fontSize: 10.2,
-              fontWeight: 800,
-              color: '#111827',
-              lineHeight: 1.54,
-              letterSpacing: '-0.01em'
-            }}
-          >
+          <div style={{ flex: 1, height: '100%', padding: '5px 10px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'center', fontSize: 10.2, fontWeight: 800, color: '#111827', lineHeight: 1.54, letterSpacing: '-0.01em' }}>
             {(fx.staffLines || []).map((ln, idx) => (
               <div key={idx} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {ln}
@@ -3361,23 +4160,7 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
             ))}
           </div>
         </div>
-
-        {/* 최하단 주소 & 유치부 예배 안내 연두 띠 (원본 색상 #E1EBD6 동일 · 초선명 벡터) */}
-        <div
-          style={{
-            height: 43,
-            backgroundColor: '#E1EBD6',
-            borderTop: '1.2px dashed #9AB77E',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 10.6,
-            fontWeight: 900,
-            color: '#111827',
-            lineHeight: 1.42
-          }}
-        >
+        <div style={{ height: 43, backgroundColor: '#E1EBD6', borderTop: '1.2px dashed #9AB77E', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontSize: 10.6, fontWeight: 900, color: '#111827', lineHeight: 1.42 }}>
           <div>{fx.churchAddress}</div>
           <div>{fx.worshipTimeInfo}</div>
         </div>
@@ -3386,268 +4169,180 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
   );
 }
 
-// 속면(2·3면) 100% 벡터 마스터 (흔들리는 선/깨지는 글자 0%)
+// 속면(2·3면) 100% 벡터 마스터 (제목 칸 넘침 0% + 고대비 인쇄 최적화)
 function InnerBulletinSheet({ data, artOverrides, brokenKeys, onArtError }) {
   const fontFamily = "'Pretendard', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif";
   const fx = { ...DEFAULT_FIXED_CONFIG, ...(data.fixed || {}) };
   const ol = { ...DEFAULT_FIXED_CONFIG.orderLabels, ...(fx.orderLabels || {}) };
 
-  const DottedLeader = ({ text, bold = false }) => (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', padding: '0 6px', boxSizing: 'border-box', gap: 6 }}>
-      <div style={{ flex: 1, borderBottom: '1.8px dotted #64748B', height: 1, minWidth: 10 }} />
+  const titleLen = (data.sermonTitle || '').length;
+  const titleFontSize = titleLen <= 18 ? 11.4 : titleLen <= 26 ? 10.4 : 9.5;
+  const verseLen = (data.sermonVerse || '').length;
+
+  const DottedLeader = ({ text, bold = false, fontSize, allowWrap = false }) => (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minWidth: 0, padding: '0 5px', boxSizing: 'border-box', gap: 5, overflow: 'hidden' }}>
+      <div style={{ flex: '1 1 8px', minWidth: 6, borderBottom: '1.6px dotted #64748B', height: 1 }} />
       {text && (
-        <span style={{ fontWeight: bold ? 900 : 800, color: '#18181B', whiteSpace: 'nowrap', fontSize: bold ? 11.8 : 11.4 }}>
+        <span
+          style={{
+            fontWeight: bold ? 900 : 800,
+            color: '#18181B',
+            fontSize: fontSize || (bold ? 11.4 : 11.0),
+            lineHeight: 1.22,
+            textAlign: 'center',
+            whiteSpace: allowWrap ? 'normal' : 'nowrap',
+            wordBreak: 'keep-all',
+            overflow: 'hidden',
+            textOverflow: allowWrap ? 'clip' : 'ellipsis',
+            maxWidth: allowWrap ? '84%' : '86%'
+          }}
+        >
           {text}
         </span>
       )}
-      {text && <div style={{ flex: 1, borderBottom: '1.8px dotted #64748B', height: 1, minWidth: 10 }} />}
+      {text && <div style={{ flex: '1 1 8px', minWidth: 6, borderBottom: '1.6px dotted #64748B', height: 1 }} />}
     </div>
   );
 
   const cellBorder = '1px solid #D5E2C8';
 
   return (
-    <div
-      style={{
-        width: 1024,
-        height: 724,
-        position: 'relative',
-        overflow: 'hidden',
-        backgroundColor: '#FFFFFF',
-        fontFamily,
-        display: 'flex',
-        flexDirection: 'column',
-        boxSizing: 'border-box'
-      }}
-    >
-      {/* 상단 2분할 컬러 리본 배너 (보라 / 연두 — 100% 초선명 벡터) */}
-      <div style={{ width: 1024, height: 54, display: 'flex', flexShrink: 0, position: 'relative' }}>
-        <div
-          style={{
-            width: 508,
-            height: 54,
-            backgroundColor: '#CCB0D0',
-            display: 'flex',
-            alignItems: 'center',
-            paddingLeft: 32,
-            boxSizing: 'border-box',
-            borderBottom: '3px dotted rgba(255,255,255,0.85)'
-          }}
-        >
+    <div style={{ width: 1024, height: 724, position: 'relative', overflow: 'hidden', backgroundColor: '#FFFFFF', fontFamily, display: 'flex', flexDirection: 'column', boxSizing: 'border-box' }}>
+      <div style={{ width: 1024, height: 54, display: 'flex', flexShrink: 0 }}>
+        <div style={{ width: 508, height: 54, backgroundColor: '#CCB0D0', display: 'flex', alignItems: 'center', paddingLeft: 32, boxSizing: 'border-box', borderBottom: '3px dotted rgba(255,255,255,0.85)' }}>
           <span style={{ fontSize: 20, fontWeight: 900, color: '#FFFFFF', letterSpacing: '0.02em', textShadow: '0 1px 2px rgba(74,40,84,0.18)' }}>
             {fx.innerLeftBanner}
           </span>
         </div>
-        <div
-          style={{
-            width: 516,
-            height: 54,
-            backgroundColor: '#A3CD6B',
-            display: 'flex',
-            alignItems: 'center',
-            paddingLeft: 32,
-            boxSizing: 'border-box',
-            borderBottom: '3px dotted rgba(255,255,255,0.85)'
-          }}
-        >
+        <div style={{ width: 516, height: 54, backgroundColor: '#A3CD6B', display: 'flex', alignItems: 'center', paddingLeft: 32, boxSizing: 'border-box', borderBottom: '3px dotted rgba(255,255,255,0.85)' }}>
           <span style={{ fontSize: 20, fontWeight: 900, color: '#FFFFFF', letterSpacing: '0.02em' }}>
             {renderHighlightedText(fx.innerRightBanner, { o: '#E65100', y: '#FFF176', g: '#1B5E20' })}
           </span>
         </div>
       </div>
 
-      {/* 본문 좌(2면)·우(3면) 2단 영역 */}
       <div style={{ flex: 1, display: 'flex', width: 1024, boxSizing: 'border-box' }}>
-        {/* ==================== 좌측 2면: 1·2부 예배 순서 + 가정신앙교육 ==================== */}
+        {/* 좌측 2면: 1·2부 예배 순서 + 가정신앙교육 */}
         <div style={{ width: 512, padding: '14px 24px 16px 28px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-          {/* 1부·2부 예배 순서 초선명 벡터 테이블 */}
-          <table
-            style={{
-              width: '100%',
-              borderCollapse: 'collapse',
-              tableLayout: 'fixed',
-              border: '1.6px solid #82A65D',
-              fontSize: 11.4,
-              fontWeight: 800,
-              color: '#18181B'
-            }}
-          >
+          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', border: '1.6px solid #82A65D', fontSize: 11.2, fontWeight: 800, color: '#18181B', boxSizing: 'border-box' }}>
             <colgroup>
-              <col style={{ width: '106px' }} />
-              <col style={{ width: '246px' }} />
-              <col style={{ width: '108px' }} />
+              <col style={{ width: '23%' }} />
+              <col style={{ width: '53%' }} />
+              <col style={{ width: '24%' }} />
             </colgroup>
             <tbody>
-              {/* <1부 순서> 헤더 */}
               <tr style={{ backgroundColor: '#C2D7AE', height: 28 }}>
-                <td style={{ paddingLeft: 10, fontSize: 12.6, fontWeight: 900, borderBottom: '1.2px solid #82A65D' }}>
-                  {fx.part1Header}
-                </td>
-                <td colSpan={2} style={{ textAlign: 'right', paddingRight: 10, fontSize: 11.8, fontWeight: 900, borderBottom: '1.2px solid #82A65D' }}>
+                <td style={{ paddingLeft: 10, fontSize: 12.4, fontWeight: 900, color: '#1E3A18', borderBottom: '1.2px solid #82A65D' }}>{fx.part1Header}</td>
+                <td colSpan={2} style={{ textAlign: 'right', paddingRight: 10, fontSize: 11.6, fontWeight: 900, color: '#1E3A18', borderBottom: '1.2px solid #82A65D', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   사회: {data.worshipPresider}
                 </td>
               </tr>
-
-              {/* 찬양과 경배 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.praise}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader /></td>
-                <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{data.praiseLeader}</td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
+                <td style={{ borderBottom: cellBorder, textAlign: 'center', padding: '0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.praiseLeader}</td>
               </tr>
-
-              {/* 예배선언 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.call}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader text={data.callToWorship} /></td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader text={data.callToWorship} /></td>
                 <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{data.callToWorshipWho}</td>
               </tr>
-
-              {/* 예배해요 */}
               <tr style={{ height: 23 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.worship}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader /></td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
                 <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{ol.together}</td>
               </tr>
-
-              {/* 신앙을 고백해요 */}
               <tr style={{ height: 23 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.creed}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader text={ol.creedMid} /></td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader text={ol.creedMid} /></td>
                 <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{ol.together}</td>
               </tr>
-
-              {/* 찬송을 드려요 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.themeSong}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, textAlign: 'center', fontWeight: 800 }}>{data.themeSongTitle}</td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, textAlign: 'center', fontWeight: 800, padding: '0 4px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.themeSongTitle}</td>
                 <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{ol.together}</td>
               </tr>
-
-              {/* 기도를 드려요 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.prayer}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader /></td>
-                <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{data.prayerPerson}</td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
+                <td style={{ borderBottom: cellBorder, textAlign: 'center', padding: '0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.prayerPerson}</td>
               </tr>
-
-              {/* 오늘의 말씀 */}
-              <tr style={{ height: 42 }}>
+              <tr style={{ height: 40 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.sermon}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader text={data.sermonVerse} bold={true} /></td>
-                <td style={{ borderBottom: cellBorder, textAlign: 'center', fontWeight: 900 }}>{data.preacher}</td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}>
+                  <DottedLeader text={data.sermonVerse} bold={true} fontSize={verseLen > 14 ? 10.4 : 11.4} />
+                </td>
+                <td style={{ borderBottom: cellBorder, textAlign: 'center', fontWeight: 900, padding: '0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.preacher}</td>
               </tr>
-
-              {/* 제목 */}
-              <tr style={{ height: 25 }}>
+              <tr style={{ height: titleLen > 24 ? 32 : 26 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.title}</td>
-                <td colSpan={2} style={{ borderBottom: cellBorder, textAlign: 'center' }}>
-                  <DottedLeader text={data.sermonTitle} bold={true} />
+                <td colSpan={2} style={{ borderBottom: cellBorder, padding: '2px 4px', overflow: 'hidden' }}>
+                  <DottedLeader text={data.sermonTitle} bold={true} fontSize={titleFontSize} allowWrap={titleLen > 24} />
                 </td>
               </tr>
-
-              {/* 헌금을 드려요 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.offering}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader /></td>
-                <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{data.offeringKid}</td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
+                <td style={{ borderBottom: cellBorder, textAlign: 'center', padding: '0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.offeringKid}</td>
               </tr>
-
-              {/* 주기도문 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: '1.4px solid #82A65D', borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.lordsPrayer}</td>
-                <td style={{ borderBottom: '1.4px solid #82A65D', borderRight: cellBorder }}><DottedLeader /></td>
+                <td style={{ borderBottom: '1.4px solid #82A65D', borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
                 <td style={{ borderBottom: '1.4px solid #82A65D', textAlign: 'center' }}>{ol.together}</td>
               </tr>
 
-              {/* <2부 순서> 헤더 */}
               <tr style={{ backgroundColor: '#C2D7AE', height: 27 }}>
-                <td colSpan={3} style={{ paddingLeft: 10, fontSize: 12.6, fontWeight: 900, borderBottom: '1.2px solid #82A65D' }}>
-                  {fx.part2Header}
-                </td>
+                <td colSpan={3} style={{ paddingLeft: 10, fontSize: 12.4, fontWeight: 900, color: '#1E3A18', borderBottom: '1.2px solid #82A65D' }}>{fx.part2Header}</td>
               </tr>
-
-              {/* 표어를 외쳐요 */}
               <tr style={{ height: 24 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.motto}</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader /></td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
                 <td style={{ borderBottom: cellBorder, textAlign: 'center' }}>{ol.mottoWho}</td>
               </tr>
-
-              {/* 이달 암송 챈트 */}
-              <tr style={{ height: 27 }}>
+              <tr style={{ height: 26 }}>
                 <td style={{ borderBottom: cellBorder, borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{data.month}월 암송 챈트</td>
-                <td style={{ borderBottom: cellBorder, borderRight: cellBorder }}><DottedLeader text={data.chantVerse} /></td>
-                <td rowSpan={2} style={{ textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>{data.part2Teacher}</td>
+                <td style={{ borderBottom: cellBorder, borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader text={data.chantVerse} /></td>
+                <td rowSpan={2} style={{ textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7', padding: '0 3px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.part2Teacher}</td>
               </tr>
-
-              {/* 알려 드려요 */}
-              <tr style={{ height: 27 }}>
+              <tr style={{ height: 26 }}>
                 <td style={{ borderRight: cellBorder, paddingLeft: 10, fontWeight: 900 }}>{ol.notice}</td>
-                <td style={{ borderRight: cellBorder }}><DottedLeader /></td>
+                <td style={{ borderRight: cellBorder, overflow: 'hidden' }}><DottedLeader /></td>
               </tr>
             </tbody>
           </table>
 
-          {/* 하단: 말씀과 행함!! 가정신앙교육 7일 하트 체크 카드 (100% 벡터) */}
-          <div style={{ marginTop: 12, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <div
-              style={{
-                position: 'relative',
-                zIndex: 2,
-                marginBottom: -14,
-                backgroundColor: '#6B953F',
-                borderRadius: 999,
-                padding: '6px 26px',
-                fontSize: 16.5,
-                fontWeight: 900,
-                color: '#FFFFFF',
-                letterSpacing: '0.01em',
-                boxShadow: '0 2px 5px rgba(0,0,0,0.08)'
-              }}
-            >
-              {renderHighlightedText(fx.homeEduTitle, { r: '#B91C1C', b: '#1E3A8A' }, { textShadow: '0 0 2px rgba(255,255,255,0.5)' })}
+          <div style={{ marginTop: 10, position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+            <div style={{ position: 'relative', zIndex: 2, marginBottom: -14, backgroundColor: '#6B953F', borderRadius: 999, padding: '5px 24px', fontSize: 16, fontWeight: 900, color: '#FFFFFF', letterSpacing: '0.01em', boxShadow: '0 2px 5px rgba(0,0,0,0.08)' }}>
+              {renderHighlightedText(
+                fx.homeEduTitle,
+                { r: '#DC2626', b: '#1D4ED8' },
+                { textShadow: '-1px 0 #FFFFFF, 1px 0 #FFFFFF, 0 -1px #FFFFFF, 0 1px #FFFFFF' }
+              )}
             </div>
 
-            <div
-              style={{
-                width: '100%',
-                backgroundColor: '#F5EFF7',
-                borderRadius: 14,
-                border: '1.3px solid #E2D4E8',
-                padding: '22px 14px 12px',
-                boxSizing: 'border-box',
-                textAlign: 'center'
-              }}
-            >
-              <div style={{ fontSize: 11.2, lineHeight: 1.44, fontWeight: 900, color: '#18181B', marginBottom: 10 }}>
+            <div style={{ width: '100%', backgroundColor: '#F5EFF7', borderRadius: 14, border: '1.3px solid #E2D4E8', padding: '21px 14px 11px', boxSizing: 'border-box', textAlign: 'center' }}>
+              <div style={{ fontSize: 11.1, lineHeight: 1.44, fontWeight: 900, color: '#18181B', marginBottom: 9 }}>
                 <div>하루 한 번씩 &quot;{data.month}월 주제 찬양&quot;, &quot;{data.month}월 암송 말씀&quot;, &quot;부모님과 성경읽기&quot;</div>
                 <div>{fx.homeEduLine2}</div>
-                <div style={{ fontSize: 10.4, color: '#3F3F46' }}>{fx.homeEduLine3}</div>
+                <div style={{ fontSize: 10.3, color: '#3F3F46' }}>{fx.homeEduLine3}</div>
               </div>
 
-              {/* 7일 하트 체크 테이블 (초선명 벡터 SVG 하트 7개) */}
               <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', backgroundColor: '#FFFFFF', border: '1.4px solid #8BAE68' }}>
                 <thead>
                   <tr style={{ backgroundColor: '#C2D7AE', height: 22 }}>
-                    {['주일', '월', '화', '수', '목', '금', '토'].map((day) => (
-                      <th key={day} style={{ border: '1px solid #96B577', fontSize: 11.2, fontWeight: 900, color: '#FFFFFF', textShadow: '0 1px 1px rgba(0,0,0,0.12)' }}>
+                    {['주일', '월', '화', '수', '목', '금', '토'].map((day, dIdx) => (
+                      <th key={day} style={{ border: '1px solid #96B577', fontSize: 11.2, fontWeight: 900, color: dIdx === 0 ? '#991B1B' : '#1E3A18' }}>
                         {day}
                       </th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  <tr style={{ height: 50 }}>
+                  <tr style={{ height: 48 }}>
                     {['주일', '월', '화', '수', '목', '금', '토'].map((day) => (
                       <td key={day} style={{ border: '1px solid #BFD2AC', textAlign: 'center', verticalAlign: 'middle', padding: 3 }}>
-                        <svg width="34" height="32" viewBox="0 0 36 34" shapeRendering="geometricPrecision" style={{ display: 'inline-block', verticalAlign: 'middle' }}>
-                          <path
-                            d="M18 30.5 C18 30.5 4 21.6 4 12.2 C4 7.4 7.8 4 12.2 4 C14.9 4 17 5.5 18 7.5 C19 5.5 21.1 4 23.8 4 C28.2 4 32 7.4 32 12.2 C32 21.6 18 30.5 18 30.5 Z"
-                            fill="#FFFFFF"
-                            stroke="#F4B400"
-                            strokeWidth="2.8"
-                            strokeLinejoin="round"
-                          />
+                        <svg width="32" height="30" viewBox="0 0 36 34" shapeRendering="geometricPrecision" style={{ display: 'inline-block', verticalAlign: 'middle' }}>
+                          <path d="M18 30.5 C18 30.5 4 21.6 4 12.2 C4 7.4 7.8 4 12.2 4 C14.9 4 17 5.5 18 7.5 C19 5.5 21.1 4 23.8 4 C28.2 4 32 7.4 32 12.2 C32 21.6 18 30.5 18 30.5 Z" fill="#FFFFFF" stroke="#F4B400" strokeWidth="2.8" strokeLinejoin="round" />
                         </svg>
                       </td>
                     ))}
@@ -3658,53 +4353,49 @@ function InnerBulletinSheet({ data, artOverrides, brokenKeys, onArtError }) {
           </div>
         </div>
 
-        {/* 중앙 접는 선 */}
         <div style={{ width: 0, borderLeft: '1px dashed #E2E8F0', height: '100%' }} />
 
-        {/* ==================== 우측 3면: 가정 활동지 + 월간 찬양·암송 QR ==================== */}
+        {/* 우측 3면: 가정 활동지 + 월간 찬양·암송 QR */}
         <div style={{ width: 512, padding: '14px 20px 16px 15px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-          {/* 상단 활동지 영역 (477×424) */}
           <div style={{ width: 477, height: 424, backgroundColor: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
             {data.activityMode === 'custom' && data.customActivityImage ? (
               <img src={data.customActivityImage} alt="활동지 도안" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
             ) : (
-              <ActivitySheetRouter
-                data={data}
-                artOverrides={artOverrides}
-                brokenKeys={brokenKeys}
-                onArtError={onArtError}
-              />
+              <ActivitySheetRouter data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={onArtError} />
             )}
           </div>
 
-          {/* 하단 월간 주제 찬양 & 암송 말씀 QR 카드 (100% 초선명 벡터 테두리) */}
           <div style={{ width: 477, height: 194, border: '1.6px solid #82A65D', display: 'flex', flexDirection: 'column', overflow: 'hidden', backgroundColor: '#FFFFFF' }}>
             <div style={{ height: 26, backgroundColor: '#C2D7AE', borderBottom: '1.2px solid #82A65D', display: 'flex' }}>
-              <div style={{ width: 268, borderRight: '1px solid #96B577', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.6, fontWeight: 900, color: '#FFFFFF', textShadow: '0 1px 1px rgba(0,0,0,0.12)' }}>
+              <div style={{ width: 268, borderRight: '1px solid #96B577', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.2, fontWeight: 900, color: '#1E3A18' }}>
                 {data.month}월 주제 찬양
               </div>
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.6, fontWeight: 900, color: '#FFFFFF', textShadow: '0 1px 1px rgba(0,0,0,0.12)' }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12.2, fontWeight: 900, color: '#1E3A18' }}>
                 {data.month}월 암송 말씀
               </div>
             </div>
 
             <div style={{ flex: 1, display: 'flex' }}>
-              {/* 주제 찬양 가사 + QR */}
               <div style={{ width: 268, borderRight: '1px solid #D5E2C8', padding: '6px 8px', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#18181B' }}>
                   <div style={{ fontSize: 9.4, lineHeight: 1.34, fontWeight: 700, whiteSpace: 'pre-wrap' }}>{data.songLyrics}</div>
                   {data.songFooter && <div style={{ marginTop: 4, fontSize: 10.2, fontWeight: 900 }}>{data.songFooter}</div>}
                 </div>
-                <QrSvg value={data.songQrUrl} size={58} />
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                  <QrSvg value={data.songQrUrl} size={56} />
+                  <span style={{ fontSize: 8.2, fontWeight: 900, color: '#4D7C0F' }}>찬양 듣기</span>
+                </div>
               </div>
 
-              {/* 암송 말씀 + QR */}
               <div style={{ flex: 1, padding: '6px 8px', boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', color: '#18181B' }}>
                   <div style={{ fontSize: 10.8, lineHeight: 1.46, fontWeight: 800, whiteSpace: 'pre-wrap', wordBreak: 'keep-all' }}>{data.verseText}</div>
                   {data.verseRef && <div style={{ marginTop: 8, fontSize: 10.6, fontWeight: 900 }}>{data.verseRef}</div>}
                 </div>
-                <QrSvg value={data.verseQrUrl} size={54} />
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                  <QrSvg value={data.verseQrUrl} size={52} />
+                  <span style={{ fontSize: 8.2, fontWeight: 900, color: '#4D7C0F' }}>챈트 듣기</span>
+                </div>
               </div>
             </div>
           </div>
@@ -3734,9 +4425,9 @@ function ScaledSheetPreview({ children, label }) {
   return (
     <div className="space-y-1.5">
       {label && (
-        <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 px-0.5">
-          <span>{label}</span>
-          <span className="font-mono text-[10px] text-slate-400">100% Vector · A4 Landscape 297×210mm</span>
+        <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 px-0.5 gap-2">
+          <span className="truncate">{label}</span>
+          <span className="font-mono text-[10px] text-slate-400 shrink-0">300DPI · A4 Landscape</span>
         </div>
       )}
       <div ref={hostRef} style={{ height: Math.round(724 * scale) }} className="w-full relative overflow-hidden rounded-xl border border-slate-200/90 shadow-md bg-white">
@@ -3746,24 +4437,25 @@ function ScaledSheetPreview({ children, label }) {
   );
 }
 
-
 // =====================================================================
-// 9. 메인 주보 자동화 스튜디오 (5탭 · 고정 문구 전체 편집 · 100% 벡터 300DPI 출력)
+// 11. 메인 주보 자동화 스튜디오 (5탭 · 모바일 반응형 · HWP 업로드 · 300DPI 출력)
 // =====================================================================
 function mergeBulletinData(saved) {
   const s = saved && typeof saved === 'object' ? saved : {};
-  const fixedMerged = {
-    ...DEFAULT_FIXED_CONFIG,
-    ...(s.fixed || {}),
-    orderLabels: {
-      ...DEFAULT_FIXED_CONFIG.orderLabels,
-      ...((s.fixed && s.fixed.orderLabels) || {})
-    }
-  };
+  const rawFixed = { ...DEFAULT_FIXED_CONFIG, ...(s.fixed || {}) };
+  if (rawFixed.innerRightBanner === '[o:가정에서] [g:함께] 해봐요!') {
+    rawFixed.innerRightBanner = DEFAULT_FIXED_CONFIG.innerRightBanner;
+  }
   return {
     ...DEFAULT_JUBO_DATA,
     ...s,
-    fixed: fixedMerged
+    fixed: {
+      ...rawFixed,
+      orderLabels: {
+        ...DEFAULT_FIXED_CONFIG.orderLabels,
+        ...((s.fixed && s.fixed.orderLabels) || {})
+      }
+    }
   };
 }
 
@@ -3791,14 +4483,15 @@ export default function JuboStudio({ isDarkMode }) {
   const [outerMissing, setOuterMissing] = useState(false);
   const [artOverrides, setArtOverrides] = useState({});
   const [brokenKeys, setBrokenKeys] = useState({});
-  const [editorTab, setEditorTab] = useState('weekly'); // 'weekly' | 'activity' | 'news' | 'monthly' | 'fixed'
+  const [editorTab, setEditorTab] = useState('weekly');
   const [previewMode, setPreviewMode] = useState('both');
+  const [mobilePane, setMobilePane] = useState('editor'); // 모바일: 'editor' | 'preview'
   const [savedNotice, setSavedNotice] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
-  // 공과 사진 자동 분석 & AI 연결 모달
   const [isAnalyzingPhoto, setIsAnalyzingPhoto] = useState(false);
   const [showHelperModal, setShowHelperModal] = useState(false);
+  const [showAssetModal, setShowAssetModal] = useState(false);
   const [pendingPhotoName, setPendingPhotoName] = useState('');
   const [pasteBoxText, setPasteBoxText] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState(() => {
@@ -3810,11 +4503,29 @@ export default function JuboStudio({ isDarkMode }) {
   });
   const [selectedPresetId, setSelectedPresetId] = useState(INITIAL_HANA6_PRESETS[0].id);
 
-  const jsonInputRef = useRef(null);
   const lessonPhotoInputRef = useRef(null);
   const activityImgRef = useRef(null);
   const packUploadRef = useRef(null);
   const outerImgRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    loadAllSavedAssets().then((saved) => {
+      if (!alive || !saved) return;
+      if (saved.jubo_outer_master) {
+        setOuterBg(saved.jubo_outer_master);
+        setOuterMissing(false);
+      }
+      const nextOv = {};
+      Object.entries(saved).forEach(([k, v]) => {
+        if (k !== 'jubo_outer_master' && v) nextOv[k] = v;
+      });
+      if (Object.keys(nextOv).length > 0) {
+        setArtOverrides((prev) => ({ ...prev, ...nextOv }));
+      }
+    });
+    return () => { alive = false; };
+  }, []);
 
   useEffect(() => {
     const img = new Image();
@@ -3854,6 +4565,31 @@ export default function JuboStudio({ isDarkMode }) {
     setBrokenKeys((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   };
 
+  const handleApplyAssetSlot = async (slotKey, dataUrl) => {
+    await savePersistedAsset(slotKey, dataUrl);
+    if (slotKey === 'jubo_outer_master') {
+      setOuterBg(dataUrl);
+      setOuterMissing(false);
+    } else {
+      setArtOverrides((prev) => ({ ...prev, [slotKey]: dataUrl }));
+      setBrokenKeys((prev) => ({ ...prev, [slotKey]: false }));
+    }
+  };
+
+  const handleResetAssetSlot = async (slotKey, slotLabel) => {
+    await removePersistedAsset(slotKey);
+    if (slotKey === 'jubo_outer_master') {
+      setOuterBg(OUTER_MASTER_URL);
+    } else {
+      setArtOverrides((prev) => {
+        const next = { ...prev };
+        delete next[slotKey];
+        return next;
+      });
+    }
+    showToast(`${slotLabel}을(를) 기본 내장 원본으로 복원했습니다.`);
+  };
+
   const handleBatchUploadArtPack = (fileList) => {
     if (!fileList || fileList.length === 0) return;
     const files = Array.from(fileList);
@@ -3863,13 +4599,16 @@ export default function JuboStudio({ isDarkMode }) {
     files.forEach((file) => {
       const lower = file.name.toLowerCase();
       if (lower.includes('jubo_outer_master')) {
-        setOuterBg(URL.createObjectURL(file));
-        setOuterMissing(false);
+        const reader = new FileReader();
+        reader.onload = (ev) => handleApplyAssetSlot('jubo_outer_master', ev.target.result);
+        reader.readAsDataURL(file);
         matched += 1;
         return;
       }
       if (lower.includes('haesung_official_logo')) {
-        nextOverrides.haesung_official_logo = URL.createObjectURL(file);
+        const reader = new FileReader();
+        reader.onload = (ev) => handleApplyAssetSlot('haesung_official_logo', ev.target.result);
+        reader.readAsDataURL(file);
         matched += 1;
         return;
       }
@@ -3880,13 +4619,16 @@ export default function JuboStudio({ isDarkMode }) {
         const [key] = matchedEntry;
         nextOverrides[key] = URL.createObjectURL(file);
         clearedBroken[key] = false;
+        const reader = new FileReader();
+        reader.onload = (ev) => savePersistedAsset(key, ev.target.result);
+        reader.readAsDataURL(file);
         matched += 1;
       }
     });
     if (matched > 0) {
       setArtOverrides((prev) => ({ ...prev, ...nextOverrides }));
       setBrokenKeys((prev) => ({ ...prev, ...clearedBroken }));
-      showToast(`고해상도 일러스트 ${matched}장을 바로 불러왔습니다!`);
+      showToast(`고해상도 일러스트 ${matched}장을 영구 반영했습니다!`);
     } else {
       showToast('파일명이 일치하는 그림을 찾지 못했습니다 (예: jubo_outer_master.png, maze_whale.png)');
     }
@@ -3916,11 +4658,20 @@ export default function JuboStudio({ isDarkMode }) {
     }));
   };
 
-  const handleDatePickerChange = (e) => {
-    const iso = e.target.value;
-    if (!iso) return;
-    const [y, m, d] = iso.split('-');
-    setData((prev) => ({ ...prev, dateStr: `${y}.${m}.${d}.`, month: String(Number(m)) }));
+  const applyRosterWeekToWorship = (row) => {
+    const withTitle = (name, suffix) => {
+      const clean = String(name || '').trim();
+      if (!clean) return '';
+      return /(선생님|전도사|목사|집사|권사|어린이)$/.test(clean) ? clean : `${clean} ${suffix}`;
+    };
+    setData((prev) => ({
+      ...prev,
+      worshipPresider: withTitle(prev.rosterPresider, '선생님') || prev.worshipPresider,
+      praiseLeader: withTitle(prev.rosterPraise, '선생님') || prev.praiseLeader,
+      prayerPerson: withTitle(row.prayer, '선생님') || prev.prayerPerson,
+      offeringKid: withTitle(row.offering, '어린이') || prev.offeringKid
+    }));
+    showToast(`${row.week}주차 섬김 명단을 예배 순서에 반영했습니다!`);
   };
 
   const applyPresetToBulletin = (preset) => {
@@ -4140,32 +4891,6 @@ export default function JuboStudio({ isDarkMode }) {
     reader.readAsDataURL(file);
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `haesung_jubo_${data.dateStr.replace(/\./g, '') || 'backup'}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
-  };
-
-  const handleImportJson = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        setData(mergeBulletinData(JSON.parse(ev.target.result)));
-        showToast('백업 파일을 불러왔습니다.');
-      } catch (_) {
-        alert('올바른 주보 백업 파일이 아닙니다.');
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
   const handlePrint = () => {
     if (data.showActivityAnswer) {
       setData((prev) => ({ ...prev, showActivityAnswer: false }));
@@ -4185,6 +4910,7 @@ export default function JuboStudio({ isDarkMode }) {
   return (
     <div className="w-full h-full flex flex-col bg-[#F6F7F9] text-slate-800 overflow-hidden relative">
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Nanum+Brush+Script&display=swap');
         @media print {
           @page { size: A4 landscape; margin: 0; }
           html, body, #root { width: 297mm !important; height: auto !important; min-height: 0 !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; background: #FFFFFF !important; }
@@ -4213,28 +4939,40 @@ export default function JuboStudio({ isDarkMode }) {
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="text-[13.5px] font-black text-slate-900 truncate">해성 유치부 주보 스튜디오</h1>
               <span className="hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F7EA] text-[#3F6B22] border border-[#D4E6C5] shrink-0">
-                {savedNotice ? <><Check className="w-3 h-3" /> 저장됨</> : '100% 벡터 무손실'}
+                {savedNotice ? <><Check className="w-3 h-3" /> 저장됨</> : '원본 보존 · 300DPI'}
               </span>
             </div>
-            <p className="text-[10.5px] text-slate-400 truncate">초선명 300DPI 벡터 마스터 · 출판 학습지 15종 · 고정 문구 자유 편집</p>
+            <p className="text-[10.5px] text-slate-400 truncate">교회 공식 CI 보존 · HWP 원본 지원 · 출판 학습지 15종</p>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <input ref={jsonInputRef} type="file" accept=".json" onChange={handleImportJson} className="hidden" />
-          <button type="button" onClick={() => setShowHelperModal(true)} className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0" title="AI 자동 분석 설정">
+          <button
+            type="button"
+            onClick={() => setShowAssetModal(true)}
+            className="px-2.5 py-1.5 rounded-lg border border-[#C2D7AE] bg-[#F4F8F0] hover:bg-[#E7F2DC] text-[#2D5016] text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            title="한글(.hwp/.hwpx) 원본 및 300DPI 고화질 이미지 업로드"
+          >
+            <FolderUp className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">원본 업로드</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowHelperModal(true)}
+            className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            title="AI 자동 분석 설정"
+          >
             <Settings className="w-3.5 h-3.5" />
             <span className="hidden md:inline">AI 연결</span>
           </button>
-          <button type="button" onClick={handleExportJson} className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer shrink-0" title="주보 백업 저장">
-            <Download className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={() => jsonInputRef.current?.click()} className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer shrink-0" title="주보 백업 불러오기">
-            <Upload className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={handlePrint} className="px-3 py-1.5 rounded-lg bg-[#3F6B22] hover:bg-[#32571A] text-white text-[11.5px] font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0">
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="px-3 py-1.5 rounded-lg bg-[#3F6B22] hover:bg-[#32571A] text-white text-[11.5px] font-bold flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors whitespace-nowrap shrink-0"
+          >
             <Printer className="w-3.5 h-3.5" />
-            양면 인쇄 / PDF
+            <span className="hidden sm:inline">양면 인쇄 / PDF</span>
+            <span className="sm:hidden">인쇄</span>
           </button>
         </div>
       </header>
@@ -4242,14 +4980,14 @@ export default function JuboStudio({ isDarkMode }) {
       {outerMissing && (
         <div className="shrink-0 px-4 py-2 bg-amber-50 border-b border-amber-200 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-amber-900">
           <span>
-            <b>public/jubo/jubo_outer_master.png</b> 파일을 배치하면 원본 겉면 디자인이 자동 로드됩니다.
+            <b>public/jubo/jubo_outer_master.png</b> 파일을 배치하거나 우측 상단 <b>원본 업로드</b>로 HWP/이미지를 올려주세요.
           </span>
           <div className="flex items-center gap-1.5">
             <input
               ref={outerImgRef}
               type="file"
               accept="image/*"
-              onChange={(e) => handleUploadImageFile(e.target.files?.[0], (url) => { setOuterBg(url); setOuterMissing(false); })}
+              onChange={(e) => handleUploadImageFile(e.target.files?.[0], (url) => handleApplyAssetSlot('jubo_outer_master', url))}
               className="hidden"
             />
             <button
@@ -4263,10 +5001,32 @@ export default function JuboStudio({ isDarkMode }) {
         </div>
       )}
 
+      {/* 모바일 전용 편집 / 미리보기 전환 바 */}
+      <div className="lg:hidden shrink-0 px-3 py-1.5 bg-white border-b border-slate-200 grid grid-cols-2 gap-1.5">
+        <button
+          type="button"
+          onClick={() => setMobilePane('editor')}
+          className={`py-1.5 rounded-lg text-[11.5px] font-black cursor-pointer transition-colors ${
+            mobilePane === 'editor' ? 'bg-[#3F6B22] text-white' : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          주보 편집
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('preview')}
+          className={`py-1.5 rounded-lg text-[11.5px] font-black cursor-pointer transition-colors ${
+            mobilePane === 'preview' ? 'bg-slate-800 text-white' : 'bg-slate-100 text-slate-600'
+          }`}
+        >
+          A4 미리보기
+        </button>
+      </div>
+
       {/* 메인 2단 레이아웃 */}
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
         {/* 좌측: 컴팩트 5탭 편집 패널 */}
-        <section className="lg:col-span-5 xl:col-span-4 bg-white border-r border-slate-200 flex flex-col min-h-0 overflow-hidden">
+        <section className={`${mobilePane === 'editor' ? 'flex' : 'hidden'} lg:flex lg:col-span-5 xl:col-span-4 bg-white border-r border-slate-200 flex-col min-h-0 overflow-hidden`}>
           <div className="shrink-0 px-2.5 py-2 border-b border-slate-100 bg-slate-50/80 grid grid-cols-5 gap-1">
             {[
               { id: 'weekly', label: '주간', icon: Calendar },
@@ -4347,21 +5107,19 @@ export default function JuboStudio({ isDarkMode }) {
                   </div>
                 </div>
 
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="col-span-2">
-                      <label className={labelCls}>표지 날짜 (달력 선택 시 월 자동 연동)</label>
-                      <div className="flex gap-1.5">
-                        <input type="text" value={data.dateStr} onChange={(e) => updateField('dateStr', e.target.value)} className={inputCls} />
-                        <input type="date" onChange={handleDatePickerChange} className="w-9 px-1 rounded-lg bg-white border border-slate-200 cursor-pointer" title="달력에서 주일 선택" />
-                      </div>
-                    </div>
-                    <div>
-                      <label className={labelCls}>기준 월</label>
-                      <input type="text" value={data.month} onChange={(e) => updateField('month', e.target.value.replace(/[^0-9]/g, ''))} className={inputCls} />
-                    </div>
-                  </div>
-                </div>
+                {/* PC·모바일 완벽 대응 주일 전용 날짜 선택기 */}
+                <SundayDatePicker
+                  dateStr={data.dateStr}
+                  month={data.month}
+                  onChangeDate={(nextDateStr, nextMonth) =>
+                    setData((prev) => ({
+                      ...prev,
+                      dateStr: nextDateStr,
+                      month: nextMonth !== null ? nextMonth : prev.month
+                    }))
+                  }
+                  onChangeMonth={(nextMonth) => updateField('month', nextMonth)}
+                />
 
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                   <div className="text-[11.5px] font-black text-slate-700">1부 · 2부 예배 순서</div>
@@ -4601,7 +5359,16 @@ export default function JuboStudio({ isDarkMode }) {
                   <div className="space-y-1.5 pt-1">
                     {(data.rosterRows || []).map((row, rIdx) => (
                       <div key={rIdx} className="p-2 rounded-lg bg-white border border-slate-200 space-y-1.5">
-                        <div className="text-[10.5px] font-black text-[#3F6B22]">{row.week}주차</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-black text-[#3F6B22]">{row.week}주차</span>
+                          <button
+                            type="button"
+                            onClick={() => applyRosterWeekToWorship(row)}
+                            className="px-2 py-0.5 rounded-md bg-[#F0F7EA] hover:bg-[#DFECCF] border border-[#C2D7AE] text-[#2D5016] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> 예배 순서 반영
+                          </button>
+                        </div>
                         <div className="grid grid-cols-3 gap-1.5">
                           <input type="text" value={row.prayer} onChange={(e) => updateRosterRow(rIdx, 'prayer', e.target.value)} placeholder="기도" className={inputCls} />
                           <input type="text" value={row.offering} onChange={(e) => updateRosterRow(rIdx, 'offering', e.target.value)} placeholder="헌금" className={inputCls} />
@@ -4633,7 +5400,7 @@ export default function JuboStudio({ isDarkMode }) {
               </>
             )}
 
-            {/* ==================== TAB 5: 고정 정보 (표지·교사명단·예배항목 영구 저장) ==================== */}
+            {/* ==================== TAB 5: 고정 정보 ==================== */}
             {editorTab === 'fixed' && (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-[#F4F8F0] border border-[#C2D7AE] flex items-center justify-between gap-2">
@@ -4655,11 +5422,10 @@ export default function JuboStudio({ isDarkMode }) {
                   </button>
                 </div>
 
-                {/* 교회 하단 고정 정보 (공식 CI 로고 & 표지 원본 일러스트는 100% 고정 보존) */}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                  <div className="text-[11.5px] font-black text-slate-700">표지 하단 교사 명단 · 주소 · 예배 안내</div>
+                  <div className="text-[11.5px] font-black text-slate-700">표지 하단 교사 명단 · 주소 · 생일 카드</div>
                   <p className="text-[10.5px] text-slate-500">
-                    해성교회 공식 로고와 원본 표지·어린이 디자인은 변형 없이 그대로 보존되며, 아래 텍스트만 선명한 벡터로 수정할 수 있습니다.
+                    해성교회 공식 로고와 원본 표지 디자인은 변형 없이 그대로 보존되며, 아래 텍스트만 선명한 벡터로 수정할 수 있습니다.
                   </p>
                   <div>
                     <label className={labelCls}>교역자 · 교사 명단 (줄바꿈으로 5줄 구분)</label>
@@ -4673,9 +5439,12 @@ export default function JuboStudio({ isDarkMode }) {
                   <div><label className={labelCls}>교회 주소 · 연락처</label><input type="text" value={fx.churchAddress} onChange={(e) => updateFixedField('churchAddress', e.target.value)} className={inputCls} /></div>
                   <div><label className={labelCls}>유치부 예배 시간 · 장소</label><input type="text" value={fx.worshipTimeInfo} onChange={(e) => updateFixedField('worshipTimeInfo', e.target.value)} className={inputCls} /></div>
                   <div><label className={labelCls}>월간 섬김 명단 제목 (앞에 기준 월 자동 결합)</label><input type="text" value={fx.rosterTitleSuffix} onChange={(e) => updateFixedField('rosterTitleSuffix', e.target.value)} className={inputCls} /></div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div><label className={labelCls}>생일 카드 캘리그라피 문구</label><input type="text" value={fx.birthdayCalligraphy} onChange={(e) => updateFixedField('birthdayCalligraphy', e.target.value)} className={inputCls} /></div>
+                    <div><label className={labelCls}>생일 축하 보조 문구</label><input type="text" value={fx.birthdayBlessing} onChange={(e) => updateFixedField('birthdayBlessing', e.target.value)} className={inputCls} /></div>
+                  </div>
                 </div>
 
-                {/* 속면 상단 배너 & 가정신앙교육 문구 */}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                   <div className="text-[11.5px] font-black text-slate-700">속면 (2·3면) 상단 배너 · 가정신앙교육</div>
                   <div className="grid grid-cols-2 gap-2">
@@ -4689,7 +5458,6 @@ export default function JuboStudio({ isDarkMode }) {
                   </div>
                 </div>
 
-                {/* 1부·2부 예배 순서 좌측 항목명 */}
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                   <div className="text-[11.5px] font-black text-slate-700">1부 · 2부 예배 순서 항목명</div>
                   <div className="grid grid-cols-2 gap-2">
@@ -4716,9 +5484,9 @@ export default function JuboStudio({ isDarkMode }) {
           </div>
         </section>
 
-        {/* 우측: 실시간 100% 벡터 A4 양면 프리뷰 */}
-        <section className="lg:col-span-7 xl:col-span-8 flex flex-col min-h-0 overflow-hidden bg-[#ECEFF3]">
-          <div className="shrink-0 px-4 py-2 bg-white/85 border-b border-slate-200 flex items-center justify-between gap-2">
+        {/* 우측: 실시간 300DPI A4 양면 프리뷰 */}
+        <section className={`${mobilePane === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-7 xl:col-span-8 flex-col min-h-0 overflow-hidden bg-[#ECEFF3]`}>
+          <div className="shrink-0 px-3.5 py-2 bg-white/85 border-b border-slate-200 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               {[
                 { id: 'both', label: '앞·뒤 함께 보기' },
@@ -4736,10 +5504,10 @@ export default function JuboStudio({ isDarkMode }) {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 hide-scrollbar">
-            <div className="max-w-[920px] mx-auto space-y-6">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-5 hide-scrollbar">
+            <div className="max-w-[920px] mx-auto space-y-5">
               {(previewMode === 'both' || previewMode === 'outer') && (
-                <ScaledSheetPreview label="1페이지 — 겉면 (좌: 유치부 소식·섬김 명단 / 우: 표지)">
+                <ScaledSheetPreview label="1페이지 — 겉면 (좌: 유치부 소식·섬김 명단·생일 카드 / 우: 표지)">
                   <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
                 </ScaledSheetPreview>
               )}
@@ -4752,6 +5520,19 @@ export default function JuboStudio({ isDarkMode }) {
           </div>
         </section>
       </div>
+
+      {/* 원본 HWP · 고화질 마스터 업로드 센터 모달 */}
+      <OriginalAssetModal
+        open={showAssetModal}
+        onClose={() => setShowAssetModal(false)}
+        outerBg={outerBg}
+        logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+        mascotSrc={artOverrides.mascot_sprout || ORIGINAL_HANA_MASCOT_URL}
+        onApplySlot={handleApplyAssetSlot}
+        onResetSlot={handleResetAssetSlot}
+        onBatchUploadActivities={handleBatchUploadArtPack}
+        onToast={showToast}
+      />
 
       {/* AI 자동 분석 연결 모달 */}
       {showHelperModal && (
@@ -4809,7 +5590,7 @@ export default function JuboStudio({ isDarkMode }) {
         </div>
       )}
 
-      {/* A4 양면 인쇄 전용 숨김 루트 (100% 벡터 300DPI) */}
+      {/* A4 양면 인쇄 전용 숨김 루트 (300DPI) */}
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="jubo-print-root" className="hidden">
