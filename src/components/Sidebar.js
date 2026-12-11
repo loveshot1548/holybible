@@ -78,10 +78,11 @@ export const MENU_GROUPS = [
       { id: 'jericho', sketch: 'jericho', icon: Globe, label: '여리고 땅밟기' }
     ]
   },
-  {
+ {
     title: 'MEDIA & DIGITAL',
     items: [
-      { id: 'reelsStudio', sketch: 'microphone', icon: Layers, label: 'Reels Studio (Pro)' }
+      { id: 'reelsStudio', sketch: 'microphone', icon: Layers, label: 'Reels Studio (Pro)' },
+      { id: 'juboStudio', sketch: 'sermon', icon: FileText, label: '유치부 주보 스튜디오' }
     ]
   }
 ];
@@ -124,7 +125,7 @@ export default function Sidebar({
     ['관리자', '운영자', '목자', '전도사', '목사'].includes(currentUserRole);
 
 const canAccessAdminChat = vault.role === 'owner' || currentUserName === '\uAE40\uC218\uC5F0';
-
+const canAccessJubo = vault.role === 'owner' || currentUserName === '\uAE40\uC218\uC5F0';
   useEffect(() => {
     if (!vault.authorized) {
       setLogoStatus({ sparkle: false, bothOnline: false, primaryOnline: false, secondaryOnline: false });
@@ -299,7 +300,9 @@ const canAccessAdminChat = vault.role === 'owner' || currentUserName === '\uAE40
                   }`}
                 >
                   <nav className="overflow-hidden space-y-0.5">
-                    {group.items.map((item) => {
+                    {group.items
+                     .filter((item) => item.id !== 'juboStudio' || canAccessJubo)
+                     .map((item) => {
                       const isActive = activeScreen === item.id;
                       const FallbackIcon = item.icon;
                       return (

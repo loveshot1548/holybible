@@ -39,6 +39,7 @@ import BibleWiki from './pages/BibleWiki';
 import SermonArchive from './components/SermonArchive';
 import ApplyTracker from './components/ApplyTracker';
 import ChurchSketchIcon from './components/ChurchSketchIcon';
+import JuboStudio from './pages/JuboStudio';
 import SermonArchiveAdvanced from './components/SermonArchiveAdvanced';
 import BibleWikiAdvanced from './pages/BibleWikiAdvanced';
 import Bible from './pages/Bible';
@@ -3425,6 +3426,10 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           />
         );
 
+
+      case 'juboStudio':
+        return <JuboStudio isDarkMode={isDarkMode} />;
+
       case 'youthCurriculum':
         return (
           <YouthTrainingCurriculum
@@ -4054,6 +4059,8 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'generalNote',
               'meditationPilgrimage',
               'bible',
+              'juboStudio',
+              'JuboStudio',
               'reelsStudio',
               'interlinear',
               'mcheyne'
