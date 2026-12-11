@@ -1,5 +1,5 @@
 // src/pages/JuboStudio.js
-// 해성 유치부 양면 주보 자동화 스튜디오 v8 (단일 완성 파일 · 6대 고도화 완료)
+// 해성 유치부 양면 주보 자동화 스튜디오 v9 (1년치 CSV 자동화 · 당번 항목/결석 대타 수정 · 출결부 생일자 자동 매핑 연동)
 // - 교회 공식 CI 로고 · 원본 겉면 디자인 · 원본 새싹 마스코트 100% 무손실 보존
 // - PC·모바일 완벽 대응 주일(일요일) 전용 스마트 캘린더 + 기준 월 연동
 // - 1·2부 예배 순서 '제목' 칸 넘침 완전 해결(퍼센트 colgroup + 자동 폰트/래핑) & 인쇄 고대비 보정
@@ -40,11 +40,28 @@ import {
   Edit3,
   CheckCircle2,
   ArrowLeft,
-  Menu
+  Menu,
+  Download,
+  Upload,
+  Table,
+  Cake,
+  Link2,
+  LayoutGrid
 } from 'lucide-react';
+import {
+  JUBO_SKIN_LIST,
+  DEFAULT_MODULAR_CONFIG,
+  ModularBulletinPage,
+  ModularStudioControlPanel,
+  RealScannableQr
+} from '../components/JuboModularEngine';
 
 const STORAGE_KEY = 'haesung_jubo_studio_v1';
 const PRESETS_STORAGE_KEY = 'haesung_hana6_presets_v1';
+const ANNUAL_ROSTER_STORAGE_KEY = 'haesung_jubo_annual_roster_v1';
+const ATTENDANCE_STORAGE_KEY = 'haesung_kindergarten_attendance_v2';
+const ATTENDANCE_LEGACY_KEY = 'haesung_kindergarten_attendance_v1';
+const SHARED_BIRTHDAYS_KEY = 'haesung_shared_birthdays_v1';
 const GEMINI_KEY_STORAGE = 'haesung_jubo_gemini_key_v1';
 
 const ENV_GEMINI_KEY =
@@ -329,28 +346,8 @@ function generateQrMatrix(text) {
   return best;
 }
 
-function QrSvg({ value, size = 58 }) {
-  const matrix = useMemo(() => generateQrMatrix(value), [value]);
-  if (!matrix) {
-    return (
-      <div style={{ width: size, height: size }} className="border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[8px] text-slate-400">
-        QR
-      </div>
-    );
-  }
-  const n = matrix.length, quiet = 2, vb = n + quiet * 2;
-  const rects = [];
-  for (let r = 0; r < n; r++) {
-    for (let c = 0; c < n; c++) {
-      if (matrix[r][c]) rects.push(`M${c + quiet},${r + quiet}h1v1h-1z`);
-    }
-  }
-  return (
-    <svg width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} shapeRendering="crispEdges" className="bg-white block shrink-0">
-      <rect width={vb} height={vb} fill="#FFFFFF" />
-      <path d={rects.join('')} fill="#111111" />
-    </svg>
-  );
+function QrSvg({ value, size = 76 }) {
+  return <RealScannableQr value={value} size={size} />;
 }
 
 // =====================================================================
@@ -3006,6 +3003,15 @@ function ActivitySheetRouter({ data, artOverrides, brokenKeys, onArtError }) {
 const DEFAULT_FIXED_CONFIG = {
   newsBannerTitle: '해성 유치부 소식',
   rosterTitleSuffix: '월 예배 섬김&생일 명단',
+  rosterColumns: {
+    week: '주',
+    presider: '사회',
+    praise: '찬양',
+    prayer: '기도',
+    activity: '2부 순서(행사)',
+    offering: '헌금',
+    clean: '청소'
+  },
   birthdayCalligraphy: '생일 축하해요!',
   birthdayBlessing: '축복해요',
   coverTitle: '해성 유치부',
@@ -3068,6 +3074,7 @@ const DEFAULT_JUBO_DATA = {
     { week: '4', prayer: '김혜영', activity: '주일학교수료예배, 말씀암송발표', offering: '이시안', clean: '김혜영' }
   ],
   birthdays: '강선우',
+  autoSyncBirthdays: true,
 
   worshipPresider: '홍정미 부감선생님',
   praiseLeader: '박선미 선생님',
@@ -3667,12 +3674,14 @@ function SundayDatePicker({ dateStr, month, onChangeDate, onChangeMonth }) {
 
 function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingText }) {
   const names = String(birthdays || '').trim() || '축하해요!';
-  const nameFontSize = names.length <= 6 ? 13.6 : names.length <= 14 ? 12.2 : 10.6;
+  const isLong = names.length > 18;
+  const isVeryLong = names.length > 32;
+  const nameFontSize = names.length <= 8 ? 13 : names.length <= 16 ? 11.4 : names.length <= 28 ? 10.2 : 9.1;
 
   return (
     <div
       style={{
-        marginTop: 5,
+        marginTop: 4,
         width: '100%',
         height: 64,
         borderRadius: 11,
@@ -3684,7 +3693,7 @@ function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingTex
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'space-between',
-        padding: '4px 10px'
+        padding: '3px 8px'
       }}
     >
       <div style={{ position: 'absolute', inset: 3, borderRadius: 8, border: '1px dashed #E5BE6A', pointerEvents: 'none' }} />
@@ -3704,7 +3713,7 @@ function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingTex
       </svg>
 
       {/* 좌측: 벡터 생일 케이크 & 촛불 */}
-      <svg width="42" height="44" viewBox="0 0 48 50" style={{ flexShrink: 0, position: 'relative', zIndex: 2, marginTop: 4 }}>
+      <svg width="38" height="40" viewBox="0 0 48 50" style={{ flexShrink: 0, position: 'relative', zIndex: 2, marginTop: 4 }}>
         <ellipse cx="24" cy="43" rx="18" ry="3.4" fill="#F3E5C8" stroke="#9A7D56" strokeWidth="1.2" />
         <rect x="10" y="29" width="28" height="13" rx="3" fill="#FDE68A" stroke="#785636" strokeWidth="1.4" />
         <path d="M10 34 Q14 37 18 34 T26 34 T34 34 T38 34" fill="none" stroke="#F472B6" strokeWidth="2.2" strokeLinecap="round" />
@@ -3716,16 +3725,16 @@ function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingTex
         <path d="M8 14 L9.2 16.5 L12 17 L9.2 17.8 L8 20.5 L6.8 17.8 L4 17 L6.8 16.5 Z" fill="#F59E0B" />
       </svg>
 
-      {/* 중앙: 붓글씨 캘리그라피 + 이달의 생일자 이름 */}
-      <div style={{ flex: 1, minWidth: 0, textAlign: 'center', position: 'relative', zIndex: 2, padding: '0 4px' }}>
+      {/* 중앙: 붓글씨 캘리그라피 + 이달의 생일자(이름 + 몇월 몇일) */}
+      <div style={{ flex: 1, minWidth: 0, textAlign: 'center', position: 'relative', zIndex: 2, padding: '0 3px' }}>
         <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-          <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
+          <svg width="9" height="9" viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
             <path d="M6 1 L7.2 4.5 L11 6 L7.2 7.5 L6 11 L4.8 7.5 L1 6 L4.8 4.5 Z" fill="#F59E0B" />
           </svg>
           <span
             style={{
               fontFamily: "'Nanum Brush Script', 'Gaegu', 'Nanum Pen Script', cursive",
-              fontSize: 21,
+              fontSize: isVeryLong ? 17.5 : 19.5,
               fontWeight: 700,
               lineHeight: 1,
               color: '#D94F3D',
@@ -3735,24 +3744,36 @@ function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingTex
           >
             {calligraphyText || '생일 축하해요!'}
           </span>
-          <svg width="10" height="10" viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
+          <svg width="9" height="9" viewBox="0 0 12 12" style={{ flexShrink: 0 }}>
             <path d="M6 1 L7.2 4.5 L11 6 L7.2 7.5 L6 11 L4.8 7.5 L1 6 L4.8 4.5 Z" fill="#F59E0B" />
           </svg>
         </div>
 
-        <svg width="124" height="5" viewBox="0 0 124 5" style={{ display: 'block', margin: '0 auto 3px' }}>
+        <svg width="118" height="4" viewBox="0 0 124 5" style={{ display: 'block', margin: '0 auto 2px' }}>
           <path d="M4 3.2 Q62 0.2 120 3.2" fill="none" stroke="#E5A93B" strokeWidth="1.4" strokeLinecap="round" opacity="0.85" />
         </svg>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, flexWrap: 'nowrap' }}>
-          <span style={{ backgroundColor: '#6B953F', color: '#FFFFFF', fontSize: 9.6, fontWeight: 900, padding: '2px 7px', borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, flexWrap: isLong ? 'wrap' : 'nowrap', lineHeight: 1.2 }}>
+          <span style={{ backgroundColor: '#6B953F', color: '#FFFFFF', fontSize: 9.2, fontWeight: 900, padding: '1.5px 6px', borderRadius: 999, whiteSpace: 'nowrap', flexShrink: 0 }}>
             {month}월 생일자
           </span>
-          <span style={{ fontSize: nameFontSize, fontWeight: 900, color: '#1F2937', letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span
+            style={{
+              fontSize: nameFontSize,
+              fontWeight: 900,
+              color: '#1F2937',
+              letterSpacing: '-0.02em',
+              wordBreak: 'keep-all',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden'
+            }}
+          >
             {names}
           </span>
-          {names.length <= 8 && blessingText && (
-            <span style={{ fontSize: 9.2, fontWeight: 800, color: '#9A6B32', whiteSpace: 'nowrap', flexShrink: 0 }}>
+          {!isLong && names.length <= 12 && blessingText && (
+            <span style={{ fontSize: 8.8, fontWeight: 800, color: '#9A6B32', whiteSpace: 'nowrap', flexShrink: 0 }}>
               · {blessingText}
             </span>
           )}
@@ -3760,7 +3781,7 @@ function BirthdayCelebrationBox({ month, birthdays, calligraphyText, blessingTex
       </div>
 
       {/* 우측: 파스텔 풍선 & 하트 */}
-      <svg width="38" height="44" viewBox="0 0 44 50" style={{ flexShrink: 0, position: 'relative', zIndex: 2, marginTop: 4 }}>
+      <svg width="34" height="40" viewBox="0 0 44 50" style={{ flexShrink: 0, position: 'relative', zIndex: 2, marginTop: 4 }}>
         <path d="M15 27 Q13 36 18 45" fill="none" stroke="#A78B71" strokeWidth="1.2" strokeLinecap="round" />
         <path d="M29 29 Q31 38 25 46" fill="none" stroke="#A78B71" strokeWidth="1.2" strokeLinecap="round" />
         <ellipse cx="15" cy="17" rx="9" ry="10.5" fill="#FDA4AF" stroke="#785636" strokeWidth="1.3" />
@@ -4068,63 +4089,97 @@ function OuterBulletinSheet({ data, bgSrc, logoSrc }) {
           justifyContent: 'space-between'
         }}
       >
-        <table
-          style={{
-            width: '100%',
-            borderCollapse: 'collapse',
-            tableLayout: 'fixed',
-            border: '1.3px solid #7E9F5E',
-            fontSize: 10.8,
-            fontWeight: 800,
-            color: '#18181B',
-            boxSizing: 'border-box'
-          }}
-        >
-          <colgroup>
-            <col style={{ width: '6%' }} />
-            <col style={{ width: '11.5%' }} />
-            <col style={{ width: '11%' }} />
-            <col style={{ width: '12%' }} />
-            <col style={{ width: '35.5%' }} />
-            <col style={{ width: '12%' }} />
-            <col style={{ width: '12%' }} />
-          </colgroup>
-          <thead>
-            <tr style={{ backgroundColor: '#C2D7AE', height: 23 }}>
-              {['주', '사회', '찬양', '기도', '2부 순서(행사)', '헌금', '청소'].map((h) => (
-                <th key={h} style={{ border: '1px solid #8EAE70', textAlign: 'center', fontWeight: 900, fontSize: 10.6, color: '#18181B', padding: '1px' }}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {(data.rosterRows || []).slice(0, 4).map((row, rIdx) => (
-              <tr key={rIdx} style={{ height: 25 }}>
-                <td style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 900 }}>{row.week}</td>
-                {rIdx === 0 && <td rowSpan={4} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>{data.rosterPresider}</td>}
-                {rIdx === 0 && <td rowSpan={4} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>{data.rosterPraise}</td>}
-                <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.prayer}</td>
-                <td
-                  style={{
-                    border: '1px solid #CFDDC2',
-                    textAlign: 'center',
-                    fontSize: (row.activity || '').length > 14 ? 9.4 : 10.4,
-                    lineHeight: 1.15,
-                    letterSpacing: '-0.04em',
-                    padding: '0 3px',
-                    wordBreak: 'keep-all',
-                    overflow: 'hidden'
-                  }}
-                >
-                  {row.activity}
-                </td>
-                <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.offering}</td>
-                <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.clean}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {(() => {
+          const cols = { ...DEFAULT_FIXED_CONFIG.rosterColumns, ...(fx.rosterColumns || {}) };
+          const visibleRows = (data.rosterRows || []).slice(0, 5);
+          const rowCount = Math.max(1, visibleRows.length);
+          const isFiveWeeks = rowCount >= 5;
+
+          const resolvedPresiders = visibleRows.map((r) => String(r.presider || data.rosterPresider || '').trim());
+          const resolvedPraises = visibleRows.map((r) => String(r.praise || data.rosterPraise || '').trim());
+          const mergePresider = resolvedPresiders.every((v) => v === resolvedPresiders[0]);
+          const mergePraise = resolvedPraises.every((v) => v === resolvedPraises[0]);
+
+          return (
+            <table
+              style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                tableLayout: 'fixed',
+                border: '1.3px solid #7E9F5E',
+                fontSize: isFiveWeeks ? 9.8 : 10.8,
+                fontWeight: 800,
+                color: '#18181B',
+                boxSizing: 'border-box'
+              }}
+            >
+              <colgroup>
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '11.5%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '35.5%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '12%' }} />
+              </colgroup>
+              <thead>
+                <tr style={{ backgroundColor: '#C2D7AE', height: isFiveWeeks ? 21 : 23 }}>
+                  {[cols.week, cols.presider, cols.praise, cols.prayer, cols.activity, cols.offering, cols.clean].map((h, i) => (
+                    <th key={i} style={{ border: '1px solid #8EAE70', textAlign: 'center', fontWeight: 900, fontSize: isFiveWeeks ? 9.7 : 10.6, color: '#18181B', padding: '1px' }}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {visibleRows.map((row, rIdx) => (
+                  <tr key={rIdx} style={{ height: isFiveWeeks ? 20.4 : 25 }}>
+                    <td style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 900 }}>{row.week}</td>
+                    {mergePresider ? (
+                      rIdx === 0 && (
+                        <td rowSpan={rowCount} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>
+                          {resolvedPresiders[0]}
+                        </td>
+                      )
+                    ) : (
+                      <td style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>
+                        {resolvedPresiders[rIdx]}
+                      </td>
+                    )}
+                    {mergePraise ? (
+                      rIdx === 0 && (
+                        <td rowSpan={rowCount} style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>
+                          {resolvedPraises[0]}
+                        </td>
+                      )
+                    ) : (
+                      <td style={{ border: '1px solid #CFDDC2', textAlign: 'center', fontWeight: 800, backgroundColor: '#FAFCF7' }}>
+                        {resolvedPraises[rIdx]}
+                      </td>
+                    )}
+                    <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.prayer}</td>
+                    <td
+                      style={{
+                        border: '1px solid #CFDDC2',
+                        textAlign: 'center',
+                        fontSize: (row.activity || '').length > 14 ? (isFiveWeeks ? 8.8 : 9.4) : isFiveWeeks ? 9.5 : 10.4,
+                        lineHeight: 1.12,
+                        letterSpacing: '-0.04em',
+                        padding: '0 3px',
+                        wordBreak: 'keep-all',
+                        overflow: 'hidden'
+                      }}
+                    >
+                      {row.activity}
+                    </td>
+                    <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.offering}</td>
+                    <td style={{ border: '1px solid #CFDDC2', textAlign: 'center' }}>{row.clean}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        })()}
 
         <BirthdayCelebrationBox
           month={data.month}
@@ -4440,6 +4495,521 @@ function ScaledSheetPreview({ children, label }) {
 }
 
 // =====================================================================
+// 10.5. 1년치 연간 섬김표 CSV 자동화 + 출결부 생일자 자동 매핑 엔진
+// =====================================================================
+function parseBirthdayMonthDay(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  let m = s.match(/^\d{4}[.\-/](\d{1,2})[.\-/](\d{1,2})$/);
+  if (m) {
+    const mo = Number(m[1]), dy = Number(m[2]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) return { month: mo, day: dy };
+  }
+  m = s.match(/^(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?$/);
+  if (m) {
+    const mo = Number(m[1]), dy = Number(m[2]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) return { month: mo, day: dy };
+  }
+  m = s.match(/^\d{4}(\d{2})(\d{2})$/);
+  if (m) {
+    const mo = Number(m[1]), dy = Number(m[2]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) return { month: mo, day: dy };
+  }
+  m = s.match(/^(\d{2})(\d{2})$/);
+  if (m) {
+    const mo = Number(m[1]), dy = Number(m[2]);
+    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31) return { month: mo, day: dy };
+  }
+  return null;
+}
+
+function formatBirthdayNormalized(raw) {
+  const p = parseBirthdayMonthDay(raw);
+  if (!p) return String(raw || '').trim();
+  return `${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+function readLinkedStudentsForBirthdays() {
+  let attStudents = [];
+  let attConnected = false;
+  try {
+    const rawAtt = localStorage.getItem(ATTENDANCE_STORAGE_KEY) || localStorage.getItem(ATTENDANCE_LEGACY_KEY);
+    if (rawAtt) {
+      const parsed = JSON.parse(rawAtt);
+      if (parsed && Array.isArray(parsed.students)) {
+        attConnected = true;
+        attStudents = parsed.students.map((s) => ({
+          id: s.id,
+          name: String(s.name || '').trim(),
+          className: s.className || '',
+          birthday: String(s.birthday || '').trim(),
+          isGuest: Boolean(s.isGuest),
+          source: 'attendance'
+        }));
+      }
+    }
+  } catch (_) {}
+
+  let sharedList = [];
+  try {
+    const rawShared = localStorage.getItem(SHARED_BIRTHDAYS_KEY);
+    if (rawShared) {
+      const parsed = JSON.parse(rawShared);
+      if (Array.isArray(parsed)) sharedList = parsed;
+    }
+  } catch (_) {}
+
+  const mapById = new Map();
+  const mapByName = new Map();
+  sharedList.forEach((s) => {
+    if (s && s.id) mapById.set(s.id, s);
+    if (s && s.name) mapByName.set(String(s.name).trim(), s);
+  });
+
+  if (attConnected) {
+    const merged = attStudents.map((s) => {
+      const fallback = mapById.get(s.id) || mapByName.get(s.name);
+      return {
+        ...s,
+        birthday: s.birthday || (fallback ? String(fallback.birthday || '').trim() : '')
+      };
+    });
+    const existingNames = new Set(merged.map((x) => x.name));
+    sharedList.forEach((s) => {
+      const nm = String(s?.name || '').trim();
+      if (nm && !existingNames.has(nm)) {
+        merged.push({
+          id: s.id || `sb_${nm}`,
+          name: nm,
+          className: s.className || '',
+          birthday: String(s.birthday || '').trim(),
+          isGuest: false,
+          source: 'shared'
+        });
+      }
+    });
+    return { students: merged, attConnected: true };
+  }
+
+  return {
+    students: sharedList
+      .filter((s) => s && s.name)
+      .map((s) => ({
+        id: s.id || `sb_${s.name}`,
+        name: String(s.name).trim(),
+        className: s.className || '',
+        birthday: String(s.birthday || '').trim(),
+        isGuest: false,
+        source: 'shared'
+      })),
+    attConnected: false
+  };
+}
+
+function persistStudentBirthdayLink(action, payload) {
+  try {
+    const rawShared = localStorage.getItem(SHARED_BIRTHDAYS_KEY);
+    let shared = rawShared ? JSON.parse(rawShared) : [];
+    if (!Array.isArray(shared)) shared = [];
+
+    if (action === 'upsert') {
+      const { id, name, className, birthday } = payload;
+      const cleanName = String(name || '').trim();
+      const cleanBday = formatBirthdayNormalized(birthday);
+      const idx = shared.findIndex((x) => (id && x.id === id) || x.name === cleanName);
+      if (idx >= 0) {
+        shared[idx] = { ...shared[idx], name: cleanName, className: className ?? shared[idx].className, birthday: cleanBday };
+      } else if (cleanName) {
+        shared.push({ id: id || `s_${Date.now()}`, name: cleanName, className: className || '믿음반', birthday: cleanBday });
+      }
+    } else if (action === 'delete') {
+      shared = shared.filter((x) => x.id !== payload.id && x.name !== payload.name);
+    }
+    localStorage.setItem(SHARED_BIRTHDAYS_KEY, JSON.stringify(shared));
+  } catch (_) {}
+
+  try {
+    const rawAtt = localStorage.getItem(ATTENDANCE_STORAGE_KEY);
+    if (rawAtt) {
+      const parsed = JSON.parse(rawAtt);
+      if (parsed && Array.isArray(parsed.students) && Array.isArray(parsed.teachers)) {
+        if (action === 'upsert') {
+          const { id, name, className, birthday } = payload;
+          const cleanName = String(name || '').trim();
+          const cleanBday = formatBirthdayNormalized(birthday);
+          const idx = parsed.students.findIndex((s) => (id && s.id === id) || s.name === cleanName);
+          if (idx >= 0) {
+            parsed.students[idx] = {
+              ...parsed.students[idx],
+              name: cleanName || parsed.students[idx].name,
+              className: className || parsed.students[idx].className,
+              birthday: cleanBday
+            };
+          } else if (cleanName) {
+            const newId = id || `s_${Date.now()}`;
+            parsed.students.push({
+              id: newId,
+              name: cleanName,
+              className: className || (parsed.classes && parsed.classes[0]) || '믿음반',
+              teacher: '',
+              isGuest: false,
+              active: true,
+              birthday: cleanBday,
+              memo: ''
+            });
+            parsed.studentAtt = { ...(parsed.studentAtt || {}), [newId]: {} };
+          }
+          localStorage.setItem(ATTENDANCE_STORAGE_KEY, JSON.stringify(parsed));
+        }
+      }
+    }
+  } catch (_) {}
+
+  window.dispatchEvent(new CustomEvent('haesung:attendance-updated'));
+}
+
+function getMonthBirthdayEntries(students, targetMonth) {
+  const mo = Number(targetMonth);
+  if (!mo || !Array.isArray(students)) return [];
+  return students
+    .map((s) => {
+      const parsed = parseBirthdayMonthDay(s.birthday);
+      if (!parsed || parsed.month !== mo) return null;
+      return { id: s.id, name: s.name, className: s.className, month: parsed.month, day: parsed.day };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.day - b.day || a.name.localeCompare(b.name, 'ko'));
+}
+
+function formatMonthBirthdayText(entries) {
+  if (!entries || entries.length === 0) return '';
+  return entries.map((e) => `${e.name}(${e.month}월 ${e.day}일)`).join(', ');
+}
+
+function getSundaysOfYearList(year) {
+  const res = [];
+  const d = new Date(year, 0, 1);
+  while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
+  const weekCounter = {};
+  while (d.getFullYear() === year) {
+    const m = d.getMonth() + 1;
+    weekCounter[m] = (weekCounter[m] || 0) + 1;
+    const iso = `${d.getFullYear()}-${String(m).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    res.push({ dateIso: iso, month: String(m), week: String(weekCounter[m]) });
+    d.setDate(d.getDate() + 7);
+  }
+  return res;
+}
+
+function normalizeDateToIso(raw) {
+  const m = String(raw || '').trim().match(/(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})/);
+  if (!m) return '';
+  return `${m[1]}-${String(Number(m[2])).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`;
+}
+
+function getWeekOfMonthFromDate(dt) {
+  let count = 0;
+  for (let day = 1; day <= dt.getDate(); day++) {
+    if (new Date(dt.getFullYear(), dt.getMonth(), day).getDay() === 0) count++;
+  }
+  return String(Math.max(1, count));
+}
+
+function parseCsvMatrix(text) {
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+  const srcText = String(text || '').replace(/^\uFEFF/, '');
+  for (let i = 0; i < srcText.length; i++) {
+    const ch = srcText[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (srcText[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell.trim());
+      cell = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && srcText[i + 1] === '\n') i++;
+      row.push(cell.trim());
+      if (row.some((c) => c !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell.trim());
+  if (row.some((c) => c !== '')) rows.push(row);
+  return rows;
+}
+
+async function readCsvFileSmartEncoding(file) {
+  const buf = await file.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(buf);
+  } catch (_) {
+    try {
+      return new TextDecoder('euc-kr').decode(buf);
+    } catch (__) {
+      return new TextDecoder('utf-8').decode(buf);
+    }
+  }
+}
+
+function parseAnnualRosterCsv(csvText) {
+  const matrix = parseCsvMatrix(csvText);
+  if (matrix.length < 2) throw new Error('CSV에 헤더와 최소 1개 이상의 주일 데이터가 필요합니다.');
+
+  const headers = matrix[0].map((h) => h.replace(/\s+/g, '').toLowerCase());
+  const findCol = (aliases) => headers.findIndex((h) => aliases.some((a) => h === a || h.includes(a)));
+
+  const idxDate = findCol(['날짜', '주일', 'date']);
+  const idxMonth = findCol(['월', 'month']);
+  const idxWeek = findCol(['주차', '주', 'week']);
+  const idxPresider = findCol(['사회', '이달사회', 'presider']);
+  const idxPraise = findCol(['찬양', '이달찬양', 'praise']);
+  const idxPrayer = findCol(['기도', '대표기도', 'prayer']);
+  const idxActivity = findCol(['2부순서', '2부', '행사', '활동', 'activity']);
+  const idxOffering = findCol(['헌금', '헌금위원', 'offering']);
+  const idxClean = findCol(['청소', '정리', '간식', 'clean']);
+  const idxBirthdays = findCol(['생일자', '생일', 'birthday']);
+
+  if (idxDate < 0 && idxMonth < 0) {
+    throw new Error('표본 양식의 [날짜] 또는 [월] 열을 찾을 수 없습니다. 표본 CSV를 받아 사용해 주세요.');
+  }
+
+  const parsed = [];
+  const weekTracker = {};
+  for (let r = 1; r < matrix.length; r++) {
+    const cols = matrix[r];
+    const get = (idx) => (idx >= 0 && idx < cols.length ? String(cols[idx] || '').trim() : '');
+    const dateIso = normalizeDateToIso(get(idxDate));
+    let month = get(idxMonth).replace(/[^0-9]/g, '');
+    if (!month && dateIso) month = String(Number(dateIso.slice(5, 7)));
+    if (!month) continue;
+
+    weekTracker[month] = (weekTracker[month] || 0) + 1;
+    let week = get(idxWeek).replace(/[^0-9]/g, '');
+    if (!week) week = String(weekTracker[month]);
+
+    parsed.push({
+      id: `ar_${dateIso || `${month}_${week}`}_${r}`,
+      dateIso,
+      month,
+      week,
+      presider: get(idxPresider),
+      praise: get(idxPraise),
+      prayer: get(idxPrayer),
+      activity: get(idxActivity),
+      offering: get(idxOffering),
+      clean: get(idxClean),
+      birthdays: get(idxBirthdays)
+    });
+  }
+
+  if (parsed.length === 0) throw new Error('유효한 주일 일정 행이 없습니다.');
+  return parsed;
+}
+
+function buildAnnualRosterCsvContent(rows, year, colsConfig) {
+  const c = { ...DEFAULT_FIXED_CONFIG.rosterColumns, ...(colsConfig || {}) };
+  const header = ['날짜', '월', '주차', c.presider, c.praise, c.prayer, c.activity, c.offering, c.clean];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+
+  let targetRows = rows;
+  if (!targetRows || targetRows.length === 0) {
+    const sundays = getSundaysOfYearList(year);
+    const samplePrayers = ['이미란', '이승희', '서원영', '김혜영', '박지영'];
+    const sampleOfferings = ['최지원', '김아진', '황예진', '이시안', '권희율'];
+    const sampleActivities = ['생일잔치, 반별공과활동', '공과공부, 교사월례회', '성경영단어훈련, OX퀴즈', '말씀암송발표, 반별활동', '특별찬양, 가족축복기도'];
+    targetRows = sundays.map((s, idx) => ({
+      dateIso: s.dateIso,
+      month: s.month,
+      week: s.week,
+      presider: Number(s.month) % 2 === 1 ? '홍정미' : '조봉화',
+      praise: Number(s.month) % 2 === 1 ? '박선미' : '서원영',
+      prayer: samplePrayers[idx % samplePrayers.length],
+      activity: sampleActivities[(Number(s.week) - 1) % sampleActivities.length],
+      offering: sampleOfferings[idx % sampleOfferings.length],
+      clean: samplePrayers[idx % samplePrayers.length]
+    }));
+  }
+
+  const lines = [
+    header.map(esc).join(','),
+    ...targetRows.map((r) =>
+      [r.dateIso, r.month, r.week, r.presider, r.praise, r.prayer, r.activity, r.offering, r.clean].map(esc).join(',')
+    )
+  ];
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+function triggerCsvDownload(csvContent, filename) {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function withHonorific(name, suffix) {
+  const clean = String(name || '').trim();
+  if (!clean) return '';
+  return /(선생님|전도사|목사|집사|권사|어린이)$/.test(clean) ? clean : `${clean} ${suffix}`;
+}
+
+function AnnualRosterModal({ open, onClose, annualRoster, setAnnualRoster, cols, linkedStudents, onJumpDate, onDownloadSample, onDownloadCurrent, onUploadFile }) {
+  const [filterMonth, setFilterMonth] = useState('ALL');
+  const modalFileRef = useRef(null);
+
+  if (!open) return null;
+
+  const filtered = filterMonth === 'ALL' ? annualRoster : annualRoster.filter((r) => String(r.month) === filterMonth);
+
+  const updateCell = (id, field, value) => {
+    setAnnualRoster((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
+  };
+
+  const deleteEntry = (id) => {
+    setAnnualRoster((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  const monthBirthdayPreview = (mo) => formatMonthBirthdayText(getMonthBirthdayEntries(linkedStudents, mo));
+
+  return (
+    <div onClick={onClose} className="fixed inset-0 z-[330] bg-slate-900/55 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[1060px] max-h-[88vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-[14px] font-black text-slate-900">1년치 연간 예배 섬김·당번표 ({annualRoster.length}주 등록)</h3>
+            <p className="text-[11px] text-slate-500">
+              결석자·대타를 표에서 바로 수정하면 해당 주일 주보에 자동 반영됩니다. 생일자는 출결부에서 월별로 자동 매핑됩니다.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <input
+              ref={modalFileRef}
+              type="file"
+              accept=".csv,text/csv"
+              onChange={(e) => {
+                onUploadFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+            <button type="button" onClick={onDownloadSample} className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+              <Download className="w-3.5 h-3.5" /> 52주 표본 양식
+            </button>
+            <button type="button" onClick={() => modalFileRef.current?.click()} className="px-2.5 py-1.5 rounded-lg bg-[#3F6B22] hover:bg-[#32571A] text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+              <Upload className="w-3.5 h-3.5" /> CSV 업로드
+            </button>
+            {annualRoster.length > 0 && (
+              <button type="button" onClick={onDownloadCurrent} className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer">
+                <Download className="w-3.5 h-3.5" /> 현재 표 저장
+              </button>
+            )}
+            <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="px-4 py-2 border-b border-slate-100 bg-slate-50 flex items-center gap-1 overflow-x-auto hide-scrollbar">
+          <button type="button" onClick={() => setFilterMonth('ALL')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold shrink-0 cursor-pointer ${filterMonth === 'ALL' ? 'bg-[#3F6B22] text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>
+            전체 ({annualRoster.length})
+          </button>
+          {Array.from({ length: 12 }, (_, i) => String(i + 1)).map((m) => (
+            <button key={m} type="button" onClick={() => setFilterMonth(m)} className={`px-2.5 py-1 rounded-md text-[11px] font-bold shrink-0 cursor-pointer ${filterMonth === m ? 'bg-[#3F6B22] text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>
+              {m}월
+            </button>
+          ))}
+        </div>
+
+        {filterMonth !== 'ALL' && (
+          <div className="px-4 py-1.5 bg-[#F4F8F0] border-b border-[#D5E5C5] flex items-center justify-between text-[11px]">
+            <span className="font-bold text-[#2D5016] flex items-center gap-1.5">
+              <Cake className="w-3.5 h-3.5" />
+              {filterMonth}월 출결부 생일자 자동 매핑:
+              <span className="text-slate-900 font-black">{monthBirthdayPreview(filterMonth) || '등록된 생일자 없음'}</span>
+            </span>
+          </div>
+        )}
+
+        <div className="flex-1 overflow-auto p-3">
+          {filtered.length === 0 ? (
+            <div className="py-12 text-center space-y-2">
+              <div className="text-[13px] font-black text-slate-700">등록된 1년치 섬김표가 없습니다.</div>
+              <p className="text-[11.5px] text-slate-500">우측 상단 [52주 표본 양식]을 받아 엑셀에서 당번을 입력한 뒤 [CSV 업로드]로 한 번에 올려보세요.</p>
+            </div>
+          ) : (
+            <table className="w-full border-collapse text-[11.5px] min-w-[820px]">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700">
+                  <th className="p-1.5 border border-slate-200 w-24">날짜</th>
+                  <th className="p-1.5 border border-slate-200 w-14">월/주</th>
+                  <th className="p-1.5 border border-slate-200 w-20">{cols.presider}</th>
+                  <th className="p-1.5 border border-slate-200 w-20">{cols.praise}</th>
+                  <th className="p-1.5 border border-slate-200 w-20">{cols.prayer}</th>
+                  <th className="p-1.5 border border-slate-200">{cols.activity}</th>
+                  <th className="p-1.5 border border-slate-200 w-20">{cols.offering}</th>
+                  <th className="p-1.5 border border-slate-200 w-20">{cols.clean}</th>
+                  <th className="p-1.5 border border-slate-200 w-20">주보 적용</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((r) => (
+                  <tr key={r.id} className="hover:bg-emerald-50/40">
+                    <td className="p-1 border border-slate-200">
+                      <input type="text" value={r.dateIso} onChange={(e) => updateCell(r.id, 'dateIso', e.target.value)} className="w-full px-1.5 py-1 rounded border border-slate-200 font-mono text-[11px]" />
+                    </td>
+                    <td className="p-1 border border-slate-200 text-center font-bold text-slate-600">{r.month}월 {r.week}주</td>
+                    {['presider', 'praise', 'prayer', 'activity', 'offering', 'clean'].map((f) => (
+                      <td key={f} className="p-1 border border-slate-200">
+                        <input type="text" value={r[f] || ''} onChange={(e) => updateCell(r.id, f, e.target.value)} className="w-full px-1.5 py-1 rounded border border-slate-200 text-[11.5px]" />
+                      </td>
+                    ))}
+                    <td className="p-1 border border-slate-200 text-center">
+                      <div className="flex items-center justify-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onJumpDate(r);
+                            onClose();
+                          }}
+                          className="px-2 py-1 rounded bg-[#F0F7EA] hover:bg-[#DFECCF] text-[#2D5016] text-[10.5px] font-bold cursor-pointer"
+                        >
+                          적용
+                        </button>
+                        <button type="button" onClick={() => deleteEntry(r.id)} className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer" title="삭제">
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
 // 11. 메인 주보 자동화 스튜디오 (5탭 · 모바일 반응형 · HWP 업로드 · 300DPI 출력)
 // =====================================================================
 function mergeBulletinData(saved) {
@@ -4456,6 +5026,10 @@ function mergeBulletinData(saved) {
       orderLabels: {
         ...DEFAULT_FIXED_CONFIG.orderLabels,
         ...((s.fixed && s.fixed.orderLabels) || {})
+      },
+      rosterColumns: {
+        ...DEFAULT_FIXED_CONFIG.rosterColumns,
+        ...((s.fixed && s.fixed.rosterColumns) || {})
       }
     }
   };
@@ -4486,6 +5060,19 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
   const [artOverrides, setArtOverrides] = useState({});
   const [brokenKeys, setBrokenKeys] = useState({});
   const [editorTab, setEditorTab] = useState('weekly');
+  const [modular, setModular] = useState(() => {
+    try {
+      const saved = localStorage.getItem('haesung_jubo_modular_v1');
+      if (saved) return { ...DEFAULT_MODULAR_CONFIG, ...JSON.parse(saved) };
+    } catch (_) {}
+    return DEFAULT_MODULAR_CONFIG;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('haesung_jubo_modular_v1', JSON.stringify(modular));
+    } catch (_) {}
+  }, [modular]);
   const [previewMode, setPreviewMode] = useState('both');
   const [mobilePane, setMobilePane] = useState('editor'); // 모바일: 'editor' | 'preview'
   const [savedNotice, setSavedNotice] = useState(false);
@@ -4504,6 +5091,24 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
     }
   });
   const [selectedPresetId, setSelectedPresetId] = useState(INITIAL_HANA6_PRESETS[0].id);
+
+  // 1년치 연간 섬김표 상태 + 출결부 생일자 자동 연동 상태
+  const [annualRoster, setAnnualRoster] = useState(() => {
+    try {
+      const saved = localStorage.getItem(ANNUAL_ROSTER_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+    return [];
+  });
+  const [linkedRosterInfo, setLinkedRosterInfo] = useState(() => readLinkedStudentsForBirthdays());
+  const [showAnnualModal, setShowAnnualModal] = useState(false);
+  const [showColEdit, setShowColEdit] = useState(false);
+  const [showBirthdaySyncPanel, setShowBirthdaySyncPanel] = useState(false);
+  const [quickBdayForm, setQuickBdayForm] = useState({ name: '', className: '믿음반', birthday: '' });
+  const annualCsvInputRef = useRef(null);
 
   const lessonPhotoInputRef = useRef(null);
   const activityImgRef = useRef(null);
@@ -4555,6 +5160,34 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
       localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(hanaPresets));
     } catch (_) {}
   }, [hanaPresets]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ANNUAL_ROSTER_STORAGE_KEY, JSON.stringify(annualRoster));
+    } catch (_) {}
+  }, [annualRoster]);
+
+  // 출결부(KindergartenAttendance) 생일 데이터 실시간 감시 (탭 전환/포커스/스토리지 변경 즉시 반영)
+  const refreshLinkedBirthdays = (notify = false) => {
+    const fresh = readLinkedStudentsForBirthdays();
+    setLinkedRosterInfo(fresh);
+    if (notify) {
+      const cnt = fresh.students.filter((s) => Boolean(parseBirthdayMonthDay(s.birthday))).length;
+      showToast(`출결부 명단 ${fresh.students.length}명 (생일 등록 ${cnt}명)을 새로 불러왔습니다.`);
+    }
+  };
+
+  useEffect(() => {
+    const onSync = () => setLinkedRosterInfo(readLinkedStudentsForBirthdays());
+    window.addEventListener('storage', onSync);
+    window.addEventListener('focus', onSync);
+    window.addEventListener('haesung:attendance-updated', onSync);
+    return () => {
+      window.removeEventListener('storage', onSync);
+      window.removeEventListener('focus', onSync);
+      window.removeEventListener('haesung:attendance-updated', onSync);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -4660,18 +5293,228 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
     }));
   };
 
-  const applyRosterWeekToWorship = (row) => {
-    const withTitle = (name, suffix) => {
-      const clean = String(name || '').trim();
-      if (!clean) return '';
-      return /(선생님|전도사|목사|집사|권사|어린이)$/.test(clean) ? clean : `${clean} ${suffix}`;
-    };
+  const rosterCols = { ...DEFAULT_FIXED_CONFIG.rosterColumns, ...((data.fixed && data.fixed.rosterColumns) || {}) };
+
+  // 현재 주보 기준 월의 출결부 생일자 자동 매핑 (이름(M월 D일) 형식)
+  const autoMonthBirthdayEntries = useMemo(
+    () => getMonthBirthdayEntries(linkedRosterInfo.students, data.month),
+    [linkedRosterInfo.students, data.month]
+  );
+  const autoMonthBirthdayText = useMemo(
+    () => formatMonthBirthdayText(autoMonthBirthdayEntries),
+    [autoMonthBirthdayEntries]
+  );
+
+  const hasAnyRegisteredBirthday = useMemo(
+    () => linkedRosterInfo.students.some((s) => Boolean(parseBirthdayMonthDay(s.birthday))),
+    [linkedRosterInfo.students]
+  );
+
+  // 출결부 생일자 자동 연동 ON일 때 기준 월 또는 출결부 생일 변경 시 주보 생일자 칸에 즉시 자동 반영
+  useEffect(() => {
+    if (data.autoSyncBirthdays === false || !hasAnyRegisteredBirthday) return;
+    const nextVal = autoMonthBirthdayEntries.length > 0 ? autoMonthBirthdayText : '이달 생일자 없음';
+    setData((prev) => (prev.birthdays === nextVal ? prev : { ...prev, birthdays: nextVal }));
+  }, [data.autoSyncBirthdays, hasAnyRegisteredBirthday, autoMonthBirthdayEntries.length, autoMonthBirthdayText]);
+
+  const updateRosterColumnLabel = (colKey, val) => {
     setData((prev) => ({
       ...prev,
-      worshipPresider: withTitle(prev.rosterPresider, '선생님') || prev.worshipPresider,
-      praiseLeader: withTitle(prev.rosterPraise, '선생님') || prev.praiseLeader,
-      prayerPerson: withTitle(row.prayer, '선생님') || prev.prayerPerson,
-      offeringKid: withTitle(row.offering, '어린이') || prev.offeringKid
+      fixed: {
+        ...DEFAULT_FIXED_CONFIG,
+        ...(prev.fixed || {}),
+        rosterColumns: {
+          ...DEFAULT_FIXED_CONFIG.rosterColumns,
+          ...((prev.fixed && prev.fixed.rosterColumns) || {}),
+          [colKey]: val
+        }
+      }
+    }));
+  };
+
+  const activeRosterRowIdx = useMemo(() => {
+    const dt = parseJuboDate(data.dateStr);
+    const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const rows = data.rosterRows || [];
+    const byDate = rows.findIndex((r) => r.dateIso && normalizeDateToIso(r.dateIso) === iso);
+    if (byDate >= 0) return byDate;
+    const wNum = getWeekOfMonthFromDate(dt);
+    const byWeek = rows.findIndex((r) => String(r.week) === wNum);
+    return byWeek >= 0 ? byWeek : 0;
+  }, [data.dateStr, data.rosterRows]);
+
+  // 1년치 연간 섬김표 -> 특정 주일의 월간표(겉면) + 예배 순서(속면) + 출결부 생일자 자동 반영
+  const syncBulletinFromAnnualRoster = (rosterList, targetDateStr, targetMonthOverride = null, silent = false) => {
+    if (!Array.isArray(rosterList) || rosterList.length === 0) return false;
+    const dt = parseJuboDate(targetDateStr);
+    const targetIso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    const targetMonth = String(targetMonthOverride || dt.getMonth() + 1);
+    const targetWeek = getWeekOfMonthFromDate(dt);
+
+    const monthRows = rosterList
+      .filter((r) => String(r.month) === targetMonth)
+      .sort((a, b) => Number(a.week) - Number(b.week));
+    if (monthRows.length === 0) return false;
+
+    const currentWeekEntry =
+      monthRows.find((r) => r.dateIso === targetIso) ||
+      monthRows.find((r) => String(r.week) === targetWeek) ||
+      monthRows[0];
+
+    const monthPresider = currentWeekEntry.presider || monthRows.find((r) => r.presider)?.presider || '';
+    const monthPraise = currentWeekEntry.praise || monthRows.find((r) => r.praise)?.praise || '';
+
+    const linkedAutoBdays = formatMonthBirthdayText(getMonthBirthdayEntries(linkedRosterInfo.students, targetMonth));
+    const csvFallbackBdays = Array.from(
+      new Set(
+        monthRows
+          .flatMap((r) => String(r.birthdays || '').split(/[,/]/))
+          .map((x) => x.trim())
+          .filter(Boolean)
+      )
+    ).join(', ');
+
+    setData((prev) => ({
+      ...prev,
+      dateStr: targetDateStr,
+      month: targetMonth,
+      rosterPresider: monthPresider || prev.rosterPresider,
+      rosterPraise: monthPraise || prev.rosterPraise,
+      birthdays: prev.autoSyncBirthdays !== false ? (linkedAutoBdays || (hasAnyRegisteredBirthday ? (csvFallbackBdays || '이달 생일자 없음') : (csvFallbackBdays || prev.birthdays))) : (csvFallbackBdays || prev.birthdays),
+      rosterRows: monthRows.slice(0, 5).map((r) => ({
+        week: r.week,
+        dateIso: r.dateIso,
+        presider: r.presider,
+        praise: r.praise,
+        prayer: r.prayer,
+        activity: r.activity,
+        offering: r.offering,
+        clean: r.clean
+      })),
+      worshipPresider: withHonorific(currentWeekEntry.presider || monthPresider, '선생님') || prev.worshipPresider,
+      praiseLeader: withHonorific(currentWeekEntry.praise || monthPraise, '선생님') || prev.praiseLeader,
+      prayerPerson: withHonorific(currentWeekEntry.prayer, '선생님') || prev.prayerPerson,
+      offeringKid: withHonorific(currentWeekEntry.offering, '어린이') || prev.offeringKid
+    }));
+
+    if (!silent) {
+      showToast(`${targetMonth}월 ${currentWeekEntry.week}주차 섬김 명단이 주보에 자동 반영되었습니다.`);
+    }
+    return true;
+  };
+
+  const handleDateChangeWithRoster = (nextDateStr, nextMonth) => {
+    const applied = syncBulletinFromAnnualRoster(annualRoster, nextDateStr, nextMonth, false);
+    if (!applied) {
+      const targetMo = String(nextMonth !== null ? nextMonth : parseJuboDate(nextDateStr).getMonth() + 1);
+      const linkedAutoBdays = formatMonthBirthdayText(getMonthBirthdayEntries(linkedRosterInfo.students, targetMo));
+      setData((prev) => ({
+        ...prev,
+        dateStr: nextDateStr,
+        month: targetMo,
+        birthdays: prev.autoSyncBirthdays !== false ? (linkedAutoBdays || (hasAnyRegisteredBirthday ? '이달 생일자 없음' : prev.birthdays)) : prev.birthdays
+      }));
+    }
+  };
+
+  const updateRosterRowWithSync = (idx, field, val) => {
+    const targetRow = (data.rosterRows || [])[idx];
+    const isCurrentWeek = idx === activeRosterRowIdx;
+
+    setData((prev) => {
+      const nextRows = (prev.rosterRows || []).map((r, i) => (i === idx ? { ...r, [field]: val } : r));
+      const patch = { rosterRows: nextRows };
+      if (isCurrentWeek) {
+        if (field === 'prayer') patch.prayerPerson = withHonorific(val, '선생님');
+        if (field === 'offering') patch.offeringKid = withHonorific(val, '어린이');
+        if (field === 'presider') patch.worshipPresider = withHonorific(val, '선생님');
+        if (field === 'praise') patch.praiseLeader = withHonorific(val, '선생님');
+      }
+      return { ...prev, ...patch };
+    });
+
+    if (annualRoster.length > 0 && targetRow) {
+      setAnnualRoster((prev) =>
+        prev.map((r) => {
+          const matchByDate = targetRow.dateIso && r.dateIso === targetRow.dateIso;
+          const matchByMonthWeek = String(r.month) === String(data.month) && String(r.week) === String(targetRow.week);
+          return matchByDate || matchByMonthWeek ? { ...r, [field]: val } : r;
+        })
+      );
+    }
+  };
+
+  const handleDownloadSampleCsv = (useCurrentData = false) => {
+    const year = parseJuboDate(data.dateStr).getFullYear();
+    const csv = buildAnnualRosterCsvContent(useCurrentData ? annualRoster : [], year, rosterCols);
+    triggerCsvDownload(
+      csv,
+      useCurrentData ? `해성유치부_연간섬김표_${year}_저장본.csv` : `해성유치부_연간섬김표_${year}_표본양식.csv`
+    );
+    showToast(
+      useCurrentData
+        ? '현재 저장된 연간 섬김표를 CSV로 내려받았습니다.'
+        : `${year}년 52주 표본 CSV 양식을 내려받았습니다. (생일자는 출결부에서 자동 연동)`
+    );
+  };
+
+  const handleUploadAnnualCsv = async (file) => {
+    if (!file) return;
+    try {
+      const text = await readCsvFileSmartEncoding(file);
+      const parsed = parseAnnualRosterCsv(text);
+      setAnnualRoster(parsed);
+      const synced = syncBulletinFromAnnualRoster(parsed, data.dateStr, null, true);
+      showToast(`1년치 섬김 명단 ${parsed.length}주 업로드 완료!${synced ? ' 이번 주 주보와 출결부 생일자가 즉시 반영되었습니다.' : ''}`);
+    } catch (err) {
+      showToast(err.message || 'CSV 파싱에 실패했습니다. 표본 양식을 확인해 주세요.');
+    }
+  };
+
+  const handleAddRosterWeek = () => {
+    setData((prev) => {
+      const rows = prev.rosterRows || [];
+      if (rows.length >= 5) return prev;
+      return {
+        ...prev,
+        rosterRows: [...rows, { week: String(rows.length + 1), prayer: '', activity: '', offering: '', clean: '' }]
+      };
+    });
+  };
+
+  const handleQuickAddChildBirthday = (e) => {
+    e.preventDefault();
+    const nm = quickBdayForm.name.trim();
+    const parsed = parseBirthdayMonthDay(quickBdayForm.birthday);
+    if (!nm) return showToast('어린이 이름을 입력해 주세요.');
+    if (!parsed) return showToast('생일 형식을 확인해 주세요. (예: 05-14 또는 2021-05-14)');
+    persistStudentBirthdayLink('upsert', {
+      name: nm,
+      className: quickBdayForm.className,
+      birthday: quickBdayForm.birthday
+    });
+    setQuickBdayForm({ name: '', className: quickBdayForm.className, birthday: '' });
+    setLinkedRosterInfo(readLinkedStudentsForBirthdays());
+    showToast(`[${nm} (${parsed.month}월 ${parsed.day}일)] 등록 완료! ${parsed.month}월 주보 생일자 칸에 자동 반영됩니다.`);
+  };
+
+  const handleInlineEditChildBirthday = (student, nextBdayRaw) => {
+    persistStudentBirthdayLink('upsert', {
+      id: student.id,
+      name: student.name,
+      className: student.className,
+      birthday: nextBdayRaw
+    });
+    setLinkedRosterInfo(readLinkedStudentsForBirthdays());
+  };
+
+  const applyRosterWeekToWorship = (row) => {
+    setData((prev) => ({
+      ...prev,
+      worshipPresider: withHonorific(row.presider || prev.rosterPresider, '선생님') || prev.worshipPresider,
+      praiseLeader: withHonorific(row.praise || prev.rosterPraise, '선생님') || prev.praiseLeader,
+      prayerPerson: withHonorific(row.prayer, '선생님') || prev.prayerPerson,
+      offeringKid: withHonorific(row.offering, '어린이') || prev.offeringKid
     }));
     showToast(`${row.week}주차 섬김 명단을 예배 순서에 반영했습니다!`);
   };
@@ -4860,13 +5703,6 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
 
   const appendColorTag = (idx, code) => {
     updateNewsItem(idx, `${(data.news || [])[idx] || ''} [${code}:강조할 단어]`);
-  };
-
-  const updateRosterRow = (idx, field, val) => {
-    setData((prev) => ({
-      ...prev,
-      rosterRows: (prev.rosterRows || []).map((r, i) => (i === idx ? { ...r, [field]: val } : r))
-    }));
   };
 
   const updateTraceChar = (which, idx, val) => {
@@ -5067,13 +5903,14 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
         {/* 좌측: 컴팩트 5탭 편집 패널 */}
         <section className={`${mobilePane === 'editor' ? 'flex' : 'hidden'} lg:flex lg:col-span-5 xl:col-span-4 bg-white border-r border-slate-200 flex-col min-h-0 overflow-hidden`}>
-          <div className="shrink-0 px-2.5 py-2 border-b border-slate-100 bg-slate-50/80 grid grid-cols-5 gap-1">
+          <div className="shrink-0 px-2 py-2 border-b border-slate-100 bg-slate-50/80 grid grid-cols-6 gap-1">
             {[
               { id: 'weekly', label: '주간', icon: Calendar },
+              { id: 'modular', label: '모듈·스킨', icon: LayoutGrid },
               { id: 'activity', label: '활동지', icon: Dices },
               { id: 'news', label: '소식', icon: FileText },
               { id: 'monthly', label: '월간·QR', icon: Music },
-              { id: 'fixed', label: '고정 정보', icon: Sliders }
+              { id: 'fixed', label: '고정', icon: Sliders }
             ].map((t) => {
               const Icon = t.icon;
               const active = editorTab === t.id;
@@ -5147,19 +5984,65 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                   </div>
                 </div>
 
-                {/* PC·모바일 완벽 대응 주일 전용 날짜 선택기 */}
+                {/* PC·모바일 완벽 대응 주일 전용 날짜 선택기 (1년치 섬김표 + 출결부 생일자 자동 연동) */}
                 <SundayDatePicker
                   dateStr={data.dateStr}
                   month={data.month}
-                  onChangeDate={(nextDateStr, nextMonth) =>
-                    setData((prev) => ({
-                      ...prev,
-                      dateStr: nextDateStr,
-                      month: nextMonth !== null ? nextMonth : prev.month
-                    }))
-                  }
-                  onChangeMonth={(nextMonth) => updateField('month', nextMonth)}
+                  onChangeDate={handleDateChangeWithRoster}
+                  onChangeMonth={(nextMonth) => {
+                    const dt = parseJuboDate(data.dateStr);
+                    const firstSun = new Date(dt.getFullYear(), Number(nextMonth) - 1, 1);
+                    while (firstSun.getDay() !== 0) firstSun.setDate(firstSun.getDate() + 1);
+                    handleDateChangeWithRoster(formatJuboDate(firstSun), nextMonth);
+                  }}
                 />
+
+                {/* 이번 주 당번 빠른 수정 · 결석 대타 교체 카드 (겉면 표 + 속면 예배순서 + 연간 표 동시 동기화) */}
+                {(data.rosterRows || [])[activeRosterRowIdx] && (
+                  <div className="p-3 rounded-xl bg-amber-50/75 border border-amber-200/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-black text-amber-900">
+                        이번 주({(data.rosterRows || [])[activeRosterRowIdx].week}주차) 당번 빠른 수정 · 결석 대타
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEditorTab('monthly')}
+                        className="text-[10px] font-bold text-amber-800 hover:underline cursor-pointer"
+                      >
+                        {annualRoster.length > 0 ? `연간 ${annualRoster.length}주 연동` : '1년치 CSV 올리기 →'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <div>
+                        <label className={labelCls}>{rosterCols.prayer}</label>
+                        <input
+                          type="text"
+                          value={(data.rosterRows || [])[activeRosterRowIdx].prayer || ''}
+                          onChange={(e) => updateRosterRowWithSync(activeRosterRowIdx, 'prayer', e.target.value)}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelCls}>{rosterCols.offering}</label>
+                        <input
+                          type="text"
+                          value={(data.rosterRows || [])[activeRosterRowIdx].offering || ''}
+                          onChange={(e) => updateRosterRowWithSync(activeRosterRowIdx, 'offering', e.target.value)}
+                          className={inputCls}
+                        />
+                      </div>
+                      <div>
+                        <label className={labelCls}>{rosterCols.clean}</label>
+                        <input
+                          type="text"
+                          value={(data.rosterRows || [])[activeRosterRowIdx].clean || ''}
+                          onChange={(e) => updateRosterRowWithSync(activeRosterRowIdx, 'clean', e.target.value)}
+                          className={inputCls}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
                   <div className="text-[11.5px] font-black text-slate-700">1부 · 2부 예배 순서</div>
@@ -5182,7 +6065,16 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                 </div>
               </>
             )}
-
+          {editorTab === 'modular' && (
+              <ModularStudioControlPanel
+                data={data}
+                modular={modular}
+                setModular={setModular}
+                geminiApiKey={geminiApiKey}
+                onToast={showToast}
+                onUpdateField={updateField}
+              />
+            )}
             {/* ==================== TAB 2: 가정 활동지 (출판 학습지 15종) ==================== */}
             {editorTab === 'activity' && (
               <div className="space-y-3">
@@ -5386,37 +6278,257 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
             {/* ==================== TAB 4: 월간·찬양·QR ==================== */}
             {editorTab === 'monthly' && (
               <>
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-                  <div className="text-[11.5px] font-black text-slate-700 flex items-center gap-1.5">
-                    <Users className="w-3.5 h-3.5 text-[#3F6B22]" />
-                    <span>{data.month}월 예배 섬김 &amp; 생일 명단</span>
+                {/* 1) 1년치 연간 섬김표 CSV 자동화 */}
+                <div className="p-3 rounded-xl bg-[#F4F8F0] border border-[#C2D7AE] space-y-2">
+                  <input
+                    ref={annualCsvInputRef}
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(e) => {
+                      handleUploadAnnualCsv(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] font-black text-[#2D5016]">1년치 연간 섬김표 CSV 자동화</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-[#C2D7AE] text-[#2D5016]">
+                      {annualRoster.length > 0 ? `${annualRoster.length}주 저장됨` : '미등록'}
+                    </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div><label className={labelCls}>이달 사회</label><input type="text" value={data.rosterPresider} onChange={(e) => updateField('rosterPresider', e.target.value)} className={inputCls} /></div>
-                    <div><label className={labelCls}>이달 찬양</label><input type="text" value={data.rosterPraise} onChange={(e) => updateField('rosterPraise', e.target.value)} className={inputCls} /></div>
-                    <div><label className={labelCls}>이달 생일자</label><input type="text" value={data.birthdays} onChange={(e) => updateField('birthdays', e.target.value)} className={inputCls} /></div>
+                  <p className="text-[10.5px] text-slate-600 leading-snug">
+                    표본 양식(52주)을 받아 엑셀에서 당번만 입력 후 올리면 매주 날짜 이동 시 주보에 자동 반영됩니다. (생일자는 아래 출결부 연동으로 자동 매핑)
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadSampleCsv(false)}
+                      className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-50 border border-[#C2D7AE] text-[#2D5016] text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> 표본 양식
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => annualCsvInputRef.current?.click()}
+                      className="py-1.5 px-2 rounded-lg bg-[#3F6B22] hover:bg-[#32571A] text-white text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Upload className="w-3 h-3" /> CSV 업로드
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowAnnualModal(true)}
+                      className="py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Table className="w-3 h-3" /> 1년치 편집
+                    </button>
                   </div>
-                  <div className="space-y-1.5 pt-1">
-                    {(data.rosterRows || []).map((row, rIdx) => (
-                      <div key={rIdx} className="p-2 rounded-lg bg-white border border-slate-200 space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10.5px] font-black text-[#3F6B22]">{row.week}주차</span>
-                          <button
-                            type="button"
-                            onClick={() => applyRosterWeekToWorship(row)}
-                            className="px-2 py-0.5 rounded-md bg-[#F0F7EA] hover:bg-[#DFECCF] border border-[#C2D7AE] text-[#2D5016] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                          >
-                            <CheckCircle2 className="w-3 h-3" /> 예배 순서 반영
-                          </button>
-                        </div>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <input type="text" value={row.prayer} onChange={(e) => updateRosterRow(rIdx, 'prayer', e.target.value)} placeholder="기도" className={inputCls} />
-                          <input type="text" value={row.offering} onChange={(e) => updateRosterRow(rIdx, 'offering', e.target.value)} placeholder="헌금" className={inputCls} />
-                          <input type="text" value={row.clean} onChange={(e) => updateRosterRow(rIdx, 'clean', e.target.value)} placeholder="청소" className={inputCls} />
-                        </div>
-                        <input type="text" value={row.activity} onChange={(e) => updateRosterRow(rIdx, 'activity', e.target.value)} placeholder="2부 순서(행사)" className={inputCls} />
+                </div>
+
+                {/* 2) 출결부 생일자 자동 매핑 연동 (생일자 CSV 불필요 · 이름(M월 D일) 자동 표기) */}
+                <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11.5px] font-black text-amber-900 flex items-center gap-1.5">
+                      <Cake className="w-3.5 h-3.5 text-amber-600" />
+                      <span>출결부 생일자 자동 매핑</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => refreshLinkedBirthdays(true)}
+                        className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        title="출결부 페이지에서 입력한 최신 생일 정보를 즉시 불러옵니다"
+                      >
+                        <RefreshCw className="w-2.5 h-2.5" /> 새로고침
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => updateField('autoSyncBirthdays', data.autoSyncBirthdays === false)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-black border cursor-pointer ${
+                          data.autoSyncBirthdays !== false
+                            ? 'bg-[#3F6B22] text-white border-[#3F6B22]'
+                            : 'bg-white text-slate-500 border-slate-200'
+                        }`}
+                      >
+                        {data.autoSyncBirthdays !== false ? '자동 ON' : '수동'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="px-2.5 py-2 rounded-lg bg-white border border-amber-200/70 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-600 flex items-center gap-1">
+                        <Link2 className="w-3 h-3 text-[#3F6B22]" />
+                        {linkedRosterInfo.attConnected ? `출결부 연동됨 (${linkedRosterInfo.students.length}명)` : `공유 생일 명단 (${linkedRosterInfo.students.length}명)`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowBirthdaySyncPanel((v) => !v)}
+                        className="text-[10.5px] font-black text-[#3F6B22] hover:underline cursor-pointer"
+                      >
+                        {showBirthdaySyncPanel ? '명단 닫기' : '어린이 생일 등록/수정'}
+                      </button>
+                    </div>
+                    <div className="text-[11px] font-bold text-slate-800">
+                      <span className="text-amber-700 mr-1">{data.month}월 자동 매핑:</span>
+                      {autoMonthBirthdayText || <span className="text-slate-400 font-normal">해당 월 생일자가 아직 없습니다.</span>}
+                    </div>
+                  </div>
+
+                  {showBirthdaySyncPanel && (
+                    <div className="p-2.5 rounded-lg bg-white border border-amber-200 space-y-2">
+                      <form onSubmit={handleQuickAddChildBirthday} className="grid grid-cols-12 gap-1.5">
+                        <input
+                          type="text"
+                          value={quickBdayForm.name}
+                          onChange={(e) => setQuickBdayForm((p) => ({ ...p, name: e.target.value }))}
+                          placeholder="어린이 이름"
+                          className={`col-span-4 ${inputCls}`}
+                        />
+                        <input
+                          type="text"
+                          value={quickBdayForm.birthday}
+                          onChange={(e) => setQuickBdayForm((p) => ({ ...p, birthday: e.target.value }))}
+                          placeholder="생일 (05-14)"
+                          className={`col-span-5 ${inputCls}`}
+                        />
+                        <button type="submit" className="col-span-3 rounded-lg bg-[#3F6B22] hover:bg-[#32571A] text-white text-[11px] font-bold cursor-pointer">
+                          등록
+                        </button>
+                      </form>
+                      <div className="text-[10px] text-slate-400">
+                        형식: <b>05-14</b>, <b>2021-05-14</b>, <b>5월 14일</b> 모두 자동 인식 · 출결부 명단과 실시간 공유됩니다.
                       </div>
-                    ))}
+                      {linkedRosterInfo.students.length > 0 && (
+                        <div className="max-h-40 overflow-y-auto space-y-1 pt-1 border-t border-slate-100">
+                          {linkedRosterInfo.students.map((st) => {
+                            const parsed = parseBirthdayMonthDay(st.birthday);
+                            const isThisMonth = parsed && parsed.month === Number(data.month);
+                            return (
+                              <div key={st.id || st.name} className={`flex items-center justify-between gap-2 px-2 py-1 rounded-md text-[11px] ${isThisMonth ? 'bg-amber-50 border border-amber-200' : 'bg-slate-50'}`}>
+                                <span className="font-bold text-slate-800 truncate">
+                                  {st.name} {st.className ? <span className="text-[10px] font-normal text-slate-400">({st.className})</span> : null}
+                                </span>
+                                <input
+                                  key={`${st.id || st.name}_${st.birthday || ''}`}
+                                  type="text"
+                                  defaultValue={st.birthday || ''}
+                                  onBlur={(e) => {
+                                    if (e.target.value.trim() !== (st.birthday || '')) {
+                                      handleInlineEditChildBirthday(st, e.target.value);
+                                    }
+                                  }}
+                                  placeholder="MM-DD"
+                                  className="w-24 px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-mono text-right outline-none focus:border-[#3F6B22]"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3) 이달의 예배 섬김 & 생일 명단 (항목명 수정 + 5주차 지원 + 결석 대타 수정) */}
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11.5px] font-black text-slate-700 flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-[#3F6B22]" />
+                      <span>{data.month}월 예배 섬김 &amp; 생일 명단</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowColEdit((v) => !v)}
+                        className={`px-2 py-0.5 rounded-md border text-[10px] font-bold cursor-pointer ${
+                          showColEdit ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        항목명 수정
+                      </button>
+                      {(data.rosterRows || []).length < 5 && (
+                        <button
+                          type="button"
+                          onClick={handleAddRosterWeek}
+                          className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[10px] font-bold cursor-pointer"
+                        >
+                          + 5주차
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {showColEdit && (
+                    <div className="p-2 rounded-lg bg-white border border-emerald-200 grid grid-cols-3 gap-1.5">
+                      {[
+                        ['presider', '사회 항목명'],
+                        ['praise', '찬양 항목명'],
+                        ['prayer', '기도 항목명'],
+                        ['offering', '헌금 항목명'],
+                        ['clean', '청소 항목명'],
+                        ['activity', '행사 항목명']
+                      ].map(([k, lbl]) => (
+                        <div key={k}>
+                          <label className="block text-[9.5px] font-bold text-slate-400 mb-0.5">{lbl}</label>
+                          <input type="text" value={rosterCols[k]} onChange={(e) => updateRosterColumnLabel(k, e.target.value)} className={inputCls} />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div><label className={labelCls}>이달 {rosterCols.presider}</label><input type="text" value={data.rosterPresider} onChange={(e) => updateField('rosterPresider', e.target.value)} className={inputCls} /></div>
+                    <div><label className={labelCls}>이달 {rosterCols.praise}</label><input type="text" value={data.rosterPraise} onChange={(e) => updateField('rosterPraise', e.target.value)} className={inputCls} /></div>
+                    <div>
+                      <label className={labelCls}>이달 생일자 {data.autoSyncBirthdays !== false && autoMonthBirthdayText ? '(자동)' : '(수동)'}</label>
+                      <input
+                        type="text"
+                        value={data.birthdays}
+                        onChange={(e) => setData((prev) => ({ ...prev, birthdays: e.target.value, autoSyncBirthdays: false }))}
+                        placeholder="예: 강선우(12월 6일)"
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5 pt-1">
+                    {(data.rosterRows || []).map((row, rIdx) => {
+                      const isCur = rIdx === activeRosterRowIdx;
+                      return (
+                        <div key={rIdx} className={`p-2 rounded-lg border space-y-1.5 ${isCur ? 'bg-[#F7FBF3] border-[#8EAE70]' : 'bg-white border-slate-200'}`}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-black text-[#3F6B22]">
+                              {row.week}주차 {row.dateIso ? `(${row.dateIso})` : ''} {isCur ? '· 이번 주' : ''}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => applyRosterWeekToWorship(row)}
+                                className="px-2 py-0.5 rounded-md bg-[#F0F7EA] hover:bg-[#DFECCF] border border-[#C2D7AE] text-[#2D5016] text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3 h-3" /> 예배 순서 반영
+                              </button>
+                              {rIdx >= 4 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setData((prev) => ({ ...prev, rosterRows: prev.rosterRows.filter((_, i) => i !== rIdx) }))}
+                                  className="p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                                  title="5주차 삭제"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <input type="text" value={row.prayer} onChange={(e) => updateRosterRowWithSync(rIdx, 'prayer', e.target.value)} placeholder={rosterCols.prayer} className={inputCls} />
+                            <input type="text" value={row.offering} onChange={(e) => updateRosterRowWithSync(rIdx, 'offering', e.target.value)} placeholder={rosterCols.offering} className={inputCls} />
+                            <input type="text" value={row.clean} onChange={(e) => updateRosterRowWithSync(rIdx, 'clean', e.target.value)} placeholder={rosterCols.clean} className={inputCls} />
+                          </div>
+                          <input type="text" value={row.activity} onChange={(e) => updateRosterRowWithSync(rIdx, 'activity', e.target.value)} placeholder={rosterCols.activity} className={inputCls} />
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -5524,36 +6636,94 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
           </div>
         </section>
 
-        {/* 우측: 실시간 300DPI A4 양면 프리뷰 */}
+        {/* 우측: 실시간 300DPI A4 양면 프리뷰 (4종 스킨 실시간 변신 지원) */}
         <section className={`${mobilePane === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-7 xl:col-span-8 flex-col min-h-0 overflow-hidden bg-[#ECEFF3]`}>
-          <div className="shrink-0 px-3.5 py-2 bg-white/85 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="shrink-0 px-3.5 py-2 bg-white/85 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               {[
                 { id: 'both', label: '앞·뒤 함께 보기' },
                 { id: 'outer', label: '겉면 (4·1면)' },
                 { id: 'inner', label: '속면 (2·3면)' }
               ].map((m) => (
-                <button key={m.id} type="button" onClick={() => setPreviewMode(m.id)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer transition-colors ${previewMode === m.id ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setPreviewMode(m.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer transition-colors ${
+                    previewMode === m.id ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
                   {m.label}
                 </button>
               ))}
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-slate-500">
-              <Layers className="w-3.5 h-3.5 text-[#3F6B22]" />
-              <span>가로 · 양면(짧은 쪽 넘김) · 여백 없음 · 배경 그래픽 켜기</span>
+
+            {/* 1-Click 컨셉 스킨 빠른 전환 칩 */}
+            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+              {JUBO_SKIN_LIST.map((sk) => (
+                <button
+                  key={sk.id}
+                  type="button"
+                  onClick={() => setModular((prev) => ({ ...prev, skin: sk.id }))}
+                  className={`px-2 py-1 rounded-md text-[10.5px] font-black cursor-pointer whitespace-nowrap border transition-colors ${
+                    modular.skin === sk.id
+                      ? 'bg-[#3F6B22] text-white border-[#3F6B22]'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {sk.code} {sk.name.split(' ')[0]}
+                </button>
+              ))}
             </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-5 hide-scrollbar">
             <div className="max-w-[920px] mx-auto space-y-5">
               {(previewMode === 'both' || previewMode === 'outer') && (
-                <ScaledSheetPreview label="1페이지 — 겉면 (좌: 유치부 소식·섬김 명단·생일 카드 / 우: 표지)">
-                  <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
+                <ScaledSheetPreview
+                  label={
+                    modular.skin === 'original'
+                      ? '1페이지 — 겉면 (좌: 유치부 소식·섬김 명단·생일 카드 / 우: 표지)'
+                      : modular.printLayout === 'twoUp'
+                      ? '1페이지 — 앞면 2부 절약 인쇄 (A4 1장 = A5 주보 2부)'
+                      : '1페이지 — 모듈형 주보 (좌: 뒷면 포틀렛 / 우: 앞면 표지)'
+                  }
+                >
+                  {modular.skin === 'original' ? (
+                    <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
+                  ) : (
+                    <ModularBulletinPage
+                      side="front"
+                      data={data}
+                      modular={modular}
+                      logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                      QrSvg={QrSvg}
+                    />
+                  )}
                 </ScaledSheetPreview>
               )}
+
               {(previewMode === 'both' || previewMode === 'inner') && (
-                <ScaledSheetPreview label="2페이지 — 속면 (좌: 예배 순서·가정신앙교육 / 우: 가정 활동지·찬양·암송 QR)">
-                  <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
+                <ScaledSheetPreview
+                  label={
+                    modular.skin === 'original'
+                      ? '2페이지 — 속면 (좌: 예배 순서·가정신앙교육 / 우: 가정 활동지·찬양·암송 QR)'
+                      : modular.printLayout === 'twoUp'
+                      ? '2페이지 — 뒷면 2부 절약 인쇄 (양면 인쇄 후 반으로 재단)'
+                      : '2페이지 — 원어성경 키즈 확장 워크북 · 가정 실천 도장판'
+                  }
+                >
+                  {modular.skin === 'original' ? (
+                    <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
+                  ) : (
+                    <ModularBulletinPage
+                      side="back"
+                      data={data}
+                      modular={modular}
+                      logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                      QrSvg={QrSvg}
+                    />
+                  )}
                 </ScaledSheetPreview>
               )}
             </div>
@@ -5572,6 +6742,23 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
         onResetSlot={handleResetAssetSlot}
         onBatchUploadActivities={handleBatchUploadArtPack}
         onToast={showToast}
+      />
+
+      {/* 1년치 연간 섬김표 전체 보기 · 수정 모달 */}
+      <AnnualRosterModal
+        open={showAnnualModal}
+        onClose={() => setShowAnnualModal(false)}
+        annualRoster={annualRoster}
+        setAnnualRoster={setAnnualRoster}
+        cols={rosterCols}
+        linkedStudents={linkedRosterInfo.students}
+        onJumpDate={(entry) => {
+          const dt = entry.dateIso ? parseJuboDate(entry.dateIso) : new Date(parseJuboDate(data.dateStr).getFullYear(), Number(entry.month) - 1, 1);
+          syncBulletinFromAnnualRoster(annualRoster, formatJuboDate(dt), entry.month, false);
+        }}
+        onDownloadSample={() => handleDownloadSampleCsv(false)}
+        onDownloadCurrent={() => handleDownloadSampleCsv(true)}
+        onUploadFile={handleUploadAnnualCsv}
       />
 
       {/* AI 자동 분석 연결 모달 */}
@@ -5630,18 +6817,38 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
         </div>
       )}
 
-      {/* A4 양면 인쇄 전용 숨김 루트 (300DPI) */}
+      {/* A4 양면 인쇄 전용 숨김 루트 (300DPI · 4종 스킨 대응) */}
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="jubo-print-root" className="hidden">
             <div className="jubo-print-page">
               <div className="jubo-print-scale">
-                <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
+                {modular.skin === 'original' ? (
+                  <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
+                ) : (
+                  <ModularBulletinPage
+                    side="front"
+                    data={data}
+                    modular={modular}
+                    logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                    QrSvg={QrSvg}
+                  />
+                )}
               </div>
             </div>
             <div className="jubo-print-page">
               <div className="jubo-print-scale">
-                <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
+                {modular.skin === 'original' ? (
+                  <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
+                ) : (
+                  <ModularBulletinPage
+                    side="back"
+                    data={data}
+                    modular={modular}
+                    logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                    QrSvg={QrSvg}
+                  />
+                )}
               </div>
             </div>
           </div>,

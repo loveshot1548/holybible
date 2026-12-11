@@ -7,6 +7,7 @@ import {
   BookOpen,
   ChevronRight,
   ChevronsUpDown,
+  ClipboardList,
   Clock,
   Compass,
   FileText,
@@ -83,11 +84,16 @@ export const MENU_GROUPS = [
     ]
   },
   {
-    title: 'MEDIA & DIGITAL',
-    subtitle: '미디어·주보',
+    title: 'MEDIA & HAESUNG',
+    subtitle: '미디어·해성',
     items: [
       { id: 'reelsStudio', sketch: 'microphone', icon: Layers, label: 'Reels Studio (Pro)' },
-      { id: 'juboStudio', sketch: 'workbook', icon: BookOpen, label: '주보 스튜디오' }
+      { id: 'haesungPlatform', sketch: 'compass', icon: Sparkles, label: '해성유치부 AI 허브' },
+      { id: 'juboStudio', sketch: 'workbook', icon: BookOpen, label: '주보 스튜디오' },
+      { id: 'kindergartenAttendance', sketch: 'tracker', icon: ClipboardList, label: '유치부 출석부' },
+      { id: 'haesungCurriculum', sketch: 'curriculum', icon: BookOpen, label: '하나바이블 공과' },
+      { id: 'haesungComms', sketch: 'board', icon: MessageCircle, label: '교사STT·부모안내·QR' },
+      { id: 'haesungOps', sketch: 'cell', icon: Users, label: '교사·행사 관리' }
     ]
   }
 ];
@@ -133,10 +139,10 @@ export default function Sidebar({
 
   const [isSlim, setIsSlim] = useState(false);
   const [isAdminChatOpen, setIsAdminChatOpen] = useState(false);
-  // 대메뉴 멀티 펼침 상태 (기본 HOME + MEDIA & DIGITAL 열림)
+  // 대메뉴 멀티 펼침 상태 (기본 HOME + MEDIA & HAESUNG 열림)
   const [expandedGroups, setExpandedGroups] = useState(() => ({
     HOME: true,
-    'MEDIA & DIGITAL': true
+    'MEDIA & HAESUNG': true
   }));
   const [logoStatus, setLogoStatus] = useState({
     sparkle: false,

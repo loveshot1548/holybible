@@ -30,8 +30,10 @@ import {
   ExternalLink
 } from 'lucide-react';
 import RadioPopup from './components/RadioPopup';
+import KindergartenAttendance from './pages/KindergartenAttendance';
 import { getMcheynePlan } from './mcheyneData';
 import bibleData from './ko_ko.json';
+import HaesungPlatform from './pages/HaesungPlatform';
 import LeatherDiaryCoverOverlay from './components/LeatherDiaryCoverOverlay';
 import ThanksDiaryBook from './components/ThanksDiaryBook';
 import { supabase } from './lib/supabase';
@@ -3299,6 +3301,18 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             SubPageHeader={SubPageHeader}
           />
         );
+      
+      case 'kindergartenAttendance':
+  return <KindergartenAttendance isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+      
+      case 'haesungPlatform':
+        return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+      case 'haesungCurriculum':
+        return <HaesungPlatform initialModule="curriculum" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+      case 'haesungComms':
+        return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+      case 'haesungOps':
+        return <HaesungPlatform initialModule="events" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
 
       case 'sermonArchiveAdvanced':
         return (
@@ -4054,7 +4068,9 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'trainingCurriculum',
               'trainingSubPages',
               'QTArchiveDetail',
+              'haesungPlatform', 'haesungCurriculum', 'haesungComms', 'haesungOps',
               'interlinear_kids',
+              'kindergartenAttendance',
               'directChannel',
               'generalNote',
               'meditationPilgrimage',
