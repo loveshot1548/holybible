@@ -38,7 +38,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Edit3,
-  CheckCircle2
+  CheckCircle2,
+  ArrowLeft,
+  Menu
 } from 'lucide-react';
 
 const STORAGE_KEY = 'haesung_jubo_studio_v1';
@@ -4459,7 +4461,7 @@ function mergeBulletinData(saved) {
   };
 }
 
-export default function JuboStudio({ isDarkMode }) {
+export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsSidebarOpen }) {
   const [data, setData] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -4891,6 +4893,26 @@ export default function JuboStudio({ isDarkMode }) {
     reader.readAsDataURL(file);
   };
 
+  const handleGoBack = () => {
+    if (typeof onBack === 'function') {
+      onBack();
+      return;
+    }
+    if (typeof setActiveScreen === 'function') {
+      setActiveScreen('home');
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('app:navigate', { detail: { screen: '__back__' } }));
+  };
+
+  const handleOpenSidebar = () => {
+    if (typeof setIsSidebarOpen === 'function') {
+      setIsSidebarOpen(true);
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('app:open-sidebar'));
+  };
+
   const handlePrint = () => {
     if (data.showActivityAnswer) {
       setData((prev) => ({ ...prev, showActivityAnswer: false }));
@@ -4929,20 +4951,38 @@ export default function JuboStudio({ isDarkMode }) {
         </div>
       )}
 
-      {/* 상단 심플 헤더 */}
-      <header className="shrink-0 h-[54px] px-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <div className="w-8 h-8 rounded-lg bg-[#EAF4E1] border border-[#C2D7AE] text-[#3F6B22] flex items-center justify-center shrink-0">
+      {/* 상단 심플 헤더 (모바일 뒤로가기 + 사이드바 열기 완비) */}
+      <header className="shrink-0 h-[54px] px-2.5 sm:px-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={handleGoBack}
+            className="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 active:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            title="뒤로가기 (이전 화면 / 홈)"
+            aria-label="뒤로가기"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenSidebar}
+            className="md:hidden w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 active:bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            title="전체 메뉴 열기"
+            aria-label="메뉴 열기"
+          >
+            <Menu className="w-4 h-4" />
+          </button>
+          <div className="hidden sm:flex w-8 h-8 rounded-lg bg-[#EAF4E1] border border-[#C2D7AE] text-[#3F6B22] items-center justify-center shrink-0">
             <BookOpen className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-[13.5px] font-black text-slate-900 truncate">해성 유치부 주보 스튜디오</h1>
+              <h1 className="text-[13px] sm:text-[13.5px] font-black text-slate-900 truncate">해성 유치부 주보 스튜디오</h1>
               <span className="hidden xl:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F0F7EA] text-[#3F6B22] border border-[#D4E6C5] shrink-0">
                 {savedNotice ? <><Check className="w-3 h-3" /> 저장됨</> : '원본 보존 · 300DPI'}
               </span>
             </div>
-            <p className="text-[10.5px] text-slate-400 truncate">교회 공식 CI 보존 · HWP 원본 지원 · 출판 학습지 15종</p>
+            <p className="hidden sm:block text-[10.5px] text-slate-400 truncate">교회 공식 CI 보존 · HWP 원본 지원 · 출판 학습지 15종</p>
           </div>
         </div>
 
