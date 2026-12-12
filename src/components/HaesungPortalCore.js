@@ -1369,7 +1369,8 @@ export function normalizeEventItem(ev) {
     budget: computedBudget,
     spent: computedSpent,
     budgetItems,
-    issues
+    issues,
+    comments: Array.isArray(ev.comments) ? ev.comments : []
   };
 }
 

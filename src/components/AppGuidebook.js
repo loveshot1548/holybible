@@ -37,7 +37,20 @@ import {
   Volume2,
   VolumeX,
   Wand2,
-  X
+  X,
+  KeyRound,
+  Database,
+  Cloud,
+  CheckCircle2,
+  AlertCircle,
+  ExternalLink,
+  RefreshCw,
+  Loader2,
+  Eye,
+  EyeOff,
+  ClipboardList,
+  Cake,
+  Cpu
 } from 'lucide-react';
 
 // =====================================================================
@@ -45,10 +58,16 @@ import {
 // =====================================================================
 const GUIDE_GROUPS = [
   {
+    id: 'haesung',
+    title: '해성교회 운영 · 자동화',
+    subtitle: '전체 로직 · 주보 자동화 · 무료 API',
+    tabIds: ['haesungEcosystemGuide', 'juboStudioGuide']
+  },
+  {
     id: 'featured',
     title: '핵심 스튜디오 · 기록',
-    subtitle: '주보 · 다이어리 · 예배 · 소통',
-    tabIds: ['juboStudioGuide', 'thanksDiaryGuide', 'sermonNotePro', 'gtcGramGuide']
+    subtitle: '다이어리 · 예배 · 소통',
+    tabIds: ['thanksDiaryGuide', 'sermonNotePro', 'gtcGramGuide']
   },
   {
     id: 'study',
@@ -66,22 +85,41 @@ const GUIDE_GROUPS = [
 
 const GUIDE_TABS = [
   {
+    id: 'haesungEcosystemGuide',
+    groupId: 'haesung',
+    shortLabel: '해성교회 전체 로직',
+    label: '해성교회 유치부 통합 운영 플랫폼 — 7대 페이지 전체 로직 & 데이터 연동 구조',
+    badge: 'ARCHITECTURE',
+    icon: Cpu,
+    isFeatured: true,
+    targetScreen: 'haesungPlatform',
+    targetBtnLabel: '해성유치부 포탈 열기',
+    keywords: ['해성교회', '유치부', '포탈', '출석부', '모바일 현장뷰', '하나바이블', '공과', 'STT', 'QR', '시각자료', '작화', '달란트', '행사', '칸반', '알림', '협업', 'API', 'Supabase', '로직', '구조'],
+    easySummary: '해성교회 7개 전용 페이지(유치부 포탈·주보 스튜디오·출석부·하나바이블 공과·교사 음성/QR·시각자료 작화·교사/달란트/행사)가 하나의 데이터 버스(SSOT)로 양방향 실시간 연결되는 전체 구조와 운영 로직을 시청각 도식으로 안내합니다. 하단 무료 API 허브에 키를 1회만 입력하면 7개 페이지 전체에 자동 매핑됩니다.',
+    ttsScript: '해성교회 통합 플랫폼 전체 로직 가이드입니다. 유치부 출석부에 등록한 생일과 결석 정보가 주보 스튜디오로 자동 전달되고, 하나바이블 공과와 시각자료 작화가 주보 표지와 큐알코드로 직결됩니다. 또한 무료 제미나이 에이피아이 키와 수파베이스 키를 이 가이드북에서 한 번만 등록하면 모든 해성교회 페이지에 자동으로 연동됩니다.',
+    missions: [
+      { id: 'm_hs_1', text: '아래 무료 API 통합 센터에서 무료 Gemini API 키를 등록하고 연결 테스트 통과하기', screen: 'guidebook' },
+      { id: 'm_hs_2', text: '유치부 출석부에서 이번 주 주일 출결·생일을 확인하고 주보 스튜디오 연동 상태 점검하기', screen: 'kindergartenAttendance' },
+      { id: 'm_hs_3', text: '해성유치부 포탈 [연간 행사] 칸반 보드에서 드래그 이동 및 교사 알림함 체험하기', screen: 'haesungOps' }
+    ]
+  },
+  {
     id: 'juboStudioGuide',
-    groupId: 'featured',
-    shortLabel: '주보 스튜디오',
-    label: '해성 유치부 주보 스튜디오 — 300DPI 양면 제작 & HWP 원본 센터',
-    badge: 'STUDIO',
+    groupId: 'haesung',
+    shortLabel: '주보 완전 자동화 · API',
+    label: '해성 유치부 주보 완전 자동화 파이프라인 — 4계층 시청각 가이드 & 무료 API 연동',
+    badge: 'AUTO · 300DPI',
     icon: Printer,
     isFeatured: true,
     targetScreen: 'juboStudio',
     targetBtnLabel: '주보 스튜디오 열기',
-    keywords: ['주보', '유치부', '해성', '하나바이블', '6과정', 'HWP', 'HWPX', '인쇄', 'PDF', '양면', '캘리그라피', '생일', '활동지', '학습지', 'QR', '섬김', '달력', '주일'],
-    easySummary: '매주 만드는 유치부 양면 주보를 5분 만에 완성하는 300DPI 벡터 스튜디오입니다. 하나바이블 6과정 간편 불러오기, 주일 전용 스마트 캘린더, 출판 학습지 15종, 붓글씨 캘리그라피 생일 카드, 한글(.hwp/.hwpx) 원본 이미지 자동 추출 및 A4 가로 양면 인쇄까지 한 화면에서 끝낼 수 있습니다.',
-    ttsScript: '주보 스튜디오 안내입니다. 상단 하나바이블 6과정 불러오기나 공과 사진 인식으로 설교 제목과 말씀을 자동으로 채우고, 주일 전용 캘린더로 날짜를 고른 뒤, 출판 학습지 15종 중 원하는 도안을 선택해 에이포 가로 양면으로 선명하게 인쇄할 수 있습니다. 원본 업로드 센터에서 한글 원본 파일의 그림을 추출해 영구 보관할 수도 있습니다.',
+    keywords: ['주보', '자동화', '유치부', '해성', '52주', 'CSV', 'STT', '음성', '오버라이드', 'Supabase', 'Gemini', 'API', '무료', '하나바이블', '6과정', 'HWP', '인쇄', 'PDF', '양면', '캘리그라피', '생일', '엽서', '활동지', '학습지', 'QR', '테트리스'],
+    easySummary: '매주 칸을 직접 채우지 않고 주일 날짜 선택 1클릭과 30초 음성(STT) 지시만으로 주보를 완성하는 4계층 Zero-Touch 자동화 스튜디오입니다. 52주 연간 마스터 CSV, 출석부 생일·교사 결석 경보, 30초 음성 오버라이드, 인원수 적응형 수채화 생일 엽서, 6종 스킨 및 무료 API 자동 매핑까지 시청각 시뮬레이터로 완벽히 익힐 수 있습니다.',
+    ttsScript: '주보 완전 자동화 가이드입니다. 첫째, 52주 연간 마스터 엑셀을 연 1회 적재합니다. 둘째, 유치부 출석부의 생일자와 교사 결석 정보가 실시간 동기화됩니다. 셋째, 갑작스러운 공지나 대타 변경은 30초 음성 녹음으로 말하면 원본을 훼손하지 않고 해당 주차만 자동 반영됩니다. 넷째, 확정 발행과 동시에 학부모 카톡 안내문과 300디피아이 양면 인쇄까지 완료됩니다.',
     missions: [
-      { id: 'm_jubo_1', text: '주보 스튜디오 [주간] 탭에서 주일 캘린더로 이번 주일을 선택하고 설교 제목 확인하기', screen: 'juboStudio' },
-      { id: 'm_jubo_2', text: '[활동지] 탭에서 15종 출판 학습지 중 마음에 드는 도안을 골라 미리보기 확인하기', screen: 'juboStudio' },
-      { id: 'm_jubo_3', text: '우측 상단 [원본 업로드] 및 [양면 인쇄 / PDF] 버튼 위치와 인쇄 설정 확인하기', screen: 'juboStudio' }
+      { id: 'm_jubo_1', text: '주보 스튜디오 [모듈] -> [완전자동화 · STT] 탭에서 52주 양식 받기 및 이번 주 [자동 조립] 눌러보기', screen: 'juboStudio' },
+      { id: 'm_jubo_2', text: '30초 음성(STT) 창에 변경 지시를 말하거나 입력해 [변경사항 추출] -> [주보에 즉시 반영] 체험하기', screen: 'juboStudio' },
+      { id: 'm_jubo_3', text: '이 가이드 하단의 무료 API 센터에 Gemini 키를 저장해 모든 AI 기능 자동 매핑 확인하기', screen: 'guidebook' }
     ]
   },
   {
@@ -361,7 +399,13 @@ const GUIDE_TABS = [
 
 // 전체 앱 바로가기 디렉토리 (바로가기 찾기 모달 & 검색 결과 직행용)
 const QUICK_LAUNCH_DIRECTORY = [
-  { screen: 'juboStudio', label: '주보 스튜디오', cat: '주보·다이어리', desc: '유치부 A4 양면 주보 제작 · 학습지 15종 · HWP 업로드', icon: Printer, guideId: 'juboStudioGuide' },
+  { screen: 'haesungPlatform', label: '해성유치부 포탈', cat: '해성교회', desc: '7대 운영 모듈 통합 관제 · 실시간 출결/헌금/공과 대시보드', icon: Cpu, guideId: 'haesungEcosystemGuide' },
+  { screen: 'juboStudio', label: '주보 스튜디오', cat: '해성교회', desc: '4계층 주보 완전 자동화 · 6종 스킨 · 30초 STT · 15종 활동지', icon: Printer, guideId: 'juboStudioGuide' },
+  { screen: 'kindergartenAttendance', label: '유치부 출석부', cat: '해성교회', desc: '1-Tap 출결 · 모바일 현장뷰 · 생일 주보 자동 연동 · 달란트 은행', icon: ClipboardList, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungCurriculum', label: '하나바이블 공과', cat: '해성교회', desc: '공식 유튜브 자동 매핑 · URL 파싱 · 설교/QR 주보 직결 전송', icon: BookOpen, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungComms', label: '교사 음성·부모·큐알', cat: '해성교회', desc: '교사 회의 STT 3단 요약 · 학부모 안내문 · 정식 ISO QR 허브', icon: Mic, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungArt', label: '시각자료·작화', cat: '해성교회', desc: '나노바나나 AI 동화/클레이 작화 생성 · 주보 표지/색칠 즉시 연결', icon: Wand2, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungOps', label: '교사·달란트·행사', cat: '해성교회', desc: '드래그앤드롭 행사 칸반 · 교사 협업 알림함 · 달란트/교사 관리', icon: Calendar, guideId: 'haesungEcosystemGuide' },
   { screen: 'diary', label: '감사 다이어리 Pro', cat: '주보·다이어리', desc: '5년 기록 · 커스텀 분류 · 스티커북 다꾸 · 3D 그림일기', icon: NotebookPen, guideId: 'thanksDiaryGuide' },
   { screen: 'sermon', label: '예배노트 Pro', cat: '예배·묵상', desc: '설교 필기 · 마인드맵 자동 구조화 · 원클릭 PNG 캡쳐', icon: Network, guideId: 'sermonNotePro' },
   { screen: 'gtcGram', label: 'GTC GRAM', cat: '공동체·소통', desc: '우리 교회 전용 은혜 피드 · 사진·캡쳐·릴스 나눔', icon: Camera, guideId: 'gtcGramGuide' },
@@ -406,6 +450,900 @@ function GroupTriangle({ open, hasActive, isDark }) {
 // =====================================================================
 // 2. 메인 가이드북 컴포넌트
 // =====================================================================
+
+// =====================================================================
+// 1-B. 해성교회 무료 API 통합 설정 · 테스트 · 전체 페이지 자동 매핑 허브
+//      - Gemini 무료 API 키 -> localStorage('haesung_jubo_gemini_key_v1') 자동 매핑
+//      - Supabase 무료 클라우드 -> localStorage('haesung_supabase_config_v1') 자동 매핑
+// =====================================================================
+const HS_GEMINI_KEY = 'haesung_jubo_gemini_key_v1';
+const HS_SUPABASE_KEY = 'haesung_supabase_config_v1';
+const HS_SYNC_EVENT = 'haesung:attendance-updated';
+
+function readLiveHaesungStatus() {
+  const safeParse = (k, fb) => {
+    try {
+      const r = localStorage.getItem(k);
+      return r ? JSON.parse(r) : fb;
+    } catch (_) {
+      return fb;
+    }
+  };
+  const att = safeParse('haesung_kindergarten_attendance_v2', null);
+  const bdays = safeParse('haesung_shared_birthdays_v1', []);
+  const master = safeParse('haesung_jubo_annual_master_v1', {});
+  const snaps = safeParse('haesung_jubo_weekly_snapshots_v1', {});
+  const sb = safeParse(HS_SUPABASE_KEY, null);
+  let gem = '';
+  try {
+    gem = (localStorage.getItem(HS_GEMINI_KEY) || '').trim();
+  } catch (_) {}
+  return {
+    hasGemini: Boolean(gem),
+    hasSupabase: Boolean(sb?.url && sb?.anonKey),
+    studentCount: Array.isArray(att?.students) ? att.students.length : 0,
+    teacherCount: Array.isArray(att?.teachers) ? att.teachers.length : 0,
+    birthdayCount: Array.isArray(bdays) ? bdays.filter((b) => b?.birthday).length : 0,
+    annualWeeks: Object.keys(master || {}).length,
+    snapshotCount: Object.keys(snaps || {}).length
+  };
+}
+
+function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
+  const [geminiKey, setGeminiKey] = useState(() => {
+    try {
+      return localStorage.getItem(HS_GEMINI_KEY) || '';
+    } catch (_) {
+      return '';
+    }
+  });
+  const [showGemKey, setShowGemKey] = useState(false);
+  const [gemState, setGemState] = useState({ status: 'idle', msg: '' });
+
+  const [sbUrl, setSbUrl] = useState(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(HS_SUPABASE_KEY) || 'null');
+      return s?.url || '';
+    } catch (_) {
+      return '';
+    }
+  });
+  const [sbAnon, setSbAnon] = useState(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(HS_SUPABASE_KEY) || 'null');
+      return s?.anonKey || '';
+    } catch (_) {
+      return '';
+    }
+  });
+  const [showSbKey, setShowSbKey] = useState(false);
+  const [sbState, setSbState] = useState({ status: 'idle', msg: '' });
+  const [liveStats, setLiveStats] = useState(readLiveHaesungStatus);
+
+  const broadcastAll = useCallback(() => {
+    setLiveStats(readLiveHaesungStatus());
+    if (typeof onStatusRefresh === 'function') onStatusRefresh();
+    try {
+      window.dispatchEvent(new CustomEvent(HS_SYNC_EVENT, { detail: { source: 'guidebook-api' } }));
+    } catch (_) {}
+  }, [onStatusRefresh]);
+
+  const handleSaveGemini = (clear = false) => {
+    const clean = clear ? '' : geminiKey.trim();
+    try {
+      if (clean) localStorage.setItem(HS_GEMINI_KEY, clean);
+      else localStorage.removeItem(HS_GEMINI_KEY);
+    } catch (_) {}
+    if (clear) setGeminiKey('');
+    setGemState({
+      status: clean ? 'saved' : 'idle',
+      msg: clean ? '저장 완료 — 주보 스튜디오 · 해성포탈 6대 AI 기능에 자동 매핑되었습니다.' : 'API 키가 해제되었습니다. (0원 로컬 모드로 동작)'
+    });
+    broadcastAll();
+  };
+
+  const handleTestGemini = async () => {
+    const clean = geminiKey.trim();
+    if (!clean) {
+      setGemState({ status: 'err', msg: '먼저 Google AI Studio에서 발급한 무료 키(AIza...)를 붙여넣어 주세요.' });
+      return;
+    }
+    handleSaveGemini(false);
+    setGemState({ status: 'busy', msg: 'Gemini 무료 API 서버 연결 확인 중...' });
+    try {
+      const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(clean)}`);
+      if (!resp.ok) {
+        const errJson = await resp.json().catch(() => ({}));
+        throw new Error(errJson?.error?.message || `HTTP ${resp.status} 키 인증 실패`);
+      }
+      setGemState({ status: 'ok', msg: '연결 성공! 주보 사진 OCR · 30초 STT · 나노바나나 AI 작화 전체 자동 활성화됨' });
+      broadcastAll();
+    } catch (err) {
+      setGemState({ status: 'err', msg: `연결 오류: ${err.message}` });
+    }
+  };
+
+  const handleSaveSupabase = (clear = false) => {
+    const cleanUrl = clear ? '' : sbUrl.trim().replace(/\/+$/, '');
+    const cleanAnon = clear ? '' : sbAnon.trim();
+    try {
+      if (cleanUrl && cleanAnon) {
+        localStorage.setItem(HS_SUPABASE_KEY, JSON.stringify({ url: cleanUrl, anonKey: cleanAnon }));
+      } else {
+        localStorage.removeItem(HS_SUPABASE_KEY);
+      }
+    } catch (_) {}
+    if (clear) {
+      setSbUrl('');
+      setSbAnon('');
+    }
+    setSbState({
+      status: cleanUrl && cleanAnon ? 'saved' : 'idle',
+      msg:
+        cleanUrl && cleanAnon
+          ? '저장 완료 — 주보 완전자동화 다중 기기 동기화에 자동 매핑되었습니다.'
+          : '클라우드 연동 해제됨 (로컬 오프라인 모드로 안전 작동)'
+    });
+    broadcastAll();
+  };
+
+  const handleTestSupabase = async () => {
+    const cleanUrl = sbUrl.trim().replace(/\/+$/, '');
+    const cleanAnon = sbAnon.trim();
+    if (!cleanUrl || !cleanAnon) {
+      setSbState({ status: 'err', msg: 'Supabase Project URL과 Anon Public Key를 모두 입력해 주세요.' });
+      return;
+    }
+    handleSaveSupabase(false);
+    setSbState({ status: 'busy', msg: 'Supabase 주보 테이블 연결 테스트 중...' });
+    try {
+      const resp = await fetch(`${cleanUrl}/rest/v1/haesung_weekly_bulletins?select=sunday_date&limit=1`, {
+        headers: { apikey: cleanAnon, Authorization: `Bearer ${cleanAnon}` }
+      });
+      if (!resp.ok) {
+        throw new Error(
+          resp.status === 404
+            ? '테이블 미생성 — Supabase SQL Editor에서 haesung_supabase_schema.sql을 1회 실행하세요.'
+            : `HTTP ${resp.status} 인증 오류 (URL 또는 Anon Key 확인)`
+        );
+      }
+      setSbState({ status: 'ok', msg: '클라우드 연결 성공! PC·모바일·인쇄PC 실시간 동기화 준비 완료' });
+      broadcastAll();
+    } catch (err) {
+      setSbState({ status: 'err', msg: err.message });
+    }
+  };
+
+  const inputCls = isDark
+    ? 'w-full px-3 py-2 rounded-lg text-[12px] font-mono bg-[#0C1018] border border-white/15 text-white placeholder:text-slate-500 outline-none focus:border-emerald-400'
+    : 'w-full px-3 py-2 rounded-lg text-[12px] font-mono bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#2F5233]';
+
+  return (
+    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+        <div className="flex items-center gap-2">
+          <div className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${ui.pillActive}`}>
+            <KeyRound className="w-4 h-4" />
+          </div>
+          <div>
+            <div className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>ZERO-COST API AUTO-MAPPING CENTER</div>
+            <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+              무료 API 1회 등록 → 해성교회 전 페이지 자동 매핑 센터
+            </h3>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setLiveStats(readLiveHaesungStatus())}
+          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
+        >
+          <RefreshCw className="w-3 h-3" /> 상태 새로고침
+        </button>
+      </div>
+
+      {/* 실시간 로컬 데이터 & API 연동 상태 레이더 */}
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center">
+        {[
+          { label: 'Gemini 무료 API', val: liveStats.hasGemini ? '연동됨' : '미설정', ok: liveStats.hasGemini },
+          { label: 'Supabase 클라우드', val: liveStats.hasSupabase ? '연동됨' : '로컬모드', ok: liveStats.hasSupabase },
+          { label: '52주 연간마스터', val: `${liveStats.annualWeeks}주`, ok: liveStats.annualWeeks > 0 },
+          { label: '출석부 원아·교사', val: `${liveStats.studentCount}/${liveStats.teacherCount}`, ok: liveStats.studentCount > 0 },
+          { label: '주보 생일 연동', val: `${liveStats.birthdayCount}명`, ok: liveStats.birthdayCount > 0 },
+          { label: '발행 주보 기록', val: `${liveStats.snapshotCount}건`, ok: liveStats.snapshotCount > 0 }
+        ].map((st) => (
+          <div key={st.label} className={`p-2.5 rounded-lg border ${ui.subCard}`}>
+            <div className={`text-[10px] font-bold truncate ${ui.textMuted}`}>{st.label}</div>
+            <div className={`text-[12.5px] font-mono font-black mt-0.5 ${st.ok ? 'text-[#2F5233] dark:text-emerald-400' : ui.textSub}`}>
+              {st.val}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* 2단 무료 API 설정 카드: 좌 Gemini / 우 Supabase */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+        {/* 1. Google Gemini 무료 API 키 */}
+        <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <Sparkles className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                <span className="text-[13px] font-black">1. Google Gemini 무료 API 키 (추천)</span>
+              </div>
+              <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>
+                저장 키: <code>haesung_jubo_gemini_key_v1</code> · 입력 즉시 전 페이지 공유
+              </p>
+            </div>
+            <a
+              href="https://aistudio.google.com/app/apikey"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 ${ui.card}`}
+            >
+              무료 발급 <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+
+          <ol className={`text-[11.5px] space-y-1 pl-4 list-decimal ${ui.textSub}`}>
+            <li>위 <b>[무료 발급]</b> 클릭 → 구글 계정 로그인 (신용카드 등록 불필요)</li>
+            <li><b>[Create API key]</b> 클릭 후 <code>AIza...</code> 로 시작하는 키 복사</li>
+            <li>아래 입력창에 붙여넣고 <b>[저장 · 테스트]</b> 클릭 → 끝!</li>
+          </ol>
+
+          <div className="relative">
+            <input
+              type={showGemKey ? 'text' : 'password'}
+              value={geminiKey}
+              onChange={(e) => setGeminiKey(e.target.value)}
+              placeholder="AIzaSy... 무료 Gemini API 키 붙여넣기"
+              className={`${inputCls} pr-9`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowGemKey((v) => !v)}
+              className={`absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer ${ui.textMuted}`}
+              aria-label="키 표시 전환"
+            >
+              {showGemKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={gemState.status === 'busy'}
+              onClick={handleTestGemini}
+              className={`flex-1 py-2 px-3 rounded-lg text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.accentBtn}`}
+            >
+              {gemState.status === 'busy' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+              저장 · 연결 테스트 &amp; 자동 매핑
+            </button>
+            {geminiKey && (
+              <button
+                type="button"
+                onClick={() => handleSaveGemini(true)}
+                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}
+              >
+                해제
+              </button>
+            )}
+          </div>
+
+          {gemState.msg && (
+            <div
+              className={`p-2.5 rounded-lg text-[11.5px] font-bold flex items-start gap-1.5 border ${
+                gemState.status === 'ok' || gemState.status === 'saved'
+                  ? isDark
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : gemState.status === 'err'
+                  ? isDark
+                    ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                  : ui.card
+              }`}
+            >
+              {gemState.status === 'err' ? <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
+              <span>{gemState.msg}</span>
+            </div>
+          )}
+
+          {/* 자동 매핑되는 6개 기능 표시 */}
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {[
+              '주보 공과사진 OCR',
+              '주보 30초 STT JSON 파싱',
+              '나노바나나 표지·색칠·소품',
+              '교사 회의 m4a 음성 STT',
+              '유튜브 공과 자동 분석',
+              '행사 공지·계획서 AI 파싱'
+            ].map((feat) => (
+              <span
+                key={feat}
+                className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                  liveStats.hasGemini ? ui.pillActive : ui.card + ' ' + ui.textMuted
+                }`}
+              >
+                {liveStats.hasGemini ? '✓ ' : '· '}{feat}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* 2. Supabase 무료 클라우드 DB */}
+        <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5">
+                <Database className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                <span className="text-[13px] font-black">2. Supabase 무료 클라우드 (다중 기기)</span>
+              </div>
+              <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>
+                저장 키: <code>haesung_supabase_config_v1</code> · PC·폰·인쇄PC 실시간 공유
+              </p>
+            </div>
+            <a
+              href="https://supabase.com/dashboard"
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 ${ui.card}`}
+            >
+              무료 생성 <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+
+          <ol className={`text-[11.5px] space-y-1 pl-4 list-decimal ${ui.textSub}`}>
+            <li>Supabase 무료 프로젝트 생성 → <b>SQL Editor</b>에서 <code>haesung_supabase_schema.sql</code> 1회 실행</li>
+            <li><b>Project Settings → API</b>에서 Project URL과 <code>anon public</code> 키 복사</li>
+            <li>아래 붙여넣고 <b>[저장 · 연결 테스트]</b> 클릭 → 주보 자동화 클라우드 즉시 연동</li>
+          </ol>
+
+          <div className="space-y-1.5">
+            <input
+              type="url"
+              value={sbUrl}
+              onChange={(e) => setSbUrl(e.target.value)}
+              placeholder="https://xxxx.supabase.co"
+              className={inputCls}
+            />
+            <div className="relative">
+              <input
+                type={showSbKey ? 'text' : 'password'}
+                value={sbAnon}
+                onChange={(e) => setSbAnon(e.target.value)}
+                placeholder="eyJhbGciOi... Supabase Anon Public Key"
+                className={`${inputCls} pr-9`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowSbKey((v) => !v)}
+                className={`absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer ${ui.textMuted}`}
+                aria-label="키 표시 전환"
+              >
+                {showSbKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={sbState.status === 'busy'}
+              onClick={handleTestSupabase}
+              className={`flex-1 py-2 px-3 rounded-lg text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.accentBtn}`}
+            >
+              {sbState.status === 'busy' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
+              저장 · 테이블 연결 테스트
+            </button>
+            {(sbUrl || sbAnon) && (
+              <button
+                type="button"
+                onClick={() => handleSaveSupabase(true)}
+                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}
+              >
+                해제
+              </button>
+            )}
+          </div>
+
+          {sbState.msg && (
+            <div
+              className={`p-2.5 rounded-lg text-[11.5px] font-bold flex items-start gap-1.5 border ${
+                sbState.status === 'ok' || sbState.status === 'saved'
+                  ? isDark
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : sbState.status === 'err'
+                  ? isDark
+                    ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                    : 'bg-rose-50 border-rose-200 text-rose-700'
+                  : ui.card
+              }`}
+            >
+              {sbState.status === 'err' ? <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
+              <span>{sbState.msg}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 무료 모드 vs 무료 API 연동 비교 띠 */}
+      <div className={`p-3 rounded-lg border ${ui.subCard} grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11.5px]`}>
+        <div>
+          <span className="font-black text-[#2F5233] dark:text-emerald-400">API 키 없이 0원 기본 동작 기능</span>
+          <p className={`mt-0.5 ${ui.textSub}`}>
+            52주 CSV 적재 · 출석부 생일/결석 실시간 연동 · 브라우저 마이크 실시간 STT + 로컬 NLP 패치 · 15종 활동지 · 정식 ISO QR · A4 300DPI 인쇄 · 로컬 백업
+          </p>
+        </div>
+        <div className="flex flex-col justify-between gap-1.5">
+          <div>
+            <span className="font-black">무료 API 등록 시 추가 활성화</span>
+            <p className={`mt-0.5 ${ui.textSub}`}>
+              공과 사진 자동 인식 · 아이폰 m4a 음성파일 STT · 나노바나나 AI 동화/클레이 일러스트 · Supabase 다중 기기 실시간 동기화
+            </p>
+          </div>
+          {typeof navigateToScreen === 'function' && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigateToScreen('juboStudio')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${ui.card}`}
+              >
+                주보 스튜디오에서 확인 →
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToScreen('haesungPlatform')}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${ui.card}`}
+              >
+                해성유치부 포탈 열기 →
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// =====================================================================
+// 1-C. 시청각 자료 1: 주보 완전 자동화 4계층 파이프라인 인터랙티브 SVG 시뮬레이터
+// =====================================================================
+const JUBO_AUTO_LAYERS = [
+  {
+    id: 'l1',
+    badge: 'LAYER 1 · 연 1회 적재',
+    short: '52주 연간 마스터',
+    title: '1계층. 52주 연간 마스터 CSV 적재 (변하지 않는 영구 원본)',
+    storageKey: 'haesung_jubo_annual_master_v1 / haesung_annual_rosters',
+    desc: '매년 초 [52주 양식 받기]로 받은 엑셀에 1년치 주일 당번(사회·찬양·기도·헌금·청소·2부)과 하나바이블 설교·본문·암송·주제곡을 채워 1회만 올립니다. 이후 주일 날짜만 고르면 해당 주차의 기본 뼈대가 0.1초 만에 채워집니다.',
+    exampleTitle: '실제 동작 예시 (주일 날짜 선택 → 자동 조립)',
+    exampleBefore: '2026-12-13 행: 사회=정신동 / 기도=이승희 / 헌금=신동이 / 제목="내 생명의 주인은 하나님이에요!"',
+    exampleAfter: '주보 1면 설교 배너 + 2면 1부/2부 예배 순서 13개 항목 + 4면 당번표 자동 채움',
+    tts: '1계층 52주 연간 마스터입니다. 연 초에 엑셀 양식으로 1년치 당번과 공과 제목을 한 번만 올려두면, 매주 일요일 날짜만 골라도 예배 순서와 설교 제목이 자동으로 완성됩니다.'
+  },
+  {
+    id: 'l2',
+    badge: 'LAYER 2 · 실시간 동기화',
+    short: '출석부 생일·결석',
+    title: '2계층. 유치부 출석부 생일자 & 교사 결석 충돌 실시간 감지',
+    storageKey: 'haesung_kindergarten_attendance_v2 · haesung_shared_birthdays_v1',
+    desc: '유치부 출석부(또는 모바일 현장뷰)에 원아 생일을 등록하면 해당 월 생일자가 날짜(12.14)까지 주보 생일 축복 엽서에 자동 매핑됩니다. 특히 대표기도·찬양 담당 선생님이 출석부에서 결석 처리되면 빨간 경보와 1클릭 대타 드롭다운을 즉시 띄워 인쇄 실수를 막아줍니다.',
+    exampleTitle: '실제 동작 예시 (생일 인원수 적응형 + 결석 경보)',
+    exampleBefore: '출석부: 12월 생일 강선우(12.14) · 교사 이승희(12/13 결석 체크)',
+    exampleAfter: '4면 생일 엽서 "1명 스포트라이트 캘리그라피형" 자동 배치 + 기도 대타 경보 팝업',
+    tts: '2계층 출석부 실시간 연동입니다. 출석부에 입력한 원아 생일이 주보 생일 엽서에 날짜까지 자동 반영되며, 당번 선생님이 결석으로 체크되면 대타 선택 경보를 자동으로 띄워줍니다.'
+  },
+  {
+    id: 'l3',
+    badge: 'LAYER 3 · 매주 30초 음성',
+    short: '30초 음성(STT) 패치',
+    title: '3계층. 30초 음성(STT) 주간 오버라이드 (연간 마스터 무손상)',
+    storageKey: 'haesung_stt_logs · Merge Rule: 수동 > 주간 STT > 출석부 > 연간 마스터',
+    desc: '금요일이나 토요일에 갑작스러운 공지·대타 변경·부모님 편지가 생기면 칸을 일일이 찾지 말고 마이크 버튼을 눌러 30초만 말하세요. 무료 Web Speech(또는 아이폰 음성파일)로 텍스트화한 뒤 JSON 패치로 분해해 이번 주차에만 덧씌우고, 연간 마스터 원본은 깨끗하게 보존합니다.',
+    exampleTitle: '실제 음성 지시 → JSON 패치 자동 분해 예시',
+    exampleBefore: '"이번 주 토요일 10시 성탄 리허설 공지 4번에 넣고, 기도 담당 김혜영 선생님으로 바꾸고, 부모님 편지는 감사 주제로 써줘"',
+    exampleAfter: 'news[3] 반영 · prayerPerson="김혜영 선생님" 오버라이드 · parentLetter 3문장 자동 작성',
+    tts: '3계층 30초 음성 오버라이드입니다. 갑작스러운 공지나 대타 변경을 말로만 하면 인공지능 또는 내장 파서가 항목별로 자동 분해해 이번 주 주보에만 안전하게 덮어씌웁니다.'
+  },
+  {
+    id: 'l4',
+    badge: 'LAYER 4 · 1클릭 발행',
+    short: '확정 발행·인쇄·카톡',
+    title: '4계층. 발행 준비도 레이더 · 스냅샷 확정 · A4 300DPI & 카톡 패키지',
+    storageKey: 'haesung_jubo_weekly_snapshots_v1 / haesung_weekly_bulletins',
+    desc: '8대 항목 발행 준비도(%)가 100%인지 확인하고 [주보 확정 발행]을 누르면 주일 날짜별 영구 스냅샷이 저장(Supabase 클라우드 동기화 포함)됩니다. 동시에 학부모 카톡 주간 안내문 + 유튜브 QR 링크까지 1클릭 복사되며, A4 가로 양면 300DPI로 인쇄합니다.',
+    exampleTitle: '실제 발행 산출물 4종 동시 완성',
+    exampleBefore: '발행 준비도 8/8 (100%) 확인 → [주보 확정 발행] 클릭',
+    exampleAfter: '① A4 300DPI 양면 PDF ② 학부모 카톡 안내 복사 ③ 주일 스냅샷 아카이브 ④ 클라우드 동기화',
+    tts: '4계층 확정 발행입니다. 발행 준비도 체크 후 버튼 한 번으로 주간 스냅샷 저장, 클라우드 동기화, 학부모 카카오톡 안내문 복사, 300디피아이 양면 인쇄까지 한 번에 끝납니다.'
+  }
+];
+
+function JuboAutomationVisual({ isDark, ui, onSpeak }) {
+  const [activeLayer, setActiveLayer] = useState('l1');
+  const [bdayPreviewCount, setBdayPreviewCount] = useState(1);
+  const cur = JUBO_AUTO_LAYERS.find((l) => l.id === activeLayer) || JUBO_AUTO_LAYERS[0];
+
+  const boxFill = (id) =>
+    activeLayer === id
+      ? isDark
+        ? '#14532D'
+        : '#2F5233'
+      : isDark
+      ? '#1A2232'
+      : '#FFFFFF';
+  const boxStroke = (id) =>
+    activeLayer === id
+      ? isDark
+        ? '#34D399'
+        : '#1E3A18'
+      : isDark
+      ? '#334155'
+      : '#CBD5E1';
+  const textFill = (id) =>
+    activeLayer === id ? '#FFFFFF' : isDark ? '#E2E8F0' : '#1E293B';
+  const subFill = (id) =>
+    activeLayer === id ? '#D1FAE5' : isDark ? '#94A3B8' : '#64748B';
+
+  return (
+    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+        <div>
+          <span className={`text-[10.5px] font-mono font-bold uppercase block ${ui.textMuted}`}>
+            AUDIO-VISUAL DIAGRAM · 4-LAYER ZERO-TOUCH PIPELINE
+          </span>
+          <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
+            주보 완전 자동화 시청각 흐름도 (각 단계를 클릭해 확인하세요)
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => onSpeak(cur.tts)}
+          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1.5 cursor-pointer ${ui.pillActive}`}
+        >
+          <Volume2 className="w-3.5 h-3.5" /> 이 단계 음성 해설 듣기
+        </button>
+      </div>
+
+      {/* 인터랙티브 SVG 아키텍처 다이어그램 */}
+      <div className={`p-3 rounded-xl border overflow-x-auto ${isDark ? 'bg-[#0C1018] border-white/10' : 'bg-[#F8FAFC] border-slate-200'}`}>
+        <svg viewBox="0 0 760 230" className="w-full min-w-[580px] h-auto block select-none">
+          <defs>
+            <marker id="hsArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill={isDark ? '#34D399' : '#2F5233'} />
+            </marker>
+            <marker id="hsArrowMuted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill={isDark ? '#475569' : '#94A3B8'} />
+            </marker>
+          </defs>
+
+          {/* 연결 화살표: L1/L2/L3 -> 중앙 병합 엔진 -> L4 발행 */}
+          <path d="M 215 44 C 255 44, 255 115, 295 115" fill="none" stroke={activeLayer === 'l1' ? (isDark ? '#34D399' : '#2F5233') : (isDark ? '#334155' : '#CBD5E1')} strokeWidth={activeLayer === 'l1' ? 3 : 1.8} markerEnd={activeLayer === 'l1' ? 'url(#hsArrow)' : 'url(#hsArrowMuted)'} />
+          <path d="M 215 115 L 295 115" fill="none" stroke={activeLayer === 'l2' ? (isDark ? '#34D399' : '#2F5233') : (isDark ? '#334155' : '#CBD5E1')} strokeWidth={activeLayer === 'l2' ? 3 : 1.8} markerEnd={activeLayer === 'l2' ? 'url(#hsArrow)' : 'url(#hsArrowMuted)'} />
+          <path d="M 215 186 C 255 186, 255 115, 295 115" fill="none" stroke={activeLayer === 'l3' ? (isDark ? '#34D399' : '#2F5233') : (isDark ? '#334155' : '#CBD5E1')} strokeWidth={activeLayer === 'l3' ? 3 : 1.8} markerEnd={activeLayer === 'l3' ? 'url(#hsArrow)' : 'url(#hsArrowMuted)'} />
+          <path d="M 485 115 L 545 115" fill="none" stroke={activeLayer === 'l4' ? (isDark ? '#34D399' : '#2F5233') : (isDark ? '#475569' : '#64748B')} strokeWidth={activeLayer === 'l4' ? 3.2 : 2} markerEnd="url(#hsArrow)" />
+
+          {/* Layer 1 박스 */}
+          <g onClick={() => setActiveLayer('l1')} className="cursor-pointer">
+            <rect x="14" y="16" width="200" height="56" rx="12" fill={boxFill('l1')} stroke={boxStroke('l1')} strokeWidth="1.8" />
+            <text x="28" y="38" fontSize="11.5" fontWeight="900" fill={textFill('l1')}>1. 52주 연간 마스터 CSV</text>
+            <text x="28" y="56" fontSize="9.8" fontWeight="600" fill={subFill('l1')}>당번표 · 공과 · 암송 (연 1회)</text>
+          </g>
+
+          {/* Layer 2 박스 */}
+          <g onClick={() => setActiveLayer('l2')} className="cursor-pointer">
+            <rect x="14" y="87" width="200" height="56" rx="12" fill={boxFill('l2')} stroke={boxStroke('l2')} strokeWidth="1.8" />
+            <text x="28" y="109" fontSize="11.5" fontWeight="900" fill={textFill('l2')}>2. 출석부 실시간 Sync</text>
+            <text x="28" y="127" fontSize="9.8" fontWeight="600" fill={subFill('l2')}>이달 생일 날짜 · 교사 결석 경보</text>
+          </g>
+
+          {/* Layer 3 박스 */}
+          <g onClick={() => setActiveLayer('l3')} className="cursor-pointer">
+            <rect x="14" y="158" width="200" height="56" rx="12" fill={boxFill('l3')} stroke={boxStroke('l3')} strokeWidth="1.8" />
+            <text x="28" y="180" fontSize="11.5" fontWeight="900" fill={textFill('l3')}>3. 30초 음성(STT) 패치</text>
+            <text x="28" y="198" fontSize="9.8" fontWeight="600" fill={subFill('l3')}>공지·대타·편지 JSON 오버라이드</text>
+          </g>
+
+          {/* 중앙 병합 엔진 */}
+          <rect x="298" y="54" width="186" height="122" rx="14" fill={isDark ? '#141B29' : '#EEF5EE'} stroke={isDark ? '#34D399' : '#2F5233'} strokeWidth="2" strokeDasharray="5 3" />
+          <text x="391" y="82" textAnchor="middle" fontSize="12" fontWeight="900" fill={isDark ? '#34D399' : '#1E3A18'}>무손상 자동 병합 엔진</text>
+          <text x="391" y="103" textAnchor="middle" fontSize="10" fontWeight="700" fill={isDark ? '#E2E8F0' : '#334155'}>병합 우선순위 (충돌 ZERO)</text>
+          <rect x="314" y="114" width="154" height="22" rx="6" fill={isDark ? '#1E293B' : '#FFFFFF'} />
+          <text x="391" y="129" textAnchor="middle" fontSize="9.5" fontWeight="800" fill={isDark ? '#F8FAFC' : '#0F172A'}>수동수정 &gt; STT &gt; 출석 &gt; 마스터</text>
+          <text x="391" y="156" textAnchor="middle" fontSize="9.5" fontWeight="600" fill={isDark ? '#94A3B8' : '#475569'}>연간 원본 미훼손 · 8항목 준비도 체크</text>
+
+          {/* Layer 4 확정 발행 */}
+          <g onClick={() => setActiveLayer('l4')} className="cursor-pointer">
+            <rect x="548" y="34" width="198" height="162" rx="14" fill={boxFill('l4')} stroke={boxStroke('l4')} strokeWidth="2" />
+            <text x="564" y="60" fontSize="12" fontWeight="900" fill={textFill('l4')}>4. 1-Click 확정 발행</text>
+            <text x="564" y="86" fontSize="10" fontWeight="700" fill={subFill('l4')}>• A4 가로 300DPI 양면 PDF</text>
+            <text x="564" y="108" fontSize="10" fontWeight="700" fill={subFill('l4')}>• 학부모 카톡 안내 + QR 복사</text>
+            <text x="564" y="130" fontSize="10" fontWeight="700" fill={subFill('l4')}>• 6종 스킨 + 15종 활동지</text>
+            <text x="564" y="152" fontSize="10" fontWeight="700" fill={subFill('l4')}>• 주일 스냅샷 아카이브 복원</text>
+            <text x="564" y="174" fontSize="10" fontWeight="700" fill={subFill('l4')}>• Supabase 다중 기기 동기화</text>
+          </g>
+        </svg>
+      </div>
+
+      {/* 단계 전환 버튼 */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        {JUBO_AUTO_LAYERS.map((ly) => (
+          <button
+            key={ly.id}
+            type="button"
+            onClick={() => setActiveLayer(ly.id)}
+            className={`px-2.5 py-2 rounded-lg border text-left cursor-pointer transition-all ${
+              activeLayer === ly.id ? ui.pillActive : ui.ghostBtn
+            }`}
+          >
+            <div className="text-[9.5px] font-mono font-bold opacity-75">{ly.badge}</div>
+            <div className="text-[12px] font-black mt-0.5 truncate">{ly.short}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* 선택된 단계의 상세 해설 + Before/After 실전 예시 */}
+      <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-[13.5px] font-black">{cur.title}</div>
+          <code className={`px-2 py-0.5 rounded text-[10px] border ${ui.card}`}>{cur.storageKey}</code>
+        </div>
+        <p className={ui.subSize}>{cur.desc}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-[11.5px]">
+          <div className={`p-3 rounded-lg border ${ui.card}`}>
+            <div className={`text-[10px] font-mono font-bold mb-1 ${ui.textMuted}`}>INPUT · 입력 데이터</div>
+            <div className="font-semibold leading-relaxed">{cur.exampleBefore}</div>
+          </div>
+          <div className={`p-3 rounded-lg border ${ui.card}`}>
+            <div className="text-[10px] font-mono font-bold mb-1 text-[#2F5233] dark:text-emerald-400">OUTPUT · 주보 자동 반영 결과</div>
+            <div className="font-bold leading-relaxed">{cur.exampleAfter}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* 시청각 부록: 생일 축복 엽서 인원수 적응형 레이아웃 시뮬레이터 */}
+      <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-2.5`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Cake className="w-4 h-4 text-rose-500" />
+            <span className="text-[12.5px] font-black">생일자 칸 인원수 적응형 그림책 엽서 미리보기 (탈-AI · 탈-이모지)</span>
+          </div>
+          <div className="inline-flex rounded-lg border p-0.5 gap-0.5 bg-white dark:bg-[#0E131D] border-slate-200 dark:border-white/10">
+            {[
+              { n: 1, label: '1명 (엽서형)' },
+              { n: 3, label: '2~3명 (티켓형)' },
+              { n: 6, label: '4명+ (2열 명단)' }
+            ].map((opt) => (
+              <button
+                key={opt.n}
+                type="button"
+                onClick={() => setBdayPreviewCount(opt.n)}
+                className={`px-2 py-1 rounded text-[10.5px] font-bold cursor-pointer ${
+                  bdayPreviewCount === opt.n ? ui.accentBtn : ui.textSub
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-3 rounded-xl border border-dashed text-center space-y-1.5" style={{ background: isDark ? '#1A1713' : '#FFFBF2', borderColor: '#DFC89B' }}>
+          <div className="text-[10px] font-bold tracking-widest opacity-70">12월의 주인공</div>
+          <div className="text-[15px] font-black" style={{ color: '#D95D4F', fontFamily: 'Georgia, serif' }}>생일 축하해요!</div>
+          {bdayPreviewCount === 1 && (
+            <div className="flex items-center justify-center gap-1.5 py-1">
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border bg-white text-[#D95D4F] border-[#DFC89B]">12.14</span>
+              <span className="text-[18px] font-black" style={{ fontFamily: 'Georgia, serif' }}>강선우</span>
+              <span className="text-[11px] font-bold opacity-70">어린이</span>
+            </div>
+          )}
+          {bdayPreviewCount === 3 && (
+            <div className="flex flex-wrap items-center justify-center gap-1.5 py-1">
+              {['12.04 강선우', '12.14 김하은', '12.22 이도윤'].map((t) => (
+                <span key={t} className="px-2.5 py-1 rounded-lg bg-white text-slate-900 border border-[#E4D2AF] text-[11.5px] font-black">{t}</span>
+              ))}
+            </div>
+          )}
+          {bdayPreviewCount === 6 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-w-[420px] mx-auto py-1 text-[11px] font-bold">
+              {['강선우 12.04', '김하은 12.14', '이도윤 12.18', '박서준 12.21', '최지아 12.25', '정시우 12.29'].map((t) => (
+                <div key={t} className="px-2 py-0.5 rounded bg-white/80 text-slate-800 border border-[#E8D9BC]">{t}</div>
+              ))}
+            </div>
+          )}
+          <div className="text-[10.5px] opacity-70">좌하단 수채화 케이크 · 우하단 풍선/하트 · 상단 종이 가랜드 코너 프레이밍 자동 적용</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// =====================================================================
+// 1-D. 시청각 자료 2: 해성교회 7대 페이지 통합 로직 & 데이터 버스 다이어그램
+// =====================================================================
+const HAESUNG_MODULES = [
+  {
+    id: 'portal',
+    screen: 'haesungPlatform',
+    title: '해성유치부 포탈',
+    short: '통합 관제 허브',
+    logic: '출석부·주보·공과·행사·달란트 전체 데이터를 실시간 집계(computeLiveTelemetry)하여 주일 준비 5단계 파이프라인과 능동 리스크 경보를 한눈에 관제합니다.',
+    reads: 'att_v2 · jubo_v1 · platform_v4',
+    writes: '전역 검색 · 백업 JSON · Sync 브로드캐스트'
+  },
+  {
+    id: 'jubo',
+    screen: 'juboStudio',
+    title: '주보 스튜디오',
+    short: '4계층 자동 주보',
+    logic: '52주 연간 마스터 + 출석부 생일/결석 + 30초 STT 오버라이드를 무손상 병합해 6종 스킨(기존+A~E안), 15종 활동지, 정식 ISO QR, A4 300DPI 양면 인쇄까지 생성합니다.',
+    reads: 'annual_master · att_v2 · shared_birthdays · gemini_key',
+    writes: 'jubo_v1 · modular_v1 · weekly_snapshots · Supabase'
+  },
+  {
+    id: 'attendance',
+    screen: 'kindergartenAttendance',
+    title: '유치부 출석부',
+    short: 'PC + 모바일 현장뷰',
+    logic: 'KST 로컬 기준 항상 이번 주 주일(월~일)을 자동 선택하며 1-Tap 출결, 결석사유, 헌금, 달란트 은행을 관리합니다. 원아 생일을 등록하면 주보 스튜디오 생일 엽서에 즉시 동기화됩니다.',
+    reads: 'att_v2 · shared_birthdays',
+    writes: 'att_v2 · shared_birthdays · Sync 브로드캐스트'
+  },
+  {
+    id: 'curriculum',
+    screen: 'haesungCurriculum',
+    title: '하나바이블 공과',
+    short: '유튜브·공과 자동 매핑',
+    logic: '하나바이블 공식 카탈로그 매핑 및 유튜브 URL 파싱(oEmbed/AI)으로 단원·본문·암송·주제곡·준비물을 자동 정리하고 버튼 1개로 주보 스튜디오 설교·QR에 직결 전송합니다.',
+    reads: 'hana6_presets · gemini_key',
+    writes: 'jubo_v1 (설교·암송·찬양 QR 자동 주입)'
+  },
+  {
+    id: 'comms',
+    screen: 'haesungComms',
+    title: '교사 음성·부모·큐알',
+    short: '회의 STT · 카톡 · QR',
+    logic: '교사 회의 실시간 마이크/음성파일(.m4a)을 한국어 교회 용어 교정 후 카톡 공지·실행 태스크·주보 2줄 광고로 3단 요약하고, ISO/IEC 18004 정식 QR 카드를 PNG로 발급합니다.',
+    reads: 'att_v2 (실명 교정) · jubo_v1 · gemini_key',
+    writes: '주보 소식란 직결 · 행사 Jira 이슈 자동 전송'
+  },
+  {
+    id: 'art',
+    screen: 'haesungArt',
+    title: '시각자료·작화',
+    short: 'AI 동화·클레이·색칠',
+    logic: '설교 주제에 맞춰 한국 동화 수채화·3D 클레이·색칠 라인아트를 생성·갤러리 보관(IndexedDB)하고, 버튼 1개로 주보 표지(hero_art) 또는 속면 색칠(coloring_art) 슬롯에 꽂아줍니다.',
+    reads: 'jubo_v1 · gemini_key',
+    writes: 'IndexedDB(haesung_jubo_modular_art_db_v1)'
+  },
+  {
+    id: 'ops',
+    screen: 'haesungOps',
+    title: '교사·달란트·행사',
+    short: '칸반 드래그 · 협업 알림',
+    logic: '연간 행사를 4컬럼 드래그앤드롭 칸반(모바일 스와이프)으로 관리하고, 담당 선생님 배정 시 인앱 알림함·브라우저 푸시·카톡/문자 공유로 즉시 알람을 띄워 댓글로 협업합니다.',
+    reads: 'att_v2 (교사/연락처) · platform_v4',
+    writes: 'teacher_alerts · 행사 이슈/예산/협업 댓글'
+  }
+];
+
+function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
+  const [selectedModId, setSelectedModId] = useState('jubo');
+  const cur = HAESUNG_MODULES.find((m) => m.id === selectedModId) || HAESUNG_MODULES[0];
+
+  return (
+    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+        <div>
+          <span className={`text-[10.5px] font-mono font-bold uppercase block ${ui.textMuted}`}>
+            HAESUNG ECOSYSTEM · SINGLE SOURCE OF TRUTH (SSOT)
+          </span>
+          <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
+            해성교회 7대 페이지 통합 아키텍처 &amp; 실시간 데이터 연동 지도
+          </h3>
+        </div>
+        <button
+          type="button"
+          onClick={() => onSpeak(`${cur.title} 안내입니다. ${cur.logic}`)}
+          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1.5 cursor-pointer ${ui.pillActive}`}
+        >
+          <Volume2 className="w-3.5 h-3.5" /> 선택 모듈 음성 듣기
+        </button>
+      </div>
+
+      {/* 상단: 7개 모듈 클릭형 노드 맵 */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+        {HAESUNG_MODULES.map((m, idx) => {
+          const isSel = selectedModId === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setSelectedModId(m.id)}
+              className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                isSel
+                  ? isDark
+                    ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-xs'
+                    : 'bg-[#2F5233] border-[#2F5233] text-white shadow-xs'
+                  : ui.subCard + ' hover:border-slate-400 dark:hover:border-white/25'
+              }`}
+            >
+              <div className={`text-[9.5px] font-mono font-bold ${isSel ? 'opacity-80' : ui.textMuted}`}>
+                0{idx + 1}
+              </div>
+              <div className="text-[11.5px] font-black mt-0.5 leading-tight break-keep">{m.title}</div>
+              <div className={`text-[10px] mt-0.5 truncate ${isSel ? 'opacity-85' : ui.textSub}`}>{m.short}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 중앙 SSOT 데이터 버스 시각화 바 */}
+      <div className={`px-3.5 py-2.5 rounded-xl border border-dashed flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${isDark ? 'bg-[#0C1018] border-emerald-500/40 text-emerald-300' : 'bg-[#F2F7F2] border-[#2F5233]/40 text-[#1E3A18]'}`}>
+        <span className="font-black">중앙 실시간 동기화 버스 (SSOT)</span>
+        <span>localStorage (즉시 동기화) · IndexedDB (고화질 작화) · Supabase (다중 기기) · CustomEvent (실시간 반영)</span>
+      </div>
+
+      {/* 선택 모듈 상세 로직 카드 */}
+      <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className={`text-[10.5px] font-mono font-bold ${ui.textMuted}`}>{cur.short}</span>
+            <h4 className="text-[14.5px] font-black">{cur.title} — 내부 동작 로직</h4>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigateToScreen(cur.screen)}
+            className={`px-3 py-1.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.accentBtn}`}
+          >
+            <span>{cur.title} 바로 열기</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <p className={ui.bodySize}>{cur.logic}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px] font-mono">
+          <div className={`p-2.5 rounded-lg border ${ui.card}`}>
+            <span className={`block text-[10px] font-sans font-bold mb-0.5 ${ui.textMuted}`}>읽어오는 데이터 (Inbound)</span>
+            <span className="font-bold break-all">{cur.reads}</span>
+          </div>
+          <div className={`p-2.5 rounded-lg border ${ui.card}`}>
+            <span className={`block text-[10px] font-sans font-bold mb-0.5 text-[#2F5233] dark:text-emerald-400`}>내보내는 데이터 (Outbound)</span>
+            <span className="font-bold break-all">{cur.writes}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 7대 페이지 전체 연동 요약표 */}
+      <div className="overflow-x-auto">
+        <table className={`w-full text-left border-collapse text-[12px] border ${ui.border}`}>
+          <thead>
+            <tr className={isDark ? 'bg-white/5' : 'bg-slate-50'}>
+              <th className={`p-2.5 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>페이지</th>
+              <th className={`p-2.5 font-bold border-b border-r ${ui.border}`}>핵심 업무 로직</th>
+              <th className={`p-2.5 font-bold border-b ${ui.border} whitespace-nowrap`}>자동 연동 대상</th>
+            </tr>
+          </thead>
+          <tbody>
+            {HAESUNG_MODULES.map((m) => (
+              <tr
+                key={m.id}
+                onClick={() => setSelectedModId(m.id)}
+                className={`border-b last:border-b-0 cursor-pointer ${ui.border} ${selectedModId === m.id ? (isDark ? 'bg-emerald-500/10' : 'bg-[#F2F7F2]') : ''}`}
+              >
+                <td className={`p-2.5 font-bold border-r whitespace-nowrap ${ui.border}`}>{m.title}</td>
+                <td className={`p-2.5 border-r ${ui.border} ${ui.textSub}`}>{m.short} · {m.logic.slice(0, 62)}...</td>
+                <td className={`p-2.5 font-mono text-[11px] ${ui.textSub}`}>{m.writes}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -423,7 +1361,10 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : systemDark;
 
   const [activeTab, setActiveTab] = useState('juboStudioGuide');
-  const [expandedGroups, setExpandedGroups] = useState({ featured: true, study: true, community: true });
+  const [expandedGroups, setExpandedGroups] = useState({ haesung: true, featured: true, study: true, community: true });
+  const [apiBadgeTick, setApiBadgeTick] = useState(0);
+  const apiStatusSummary = useMemo(() => readLiveHaesungStatus(), [apiBadgeTick, activeTab]);
+  const apiHubRef = useRef(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showQuickModal, setShowQuickModal] = useState(false);
   const [quickCat, setQuickCat] = useState('전체');
@@ -852,7 +1793,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   좋은나무 가이드북
                 </h1>
                 <span className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${ui.pillActive}`}>
-                  16 Chapters · {missionStats.rate}%
+                  17 Chapters · {missionStats.rate}%
                 </span>
               </div>
               <p className={`hidden md:block text-[11px] truncate ${ui.textSub}`}>
@@ -894,8 +1835,26 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             )}
           </div>
 
-          {/* 우측: 바로가기 찾기 + 음성 듣기 + 큰글씨 */}
+          {/* 우측: 무료 API 연동 + 바로가기 찾기 + 음성 듣기 + 큰글씨 */}
           <div className="order-2 sm:order-3 flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab !== 'juboStudioGuide' && activeTab !== 'haesungEcosystemGuide') {
+                  selectChapter('juboStudioGuide');
+                }
+                setTimeout(() => apiHubRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+              }}
+              className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1.5 border cursor-pointer transition-colors ${
+                apiStatusSummary.hasGemini ? ui.pillActive : ui.ghostBtn
+              }`}
+              title="무료 Gemini · Supabase API 자동 매핑 센터"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{apiStatusSummary.hasGemini ? 'API 연동됨' : '무료 API'}</span>
+              <span className={`w-1.5 h-1.5 rounded-full ${apiStatusSummary.hasGemini ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+            </button>
+
             <button
               type="button"
               onClick={() => setShowQuickModal(true)}
@@ -1193,10 +2152,10 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 {/* ================================================================= */}
                 <section className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                   {[
-                    { tabId: 'juboStudioGuide', tag: '주보 제작', title: '주보 스튜디오', desc: 'A4 양면·학습지 15종·HWP', icon: Printer },
+                    { tabId: 'haesungEcosystemGuide', tag: '해성 전체 로직', title: '해성교회 7대 페이지', desc: 'SSOT 연동 · 출석부 · 행사 칸반', icon: Cpu },
+                    { tabId: 'juboStudioGuide', tag: '시청각 · API', title: '주보 완전 자동화', desc: '4계층 파이프라인 · 30초 STT · API', icon: Printer },
                     { tabId: 'thanksDiaryGuide', tag: '기록 · 다꾸', title: '감사 다이어리 Pro', desc: '5년 기록·분류·3D 그림일기', icon: NotebookPen },
-                    { tabId: 'sermonNotePro', tag: '설교 정리', title: '예배노트 Pro', desc: '마인드맵 구조화·1초 캡쳐', icon: Network },
-                    { tabId: 'gtcGramGuide', tag: '은혜 피드', title: 'GTC GRAM', desc: '사진·캡쳐·그림일기 소통', icon: Camera }
+                    { tabId: 'sermonNotePro', tag: '설교 정리', title: '예배노트 Pro', desc: '마인드맵 구조화·1초 캡쳐', icon: Network }
                   ].map((item) => {
                     const Icon = item.icon;
                     const isSel = activeTab === item.tabId;
@@ -1336,10 +2295,49 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 </section>
 
                 {/* ================================================================= */}
-                {/* [챕터 1 · 신규] 주보 스튜디오 완벽 매뉴얼                          */}
+                {/* [챕터 0 · 신규] 해성교회 7대 페이지 전체 로직 & 무료 API 연동 센터  */}
+                {/* ================================================================= */}
+                {activeTab === 'haesungEcosystemGuide' && (
+                  <div className="space-y-4">
+                    <HaesungEcosystemVisual
+                      isDark={isDark}
+                      ui={ui}
+                      navigateToScreen={navigateToScreen}
+                      onSpeak={handleToggleSpeech}
+                    />
+                    <div ref={apiHubRef} className="scroll-mt-4">
+                      <FreeApiAutoMapHub
+                        isDark={isDark}
+                        ui={ui}
+                        onStatusRefresh={() => setApiBadgeTick((n) => n + 1)}
+                        navigateToScreen={navigateToScreen}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [챕터 1 · 초고도화] 주보 완전 자동화 시청각 가이드 & 무료 API 허브   */}
                 {/* ================================================================= */}
                 {activeTab === 'juboStudioGuide' && (
                   <div className="space-y-4">
+                    {/* 시청각 4계층 자동화 흐름도 & 생일 엽서 시뮬레이터 */}
+                    <JuboAutomationVisual
+                      isDark={isDark}
+                      ui={ui}
+                      onSpeak={handleToggleSpeech}
+                    />
+
+                    {/* 무료 Gemini · Supabase API 입력 & 전 페이지 자동 매핑 센터 */}
+                    <div ref={apiHubRef} className="scroll-mt-4">
+                      <FreeApiAutoMapHub
+                        isDark={isDark}
+                        ui={ui}
+                        onStatusRefresh={() => setApiBadgeTick((n) => n + 1)}
+                        navigateToScreen={navigateToScreen}
+                      />
+                    </div>
+
                     {/* 4단계 주보 완성 워크플로우 (인터랙티브 탭) */}
                     <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
                       <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
@@ -2524,7 +3522,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             className={`w-[280px] max-w-[84vw] h-full border-r flex flex-col overflow-hidden ${ui.sidebar}`}
           >
             <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between`}>
-              <span className="text-[13.5px] font-black">가이드북 전체 목차 (16)</span>
+              <span className="text-[13.5px] font-black">가이드북 전체 목차 (17)</span>
               <button type="button" onClick={() => setMobileTocOpen(false)} className={`p-1 rounded-lg ${ui.textSub}`}>
                 <X className="w-4 h-4" />
               </button>
@@ -2586,7 +3584,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             </div>
 
             <div className={`px-4 py-2.5 border-b ${ui.border} flex items-center gap-1.5 overflow-x-auto hide-scrollbar`}>
-              {['전체', '주보·다이어리', '예배·묵상', '성경 연구', '공동체·소통', '목양·관리'].map((cat) => (
+              {['전체', '해성교회', '주보·다이어리', '예배·묵상', '성경 연구', '공동체·소통', '목양·관리'].map((cat) => (
                 <button
                   key={cat}
                   type="button"

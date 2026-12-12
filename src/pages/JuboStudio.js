@@ -6519,12 +6519,13 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
             {/* ==================== TAB 1.5: 모듈 · 테트리스 스튜디오 ==================== */}
             {editorTab === 'modular' && (
               <ModularStudioControlPanel
-                data={data}
-                modular={modular}
-                setModular={setModular}
-                geminiApiKey={geminiApiKey}
-                onToast={showToast}
-              />
+  data={data}
+  setData={setData}
+  modular={modular}
+  setModular={setModular}
+  geminiApiKey={geminiApiKey}
+  onToast={showToast}
+/>
             )}
 
             {editorTab === 'activity' && (
@@ -7166,7 +7167,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       data={data}
                       modular={modular}
                       logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
-                      activitySlot={studioActivityNode}
+                      renderStudioActivity={() => studioActivityNode}
                     />
                   )}
                 </ScaledSheetPreview>
@@ -7483,7 +7484,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                     data={data}
                     modular={modular}
                     logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
-                    activitySlot={studioActivityNode}
+                    renderStudioActivity={() => studioActivityNode}
                   />
                 )}
               </div>

@@ -1,9 +1,10 @@
 // src/components/JuboModularEngine.js
-// 해성교회 유치부 4면 풀-테트리스 모듈형 주보 스튜디오 엔진 v4.0
-// - 4면(1면 앞표지 · 4면 뒤표지 · 2면 속면좌 · 3면 속면우) 전체 테트리스 조립기 (ON/OFF · 1칸/2칸 · S/M/L · 드래그 · 레시피)
-// - 원본 1부·2부 전체 예배순서 + 7일 하트 가정신앙교육 + 15종 가정 활동지(빙고·미로·숨은그림·보드게임 등) + 찬양·암송 QR 100% 연동
-// - 무키(Zero-Key) 무료 자동 작화 엔진 내장 (API 키 없이도 설교 테마 일러스트·색칠도안·생일케이크 즉시 생성) + Gemini 키 선택 연동
-// - 6종 스킨(기존 + A~E안) 어긋남/잘림 0% 정밀 정렬 · 부모님 편지 여백 수정 · 이모지 0개
+// 해성교회 유치부 글로벌 상용급 SaaS 모듈형 주보 엔진 v5.0
+// - ISO/IEC 18004 정식 스캔 QR (Reed-Solomon ECC M, V1~V10, 4모듈 Quiet Zone)
+// - 6종 스킨(기존 오리지널 + A 동화아치 / B 키즈벤토 / C 스칸디모던 / D 파스텔스티커 / E 숲속소풍)
+// - 4면 풀-테트리스 모듈 조립기 (1면·4면·2면·3면 자유 구성 + 15종 활동지 studioSync 실시간 연동)
+// - 탈-AI · 탈-이모지 한국 그림책 수채화 생일 엽서 (인원수 적응형: 1명 스포트라이트 / 2~3명 티켓 / 4명+ 가랜드 + 케이크·풍선·가랜드 투명 소품)
+// - Zero-Touch 주보 완전 자동화 파이프라인 (JuboAutomationPanel 내장 연동 · 52주 CSV · 30초 STT · Supabase 클라우드)
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Wand2,
@@ -15,6 +16,7 @@ import {
   Eye,
   Copy,
   Check,
+  Image as ImageIcon,
   Dices,
   ChevronUp,
   ChevronDown,
@@ -27,10 +29,15 @@ import {
   ExternalLink,
   Palette,
   Sliders,
-  Columns,
-  GripVertical
+  GripVertical,
+  Columns2,
+  Maximize2,
+  Cake,
+  Zap
 } from 'lucide-react';
+import { JuboAutomationPanel } from './JuboAutomationEngine';
 
+// =====================================================================
 // 1. ISO/IEC 18004 정식 QR 코드 인코더 (Reed-Solomon ECC Level M, V1~V10)
 // =====================================================================
 const QR_M_TABLE = {
@@ -94,9 +101,7 @@ function rsEncodeBlock(data, ecLen) {
   for (let i = 0; i < data.length; i++) {
     const c = rem[i];
     if (c !== 0) {
-      for (let j = 1; j < poly.length; j++) {
-        rem[i + j] ^= gfMul(poly[j], c);
-      }
+      for (let j = 1; j < poly.length; j++) rem[i + j] ^= gfMul(poly[j], c);
     }
   }
   return rem.slice(data.length);
@@ -129,13 +134,10 @@ function encodeQrMatrix(rawText) {
   const pushBits = (val, n) => {
     for (let i = n - 1; i >= 0; i--) bits.push((val >> i) & 1);
   };
-
   pushBits(0b0100, 4);
   pushBits(bytes.length, ver <= 9 ? 8 : 16);
   for (let i = 0; i < bytes.length; i++) pushBits(bytes[i], 8);
-
-  const remBits = dataCap * 8 - bits.length;
-  pushBits(0, Math.min(4, remBits));
+  pushBits(0, Math.min(4, dataCap * 8 - bits.length));
   while (bits.length % 8 !== 0) bits.push(0);
 
   const codewords = [];
@@ -166,9 +168,7 @@ function encodeQrMatrix(rawText) {
   const interleaved = [];
   const maxD = Math.max(...dataBlocks.map((b) => b.length));
   for (let i = 0; i < maxD; i++) {
-    for (let b = 0; b < dataBlocks.length; b++) {
-      if (i < dataBlocks[b].length) interleaved.push(dataBlocks[b][i]);
-    }
+    for (let b = 0; b < dataBlocks.length; b++) if (i < dataBlocks[b].length) interleaved.push(dataBlocks[b][i]);
   }
   for (let i = 0; i < ecLen; i++) {
     for (let b = 0; b < ecBlocks.length; b++) interleaved.push(ecBlocks[b][i]);
@@ -183,14 +183,12 @@ function encodeQrMatrix(rawText) {
   const size = 17 + 4 * ver;
   const mat = Array.from({ length: size }, () => new Uint8Array(size));
   const isFunc = Array.from({ length: size }, () => new Uint8Array(size));
-
   const setFn = (r, c, v) => {
     if (r >= 0 && r < size && c >= 0 && c < size) {
       mat[r][c] = v;
       isFunc[r][c] = 1;
     }
   };
-
   const drawFinder = (r0, c0) => {
     for (let dr = -1; dr <= 7; dr++) {
       for (let dc = -1; dc <= 7; dc++) {
@@ -207,12 +205,10 @@ function encodeQrMatrix(rawText) {
   drawFinder(0, 0);
   drawFinder(0, size - 7);
   drawFinder(size - 7, 0);
-
   for (let i = 8; i < size - 8; i++) {
     setFn(6, i, i % 2 === 0 ? 1 : 0);
     setFn(i, 6, i % 2 === 0 ? 1 : 0);
   }
-
   const align = QR_ALIGN_COORDS[ver];
   for (let i = 0; i < align.length; i++) {
     for (let j = 0; j < align.length; j++) {
@@ -227,7 +223,6 @@ function encodeQrMatrix(rawText) {
       }
     }
   }
-
   for (let i = 0; i < 9; i++) {
     if (i !== 6) {
       isFunc[8][i] = 1;
@@ -251,7 +246,6 @@ function encodeQrMatrix(rawText) {
     }
   }
 
-  const maskId = 0;
   let bi = 0;
   let col = size - 1;
   let upward = true;
@@ -263,8 +257,7 @@ function encodeQrMatrix(rawText) {
         const c = col + dc;
         if (!isFunc[r][c]) {
           const bit = bi < finalBits.length ? finalBits[bi++] : 0;
-          const inv = (r + c) % 2 === 0 ? 1 : 0;
-          mat[r][c] = bit ^ inv;
+          mat[r][c] = bit ^ ((r + c) % 2 === 0 ? 1 : 0);
         }
       }
     }
@@ -272,7 +265,7 @@ function encodeQrMatrix(rawText) {
     col -= 2;
   }
 
-  const fb = QR_FMT_M[maskId];
+  const fb = QR_FMT_M[0];
   for (let i = 0; i < 6; i++) mat[8][i] = (fb >> (14 - i)) & 1;
   mat[8][7] = (fb >> 8) & 1;
   mat[8][8] = (fb >> 7) & 1;
@@ -280,7 +273,6 @@ function encodeQrMatrix(rawText) {
   for (let i = 0; i < 6; i++) mat[5 - i][8] = (fb >> (5 - i)) & 1;
   for (let i = 0; i < 7; i++) mat[size - 1 - i][8] = (fb >> (14 - i)) & 1;
   for (let i = 0; i < 8; i++) mat[8][size - 8 + i] = (fb >> (7 - i)) & 1;
-
   return mat;
 }
 
@@ -292,24 +284,14 @@ export function RealScannableQr({ value, size = 64, fgColor = '#111827', bgColor
     let d = '';
     for (let r = 0; r < n; r++) {
       for (let c = 0; c < n; c++) {
-        if (matrix[r][c]) {
-          d += `M${c + quiet},${r + quiet}h1v1h-1z`;
-        }
+        if (matrix[r][c]) d += `M${c + quiet},${r + quiet}h1v1h-1z`;
       }
     }
     return { pathD: d, total: n + quiet * 2 };
   }, [value]);
 
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${total} ${total}`}
-      shapeRendering="crispEdges"
-      className="block shrink-0"
-      role="img"
-      aria-label={`QR Code: ${value}`}
-    >
+    <svg width={size} height={size} viewBox={`0 0 ${total} ${total}`} shapeRendering="crispEdges" className="block shrink-0" role="img" aria-label={`QR: ${value}`}>
       <rect width={total} height={total} fill={bgColor} />
       <path d={pathD} fill={fgColor} />
     </svg>
@@ -317,7 +299,7 @@ export function RealScannableQr({ value, size = 64, fgColor = '#111827', bgColor
 }
 
 // =====================================================================
-// 2. 고화질 작화 IndexedDB 영구 저장소
+// 2. IndexedDB 고화질 작화 · 생일 수채화 소품 영구 저장소
 // =====================================================================
 const ART_DB_NAME = 'haesung_jubo_modular_art_db_v1';
 const ART_STORE = 'artworks';
@@ -327,9 +309,7 @@ function openArtDb() {
     if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unavailable'));
     const req = indexedDB.open(ART_DB_NAME, 1);
     req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(ART_STORE)) {
-        req.result.createObjectStore(ART_STORE);
-      }
+      if (!req.result.objectStoreNames.contains(ART_STORE)) req.result.createObjectStore(ART_STORE);
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -374,558 +354,362 @@ async function deleteArtFromDb(key) {
   } catch (_) {}
 }
 
-
-// =====================================================================
-// 2-B. 무키(Zero-Key) 무료 내장 작화 엔진 + Gemini 나노바나나 하이브리드
-// =====================================================================
-function renderSvgStringToPngDataUrl(svgMarkup, width = 960, height = 640) {
-  return new Promise((resolve, reject) => {
-    const blob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-      ctx.drawImage(img, 0, 0, width, height);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/png'));
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('SVG 렌더링 실패'));
-    };
-    img.src = url;
-  });
-}
-
-function buildBuiltinStorybookSvg(slot, themeKey = 'creation') {
-  if (slot === 'birthday_cake_art') {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
-      <defs>
-        <radialGradient id="bgG" cx="50%" cy="48%" r="50%"><stop offset="0%" stop-color="#FFFDF7"/><stop offset="100%" stop-color="#FFF6E5"/></radialGradient>
-        <radialGradient id="gl" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#FEF08A" stop-opacity="0.95"/><stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/></radialGradient>
-        <linearGradient id="ck" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FFF9F7"/><stop offset="45%" stop-color="#FBD5D5"/><stop offset="100%" stop-color="#F3B3B3"/></linearGradient>
-        <linearGradient id="st" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F8F0E5"/><stop offset="100%" stop-color="#DFCDBC"/></linearGradient>
-      </defs>
-      <rect width="400" height="400" rx="48" fill="url(#bgG)"/>
-      <circle cx="145" cy="96" r="38" fill="url(#gl)"/><circle cx="200" cy="82" r="44" fill="url(#gl)"/><circle cx="255" cy="96" r="38" fill="url(#gl)"/>
-      <rect x="136" y="108" width="18" height="68" rx="9" fill="#F4A9B8"/><rect x="191" y="96" width="18" height="80" rx="9" fill="#F7D26C"/><rect x="246" y="108" width="18" height="68" rx="9" fill="#92D3BC"/>
-      <path d="M145 70 C157 90 155 104 145 108 C135 104 133 90 145 70 Z" fill="#F59E0B"/><path d="M200 54 C213 76 211 92 200 96 C189 92 187 76 200 54 Z" fill="#F59E0B"/><path d="M255 70 C267 90 265 104 255 108 C245 104 243 90 255 70 Z" fill="#F59E0B"/>
-      <ellipse cx="145" cy="96" rx="4.5" ry="9" fill="#FEF9C3"/><ellipse cx="200" cy="82" rx="5" ry="10" fill="#FEF9C3"/><ellipse cx="255" cy="96" rx="4.5" ry="9" fill="#FEF9C3"/>
-      <ellipse cx="200" cy="350" rx="88" ry="16" fill="#000" opacity="0.06"/>
-      <path d="M168 300 L232 300 L248 346 Q200 358 152 346 Z" fill="url(#st)"/>
-      <ellipse cx="200" cy="300" rx="142" ry="26" fill="#FBF6F0" stroke="#E4D4C3" stroke-width="4"/>
-      <path d="M96 184 L304 184 L304 274 Q304 300 200 300 Q96 300 96 274 Z" fill="url(#ck)" stroke="#E6B2B2" stroke-width="3"/>
-      <path d="M96 238 Q148 254 200 238 Q252 254 304 238" fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round" opacity="0.88"/>
-      <ellipse cx="200" cy="184" rx="108" ry="30" fill="#FFFDF9" stroke="#EFE2D3" stroke-width="3"/>
-      <path d="M92 188 Q116 214 140 190 Q168 218 196 190 Q224 218 252 190 Q278 214 308 188" fill="none" stroke="#FFFFFF" stroke-width="16" stroke-linecap="round"/>
-      <g transform="translate(128,170)"><ellipse rx="20" ry="18" fill="#E35656"/><ellipse cx="-5" cy="-5" rx="5" ry="3.5" fill="#FCA5A5" opacity="0.7"/><path d="M-13 -14 Q0 -25 13 -14 Q0 -10 -13 -14 Z" fill="#4D9A63"/></g>
-      <g transform="translate(200,178)"><ellipse rx="21" ry="19" fill="#E35656"/><ellipse cx="-5" cy="-5" rx="5" ry="3.5" fill="#FCA5A5" opacity="0.7"/><path d="M-14 -15 Q0 -26 14 -15 Q0 -10 -14 -15 Z" fill="#4D9A63"/></g>
-      <g transform="translate(272,170)"><ellipse rx="20" ry="18" fill="#E35656"/><ellipse cx="-5" cy="-5" rx="5" ry="3.5" fill="#FCA5A5" opacity="0.7"/><path d="M-13 -14 Q0 -25 13 -14 Q0 -10 -13 -14 Z" fill="#4D9A63"/></g>
-      <circle cx="164" cy="184" r="5" fill="#F7D26C"/><circle cx="236" cy="184" r="5" fill="#93C5FD"/><circle cx="144" cy="264" r="5" fill="#F472B6"/><circle cx="256" cy="264" r="5" fill="#FBBF24"/>
-    </svg>`;
-  }
+// 나노바나나 AI 생성기 + API 키 없는 사용자를 위한 Zero-Key 0원 폴백 캔버스 일러스트
+function buildZeroKeyFallbackArtwork(slot, sermonTitle = '', themeAccent = '#D95D4F') {
+  const c = document.createElement('canvas');
+  c.width = slot === 'birthday_garland_art' ? 1200 : 960;
+  c.height = slot === 'birthday_garland_art' ? 300 : slot === 'coloring_art' ? 720 : 640;
+  const ctx = c.getContext('2d');
+  const W = c.width;
+  const H = c.height;
 
   if (slot === 'coloring_art') {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
-      <rect width="800" height="600" fill="#FFFFFF"/>
-      <circle cx="130" cy="115" r="46" fill="none" stroke="#1E293B" stroke-width="7"/>
-      <g stroke="#1E293B" stroke-width="6.5" stroke-linecap="round">
-        <line x1="130" y1="40" x2="130" y2="58"/><line x1="130" y1="172" x2="130" y2="190"/>
-        <line x1="55" y1="115" x2="73" y2="115"/><line x1="187" y1="115" x2="205" y2="115"/>
-        <line x1="78" y1="63" x2="91" y2="76"/><line x1="169" y1="154" x2="182" y2="167"/>
-        <line x1="182" y1="63" x2="169" y2="76"/><line x1="91" y1="154" x2="78" y2="167"/>
-      </g>
-      <path d="M510 120 C510 86 558 78 580 102 C600 78 656 84 662 116 C694 120 698 168 662 172 L520 172 C484 172 484 126 510 120 Z" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <path d="M180 280 A220 190 0 0 1 620 280" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <path d="M215 280 A185 155 0 0 1 585 280" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <path d="M275 340 L400 225 L525 340 Z" fill="none" stroke="#1E293B" stroke-width="7.5" stroke-linejoin="round"/>
-      <rect x="305" y="340" width="190" height="165" fill="none" stroke="#1E293B" stroke-width="7.5"/>
-      <path d="M368 505 V415 C368 390 432 390 432 415 V505" fill="none" stroke="#1E293B" stroke-width="7"/>
-      <path d="M400 162 V222 M374 188 H426" stroke="#1E293B" stroke-width="8.5" stroke-linecap="round"/>
-      <circle cx="155" cy="430" r="34" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <path d="M122 505 C122 470 188 470 188 505" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <circle cx="143" cy="426" r="4" fill="#1E293B"/><circle cx="167" cy="426" r="4" fill="#1E293B"/>
-      <path d="M144 440 Q155 450 166 440" fill="none" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round"/>
-      <circle cx="645" cy="430" r="34" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <path d="M612 505 C612 470 678 470 678 505" fill="none" stroke="#1E293B" stroke-width="6.5"/>
-      <circle cx="633" cy="426" r="4" fill="#1E293B"/><circle cx="657" cy="426" r="4" fill="#1E293B"/>
-      <path d="M634 440 Q645 450 656 440" fill="none" stroke="#1E293B" stroke-width="4.5" stroke-linecap="round"/>
-      <path d="M40 515 Q400 475 760 515" fill="none" stroke="#1E293B" stroke-width="7" stroke-linecap="round"/>
-    </svg>`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#1E293B';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, W - 48, H - 48);
+    // 깔끔한 성경 말씀 색칠용 무지개·언덕·태양·별 라인아트
+    ctx.beginPath();
+    ctx.arc(W / 2, H * 0.72, 240, Math.PI, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(W / 2, H * 0.72, 200, Math.PI, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(W / 2, H * 0.72, 160, Math.PI, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(W * 0.22, H * 0.24, 48, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(24, H * 0.74);
+    ctx.quadraticCurveTo(W * 0.3, H * 0.62, W * 0.55, H * 0.74);
+    ctx.quadraticCurveTo(W * 0.78, H * 0.82, W - 24, H * 0.7);
+    ctx.stroke();
+    return c.toDataURL('image/png');
   }
 
-  // 표지 메인 일러스트: 설교 테마별 따뜻한 그림책 벡터 작화 (API 키 없이 0원 생성)
-  const palettes = {
-    storm: ['#D8EEFF', '#93C5FD', '#3B82F6', '#FDE68A', '#1E3A8A'],
-    christmas: ['#FFF3E0', '#FDE68A', '#D95D4F', '#F59E0B', '#3D2E27'],
-    easter: ['#F5F0FF', '#DDD6FE', '#8B5CF6', '#FCD34D', '#3B285C'],
-    ark: ['#E6F7FF', '#BAE6FD', '#0284C7', '#F59E0B', '#1E3A5F'],
-    love: ['#FFF4EC', '#FED7AA', '#EA580C', '#F472B6', '#431407'],
-    shepherd: ['#EEF9F0', '#BBF7D0', '#2E7D32', '#FBBF24', '#1B4332'],
-    creation: ['#FFF9EE', '#FDE68A', '#4C9173', '#D95D4F', '#2A211C']
-  };
-  const [sky1, sky2, hill, accent, ink] = palettes[themeKey] || palettes.creation;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600">
-    <defs>
-      <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${sky1}"/><stop offset="100%" stop-color="${sky2}"/></linearGradient>
-      <radialGradient id="sunG" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#FFFBEB"/><stop offset="65%" stop-color="#FDE047" stop-opacity="0.7"/><stop offset="100%" stop-color="#FDE047" stop-opacity="0"/></radialGradient>
-    </defs>
-    <rect width="960" height="600" fill="url(#sky)"/>
-    <circle cx="195" cy="145" r="118" fill="url(#sunG)"/>
-    <circle cx="195" cy="145" r="46" fill="#FDE047" opacity="0.92"/>
-    <path d="M180 410 A300 240 0 0 1 780 410" fill="none" stroke="#F87171" stroke-width="18" opacity="0.32"/>
-    <path d="M202 410 A278 220 0 0 1 758 410" fill="none" stroke="#FBBF24" stroke-width="18" opacity="0.35"/>
-    <path d="M224 410 A256 200 0 0 1 736 410" fill="none" stroke="#60A5FA" stroke-width="18" opacity="0.32"/>
-    <path d="M610 140 C610 105 660 95 685 120 C705 95 765 102 772 135 C805 140 808 188 770 192 L620 192 C585 192 585 148 610 140 Z" fill="#FFFFFF" opacity="0.92"/>
-    <path d="M0 420 Q230 330 480 400 T960 385 L960 600 L0 600 Z" fill="${hill}" opacity="0.32"/>
-    <path d="M0 475 Q290 405 560 465 T960 450 L960 600 L0 600 Z" fill="${hill}" opacity="0.62"/>
-    <path d="M375 385 L480 282 L585 385 Z" fill="${accent}" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
-    <rect x="405" y="385" width="150" height="118" rx="8" fill="#FFFDF9" stroke="${ink}" stroke-width="4"/>
-    <path d="M454 503 V438 C454 418 506 418 506 438 V503" fill="${accent}" opacity="0.28" stroke="${ink}" stroke-width="4"/>
-    <path d="M480 228 V278 M460 248 H500" stroke="${accent}" stroke-width="10" stroke-linecap="round"/>
-    <g transform="translate(265,455)">
-      <ellipse cx="0" cy="26" rx="46" ry="30" fill="#FFFDF9" stroke="${ink}" stroke-width="3.5"/>
-      <circle cx="-30" cy="14" r="20" fill="#FDE6D4" stroke="${ink}" stroke-width="3.5"/>
-      <circle cx="-35" cy="12" r="3" fill="${ink}"/><circle cx="-24" cy="12" r="3" fill="${ink}"/>
-      <path d="M-33 20 Q-29 24 -25 20" fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round"/>
-    </g>
-    <g transform="translate(690,462)">
-      <ellipse cx="0" cy="22" rx="42" ry="27" fill="#FFFDF9" stroke="${ink}" stroke-width="3.5"/>
-      <circle cx="-26" cy="12" r="18" fill="#FDE6D4" stroke="${ink}" stroke-width="3.5"/>
-      <circle cx="-31" cy="10" r="2.8" fill="${ink}"/><circle cx="-21" cy="10" r="2.8" fill="${ink}"/>
-    </g>
-    <circle cx="120" cy="525" r="12" fill="#FFFFFF" opacity="0.85"/><circle cx="120" cy="525" r="5" fill="#FBBF24"/>
-    <circle cx="835" cy="518" r="13" fill="#FFFFFF" opacity="0.85"/><circle cx="835" cy="518" r="5.5" fill="#F472B6"/>
-  </svg>`;
+  // 따뜻한 에디토리얼 수채화 워시 배경 (키 없을 때)
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#FFFDF8');
+  g.addColorStop(0.55, '#FDF3E7');
+  g.addColorStop(1, '#F3F7F0');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = themeAccent + '40';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(26, 26, W - 52, H - 52);
+  ctx.fillStyle = '#3B3028';
+  ctx.font = '800 34px Pretendard, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(sermonTitle || '해성교회 유치부', W / 2, H / 2);
+  return c.toDataURL('image/png');
 }
 
-async function generateArtworkSmart(apiKey, prompt, slot, themeKey = 'creation') {
-  if (apiKey && apiKey.trim()) {
-    const models = ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'];
-    for (const model of models) {
-      try {
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
-            })
-          }
-        );
-        if (!resp.ok) continue;
-        const json = await resp.json();
-        const imgPart = (json?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
-        if (imgPart) {
-          return {
-            dataUrl: `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`,
-            mode: 'ai'
-          };
-        }
-      } catch (_) {}
-    }
-
+async function generateNanoBananaArtwork(apiKey, prompt, fallbackSlot = 'hero_art', sermonTitle = '', accent = '#D95D4F') {
+  if (!apiKey) {
+    return buildZeroKeyFallbackArtwork(fallbackSlot, sermonTitle, accent);
+  }
+  const models = ['gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'];
+  for (const model of models) {
     try {
       const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(apiKey.trim())}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            instances: [{ prompt }],
-            parameters: { sampleCount: 1, aspectRatio: slot === 'birthday_cake_art' ? '1:1' : '16:9' }
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseModalities: ['IMAGE', 'TEXT'] }
           })
         }
       );
-      if (resp.ok) {
-        const json = await resp.json();
-        const b64 = json?.predictions?.[0]?.bytesBase64Encoded;
-        if (b64) return { dataUrl: `data:image/png;base64,${b64}`, mode: 'ai' };
-      }
+      if (!resp.ok) continue;
+      const json = await resp.json();
+      const imgPart = (json?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+      if (imgPart) return `data:${imgPart.inlineData.mimeType || 'image/png'};base64,${imgPart.inlineData.data}`;
     } catch (_) {}
   }
-
-  // API 키가 없거나 외부 호출이 안 되어도 0원 무키 내장 그림책 엔진으로 즉시 고화질 생성!
-  const svgStr = buildBuiltinStorybookSvg(slot, themeKey);
-  const size = slot === 'birthday_cake_art' ? [480, 480] : [960, 600];
-  const dataUrl = await renderSvgStringToPngDataUrl(svgStr, size[0], size[1]);
-  return { dataUrl, mode: 'builtin' };
+  try {
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instances: [{ prompt }], parameters: { sampleCount: 1, aspectRatio: '16:9' } })
+      }
+    );
+    if (resp.ok) {
+      const json = await resp.json();
+      const b64 = json?.predictions?.[0]?.bytesBase64Encoded;
+      if (b64) return `data:image/png;base64,${b64}`;
+    }
+  } catch (_) {}
+  return buildZeroKeyFallbackArtwork(fallbackSlot, sermonTitle, accent);
 }
 
-
 // =====================================================================
-// 3. 6종 스킨 · 컬러/프레임/패턴 · 4면 풀-테트리스 기본 블록
+// 3. 6종 스킨 · 팔레트 · 테트리스 기본 블록 카탈로그
 // =====================================================================
 export const JUBO_SKIN_LIST = [
-  {
-    id: 'original',
-    code: '기존',
-    name: '해성 오리지널',
-    desc: '기존 4면 반접지 원형 100% 유지',
-    accent: '#3F6B22',
-    badgeBg: '#EEF6E8'
-  },
-  {
-    id: 'storybook',
-    code: 'A안',
-    name: '동화 아치',
-    desc: '크림 페이퍼 · 가랜드 · 아치 일러스트 · 생일 파티존',
-    accent: '#D95D4F',
-    badgeBg: '#FFF0EC'
-  },
-  {
-    id: 'magazine',
-    code: 'B안',
-    name: '키즈 벤토',
-    desc: '포레스트 민트 · 버터 옐로우 · 2단 매거진 분할',
-    accent: '#236B43',
-    badgeBg: '#E8F7EE'
-  },
-  {
-    id: 'minimal',
-    code: 'C안',
-    name: '스칸디 모던',
-    desc: '웜 스톤 · 딥 슬레이트 · 폴라로이드 프레임',
-    accent: '#1E344B',
-    badgeBg: '#EBF1F7'
-  },
-  {
-    id: 'pastelBento',
-    code: 'D안',
-    name: '파스텔 스티커',
-    desc: '라벤더 크림 · 구름 스캘럽 · 마스킹 테이프',
-    accent: '#C94B7C',
-    badgeBg: '#FDECF4'
-  },
-  {
-    id: 'forestPicnic',
-    code: 'E안',
-    name: '숲속 소풍',
-    desc: '에크루 리넨 · 올리브 그린 · 자연주의 그림책',
-    accent: '#3D6B35',
-    badgeBg: '#EDF5E9'
-  }
+  { id: 'original', code: '기존', name: '해성 오리지널', desc: '기존 4면 반접지 원형 100% 보존', accent: '#3F6B22', badgeBg: '#EEF6E8' },
+  { id: 'storybook', code: 'A안', name: '동화 아치', desc: '크림 페이퍼 · 파스텔 가랜드 · 아치 일러스트', accent: '#D95D4F', badgeBg: '#FFF0EE' },
+  { id: 'magazine', code: 'B안', name: '키즈 벤토', desc: '포레스트 민트 · 모눈 노트 · 2단 분할 표지', accent: '#2D6A4F', badgeBg: '#EAF6EF' },
+  { id: 'minimal', code: 'C안', name: '스칸디 모던', desc: '웜 스톤 · 딥 슬레이트 · 폴라로이드 액자', accent: '#1F3A5F', badgeBg: '#EDF2F8' },
+  { id: 'pastelBento', code: 'D안', name: '파스텔 스티커', desc: '라벤더 크림 · 구름 프레임 · 마스킹 테이프', accent: '#C84B7A', badgeBg: '#FDF0F6' },
+  { id: 'forestPicnic', code: 'E안', name: '숲속 소풍', desc: '에크루 리넨 · 올리브 & 테라코타 그림책', accent: '#4C6B3C', badgeBg: '#EFF5EC' }
 ];
 
-const SKIN_STYLE_TOKENS = {
+const SKIN_THEMES = {
   storybook: {
-    pageBg: '#FDF8F0',
+    pageBg: '#FFFBF5',
     cardBg: '#FFFFFF',
-    cardAltBg: '#FFF5EB',
-    cardAccentBg: '#FFF0EB',
-    birthdayBg: '#FFF5E1',
+    cardAltBg: '#F9F6EF',
+    cardAccentBg: '#FFF3EE',
+    birthdayBg: '#FFFBF2',
+    ink: '#2C221E',
+    subInk: '#78685E',
     accent: '#D95D4F',
-    secondary: '#F2A93B',
-    mint: '#4C9173',
-    ink: '#2A211C',
-    subInk: '#78665B',
-    border: '#ECDCCF',
+    secondary: '#EAB308',
+    mint: '#4C9A70',
+    border: '#EAE0D3',
     footerBg: '#3D2E27',
-    defaultFrame: 'arch',
-    defaultPattern: 'dots',
-    garlandColors: ['#D95D4F', '#F2A93B', '#589D7E', '#F3C5BA', '#E88A6E']
+    pattern: 'dots',
+    frame: 'arch',
+    garlandColors: ['#E8998D', '#F3D27A', '#92C7A3', '#96BCE0', '#F2B8A2']
   },
   magazine: {
-    pageBg: '#F6FBF7',
+    pageBg: '#F7FBF8',
     cardBg: '#FFFFFF',
-    cardAltBg: '#EDF7F0',
-    cardAccentBg: '#FFF8DF',
-    birthdayBg: '#FFF6D8',
-    accent: '#236B43',
-    secondary: '#EFA92E',
-    mint: '#4EA877',
-    ink: '#16241C',
-    subInk: '#556B5D',
-    border: '#D3E5D8',
-    footerBg: '#193C28',
-    defaultFrame: 'rounded',
-    defaultPattern: 'grid',
-    garlandColors: ['#236B43', '#F4C44E', '#62B382', '#F29D7E', '#97D4AE']
+    cardAltBg: '#EFF7F1',
+    cardAccentBg: '#FEF9E7',
+    birthdayBg: '#FFFDF5',
+    ink: '#172821',
+    subInk: '#557063',
+    accent: '#2D6A4F',
+    secondary: '#E5A93B',
+    mint: '#52B788',
+    border: '#D5E6DA',
+    footerBg: '#1C3B2D',
+    pattern: 'grid',
+    frame: 'rounded',
+    garlandColors: ['#74C69D', '#F4D35E', '#8ECAE6', '#F2A68D', '#B7E4C7']
   },
   minimal: {
-    pageBg: '#F7F5F0',
+    pageBg: '#F8F7F4',
     cardBg: '#FFFFFF',
-    cardAltBg: '#F0F4F8',
-    cardAccentBg: '#FBF3E0',
-    birthdayBg: '#FBF2DC',
-    accent: '#1E344B',
-    secondary: '#D99B2B',
-    mint: '#52799B',
-    ink: '#172330',
-    subInk: '#5F6E7E',
-    border: '#DDE3EA',
-    footerBg: '#1A2D42',
-    defaultFrame: 'polaroid',
-    defaultPattern: 'clean',
-    garlandColors: ['#1E344B', '#D99B2B', '#6B8EAD', '#C9D8E6', '#E8C67D']
+    cardAltBg: '#F2F4F7',
+    cardAccentBg: '#F4F6FA',
+    birthdayBg: '#FFFDF8',
+    ink: '#162436',
+    subInk: '#5E6D80',
+    accent: '#1F3A5F',
+    secondary: '#D4A359',
+    mint: '#4F7CAC',
+    border: '#DDE3EB',
+    footerBg: '#162436',
+    pattern: 'clean',
+    frame: 'polaroid',
+    garlandColors: ['#8BA8C7', '#DFC08A', '#9EB6A4', '#C8A6A1', '#A5B8CE']
   },
   pastelBento: {
-    pageBg: '#FAF6FF',
+    pageBg: '#FDF9FC',
     cardBg: '#FFFFFF',
-    cardAltBg: '#F3ECFF',
-    cardAccentBg: '#FFF0F5',
-    birthdayBg: '#FFF5D6',
-    accent: '#C94B7C',
-    secondary: '#7B66CC',
-    mint: '#45A287',
-    ink: '#291E33',
-    subInk: '#6F617D',
-    border: '#E8DCF5',
-    footerBg: '#3A284C',
-    defaultFrame: 'scallop',
-    defaultPattern: 'dots',
-    garlandColors: ['#E66A97', '#F6C958', '#6BC4A6', '#8E7CE0', '#79BCE8']
+    cardAltBg: '#F6F3FC',
+    cardAccentBg: '#FDF1F7',
+    birthdayBg: '#FFFBF4',
+    ink: '#2E1E2B',
+    subInk: '#7A6374',
+    accent: '#C84B7A',
+    secondary: '#E6A856',
+    mint: '#6CB89D',
+    border: '#EBDCE8',
+    footerBg: '#4A253A',
+    pattern: 'dots',
+    frame: 'cloud',
+    garlandColors: ['#EC9BB6', '#F5D287', '#9AD3BC', '#B5A8E0', '#F4B09B']
   },
   forestPicnic: {
-    pageBg: '#F8F5EC',
+    pageBg: '#FAF7F0',
     cardBg: '#FFFFFF',
-    cardAltBg: '#EFF5EA',
-    cardAccentBg: '#FBF0E6',
-    birthdayBg: '#FDF3D7',
-    accent: '#3D6B35',
-    secondary: '#D4744A',
-    mint: '#719E5F',
-    ink: '#222D1F',
-    subInk: '#61705C',
-    border: '#DCE4D3',
-    footerBg: '#2A4024',
-    defaultFrame: 'arch',
-    defaultPattern: 'stripe',
-    garlandColors: ['#3D6B35', '#D4744A', '#E3A93B', '#87B072', '#E5B799']
+    cardAltBg: '#F2F5EC',
+    cardAccentBg: '#FBF2EA',
+    birthdayBg: '#FFFBF2',
+    ink: '#262B22',
+    subInk: '#646E5C',
+    accent: '#4C6B3C',
+    secondary: '#D48A49',
+    mint: '#7A9E65',
+    border: '#E0E3D5',
+    footerBg: '#2F4026',
+    pattern: 'stripe',
+    frame: 'arch',
+    garlandColors: ['#95B47A', '#E2A374', '#EBD07E', '#97B8C4', '#C9977E']
   }
 };
 
-export const COLOR_PALETTE_OVERRIDES = [
-  { id: 'auto', label: '스킨 기본', accent: null, secondary: null, birthdayBg: null },
-  { id: 'coral', label: '피치 코랄', accent: '#D95D4F', secondary: '#F2A93B', birthdayBg: '#FFF4E0' },
-  { id: 'mint', label: '민트 포레스트', accent: '#236B43', secondary: '#EFA92E', birthdayBg: '#FFF7DB' },
-  { id: 'berry', label: '베리 라벤더', accent: '#C94B7C', secondary: '#7B66CC', birthdayBg: '#FFF3D9' },
-  { id: 'butter', label: '허니 머스타드', accent: '#B87414', secondary: '#4A8C64', birthdayBg: '#FFF8DF' },
-  { id: 'navy', label: '스칸디 네이비', accent: '#1E344B', secondary: '#D99B2B', birthdayBg: '#FBF2DC' }
-];
+const PALETTE_OVERRIDES = {
+  auto: { label: '스킨 기본' },
+  coral: { label: '피치 코랄', accent: '#D95D4F', secondary: '#EAB308', mint: '#52A47E', footerBg: '#3F2A25' },
+  mint: { label: '민트 포레스트', accent: '#2D6A4F', secondary: '#E5A93B', mint: '#52B788', footerBg: '#1C3B2D' },
+  berry: { label: '베리 라벤더', accent: '#C84B7A', secondary: '#E6A856', mint: '#7E8CE0', footerBg: '#462339' },
+  honey: { label: '허니 머스타드', accent: '#B87624', secondary: '#D98E32', mint: '#5C946E', footerBg: '#3D2F1C' },
+  navy: { label: '스칸디 네이비', accent: '#1F3A5F', secondary: '#D4A359', mint: '#4F7CAC', footerBg: '#162436' }
+};
 
-export const HERO_FRAME_MODES = [
-  { id: 'auto', label: '스킨 기본' },
-  { id: 'arch', label: '아치형' },
-  { id: 'scallop', label: '구름 물결' },
-  { id: 'polaroid', label: '폴라로이드' },
-  { id: 'rounded', label: '라운드' }
-];
+const FRONT_BLOCK_META = {
+  sermonBanner: { label: '설교 제목 · 본문 배너' },
+  heroArt: { label: '메인 표지 일러스트' },
+  worshipOrder: { label: '5대 예배 순서 요약' },
+  coverBirthday: { label: '표지 이달 생일 미니 배너' },
+  qrHub: { label: '스캔 QR 허브' }
+};
 
-export const PAPER_PATTERN_MODES = [
-  { id: 'auto', label: '스킨 기본' },
-  { id: 'dots', label: '파스텔 도트' },
-  { id: 'grid', label: '모눈 노트' },
-  { id: 'stripe', label: '크림 스트라이프' },
-  { id: 'clean', label: '클린 페이퍼' }
-];
+const BACK_BLOCK_META = {
+  birthday: { label: '이달 생일 축복 엽서 (전용)' },
+  chant: { label: '이달의 암송 말씀' },
+  news: { label: '유치부 소식 · 알림' },
+  roster: { label: '이달 섬김 당번표' },
+  parentLetter: { label: '부모님께 드리는 편지' },
+  homeQuestion: { label: '가정 대화 · 잠자리 기도' },
+  weeklyStamp: { label: '주중 6일 실천 도장판' }
+};
 
-// 1면 앞표지 블록
-export const DEFAULT_FRONT_BLOCKS = [
-  { id: 'sermonBanner', label: '오늘의 말씀 제목', enabled: true, span: 2, size: 'M' },
-  { id: 'heroArt', label: '표지 메인 일러스트', enabled: true, span: 2, size: 'L' },
-  { id: 'worshipOrder', label: '예배 5대 순서', enabled: true, span: 2, size: 'M' },
-  { id: 'coverBirthday', label: '표지 생일 축하 배너', enabled: false, span: 2, size: 'S' },
-  { id: 'qrHub', label: 'QR 스캔 허브', enabled: true, span: 2, size: 'M' }
-];
+const INNER_LEFT_BLOCK_META = {
+  worshipFull: { label: '1부·2부 전체 예배 순서표' },
+  homeFaith7: { label: '가정신앙교육 7일 하트 체크' },
+  originalWords: { label: '원어성경 보물 단어 4개' },
+  verseTrace: { label: '오늘 말씀 한 줄 따라쓰기' },
+  freeMemo: { label: '자유 메모 · 설교 노트' }
+};
 
-// 4면 뒤표지 블록
-export const DEFAULT_BACK_BLOCKS = [
-  { id: 'birthday', label: '이달의 생일 축하 파티', enabled: true, span: 1, size: 'M' },
-  { id: 'chant', label: '이달의 암송 말씀', enabled: true, span: 1, size: 'M' },
-  { id: 'news', label: '유치부 소식 · 알림', enabled: true, span: 2, size: 'L' },
-  { id: 'roster', label: '이번 달 섬김 당번표', enabled: true, span: 1, size: 'M' },
-  { id: 'parentLetter', label: '부모님께 드리는 편지', enabled: true, span: 1, size: 'M' },
-  { id: 'homeQuestion', label: '가정 대화 · 잠자리 기도', enabled: true, span: 2, size: 'S' },
-  { id: 'weeklyStamp', label: '주중 실천 도장판', enabled: false, span: 2, size: 'S' },
-  { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
-];
+const INNER_RIGHT_BLOCK_META = {
+  activityBox: { label: '가정 활동지 (15종 실시간 연동)' },
+  songChantQr: { label: '이달의 찬양·암송 가사 + QR' },
+  homeQuestionInner: { label: '가정 대화 · 잠자리 기도' }
+};
 
-// 2면 속면(좌) 블록 — 원본 1부·2부 전체 예배순서 + 7일 하트 가정신앙교육 기본 탑재 + 원어/따라쓰기 자유 선택!
-export const DEFAULT_INNER_LEFT_BLOCKS = [
-  { id: 'fullWorshipOrder', label: '1부·2부 전체 예배 순서', enabled: true, span: 2, size: 'L' },
-  { id: 'homeFaithCheck', label: '가정신앙교육 7일 하트', enabled: true, span: 2, size: 'M' },
-  { id: 'originalWords', label: '원어성경 보물 단어 4개', enabled: false, span: 2, size: 'M' },
-  { id: 'oneLineTrace', label: '오늘 말씀 한 줄 따라쓰기', enabled: false, span: 2, size: 'S' },
-  { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
-];
-
-// 3면 속면(우) 블록 — 15종 활동지 100% 연동 + 이달의 주제 찬양(QR) & 암송 말씀(QR) 기본 탑재!
-export const DEFAULT_INNER_RIGHT_BLOCKS = [
-  { id: 'activitySheet', label: '가정 활동지 (15종 연동)', enabled: true, span: 2, size: 'L' },
-  { id: 'songAndVerseQr', label: '주제 찬양 · 암송 말씀 QR', enabled: true, span: 2, size: 'M' },
-  { id: 'homeQuestionInner', label: '가정 대화 · 잠자리 기도', enabled: false, span: 2, size: 'S' }
-];
-
-const SKIN_SIGNATURE_LAYOUTS = {
+const DEFAULT_BLOCKS_BY_SKIN = {
   storybook: {
-    front: DEFAULT_FRONT_BLOCKS,
-    back: DEFAULT_BACK_BLOCKS,
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
+    front: [
+      { id: 'sermonBanner', enabled: true, span: 2, size: 'M' },
+      { id: 'heroArt', enabled: true, span: 2, size: 'L' },
+      { id: 'worshipOrder', enabled: true, span: 2, size: 'M' },
+      { id: 'coverBirthday', enabled: false, span: 2, size: 'S' },
+      { id: 'qrHub', enabled: true, span: 2, size: 'M' }
+    ],
+    back: [
+      { id: 'birthday', enabled: true, span: 2, size: 'M' },
+      { id: 'chant', enabled: true, span: 1, size: 'M' },
+      { id: 'roster', enabled: true, span: 1, size: 'M' },
+      { id: 'news', enabled: true, span: 2, size: 'M' },
+      { id: 'parentLetter', enabled: true, span: 1, size: 'M' },
+      { id: 'homeQuestion', enabled: true, span: 1, size: 'M' },
+      { id: 'weeklyStamp', enabled: false, span: 2, size: 'S' }
+    ]
   },
   magazine: {
     front: [
-      { id: 'sermonBanner', label: '오늘의 말씀 제목', enabled: true, span: 2, size: 'M' },
-      { id: 'heroArt', label: '표지 메인 일러스트', enabled: true, span: 1, size: 'L' },
-      { id: 'worshipOrder', label: '예배 5대 순서', enabled: true, span: 1, size: 'L' },
-      { id: 'coverBirthday', label: '표지 생일 축하 배너', enabled: false, span: 2, size: 'S' },
-      { id: 'qrHub', label: 'QR 스캔 허브', enabled: true, span: 2, size: 'M' }
+      { id: 'sermonBanner', enabled: true, span: 2, size: 'M' },
+      { id: 'heroArt', enabled: true, span: 1, size: 'L' },
+      { id: 'worshipOrder', enabled: true, span: 1, size: 'L' },
+      { id: 'coverBirthday', enabled: false, span: 2, size: 'S' },
+      { id: 'qrHub', enabled: true, span: 2, size: 'M' }
     ],
     back: [
-      { id: 'news', label: '유치부 소식 · 알림', enabled: true, span: 2, size: 'L' },
-      { id: 'birthday', label: '이달의 생일 축하 파티', enabled: true, span: 1, size: 'M' },
-      { id: 'chant', label: '이달의 암송 말씀', enabled: true, span: 1, size: 'M' },
-      { id: 'parentLetter', label: '부모님께 드리는 편지', enabled: true, span: 1, size: 'M' },
-      { id: 'homeQuestion', label: '가정 대화 · 잠자리 기도', enabled: true, span: 1, size: 'M' },
-      { id: 'roster', label: '이번 달 섬김 당번표', enabled: true, span: 2, size: 'S' },
-      { id: 'weeklyStamp', label: '주중 실천 도장판', enabled: false, span: 2, size: 'S' },
-      { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
-    ],
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
+      { id: 'chant', enabled: true, span: 1, size: 'M' },
+      { id: 'birthday', enabled: true, span: 1, size: 'M' },
+      { id: 'news', enabled: true, span: 2, size: 'M' },
+      { id: 'roster', enabled: true, span: 1, size: 'M' },
+      { id: 'parentLetter', enabled: true, span: 1, size: 'M' },
+      { id: 'homeQuestion', enabled: false, span: 2, size: 'S' },
+      { id: 'weeklyStamp', enabled: true, span: 2, size: 'S' }
+    ]
   },
   minimal: {
     front: [
-      { id: 'heroArt', label: '표지 메인 일러스트', enabled: true, span: 2, size: 'L' },
-      { id: 'sermonBanner', label: '오늘의 말씀 제목', enabled: true, span: 2, size: 'M' },
-      { id: 'worshipOrder', label: '예배 5대 순서', enabled: true, span: 2, size: 'M' },
-      { id: 'coverBirthday', label: '표지 생일 축하 배너', enabled: false, span: 2, size: 'S' },
-      { id: 'qrHub', label: 'QR 스캔 허브', enabled: true, span: 2, size: 'M' }
+      { id: 'heroArt', enabled: true, span: 2, size: 'L' },
+      { id: 'sermonBanner', enabled: true, span: 2, size: 'M' },
+      { id: 'worshipOrder', enabled: true, span: 2, size: 'M' },
+      { id: 'coverBirthday', enabled: false, span: 2, size: 'S' },
+      { id: 'qrHub', enabled: true, span: 2, size: 'M' }
     ],
     back: [
-      { id: 'birthday', label: '이달의 생일 축하 파티', enabled: true, span: 2, size: 'M' },
-      { id: 'chant', label: '이달의 암송 말씀', enabled: true, span: 1, size: 'M' },
-      { id: 'roster', label: '이번 달 섬김 당번표', enabled: true, span: 1, size: 'M' },
-      { id: 'news', label: '유치부 소식 · 알림', enabled: true, span: 2, size: 'L' },
-      { id: 'parentLetter', label: '부모님께 드리는 편지', enabled: true, span: 1, size: 'M' },
-      { id: 'homeQuestion', label: '가정 대화 · 잠자리 기도', enabled: true, span: 1, size: 'M' },
-      { id: 'weeklyStamp', label: '주중 실천 도장판', enabled: false, span: 2, size: 'S' },
-      { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
-    ],
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
+      { id: 'birthday', enabled: true, span: 2, size: 'M' },
+      { id: 'news', enabled: true, span: 2, size: 'M' },
+      { id: 'chant', enabled: true, span: 1, size: 'M' },
+      { id: 'parentLetter', enabled: true, span: 1, size: 'M' },
+      { id: 'roster', enabled: true, span: 2, size: 'S' },
+      { id: 'homeQuestion', enabled: false, span: 2, size: 'S' },
+      { id: 'weeklyStamp', enabled: false, span: 2, size: 'S' }
+    ]
   },
   pastelBento: {
     front: [
-      { id: 'sermonBanner', label: '오늘의 말씀 제목', enabled: true, span: 2, size: 'M' },
-      { id: 'heroArt', label: '표지 메인 일러스트', enabled: true, span: 2, size: 'M' },
-      { id: 'coverBirthday', label: '표지 생일 축하 배너', enabled: true, span: 2, size: 'S' },
-      { id: 'worshipOrder', label: '예배 5대 순서', enabled: true, span: 2, size: 'M' },
-      { id: 'qrHub', label: 'QR 스캔 허브', enabled: true, span: 2, size: 'S' }
+      { id: 'sermonBanner', enabled: true, span: 2, size: 'M' },
+      { id: 'heroArt', enabled: true, span: 2, size: 'L' },
+      { id: 'coverBirthday', enabled: true, span: 2, size: 'S' },
+      { id: 'worshipOrder', enabled: true, span: 2, size: 'M' },
+      { id: 'qrHub', enabled: true, span: 2, size: 'M' }
     ],
     back: [
-      { id: 'birthday', label: '이달의 생일 축하 파티', enabled: true, span: 1, size: 'M' },
-      { id: 'chant', label: '이달의 암송 말씀', enabled: true, span: 1, size: 'M' },
-      { id: 'news', label: '유치부 소식 · 알림', enabled: true, span: 2, size: 'L' },
-      { id: 'parentLetter', label: '부모님께 드리는 편지', enabled: true, span: 1, size: 'M' },
-      { id: 'roster', label: '이번 달 섬김 당번표', enabled: true, span: 1, size: 'M' },
-      { id: 'homeQuestion', label: '가정 대화 · 잠자리 기도', enabled: true, span: 2, size: 'S' },
-      { id: 'weeklyStamp', label: '주중 실천 도장판', enabled: false, span: 2, size: 'S' },
-      { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
-    ],
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
+      { id: 'birthday', enabled: true, span: 2, size: 'M' },
+      { id: 'chant', enabled: true, span: 1, size: 'M' },
+      { id: 'parentLetter', enabled: true, span: 1, size: 'M' },
+      { id: 'news', enabled: true, span: 2, size: 'M' },
+      { id: 'homeQuestion', enabled: true, span: 1, size: 'M' },
+      { id: 'roster', enabled: true, span: 1, size: 'M' },
+      { id: 'weeklyStamp', enabled: false, span: 2, size: 'S' }
+    ]
   },
   forestPicnic: {
-    front: DEFAULT_FRONT_BLOCKS,
-    back: [
-      { id: 'birthday', label: '이달의 생일 축하 파티', enabled: true, span: 1, size: 'M' },
-      { id: 'chant', label: '이달의 암송 말씀', enabled: true, span: 1, size: 'M' },
-      { id: 'news', label: '유치부 소식 · 알림', enabled: true, span: 2, size: 'M' },
-      { id: 'parentLetter', label: '부모님께 드리는 편지', enabled: true, span: 1, size: 'M' },
-      { id: 'homeQuestion', label: '가정 대화 · 잠자리 기도', enabled: true, span: 1, size: 'M' },
-      { id: 'weeklyStamp', label: '주중 실천 도장판', enabled: true, span: 2, size: 'S' },
-      { id: 'roster', label: '이번 달 섬김 당번표', enabled: false, span: 2, size: 'S' },
-      { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
+    front: [
+      { id: 'sermonBanner', enabled: true, span: 2, size: 'M' },
+      { id: 'heroArt', enabled: true, span: 2, size: 'L' },
+      { id: 'worshipOrder', enabled: true, span: 2, size: 'M' },
+      { id: 'coverBirthday', enabled: false, span: 2, size: 'S' },
+      { id: 'qrHub', enabled: true, span: 2, size: 'M' }
     ],
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
+    back: [
+      { id: 'birthday', enabled: true, span: 2, size: 'M' },
+      { id: 'news', enabled: true, span: 2, size: 'M' },
+      { id: 'parentLetter', enabled: true, span: 1, size: 'M' },
+      { id: 'chant', enabled: true, span: 1, size: 'M' },
+      { id: 'weeklyStamp', enabled: true, span: 2, size: 'S' },
+      { id: 'roster', enabled: false, span: 1, size: 'S' },
+      { id: 'homeQuestion', enabled: false, span: 1, size: 'S' }
+    ]
   }
 };
 
-function getEffectiveBlocks(skin, modular, side) {
-  const keyMap = {
-    front: 'frontBlocks',
-    back: 'backBlocks',
-    innerLeft: 'innerLeftBlocks',
-    innerRight: 'innerRightBlocks'
-  };
-  const key = keyMap[side] || 'frontBlocks';
-  if (modular.tetrisCustom && Array.isArray(modular[key]) && modular[key].length) {
-    return modular[key];
-  }
-  const sig = SKIN_SIGNATURE_LAYOUTS[skin] || SKIN_SIGNATURE_LAYOUTS.storybook;
-  return sig[side] || DEFAULT_FRONT_BLOCKS;
-}
+const DEFAULT_INNER_LEFT_BLOCKS = [
+  { id: 'worshipFull', enabled: true, span: 2, size: 'L' },
+  { id: 'homeFaith7', enabled: true, span: 2, size: 'M' },
+  { id: 'originalWords', enabled: false, span: 2, size: 'M' },
+  { id: 'verseTrace', enabled: false, span: 2, size: 'S' },
+  { id: 'freeMemo', enabled: false, span: 2, size: 'S' }
+];
+
+const DEFAULT_INNER_RIGHT_BLOCKS = [
+  { id: 'activityBox', enabled: true, span: 2, size: 'L' },
+  { id: 'songChantQr', enabled: true, span: 2, size: 'M' },
+  { id: 'homeQuestionInner', enabled: false, span: 2, size: 'S' }
+];
 
 export const DEFAULT_PORTLETS = [
-  { id: 'birthday', label: '이달의 생일 축하 파티', enabled: true },
-  { id: 'chant', label: '이달의 암송 말씀', enabled: true },
-  { id: 'news', label: '유치부 소식 · 알림', enabled: true },
-  { id: 'roster', label: '이번 달 섬김 당번표', enabled: true },
-  { id: 'parentLetter', label: '부모님께 드리는 편지', enabled: true },
-  { id: 'homeQuestion', label: '가정 대화 · 잠자리 기도', enabled: true }
-];
-
-export const TETRIS_RECIPES = [
-  {
-    id: 'classicComplete',
-    label: '원본 충실형 (추천)',
-    desc: '2면 1·2부 순서+7일하트 · 3면 15종활동지+찬양QR',
-    front: DEFAULT_FRONT_BLOCKS,
-    back: DEFAULT_BACK_BLOCKS,
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
-  },
-  {
-    id: 'originalWordLab',
-    label: '원어 키즈 강화형',
-    desc: '2면에 원어 4단어+따라쓰기 추가 · 3면 활동지+QR',
-    front: DEFAULT_FRONT_BLOCKS,
-    back: DEFAULT_BACK_BLOCKS,
-    innerLeft: [
-      { id: 'fullWorshipOrder', label: '1부·2부 전체 예배 순서', enabled: true, span: 2, size: 'M' },
-      { id: 'originalWords', label: '원어성경 보물 단어 4개', enabled: true, span: 2, size: 'M' },
-      { id: 'oneLineTrace', label: '오늘 말씀 한 줄 따라쓰기', enabled: true, span: 2, size: 'S' },
-      { id: 'homeFaithCheck', label: '가정신앙교육 7일 하트', enabled: true, span: 2, size: 'S' },
-      { id: 'customMemo', label: '자유 메모 박스', enabled: false, span: 2, size: 'S' }
-    ],
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
-  },
-  {
-    id: 'birthdayStar',
-    label: '생일파티 강조형',
-    desc: '앞면·뒷면 생일 파티존 강조 + 속면 15종 활동지',
-    front: SKIN_SIGNATURE_LAYOUTS.pastelBento.front,
-    back: SKIN_SIGNATURE_LAYOUTS.minimal.back,
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
-  },
-  {
-    id: 'magazineSplit',
-    label: '매거진 2단형',
-    desc: '앞표지 2단 분할 + 속면 원본 순서·활동지·QR',
-    front: SKIN_SIGNATURE_LAYOUTS.magazine.front,
-    back: SKIN_SIGNATURE_LAYOUTS.magazine.back,
-    innerLeft: DEFAULT_INNER_LEFT_BLOCKS,
-    innerRight: DEFAULT_INNER_RIGHT_BLOCKS
-  }
+  { id: 'birthday', label: '이달 생일 축복 엽서', enabled: true },
+  { id: 'chant', label: '암송 챈트', enabled: true },
+  { id: 'news', label: '광고 · 소식', enabled: true },
+  { id: 'parentLetter', label: '부모님께 드리는 글', enabled: true }
 ];
 
 export const MODULAR_ACTIVITY_MODES = [
-  { id: 'studioSync', label: '활동지 탭 15종 연동 (추천)', badge: '자동연동' },
-  { id: 'kidsColoring', label: 'AI 색칠하기 도안', badge: '도안' },
+  { id: 'studioSync', label: '활동지 탭 연동 (15종)', badge: '실시간' },
+  { id: 'kidsColoring', label: '고화질 색칠 도안', badge: '출판도안' },
   { id: 'kidsWordMatch', label: '원어 짝맞추기', badge: '원어키즈' },
   { id: 'kidsPictographLab', label: '원어 그림문자 암호', badge: '원어키즈' },
-  { id: 'kidsMaze', label: '심플 주제 미로', badge: '미로' }
+  { id: 'kidsMaze', label: '주제 미로 찾기', badge: '두뇌놀이' }
 ];
 
 export const DEFAULT_MODULAR_CONFIG = {
@@ -933,17 +717,10 @@ export const DEFAULT_MODULAR_CONFIG = {
   printLayout: 'spread',
   volNumber: 'VOL.32',
   themeKey: 'creation',
-  colorPalette: 'auto',
-  heroFrame: 'auto',
-  paperPattern: 'auto',
-  density: 'cozy',
-  showGarland: true,
   parentLetter:
     '오늘 아이들은 모든 시간과 생명의 주인이신 하나님을 배웠습니다.\n가정에서 "하나님이 만드신 것 중 내가 제일 좋아하는 선물은 무엇일까?"를 나누어 보세요.\n잠들기 전 두 손을 잡고 축복 기도를 해주세요.',
   familyQuestion: '하나님이 나에게 주신 가장 멋진 선물은 무엇일까요?',
   homePrayer: '생명의 주인이신 하나님, 오늘도 나를 사랑하시고 지켜주셔서 감사해요. 아멘!',
-  customMemoTitle: '선생님 메모 · 기도제목',
-  customMemoBody: '이번 주 가정에서 함께 나눌 기도제목이나 특별 안내를 자유롭게 적어주세요.',
   modularActivityMode: 'studioSync',
   activitySeed: 2026,
   showAnswerKey: false,
@@ -951,16 +728,26 @@ export const DEFAULT_MODULAR_CONFIG = {
   homeActivityQrUrl: '',
   churchNewsQrUrl: '',
   showQrHub: true,
-  frontBlocks: DEFAULT_FRONT_BLOCKS,
-  backBlocks: DEFAULT_BACK_BLOCKS,
-  innerLeftBlocks: DEFAULT_INNER_LEFT_BLOCKS,
-  innerRightBlocks: DEFAULT_INNER_RIGHT_BLOCKS,
   portlets: DEFAULT_PORTLETS,
   customOriginalWords: [],
   artPrompts: null,
-  artRevision: 0
+  artRevision: 0,
+  paletteOverride: 'auto',
+  frameStyle: 'auto',
+  paperPattern: 'auto',
+  density: 'compact',
+  showGarland: true,
+  birthdayPostcardStyle: 'auto', // 'auto' | 'spotlight' | 'ticket' | 'garland'
+  frontBlocks: null,
+  backBlocks: null,
+  innerLeftBlocks: null,
+  innerRightBlocks: null,
+  migratedV4: true
 };
 
+// =====================================================================
+// 4. 성경 테마 딥 리서치 & 원어성경 키즈 데이터
+// =====================================================================
 const KIDS_PICTOGRAPH_RECIPES = [
   {
     id: 'or',
@@ -1014,7 +801,6 @@ export const BIBLICAL_THEMES = {
     key: 'creation',
     name: '창조 · 시간과 생명의 주인',
     keywords: ['창조', '시간', '생명', '주인', '빛', '전도서', '예레미야 29', '창세기 1', '지으신'],
-    palette: { accent: '#2B6E3F', soft: '#F3F8F4', warm: '#FAF6EE' },
     mazeStart: '씨앗',
     mazeGoal: '빛',
     parentLetter:
@@ -1033,7 +819,6 @@ export const BIBLICAL_THEMES = {
     key: 'storm',
     name: '풍랑을 잠잠케 하신 예수님',
     keywords: ['풍랑', '바다', '파도', '잠잠', '배', '갈릴리', '마가복음 4', '두려움', '평안'],
-    palette: { accent: '#1D4ED8', soft: '#F0F6FF', warm: '#FFF8F4' },
     mazeStart: '갈릴리 배',
     mazeGoal: '평안',
     parentLetter:
@@ -1043,7 +828,7 @@ export const BIBLICAL_THEMES = {
     words: [
       { orig: 'שָׁלוֹם', sound: '샬롬', kor: '평안·평화', lang: '히브리어' },
       { orig: 'מַיִם', sound: '마임', kor: '바다·물결', lang: '히브리어' },
-      { orig: 'πίστις', sound: '피스티스', kor: '흔들리지 않는 믿음', lang: '헬라어' },
+      { orig: 'πίστις', sound: '피스티스', kor: '믿음', lang: '헬라어' },
       { orig: 'Ἰησοῦς', sound: '예수스', kor: '구원자 예수님', lang: '헬라어' }
     ],
     recipeId: 'el'
@@ -1052,7 +837,6 @@ export const BIBLICAL_THEMES = {
     key: 'shepherd',
     name: '선한 목자 되신 예수님',
     keywords: ['목자', '어린양', '시편 23', '초장', '인도', '요한복음 10', '돌보심'],
-    palette: { accent: '#2B6E3F', soft: '#F2F9F3', warm: '#FAFBF7' },
     mazeStart: '아기양',
     mazeGoal: '목자',
     parentLetter:
@@ -1071,7 +855,6 @@ export const BIBLICAL_THEMES = {
     key: 'ark',
     name: '노아의 방주와 무지개 언약',
     keywords: ['노아', '방주', '무지개', '홍수', '순종', '언약', '창세기 6', '창세기 9'],
-    palette: { accent: '#0369A1', soft: '#F0F9FF', warm: '#F8FAFC' },
     mazeStart: '동물친구',
     mazeGoal: '방주',
     parentLetter:
@@ -1090,7 +873,6 @@ export const BIBLICAL_THEMES = {
     key: 'christmas',
     name: '아기 예수님 탄생 · 성탄절',
     keywords: ['성탄', '탄생', '아기 예수', '베들레헴', '마구간', '임마누엘', '누가복음 2'],
-    palette: { accent: '#B91C1C', soft: '#FEF2F2', warm: '#FFFBF7' },
     mazeStart: '동방박사',
     mazeGoal: '베들레헴',
     parentLetter:
@@ -1109,7 +891,6 @@ export const BIBLICAL_THEMES = {
     key: 'easter',
     name: '다시 사신 예수님 · 부활절',
     keywords: ['부활', '십자가', '빈 무덤', '다시 사', '구원', '마태복음 28', '요한복음 3'],
-    palette: { accent: '#6D28D9', soft: '#F5F3FF', warm: '#FAF8FF' },
     mazeStart: '새벽길',
     mazeGoal: '부활생명',
     parentLetter:
@@ -1128,7 +909,6 @@ export const BIBLICAL_THEMES = {
     key: 'love',
     name: '사랑과 나눔 · 오병이어 · 감사',
     keywords: ['오병이어', '나눔', '도시락', '감사', '추수', '열매', '친구', '이웃', '사랑'],
-    palette: { accent: '#C2410C', soft: '#FFF7ED', warm: '#FFFBF5' },
     mazeStart: '도시락',
     mazeGoal: '나눔기적',
     parentLetter:
@@ -1149,9 +929,9 @@ export function buildArtPromptsForTheme(sermonTitle, sermonVerse, themeObj) {
   const title = sermonTitle || themeObj.name;
   const verse = sermonVerse || '';
   return {
-    storybook: `Warm Korean children's picture book watercolor and gouache illustration for a preschool Sunday school bulletin: "${title}" (${verse}), gentle smiling Jesus and joyful young Korean kindergarten children in a sunlit warm pastel scene, editorial storybook brushwork, harmonious warm cream and soft pastel palette, full-bleed composition, NO text, NO letters.`,
-    magazine: `High-craft editorial 3D clay and soft storybook vertical illustration for a children's church magazine: "${title}" (${verse}), expressive gentle Jesus and cute biblical characters, rich warm lighting, tactile handcrafted clay texture, vibrant harmonious pastel colors, vertical 3:4 portrait composition, NO text, NO letters.`,
-    coloring: `Professional Korean preschool children's coloring book page line art: "${title}" (${verse}), gentle smiling Jesus with happy little children and cute nature elements, crisp smooth bold black ink outlines only on a pure white background, large simple shapes easy for 5-year-old kids to color with crayons, NO shading, NO grayscale, NO color fill, NO text.`
+    storybook: `Warm Korean children's picture book watercolor and gouache illustration for a preschool Sunday school bulletin: "${title}" (${verse}), gentle smiling Jesus and joyful Korean kindergarten children in a sunlit warm pastel scene, editorial storybook brushwork, full-bleed composition, NO text, NO letters.`,
+    magazine: `High-craft editorial 3D clay and soft storybook vertical illustration for a children's church magazine: "${title}" (${verse}), expressive gentle Jesus and cute biblical characters, rich warm lighting, tactile handcrafted clay texture, vertical 3:4 portrait composition, NO text, NO letters.`,
+    coloring: `Professional Korean preschool children's coloring book page line art: "${title}" (${verse}), crisp smooth bold black ink outlines only on pure white background, large simple shapes easy for 5-year-old kids to color with crayons, NO shading, NO grayscale, NO color fill, NO text.`
   };
 }
 
@@ -1159,7 +939,6 @@ export function runDeepSermonResearch(sermonTitle = '', sermonVerse = '', chantV
   const combined = `${sermonTitle} ${sermonVerse} ${chantVerse}`.toLowerCase();
   let bestTheme = BIBLICAL_THEMES.creation;
   let bestScore = -1;
-
   Object.values(BIBLICAL_THEMES).forEach((t) => {
     let score = 0;
     t.keywords.forEach((kw) => {
@@ -1170,7 +949,6 @@ export function runDeepSermonResearch(sermonTitle = '', sermonVerse = '', chantV
       bestTheme = t;
     }
   });
-
   const personalizedLetter = sermonTitle
     ? `오늘 아이들은 "${sermonTitle}" (${sermonVerse || '오늘의 말씀'}) 말씀을 배웠습니다.\n가정에서 "${bestTheme.familyQuestion}"를 아이와 함께 나누어 보세요.\n그리고 두 손을 잡고 축복하며 기도해 주세요.`
     : bestTheme.parentLetter;
@@ -1186,6 +964,9 @@ export function runDeepSermonResearch(sermonTitle = '', sermonVerse = '', chantV
   };
 }
 
+// =====================================================================
+// 5. 공통 유틸리티 (태그 제거 · 생일자 상세 파싱 · 미로 · 테마 해석)
+// =====================================================================
 function stripColorTags(text) {
   return String(text || '').replace(/\[[a-z]:([^\]]+)\]/g, '$1');
 }
@@ -1263,262 +1044,154 @@ function buildCleanMaze(cols, rows, seed) {
   return { grid, solution };
 }
 
+// 생일자 문자열("강선우(12월 14일), 김하은") + 출석부 공유 생일 DB 자동 보강
+function parseRichBirthdayEntries(rawBirthdays, monthNum) {
+  const sharedMap = new Map();
+  try {
+    const att = JSON.parse(localStorage.getItem('haesung_kindergarten_attendance_v2') || 'null');
+    const shared = JSON.parse(localStorage.getItem('haesung_shared_birthdays_v1') || '[]');
+    const source = Array.isArray(att?.students) && att.students.length ? att.students : Array.isArray(shared) ? shared : [];
+    source.forEach((s) => {
+      if (!s?.name) return;
+      const nm = String(s.name).trim();
+      const b = String(s.birthday || '').trim();
+      const m = b.match(/(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+      if (m) {
+        sharedMap.set(nm, {
+          dateDot: `${Number(m[1])}.${String(Number(m[2])).padStart(2, '0')}`,
+          className: s.className || ''
+        });
+      }
+    });
+  } catch (_) {}
 
-// =====================================================================
-// 5. 유치부 감성 고품질 벡터 소품 (3D 클레이 느낌 케이크 · 가랜드 · 새싹)
-// =====================================================================
-function resolveSkinTheme(skin, modular) {
-  const base = SKIN_STYLE_TOKENS[skin] || SKIN_STYLE_TOKENS.storybook;
-  const pal = COLOR_PALETTE_OVERRIDES.find((p) => p.id === (modular?.colorPalette || 'auto'));
-  const accent = pal?.accent || base.accent;
-  const secondary = pal?.secondary || base.secondary;
-  const birthdayBg = pal?.birthdayBg || base.birthdayBg;
-  const frame = modular?.heroFrame && modular.heroFrame !== 'auto' ? modular.heroFrame : base.defaultFrame;
-  const pattern = modular?.paperPattern && modular.paperPattern !== 'auto' ? modular.paperPattern : base.defaultPattern;
-  return { ...base, accent, secondary, birthdayBg, frame, pattern };
+  const raw = String(rawBirthdays || '').trim();
+  if (!raw) return [];
+  return raw
+    .split(/[,/·\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((token) => {
+      const m = token.match(/^([^(]+?)(?:\s*\(([^)]+)\))?$/);
+      const name = (m ? m[1] : token).trim();
+      let dateDot = '';
+      if (m && m[2]) {
+        const dm = m[2].match(/(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+        dateDot = dm ? `${Number(dm[1])}.${String(Number(dm[2])).padStart(2, '0')}` : m[2].trim();
+      }
+      const lookup = sharedMap.get(name);
+      if (!dateDot && lookup?.dateDot) dateDot = lookup.dateDot;
+      return {
+        name,
+        dateDot,
+        className: lookup?.className || '',
+        monthLabel: monthNum ? `${monthNum}월` : ''
+      };
+    });
 }
 
-function getPaperPatternStyle(pattern, bg, border) {
+function resolveSkinTheme(skin, modular) {
+  const base = SKIN_THEMES[skin] || SKIN_THEMES.storybook;
+  const ov = PALETTE_OVERRIDES[modular.paletteOverride || 'auto'] || {};
+  return {
+    ...base,
+    accent: ov.accent || base.accent,
+    secondary: ov.secondary || base.secondary,
+    mint: ov.mint || base.mint,
+    footerBg: ov.footerBg || base.footerBg,
+    frame: modular.frameStyle && modular.frameStyle !== 'auto' ? modular.frameStyle : base.frame,
+    pattern: modular.paperPattern && modular.paperPattern !== 'auto' ? modular.paperPattern : base.pattern
+  };
+}
+
+function getPaperPatternStyle(pattern, bgColor, borderColor) {
   if (pattern === 'dots') {
     return {
-      backgroundColor: bg,
-      backgroundImage: `radial-gradient(${border} 1.15px, transparent 1.15px)`,
+      backgroundColor: bgColor,
+      backgroundImage: `radial-gradient(${borderColor} 1px, transparent 1px)`,
       backgroundSize: '14px 14px'
     };
   }
   if (pattern === 'grid') {
     return {
-      backgroundColor: bg,
-      backgroundImage: `linear-gradient(to right, ${border}66 1px, transparent 1px), linear-gradient(to bottom, ${border}66 1px, transparent 1px)`,
+      backgroundColor: bgColor,
+      backgroundImage: `linear-gradient(to right, ${borderColor}55 1px, transparent 1px), linear-gradient(to bottom, ${borderColor}55 1px, transparent 1px)`,
       backgroundSize: '18px 18px'
     };
   }
   if (pattern === 'stripe') {
     return {
-      backgroundColor: bg,
-      backgroundImage: `repeating-linear-gradient(90deg, ${bg} 0px, ${bg} 18px, ${border}33 18px, ${border}33 36px)`
+      backgroundColor: bgColor,
+      backgroundImage: `repeating-linear-gradient(90deg, transparent, transparent 18px, ${borderColor}35 18px, ${borderColor}35 19px)`
     };
   }
-  return { backgroundColor: bg };
+  return { backgroundColor: bgColor };
 }
 
-function BuntingGarlandSvg({ colors }) {
-  const cols = colors || ['#D95D4F', '#F2A93B', '#589D7E', '#F3C5BA', '#E88A6E'];
-  const flags = Array.from({ length: 11 }, (_, i) => {
-    const x1 = 12 + i * 44;
-    const x2 = x1 + 32;
-    const xm = (x1 + x2) / 2;
-    const sag = Math.sin(((i + 0.5) / 11) * Math.PI) * 10;
-    return { x1, x2, xm, y: 4 + sag, fill: cols[i % cols.length] };
+const LEGACY_BLOCK_ID_MAP = {
+  fullWorshipOrder: 'worshipFull',
+  homeFaithCheck: 'homeFaith7',
+  oneLineTrace: 'verseTrace',
+  customMemo: 'freeMemo',
+  activitySheet: 'activityBox',
+  songAndVerseQr: 'songChantQr'
+};
+
+function sanitizeBlockList(rawList, fallbackList, validIds) {
+  if (!Array.isArray(rawList) || !rawList.length) return fallbackList;
+  const seen = new Set();
+  const normalized = [];
+  rawList.forEach((b) => {
+    if (!b || !b.id) return;
+    const mappedId = LEGACY_BLOCK_ID_MAP[b.id] || b.id;
+    if (!validIds.has(mappedId) || seen.has(mappedId)) return;
+    seen.add(mappedId);
+    normalized.push({ ...b, id: mappedId });
   });
-  return (
-    <svg viewBox="0 0 512 28" className="w-full h-[20px] block shrink-0" aria-hidden="true">
-      <path d="M0 4 Q256 22 512 4" fill="none" stroke="#B8A99A" strokeWidth="1.3" strokeDasharray="3 2" />
-      {flags.map((f, idx) => (
-        <polygon key={idx} points={`${f.x1},${f.y} ${f.x2},${f.y} ${f.xm},${f.y + 15}`} fill={f.fill} opacity="0.92" />
-      ))}
-    </svg>
-  );
-}
-
-function BirthdayCakeVector({ accent = '#D95D4F', secondary = '#F2A93B', compact = false, imageSrc = '' }) {
-  if (imageSrc) {
-    return (
-      <div
-        className={`${compact ? 'w-11 h-11 rounded-xl' : 'w-16 h-16 rounded-2xl'} bg-white p-0.5 border shadow-xs shrink-0 overflow-hidden flex items-center justify-center`}
-        style={{ borderColor: `${secondary}55` }}
-      >
-        <img src={imageSrc} alt="생일 케이크" className="w-full h-full object-contain block" />
-      </div>
-    );
-  }
-  const uid = compact ? 'bcS' : 'bcL';
-  return (
-    <svg viewBox="0 0 96 92" className={compact ? 'w-11 h-11 shrink-0' : 'w-16 h-14 shrink-0'} aria-hidden="true">
-      <defs>
-        <radialGradient id={`${uid}_glow`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#FEF08A" stopOpacity="0.95" />
-          <stop offset="55%" stopColor="#FBBF24" stopOpacity="0.35" />
-          <stop offset="100%" stopColor="#FBBF24" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={`${uid}_cake`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#FFFDF9" />
-          <stop offset="45%" stopColor="#FCE4E1" />
-          <stop offset="100%" stopColor="#F6C8C4" />
-        </linearGradient>
-        <linearGradient id={`${uid}_cream`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#FFFFFF" />
-          <stop offset="100%" stopColor="#F9EFE4" />
-        </linearGradient>
-        <linearGradient id={`${uid}_stand`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#F5ECE1" />
-          <stop offset="100%" stopColor="#DFCFC0" />
-        </linearGradient>
-      </defs>
-      {[34, 48, 62].map((cx, i) => (
-        <g key={i}>
-          <circle cx={cx} cy={i === 1 ? 15 : 18} r="10" fill={`url(#${uid}_glow)`} />
-          <rect x={cx - 2.4} y={i === 1 ? 21 : 24} width="4.8" height={i === 1 ? 19 : 16} rx="2.4" fill={i === 0 ? '#F4A9B8' : i === 1 ? '#F7D26C' : '#96D5C0'} />
-          <path d={`M${cx} ${i === 1 ? 10 : 13} C${cx + 3.2} ${i === 1 ? 15 : 18} ${cx + 2.8} ${i === 1 ? 19.5 : 22.5} ${cx} ${i === 1 ? 20.5 : 23.5} C${cx - 2.8} ${i === 1 ? 19.5 : 22.5} ${cx - 3.2} ${i === 1 ? 15 : 18} ${cx} ${i === 1 ? 10 : 13} Z`} fill="#F59E0B" />
-          <ellipse cx={cx} cy={i === 1 ? 17.5 : 20.5} rx="1.2" ry="2.2" fill="#FEF9C3" />
-        </g>
-      ))}
-      <ellipse cx="48" cy="84" rx="22" ry="4" fill="#000000" opacity="0.06" />
-      <path d="M40 72 L56 72 L60 83 Q48 86 36 83 Z" fill={`url(#${uid}_stand)`} />
-      <ellipse cx="48" cy="72" rx="37" ry="6.5" fill="#FBF6F0" stroke="#E4D6C8" strokeWidth="1.2" />
-      <path d="M21 44 L75 44 L75 66 Q75 72 48 72 Q21 72 21 66 Z" fill={`url(#${uid}_cake)`} stroke="#E9BDB8" strokeWidth="1" />
-      <path d="M21 57 Q34 61 48 57 Q62 61 75 57" fill="none" stroke="#FFFFFF" strokeWidth="3.2" strokeLinecap="round" opacity="0.85" />
-      <ellipse cx="48" cy="44" rx="28" ry="8" fill={`url(#${uid}_cream)`} stroke="#EFE3D6" strokeWidth="1" />
-      <path d="M20 45 Q26 52 32 46 Q38 53 45 46 Q51 53 58 46 Q64 52 70 46 Q74 50 76 45" fill="none" stroke="#FFFDF9" strokeWidth="4.5" strokeLinecap="round" />
-      {[29, 48, 67].map((sx, idx) => (
-        <g key={idx} transform={`translate(${sx}, ${idx === 1 ? 42 : 40})`}>
-          <ellipse cx="0" cy="0" rx="5.2" ry="4.6" fill="#E35656" />
-          <ellipse cx="-1.5" cy="-1.2" rx="1.5" ry="1" fill="#FCA5A5" opacity="0.65" />
-          <path d="M-3.5 -3.6 Q0 -6.2 3.5 -3.6 Q0 -2.6 -3.5 -3.6 Z" fill="#4D9A63" />
-        </g>
-      ))}
-      <circle cx="38" cy="44" r="1.4" fill={secondary} />
-      <circle cx="57" cy="44" r="1.4" fill="#93C5FD" />
-      <circle cx="33" cy="64" r="1.5" fill={accent} opacity="0.7" />
-      <circle cx="62" cy="64" r="1.5" fill={secondary} opacity="0.8" />
-    </svg>
-  );
-}
-
-function SproutVector({ color = '#4C9173' }) {
-  return (
-    <svg viewBox="0 0 28 24" className="w-4 h-3.5 shrink-0" aria-hidden="true">
-      <path d="M14 22 V10" stroke={color} strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M14 12 C8 12 4 8 5 3 C10 3 14 6 14 12 Z" fill={color} opacity="0.85" />
-      <path d="M14 10 C19 10 23 7 23 2 C18 2 14 5 14 10 Z" fill={color} />
-    </svg>
-  );
-}
-
-function MaskingTapeStrip({ color = '#F2A93B' }) {
-  return <div className="w-12 h-2.5 rounded-[2px] opacity-65 pointer-events-none" style={{ background: color, transform: 'rotate(-2deg)' }} />;
-}
-
-function parseBirthdayChips(rawBirthdays) {
-  const s = String(rawBirthdays || '').trim();
-  if (!s) return [];
-  return s.split(/[,/·\n]+/).map((x) => x.trim()).filter(Boolean);
-}
-
-function FramedHeroArt({ imageSrc, sermonTitle, sermonVerse, theme, compact = false }) {
-  const frameType = theme.frame;
-  const content = imageSrc ? (
-    <img src={imageSrc} alt={sermonTitle || '주보 일러스트'} className="w-full h-full object-cover block" />
-  ) : (
-    <div
-      className="w-full h-full flex flex-col items-center justify-center p-4 text-center relative overflow-hidden"
-      style={{ background: `linear-gradient(150deg, ${theme.cardAltBg} 0%, #FFFFFF 60%, ${theme.birthdayBg} 100%)` }}
-    >
-      <svg viewBox="0 0 280 140" className="w-[200px] h-auto mb-1 opacity-90" aria-hidden="true">
-        <circle cx="62" cy="40" r="22" fill={theme.secondary} opacity="0.25" />
-        <circle cx="62" cy="40" r="12" fill={theme.secondary} opacity="0.7" />
-        <path d="M16 116 Q72 64 140 94 T266 106 L266 140 L16 140 Z" fill={theme.mint} opacity="0.22" />
-        <path d="M114 96 L140 62 L166 96 Z" fill="#FFFFFF" stroke={theme.accent} strokeWidth="2.5" strokeLinejoin="round" />
-        <rect x="122" y="96" width="36" height="24" fill="#FFFFFF" stroke={theme.accent} strokeWidth="2.5" />
-        <path d="M140 44 V60 M133 51 H147" stroke={theme.accent} strokeWidth="2.8" strokeLinecap="round" />
-      </svg>
-      <div className="text-[11px] font-black tracking-tight" style={{ color: theme.accent }}>{sermonVerse || '오늘의 말씀 일러스트'}</div>
-      <div className="text-[9.5px] font-semibold text-slate-500 mt-0.5">좌측 [모듈] → 무료 작화 생성 또는 이미지 업로드</div>
-    </div>
-  );
-
-  if (frameType === 'arch') {
-    return (
-      <div className="w-full h-full p-1.5 bg-white shadow-xs border" style={{ borderColor: theme.border, borderRadius: compact ? '70px 70px 18px 18px' : '115px 115px 22px 22px' }}>
-        <div className="w-full h-full overflow-hidden relative" style={{ borderRadius: compact ? '64px 64px 14px 14px' : '108px 108px 16px 16px' }}>{content}</div>
-      </div>
-    );
-  }
-  if (frameType === 'scallop') {
-    return (
-      <div className="w-full h-full p-2 bg-white relative shadow-xs" style={{ borderRadius: '24px', border: `2.5px dashed ${theme.accent}55` }}>
-        <div className="w-full h-full rounded-[17px] overflow-hidden relative">{content}</div>
-      </div>
-    );
-  }
-  if (frameType === 'polaroid') {
-    return (
-      <div className="w-full h-full p-2 pb-4 bg-white rounded-2xl border shadow-xs flex flex-col" style={{ borderColor: theme.border }}>
-        <div className="flex-1 rounded-xl overflow-hidden min-h-0">{content}</div>
-        <div className="pt-1 flex items-center justify-between text-[9px] font-bold px-1 shrink-0" style={{ color: theme.subInk }}>
-          <span className="truncate">{sermonTitle}</span>
-          <span className="font-mono shrink-0 ml-2">{sermonVerse}</span>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="w-full h-full p-1.5 bg-white rounded-[20px] border shadow-xs" style={{ borderColor: theme.border }}>
-      <div className="w-full h-full rounded-[14px] overflow-hidden">{content}</div>
-    </div>
-  );
-}
-
-// =====================================================================
-// 6. 공용 데이터 정규화 & 테트리스 2열 패킹 엔진
-// =====================================================================
-function getWorshipOrderCards(data) {
-  return [
-    { id: 'praise', label: '찬양과 경배', value: data.praiseLeader || '찬양 선생님', icon: Music },
-    { id: 'prayer', label: '대표 기도', value: data.prayerPerson || '담당 교사', icon: Heart },
-    { id: 'word', label: '성경 봉독', value: data.sermonVerse || '오늘의 본문', icon: BookOpen },
-    { id: 'sermon', label: '말씀 선포', value: data.preacher || '전도사님', icon: Sparkles },
-    { id: 'offer', label: '봉헌 · 헌금', value: data.offeringKid || '헌금 어린이', icon: Coins }
-  ];
-}
-
-function getActiveQrItems(data, modular) {
-  const items = [
-    { id: 'song', label: '찬양 율동', url: data.songQrUrl },
-    { id: 'chant', label: '말씀 챈트', url: data.verseQrUrl },
-    { id: 'sermon', label: '말씀 영상', url: modular.sermonQrUrl },
-    { id: 'home', label: '가정 활동', url: modular.homeActivityQrUrl },
-    { id: 'church', label: '교회 소식', url: modular.churchNewsQrUrl }
-  ].filter((q) => String(q.url || '').trim().length > 0);
-  return items.slice(0, 5);
-}
-
-function getStaffPairs(data) {
-  const out = [];
-  (data.fixed?.staffLines || []).forEach((line) => {
-    String(line || '').split(/\s{2,}/).forEach((p) => {
-      const m = p.trim().match(/^(\S+)\s+(.+)$/);
-      if (m) out.push({ role: m[1], name: m[2] });
-    });
+  fallbackList.forEach((fb) => {
+    if (!seen.has(fb.id)) normalized.push({ ...fb });
   });
-  return out.slice(0, 4);
+  return normalized.length ? normalized : fallbackList;
+}
+
+function getEffectiveBlocks(skin, modular, sideKey) {
+  const sk = DEFAULT_BLOCKS_BY_SKIN[skin] || DEFAULT_BLOCKS_BY_SKIN.storybook;
+  if (sideKey === 'front') {
+    return sanitizeBlockList(modular.frontBlocks, sk.front, new Set(Object.keys(FRONT_BLOCK_META)));
+  }
+  if (sideKey === 'back') {
+    return sanitizeBlockList(modular.backBlocks, sk.back, new Set(Object.keys(BACK_BLOCK_META)));
+  }
+  if (sideKey === 'innerLeft') {
+    return sanitizeBlockList(modular.innerLeftBlocks, DEFAULT_INNER_LEFT_BLOCKS, new Set(Object.keys(INNER_LEFT_BLOCK_META)));
+  }
+  return sanitizeBlockList(modular.innerRightBlocks, DEFAULT_INNER_RIGHT_BLOCKS, new Set(Object.keys(INNER_RIGHT_BLOCK_META)));
 }
 
 function packTetrisRows(blocks) {
-  const enabled = (blocks || []).filter((b) => b.enabled);
+  const active = (blocks || []).filter((b) => b.enabled);
   const rows = [];
-  let pendingHalf = null;
-  enabled.forEach((blk) => {
-    const span = blk.span === 1 ? 1 : 2;
-    if (span === 2) {
-      if (pendingHalf) {
-        rows.push([pendingHalf]);
-        pendingHalf = null;
+  let pending = null;
+  active.forEach((b) => {
+    if (b.span === 2) {
+      if (pending) {
+        rows.push([pending]);
+        pending = null;
       }
-      rows.push([blk]);
-    } else if (!pendingHalf) {
-      pendingHalf = blk;
+      rows.push([b]);
+    } else if (!pending) {
+      pending = b;
     } else {
-      rows.push([pendingHalf, blk]);
-      pendingHalf = null;
+      rows.push([pending, b]);
+      pending = null;
     }
   });
-  if (pendingHalf) rows.push([pendingHalf]);
+  if (pending) rows.push([pending]);
   return rows;
 }
 
 function getRowFlexWeight(row) {
-  const sizeScore = { S: 0.76, M: 1.04, L: 1.5 };
+  const sizeScore = { S: 0.74, M: 1.05, L: 1.52 };
   return Math.max(...row.map((b) => sizeScore[b.size] || 1));
 }
 
@@ -1526,15 +1199,421 @@ function isFrontFlexRow(row) {
   return row.some((b) => b.id === 'heroArt');
 }
 
+function getWorshipOrderCards(data) {
+  return [
+    { id: 'praise', label: '찬양', value: data.praiseLeader || '다 같이', icon: Music },
+    { id: 'prayer', label: '기도', value: data.prayerPerson || '담당 교사', icon: Heart },
+    { id: 'verse', label: '말씀', value: data.sermonVerse || '성경 본문', icon: BookOpen },
+    { id: 'sermon', label: '설교', value: data.preacher || '전도사님', icon: Sparkles },
+    { id: 'offering', label: '헌금', value: data.offeringKid || '헌금 위원', icon: Coins }
+  ];
+}
+
+function getActiveQrItems(data, modular) {
+  return [
+    { id: 'song', label: '찬양 율동', url: data.songQrUrl },
+    { id: 'chant', label: '말씀 챈트', url: data.verseQrUrl },
+    { id: 'sermon', label: '오늘 말씀', url: modular.sermonQrUrl },
+    { id: 'home', label: '가정 활동', url: modular.homeActivityQrUrl },
+    { id: 'church', label: '교회 소식', url: modular.churchNewsQrUrl }
+  ].filter((c) => String(c.url || '').trim().length > 3);
+}
+
+function getStaffPairs(data) {
+  const out = [];
+  (data.fixed?.staffLines || []).forEach((line) => {
+    String(line || '').split('/').forEach((seg) => {
+      const m = seg.trim().match(/^([^:]+):(.+)$/);
+      if (m) out.push({ role: m[1].trim(), name: m[2].trim() });
+    });
+  });
+  return out.slice(0, 4);
+}
+
 // =====================================================================
-// 7. 1면 앞표지 (CoverFrontPanel — 5종 컨셉 정밀 정렬 · 잘림 0%)
+// 6. 에디토리얼 그림책 소품 (가랜드 · 캘리그라피 밑줄 · 수채화 케이크 · 풍선/하트/반짝이)
+//    - 이모지 0%, 굵은 검정 테두리 0%, 투명 PNG 업로드 최우선 + 저채도 수채화 벡터 폴백
 // =====================================================================
-function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }) {
+function BuntingGarlandSvg({ colors = ['#E8998D', '#F3D27A', '#92C7A3', '#96BCE0'] }) {
+  return (
+    <svg viewBox="0 0 512 24" className="w-full h-[18px] block shrink-0" aria-hidden="true">
+      <path d="M0 4 Q128 14 256 6 Q384 14 512 4" fill="none" stroke="#C5B39A" strokeWidth="1.2" />
+      {Array.from({ length: 11 }, (_, i) => {
+        const x = 24 + i * 44;
+        const y = i % 2 === 0 ? 8 : 10;
+        return (
+          <polygon
+            key={i}
+            points={`${x},${y} ${x + 22},${y + 1} ${x + 11},${y + 13}`}
+            fill={colors[i % colors.length]}
+            opacity="0.88"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function MiniStationeryGarland({ imageSrc = '', colors = ['#92C7A3', '#E8998D', '#F3D27A', '#96BCE0'] }) {
+  if (imageSrc) {
+    return (
+      <div className="w-full h-[22px] overflow-hidden flex items-center justify-center pointer-events-none select-none shrink-0">
+        <img src={imageSrc} alt="" className="w-[96%] h-full object-contain block" />
+      </div>
+    );
+  }
+  return (
+    <svg viewBox="0 0 360 24" className="w-full h-[16px] block shrink-0 pointer-events-none" aria-hidden="true">
+      <path d="M12 4 Q180 18 348 4" fill="none" stroke="#BFA88B" strokeWidth="1.15" strokeLinecap="round" />
+      {Array.from({ length: 9 }, (_, i) => {
+        const x = 32 + i * 33;
+        const archY = 7 + Math.sin(((i + 0.5) / 9) * Math.PI) * 5.5;
+        return (
+          <polygon
+            key={i}
+            points={`${x},${archY} ${x + 20},${archY + 0.5} ${x + 10},${archY + 11}`}
+            fill={colors[i % colors.length]}
+            opacity="0.82"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
+function MaskingTapeStrip({ color = '#F4C44E' }) {
+  return (
+    <div
+      className="w-14 h-3 rounded-[2px] opacity-75 pointer-events-none"
+      style={{ background: color, transform: 'rotate(-1.5deg)' }}
+    />
+  );
+}
+
+function SproutVector({ color = '#52A47E' }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 20 20" fill="none" className="shrink-0" aria-hidden="true">
+      <path d="M10 17V9M10 11c0-4 2.8-6.5 6.5-6.5 0 3.8-2.8 6.5-6.5 6.5zM10 13c0-3.2-2.4-5.5-5.8-5.5 0 3.2 2.4 5.5 5.8 5.5z" fill={color} opacity="0.28" stroke={color} strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// 코너 앵커용 수채화 생일 케이크 소품 (투명 PNG 최우선 + 저채도 수채화 폴백)
+function WatercolorCakeProp({ imageSrc = '', sizeClass = 'w-[62px] h-[62px]' }) {
+  if (imageSrc) {
+    return (
+      <img
+        src={imageSrc}
+        alt="생일 케이크"
+        className={`${sizeClass} object-contain block pointer-events-none select-none shrink-0`}
+        style={{ mixBlendMode: 'multiply' }}
+      />
+    );
+  }
+  return (
+    <svg viewBox="0 0 96 92" className={`${sizeClass} block pointer-events-none shrink-0`} aria-hidden="true">
+      <defs>
+        <linearGradient id="wcCakeBody" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FFFDF8" />
+          <stop offset="55%" stopColor="#FBE9E1" />
+          <stop offset="100%" stopColor="#F2D4C8" />
+        </linearGradient>
+        <linearGradient id="wcStand" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#F5ECE1" />
+          <stop offset="100%" stopColor="#DFD0BE" />
+        </linearGradient>
+      </defs>
+      {[36, 48, 60].map((cx, i) => (
+        <g key={i}>
+          <rect x={cx - 2} y={i === 1 ? 18 : 22} width="4" height={i === 1 ? 20 : 16} rx="2" fill={i === 1 ? '#E6C16C' : '#E7A9A1'} />
+          <path d={`M${cx} ${i === 1 ? 9 : 13} Q${cx + 3} ${i === 1 ? 14 : 18} ${cx} ${i === 1 ? 18 : 21.5} Q${cx - 3} ${i === 1 ? 14 : 18} ${cx} ${i === 1 ? 9 : 13} Z`} fill="#F2AE4B" />
+        </g>
+      ))}
+      <path d="M40 72 L56 72 L59 83 Q48 86 37 83 Z" fill="url(#wcStand)" />
+      <ellipse cx="48" cy="72" rx="35" ry="6" fill="#FAF4EC" stroke="#E1D2C0" strokeWidth="1" />
+      <path d="M23 44 L73 44 L73 66 Q73 72 48 72 Q23 72 23 66 Z" fill="url(#wcCakeBody)" stroke="#E4C6BA" strokeWidth="0.9" />
+      <ellipse cx="48" cy="44" rx="26" ry="7.5" fill="#FFFDF9" stroke="#EBE0D2" strokeWidth="0.9" />
+      {[31, 48, 65].map((sx, idx) => (
+        <g key={idx} transform={`translate(${sx}, ${idx === 1 ? 42 : 40})`}>
+          <ellipse cx="0" cy="0" rx="4.6" ry="4" fill="#D9605B" />
+          <path d="M-3 -3.2 Q0 -5.5 3 -3.2 Q0 -2.2 -3 -3.2 Z" fill="#6F9F74" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// 코너 앵커용 수채화 파스텔 풍선 + 하트 + 골드 반짝이 소품
+function WatercolorBalloonProp({ imageSrc = '', sizeClass = 'w-[60px] h-[64px]', colors = ['#F1B7B3', '#A8CBB7', '#F2D68B'] }) {
+  if (imageSrc) {
+    return (
+      <img
+        src={imageSrc}
+        alt="축하 풍선"
+        className={`${sizeClass} object-contain block pointer-events-none select-none shrink-0`}
+        style={{ mixBlendMode: 'multiply' }}
+      />
+    );
+  }
+  return (
+    <svg viewBox="0 0 88 96" className={`${sizeClass} block pointer-events-none shrink-0`} aria-hidden="true">
+      {/* 마끈 리본 & 줄 */}
+      <path d="M28 52 Q36 68 44 82 M46 44 Q46 66 44 82 M62 54 Q52 68 44 82" fill="none" stroke="#BFA88B" strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M38 82 Q44 79 50 82 Q44 86 38 82 Z" fill="none" stroke="#BFA88B" strokeWidth="1.2" />
+      {/* 파스텔 수채화 풍선 3개 */}
+      <ellipse cx="27" cy="38" rx="13" ry="15.5" fill={colors[0]} opacity="0.88" />
+      <ellipse cx="22.5" cy="33" rx="3" ry="5" fill="#FFFFFF" opacity="0.45" transform="rotate(-18 22.5 33)" />
+      <ellipse cx="46" cy="27" rx="14" ry="16.5" fill={colors[1]} opacity="0.88" />
+      <ellipse cx="41" cy="21" rx="3.2" ry="5.5" fill="#FFFFFF" opacity="0.45" transform="rotate(-18 41 21)" />
+      <ellipse cx="62" cy="40" rx="12.5" ry="15" fill={colors[2]} opacity="0.9" />
+      <ellipse cx="58" cy="35" rx="2.8" ry="4.5" fill="#FFFFFF" opacity="0.45" transform="rotate(-18 58 35)" />
+      {/* 손그림 하트 1개 */}
+      <path d="M18 17 C16 14 11 15 12 19 C13 22 18 25 18 25 C18 25 23 22 24 19 C25 15 20 14 18 17 Z" fill="#E68A7E" opacity="0.85" />
+      {/* 골드 4각 반짝이 2개 */}
+      <path d="M72 15 L73.8 19.2 L78 21 L73.8 22.8 L72 27 L70.2 22.8 L66 21 L70.2 19.2 Z" fill="#E5BE67" />
+      <path d="M16 64 L17.1 66.9 L20 68 L17.1 69.1 L16 72 L14.9 69.1 L12 68 L14.9 66.9 Z" fill="#E5BE67" opacity="0.9" />
+    </svg>
+  );
+}
+
+// =====================================================================
+// 7. 생일자 전용 그림책 축복 엽서 모듈 (인원수 적응형 · 탈-AI · 탈-이모지)
+//    - 1명: 스포트라이트 캘리그라피 축복 엽서형
+//    - 2~3명: 날짜 배지 파티 티켓형
+//    - 4명+: 가랜드 2열 명단형
+// =====================================================================
+function BirthdayPostcardCard({
+  entries,
+  month,
+  blessing,
+  theme,
+  isHalf = false,
+  isStickerSkin = false,
+  stylePref = 'auto',
+  cakeSrc = '',
+  balloonSrc = '',
+  garlandSrc = ''
+}) {
+  const count = entries.length;
+  const resolvedLayout =
+    stylePref && stylePref !== 'auto'
+      ? stylePref
+      : count <= 1
+      ? 'spotlight'
+      : count <= 3
+      ? 'ticket'
+      : 'garland';
+
+  const serifFamily = "'Nanum Myeongjo', 'Gowun Batang', Georgia, serif";
+
+  return (
+    <div
+      className="w-full h-full rounded-[18px] relative overflow-hidden flex flex-col justify-between box-border"
+      style={{
+        background: theme.birthdayBg || '#FFFBF2',
+        border: '1px solid #E5D4B3',
+        padding: isStickerSkin ? '12px 10px 8px' : '7px 10px 8px'
+      }}
+    >
+      {/* 안쪽 4px 간격 골드 점선 스티치 엽서 테두리 */}
+      <div
+        className="absolute inset-[4px] rounded-[14px] pointer-events-none"
+        style={{ border: '1px dashed #DFC89B' }}
+      />
+
+      {isStickerSkin && (
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 z-20">
+          <MaskingTapeStrip color="#F4C44E" />
+        </div>
+      )}
+
+      {/* 상단 파스텔 종이 가랜드 */}
+      <div className="relative z-10 -mx-1">
+        <MiniStationeryGarland imageSrc={garlandSrc} colors={theme.garlandColors} />
+      </div>
+
+      {/* 중앙 메인 영역: 코너 앵커 케이크(좌하) & 풍선·하트·반짝이(우하) 프레이밍 */}
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-2 min-h-0">
+        {/* 좌측 하단 코너 앵커 케이크 */}
+        {!isHalf && (
+          <div className="absolute -left-1 -bottom-1.5 z-0 opacity-95">
+            <WatercolorCakeProp imageSrc={cakeSrc} sizeClass={count <= 1 ? 'w-[66px] h-[66px]' : 'w-[54px] h-[54px]'} />
+          </div>
+        )}
+        {/* 우측 하단 코너 앵커 풍선·하트·반짝이 */}
+        {!isHalf && (
+          <div className="absolute -right-1 -bottom-1.5 z-0 opacity-95">
+            <WatercolorBalloonProp
+              imageSrc={balloonSrc}
+              sizeClass={count <= 1 ? 'w-[64px] h-[68px]' : 'w-[52px] h-[56px]'}
+              colors={[theme.garlandColors[0], theme.garlandColors[2], theme.garlandColors[1]]}
+            />
+          </div>
+        )}
+
+        {/* 캘리그라피 타이틀 헤더 */}
+        <div className="relative z-10 text-center leading-none mb-1">
+          <span
+            className="text-[8.5px] font-bold tracking-[0.14em] uppercase"
+            style={{ color: theme.subInk }}
+          >
+            {month}월의 주인공
+          </span>
+          <div
+            className={`${isHalf ? 'text-[13px]' : 'text-[15.5px]'} font-black tracking-tight mt-0.5`}
+            style={{ color: theme.accent, fontFamily: serifFamily }}
+          >
+            생일 축하해요!
+          </div>
+        </div>
+
+        {/* 인원수 적응형 콘텐츠 본문 */}
+        <div className={`relative z-10 w-full flex flex-col items-center justify-center ${isHalf ? '' : 'px-[54px]'}`}>
+          {count === 0 ? (
+            <div className="text-center py-1">
+              <div className="text-[11px] font-bold" style={{ color: theme.ink }}>
+                {month}월에 태어난 귀한 친구들을 축복해요
+              </div>
+            </div>
+          ) : resolvedLayout === 'spotlight' ? (
+            // 1명: 스포트라이트 축복 엽서형
+            <div className="flex flex-col items-center text-center">
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {entries[0].dateDot && (
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[8.5px] font-mono font-bold border"
+                    style={{ background: '#FFFFFF', borderColor: '#DFC89B', color: theme.accent }}
+                  >
+                    {entries[0].dateDot}
+                  </span>
+                )}
+                <span
+                  className={`${isHalf ? 'text-[16px]' : 'text-[20px]'} font-black tracking-tight leading-none`}
+                  style={{ color: theme.ink, fontFamily: serifFamily }}
+                >
+                  {entries[0].name}
+                </span>
+                <span className="text-[10px] font-bold" style={{ color: theme.subInk }}>
+                  어린이
+                </span>
+              </div>
+              {/* 손그림 수채화 붓터치 밑줄 */}
+              <svg viewBox="0 0 130 8" className="w-[108px] h-[7px] mt-0.5 block" aria-hidden="true">
+                <path d="M4 5 Q65 1 126 5" fill="none" stroke={theme.accent} strokeWidth="2.4" strokeLinecap="round" opacity="0.45" />
+              </svg>
+            </div>
+          ) : resolvedLayout === 'ticket' ? (
+            // 2~3명: 크림 파티 티켓형
+            <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
+              {entries.slice(0, 4).map((e, idx) => (
+                <div
+                  key={idx}
+                  className="px-2.5 py-1 rounded-lg bg-white/95 border flex items-center gap-1.5 shadow-2xs"
+                  style={{ borderColor: '#E4D2AF' }}
+                >
+                  {e.dateDot && (
+                    <span className="text-[8.5px] font-mono font-black" style={{ color: theme.accent }}>
+                      {e.dateDot}
+                    </span>
+                  )}
+                  <span className="text-[11px] font-black" style={{ color: theme.ink, fontFamily: serifFamily }}>
+                    {e.name}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            // 4명 이상: 가랜드 2열 명단형
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 w-full max-w-[290px]">
+              {entries.slice(0, 8).map((e, idx) => (
+                <div key={idx} className="flex items-center justify-between gap-1 text-[9.5px] border-b border-dashed pb-0.5" style={{ borderColor: '#E8D9BC' }}>
+                  <span className="flex items-center gap-1 font-black truncate" style={{ color: theme.ink }}>
+                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: theme.accent }} />
+                    <span className="truncate">{e.name}</span>
+                  </span>
+                  {e.dateDot && <span className="text-[8.5px] font-mono font-bold shrink-0" style={{ color: theme.subInk }}>{e.dateDot}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 하단 축복 한 줄 (1칸 모드에서는 초미니 케이크·풍선 인라인 보조) */}
+      <div className="relative z-10 flex items-center justify-center gap-1.5 pt-0.5 shrink-0">
+        {isHalf && <WatercolorCakeProp imageSrc={cakeSrc} sizeClass="w-5 h-5" />}
+        <div className="text-[8.5px] font-semibold text-center truncate max-w-[85%]" style={{ color: theme.subInk }}>
+          {blessing || '하나님의 사랑을 듬뿍 받으며 건강하게 자라길 축복해요'}
+        </div>
+        {isHalf && <WatercolorBalloonProp imageSrc={balloonSrc} sizeClass="w-5 h-5" colors={[theme.garlandColors[0], theme.garlandColors[2], theme.garlandColors[1]]} />}
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// 8. 표지 일러스트 액자 프레임 (아치 / 구름 / 폴라로이드 / 라운드)
+// =====================================================================
+function FramedHeroArt({ imageSrc, sermonTitle, sermonVerse, theme, compact = false }) {
+  const frameRadius =
+    theme.frame === 'arch'
+      ? '999px 999px 18px 18px'
+      : theme.frame === 'cloud'
+      ? '26px'
+      : theme.frame === 'polaroid'
+      ? '6px'
+      : '20px';
+
+  const innerContent = imageSrc ? (
+    <img src={imageSrc} alt={sermonTitle || '주보 일러스트'} className="w-full h-full object-cover block" />
+  ) : (
+    <div
+      className="w-full h-full flex flex-col items-center justify-center p-4 text-center"
+      style={{ background: `radial-gradient(circle at 30% 20%, #FFFFFF 0%, ${theme.cardAccentBg} 70%, ${theme.cardAltBg} 100%)` }}
+    >
+      <div className="w-10 h-10 rounded-full bg-white/90 border flex items-center justify-center mb-2" style={{ borderColor: `${theme.accent}35`, color: theme.accent }}>
+        <ImageIcon className="w-5 h-5" />
+      </div>
+      <div className={`${compact ? 'text-[12.5px]' : 'text-[14.5px]'} font-black break-keep leading-snug max-w-[88%]`} style={{ color: theme.ink }}>
+        {sermonTitle}
+      </div>
+      <div className="text-[10px] font-bold mt-1" style={{ color: theme.subInk }}>{sermonVerse}</div>
+      <div className="mt-2 px-2.5 py-0.5 rounded-full bg-white/90 border text-[8.5px] font-bold" style={{ borderColor: theme.border, color: theme.subInk }}>
+        [모듈] 탭에서 일러스트 업로드 · 생성
+      </div>
+    </div>
+  );
+
+  if (theme.frame === 'polaroid') {
+    return (
+      <div className="w-full h-full bg-white p-2 pb-4 rounded-xl border shadow-xs flex flex-col" style={{ borderColor: theme.border }}>
+        <div className="flex-1 overflow-hidden rounded-[6px] min-h-0">{innerContent}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="w-full h-full overflow-hidden border-[3px] border-white shadow-sm relative"
+      style={{
+        borderRadius: frameRadius,
+        outline: theme.frame === 'cloud' ? `2px dashed ${theme.accent}45` : `1px solid ${theme.border}`
+      }}
+    >
+      {innerContent}
+    </div>
+  );
+}
+
+// =====================================================================
+// 9. 앞면(1면 표지) 테트리스 캔버스 (CoverFrontPanel)
+// =====================================================================
+function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '', balloonSrc = '' }) {
   const theme = resolveSkinTheme(skin, modular);
   const orderCards = getWorshipOrderCards(data);
   const qrs = getActiveQrItems(data, modular);
   const dateLabel = `${String(data.dateStr || '').replace(/\.$/, '')} (주일)`;
-  const birthdayChips = parseBirthdayChips(data.birthdays);
+  const birthdayEntries = useMemo(() => parseRichBirthdayEntries(data.birthdays, data.month), [data.birthdays, data.month]);
 
   const frontBlocks = getEffectiveBlocks(skin, modular, 'front');
   const effectiveBlocks = frontBlocks.map((b) =>
@@ -1549,12 +1628,19 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
     switch (blk.id) {
       case 'sermonBanner':
         return (
-          <div className={`w-full rounded-[18px] px-4 ${isDenseFront ? 'py-2' : 'py-2.5'} flex flex-col justify-center items-center text-center border overflow-hidden`} style={{ background: theme.cardBg, borderColor: theme.border }}>
+          <div
+            className={`w-full rounded-[18px] px-4 ${isDenseFront ? 'py-2' : 'py-2.5'} flex flex-col justify-center items-center text-center border relative overflow-hidden`}
+            style={{ background: theme.cardBg, borderColor: theme.border }}
+          >
             <div className="flex items-center justify-center gap-1.5 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[9.5px] font-extrabold" style={{ background: `${theme.accent}18`, color: theme.accent }}>{data.sermonVerse || '오늘의 말씀'}</span>
+              <span className="px-2.5 py-0.5 rounded-full text-[9.5px] font-extrabold" style={{ background: `${theme.accent}18`, color: theme.accent }}>
+                {data.sermonVerse || '오늘의 말씀'}
+              </span>
               {data.preacher && <span className="text-[9.5px] font-bold" style={{ color: theme.subInk }}>{data.preacher}</span>}
             </div>
-            <h1 className={`${isHalf ? 'text-[16px]' : isDenseFront ? 'text-[19.5px]' : 'text-[21px]'} font-black tracking-tight leading-[1.2] mt-1 break-keep line-clamp-2`} style={{ color: theme.ink }}>{data.sermonTitle}</h1>
+            <h1 className={`${isHalf ? 'text-[16px]' : isDenseFront ? 'text-[19.5px]' : 'text-[21px]'} font-black tracking-tight leading-[1.2] mt-1 break-keep line-clamp-2`} style={{ color: theme.ink }}>
+              {data.sermonTitle}
+            </h1>
           </div>
         );
 
@@ -1579,7 +1665,7 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
                   const Icon = c.icon;
                   return (
                     <div key={c.id} className="flex-1 px-2.5 py-1 rounded-xl flex items-center gap-2 min-h-0" style={{ background: chipBgs[idx % chipBgs.length] }}>
-                      <div className="w-5 h-5 rounded-full bg-white flex items-center justify-center shrink-0 shadow-2xs" style={{ color: theme.accent }}>
+                      <div className="w-5.5 h-5.5 rounded-full bg-white flex items-center justify-center shrink-0 shadow-2xs" style={{ color: theme.accent }}>
                         <Icon className="w-3 h-3" />
                       </div>
                       <div className="min-w-0 leading-tight">
@@ -1604,7 +1690,7 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
                       <Icon className="w-3.5 h-3.5" />
                     </div>
                     <div className="text-[9px] font-black leading-tight mt-0.5" style={{ color: theme.ink }}>{c.label}</div>
-                    <div className="text-[8.5px] font-semibold leading-tight line-clamp-1 w-full" style={{ color: theme.subInk }}>{c.value}</div>
+                    <div className="text-[8.5px] font-semibold leading-tight line-clamp-1 break-keep w-full" style={{ color: theme.subInk }}>{c.value}</div>
                   </div>
                 );
               })}
@@ -1615,26 +1701,39 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
 
       case 'coverBirthday':
         return (
-          <div className="w-full h-[58px] rounded-[16px] px-3 py-1.5 border flex items-center gap-2.5 overflow-hidden" style={{ background: theme.birthdayBg, borderColor: `${theme.secondary}66` }}>
-            <BirthdayCakeVector accent={theme.accent} secondary={theme.secondary} compact imageSrc={cakeSrc} />
-            <div className="min-w-0 flex-1">
-              <div className="text-[9.5px] font-black leading-none" style={{ color: theme.accent }}>{data.month}월 생일을 축하해요!</div>
-              <div className="flex items-center gap-1 mt-1 overflow-hidden">
-                {birthdayChips.length > 0 ? (
-                  birthdayChips.slice(0, 5).map((name, i) => (
-                    <span key={i} className="px-2 py-0.5 rounded-full bg-white text-[9px] font-black shadow-2xs shrink-0" style={{ color: theme.ink }}>{name}</span>
+          <div
+            className="w-full h-[60px] rounded-[16px] px-3 py-1.5 flex items-center justify-between gap-2 overflow-hidden relative"
+            style={{ background: '#FFFBF2', border: '1px solid #E5D4B3' }}
+          >
+            <div className="absolute inset-[3px] rounded-[13px] pointer-events-none" style={{ border: '1px dashed #DFC89B' }} />
+            <WatercolorCakeProp imageSrc={cakeSrc} sizeClass="w-11 h-11 relative z-10" />
+            <div className="min-w-0 flex-1 text-center relative z-10">
+              <div className="text-[9px] font-black leading-none" style={{ color: theme.accent, fontFamily: "'Nanum Myeongjo', Georgia, serif" }}>
+                {data.month}월 생일 축하해요!
+              </div>
+              <div className="flex items-center justify-center gap-1.5 mt-1 overflow-hidden">
+                {birthdayEntries.length > 0 ? (
+                  birthdayEntries.slice(0, 4).map((e, i) => (
+                    <span key={i} className="px-2 py-0.5 rounded-md bg-white text-[9.5px] font-black border shrink-0" style={{ color: theme.ink, borderColor: '#E6D6B7' }}>
+                      {e.dateDot ? `${e.dateDot} ` : ''}{e.name}
+                    </span>
                   ))
                 ) : (
                   <span className="text-[9.5px] font-bold truncate" style={{ color: theme.subInk }}>이달의 생일 친구를 축복해요</span>
                 )}
               </div>
             </div>
+            <WatercolorBalloonProp
+              imageSrc={balloonSrc}
+              sizeClass="w-10 h-11 relative z-10"
+              colors={[theme.garlandColors[0], theme.garlandColors[2], theme.garlandColors[1]]}
+            />
           </div>
         );
 
       case 'qrHub':
       default: {
-        const qrSize = isHalf ? 46 : isDenseFront ? 50 : qrs.length >= 5 ? 54 : qrs.length === 4 ? 58 : 62;
+        const qrSize = isHalf ? 46 : isDenseFront ? 52 : qrs.length >= 5 ? 54 : qrs.length === 4 ? 58 : 62;
         return (
           <div className={`w-full rounded-[18px] px-3.5 py-2 border flex flex-col justify-center ${isDenseFront ? 'h-[98px]' : 'h-[112px]'}`} style={{ background: theme.cardBg, borderColor: theme.border }}>
             <div className="flex items-center justify-between mb-1">
@@ -1660,6 +1759,7 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
   return (
     <div className="w-[512px] h-[724px] flex flex-col overflow-hidden box-border relative" style={{ ...getPaperPatternStyle(theme.pattern, theme.pageBg, theme.border), color: theme.ink }}>
       {modular.showGarland !== false && <BuntingGarlandSvg colors={theme.garlandColors} />}
+
       <div className="px-5 pt-1 pb-2 shrink-0 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {logoSrc && <img src={logoSrc} alt="교회 로고" className="h-7 w-auto object-contain shrink-0" />}
@@ -1669,9 +1769,14 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="text-[10.5px] font-mono font-bold" style={{ color: theme.subInk }}>{dateLabel}</span>
-          {modular.volNumber && <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-black text-white" style={{ background: theme.accent }}>{modular.volNumber}</span>}
+          {modular.volNumber && (
+            <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-black text-white" style={{ background: theme.accent }}>
+              {modular.volNumber}
+            </span>
+          )}
         </div>
       </div>
+
       <div className="flex-1 px-5 flex flex-col min-h-0" style={{ paddingBottom: `${padBottom}px`, gap: `${gapPx}px` }}>
         {rows.map((row, rIdx) => {
           const isTwoCol = row.length === 2;
@@ -1692,12 +1797,12 @@ function CoverFrontPanel({ skin, data, modular, logoSrc, heroSrc, cakeSrc = '' }
 }
 
 // =====================================================================
-// 8. 4면 뒤표지 (CoverBackPanel — 여백·정렬 완벽 보정)
+// 10. 뒷면(4면 소식지) 테트리스 캔버스 — 생일 엽서 고도화 반영
 // =====================================================================
-function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
+function CoverBackPanel({ skin, data, modular, cakeSrc = '', balloonSrc = '', garlandSrc = '' }) {
   const theme = resolveSkinTheme(skin, modular);
   const staff = getStaffPairs(data);
-  const birthdayChips = parseBirthdayChips(data.birthdays);
+  const birthdayEntries = useMemo(() => parseRichBirthdayEntries(data.birthdays, data.month), [data.birthdays, data.month]);
   const rosterRows = Array.isArray(data.rosterRows) ? data.rosterRows.slice(0, 4) : [];
 
   const backBlocks = getEffectiveBlocks(skin, modular, 'back');
@@ -1709,28 +1814,18 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
     switch (blk.id) {
       case 'birthday':
         return (
-          <div className={`w-full h-full rounded-[18px] px-3.5 ${isStickerSkin ? 'pt-3.5 pb-2.5' : 'py-2.5'} border flex flex-col justify-between relative overflow-hidden`} style={{ background: theme.birthdayBg, borderColor: `${theme.secondary}70` }}>
-            {isStickerSkin && <div className="absolute top-0 left-1/2 -translate-x-1/2"><MaskingTapeStrip color="#F4C44E" /></div>}
-            <div className="flex items-center justify-between gap-1 shrink-0">
-              <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white" style={{ background: theme.accent }}>{data.month}월 생일 축하해요</span>
-              <span className="text-[8.5px] font-bold" style={{ color: theme.subInk }}>축복 파티</span>
-            </div>
-            <div className="flex-1 flex items-center gap-2.5 my-1 min-h-0">
-              <BirthdayCakeVector accent={theme.accent} secondary={theme.secondary} compact={isHalf} imageSrc={cakeSrc} />
-              <div className="flex-1 min-w-0">
-                {birthdayChips.length > 0 ? (
-                  <div className="flex flex-wrap gap-1">
-                    {birthdayChips.map((nm, idx) => (
-                      <span key={idx} className="px-2 py-0.5 rounded-full bg-white text-[10px] font-black border shadow-2xs" style={{ color: theme.ink, borderColor: `${theme.accent}35` }}>{nm}</span>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-[10px] font-bold leading-snug" style={{ color: theme.subInk }}>{data.month}월에 태어난 귀한 친구들을 축복해요</div>
-                )}
-              </div>
-            </div>
-            <div className="text-[9px] font-bold leading-snug truncate shrink-0" style={{ color: theme.subInk }}>{data.birthdayBlessing || '하나님의 사랑을 듬뿍 받으며 건강하게 자라길 축복해요!'}</div>
-          </div>
+          <BirthdayPostcardCard
+            entries={birthdayEntries}
+            month={data.month}
+            blessing={data.birthdayBlessing}
+            theme={theme}
+            isHalf={isHalf}
+            isStickerSkin={isStickerSkin}
+            stylePref={modular.birthdayPostcardStyle || 'auto'}
+            cakeSrc={cakeSrc}
+            balloonSrc={balloonSrc}
+            garlandSrc={garlandSrc}
+          />
         );
 
       case 'chant':
@@ -1742,7 +1837,9 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
               <span className="px-1.5 py-0.5 rounded bg-white text-[8.5px] font-extrabold shrink-0" style={{ color: theme.subInk }}>{data.verseRef || data.chantVerse}</span>
             </div>
             <div className="flex-1 flex items-center min-h-0">
-              <p className={`${isHalf ? 'text-[10.5px]' : 'text-[12px]'} font-black leading-[1.45] whitespace-pre-line break-keep line-clamp-4`} style={{ color: theme.ink }}>{data.verseText}</p>
+              <p className={`${isHalf ? 'text-[10.5px]' : 'text-[12px]'} font-black leading-[1.45] whitespace-pre-line break-keep line-clamp-4`} style={{ color: theme.ink }}>
+                {data.verseText}
+              </p>
             </div>
             {data.themeSongTitle && (
               <div className="text-[8.5px] font-bold truncate pt-1 border-t border-dashed shrink-0" style={{ borderColor: theme.border, color: theme.subInk }}>
@@ -1765,7 +1862,9 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
             <ul className="flex-1 flex flex-col justify-start gap-1.5 text-[9.5px] font-semibold leading-[1.35] overflow-hidden" style={{ color: theme.ink }}>
               {(data.news || []).slice(0, isHalf ? 3 : 4).map((item, i) => (
                 <li key={i} className="flex items-start gap-1.5 break-keep">
-                  <span className="w-3.5 h-3.5 rounded-full text-[8px] font-mono font-black flex items-center justify-center shrink-0 mt-0.5 text-white" style={{ background: i % 2 === 0 ? theme.accent : theme.mint }}>{i + 1}</span>
+                  <span className="w-3.5 h-3.5 rounded-full text-[8px] font-mono font-black flex items-center justify-center shrink-0 mt-0.5 text-white" style={{ background: i % 2 === 0 ? theme.accent : theme.mint }}>
+                    {i + 1}
+                  </span>
                   <span className="line-clamp-2">{stripColorTags(item)}</span>
                 </li>
               ))}
@@ -1790,7 +1889,9 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
                   </div>
                 ))
               ) : (
-                <div className="text-[9.5px] font-semibold text-center py-2" style={{ color: theme.subInk }}>대표기도 {data.prayerPerson || '-'} · 헌금 {data.offeringKid || '-'}</div>
+                <div className="text-[9.5px] font-semibold text-center py-2" style={{ color: theme.subInk }}>
+                  대표기도 {data.prayerPerson || '-'} · 헌금 {data.offeringKid || '-'}
+                </div>
               )}
             </div>
           </div>
@@ -1804,7 +1905,9 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
               <span className="text-[10px] font-black" style={{ color: theme.accent }}>부모님께 드리는 편지</span>
               <span className="text-[8.5px] font-bold" style={{ color: theme.subInk }}>가정 예배</span>
             </div>
-            <p className="text-[9.5px] font-medium leading-[1.52] whitespace-pre-line break-keep overflow-hidden" style={{ color: theme.ink }}>{modular.parentLetter}</p>
+            <p className="text-[9.5px] font-medium leading-[1.52] whitespace-pre-line break-keep overflow-hidden" style={{ color: theme.ink }}>
+              {modular.parentLetter}
+            </p>
           </div>
         );
 
@@ -1817,17 +1920,11 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
             </div>
             <div className={`${isHalf ? 'grid grid-cols-6 gap-1 w-full' : 'flex items-center gap-1 shrink-0'}`}>
               {['월', '화', '수', '목', '금', '토'].map((d) => (
-                <div key={d} className={`${isHalf ? 'w-6 h-6 text-[8.5px]' : 'w-7 h-7 text-[9px]'} rounded-full border-[1.5px] border-dashed flex items-center justify-center font-black bg-white mx-auto`} style={{ borderColor: theme.accent, color: theme.accent }}>{d}</div>
+                <div key={d} className={`${isHalf ? 'w-6 h-6 text-[8.5px]' : 'w-7 h-7 text-[9px]'} rounded-full border-[1.5px] border-dashed flex items-center justify-center font-black bg-white mx-auto`} style={{ borderColor: theme.accent, color: theme.accent }}>
+                  {d}
+                </div>
               ))}
             </div>
-          </div>
-        );
-
-      case 'customMemo':
-        return (
-          <div className="w-full h-full rounded-[18px] px-3.5 py-2.5 border flex flex-col justify-start gap-1.5 overflow-hidden" style={{ background: theme.cardBg, borderColor: theme.border }}>
-            <div className="text-[10px] font-black pb-1 border-b border-dashed shrink-0" style={{ color: theme.accent, borderColor: theme.border }}>{modular.customMemoTitle || '선생님 메모'}</div>
-            <p className="text-[9.5px] font-medium leading-[1.48] whitespace-pre-line break-keep overflow-hidden" style={{ color: theme.ink }}>{modular.customMemoBody}</p>
           </div>
         );
 
@@ -1853,13 +1950,18 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
           <span className="text-[11.5px] font-black" style={{ color: theme.accent }}>유치부 가정 소식지</span>
           <span className="text-[9.5px] font-bold" style={{ color: theme.subInk }}>{data.fixed?.churchName || '해성교회'} 유치부 · {data.month}월</span>
         </div>
+
         <div className="flex-1 flex flex-col min-h-0" style={{ gap: `${gapPx}px` }}>
           {rows.map((row, rIdx) => {
             const isTwoCol = row.length === 2;
             const isSlimFullRow = !isTwoCol && row[0]?.id === 'weeklyStamp';
             const weight = getRowFlexWeight(row);
             return (
-              <div key={rIdx} className={isTwoCol ? 'grid grid-cols-2 min-h-0' : isSlimFullRow ? 'flex shrink-0 h-[58px]' : 'flex min-h-0'} style={isSlimFullRow ? { gap: `${gapPx}px` } : { flex: `${weight} 1 0%`, gap: `${gapPx}px` }}>
+              <div
+                key={rIdx}
+                className={isTwoCol ? 'grid grid-cols-2 min-h-0' : isSlimFullRow ? 'flex shrink-0 h-[58px]' : 'flex min-h-0'}
+                style={isSlimFullRow ? { gap: `${gapPx}px` } : { flex: `${weight} 1 0%`, gap: `${gapPx}px` }}
+              >
                 {row.map((blk) => (
                   <div key={blk.id} className="w-full h-full min-h-0 min-w-0 overflow-hidden">
                     {renderBackBlock(blk, isTwoCol || blk.span === 1)}
@@ -1870,12 +1972,16 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
           })}
         </div>
       </div>
+
       <footer className="shrink-0 px-5 py-2.5 text-white space-y-1" style={{ background: theme.footerBg }}>
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[9.5px] font-black opacity-85">섬기는 분들</span>
           <div className="flex items-center gap-2.5 flex-wrap">
             {staff.map((st, idx) => (
-              <span key={idx} className="text-[9.5px] font-semibold"><span className="opacity-70 mr-1">{st.role}</span>{st.name}</span>
+              <span key={idx} className="text-[9.5px] font-semibold">
+                <span className="opacity-70 mr-1">{st.role}</span>
+                {st.name}
+              </span>
             ))}
           </div>
         </div>
@@ -1889,122 +1995,137 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '' }) {
 }
 
 // =====================================================================
-// 9. 원어키즈 4종 내장 워크시트 (선택 사용)
+// 11. 속면 활동지 렌더러 (15종 studioSync 실시간 연동 + 내장 4종)
 // =====================================================================
-function PremiumActivityWorksheet({ data, modular, coloringSrc, theme }) {
+function PremiumActivityWorksheet({ data, modular, coloringSrc, theme, renderStudioActivity }) {
   const actTheme = BIBLICAL_THEMES[modular.themeKey] || BIBLICAL_THEMES.creation;
-  const words = (modular.customOriginalWords?.length ? modular.customOriginalWords : actTheme.words).slice(0, 4);
-  const seed = Number(modular.activitySeed) || 2026;
+  const mode = modular.modularActivityMode || 'studioSync';
+  const seed = Number(modular.activitySeed || data.activitySeed || 2026);
   const showAns = Boolean(modular.showAnswerKey);
 
-  if (modular.modularActivityMode === 'kidsColoring') {
+  // 0) 좌측 [활동지] 탭 15종 실시간 직결
+  if (mode === 'studioSync' && typeof renderStudioActivity === 'function') {
+    return (
+      <div className="flex-1 min-h-0 w-full h-full overflow-hidden flex flex-col">
+        {renderStudioActivity()}
+      </div>
+    );
+  }
+
+  // 1) 고화질 색칠 도안
+  if (mode === 'kidsColoring') {
     return (
       <div className="flex-1 flex flex-col justify-between gap-2 min-h-0">
-        <div className="text-[10px] font-bold leading-snug" style={{ color: theme.subInk }}>
-          오늘 배운 <b style={{ color: theme.accent }}>"{data.sermonTitle}"</b> 그림을 크레파스로 예쁘게 색칠해 보세요.
+        <div className="text-[10.5px] font-bold" style={{ color: theme.subInk }}>
+          오늘 들은 말씀을 떠올리며 크레파스나 색연필로 정성껏 색칠해 보세요.
         </div>
-        <div className="flex-1 rounded-xl border-2 border-dashed bg-white overflow-hidden flex items-center justify-center p-2 min-h-0" style={{ borderColor: `${theme.accent}55` }}>
+        <div className="flex-1 rounded-2xl border bg-white overflow-hidden flex items-center justify-center min-h-0" style={{ borderColor: theme.border }}>
           {coloringSrc ? (
-            <img src={coloringSrc} alt="색칠 도안" className="w-full h-full object-contain block" />
+            <img src={coloringSrc} alt="색칠 도안" className="w-full h-full object-contain p-2 block" />
           ) : (
-            <div className="text-[11px] font-bold text-slate-400">좌측 [모듈] → [색칠 도안 무료 생성]을 눌러 도안을 채워보세요</div>
+            <div className="text-center px-5 space-y-1.5">
+              <Palette className="w-7 h-7 mx-auto opacity-35" style={{ color: theme.accent }} />
+              <div className="text-[12px] font-black" style={{ color: theme.ink }}>고화질 색칠 도안 슬롯</div>
+              <div className="text-[10px]" style={{ color: theme.subInk }}>[모듈] 탭에서 색칠 도안을 생성하거나 업로드하세요</div>
+            </div>
           )}
         </div>
       </div>
     );
   }
 
-  if (modular.modularActivityMode === 'kidsWordMatch') {
-    const rightItems = seededShuffle(words.map((w, i) => ({ ...w, origIdx: i })), seed + 17);
-    const ansColors = ['#E11D48', '#2563EB', '#059669', '#D97706'];
+  // 2) 원어 짝맞추기
+  if (mode === 'kidsWordMatch') {
+    const words = (modular.customOriginalWords?.length ? modular.customOriginalWords : actTheme.words).slice(0, 4);
+    const shuffledRight = seededShuffle(words.map((w, i) => ({ ...w, origIdx: i })), seed + 19);
     return (
       <div className="flex-1 flex flex-col justify-between gap-2 min-h-0">
-        <div className="text-[10px] font-bold" style={{ color: theme.subInk }}>왼쪽 <b style={{ color: theme.accent }}>성경 원어</b>와 오른쪽 <b>한글 뜻</b>을 연필로 이어 보세요.</div>
-        <div className="flex-1 relative rounded-xl border bg-white p-3 flex flex-col justify-between min-h-0" style={{ borderColor: theme.border }}>
+        <div className="text-[10.5px] font-bold" style={{ color: theme.subInk }}>
+          왼쪽 히브리어·헬라어 단어를 읽고 오른쪽 뜻과 연필로 선을 이어 보세요.
+        </div>
+        <div className="relative flex-1 grid grid-cols-12 items-center gap-2">
           {showAns && (
-            <svg viewBox="0 0 400 300" className="absolute inset-0 w-full h-full pointer-events-none">
-              {words.map((_, leftIdx) => {
-                const rightPos = rightItems.findIndex((r) => r.origIdx === leftIdx);
-                return <line key={leftIdx} x1="172" y1={38 + leftIdx * 72} x2="228" y2={38 + rightPos * 72} stroke={ansColors[leftIdx % 4]} strokeWidth="3" strokeDasharray="5 3" />;
+            <svg viewBox="0 0 120 100" className="absolute inset-0 w-full h-full pointer-events-none z-10" preserveAspectRatio="none">
+              {words.map((_, lIdx) => {
+                const rIdx = shuffledRight.findIndex((x) => x.origIdx === lIdx);
+                return <line key={lIdx} x1="46" y1={12.5 + lIdx * 25} x2="74" y2={12.5 + rIdx * 25} stroke="#DC2626" strokeWidth="1.6" strokeDasharray="3 2" />;
               })}
             </svg>
           )}
-          {words.map((lw, idx) => {
-            const rw = rightItems[idx];
-            return (
-              <div key={idx} className="grid grid-cols-12 items-center gap-2 relative z-10">
-                <div className="col-span-5 px-2.5 py-2 rounded-xl border flex items-center justify-between" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
-                  <div>
-                    <div className="text-[17px] font-black leading-none" style={{ color: theme.accent }}>{lw.orig || lw.word}</div>
-                    <div className="text-[9px] font-bold mt-0.5" style={{ color: theme.subInk }}>[{lw.sound}] · {lw.lang}</div>
-                  </div>
-                  <span className="w-2.5 h-2.5 rounded-full border-2 bg-white" style={{ borderColor: theme.accent }} />
+          <div className="col-span-5 h-full flex flex-col justify-between py-1">
+            {words.map((lw, idx) => (
+              <div key={idx} className="px-3 py-2 rounded-xl border bg-white flex items-center justify-between" style={{ borderColor: theme.border }}>
+                <div>
+                  <div className="text-[17px] font-black leading-none" style={{ color: theme.accent }}>{lw.orig || lw.word}</div>
+                  <div className="text-[9.5px] font-bold mt-0.5" style={{ color: theme.subInk }}>[{lw.sound}]</div>
                 </div>
-                <div className="col-span-2" />
-                <div className="col-span-5 px-2.5 py-2 rounded-xl border bg-white flex items-center gap-2" style={{ borderColor: theme.border }}>
-                  <span className="w-2.5 h-2.5 rounded-full border-2 bg-white shrink-0" style={{ borderColor: theme.secondary }} />
-                  <div className="text-[11px] font-black break-keep" style={{ color: theme.ink }}>{rw.kor}</div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
-
-  if (modular.modularActivityMode === 'kidsPictographLab') {
-    const recipe = KIDS_PICTOGRAPH_RECIPES[seed % KIDS_PICTOGRAPH_RECIPES.length];
-    return (
-      <div className="flex-1 flex flex-col justify-between gap-2 min-h-0">
-        <div className="text-[10px] font-bold" style={{ color: theme.subInk }}>고대 히브리어 그림문자 카드를 합치면 <b style={{ color: theme.accent }}>성경 보물 단어</b>가 완성돼요!</div>
-        <div className="flex-1 rounded-xl border bg-white p-3 flex flex-col justify-between min-h-0" style={{ borderColor: theme.border }}>
-          <div className="grid grid-cols-3 gap-2">
-            {recipe.letters.map((lt, idx) => (
-              <div key={idx} className="rounded-xl border p-2 text-center" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
-                <div className="text-[28px] font-black leading-none" style={{ color: theme.accent }}>{lt.ch}</div>
-                <div className="text-[10.5px] font-black mt-1.5" style={{ color: theme.ink }}>{lt.name}</div>
-                <div className="text-[9px] font-bold" style={{ color: theme.subInk }}>{lt.symbol}</div>
+                <span className="w-3 h-3 rounded-full border-2 bg-white shrink-0" style={{ borderColor: theme.accent }} />
               </div>
             ))}
           </div>
-          <div className="rounded-xl border-2 border-dashed p-3 text-center" style={{ borderColor: theme.accent, background: theme.cardAccentBg }}>
-            <div className="text-[9.5px] font-extrabold mb-1" style={{ color: theme.subInk }}>그림문자를 합쳐서 빈칸에 써 보세요</div>
-            {showAns ? (
-              <div>
-                <div className="text-[24px] font-black leading-tight" style={{ color: theme.accent }}>{recipe.word}</div>
-                <div className="text-[12px] font-black" style={{ color: theme.ink }}>[{recipe.sound}] — {recipe.kor}</div>
+          <div className="col-span-2" />
+          <div className="col-span-5 h-full flex flex-col justify-between py-1">
+            {shuffledRight.map((rw, idx) => (
+              <div key={idx} className="px-3 py-2 rounded-xl border flex items-center gap-2" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
+                <span className="w-3 h-3 rounded-full border-2 border-slate-400 bg-white shrink-0" />
+                <span className="text-[11px] font-extrabold break-keep" style={{ color: theme.ink }}>{rw.kor}</span>
               </div>
-            ) : (
-              <div className="h-11 flex items-center justify-center gap-2.5">
-                <div className="w-20 h-9 rounded-lg border-2 border-dashed bg-white" style={{ borderColor: theme.border }} />
-                <div className="w-32 h-9 rounded-lg border-2 border-dashed bg-white flex items-center justify-center text-[9.5px] font-bold" style={{ borderColor: theme.border, color: theme.subInk }}>뜻 적어보기</div>
-              </div>
-            )}
+            ))}
           </div>
-          <div className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold leading-snug" style={{ background: theme.birthdayBg, color: theme.ink }}>{recipe.story}</div>
         </div>
       </div>
     );
   }
 
-  // 심플 주제 미로 (solution & top/right/bottom/left 정확 매핑)
-  const cols = 7;
-  const rowsCount = 5;
+  // 3) 원어 그림문자 암호
+  if (mode === 'kidsPictographLab') {
+    const recipe = KIDS_PICTOGRAPH_RECIPES.find((r) => r.id === actTheme.recipeId) || KIDS_PICTOGRAPH_RECIPES[seed % KIDS_PICTOGRAPH_RECIPES.length];
+    return (
+      <div className="flex-1 flex flex-col justify-between gap-2 min-h-0">
+        <div className="text-[10.5px] font-bold" style={{ color: theme.subInk }}>그림문자 암호를 합쳐 보물 단어를 완성해 보세요.</div>
+        <div className="flex items-center justify-center gap-2">
+          {recipe.letters.map((lt, idx) => (
+            <React.Fragment key={idx}>
+              <div className="flex-1 max-w-[105px] py-2.5 px-2 rounded-xl border bg-white text-center" style={{ borderColor: theme.border }}>
+                <div className="text-[26px] font-black leading-none" style={{ color: theme.accent }}>{lt.ch}</div>
+                <div className="text-[10px] font-extrabold mt-1" style={{ color: theme.ink }}>{lt.name}</div>
+                <div className="text-[8.5px] font-semibold" style={{ color: theme.subInk }}>{lt.symbol}</div>
+              </div>
+              {idx < recipe.letters.length - 1 && <span className="text-[16px] font-black text-slate-400">+</span>}
+            </React.Fragment>
+          ))}
+        </div>
+        <div className="p-3 rounded-xl border-2 border-dashed bg-white text-center" style={{ borderColor: theme.border }}>
+          <div className="text-[22px] font-black leading-none" style={{ color: theme.accent }}>
+            {recipe.word} <span className="text-[13px] font-extrabold" style={{ color: theme.subInk }}>[{recipe.sound}] · {recipe.kor}</span>
+          </div>
+          <p className="text-[10px] font-bold mt-1" style={{ color: theme.ink }}>{recipe.story}</p>
+        </div>
+      </div>
+    );
+  }
+
+  // 4) 주제 미로 찾기 (solution / top-right-bottom-left 정밀 연동)
+  const cols = 10;
+  const rowsCount = 7;
   const { grid, solution = [] } = buildCleanMaze(cols, rowsCount, seed);
-  const cellW = 48;
+  const cellW = 46;
   const pad = 16;
   const svgW = cols * cellW + pad * 2;
   const svgH = rowsCount * cellW + pad * 2;
   const pathPoints = solution.map(([r, c]) => `${pad + c * cellW + cellW / 2},${pad + r * cellW + cellW / 2}`).join(' ');
 
   return (
-    <div className="flex-1 flex flex-col justify-between gap-1.5 min-h-0">
-      <div className="text-[10px] font-bold" style={{ color: theme.subInk }}>
+    <div className="flex-1 flex flex-col justify-between gap-2 min-h-0">
+      <div className="text-[10.5px] font-bold" style={{ color: theme.subInk }}>
         <b style={{ color: theme.accent }}>[{actTheme.mazeStart}]</b>에서 출발해 <b style={{ color: theme.mint }}>[{actTheme.mazeGoal}]</b>까지 길을 찾아 보세요.
       </div>
-      <div className="flex-1 rounded-xl border bg-white p-2 flex items-center justify-center min-h-0" style={{ borderColor: theme.border }}>
-        <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-full max-h-[290px]">
+      <div className="flex-1 rounded-2xl border bg-white p-2 flex items-center justify-center min-h-0" style={{ borderColor: theme.border }}>
+        <svg viewBox={`0 0 ${svgW} ${svgH}`} className="w-full h-full max-h-[340px]">
+          <rect x={pad + 3} y={pad + 3} width={cellW - 6} height={cellW - 6} rx="6" fill={`${theme.accent}20`} />
+          <text x={pad + cellW / 2} y={pad + cellW / 2 + 4} textAnchor="middle" fontSize="12" fontWeight="900" fill={theme.accent}>출발</text>
+          <rect x={pad + (cols - 1) * cellW + 3} y={pad + (rowsCount - 1) * cellW + 3} width={cellW - 6} height={cellW - 6} rx="6" fill={`${theme.mint}24`} />
+          <text x={pad + (cols - 0.5) * cellW} y={pad + (rowsCount - 0.5) * cellW + 4} textAnchor="middle" fontSize="12" fontWeight="900" fill={theme.mint}>도착</text>
           {showAns && <polyline points={pathPoints} fill="none" stroke={theme.accent} strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" opacity="0.38" />}
           {grid.map((rowArr, r) =>
             rowArr.map((cell, c) => {
@@ -2012,18 +2133,14 @@ function PremiumActivityWorksheet({ data, modular, coloringSrc, theme }) {
               const y = pad + r * cellW;
               return (
                 <g key={`${r}_${c}`}>
-                  {cell.top && <line x1={x} y1={y} x2={x + cellW} y2={y} stroke={theme.ink} strokeWidth="3.2" strokeLinecap="round" />}
-                  {cell.right && <line x1={x + cellW} y1={y} x2={x + cellW} y2={y + cellW} stroke={theme.ink} strokeWidth="3.2" strokeLinecap="round" />}
-                  {cell.bottom && <line x1={x} y1={y + cellW} x2={x + cellW} y2={y + cellW} stroke={theme.ink} strokeWidth="3.2" strokeLinecap="round" />}
-                  {cell.left && <line x1={x} y1={y} x2={x} y2={y + cellW} stroke={theme.ink} strokeWidth="3.2" strokeLinecap="round" />}
+                  {cell.top && !(r === 0 && c === 0) && <line x1={x} y1={y} x2={x + cellW} y2={y} stroke={theme.ink} strokeWidth="3" strokeLinecap="round" />}
+                  {cell.right && <line x1={x + cellW} y1={y} x2={x + cellW} y2={y + cellW} stroke={theme.ink} strokeWidth="3" strokeLinecap="round" />}
+                  {cell.bottom && !(r === rowsCount - 1 && c === cols - 1) && <line x1={x} y1={y + cellW} x2={x + cellW} y2={y + cellW} stroke={theme.ink} strokeWidth="3" strokeLinecap="round" />}
+                  {cell.left && <line x1={x} y1={y} x2={x} y2={y + cellW} stroke={theme.ink} strokeWidth="3" strokeLinecap="round" />}
                 </g>
               );
             })
           )}
-          <rect x={pad + 4} y={pad + 4} width={cellW - 8} height={cellW - 8} rx="9" fill={theme.accent} />
-          <text x={pad + cellW / 2} y={pad + cellW / 2 + 4} textAnchor="middle" fontSize="11" fontWeight="900" fill="#FFFFFF">출발</text>
-          <rect x={pad + (cols - 1) * cellW + 4} y={pad + (rowsCount - 1) * cellW + 4} width={cellW - 8} height={cellW - 8} rx="9" fill={theme.mint} />
-          <text x={pad + (cols - 1) * cellW + cellW / 2} y={pad + (rowsCount - 1) * cellW + cellW / 2 + 4} textAnchor="middle" fontSize="11" fontWeight="900" fill="#FFFFFF">도착</text>
         </svg>
       </div>
     </div>
@@ -2031,254 +2148,280 @@ function PremiumActivityWorksheet({ data, modular, coloringSrc, theme }) {
 }
 
 // =====================================================================
-// 10. 2·3면 속면 풀-테트리스 캔버스 (InnerWorkbookSpread — 원본 순서 + 15종 활동지 + 찬양·암송 QR 완벽 연동!)
+// 12. 속면(2·3면) 풀-테트리스 워크북 (원본 1·2부 순서 + 7일 하트 + 15종 활동지 + 찬양/암송 QR)
 // =====================================================================
-function InnerWorkbookSpread({ skin, data, modular, coloringSrc, activitySlot }) {
+function InnerWorkbookSpread({ skin, data, modular, coloringSrc, renderStudioActivity }) {
   const theme = resolveSkinTheme(skin, modular);
   const actTheme = BIBLICAL_THEMES[modular.themeKey] || BIBLICAL_THEMES.creation;
   const words = (modular.customOriginalWords?.length ? modular.customOriginalWords : actTheme.words).slice(0, 4);
   const fx = data.fixed || {};
   const ol = fx.orderLabels || {};
+  const gapPx = modular.density === 'airy' ? 9 : 7;
 
-  const leftBlocks = getEffectiveBlocks(skin, modular, 'innerLeft');
-  const rightBlocks = getEffectiveBlocks(skin, modular, 'innerRight');
-  const leftRows = packTetrisRows(leftBlocks);
-  const rightRows = packTetrisRows(rightBlocks);
-  const gapPx = modular.density === 'airy' ? 10 : 7;
+  const leftRows = packTetrisRows(getEffectiveBlocks(skin, modular, 'innerLeft'));
+  const rightRows = packTetrisRows(getEffectiveBlocks(skin, modular, 'innerRight'));
+  const hasLeftMulti = leftRows.length >= 3;
+  const hasRightMulti = rightRows.length >= 2;
 
-  const part1FullRows = [
-    { label: ol.praise || '찬양과 경배', mid: '', who: data.praiseLeader || '찬양 선생님' },
-    { label: ol.call || '예배선언', mid: data.callToWorship || '요한복음 4장 24절', who: data.callToWorshipWho || '다 같이' },
-    { label: ol.worship || '예배해요', mid: '', who: ol.together || '다 같이' },
-    { label: ol.creed || '신앙을 고백해요', mid: ol.creedMid || '사도신경', who: ol.together || '다 같이' },
-    { label: ol.themeSong || '찬송을 드려요', mid: data.themeSongTitle || '주제 찬양', who: ol.together || '다 같이' },
-    { label: ol.prayer || '기도를 드려요', mid: '', who: data.prayerPerson || '담당 교사' },
-    { label: ol.sermon || '오늘의 말씀', mid: data.sermonVerse || '', who: data.preacher || '전도사님', bold: true },
-    { label: ol.title || '제목', mid: data.sermonTitle || '', who: '', bold: true },
-    { label: ol.offering || '헌금을 드려요', mid: '', who: data.offeringKid || '헌금 어린이' },
-    { label: ol.lordsPrayer || '주기도문', mid: '', who: ol.together || '다 같이' }
+  // 원본 2면 1부(10항목) · 2부(3항목) 정밀 1:1 매핑
+  const part1Rows = [
+    { item: ol.praise || '찬양과 경배', content: '', lead: data.praiseLeader || '찬양 선생님' },
+    { item: ol.call || '예배선언', content: data.callToWorship || '요한복음 4장 24절', lead: data.callToWorshipWho || '다 같이' },
+    { item: ol.worship || '예배해요', content: '', lead: ol.together || '다 같이' },
+    { item: ol.creed || '신앙을 고백해요', content: ol.creedMid || '사도신경', lead: ol.together || '다 같이' },
+    { item: ol.themeSong || '찬송을 드려요', content: data.themeSongTitle || '주제 찬양', lead: ol.together || '다 같이' },
+    { item: ol.prayer || '기도를 드려요', content: '', lead: data.prayerPerson || '담당 교사' },
+    { item: ol.sermon || '오늘의 말씀', content: data.sermonVerse || '', lead: data.preacher || '전도사님', strong: true },
+    { item: ol.title || '제목', content: data.sermonTitle || '', lead: '', strong: true },
+    { item: ol.offering || '헌금을 드려요', content: '', lead: data.offeringKid || '헌금 어린이' },
+    { item: ol.lordsPrayer || '주기도문', content: '', lead: ol.together || '다 같이' }
   ];
 
-  const part2FullRows = [
-    { label: ol.motto || '표어를 외쳐요', mid: '', who: ol.mottoWho || '큰 소리로' },
-    { label: `${data.month}월 암송 챈트`, mid: data.chantVerse || '', who: data.part2Teacher || '선생님' },
-    { label: ol.notice || '알려 드려요', mid: '', who: data.part2Teacher || '선생님' }
+  const part2Rows = [
+    { item: ol.motto || '표어를 외쳐요', content: '', lead: ol.mottoWho || '큰 소리로' },
+    { item: `${data.month}월 암송 챈트`, content: data.chantVerse || data.verseRef || '', lead: data.part2Teacher || '담당 선생님' },
+    { item: ol.notice || '알려 드려요', content: '', lead: data.part2Teacher || '담당 선생님' }
   ];
 
-  const stampBgColors = [theme.cardAccentBg, theme.birthdayBg, theme.cardAltBg, '#F2EEFF', '#EBF7F4', '#FFF2E8', '#FEF3C7'];
-
-  const renderInnerLeftBlock = (blk) => {
+  const renderLeftBlock = (blk) => {
     switch (blk.id) {
-      case 'fullWorshipOrder': {
-        const dense = leftRows.length >= 3;
+      case 'worshipFull':
         return (
-          <section className="w-full h-full rounded-[18px] px-3.5 py-2.5 bg-white border flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
-            <div className="flex items-center justify-between pb-1 mb-1 border-b-2 shrink-0" style={{ borderColor: theme.accent }}>
-              <span className="text-[11.5px] font-black" style={{ color: theme.accent }}>{fx.part1Header || '<1부 순서>'} · 주일 예배</span>
-              <span className="text-[9.5px] font-bold" style={{ color: theme.subInk }}>사회 · {data.worshipPresider || '부감 선생님'}</span>
+          <div className="w-full h-full rounded-[18px] px-3.5 py-2.5 border bg-white flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
+            <div className="flex items-center justify-between pb-1 border-b-2 shrink-0" style={{ borderColor: theme.accent }}>
+              <span className="text-[11px] font-black" style={{ color: theme.accent }}>{fx.part1Header || '<1부 순서>'}</span>
+              <span className="text-[9.5px] font-bold" style={{ color: theme.subInk }}>사회: {data.worshipPresider || '부감선생님'}</span>
             </div>
-            <div className={`flex-1 flex flex-col justify-between ${dense ? 'text-[8.8px]' : 'text-[9.8px]'} divide-y min-h-0`} style={{ borderColor: `${theme.border}88` }}>
-              {part1FullRows.map((r, i) => (
+
+            <div className={`flex-1 flex flex-col justify-between min-h-0 divide-y ${hasLeftMulti ? 'text-[8.6px]' : 'text-[9.7px]'}`} style={{ borderColor: `${theme.border}70` }}>
+              {part1Rows.map((r, i) => (
                 <div key={i} className="flex-1 grid grid-cols-12 items-center gap-1 min-h-0">
-                  <span className="col-span-4 font-black truncate" style={{ color: theme.ink }}>{r.label}</span>
-                  <span className={`col-span-5 truncate text-center ${r.bold ? 'font-black' : 'font-semibold'}`} style={{ color: r.bold ? theme.accent : theme.subInk }}>{r.mid || '· · · · · · · ·'}</span>
-                  <span className="col-span-3 font-bold text-right truncate" style={{ color: theme.ink }}>{r.who}</span>
+                  <span className="col-span-4 font-black truncate" style={{ color: theme.ink }}>{r.item}</span>
+                  <span
+                    className={`col-span-5 text-center truncate ${r.strong ? 'font-black' : 'font-semibold'}`}
+                    style={{ color: r.strong ? theme.accent : theme.subInk }}
+                  >
+                    {r.content || '· · · · · · · · ·'}
+                  </span>
+                  <span className="col-span-3 font-bold text-right truncate" style={{ color: theme.ink }}>{r.lead}</span>
                 </div>
               ))}
             </div>
-            <div className="mt-1.5 pt-1 border-t-2 shrink-0" style={{ borderColor: theme.border }}>
+
+            <div className="mt-1.5 pt-1.5 border-t-2 shrink-0" style={{ borderColor: theme.border }}>
               <div className="flex items-center justify-between mb-0.5">
                 <span className="text-[10px] font-black" style={{ color: theme.mint }}>{fx.part2Header || '<2부 순서>'}</span>
                 <span className="text-[8.5px] font-bold" style={{ color: theme.subInk }}>공과 · 암송 · 알림</span>
               </div>
-              <div className={`space-y-0.5 ${dense ? 'text-[8.5px]' : 'text-[9.3px]'}`}>
-                {part2FullRows.map((r, i) => (
+              <div className={`space-y-[2px] ${hasLeftMulti ? 'text-[8.5px]' : 'text-[9.3px]'}`}>
+                {part2Rows.map((r, i) => (
                   <div key={i} className="grid grid-cols-12 items-center gap-1">
-                    <span className="col-span-4 font-black truncate" style={{ color: theme.ink }}>{r.label}</span>
-                    <span className="col-span-5 font-semibold text-center truncate" style={{ color: theme.subInk }}>{r.mid || '· · · · · · · ·'}</span>
-                    <span className="col-span-3 font-bold text-right truncate" style={{ color: theme.ink }}>{r.who}</span>
+                    <span className="col-span-4 font-black truncate" style={{ color: theme.ink }}>{r.item}</span>
+                    <span className="col-span-5 text-center font-semibold truncate" style={{ color: theme.subInk }}>{r.content || '· · · · · · · · ·'}</span>
+                    <span className="col-span-3 font-bold text-right truncate" style={{ color: theme.ink }}>{r.lead}</span>
                   </div>
                 ))}
               </div>
             </div>
-          </section>
+          </div>
         );
-      }
 
-      case 'homeFaithCheck':
+      case 'homeFaith7':
         return (
-          <section className="w-full h-full rounded-[18px] px-3.5 py-2.5 bg-white border flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
+          <div className="w-full h-full rounded-[18px] px-3.5 py-2.5 border bg-white flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
             <div className="flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
-                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white" style={{ background: theme.accent }}>말씀과 행함! 가정신앙교육</span>
-                <div className="text-[8.8px] font-semibold mt-1 truncate" style={{ color: theme.subInk }}>
-                  하루 한 번 "{data.month}월 주제 찬양 · 암송 말씀 · 성경읽기" 실천 후 색칠해요!
+                <span className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white" style={{ background: theme.accent }}>
+                  말씀과 행함!! 가정신앙교육
+                </span>
+                <div className="text-[8.6px] font-semibold mt-1 truncate" style={{ color: theme.subInk }}>
+                  하루 한 번 "{data.month}월 주제 찬양 · 암송 말씀 · 성경읽기" 실천 후 하트에 색칠해요!
                 </div>
               </div>
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-black shrink-0" style={{ background: theme.birthdayBg, color: theme.accent }}>+5 달란트</span>
+              <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black shrink-0" style={{ background: theme.cardAccentBg, color: theme.accent }}>
+                +5 달란트
+              </span>
             </div>
-            <div className="grid grid-cols-7 gap-1.5 text-center my-1">
-              {['주일', '월', '화', '수', '목', '금', '토'].map((day, idx) => (
-                <div key={day} className="flex flex-col items-center gap-0.5">
-                  <span className="text-[8.5px] font-black" style={{ color: idx === 0 ? theme.accent : theme.subInk }}>{day}</span>
-                  <div className="w-9 h-9 rounded-xl border-[1.5px] border-dashed flex items-center justify-center" style={{ borderColor: theme.accent, background: stampBgColors[idx % stampBgColors.length] }}>
-                    <Heart className="w-4 h-4" style={{ color: `${theme.accent}99` }} />
+
+            <div className="grid grid-cols-7 gap-1.5 text-center my-0.5">
+              {['주일', '월', '화', '수', '목', '금', '토'].map((d, idx) => (
+                <div key={d} className="flex flex-col items-center gap-0.5">
+                  <span className="text-[8.5px] font-black" style={{ color: idx === 0 ? theme.accent : theme.subInk }}>{d}</span>
+                  <div
+                    className="w-9 h-9 rounded-xl border border-dashed flex items-center justify-center"
+                    style={{ borderColor: `${theme.accent}60`, background: idx === 0 ? theme.cardAccentBg : theme.pageBg }}
+                  >
+                    <Heart className="w-4 h-4" style={{ color: `${theme.accent}95` }} />
                   </div>
                 </div>
               ))}
             </div>
-            <div className="pt-1 border-t flex items-center justify-between text-[8.8px] font-bold shrink-0" style={{ borderColor: theme.border, color: theme.subInk }}>
-              <span>어린이 이름: _________________</span>
-              <span>부모님 확인: ____________ (인)</span>
+
+            <div className="pt-1 border-t border-dashed flex items-center justify-between text-[8.8px] font-bold shrink-0" style={{ borderColor: theme.border, color: theme.subInk }}>
+              <span>어린이 이름: ________________</span>
+              <span>부모님 확인: ___________ (인)</span>
             </div>
-          </section>
+          </div>
         );
 
       case 'originalWords':
         return (
-          <section className="w-full h-full rounded-[18px] px-3.5 py-2.5 bg-white border flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
+          <div className="w-full h-full rounded-[18px] px-3.5 py-2 border bg-white flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
             <div className="flex items-center justify-between mb-1 shrink-0">
-              <span className="text-[10.5px] font-black" style={{ color: theme.accent }}>오늘의 보물 원어 단어</span>
+              <span className="text-[10px] font-black" style={{ color: theme.accent }}>원어성경 보물 단어</span>
               <span className="text-[8.5px] font-bold" style={{ color: theme.subInk }}>히브리어 · 헬라어</span>
             </div>
             <div className="grid grid-cols-2 gap-1.5 flex-1 min-h-0">
               {words.map((w, idx) => (
-                <div key={idx} className="rounded-xl px-2.5 py-1.5 border flex flex-col justify-center" style={{ background: stampBgColors[idx % stampBgColors.length], borderColor: theme.border }}>
-                  <div className="flex items-baseline justify-between gap-1">
-                    <span className="text-[15px] font-black leading-none" style={{ color: theme.accent }}>{w.orig || w.word}</span>
-                    <span className="text-[8px] font-bold" style={{ color: theme.subInk }}>{w.lang}</span>
-                  </div>
-                  <div className="flex items-center justify-between mt-0.5">
-                    <span className="text-[9.5px] font-black truncate" style={{ color: theme.ink }}>{w.kor}</span>
-                    <span className="text-[8.5px] font-bold shrink-0" style={{ color: theme.subInk }}>[{w.sound}]</span>
+                <div key={idx} className="px-2.5 py-1 rounded-xl border flex items-center justify-between gap-1" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
+                  <span className="text-[14.5px] font-black leading-none" style={{ color: theme.accent }}>{w.orig || w.word}</span>
+                  <div className="text-right min-w-0">
+                    <div className="text-[9.2px] font-extrabold truncate" style={{ color: theme.ink }}>{w.kor}</div>
+                    <div className="text-[8px] font-bold" style={{ color: theme.subInk }}>[{w.sound}]</div>
                   </div>
                 </div>
               ))}
             </div>
-          </section>
+          </div>
         );
 
-      case 'oneLineTrace':
+      case 'verseTrace':
         return (
-          <section className="w-full h-full rounded-[18px] px-3.5 py-2 bg-white border flex flex-col justify-center gap-1 overflow-hidden" style={{ borderColor: theme.border }}>
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-black" style={{ color: theme.accent }}>오늘의 말씀 한 줄 따라쓰기</span>
-              <span className="text-[8.5px] font-bold" style={{ color: theme.subInk }}>{data.sermonVerse}</span>
+          <div className="w-full h-full rounded-[18px] px-3.5 py-2 border bg-white flex flex-col justify-center gap-1 overflow-hidden" style={{ borderColor: theme.border }}>
+            <div className="text-[9.5px] font-black" style={{ color: theme.accent }}>오늘 말씀 한 줄 따라쓰기</div>
+            <div className="px-3 py-1 rounded-xl border border-dashed text-[11.5px] font-black tracking-wide truncate" style={{ borderColor: `${theme.accent}55`, color: `${theme.ink}38` }}>
+              {String(data.sermonTitle || data.verseText || '').replace(/\n/g, ' ')}
             </div>
-            <div className="rounded-xl px-3 py-1.5 border-2 border-dashed text-center" style={{ borderColor: `${theme.accent}45`, background: theme.pageBg }}>
-              <div className="text-[12.5px] font-black tracking-wide opacity-30 select-none truncate" style={{ color: theme.ink }}>{data.sermonTitle}</div>
-            </div>
-          </section>
+          </div>
         );
 
-      case 'customMemo':
+      case 'freeMemo':
       default:
         return (
-          <section className="w-full h-full rounded-[18px] px-3.5 py-2 bg-white border flex flex-col justify-start gap-1 overflow-hidden" style={{ borderColor: theme.border }}>
-            <span className="text-[10px] font-black" style={{ color: theme.accent }}>{modular.customMemoTitle || '선생님 메모'}</span>
-            <p className="text-[9.5px] font-medium leading-snug whitespace-pre-line break-keep" style={{ color: theme.ink }}>{modular.customMemoBody}</p>
-          </section>
+          <div className="w-full h-full rounded-[18px] px-3.5 py-2 border bg-white flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border }}>
+            <div className="text-[9.5px] font-black" style={{ color: theme.accent }}>우리 가족 예배 메모</div>
+            <div className="flex-1 flex flex-col justify-around py-1">
+              <div className="border-b border-dashed" style={{ borderColor: theme.border }} />
+              <div className="border-b border-dashed" style={{ borderColor: theme.border }} />
+            </div>
+          </div>
         );
     }
   };
 
-  const useStudioActivity = (!modular.modularActivityMode || modular.modularActivityMode === 'studioSync') && Boolean(activitySlot);
-
-  const renderInnerRightBlock = (blk) => {
-    switch (blk.id) {
-      case 'activitySheet':
-        return (
-          <section className="w-full h-full rounded-[18px] p-2.5 bg-white border flex flex-col overflow-hidden" style={{ borderColor: theme.border }}>
-            {useStudioActivity ? (
-              <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden">
-                <div className="w-[465px] h-[416px] flex items-center justify-center origin-center" style={{ transform: rightRows.length >= 2 ? 'scale(0.955)' : 'scale(1)' }}>
-                  {activitySlot}
+  const renderRightBlock = (blk) => {
+    if (blk.id === 'songChantQr') {
+      return (
+        <div className="w-full h-full rounded-[18px] border bg-white grid grid-cols-2 overflow-hidden" style={{ borderColor: theme.border }}>
+          {/* 좌: 이달의 주제 찬양 + QR */}
+          <div className="p-2.5 border-r flex flex-col justify-between overflow-hidden min-w-0" style={{ borderColor: theme.border, background: theme.cardAltBg }}>
+            <div className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white text-center shrink-0" style={{ background: theme.mint }}>
+              {data.month}월 주제 찬양
+            </div>
+            <div className="flex-1 flex items-center gap-2 mt-1 min-h-0">
+              <div className="min-w-0 flex-1 text-center overflow-hidden">
+                <div className="text-[8.1px] font-bold leading-[1.32] whitespace-pre-line line-clamp-7" style={{ color: theme.ink }}>
+                  {data.songLyrics || 'QR코드를 스캔해 가정에서 함께 찬양해요'}
                 </div>
+                {data.songFooter && <div className="text-[8.6px] font-black truncate mt-0.5" style={{ color: theme.accent }}>{data.songFooter}</div>}
               </div>
-            ) : (
-              <PremiumActivityWorksheet data={data} modular={modular} coloringSrc={coloringSrc} theme={theme} />
-            )}
-          </section>
-        );
-
-      case 'songAndVerseQr':
-        return (
-          <section className="w-full h-[186px] rounded-[18px] border overflow-hidden grid grid-cols-2 bg-white" style={{ borderColor: theme.border }}>
-            {/* 좌: 이달의 주제 찬양 + QR */}
-            <div className="p-2.5 border-r flex flex-col justify-between overflow-hidden" style={{ borderColor: theme.border, background: theme.cardAltBg }}>
-              <div className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white text-center shrink-0" style={{ background: theme.mint }}>
-                {data.month}월 주제 찬양
-              </div>
-              <div className="flex-1 flex items-center gap-2 mt-1.5 min-h-0">
-                <div className="flex-1 min-w-0 text-center overflow-hidden">
-                  <div className="text-[8.3px] font-bold leading-[1.34] whitespace-pre-line line-clamp-8" style={{ color: theme.ink }}>{data.songLyrics}</div>
-                  {data.songFooter && <div className="text-[8.8px] font-black mt-1 truncate" style={{ color: theme.accent }}>{data.songFooter}</div>}
-                </div>
+              {data.songQrUrl && (
                 <div className="flex flex-col items-center shrink-0">
                   <div className="p-1 rounded-lg bg-white border" style={{ borderColor: theme.border }}>
-                    <RealScannableQr value={data.songQrUrl} size={50} fgColor={theme.ink} />
+                    <RealScannableQr value={data.songQrUrl} size={48} fgColor={theme.ink} />
                   </div>
-                  <span className="text-[8px] font-extrabold mt-0.5" style={{ color: theme.subInk }}>찬양 듣기</span>
+                  <span className="text-[7.8px] font-extrabold mt-0.5" style={{ color: theme.subInk }}>찬양 듣기</span>
                 </div>
-              </div>
+              )}
             </div>
+          </div>
 
-            {/* 우: 이달의 암송 말씀 + QR */}
-            <div className="p-2.5 flex flex-col justify-between overflow-hidden" style={{ background: theme.cardAccentBg }}>
-              <div className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white text-center shrink-0" style={{ background: theme.accent }}>
-                {data.month}월 암송 말씀
-              </div>
-              <div className="flex-1 flex items-center gap-2 mt-1.5 min-h-0">
-                <div className="flex-1 min-w-0 text-center overflow-hidden">
-                  <div className="text-[9.5px] font-black leading-[1.44] whitespace-pre-line break-keep line-clamp-6" style={{ color: theme.ink }}>{data.verseText}</div>
-                  <div className="text-[9px] font-black mt-1.5 truncate" style={{ color: theme.accent }}>{data.verseRef || data.chantVerse}</div>
+          {/* 우: 이달의 암송 말씀 + QR */}
+          <div className="p-2.5 flex flex-col justify-between overflow-hidden min-w-0" style={{ background: theme.cardAccentBg }}>
+            <div className="px-2 py-0.5 rounded-full text-[9.5px] font-black text-white text-center shrink-0" style={{ background: theme.accent }}>
+              {data.month}월 암송 말씀
+            </div>
+            <div className="flex-1 flex items-center gap-2 mt-1 min-h-0">
+              <div className="min-w-0 flex-1 text-center overflow-hidden">
+                <div className="text-[9.2px] font-black leading-[1.42] whitespace-pre-line break-keep line-clamp-6" style={{ color: theme.ink }}>
+                  {data.verseText}
                 </div>
+                <div className="text-[8.8px] font-black truncate mt-1" style={{ color: theme.accent }}>
+                  {data.verseRef || data.chantVerse}
+                </div>
+              </div>
+              {data.verseQrUrl && (
                 <div className="flex flex-col items-center shrink-0">
                   <div className="p-1 rounded-lg bg-white border" style={{ borderColor: theme.border }}>
-                    <RealScannableQr value={data.verseQrUrl} size={50} fgColor={theme.ink} />
+                    <RealScannableQr value={data.verseQrUrl} size={48} fgColor={theme.ink} />
                   </div>
-                  <span className="text-[8px] font-extrabold mt-0.5" style={{ color: theme.subInk }}>챈트 듣기</span>
+                  <span className="text-[7.8px] font-extrabold mt-0.5" style={{ color: theme.subInk }}>챈트 듣기</span>
                 </div>
-              </div>
+              )}
             </div>
-          </section>
-        );
-
-      case 'homeQuestionInner':
-      default:
-        return (
-          <section className="w-full rounded-[16px] px-3.5 py-2 border flex flex-col justify-start gap-1" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
-            <span className="text-[9.5px] font-black" style={{ color: theme.accent }}>가정 대화 · 잠자리 기도</span>
-            <div className="text-[9.5px] font-black truncate" style={{ color: theme.ink }}>질문 · {modular.familyQuestion}</div>
-            <div className="text-[9px] font-semibold truncate" style={{ color: theme.subInk }}>기도 · {modular.homePrayer}</div>
-          </section>
-        );
+          </div>
+        </div>
+      );
     }
+
+    if (blk.id === 'homeQuestionInner') {
+      return (
+        <div className="w-full h-full rounded-[16px] px-3.5 py-2 border flex flex-col justify-center gap-0.5 overflow-hidden" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
+          <span className="text-[9.5px] font-black" style={{ color: theme.accent }}>가정 대화 · 잠자리 기도</span>
+          <div className="text-[9.3px] font-black truncate" style={{ color: theme.ink }}>질문 · {modular.familyQuestion}</div>
+          <div className="text-[8.8px] font-semibold truncate" style={{ color: theme.subInk }}>기도 · {modular.homePrayer}</div>
+        </div>
+      );
+    }
+
+    // activityBox: 465×416 원본 활동지가 우측 잘림 0%로 정확히 중앙 축소 맞춤되도록 스케일 래핑
+    const isStudioSync = (modular.modularActivityMode || 'studioSync') === 'studioSync' && typeof renderStudioActivity === 'function';
+    const fitScale = rightRows.length >= 3 ? 0.84 : hasRightMulti ? 0.94 : 0.98;
+    return (
+      <div className="w-full h-full rounded-[18px] p-2 border bg-white flex flex-col overflow-hidden" style={{ borderColor: theme.border }}>
+        {isStudioSync ? (
+          <div className="flex-1 w-full min-h-0 flex items-center justify-center overflow-hidden">
+            <div
+              className="w-[465px] h-[416px] shrink-0 flex items-center justify-center origin-center"
+              style={{ transform: `scale(${fitScale})` }}
+            >
+              {renderStudioActivity()}
+            </div>
+          </div>
+        ) : (
+          <PremiumActivityWorksheet
+            data={data}
+            modular={modular}
+            coloringSrc={coloringSrc}
+            theme={theme}
+            renderStudioActivity={renderStudioActivity}
+          />
+        )}
+      </div>
+    );
   };
 
   return (
-    <div className="w-[1024px] h-[724px] grid grid-cols-2 bg-white overflow-hidden box-border">
-      {/* 좌측 2면: 하나님께 예배해요! (풀 테트리스 조립) */}
-      <div className="w-[512px] h-[724px] px-4 py-3.5 flex flex-col border-r border-dashed overflow-hidden" style={{ ...getPaperPatternStyle(theme.pattern, theme.pageBg, theme.border), borderColor: theme.border, gap: `${gapPx}px` }}>
+    <div className="w-[1024px] h-[724px] grid grid-cols-2 overflow-hidden box-border" style={{ ...getPaperPatternStyle(theme.pattern, theme.pageBg, theme.border), color: theme.ink }}>
+      {/* 좌측 2면: 하나님께 예배해요! */}
+      <div className="w-[512px] h-[724px] px-4 py-3.5 border-r border-dashed flex flex-col min-h-0 box-border" style={{ borderColor: theme.border, gap: `${gapPx}px` }}>
         <div className="rounded-2xl px-4 py-2 text-white flex items-center justify-between shrink-0" style={{ background: theme.accent }}>
-          <span className="text-[13.5px] font-black tracking-tight">{fx.innerLeftBanner || '하나님께 예배해요!'}</span>
+          <span className="text-[13px] font-black tracking-tight">{fx.innerLeftBanner || '하나님께 예배해요!'}</span>
           <span className="text-[9.5px] font-mono font-bold opacity-90">{data.dateStr}</span>
         </div>
 
         <div className="flex-1 flex flex-col min-h-0" style={{ gap: `${gapPx}px` }}>
           {leftRows.map((row, rIdx) => {
-            const isTwoCol = row.length === 2;
-            const isFixedSlim = !isTwoCol && row[0]?.id === 'oneLineTrace';
-            const isFaithRow = !isTwoCol && row[0]?.id === 'homeFaithCheck';
-            const weight = getRowFlexWeight(row);
+            const isFaithRow = row.length === 1 && row[0]?.id === 'homeFaith7';
+            const isTraceRow = row.length === 1 && row[0]?.id === 'verseTrace';
             return (
               <div
                 key={rIdx}
-                className={isTwoCol ? 'grid grid-cols-2 min-h-0' : isFixedSlim ? 'flex shrink-0 h-[66px]' : isFaithRow ? 'flex shrink-0 h-[142px]' : 'flex min-h-0'}
-                style={isFixedSlim || isFaithRow ? { gap: `${gapPx}px` } : { flex: `${weight} 1 0%`, gap: `${gapPx}px` }}
+                className={isFaithRow ? 'flex shrink-0 h-[146px]' : isTraceRow ? 'flex shrink-0 h-[66px]' : 'flex min-h-0'}
+                style={isFaithRow || isTraceRow ? { gap: `${gapPx}px` } : { flex: `${getRowFlexWeight(row)} 1 0%`, gap: `${gapPx}px` }}
               >
                 {row.map((blk) => (
-                  <div key={blk.id} className="w-full h-full min-h-0 min-w-0 overflow-hidden">{renderInnerLeftBlock(blk)}</div>
+                  <div key={blk.id} className="w-full h-full min-h-0 overflow-hidden">{renderLeftBlock(blk)}</div>
                 ))}
               </div>
             );
@@ -2286,21 +2429,25 @@ function InnerWorkbookSpread({ skin, data, modular, coloringSrc, activitySlot })
         </div>
       </div>
 
-      {/* 우측 3면: 가정에서 함께 해봐요! (15종 활동지 + 찬양·암송 QR 풀 테트리스 조립) */}
-      <div className="w-[512px] h-[724px] px-4 py-3.5 flex flex-col overflow-hidden" style={{ ...getPaperPatternStyle(theme.pattern, theme.pageBg, theme.border), gap: `${gapPx}px` }}>
+      {/* 우측 3면: 가정에서 함께 해봐요! */}
+      <div className="w-[512px] h-[724px] px-4 py-3.5 flex flex-col min-h-0 box-border" style={{ gap: `${gapPx}px` }}>
         <div className="rounded-2xl px-4 py-2 text-white flex items-center justify-between shrink-0" style={{ background: theme.mint }}>
-          <span className="text-[13.5px] font-black tracking-tight">가정에서 함께 해봐요!</span>
-          <span className="text-[9.5px] font-bold opacity-95">{data.fixed?.churchName || '해성교회'} 유치부</span>
+          <span className="text-[13px] font-black tracking-tight">가정에서 함께 해봐요!</span>
+          <span className="text-[9.5px] font-bold opacity-95 truncate max-w-[200px]">{data.sermonTitle}</span>
         </div>
 
         <div className="flex-1 flex flex-col min-h-0" style={{ gap: `${gapPx}px` }}>
           {rightRows.map((row, rIdx) => {
-            const isTwoCol = row.length === 2;
-            const isActivityRow = row.some((b) => b.id === 'activitySheet');
+            const isQrRow = row.length === 1 && row[0]?.id === 'songChantQr';
+            const isQuestionRow = row.length === 1 && row[0]?.id === 'homeQuestionInner';
             return (
-              <div key={rIdx} className={`${isTwoCol ? 'grid grid-cols-2' : 'flex'} ${isActivityRow ? 'flex-1 min-h-0' : 'shrink-0'}`} style={{ gap: `${gapPx}px` }}>
+              <div
+                key={rIdx}
+                className={isQrRow ? 'flex shrink-0 h-[174px]' : isQuestionRow ? 'flex shrink-0 h-[66px]' : 'flex min-h-0'}
+                style={isQrRow || isQuestionRow ? { gap: `${gapPx}px` } : { flex: `${getRowFlexWeight(row)} 1 0%`, gap: `${gapPx}px` }}
+              >
                 {row.map((blk) => (
-                  <div key={blk.id} className={`w-full ${isActivityRow ? 'h-full min-h-0' : ''} min-w-0 overflow-hidden`}>{renderInnerRightBlock(blk)}</div>
+                  <div key={blk.id} className="w-full h-full min-h-0 overflow-hidden">{renderRightBlock(blk)}</div>
                 ))}
               </div>
             );
@@ -2312,25 +2459,33 @@ function InnerWorkbookSpread({ skin, data, modular, coloringSrc, activitySlot })
 }
 
 // =====================================================================
-// 11. 외부 Export: ModularBulletinPage
+// 13. 최종 A4 시트 통합 엔트리 (IndexedDB 5종 에셋 자동 로드)
 // =====================================================================
-export function ModularBulletinPage({ side = 'front', data, modular, logoSrc, activitySlot = null }) {
+export function ModularBulletinPage({ side = 'front', data, modular, logoSrc, renderStudioActivity }) {
   const skin = modular.skin === 'original' ? 'storybook' : modular.skin;
   const isTwoUp = modular.printLayout === 'twoUp';
   const [heroSrc, setHeroSrc] = useState('');
   const [coloringSrc, setColoringSrc] = useState('');
   const [cakeSrc, setCakeSrc] = useState('');
+  const [balloonSrc, setBalloonSrc] = useState('');
+  const [garlandSrc, setGarlandSrc] = useState('');
 
   useEffect(() => {
     let alive = true;
-    Promise.all([loadArtFromDb('hero_art'), loadArtFromDb('coloring_art'), loadArtFromDb('birthday_cake_art')]).then(
-      ([h, c, bk]) => {
-        if (!alive) return;
-        setHeroSrc(h || '');
-        setColoringSrc(c || '');
-        setCakeSrc(bk || '');
-      }
-    );
+    Promise.all([
+      loadArtFromDb('hero_art'),
+      loadArtFromDb('coloring_art'),
+      loadArtFromDb('birthday_cake_art'),
+      loadArtFromDb('birthday_balloon_art'),
+      loadArtFromDb('birthday_garland_art')
+    ]).then(([h, c, bk, bl, gd]) => {
+      if (!alive) return;
+      setHeroSrc(h || '');
+      setColoringSrc(c || '');
+      setCakeSrc(bk || '');
+      setBalloonSrc(bl || '');
+      setGarlandSrc(gd || '');
+    });
     return () => { alive = false; };
   }, [modular.artRevision]);
 
@@ -2339,16 +2494,16 @@ export function ModularBulletinPage({ side = 'front', data, modular, logoSrc, ac
       <div className="w-[1024px] h-[724px] grid grid-cols-2 bg-white overflow-hidden">
         <div className="border-r border-dashed border-slate-300 overflow-hidden">
           {side === 'front' ? (
-            <CoverFrontPanel skin={skin} data={data} modular={modular} logoSrc={logoSrc} heroSrc={heroSrc} cakeSrc={cakeSrc} />
+            <CoverFrontPanel skin={skin} data={data} modular={modular} logoSrc={logoSrc} heroSrc={heroSrc} cakeSrc={cakeSrc} balloonSrc={balloonSrc} />
           ) : (
-            <CoverBackPanel skin={skin} data={data} modular={modular} cakeSrc={cakeSrc} />
+            <CoverBackPanel skin={skin} data={data} modular={modular} cakeSrc={cakeSrc} balloonSrc={balloonSrc} garlandSrc={garlandSrc} />
           )}
         </div>
         <div className="overflow-hidden">
           {side === 'front' ? (
-            <CoverFrontPanel skin={skin} data={data} modular={modular} logoSrc={logoSrc} heroSrc={heroSrc} cakeSrc={cakeSrc} />
+            <CoverFrontPanel skin={skin} data={data} modular={modular} logoSrc={logoSrc} heroSrc={heroSrc} cakeSrc={cakeSrc} balloonSrc={balloonSrc} />
           ) : (
-            <CoverBackPanel skin={skin} data={data} modular={modular} cakeSrc={cakeSrc} />
+            <CoverBackPanel skin={skin} data={data} modular={modular} cakeSrc={cakeSrc} balloonSrc={balloonSrc} garlandSrc={garlandSrc} />
           )}
         </div>
       </div>
@@ -2359,48 +2514,56 @@ export function ModularBulletinPage({ side = 'front', data, modular, logoSrc, ac
     return (
       <div className="w-[1024px] h-[724px] grid grid-cols-2 bg-white overflow-hidden">
         <div className="border-r border-dashed border-slate-200 overflow-hidden">
-          <CoverBackPanel skin={skin} data={data} modular={modular} cakeSrc={cakeSrc} />
+          <CoverBackPanel skin={skin} data={data} modular={modular} cakeSrc={cakeSrc} balloonSrc={balloonSrc} garlandSrc={garlandSrc} />
         </div>
         <div className="overflow-hidden">
-          <CoverFrontPanel skin={skin} data={data} modular={modular} logoSrc={logoSrc} heroSrc={heroSrc} cakeSrc={cakeSrc} />
+          <CoverFrontPanel skin={skin} data={data} modular={modular} logoSrc={logoSrc} heroSrc={heroSrc} cakeSrc={cakeSrc} balloonSrc={balloonSrc} />
         </div>
       </div>
     );
   }
 
-  return <InnerWorkbookSpread skin={skin} data={data} modular={modular} coloringSrc={coloringSrc} activitySlot={activitySlot} />;
+  return (
+    <InnerWorkbookSpread
+      skin={skin}
+      data={data}
+      modular={modular}
+      coloringSrc={coloringSrc}
+      renderStudioActivity={renderStudioActivity}
+    />
+  );
 }
 
 // =====================================================================
-// 12. 4면 전체 테트리스 블록 조립기 + 무키 무료 작화 + 디자인 튜닝 컨트롤 패널
+// 14. 좌측 스튜디오 통합 컨트롤 패널
+//     - 상단 2탭 전환: [디자인 · 테트리스] <-> [완전자동화 · STT · 클라우드]
 // =====================================================================
-const TETRIS_FACE_TABS = [
-  { id: 'front', label: '1면 앞표지', key: 'frontBlocks' },
-  { id: 'back', label: '4면 뒤표지', key: 'backBlocks' },
-  { id: 'innerLeft', label: '2면 속면(좌)', key: 'innerLeftBlocks' },
-  { id: 'innerRight', label: '3면 속면(우)', key: 'innerRightBlocks' }
-];
-
-export function ModularStudioControlPanel({ data, modular, setModular, geminiApiKey, onToast }) {
+export function ModularStudioControlPanel({ data, setData, modular, setModular, geminiApiKey, onToast }) {
+  const [studioMode, setStudioMode] = useState('design'); // 'design' | 'automation'
   const [genTarget, setGenTarget] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
-  const [heroThumb, setHeroThumb] = useState('');
-  const [colorThumb, setColorThumb] = useState('');
-  const [cakeThumb, setCakeThumb] = useState('');
-  const [tetrisSide, setTetrisSide] = useState('innerLeft');
+  const [thumbs, setThumbs] = useState({ hero: '', color: '', cake: '', balloon: '', garland: '' });
+  const [tetrisSide, setTetrisSide] = useState('back'); // 'front' | 'back' | 'innerLeft' | 'innerRight'
   const [dragIdx, setDragIdx] = useState(null);
-  const heroInputRef = useRef(null);
-  const colorInputRef = useRef(null);
-  const cakeInputRef = useRef(null);
+
+  const fileRefs = {
+    hero_art: useRef(null),
+    coloring_art: useRef(null),
+    birthday_cake_art: useRef(null),
+    birthday_balloon_art: useRef(null),
+    birthday_garland_art: useRef(null)
+  };
 
   useEffect(() => {
-    Promise.all([loadArtFromDb('hero_art'), loadArtFromDb('coloring_art'), loadArtFromDb('birthday_cake_art')]).then(
-      ([h, c, bk]) => {
-        setHeroThumb(h || '');
-        setColorThumb(c || '');
-        setCakeThumb(bk || '');
-      }
-    );
+    Promise.all([
+      loadArtFromDb('hero_art'),
+      loadArtFromDb('coloring_art'),
+      loadArtFromDb('birthday_cake_art'),
+      loadArtFromDb('birthday_balloon_art'),
+      loadArtFromDb('birthday_garland_art')
+    ]).then(([hero, color, cake, balloon, garland]) => {
+      setThumbs({ hero: hero || '', color: color || '', cake: cake || '', balloon: balloon || '', garland: garland || '' });
+    });
   }, [modular.artRevision]);
 
   const updateModular = (patch) => setModular((prev) => ({ ...prev, ...patch }));
@@ -2411,88 +2574,36 @@ export function ModularStudioControlPanel({ data, modular, setModular, geminiApi
     return modular.artPrompts || buildArtPromptsForTheme(data.sermonTitle, data.sermonVerse, th);
   }, [modular.artPrompts, modular.themeKey, data.sermonTitle, data.sermonVerse]);
 
-  const activeSkinKey = modular.skin === 'original' ? 'storybook' : modular.skin;
-  const activeBlockList = useMemo(
-    () => getEffectiveBlocks(activeSkinKey, modular, tetrisSide),
-    [activeSkinKey, modular, tetrisSide]
-  );
-  const minimapRows = useMemo(() => packTetrisRows(activeBlockList), [activeBlockList]);
-
-  const mutateBlockList = (updater) => {
-    const patch = { tetrisCustom: true };
-    TETRIS_FACE_TABS.forEach((ft) => {
-      const cur = getEffectiveBlocks(activeSkinKey, modular, ft.id).map((b) => ({ ...b }));
-      patch[ft.key] = ft.id === tetrisSide ? updater(cur) : cur;
-    });
-    updateModular(patch);
-  };
-
-  const handleToggleBlock = (id) => mutateBlockList((list) => list.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)));
-  const handleToggleSpan = (id) => mutateBlockList((list) => list.map((b) => (b.id === id ? { ...b, span: b.span === 1 ? 2 : 1 } : b)));
-  const handleCycleSize = (id) => mutateBlockList((list) => list.map((b) => (b.id === id ? { ...b, size: b.size === 'S' ? 'M' : b.size === 'M' ? 'L' : 'S' } : b)));
-  const handleMoveBlock = (idx, dir) => {
-    const target = idx + dir;
-    if (target < 0 || target >= activeBlockList.length) return;
-    mutateBlockList((list) => {
-      [list[idx], list[target]] = [list[target], list[idx]];
-      return list;
-    });
-  };
-  const handleDropBlock = (dropIdx) => {
-    if (dragIdx === null || dragIdx === dropIdx) return;
-    mutateBlockList((list) => {
-      const [moved] = list.splice(dragIdx, 1);
-      list.splice(dropIdx, 0, moved);
-      return list;
-    });
-    setDragIdx(null);
-  };
-
-  const handleApplyRecipe = (recipe) => {
-    updateModular({
-      skin: modular.skin === 'original' ? 'storybook' : modular.skin,
-      tetrisCustom: true,
-      frontBlocks: recipe.front.map((b) => ({ ...b })),
-      backBlocks: recipe.back.map((b) => ({ ...b })),
-      innerLeftBlocks: recipe.innerLeft.map((b) => ({ ...b })),
-      innerRightBlocks: recipe.innerRight.map((b) => ({ ...b }))
-    });
-    onToast(`[${recipe.label}] 4면 전체 테트리스 배치 적용 완료`);
-  };
-
   const handleUploadArt = (slot, file) => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async () => {
       await saveArtToDb(slot, String(reader.result || ''));
       bumpArtRev();
-      onToast(
-        slot === 'hero_art'
-          ? '고화질 메인 일러스트 적용 완료'
-          : slot === 'birthday_cake_art'
-          ? '고화질 생일 케이크 일러스트 적용 완료'
-          : '고화질 색칠 도안 적용 완료'
-      );
+      onToast('고화질 일러스트·소품 적용 완료');
     };
     reader.readAsDataURL(file);
   };
 
-  const handleGenerateSmartArt = async (slot) => {
-    const cakePrompt =
-      "Adorable Korean children's storybook watercolor and soft 3D clay pastel birthday cake with whipped cream, fresh red strawberries, three glowing golden candles on a ceramic stand, pure white background, editorial picture book style, no text, no letters.";
-    const styleKey = slot === 'coloring_art' ? 'coloring' : modular.skin === 'magazine' ? 'magazine' : 'storybook';
-    const promptText = slot === 'birthday_cake_art' ? cakePrompt : currentPrompts[styleKey];
+  const handleGenerateAiArt = async (slot) => {
+    const promptMap = {
+      hero_art: modular.skin === 'magazine' ? currentPrompts.magazine : currentPrompts.storybook,
+      coloring_art: currentPrompts.coloring,
+      birthday_cake_art:
+        "Delicate Korean children's picture book watercolor two-tier cream birthday cake with fresh red strawberries and three slender golden candles on vintage ceramic stand, soft painterly brushwork, isolated on pure white background, no text.",
+      birthday_balloon_art:
+        "Delicate Korean children's picture book watercolor bouquet of three pastel balloons in blush pink, sage mint, butter yellow tied with twine, two tiny coral watercolor hearts and golden four-point sparkles, isolated on pure white background, no text.",
+      birthday_garland_art:
+        "Delicate Korean children's picture book watercolor horizontal pastel paper bunting garland on thin twine in sage mint, coral peach, butter yellow, dusty sky blue, isolated on pure white background, no text."
+    };
     setGenTarget(slot);
     try {
-      const { dataUrl, mode } = await generateArtworkSmart(geminiApiKey, promptText, slot, modular.themeKey);
+      const themeObj = resolveSkinTheme(modular.skin === 'original' ? 'storybook' : modular.skin, modular);
+      const dataUrl = await generateNanoBananaArtwork(geminiApiKey, promptMap[slot], slot, data.sermonTitle, themeObj.accent);
       await saveArtToDb(slot, dataUrl);
       if (slot === 'coloring_art') updateModular({ modularActivityMode: 'kidsColoring' });
       bumpArtRev();
-      onToast(
-        mode === 'ai'
-          ? 'AI 고화질 일러스트 생성 완료!'
-          : 'API 키 없이 내장 무료 그림책 엔진으로 즉시 생성했습니다!'
-      );
+      onToast(geminiApiKey ? '나노바나나 AI 일러스트 생성 완료' : '무료 로컬 일러스트 생성 완료');
     } catch (err) {
       onToast(err.message || '이미지 생성 실패');
     } finally {
@@ -2514,308 +2625,464 @@ export function ModularStudioControlPanel({ data, modular, setModular, geminiApi
     onToast(`[${res.themeName}] 설교 맞춤 문구·원어 4단어·프롬프트 세팅 완료`);
   };
 
+  // 테트리스 블록 편집 핸들러
+  const skinKey = modular.skin === 'original' ? 'storybook' : modular.skin;
+  const sideFieldKey =
+    tetrisSide === 'front'
+      ? 'frontBlocks'
+      : tetrisSide === 'back'
+      ? 'backBlocks'
+      : tetrisSide === 'innerLeft'
+      ? 'innerLeftBlocks'
+      : 'innerRightBlocks';
+  const sideMetaMap =
+    tetrisSide === 'front'
+      ? FRONT_BLOCK_META
+      : tetrisSide === 'back'
+      ? BACK_BLOCK_META
+      : tetrisSide === 'innerLeft'
+      ? INNER_LEFT_BLOCK_META
+      : INNER_RIGHT_BLOCK_META;
+  const currentBlocks = getEffectiveBlocks(skinKey, modular, tetrisSide);
+
+  const commitBlocks = (nextList) => updateModular({ [sideFieldKey]: nextList });
+  const toggleBlock = (id) => commitBlocks(currentBlocks.map((b) => (b.id === id ? { ...b, enabled: !b.enabled } : b)));
+  const toggleSpan = (id) => commitBlocks(currentBlocks.map((b) => (b.id === id ? { ...b, span: b.span === 2 ? 1 : 2 } : b)));
+  const cycleSize = (id) => {
+    const order = ['S', 'M', 'L'];
+    commitBlocks(currentBlocks.map((b) => (b.id === id ? { ...b, size: order[(order.indexOf(b.size || 'M') + 1) % 3] } : b)));
+  };
+  const moveBlock = (idx, dir) => {
+    const target = idx + dir;
+    if (target < 0 || target >= currentBlocks.length) return;
+    const copy = [...currentBlocks];
+    [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    commitBlocks(copy);
+  };
+
   const inputCls = 'w-full px-2.5 py-1.5 rounded-lg text-[12px] bg-white border border-slate-200 text-slate-800 outline-none focus:border-slate-900';
   const labelCls = 'block text-[10.5px] font-bold text-slate-500 mb-1';
 
   return (
     <div className="space-y-3">
-      {/* 1. 6종 스킨 */}
-      <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[12px] font-black text-slate-900">
-            <LayoutGrid className="w-3.5 h-3.5" />
-            <span>유치부 트렌디 스킨 (6종)</span>
-          </div>
-          <span className="text-[10px] font-mono text-slate-400">A4 양면 300DPI</span>
-        </div>
+      {/* 상단 최상위 2모드 전환 바: 디자인·테트리스 <-> 완전자동화·STT·클라우드 */}
+      <div className="p-1 rounded-xl bg-slate-200/75 grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          onClick={() => setStudioMode('design')}
+          className={`py-1.5 px-2 rounded-lg text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+            studioMode === 'design' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" /> 디자인 · 테트리스
+        </button>
+        <button
+          type="button"
+          onClick={() => setStudioMode('automation')}
+          className={`py-1.5 px-2 rounded-lg text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+            studioMode === 'automation' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Zap className="w-3.5 h-3.5" /> 완전자동화 · STT
+        </button>
+      </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
-          {JUBO_SKIN_LIST.map((sk) => {
-            const active = modular.skin === sk.id;
-            return (
-              <button key={sk.id} type="button" onClick={() => updateModular({ skin: sk.id, tetrisCustom: false })} className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${active ? 'bg-white border-slate-900 ring-1 ring-slate-900' : 'bg-white/80 border-slate-200 hover:bg-white'}`}>
-                <div className="flex items-center justify-between">
-                  <span className="px-1.5 py-0.5 rounded text-[9.5px] font-black" style={{ background: sk.badgeBg, color: sk.accent }}>{sk.code}</span>
-                  {active && <CheckCircle2 className="w-3.5 h-3.5 text-slate-900" />}
+      {studioMode === 'automation' ? (
+        <JuboAutomationPanel
+          data={data}
+          setData={setData}
+          modular={modular}
+          setModular={setModular}
+          geminiApiKey={geminiApiKey}
+          hasHeroArt={Boolean(thumbs.hero)}
+          onToast={onToast}
+        />
+      ) : (
+        <>
+          {/* 1. 6종 컨셉 스킨 스위처 */}
+          <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-black text-slate-900">주보 컨셉 스킨 (6종)</span>
+              <span className="text-[10px] font-mono text-slate-400">A4 300DPI</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {JUBO_SKIN_LIST.map((sk) => {
+                const active = modular.skin === sk.id;
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    onClick={() => updateModular({ skin: sk.id, frontBlocks: null, backBlocks: null })}
+                    className={`p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      active ? 'bg-white border-slate-900 ring-1 ring-slate-900' : 'bg-white/75 border-slate-200 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="px-1.5 py-0.5 rounded text-[9.5px] font-black" style={{ background: sk.badgeBg, color: sk.accent }}>{sk.code}</span>
+                      {active && <CheckCircle2 className="w-3.5 h-3.5 text-slate-900" />}
+                    </div>
+                    <div className="text-[11.5px] font-black text-slate-900 mt-1">{sk.name}</div>
+                    <div className="text-[9px] text-slate-500 mt-0.5 line-clamp-1">{sk.desc}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {modular.skin !== 'original' && (
+              <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-600">인쇄 판형</span>
+                <div className="inline-flex rounded-lg bg-slate-200/75 p-0.5">
+                  {[
+                    { id: 'spread', label: 'A4 양면 반접지' },
+                    { id: 'twoUp', label: 'A4 2부 절약' }
+                  ].map((pl) => (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => updateModular({ printLayout: pl.id })}
+                      className={`px-2 py-1 rounded-md text-[10.5px] font-bold cursor-pointer ${
+                        modular.printLayout === pl.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                      }`}
+                    >
+                      {pl.label}
+                    </button>
+                  ))}
                 </div>
-                <div className="text-[11.5px] font-black text-slate-900 mt-1">{sk.name}</div>
-                <div className="text-[9.5px] text-slate-500 mt-0.5 line-clamp-2 leading-snug">{sk.desc}</div>
-              </button>
-            );
-          })}
-        </div>
+              </div>
+            )}
+          </section>
 
-        {modular.skin !== 'original' && (
-          <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold text-slate-600">인쇄 판형</span>
-            <div className="inline-flex rounded-lg bg-slate-200/75 p-0.5">
+          {/* 2. 생일 축복 엽서 스타일 & 3종 수채화 투명 소품 슬롯 */}
+          <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-black text-slate-900 flex items-center gap-1.5">
+                <Cake className="w-3.5 h-3.5 text-rose-500" /> 생일 축복 엽서 & 수채화 소품
+              </span>
+              <span className="text-[9.5px] font-bold text-slate-400">인원수 적응형</span>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1">
               {[
-                { id: 'spread', label: 'A4 양면 펼침' },
-                { id: 'twoUp', label: 'A4 2부 절약' }
-              ].map((pl) => (
-                <button key={pl.id} type="button" onClick={() => updateModular({ printLayout: pl.id })} className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold cursor-pointer ${modular.printLayout === pl.id ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'}`}>
-                  {pl.label}
+                { id: 'auto', label: '자동 맞춤' },
+                { id: 'spotlight', label: '1명 엽서' },
+                { id: 'ticket', label: '티켓형' },
+                { id: 'garland', label: '2열 명단' }
+              ].map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => updateModular({ birthdayPostcardStyle: st.id })}
+                  className={`py-1 px-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                    (modular.birthdayPostcardStyle || 'auto') === st.id
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {st.label}
                 </button>
               ))}
             </div>
-          </div>
-        )}
-      </section>
 
-      {/* 2. 4면 풀-테트리스 모듈 조립기 (1면 · 4면 · 2면 · 3면 전부 자유 편집!) */}
-      <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[12px] font-black text-slate-900">
-            <Columns className="w-3.5 h-3.5 text-emerald-700" />
-            <span>4면 전체 테트리스 모듈 조립기</span>
-          </div>
-          {modular.tetrisCustom && (
-            <button type="button" onClick={() => { updateModular({ tetrisCustom: false }); onToast('스킨 기본 배치로 복원되었습니다.'); }} className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer">
-              기본 복원
-            </button>
-          )}
-        </div>
-
-        {/* 4개 면 선택 탭 */}
-        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-100">
-          {TETRIS_FACE_TABS.map((s) => (
-            <button key={s.id} type="button" onClick={() => setTetrisSide(s.id)} className={`py-1 rounded-md text-[10px] font-bold cursor-pointer truncate ${tetrisSide === s.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'}`}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-
-        {/* 1클릭 4면 추천 레시피 */}
-        <div className="grid grid-cols-2 gap-1">
-          {TETRIS_RECIPES.map((rc) => (
-            <button key={rc.id} type="button" onClick={() => handleApplyRecipe(rc)} className="px-2 py-1.5 rounded-lg bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left cursor-pointer">
-              <div className="text-[10.5px] font-black text-slate-800">{rc.label}</div>
-              <div className="text-[9px] text-slate-500 truncate">{rc.desc}</div>
-            </button>
-          ))}
-        </div>
-
-        {/* 실시간 테트리스 미니맵 */}
-        <div className="p-2 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1">
-          <div className="flex items-center justify-between text-[9.5px] font-bold text-slate-500">
-            <span>{TETRIS_FACE_TABS.find((t) => t.id === tetrisSide)?.label} 실시간 배치도</span>
-            <span>체크 · 1칸/2칸 · S/M/L · 드래그</span>
-          </div>
-          <div className="space-y-1">
-            {minimapRows.map((row, idx) => (
-              <div key={idx} className={row.length === 2 ? 'grid grid-cols-2 gap-1' : 'flex'}>
-                {row.map((b) => (
-                  <div key={b.id} className="w-full px-2 py-1 rounded-md bg-white border border-slate-300/80 text-[9.5px] font-extrabold text-slate-700 flex items-center justify-between">
-                    <span className="truncate">{b.label}</span>
-                    <span className="font-mono text-[8.5px] text-slate-400 shrink-0 ml-1">{b.span}칸·{b.size}</span>
-                  </div>
-                ))}
+            {[
+              { slot: 'birthday_cake_art', thumbKey: 'cake', label: '생일 케이크 소품 (좌하단)' },
+              { slot: 'birthday_balloon_art', thumbKey: 'balloon', label: '풍선·하트·반짝이 소품 (우하단)' },
+              { slot: 'birthday_garland_art', thumbKey: 'garland', label: '상단 종이 가랜드 소품' }
+            ].map((item) => (
+              <div key={item.slot} className="p-2 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10.5px] font-black text-slate-800">{item.label}</span>
+                  {thumbs[item.thumbKey] && (
+                    <button
+                      type="button"
+                      onClick={async () => { await deleteArtFromDb(item.slot); bumpArtRev(); onToast('기본 수채화 소품으로 복원'); }}
+                      className="text-[9.5px] font-bold text-rose-600 flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" /> 복원
+                    </button>
+                  )}
+                </div>
+                {thumbs[item.thumbKey] && (
+                  <img src={thumbs[item.thumbKey]} alt={item.label} className="w-full h-14 object-contain bg-white rounded border border-slate-200" />
+                )}
+                <input
+                  ref={fileRefs[item.slot]}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => { handleUploadArt(item.slot, e.target.files?.[0]); e.target.value = ''; }}
+                  className="hidden"
+                />
+                <div className="grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    disabled={genTarget === item.slot}
+                    onClick={() => handleGenerateAiArt(item.slot)}
+                    className="py-1 px-2 rounded-md bg-slate-900 hover:bg-black text-white text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {genTarget === item.slot ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />} AI 생성
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileRefs[item.slot].current?.click()}
+                    className="py-1 px-2 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[10px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" /> PNG 업로드
+                  </button>
+                </div>
               </div>
             ))}
-          </div>
-        </div>
+          </section>
 
-        {/* 개별 블록 조절 */}
-        <div className="space-y-1">
-          {activeBlockList.map((blk, idx, arr) => (
-            <div key={blk.id} draggable onDragStart={() => setDragIdx(idx)} onDragOver={(e) => e.preventDefault()} onDrop={() => handleDropBlock(idx)} className={`px-2 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 ${blk.enabled ? 'bg-white border-slate-200' : 'bg-slate-50 border-slate-100 opacity-60'}`}>
-              <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                <GripVertical className="w-3.5 h-3.5 text-slate-400 cursor-grab shrink-0" />
-                <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800 cursor-pointer min-w-0">
-                  <input type="checkbox" checked={blk.enabled} onChange={() => handleToggleBlock(blk.id)} className="rounded accent-slate-900 shrink-0" />
-                  <span className="truncate">{blk.label}</span>
-                </label>
+          {/* 3. 표지 메인 일러스트 & 색칠 도안 */}
+          <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-black text-slate-900">표지 일러스트 · 색칠 도안</span>
+              <button
+                type="button"
+                onClick={handleRunDeepResearch}
+                className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Compass className="w-3 h-3" /> 설교 자동 분석
+              </button>
+            </div>
+
+            {[
+              { slot: 'hero_art', thumbKey: 'hero', label: '1. 표지 메인 일러스트' },
+              { slot: 'coloring_art', thumbKey: 'color', label: '2. 속면 색칠하기 라인아트' }
+            ].map((item) => (
+              <div key={item.slot} className="p-2 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black text-slate-800">{item.label}</span>
+                  {thumbs[item.thumbKey] && (
+                    <button
+                      type="button"
+                      onClick={async () => { await deleteArtFromDb(item.slot); bumpArtRev(); onToast('이미지 제거 완료'); }}
+                      className="text-[10px] font-bold text-rose-600 flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" /> 비우기
+                    </button>
+                  )}
+                </div>
+                {thumbs[item.thumbKey] && (
+                  <img src={thumbs[item.thumbKey]} alt={item.label} className="w-full h-20 object-cover rounded-lg border border-slate-200 bg-white" />
+                )}
+                <input
+                  ref={fileRefs[item.slot]}
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => { handleUploadArt(item.slot, e.target.files?.[0]); e.target.value = ''; }}
+                  className="hidden"
+                />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={genTarget === item.slot}
+                    onClick={() => handleGenerateAiArt(item.slot)}
+                    className="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-black text-white text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {genTarget === item.slot ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />} AI 생성
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileRefs[item.slot].current?.click()}
+                    className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[10.5px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" /> 업로드
+                  </button>
+                </div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button type="button" onClick={() => handleToggleSpan(blk.id)} className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono font-black border cursor-pointer ${blk.span === 1 ? 'bg-emerald-50 border-emerald-300 text-emerald-700' : 'bg-slate-100 border-slate-200 text-slate-700'}`}>
-                  {blk.span === 1 ? '1칸' : '2칸'}
+            ))}
+          </section>
+
+          {/* 4. 4면 풀-테트리스 모듈 조립기 */}
+          <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-black text-slate-900">4면 테트리스 모듈 조립기</span>
+              <button
+                type="button"
+                onClick={() => updateModular({ frontBlocks: null, backBlocks: null, innerLeftBlocks: null, innerRightBlocks: null })}
+                className="text-[10px] font-bold text-slate-500 hover:text-slate-900 flex items-center gap-0.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" /> 초기화
+              </button>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1">
+              {[
+                { id: 'front', label: '1면 표지' },
+                { id: 'back', label: '4면 소식' },
+                { id: 'innerLeft', label: '2면 순서' },
+                { id: 'innerRight', label: '3면 활동' }
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setTetrisSide(s.id)}
+                  className={`py-1 rounded-lg text-[10px] font-bold border cursor-pointer ${
+                    tetrisSide === s.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {s.label}
                 </button>
-                <button type="button" onClick={() => handleCycleSize(blk.id)} className="w-6 py-0.5 rounded text-[9.5px] font-mono font-black bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer">
-                  {blk.size || 'M'}
-                </button>
-                <button type="button" disabled={idx === 0} onClick={() => handleMoveBlock(idx, -1)} className="p-0.5 rounded hover:bg-slate-100 disabled:opacity-25 cursor-pointer"><ChevronUp className="w-3.5 h-3.5" /></button>
-                <button type="button" disabled={idx === arr.length - 1} onClick={() => handleMoveBlock(idx, 1)} className="p-0.5 rounded hover:bg-slate-100 disabled:opacity-25 cursor-pointer"><ChevronDown className="w-3.5 h-3.5" /></button>
+              ))}
+            </div>
+
+            <div className="space-y-1">
+              {currentBlocks.map((blk, idx) => (
+                <div
+                  key={blk.id}
+                  draggable
+                  onDragStart={() => setDragIdx(idx)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragIdx === null || dragIdx === idx) return;
+                    const copy = [...currentBlocks];
+                    const [moved] = copy.splice(dragIdx, 1);
+                    copy.splice(idx, 0, moved);
+                    commitBlocks(copy);
+                    setDragIdx(null);
+                  }}
+                  className="px-2 py-1.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-1.5"
+                >
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-800 cursor-pointer min-w-0">
+                    <GripVertical className="w-3 h-3 text-slate-400 shrink-0" />
+                    <input type="checkbox" checked={blk.enabled} onChange={() => toggleBlock(blk.id)} className="rounded accent-slate-900" />
+                    <span className="truncate">{sideMetaMap[blk.id]?.label || blk.id}</span>
+                  </label>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {(tetrisSide === 'front' || tetrisSide === 'back') && (
+                      <button
+                        type="button"
+                        onClick={() => toggleSpan(blk.id)}
+                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[9.5px] font-mono font-bold text-slate-700 cursor-pointer"
+                        title="1칸/2칸 폭 전환"
+                      >
+                        {blk.span === 2 ? '2칸' : '1칸'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => cycleSize(blk.id)}
+                      className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[9.5px] font-mono font-bold text-slate-700 cursor-pointer"
+                      title="높이 비중 S/M/L"
+                    >
+                      {blk.size || 'M'}
+                    </button>
+                    <button type="button" disabled={idx === 0} onClick={() => moveBlock(idx, -1)} className="p-0.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer">
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    </button>
+                    <button type="button" disabled={idx === currentBlocks.length - 1} onClick={() => moveBlock(idx, 1)} className="p-0.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer">
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* 5. 직접 디자인 튜닝 & 속면 활동지 모드 */}
+          <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <span className="text-[12px] font-black text-slate-900 flex items-center gap-1.5">
+              <Sliders className="w-3.5 h-3.5" /> 세부 디자인 튜닝 · 활동지
+            </span>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className={labelCls}>컬러 팔레트</label>
+                <select value={modular.paletteOverride || 'auto'} onChange={(e) => updateModular({ paletteOverride: e.target.value })} className={inputCls}>
+                  {Object.entries(PALETTE_OVERRIDES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>일러스트 액자</label>
+                <select value={modular.frameStyle || 'auto'} onChange={(e) => updateModular({ frameStyle: e.target.value })} className={inputCls}>
+                  <option value="auto">스킨 기본</option>
+                  <option value="arch">아치형 창문</option>
+                  <option value="cloud">구름 점선</option>
+                  <option value="polaroid">폴라로이드</option>
+                  <option value="rounded">라운드</option>
+                </select>
               </div>
             </div>
-          ))}
-        </div>
-      </section>
 
-      {/* 3. 속면 3면 활동지 소스 선택 (15종 활동지 탭 자동연동 vs 원어키즈 4종) */}
-      <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-black text-slate-900">속면 3면 활동지 연결 모드</span>
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => updateModular({ activitySeed: Math.floor(Math.random() * 9000) + 1000 })} className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 flex items-center gap-1 cursor-pointer"><Dices className="w-3 h-3" /> 섞기</button>
-            <button type="button" onClick={() => updateModular({ showAnswerKey: !modular.showAnswerKey })} className={`px-2 py-0.5 rounded border text-[10px] font-bold flex items-center gap-1 cursor-pointer ${modular.showAnswerKey ? 'bg-rose-50 border-rose-300 text-rose-600' : 'bg-white border-slate-200 text-slate-600'}`}><Eye className="w-3 h-3" /> 정답</button>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-1">
-          {MODULAR_ACTIVITY_MODES.map((m) => (
-            <button key={m.id} type="button" onClick={() => updateModular({ modularActivityMode: m.id })} className={`px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between cursor-pointer ${(modular.modularActivityMode || 'studioSync') === m.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-              <span className="text-[11px] font-bold truncate">{m.label}</span>
-              <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${(modular.modularActivityMode || 'studioSync') === m.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>{m.badge}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+            <div className="grid grid-cols-2 gap-1.5">
+              <div>
+                <label className={labelCls}>종이 배경 패턴</label>
+                <select value={modular.paperPattern || 'auto'} onChange={(e) => updateModular({ paperPattern: e.target.value })} className={inputCls}>
+                  <option value="auto">스킨 기본</option>
+                  <option value="dots">파스텔 도트</option>
+                  <option value="grid">모눈 노트</option>
+                  <option value="stripe">크림 스트라이프</option>
+                  <option value="clean">클린 페이퍼</option>
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>속면 활동지 모드</label>
+                <select value={modular.modularActivityMode || 'studioSync'} onChange={(e) => updateModular({ modularActivityMode: e.target.value })} className={inputCls}>
+                  {MODULAR_ACTIVITY_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </div>
+            </div>
 
-      {/* 4. 디자인 미세 튜닝 */}
-      <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[12px] font-black text-slate-900"><Sliders className="w-3.5 h-3.5" /><span>디자인 직접 튜닝</span></div>
-          <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-600 cursor-pointer">
-            <input type="checkbox" checked={modular.showGarland !== false} onChange={(e) => updateModular({ showGarland: e.target.checked })} className="rounded accent-slate-900" />
-            상단 가랜드
-          </label>
-        </div>
-        <div className="grid grid-cols-3 gap-1">
-          {COLOR_PALETTE_OVERRIDES.map((cp) => (
-            <button key={cp.id} type="button" onClick={() => updateModular({ colorPalette: cp.id })} className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer ${(modular.colorPalette || 'auto') === cp.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200 text-slate-700'}`}>
-              <span className="w-2.5 h-2.5 rounded-full shrink-0 border border-black/10" style={{ background: cp.accent || '#94A3B8' }} />
-              <span className="truncate">{cp.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className={labelCls}>일러스트 프레임</label>
-            <select value={modular.heroFrame || 'auto'} onChange={(e) => updateModular({ heroFrame: e.target.value })} className={inputCls}>
-              {HERO_FRAME_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={labelCls}>종이 배경 패턴</label>
-            <select value={modular.paperPattern || 'auto'} onChange={(e) => updateModular({ paperPattern: e.target.value })} className={inputCls}>
-              {PAPER_PATTERN_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-            </select>
-          </div>
-        </div>
-      </section>
+            <div className="flex items-center justify-between pt-1">
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={modular.showGarland !== false} onChange={(e) => updateModular({ showGarland: e.target.checked })} className="rounded accent-slate-900" />
+                상단 가랜드 표시
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={modular.showQrHub !== false} onChange={(e) => updateModular({ showQrHub: e.target.checked })} className="rounded accent-slate-900" />
+                표지 QR 허브
+              </label>
+            </div>
+          </section>
 
-      {/* 5. 무키 무료 작화 & 이미지 업로드 (표지 · 색칠도안 · 생일케이크 3종) */}
-      <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[12px] font-black text-slate-900">
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            <span>일러스트 · 케이크 ({geminiApiKey ? 'AI 연결됨' : '무료 자동모드'})</span>
-          </div>
-          <button type="button" onClick={handleRunDeepResearch} className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold flex items-center gap-1 cursor-pointer">
-            <Compass className="w-3 h-3" /> 설교 분석
-          </button>
-        </div>
+          {/* 6. 부모님 편지 · 가정 질문 · 확장 QR 3종 */}
+          <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <div className="grid grid-cols-12 gap-1.5">
+              <div className="col-span-4">
+                <label className={labelCls}>주보 호수</label>
+                <input type="text" value={modular.volNumber || ''} onChange={(e) => updateModular({ volNumber: e.target.value })} className={`${inputCls} font-mono font-bold`} />
+              </div>
+              <div className="col-span-8">
+                <label className={labelCls}>가정 대화 질문</label>
+                <input type="text" value={modular.familyQuestion || ''} onChange={(e) => updateModular({ familyQuestion: e.target.value })} className={inputCls} />
+              </div>
+            </div>
+            <div>
+              <label className={labelCls}>부모님께 드리는 편지</label>
+              <textarea rows={3} value={modular.parentLetter || ''} onChange={(e) => updateModular({ parentLetter: e.target.value })} className={`${inputCls} resize-none leading-relaxed`} />
+            </div>
+            <div>
+              <label className={labelCls}>잠자리 기도</label>
+              <input type="text" value={modular.homePrayer || ''} onChange={(e) => updateModular({ homePrayer: e.target.value })} className={inputCls} />
+            </div>
 
-        {/* 1. 표지 메인 일러스트 */}
-        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-800">1. 표지 메인 일러스트</span>
-            {heroThumb && <button type="button" onClick={async () => { await deleteArtFromDb('hero_art'); bumpArtRev(); onToast('메인 일러스트 비우기 완료'); }} className="text-[10px] font-bold text-rose-600 flex items-center gap-0.5 cursor-pointer"><RotateCcw className="w-3 h-3" /> 비우기</button>}
-          </div>
-          {heroThumb && <img src={heroThumb} alt="메인 미리보기" className="w-full h-24 object-cover rounded-lg border border-slate-200" />}
-          <input ref={heroInputRef} type="file" accept="image/*" onChange={(e) => { handleUploadArt('hero_art', e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
-          <div className="grid grid-cols-2 gap-1.5">
-            <button type="button" disabled={genTarget === 'hero_art'} onClick={() => handleGenerateSmartArt('hero_art')} className="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50">
-              {genTarget === 'hero_art' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} {geminiApiKey ? 'AI 작화 생성' : '무료 자동 생성'}
-            </button>
-            <button type="button" onClick={() => heroInputRef.current?.click()} className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" /> 이미지 업로드
-            </button>
-          </div>
-        </div>
-
-        {/* 2. 속면 색칠 도안 */}
-        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-800">2. 속면 색칠하기 도안</span>
-            {colorThumb && <button type="button" onClick={async () => { await deleteArtFromDb('coloring_art'); bumpArtRev(); onToast('색칠 도안 제거'); }} className="text-[10px] font-bold text-rose-600 flex items-center gap-0.5 cursor-pointer"><RotateCcw className="w-3 h-3" /> 비우기</button>}
-          </div>
-          {colorThumb && <img src={colorThumb} alt="색칠 미리보기" className="w-full h-24 object-contain bg-white rounded-lg border border-slate-200" />}
-          <input ref={colorInputRef} type="file" accept="image/*" onChange={(e) => { handleUploadArt('coloring_art', e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
-          <div className="grid grid-cols-2 gap-1.5">
-            <button type="button" disabled={genTarget === 'coloring_art'} onClick={() => handleGenerateSmartArt('coloring_art')} className="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50">
-              {genTarget === 'coloring_art' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Palette className="w-3.5 h-3.5" />} {geminiApiKey ? 'AI 도안 생성' : '무료 도안 생성'}
-            </button>
-            <button type="button" onClick={() => colorInputRef.current?.click()} className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" /> 도안 업로드
-            </button>
-          </div>
-        </div>
-
-        {/* 3. 생일 축하 케이크 일러스트 */}
-        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black text-slate-800">3. 생일 축하 케이크 일러스트</span>
-            {cakeThumb && <button type="button" onClick={async () => { await deleteArtFromDb('birthday_cake_art'); bumpArtRev(); onToast('기본 케이크로 복원'); }} className="text-[10px] font-bold text-rose-600 flex items-center gap-0.5 cursor-pointer"><RotateCcw className="w-3 h-3" /> 기본복원</button>}
-          </div>
-          {cakeThumb && <img src={cakeThumb} alt="케이크 미리보기" className="w-full h-20 object-contain bg-white rounded-lg border border-slate-200" />}
-          <input ref={cakeInputRef} type="file" accept="image/*" onChange={(e) => { handleUploadArt('birthday_cake_art', e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
-          <div className="grid grid-cols-2 gap-1.5">
-            <button type="button" disabled={genTarget === 'birthday_cake_art'} onClick={() => handleGenerateSmartArt('birthday_cake_art')} className="py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50">
-              {genTarget === 'birthday_cake_art' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} {geminiApiKey ? 'AI 케이크 생성' : '무료 케이크 생성'}
-            </button>
-            <button type="button" onClick={() => cakeInputRef.current?.click()} className="py-1.5 px-2 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" /> 케이크 업로드
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-1">
-          {[
-            { k: 'storybook', label: 'A안 프롬프트' },
-            { k: 'magazine', label: 'B안 프롬프트' },
-            { k: 'coloring', label: '색칠 프롬프트' }
-          ].map((item) => (
-            <button key={item.k} type="button" onClick={async () => { try { await navigator.clipboard.writeText(currentPrompts[item.k]); setCopiedKey(item.k); onToast(`${item.label} 복사 완료`); setTimeout(() => setCopiedKey(''), 1600); } catch (_) {} }} className="py-1 px-1.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[10px] font-bold text-slate-700 flex items-center justify-center gap-1 cursor-pointer">
-              {copiedKey === item.k ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-              <span>{item.label}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* 6. QR 링크 · 가정 가이드 · 자유 메모 문구 */}
-      <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-black text-slate-900">QR 링크 · 가정 가이드 · 자유 메모</span>
-          <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-600 cursor-pointer">
-            <input type="checkbox" checked={modular.showQrHub !== false} onChange={(e) => updateModular({ showQrHub: e.target.checked })} className="rounded accent-slate-900" />
-            표지 QR
-          </label>
-        </div>
-        {[
-          { key: 'sermonQrUrl', label: '오늘 말씀 영상 링크' },
-          { key: 'homeActivityQrUrl', label: '가정 활동 영상 링크' },
-          { key: 'churchNewsQrUrl', label: '교회 소식 링크' }
-        ].map((item) => (
-          <div key={item.key} className="flex items-center gap-1.5">
-            <input type="url" value={modular[item.key] || ''} onChange={(e) => updateModular({ [item.key]: e.target.value })} placeholder={`${item.label} (https://...)`} className={inputCls} />
-            {modular[item.key] && <a href={modular[item.key]} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 shrink-0"><ExternalLink className="w-3.5 h-3.5" /></a>}
-          </div>
-        ))}
-        <div className="grid grid-cols-12 gap-1.5 pt-1">
-          <div className="col-span-4">
-            <label className={labelCls}>주보 호수</label>
-            <input type="text" value={modular.volNumber} onChange={(e) => updateModular({ volNumber: e.target.value })} className={`${inputCls} font-mono font-bold`} />
-          </div>
-          <div className="col-span-8">
-            <label className={labelCls}>가정 대화 질문</label>
-            <input type="text" value={modular.familyQuestion} onChange={(e) => updateModular({ familyQuestion: e.target.value })} className={inputCls} />
-          </div>
-        </div>
-        <div>
-          <label className={labelCls}>부모님께 드리는 편지</label>
-          <textarea rows={3} value={modular.parentLetter} onChange={(e) => updateModular({ parentLetter: e.target.value })} className={`${inputCls} resize-none leading-relaxed`} />
-        </div>
-        <div>
-          <label className={labelCls}>잠자리 기도</label>
-          <input type="text" value={modular.homePrayer} onChange={(e) => updateModular({ homePrayer: e.target.value })} className={inputCls} />
-        </div>
-        <div className="pt-1 border-t border-slate-200/80 space-y-1.5">
-          <label className={labelCls}>자유 메모 블록 (테트리스에서 [자유 메모 박스] 켜면 표시)</label>
-          <input type="text" value={modular.customMemoTitle || ''} onChange={(e) => updateModular({ customMemoTitle: e.target.value })} placeholder="메모 제목" className={inputCls} />
-          <textarea rows={2} value={modular.customMemoBody || ''} onChange={(e) => updateModular({ customMemoBody: e.target.value })} placeholder="자유 메모 내용" className={`${inputCls} resize-none`} />
-        </div>
-      </section>
+            <div className="pt-1 border-t border-slate-200 space-y-1.5">
+              <div className="text-[10.5px] font-black text-slate-700">추가 스캔 QR 링크 (비우면 자동 숨김)</div>
+              {[
+                { key: 'sermonQrUrl', label: '오늘 말씀 영상 URL' },
+                { key: 'homeActivityQrUrl', label: '가정 활동 영상 URL' },
+                { key: 'churchNewsQrUrl', label: '교회 소식 / 원어키즈 URL' }
+              ].map((item) => (
+                <div key={item.key} className="flex items-center gap-1">
+                  <input
+                    type="url"
+                    value={modular[item.key] || ''}
+                    onChange={(e) => updateModular({ [item.key]: e.target.value })}
+                    placeholder={item.label}
+                    className={inputCls}
+                  />
+                  {modular[item.key] && (
+                    <a href={modular[item.key]} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 shrink-0">
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

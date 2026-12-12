@@ -59,7 +59,11 @@ import {
   Table as TableIcon,
   GanttChart,
   ShieldAlert,
-  Tag
+  Tag,
+  Bell,
+  GripVertical,
+  Share2,
+  ChevronLeft
 } from 'lucide-react';
 import { RealScannableQr } from '../components/JuboModularEngine';
 import {
@@ -1246,12 +1250,40 @@ export default function HaesungPlatform({
   // ===================================================================
   // TAB 6: 연간 행사 — Notion · Confluence · Jira 하이브리드 워크스페이스
   // ===================================================================
+  const TEACHER_ALERTS_KEY = 'haesung_teacher_event_alerts_v1';
   const [eventViewMode, setEventViewMode] = useState('kanban'); // 'kanban' | 'timeline' | 'table'
   const [selectedEventId, setSelectedEventId] = useState(portal.events[0]?.id || '');
-  const [eventDetailTab, setEventDetailTab] = useState('issues'); // 'issues' | 'spec' | 'budget'
+  const [eventDetailTab, setEventDetailTab] = useState('issues'); // 'issues' | 'collab' | 'spec' | 'budget'
   const [showEventParserModal, setShowEventParserModal] = useState(false);
   const [rawEventParseText, setRawEventParseText] = useState('');
   const [isParsingEvent, setIsParsingEvent] = useState(false);
+
+  // 드래그 앤 드롭 · 모바일 스크롤 · 선생님 협업 알림 상태
+  const [dragEventId, setDragEventId] = useState('');
+  const [dragOverStage, setDragOverStage] = useState('');
+  const [dragIssueId, setDragIssueId] = useState('');
+  const [dragOverIssueId, setDragOverIssueId] = useState('');
+  const [activeTeacherFilter, setActiveTeacherFilter] = useState('전체');
+  const [showAlertInbox, setShowAlertInbox] = useState(false);
+  const [teacherAlerts, setTeacherAlerts] = useState(() => loadJsonSafe(TEACHER_ALERTS_KEY, []));
+  const [collabAuthor, setCollabAuthor] = useState('');
+  const [collabMention, setCollabMention] = useState('');
+  const [collabText, setCollabText] = useState('');
+  const eventDetailRef = useRef(null);
+
+  useEffect(() => {
+    saveJsonSafe(TEACHER_ALERTS_KEY, teacherAlerts);
+  }, [teacherAlerts]);
+
+  useEffect(() => {
+    const syncAlerts = () => setTeacherAlerts(loadJsonSafe(TEACHER_ALERTS_KEY, []));
+    window.addEventListener(SYNC_EVENT, syncAlerts);
+    window.addEventListener('storage', syncAlerts);
+    return () => {
+      window.removeEventListener(SYNC_EVENT, syncAlerts);
+      window.removeEventListener('storage', syncAlerts);
+    };
+  }, []);
 
   const [newEventForm, setNewEventForm] = useState({
     title: '',
@@ -1402,7 +1434,198 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
     setActiveTab('comms');
     showToast(`[${ev.title}] 미완료 점검 교사 공지 초안 생성`);
   };
+  
+  // 모바일 카드 클릭 시 상세 워크스페이스로 부드럽게 포커스
+  const handleSelectEventCard = (evId, targetSubTab) => {
+    setSelectedEventId(evId);
+    if (targetSubTab) setEventDetailTab(targetSubTab);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setTimeout(() => {
+        eventDetailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
 
+  // 칸반 카드 드래그 앤 드롭 & 모바일 원탭 단계 이동
+  const handleMoveEventStage = (evId, targetStage) => {
+    const targetEv = portal.events.find((e) => e.id === evId);
+    if (!targetEv || targetEv.stage === targetStage) return;
+    const stageMeta = EVENT_STAGES.find((s) => s.id === targetStage);
+    const logEntry = {
+      id: `cmt_${Date.now()}`,
+      author: collabAuthor || '운영팀',
+      text: `진행 단계를 [${stageMeta?.short || targetStage}]로 이동했습니다.`,
+      mention: targetEv.owner && targetEv.owner !== '미지정' ? targetEv.owner : '',
+      createdAt: new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    };
+    updateEvent(evId, {
+      stage: targetStage,
+      comments: [logEntry, ...(targetEv.comments || [])]
+    });
+    showToast(`[${targetEv.title}] → ${stageMeta?.short || targetStage} 단계로 이동`);
+  };
+
+  const handleShiftEventStage = (ev, delta) => {
+    const curIdx = EVENT_STAGES.findIndex((s) => s.id === ev.stage);
+    const nextIdx = curIdx + delta;
+    if (nextIdx < 0 || nextIdx >= EVENT_STAGES.length) return;
+    handleMoveEventStage(ev.id, EVENT_STAGES[nextIdx].id);
+  };
+
+  // 이슈 트래커 드래그 앤 드롭 순서 변경
+  const handleDropIssueOrder = (targetIssueId) => {
+    if (!activeEvent || !dragIssueId || dragIssueId === targetIssueId) {
+      setDragIssueId('');
+      setDragOverIssueId('');
+      return;
+    }
+    const list = [...(activeEvent.issues || [])];
+    const fromIdx = list.findIndex((x) => x.id === dragIssueId);
+    const toIdx = list.findIndex((x) => x.id === targetIssueId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = list.splice(fromIdx, 1);
+    list.splice(toIdx, 0, moved);
+    updateEvent(activeEvent.id, { issues: list });
+    setDragIssueId('');
+    setDragOverIssueId('');
+    showToast(`[${moved.key}] 태스크 순서를 변경했습니다.`);
+  };
+
+  // 담당 선생님 알람 발송 (인앱 알림함 + 브라우저 푸시 + 모바일 공유/문자/카톡 복사)
+  const notifyTeacherForTask = async ({ ev, issue = null, targetTeacher = '', customMessage = '', shareMode = false }) => {
+    const teacher = (targetTeacher || issue?.assignee || ev?.owner || '').trim();
+    if (!teacher || teacher === '미지정') {
+      showToast('먼저 담당 선생님을 지정해 주세요.');
+      return;
+    }
+    const baseText =
+      customMessage ||
+      (issue
+        ? `[${ev.title}] "${issue.title}" (${issue.priority} · 마감 ${issue.dueDate || ev.date}) 담당 확인 부탁드립니다.`
+        : `[${ev.title}] (${ev.date} · ${calcDDay(ev.date)}) 총괄 점검 확인 부탁드립니다.`);
+
+    const newAlert = {
+      id: `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      eventId: ev.id,
+      eventTitle: ev.title,
+      issueId: issue?.id || '',
+      issueKey: issue?.key || '',
+      issueTitle: issue?.title || '',
+      teacher,
+      message: baseText,
+      status: 'unread',
+      createdAt: new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    };
+
+    setTeacherAlerts((prev) => [newAlert, ...prev].slice(0, 50));
+    broadcastHaesungSync('teacher-alert');
+
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      if (Notification.permission === 'granted') {
+        try {
+          new Notification(`해성유치부 협업 알림 · ${teacher} 선생님`, { body: baseText });
+        } catch (_) {}
+      } else if (Notification.permission === 'default') {
+        Notification.requestPermission().catch(() => {});
+      }
+    }
+
+    const sharePayload = `[해성유치부 협업 요청]\n받는 분: ${teacher} 선생님\n${baseText}\n장소: ${ev.location || '유치부실'}`;
+    if (shareMode) {
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        try {
+          await navigator.share({ title: `해성유치부 협업 알림 (${teacher})`, text: sharePayload });
+          showToast(`${teacher} 선생님께 공유 창을 열었습니다.`);
+          return;
+        } catch (_) {}
+      }
+      const matchedTeacher = telemetry.teacherRows.find((t) => t.name === teacher);
+      if (matchedTeacher?.phone) {
+        const cleanPhone = String(matchedTeacher.phone).replace(/[^0-9]/g, '');
+        window.location.href = `sms:${cleanPhone}?body=${encodeURIComponent(sharePayload)}`;
+        showToast(`${teacher} 선생님 문자 앱으로 연결했습니다.`);
+        return;
+      }
+    }
+
+    try {
+      await navigator.clipboard?.writeText(sharePayload);
+      showToast(`${teacher} 선생님 알림 등록 완료 (카톡 전달용 문구 복사됨)`);
+    } catch (_) {
+      showToast(`${teacher} 선생님 알림함에 알람을 띄웠습니다.`);
+    }
+  };
+
+  // 알림 확인 / 할 일 바로 완료 협업 응답
+  const handleRespondToAlert = (al, completeIssue = false) => {
+    setTeacherAlerts((prev) =>
+      prev.map((x) => (x.id === al.id ? { ...x, status: completeIssue ? 'done' : 'read' } : x))
+    );
+    if (completeIssue && al.eventId) {
+      const targetEv = portal.events.find((e) => e.id === al.eventId);
+      if (targetEv) {
+        const nextIssues = al.issueId
+          ? (targetEv.issues || []).map((iss) => (iss.id === al.issueId ? { ...iss, status: 'done' } : iss))
+          : targetEv.issues || [];
+        const replyLog = {
+          id: `cmt_${Date.now()}`,
+          author: al.teacher,
+          text: al.issueTitle ? `[${al.issueKey}] "${al.issueTitle}" 완료 처리했습니다.` : '행사 점검 확인 완료했습니다.',
+          mention: '',
+          createdAt: new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+        };
+        updateEvent(targetEv.id, { issues: nextIssues, comments: [replyLog, ...(targetEv.comments || [])] });
+      }
+    }
+    broadcastHaesungSync('teacher-alert');
+    showToast(completeIssue ? `[${al.teacher}] 완료 보고 및 태스크 자동 완료 반영` : `[${al.teacher}] 알림 확인 처리됨`);
+  };
+
+  // 협업 댓글 등록 (+ @멘션 선생님 자동 알람 연동)
+  const handleAddEventComment = (e, quickText = '') => {
+    if (e) e.preventDefault();
+    const content = (quickText || collabText).trim();
+    if (!activeEvent || !content) return;
+    const author = collabAuthor || teacherNames[0] || '선생님';
+    const entry = {
+      id: `cmt_${Date.now()}`,
+      author,
+      text: content,
+      mention: collabMention,
+      createdAt: new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    };
+    updateEvent(activeEvent.id, { comments: [entry, ...(activeEvent.comments || [])] });
+    if (collabMention) {
+      notifyTeacherForTask({
+        ev: activeEvent,
+        targetTeacher: collabMention,
+        customMessage: `${author} 선생님의 협업 메시지: "${content}"`
+      });
+    } else {
+      showToast('협업 코멘트가 등록되었습니다.');
+    }
+    setCollabText('');
+  };
+
+  const filteredEvents = useMemo(() => {
+    if (activeTeacherFilter === '전체') return enrichedEvents;
+    return enrichedEvents.filter(
+      (ev) =>
+        ev.owner === activeTeacherFilter ||
+        (ev.issues || []).some((iss) => iss.assignee === activeTeacherFilter)
+    );
+  }, [enrichedEvents, activeTeacherFilter]);
+
+  const visibleTeacherAlerts = useMemo(() => {
+    if (activeTeacherFilter === '전체') return teacherAlerts;
+    return teacherAlerts.filter((al) => al.teacher === activeTeacherFilter);
+  }, [teacherAlerts, activeTeacherFilter]);
+
+  const unreadAlertCount = useMemo(
+    () => visibleTeacherAlerts.filter((al) => al.status === 'unread').length,
+    [visibleTeacherAlerts]
+  );
+  
   // 전역 검색
   const searchResults = useMemo(() => {
     const q = globalSearch.trim().toLowerCase();
@@ -2806,30 +3029,32 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
           {/* TAB 6: 연간 행사 — Notion · Confluence · Jira 하이브리드 워크스페이스 */}
           {/* ================================================================= */}
           {activeTab === 'events' && (
-            <div className="space-y-4">
-              {/* 상단 글로벌 능동 리스크 레이더 (Proactive Radar) */}
+            <div className="space-y-4 antialiased">
+              {/* 1. 상단 글로벌 능동 리스크 레이더 (고대비 선명도 업그레이드) */}
               {globalEventRisks.length > 0 && (
-                <section className={`p-3.5 rounded-2xl border space-y-2 ${isDark ? 'bg-rose-500/8 border-rose-500/30' : 'bg-rose-50/70 border-rose-200'}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-[12.5px] font-black text-rose-600 dark:text-rose-400">
+                <section className={`p-3 sm:p-4 rounded-2xl border space-y-2.5 ${isDark ? 'bg-rose-950/35 border-rose-500/40' : 'bg-rose-50 border-rose-200/90'}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className={`flex items-center gap-1.5 text-[13px] font-black tracking-tight ${isDark ? 'text-rose-300' : 'text-rose-700'}`}>
                       <ShieldAlert className="w-4 h-4 shrink-0" />
                       <span>능동 대처 경보 레이더 ({globalEventRisks.length}건)</span>
                     </div>
-                    <span className={`text-[11px] ${ui.textSub}`}>클릭 시 해당 행사 이슈로 즉시 이동</span>
+                    <span className={`text-[11px] font-semibold ${isDark ? 'text-rose-200/80' : 'text-rose-700/80'}`}>항목 클릭 시 해당 행사 이슈로 바로 이동</span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {globalEventRisks.slice(0, 6).map((rk) => (
                       <button
                         key={rk.id}
                         type="button"
-                        onClick={() => { setSelectedEventId(rk.eventId); setEventDetailTab('issues'); }}
-                        className={`px-2.5 py-1.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                        onClick={() => handleSelectEventCard(rk.eventId, 'issues')}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                           rk.level === 'critical'
-                            ? 'bg-rose-600 text-white border-rose-600'
-                            : isDark ? 'bg-[#131720] border-amber-500/40 text-amber-300' : 'bg-white border-amber-300 text-amber-800'
+                            ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-xs'
+                            : isDark
+                            ? 'bg-[#161B26] border-amber-400/50 text-amber-200 hover:bg-[#1E2534]'
+                            : 'bg-white border-amber-300 text-amber-900 hover:bg-amber-50 shadow-2xs'
                         }`}
                       >
-                        <span>[{rk.eventTitle}]</span>
+                        <span className="font-black">[{rk.eventTitle}]</span>
                         <span>{rk.text}</span>
                       </button>
                     ))}
@@ -2837,111 +3062,400 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 </section>
               )}
 
-              {/* Notion 스타일 뷰 스위처 + 행사 텍스트 자동 파싱 버튼 */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className={`p-1 rounded-xl border inline-flex gap-1 ${ui.card}`}>
-                  {[
-                    { id: 'kanban', label: 'Jira 보드', icon: Columns },
-                    { id: 'timeline', label: '연간 타임라인', icon: GanttChart },
-                    { id: 'table', label: 'Notion 표', icon: TableIcon }
-                  ].map((v) => {
-                    const Icon = v.icon;
-                    return (
-                      <button key={v.id} type="button" onClick={() => setEventViewMode(v.id)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${eventViewMode === v.id ? ui.primaryBtn : ui.textSub}`}>
-                        <Icon className="w-3.5 h-3.5" /> {v.label}
-                      </button>
-                    );
-                  })}
+              {/* 2. 상단 컨트롤 바: 뷰 스위처 + 담당 교사 필터 + 선생님 알림함 + 자동 파싱 */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 overflow-x-auto pb-0.5 hide-scrollbar">
+                  <div className={`p-1 rounded-xl border inline-flex gap-1 shrink-0 ${ui.card}`}>
+                    {[
+                      { id: 'kanban', label: '칸반 보드', icon: Columns },
+                      { id: 'timeline', label: '연간 로드맵', icon: GanttChart },
+                      { id: 'table', label: '목록 표', icon: TableIcon }
+                    ].map((v) => {
+                      const Icon = v.icon;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() => setEventViewMode(v.id)}
+                          className={`h-8 px-3 rounded-lg text-[12px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all ${
+                            eventViewMode === v.id ? ui.primaryBtn + ' shadow-xs' : `${isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5" /> {v.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* 담당 선생님별 필터 */}
+                  <select
+                    value={activeTeacherFilter}
+                    onChange={(e) => setActiveTeacherFilter(e.target.value)}
+                    className={`h-10 px-3 rounded-xl text-[12px] font-bold border outline-none shrink-0 cursor-pointer ${ui.input}`}
+                  >
+                    <option value="전체">담당: 전체 선생님</option>
+                    {teacherNames.map((nm) => (
+                      <option key={nm} value={nm}>담당: {nm} 선생님</option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={() => setShowEventParserModal(true)} className={`h-9 px-3.5 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.forestBtn}`}>
-                    <Wand2 className="w-3.5 h-3.5" /> 공지·계획서 자동 파싱
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowAlertInbox((v) => !v)}
+                    className={`relative h-10 px-3.5 rounded-xl border text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                      showAlertInbox
+                        ? ui.primaryBtn + ' border-transparent'
+                        : unreadAlertCount > 0
+                        ? isDark
+                          ? 'bg-rose-500/15 border-rose-400/50 text-rose-200'
+                          : 'bg-rose-50 border-rose-300 text-rose-700'
+                        : ui.ghostBtn
+                    }`}
+                  >
+                    <Bell className={`w-3.5 h-3.5 ${unreadAlertCount > 0 ? 'animate-pulse' : ''}`} />
+                    <span>교사 알림함</span>
+                    {unreadAlertCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono font-black leading-none">
+                        {unreadAlertCount}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowEventParserModal(true)}
+                    className={`h-10 px-3.5 rounded-xl text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs ${ui.forestBtn}`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5" /> 공지·계획서 파싱
                   </button>
                 </div>
               </div>
 
-              {/* 뷰 1: Jira 4컬럼 칸반 보드 */}
-              {eventViewMode === 'kanban' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
-                  {EVENT_STAGES.map((st) => {
-                    const colEvents = enrichedEvents.filter((e) => e.stage === st.id);
-                    return (
-                      <div key={st.id} className={`p-3 rounded-2xl border space-y-2.5 min-h-[160px] ${ui.card}`}>
-                        <div className="flex items-center justify-between px-1">
-                          <span className="text-[12px] font-black">{st.label}</span>
-                          <span className={`px-2 py-0.5 rounded-md font-mono text-[10.5px] font-bold ${ui.softBtn}`}>{colEvents.length}</span>
-                        </div>
-                        <div className="space-y-2">
-                          {colEvents.map((ev) => {
-                            const isSel = activeEvent?.id === ev.id;
-                            return (
-                              <div
-                                key={ev.id}
-                                onClick={() => setSelectedEventId(ev.id)}
-                                className={`p-3 rounded-xl border space-y-2 cursor-pointer transition-all ${
-                                  isSel ? 'ring-2 ring-[#1F5132] dark:ring-emerald-400 border-transparent ' + ui.inset : ui.inset
-                                }`}
+              {/* 2-B. 담당 선생님 협업 알림함 (접이식 실시간 수신함) */}
+              {showAlertInbox && (
+                <section className={`p-4 rounded-2xl border space-y-3 ${ui.card}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dashed border-slate-200 dark:border-slate-700">
+                    <div className="flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-rose-500" />
+                      <span className="text-[13.5px] font-black">
+                        선생님 협업 알림함 ({activeTeacherFilter === '전체' ? '전체' : `${activeTeacherFilter} 선생님`} · 미확인 {unreadAlertCount}건)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {unreadAlertCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTeacherAlerts((prev) => prev.map((x) => (x.status === 'unread' ? { ...x, status: 'read' } : x)));
+                            broadcastHaesungSync('teacher-alert');
+                            showToast('모든 알림을 읽음 처리했습니다.');
+                          }}
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}
+                        >
+                          모두 확인
+                        </button>
+                      )}
+                      {visibleTeacherAlerts.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!window.confirm('완료·확인된 알림을 정리할까요?')) return;
+                            setTeacherAlerts((prev) => prev.filter((x) => x.status === 'unread'));
+                          }}
+                          className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}
+                        >
+                          완료 알림 정리
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {visibleTeacherAlerts.length === 0 ? (
+                    <div className={`py-6 text-center text-[12px] font-semibold ${ui.textSub}`}>
+                      도착한 협업 알림이 없습니다. 아래 태스크나 행사에서 [알림] 버튼을 눌러 담당 선생님께 즉시 요청해 보세요.
+                    </div>
+                  ) : (
+                    <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+                      {visibleTeacherAlerts.map((al) => (
+                        <div
+                          key={al.id}
+                          className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
+                            al.status === 'unread'
+                              ? isDark
+                                ? 'bg-rose-950/25 border-rose-500/40'
+                                : 'bg-amber-50/70 border-amber-300'
+                              : ui.inset
+                          }`}
+                        >
+                          <div
+                            onClick={() => handleSelectEventCard(al.eventId, al.issueId ? 'issues' : 'collab')}
+                            className="min-w-0 flex-1 cursor-pointer space-y-0.5"
+                          >
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-black ${al.status === 'done' ? 'bg-emerald-600 text-white' : al.status === 'unread' ? 'bg-rose-600 text-white' : ui.softBtn}`}>
+                                {al.status === 'done' ? '완료보고' : al.status === 'unread' ? '새 알림' : '확인됨'}
+                              </span>
+                              <span className="text-[12px] font-black">{al.teacher} 선생님</span>
+                              <span className={`text-[10.5px] font-mono font-semibold ${ui.textSub}`}>{al.createdAt}</span>
+                            </div>
+                            <div className={`text-[12.5px] font-bold leading-snug ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>
+                              {al.message}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {al.status === 'unread' && (
+                              <button
+                                type="button"
+                                onClick={() => handleRespondToAlert(al, false)}
+                                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}
                               >
-                                <div className="flex items-center justify-between gap-1 text-[10.5px] font-mono">
-                                  <span className={`px-1.5 py-[1px] rounded font-bold ${ev.health.riskLevel === '위험' ? 'bg-rose-500/15 text-rose-500' : ev.health.riskLevel === '주의' ? 'bg-amber-500/15 text-amber-600' : 'bg-emerald-500/15 text-emerald-600'}`}>
-                                    {ev.health.riskLevel}
-                                  </span>
-                                  <span className="font-bold">{calcDDay(ev.date)}</span>
-                                </div>
-                                <div className="text-[13px] font-black leading-snug">{ev.title}</div>
-                                <div className={`text-[10.5px] font-mono flex items-center justify-between ${ui.textSub}`}>
-                                  <span>{ev.date}</span>
-                                  <span>총괄: {ev.owner}</span>
-                                </div>
-                                <div className="space-y-1">
-                                  <div className="flex items-center justify-between text-[10px] font-mono">
-                                    <span>진행률 {ev.health.progress}%</span>
-                                    <span>{ev.health.done}/{ev.health.total}</span>
-                                  </div>
-                                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
-                                    <div className="h-full rounded-full bg-[#1F5132] dark:bg-emerald-400" style={{ width: `${ev.health.progress}%` }} />
-                                  </div>
-                                </div>
-                                {/* 칸반 원클릭 단계 이동 */}
-                                <div className="flex items-center justify-between pt-1" onClick={(e) => e.stopPropagation()}>
-                                  <select value={ev.stage} onChange={(e) => updateEvent(ev.id, { stage: e.target.value })} className={`h-7 px-1.5 rounded text-[10px] font-bold border outline-none cursor-pointer ${ui.input}`}>
-                                    {EVENT_STAGES.map((opt) => <option key={opt.id} value={opt.id}>{opt.short}</option>)}
-                                  </select>
-                                  <span className={`text-[10px] font-mono ${ui.textMuted}`}>{ev.budget > 0 ? `${ev.health.budgetRatio}% 집행` : ''}</span>
-                                </div>
-                              </div>
-                            );
-                          })}
+                                확인
+                              </button>
+                            )}
+                            {al.status !== 'done' && (
+                              <button
+                                type="button"
+                                onClick={() => handleRespondToAlert(al, true)}
+                                className={`h-8 px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer ${ui.forestBtn}`}
+                              >
+                                완료 보고
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* 3. 뷰 1: 드래그 앤 드롭 4컬럼 칸반 보드 (모바일 가로 스냅 스와이프 + 고선명 카드) */}
+              {eventViewMode === 'kanban' && (
+                <div className="space-y-1.5">
+                  <div className={`flex items-center justify-between px-1 text-[11px] font-semibold ${ui.textSub}`}>
+                    <span>PC: 카드를 끌어 단계 이동 · 모바일: 좌우 스와이프 &amp; 화살표 원탭 이동</span>
+                    <span className="font-mono font-bold">총 {filteredEvents.length}개 행사</span>
+                  </div>
+
+                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 md:grid md:grid-cols-2 xl:grid-cols-4 md:overflow-visible md:pb-0">
+                    {EVENT_STAGES.map((st, stageIdx) => {
+                      const colEvents = filteredEvents.filter((e) => e.stage === st.id);
+                      const isOver = dragOverStage === st.id && Boolean(dragEventId);
+                      const dotColor =
+                        st.id === 'done'
+                          ? 'bg-emerald-500'
+                          : st.id === 'review'
+                          ? 'bg-amber-500'
+                          : st.id === 'in_progress'
+                          ? 'bg-sky-500'
+                          : 'bg-slate-400';
+
+                      return (
+                        <div
+                          key={st.id}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragOverStage !== st.id) setDragOverStage(st.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverStage === st.id) setDragOverStage('');
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            const droppedId = e.dataTransfer.getData('text/plain') || dragEventId;
+                            if (droppedId) handleMoveEventStage(droppedId, st.id);
+                            setDragEventId('');
+                            setDragOverStage('');
+                          }}
+                          className={`min-w-[82vw] sm:min-w-[300px] md:min-w-0 snap-center p-3 rounded-2xl border space-y-2.5 min-h-[190px] transition-all duration-150 ${ui.card} ${
+                            isOver
+                              ? isDark
+                                ? 'ring-2 ring-emerald-400 bg-emerald-950/25 border-emerald-400/60'
+                                : 'ring-2 ring-[#1F5132] bg-emerald-50/50 border-[#1F5132]'
+                              : ''
+                          }`}
+                        >
+                          <div className="flex items-center justify-between px-1 pb-1.5 border-b border-slate-200/70 dark:border-slate-800">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2.5 h-2.5 rounded-full ${dotColor}`} />
+                              <span className={`text-[13px] font-black tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                {st.label}
+                              </span>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-md font-mono text-[11px] font-black ${ui.softBtn}`}>
+                              {colEvents.length}
+                            </span>
+                          </div>
+
+                          <div className="space-y-2.5">
+                            {colEvents.map((ev) => {
+                              const isSel = activeEvent?.id === ev.id;
+                              const isDragging = dragEventId === ev.id;
+                              return (
+                                <div
+                                  key={ev.id}
+                                  draggable
+                                  onDragStart={(e) => {
+                                    setDragEventId(ev.id);
+                                    e.dataTransfer.setData('text/plain', ev.id);
+                                    e.dataTransfer.effectAllowed = 'move';
+                                  }}
+                                  onDragEnd={() => {
+                                    setDragEventId('');
+                                    setDragOverStage('');
+                                  }}
+                                  onClick={() => handleSelectEventCard(ev.id)}
+                                  className={`p-3.5 rounded-xl border space-y-2.5 cursor-grab active:cursor-grabbing transition-all ${
+                                    isDragging ? 'opacity-45 scale-[0.98]' : ''
+                                  } ${
+                                    isSel
+                                      ? isDark
+                                        ? 'bg-[#1D2433] ring-2 ring-emerald-400 border-emerald-400/50 shadow-md'
+                                        : 'bg-white ring-2 ring-[#1F5132] border-[#1F5132]/30 shadow-md'
+                                      : isDark
+                                      ? 'bg-[#181E2B] border-[#2C3548] hover:border-slate-500'
+                                      : 'bg-white border-slate-200/90 hover:border-slate-400 shadow-[0_1px_3px_rgba(15,23,42,0.06)]'
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <div className="flex items-center gap-1.5">
+                                      <GripVertical className={`w-3.5 h-3.5 shrink-0 ${isDark ? 'text-slate-500' : 'text-slate-400'}`} />
+                                      <span
+                                        className={`px-2 py-0.5 rounded-md text-[10.5px] font-extrabold ${
+                                          ev.health.riskLevel === '위험'
+                                            ? 'bg-rose-600 text-white'
+                                            : ev.health.riskLevel === '주의'
+                                            ? isDark
+                                              ? 'bg-amber-500/25 text-amber-300'
+                                              : 'bg-amber-100 text-amber-900'
+                                            : isDark
+                                            ? 'bg-emerald-500/20 text-emerald-300'
+                                            : 'bg-emerald-100 text-emerald-800'
+                                        }`}
+                                      >
+                                        {ev.health.riskLevel}
+                                      </span>
+                                    </div>
+                                    <span className={`font-mono text-[11.5px] font-black ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
+                                      {calcDDay(ev.date)}
+                                    </span>
+                                  </div>
+
+                                  <div className={`text-[14px] font-black leading-snug tracking-tight ${isDark ? 'text-white' : 'text-slate-950'}`}>
+                                    {ev.title}
+                                  </div>
+
+                                  <div className={`text-[11.5px] font-semibold flex items-center justify-between gap-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                                    <span className="font-mono font-bold">{ev.date}</span>
+                                    <span className="truncate">총괄: <b>{ev.owner || '미지정'}</b></span>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <div className={`flex items-center justify-between text-[11px] font-mono font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                                      <span>진행률 {ev.health.progress}%</span>
+                                      <span>{ev.health.done}/{ev.health.total} 완료</span>
+                                    </div>
+                                    <div className={`w-full h-2 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
+                                      <div
+                                        className="h-full rounded-full bg-[#1F5132] dark:bg-emerald-400 transition-all duration-300"
+                                        style={{ width: `${ev.health.progress}%` }}
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-100 dark:border-slate-800" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={stageIdx === 0}
+                                        onClick={() => handleShiftEventStage(ev, -1)}
+                                        className={`w-7 h-7 rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.ghostBtn}`}
+                                        title="이전 단계로 이동"
+                                      >
+                                        <ChevronLeft className="w-3.5 h-3.5" />
+                                      </button>
+                                      <select
+                                        value={ev.stage}
+                                        onChange={(e) => handleMoveEventStage(ev.id, e.target.value)}
+                                        className={`h-7 px-1.5 rounded-lg text-[11px] font-bold border outline-none cursor-pointer ${ui.input}`}
+                                      >
+                                        {EVENT_STAGES.map((opt) => (
+                                          <option key={opt.id} value={opt.id}>{opt.short}</option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        disabled={stageIdx === EVENT_STAGES.length - 1}
+                                        onClick={() => handleShiftEventStage(ev, 1)}
+                                        className={`w-7 h-7 rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.ghostBtn}`}
+                                        title="다음 단계로 이동"
+                                      >
+                                        <ChevronRight className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5">
+                                      {ev.budget > 0 && (
+                                        <span className={`text-[10.5px] font-mono font-bold ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                                          {ev.health.budgetRatio}%
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => notifyTeacherForTask({ ev, shareMode: false })}
+                                        className={`h-7 px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
+                                          isDark
+                                            ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/25'
+                                            : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                                        }`}
+                                        title="총괄 선생님께 알림 보내기"
+                                      >
+                                        <Bell className="w-3 h-3" /> 알림
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {colEvents.length === 0 && (
+                              <div className={`py-8 px-3 rounded-xl border border-dashed text-center text-[11.5px] font-semibold ${ui.textSub} ${ui.border}`}>
+                                {isOver ? '여기에 놓으면 단계가 이동됩니다' : '행사를 이 칸으로 끌어다 놓으세요'}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              {/* 뷰 2: 연간 1~12월 타임라인 로드맵 */}
+              {/* 4. 뷰 2: 연간 1~12월 타임라인 로드맵 */}
               {eventViewMode === 'timeline' && (
                 <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${ui.card}`}>
-                  <h3 className="text-[14px] font-black">연간 행사 로드맵 (1월 ~ 12월)</h3>
+                  <h3 className="text-[14.5px] font-black">연간 행사 로드맵 (1월 ~ 12월)</h3>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                     {Array.from({ length: 12 }, (_, i) => i + 1).map((mo) => {
-                      const monthEvs = enrichedEvents.filter((e) => e.date && Number(e.date.slice(5, 7)) === mo);
+                      const monthEvs = filteredEvents.filter((e) => e.date && Number(e.date.slice(5, 7)) === mo);
                       return (
-                        <div key={mo} className={`p-3 rounded-xl border min-h-[108px] space-y-1.5 ${ui.inset}`}>
-                          <div className="flex items-center justify-between text-[11.5px] font-mono font-black">
+                        <div key={mo} className={`p-3 rounded-xl border min-h-[112px] space-y-1.5 ${ui.inset}`}>
+                          <div className="flex items-center justify-between text-[12px] font-mono font-black">
                             <span>{mo}월</span>
-                            {monthEvs.length > 0 && <span className="text-emerald-600 dark:text-emerald-400">{monthEvs.length}</span>}
+                            {monthEvs.length > 0 && <span className="text-emerald-600 dark:text-emerald-400">{monthEvs.length}건</span>}
                           </div>
                           {monthEvs.map((ev) => (
                             <button
                               key={ev.id}
                               type="button"
-                              onClick={() => setSelectedEventId(ev.id)}
-                              className={`w-full p-2 rounded-lg border text-left text-[11px] cursor-pointer ${activeEvent?.id === ev.id ? ui.primaryBtn + ' border-transparent' : ui.card}`}
+                              onClick={() => handleSelectEventCard(ev.id)}
+                              className={`w-full p-2 rounded-lg border text-left text-[11.5px] cursor-pointer ${activeEvent?.id === ev.id ? ui.primaryBtn + ' border-transparent' : ui.card}`}
                             >
                               <div className="font-black truncate">{ev.title}</div>
-                              <div className="font-mono text-[9.5px] opacity-75 mt-0.5">{ev.date.slice(5)} · {ev.health.progress}%</div>
+                              <div className="font-mono text-[10px] font-bold opacity-85 mt-0.5">{ev.date.slice(5)} · {ev.health.progress}%</div>
                             </button>
                           ))}
                         </div>
@@ -2951,33 +3465,37 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 </section>
               )}
 
-              {/* 뷰 3: Notion 데이터베이스 표 */}
+              {/* 5. 뷰 3: 목록 표 */}
               {eventViewMode === 'table' && (
                 <section className={`rounded-2xl border overflow-hidden ${ui.card}`}>
                   <div className="overflow-x-auto">
-                    <table className="w-full text-[12px] border-collapse hp4-tabular">
+                    <table className="w-full text-[12.5px] border-collapse hp4-tabular">
                       <thead>
                         <tr className={ui.inset}>
-                          <th className="px-4 py-2.5 text-left font-black">행사명</th>
-                          <th className="px-3 py-2.5 text-center font-black">단계</th>
-                          <th className="px-3 py-2.5 text-center font-black">날짜 / D-Day</th>
-                          <th className="px-3 py-2.5 text-center font-black">총괄</th>
-                          <th className="px-3 py-2.5 text-center font-black">이슈 진행률</th>
-                          <th className="px-3 py-2.5 text-right font-black">예산 / 집행</th>
-                          <th className="px-3 py-2.5 text-center font-black">리스크</th>
+                          <th className="px-4 py-3 text-left font-black whitespace-nowrap">행사명</th>
+                          <th className="px-3 py-3 text-center font-black whitespace-nowrap">단계</th>
+                          <th className="px-3 py-3 text-center font-black whitespace-nowrap">날짜 / D-Day</th>
+                          <th className="px-3 py-3 text-center font-black whitespace-nowrap">총괄</th>
+                          <th className="px-3 py-3 text-center font-black whitespace-nowrap">진행률</th>
+                          <th className="px-3 py-3 text-right font-black whitespace-nowrap">집행 / 예산</th>
+                          <th className="px-3 py-3 text-center font-black whitespace-nowrap">리스크</th>
                         </tr>
                       </thead>
                       <tbody className={`divide-y ${isDark ? 'divide-[#232A38]' : 'divide-[#E2E6EC]'}`}>
-                        {enrichedEvents.map((ev) => (
-                          <tr key={ev.id} onClick={() => setSelectedEventId(ev.id)} className={`cursor-pointer ${activeEvent?.id === ev.id ? ui.inset : ''}`}>
-                            <td className="px-4 py-2.5 font-black">{ev.title}</td>
-                            <td className="px-3 py-2.5 text-center"><span className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${ui.softBtn}`}>{EVENT_STAGES.find((s) => s.id === ev.stage)?.short}</span></td>
-                            <td className="px-3 py-2.5 text-center font-mono text-[11px]">{ev.date} ({calcDDay(ev.date)})</td>
-                            <td className="px-3 py-2.5 text-center font-semibold">{ev.owner}</td>
-                            <td className="px-3 py-2.5 text-center font-mono font-bold">{ev.health.done}/{ev.health.total} ({ev.health.progress}%)</td>
-                            <td className="px-3 py-2.5 text-right font-mono text-[11px]">{formatKRW(ev.spent)} / {formatKRW(ev.budget)}</td>
-                            <td className="px-3 py-2.5 text-center">
-                              <span className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${ev.health.riskLevel === '위험' ? 'bg-rose-500/15 text-rose-500' : ev.health.riskLevel === '주의' ? 'bg-amber-500/15 text-amber-600' : 'bg-emerald-500/15 text-emerald-600'}`}>
+                        {filteredEvents.map((ev) => (
+                          <tr key={ev.id} onClick={() => handleSelectEventCard(ev.id)} className={`cursor-pointer transition-colors ${activeEvent?.id === ev.id ? ui.inset : ''}`}>
+                            <td className="px-4 py-3 font-black whitespace-nowrap">{ev.title}</td>
+                            <td className="px-3 py-3 text-center whitespace-nowrap">
+                              <span className={`px-2 py-0.5 rounded text-[11px] font-extrabold ${ui.softBtn}`}>
+                                {EVENT_STAGES.find((s) => s.id === ev.stage)?.short}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-center font-mono text-[11.5px] font-bold whitespace-nowrap">{ev.date} ({calcDDay(ev.date)})</td>
+                            <td className="px-3 py-3 text-center font-bold whitespace-nowrap">{ev.owner}</td>
+                            <td className="px-3 py-3 text-center font-mono font-black whitespace-nowrap">{ev.health.done}/{ev.health.total} ({ev.health.progress}%)</td>
+                            <td className="px-3 py-3 text-right font-mono text-[11.5px] font-bold whitespace-nowrap">{formatKRW(ev.spent)} / {formatKRW(ev.budget)}</td>
+                            <td className="px-3 py-3 text-center whitespace-nowrap">
+                              <span className={`px-2 py-0.5 rounded text-[11px] font-extrabold ${ev.health.riskLevel === '위험' ? 'bg-rose-600 text-white' : ev.health.riskLevel === '주의' ? 'bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300' : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'}`}>
                                 {ev.health.riskLevel}
                               </span>
                             </td>
@@ -2989,42 +3507,53 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 </section>
               )}
 
-              {/* 하단: 신규 빠른 등록(4컬럼) + 선택 행사 Confluence/Jira 상세 워크스페이스(8컬럼) */}
+              {/* 6. 하단: 새 행사 빠른 등록(4컬럼) + 선택 행사 협업 상세 워크스페이스(8컬럼) */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <form onSubmit={handleAddEvent} className={`lg:col-span-4 p-4 sm:p-5 rounded-2xl border space-y-2.5 min-w-0 ${ui.card}`}>
-                  <h3 className="text-[14px] font-black">새 행사 빠른 등록</h3>
-                  <input type="text" value={newEventForm.title} onChange={(e) => setNewEventForm((p) => ({ ...p, title: e.target.value }))} placeholder="행사명 *" className={`w-full h-9 px-3 rounded-xl text-[12.5px] font-bold border outline-none ${ui.input}`} />
+                <form onSubmit={handleAddEvent} className={`lg:col-span-4 p-4 sm:p-5 rounded-2xl border space-y-2.5 min-w-0 order-2 lg:order-1 ${ui.card}`}>
+                  <h3 className="text-[14.5px] font-black">새 행사 빠른 등록</h3>
+                  <input type="text" value={newEventForm.title} onChange={(e) => setNewEventForm((p) => ({ ...p, title: e.target.value }))} placeholder="행사명 *" className={`w-full h-10 px-3 rounded-xl text-[13px] font-bold border outline-none ${ui.input}`} />
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="date" value={newEventForm.date} onChange={(e) => setNewEventForm((p) => ({ ...p, date: e.target.value }))} className={`h-9 px-2.5 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                    <select value={newEventForm.owner} onChange={(e) => setNewEventForm((p) => ({ ...p, owner: e.target.value }))} className={`h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                    <input type="date" value={newEventForm.date} onChange={(e) => setNewEventForm((p) => ({ ...p, date: e.target.value }))} className={`h-10 px-2.5 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
+                    <select value={newEventForm.owner} onChange={(e) => setNewEventForm((p) => ({ ...p, owner: e.target.value }))} className={`h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
                       <option value="미지정">총괄 교사 선택</option>
                       {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
                     </select>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <input type="text" value={newEventForm.location} onChange={(e) => setNewEventForm((p) => ({ ...p, location: e.target.value }))} placeholder="장소" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                    <input type="number" step="10000" value={newEventForm.budget} onChange={(e) => setNewEventForm((p) => ({ ...p, budget: e.target.value }))} placeholder="예산 (원)" className={`h-9 px-3 rounded-xl text-[12px] font-mono border outline-none ${ui.input}`} />
+                    <input type="text" value={newEventForm.location} onChange={(e) => setNewEventForm((p) => ({ ...p, location: e.target.value }))} placeholder="장소" className={`h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
+                    <input type="number" step="10000" value={newEventForm.budget} onChange={(e) => setNewEventForm((p) => ({ ...p, budget: e.target.value }))} placeholder="예산 (원)" className={`h-10 px-3 rounded-xl text-[12.5px] font-mono font-bold border outline-none ${ui.input}`} />
                   </div>
-                  <button type="submit" className={`w-full h-9 rounded-xl text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>행사 등록</button>
+                  <button type="submit" className={`w-full h-10 rounded-xl text-[13px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>행사 등록</button>
                 </form>
 
                 {activeEvent ? (
-                  <section className={`lg:col-span-8 p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+                  <section ref={eventDetailRef} className={`lg:col-span-8 p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 order-1 lg:order-2 scroll-mt-4 ${ui.card}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2.5">
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono">
-                          <span className={`px-2 py-0.5 rounded font-bold ${ui.softBtn}`}>{activeEvent.category}</span>
-                          <span className="font-bold">{calcDDay(activeEvent.date)}</span>
-                          <span className={`font-bold ${activeEvent.health.riskLevel === '위험' ? 'text-rose-500' : activeEvent.health.riskLevel === '주의' ? 'text-amber-600' : 'text-emerald-600'}`}>
+                        <div className="flex items-center gap-2 flex-wrap text-[11.5px] font-mono">
+                          <span className={`px-2 py-0.5 rounded-md font-extrabold ${ui.softBtn}`}>{activeEvent.category}</span>
+                          <span className="font-black">{calcDDay(activeEvent.date)}</span>
+                          <span className={`font-extrabold ${activeEvent.health.riskLevel === '위험' ? 'text-rose-600 dark:text-rose-400' : activeEvent.health.riskLevel === '주의' ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-400'}`}>
                             리스크: {activeEvent.health.riskLevel}
                           </span>
                         </div>
-                        <h2 className="text-[18px] font-black tracking-tight mt-1">{activeEvent.title}</h2>
+                        <h2 className="text-[19px] font-black tracking-tight mt-1">{activeEvent.title}</h2>
                       </div>
 
                       <div className="flex items-center gap-1.5 flex-wrap shrink-0 whitespace-nowrap">
-                        <button type="button" onClick={() => sendEventProactiveAlertToTeachers(activeEvent)} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
-                          <Send className="w-3.5 h-3.5" /> 미완료 교사공지
+                        <button
+                          type="button"
+                          onClick={() => notifyTeacherForTask({ ev: activeEvent, shareMode: true })}
+                          className={`h-9 px-3 rounded-xl text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${ui.forestBtn}`}
+                        >
+                          <Bell className="w-3.5 h-3.5" /> 총괄 알림·공유
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => sendEventProactiveAlertToTeachers(activeEvent)}
+                          className={`h-9 px-3 rounded-xl text-[12px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
+                        >
+                          <Send className="w-3.5 h-3.5" /> 미완료 공지
                         </button>
                         <button
                           type="button"
@@ -3035,7 +3564,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                             setActiveTab('comms');
                             showToast('부모안내문 연동 완료');
                           }}
-                          className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
+                          className={`h-9 px-3 rounded-xl text-[12px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
                         >
                           <MessageSquare className="w-3.5 h-3.5" /> 부모안내
                         </button>
@@ -3046,91 +3575,161 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                             setPortal((p) => ({ ...p, events: p.events.filter((e) => e.id !== activeEvent.id) }));
                             showToast('행사 삭제 완료');
                           }}
-                          className={`w-8 h-8 rounded-lg border flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer ${ui.ghostBtn}`}
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer ${ui.ghostBtn}`}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     </div>
 
-                    {/* 상세 서브탭: Jira 이슈 트래커 / Confluence 기획서 / 예산 원장 */}
-                    <div className={`p-1 rounded-xl border inline-flex gap-1 ${ui.inset}`}>
-                      {[
-                        { id: 'issues', label: `Jira 이슈 트래커 (${activeEvent.health.done}/${activeEvent.health.total})` },
-                        { id: 'spec', label: 'Confluence 기획서 · 안전' },
-                        { id: 'budget', label: `예산 원장 (${activeEvent.health.budgetRatio}%)` }
-                      ].map((dt) => (
-                        <button key={dt.id} type="button" onClick={() => setEventDetailTab(dt.id)} className={`h-7 px-3 rounded-lg text-[11.5px] font-bold cursor-pointer ${eventDetailTab === dt.id ? ui.primaryBtn : ui.textSub}`}>
-                          {dt.label}
-                        </button>
-                      ))}
+                    {/* 모바일 가로 스크롤 대응 상세 서브탭 (이슈 · 협업댓글 · 기획서 · 예산) */}
+                    <div className="overflow-x-auto pb-0.5 hide-scrollbar">
+                      <div className={`p-1 rounded-xl border inline-flex gap-1 whitespace-nowrap ${ui.inset}`}>
+                        {[
+                          { id: 'issues', label: `이슈 트래커 (${activeEvent.health.done}/${activeEvent.health.total})` },
+                          { id: 'collab', label: `협업 · 댓글 (${(activeEvent.comments || []).length})` },
+                          { id: 'spec', label: '기획서 · 안전' },
+                          { id: 'budget', label: `예산 원장 (${activeEvent.health.budgetRatio}%)` }
+                        ].map((dt) => (
+                          <button
+                            key={dt.id}
+                            type="button"
+                            onClick={() => setEventDetailTab(dt.id)}
+                            className={`h-8 px-3 rounded-lg text-[12px] font-extrabold cursor-pointer transition-all ${
+                              eventDetailTab === dt.id ? ui.primaryBtn + ' shadow-xs' : `${isDark ? 'text-slate-300 hover:text-white' : 'text-slate-600 hover:text-slate-900'}`
+                            }`}
+                          >
+                            {dt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
-                    {/* 6-1. Jira 이슈 트래커 */}
+                    {/* 6-1. 드래그 정렬 + 담당자 원클릭 알림 지원 이슈 트래커 */}
                     {eventDetailTab === 'issues' && (
                       <div className="space-y-3">
                         <form onSubmit={handleAddIssueToEvent} className="grid grid-cols-12 gap-2">
-                          <input type="text" value={newIssueForm.title} onChange={(e) => setNewIssueForm((p) => ({ ...p, title: e.target.value }))} placeholder="새 준비 태스크 / 이슈 입력..." className={`col-span-12 sm:col-span-5 h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                          <select value={newIssueForm.priority} onChange={(e) => setNewIssueForm((p) => ({ ...p, priority: e.target.value }))} className={`col-span-4 sm:col-span-2 h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                          <input type="text" value={newIssueForm.title} onChange={(e) => setNewIssueForm((p) => ({ ...p, title: e.target.value }))} placeholder="새 준비 태스크 / 이슈 입력..." className={`col-span-12 sm:col-span-5 h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
+                          <select value={newIssueForm.priority} onChange={(e) => setNewIssueForm((p) => ({ ...p, priority: e.target.value }))} className={`col-span-4 sm:col-span-2 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
                             <option value="긴급">긴급</option>
                             <option value="높음">높음</option>
                             <option value="보통">보통</option>
                           </select>
-                          <select value={newIssueForm.assignee} onChange={(e) => setNewIssueForm((p) => ({ ...p, assignee: e.target.value }))} className={`col-span-4 sm:col-span-3 h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                          <select value={newIssueForm.assignee} onChange={(e) => setNewIssueForm((p) => ({ ...p, assignee: e.target.value }))} className={`col-span-5 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
                             <option value="미지정">담당 교사</option>
                             {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
                           </select>
-                          <button type="submit" className={`col-span-4 sm:col-span-2 h-9 rounded-xl text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>이슈 추가</button>
+                          <button type="submit" className={`col-span-3 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>추가</button>
                         </form>
 
-                        <div className="space-y-1.5">
-                          {(activeEvent.issues || []).map((iss) => (
-                            <div key={iss.id} className={`p-2.5 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 ${ui.inset}`}>
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const nextSt = iss.status === 'todo' ? 'in_progress' : iss.status === 'in_progress' ? 'done' : 'todo';
-                                    updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, status: nextSt } : x)) });
-                                  }}
-                                  className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 cursor-pointer ${
-                                    iss.status === 'done'
-                                      ? 'bg-emerald-600 text-white'
-                                      : iss.status === 'in_progress'
-                                      ? 'bg-sky-600 text-white'
-                                      : ui.softBtn
-                                  }`}
-                                >
-                                  {iss.status === 'done' ? '완료' : iss.status === 'in_progress' ? '진행' : '할일'}
-                                </button>
-                                <span className={`font-mono text-[10.5px] font-bold shrink-0 ${ui.textMuted}`}>{iss.key}</span>
-                                <span className={`text-[12.5px] font-semibold truncate ${iss.status === 'done' ? 'line-through opacity-50' : ''}`}>{iss.title}</span>
-                              </div>
+                        <div className="space-y-2">
+                          {(activeEvent.issues || []).map((iss) => {
+                            const isIssOver = dragOverIssueId === iss.id && dragIssueId !== iss.id;
+                            return (
+                              <div
+                                key={iss.id}
+                                draggable
+                                onDragStart={() => setDragIssueId(iss.id)}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  if (dragOverIssueId !== iss.id) setDragOverIssueId(iss.id);
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  handleDropIssueOrder(iss.id);
+                                }}
+                                onDragEnd={() => {
+                                  setDragIssueId('');
+                                  setDragOverIssueId('');
+                                }}
+                                className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${ui.inset} ${
+                                  isIssOver ? 'ring-2 ring-emerald-500 border-emerald-500' : ''
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                  <GripVertical className="w-4 h-4 text-slate-400 shrink-0 cursor-grab" />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const nextSt = iss.status === 'todo' ? 'in_progress' : iss.status === 'in_progress' ? 'done' : 'todo';
+                                      updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, status: nextSt } : x)) });
+                                    }}
+                                    className={`px-2.5 py-1 rounded-md text-[11px] font-black shrink-0 cursor-pointer ${
+                                      iss.status === 'done'
+                                        ? 'bg-emerald-600 text-white'
+                                        : iss.status === 'in_progress'
+                                        ? 'bg-sky-600 text-white'
+                                        : isDark
+                                        ? 'bg-slate-700 text-slate-100'
+                                        : 'bg-slate-200 text-slate-800'
+                                    }`}
+                                  >
+                                    {iss.status === 'done' ? '완료' : iss.status === 'in_progress' ? '진행' : '할일'}
+                                  </button>
+                                  <span className={`font-mono text-[11px] font-bold shrink-0 ${ui.textSub}`}>{iss.key}</span>
+                                  <span className={`text-[13px] font-bold break-keep ${iss.status === 'done' ? 'line-through opacity-50' : isDark ? 'text-white' : 'text-slate-900'}`}>
+                                    {iss.title}
+                                  </span>
+                                </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <select
-                                  value={iss.priority}
-                                  onChange={(e) => updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, priority: e.target.value } : x)) })}
-                                  className={`h-7 px-1.5 rounded text-[10.5px] font-bold border outline-none ${ui.input}`}
-                                >
-                                  <option value="긴급">긴급</option>
-                                  <option value="높음">높음</option>
-                                  <option value="보통">보통</option>
-                                </select>
-                                <select
-                                  value={iss.assignee || '미지정'}
-                                  onChange={(e) => updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, assignee: e.target.value } : x)) })}
-                                  className={`h-7 px-1.5 rounded text-[10.5px] font-bold border outline-none ${ui.input}`}
-                                >
-                                  <option value="미지정">미지정</option>
-                                  {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
-                                </select>
-                                <button type="button" onClick={() => updateEvent(activeEvent.id, { issues: activeEvent.issues.filter((x) => x.id !== iss.id) })} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                                <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap shrink-0 pl-6 sm:pl-0">
+                                  <select
+                                    value={iss.priority}
+                                    onChange={(e) => updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, priority: e.target.value } : x)) })}
+                                    className={`h-8 px-2 rounded-lg text-[11px] font-bold border outline-none ${ui.input}`}
+                                  >
+                                    <option value="긴급">긴급</option>
+                                    <option value="높음">높음</option>
+                                    <option value="보통">보통</option>
+                                  </select>
+                                  <select
+                                    value={iss.assignee || '미지정'}
+                                    onChange={(e) => {
+                                      const nextAssignee = e.target.value;
+                                      updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, assignee: nextAssignee } : x)) });
+                                      if (nextAssignee !== '미지정') {
+                                        notifyTeacherForTask({ ev: activeEvent, issue: { ...iss, assignee: nextAssignee }, targetTeacher: nextAssignee });
+                                      }
+                                    }}
+                                    className={`h-8 px-2 rounded-lg text-[11px] font-bold border outline-none ${ui.input}`}
+                                  >
+                                    <option value="미지정">미지정</option>
+                                    {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+                                  </select>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => notifyTeacherForTask({ ev: activeEvent, issue: iss, shareMode: false })}
+                                    className={`h-8 px-2 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
+                                      isDark
+                                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                                        : 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                                    }`}
+                                    title="담당 선생님께 알림 띄우기"
+                                  >
+                                    <Bell className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => notifyTeacherForTask({ ev: activeEvent, issue: iss, shareMode: true })}
+                                    className={`h-8 px-2 rounded-lg border inline-flex items-center justify-center cursor-pointer ${ui.ghostBtn}`}
+                                    title="카톡/문자로 즉시 공유"
+                                  >
+                                    <Share2 className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateEvent(activeEvent.id, { issues: activeEvent.issues.filter((x) => x.id !== iss.id) })}
+                                    className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                           {(!activeEvent.issues || activeEvent.issues.length === 0) && (
-                            <div className={`p-5 rounded-xl border border-dashed text-center text-[12px] ${ui.textSub} ${ui.border}`}>
+                            <div className={`p-5 rounded-xl border border-dashed text-center text-[12.5px] font-semibold ${ui.textSub} ${ui.border}`}>
                               등록된 태스크가 없습니다. 위 입력칸에서 준비 항목과 담당 교사를 배정하세요.
                             </div>
                           )}
@@ -3138,37 +3737,120 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                       </div>
                     )}
 
-                    {/* 6-2. Confluence 기획서 · 안전 계획 */}
+                    {/* 6-1B. 선생님 실시간 협업 · 댓글 & @멘션 알림 스레드 */}
+                    {eventDetailTab === 'collab' && (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap gap-1.5">
+                          {['준비 완료했습니다', '내일까지 마무리할게요', '물품 지원이 필요해요', '예산 확인 부탁드립니다'].map((qMsg) => (
+                            <button
+                              key={qMsg}
+                              type="button"
+                              onClick={() => handleAddEventComment(null, qMsg)}
+                              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.ghostBtn}`}
+                            >
+                              + {qMsg}
+                            </button>
+                          ))}
+                        </div>
+
+                        <form onSubmit={handleAddEventComment} className="grid grid-cols-12 gap-2">
+                          <select
+                            value={collabAuthor || teacherNames[0] || ''}
+                            onChange={(e) => setCollabAuthor(e.target.value)}
+                            className={`col-span-6 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
+                          >
+                            <option value="운영팀">작성: 운영팀</option>
+                            {teacherNames.map((nm) => <option key={nm} value={nm}>작성: {nm}</option>)}
+                          </select>
+                          <select
+                            value={collabMention}
+                            onChange={(e) => setCollabMention(e.target.value)}
+                            className={`col-span-6 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
+                          >
+                            <option value="">@알림 없음</option>
+                            {teacherNames.map((nm) => <option key={nm} value={nm}>@{nm} 알림</option>)}
+                          </select>
+                          <input
+                            type="text"
+                            value={collabText}
+                            onChange={(e) => setCollabText(e.target.value)}
+                            placeholder="진행 상황 공유 또는 선생님께 요청 남기기..."
+                            className={`col-span-9 sm:col-span-4 h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`}
+                          />
+                          <button type="submit" className={`col-span-3 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>
+                            등록
+                          </button>
+                        </form>
+
+                        <div className="space-y-2 max-h-[280px] overflow-y-auto">
+                          {(activeEvent.comments || []).map((cm) => (
+                            <div key={cm.id} className={`p-3 rounded-xl border space-y-1 ${ui.inset}`}>
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-black">{cm.author}</span>
+                                  {cm.mention && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-extrabold text-[10px]">
+                                      @{cm.mention} 알림발송
+                                    </span>
+                                  )}
+                                </div>
+                                <span className={`font-mono font-semibold ${ui.textSub}`}>{cm.createdAt}</span>
+                              </div>
+                              <div className={`text-[12.5px] font-semibold leading-relaxed ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>
+                                {cm.text}
+                              </div>
+                            </div>
+                          ))}
+                          {(!activeEvent.comments || activeEvent.comments.length === 0) && (
+                            <div className={`p-6 rounded-xl border border-dashed text-center text-[12px] font-semibold ${ui.textSub} ${ui.border}`}>
+                              아직 협업 기록이 없습니다. @알림 교사를 선택하고 메시지를 남기면 해당 선생님 알림함에 즉시 표시됩니다.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6-2. 기획서 · 안전 계획 */}
                     {eventDetailTab === 'spec' && (
                       <div className="space-y-3">
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                           <div>
-                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>날짜</label>
-                            <input type="date" value={activeEvent.date} onChange={(e) => updateEvent(activeEvent.id, { date: e.target.value })} className={`w-full h-9 px-2.5 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                            <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>날짜</label>
+                            <input type="date" value={activeEvent.date} onChange={(e) => updateEvent(activeEvent.id, { date: e.target.value })} className={`w-full h-10 px-2.5 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
                           </div>
                           <div>
-                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>시간</label>
-                            <input type="text" value={activeEvent.time} onChange={(e) => updateEvent(activeEvent.id, { time: e.target.value })} className={`w-full h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                            <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>시간</label>
+                            <input type="text" value={activeEvent.time} onChange={(e) => updateEvent(activeEvent.id, { time: e.target.value })} className={`w-full h-10 px-2.5 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
                           </div>
                           <div>
-                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>장소</label>
-                            <input type="text" value={activeEvent.location} onChange={(e) => updateEvent(activeEvent.id, { location: e.target.value })} className={`w-full h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                            <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>장소</label>
+                            <input type="text" value={activeEvent.location} onChange={(e) => updateEvent(activeEvent.id, { location: e.target.value })} className={`w-full h-10 px-2.5 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
                           </div>
                           <div>
-                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>총괄 담당</label>
-                            <select value={activeEvent.owner || '미지정'} onChange={(e) => updateEvent(activeEvent.id, { owner: e.target.value })} className={`w-full h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                            <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>총괄 담당</label>
+                            <select
+                              value={activeEvent.owner || '미지정'}
+                              onChange={(e) => {
+                                const nextOwner = e.target.value;
+                                updateEvent(activeEvent.id, { owner: nextOwner });
+                                if (nextOwner !== '미지정') {
+                                  notifyTeacherForTask({ ev: { ...activeEvent, owner: nextOwner }, targetTeacher: nextOwner });
+                                }
+                              }}
+                              className={`w-full h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
+                            >
                               <option value="미지정">미지정</option>
                               {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
                             </select>
                           </div>
                         </div>
                         <div>
-                          <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>행사 목적 · 진행 개요 (Confluence Spec)</label>
-                          <textarea rows={3} value={activeEvent.description || ''} onChange={(e) => updateEvent(activeEvent.id, { description: e.target.value })} className={`w-full p-2.5 rounded-xl text-[12px] border outline-none resize-none ${ui.input}`} />
+                          <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>행사 목적 · 진행 개요</label>
+                          <textarea rows={3} value={activeEvent.description || ''} onChange={(e) => updateEvent(activeEvent.id, { description: e.target.value })} className={`w-full p-3 rounded-xl text-[12.5px] font-medium border outline-none resize-none ${ui.input}`} />
                         </div>
                         <div>
-                          <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>안전 · 비상 대처 계획 (알레르기 · 동선 · 우천 시 대안)</label>
-                          <textarea rows={2} value={activeEvent.safetyPlan || ''} onChange={(e) => updateEvent(activeEvent.id, { safetyPlan: e.target.value })} placeholder="예: 알레르기 어린이 간식 분리, 귀가 시 보호자 직접 인계, 구급함 비치" className={`w-full p-2.5 rounded-xl text-[12px] border outline-none resize-none ${ui.input}`} />
+                          <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>안전 · 비상 대처 계획 (알레르기 · 동선 · 우천 시 대안)</label>
+                          <textarea rows={2} value={activeEvent.safetyPlan || ''} onChange={(e) => updateEvent(activeEvent.id, { safetyPlan: e.target.value })} placeholder="예: 알레르기 어린이 간식 분리, 귀가 시 보호자 직접 인계, 구급함 비치" className={`w-full p-3 rounded-xl text-[12.5px] font-medium border outline-none resize-none ${ui.input}`} />
                         </div>
                       </div>
                     )}
@@ -3178,15 +3860,15 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                       <div className="space-y-3 hp4-tabular">
                         <div className="grid grid-cols-3 gap-2">
                           <div className={`p-3 rounded-xl border ${ui.inset}`}>
-                            <div className={`text-[10.5px] font-bold ${ui.textSub}`}>총 예산</div>
+                            <div className={`text-[11px] font-bold ${ui.textSub}`}>총 예산</div>
                             <div className="text-[16px] font-mono font-black mt-0.5">{formatKRW(activeEvent.budget)}</div>
                           </div>
                           <div className={`p-3 rounded-xl border ${ui.inset}`}>
-                            <div className={`text-[10.5px] font-bold ${ui.textSub}`}>실 집행액</div>
+                            <div className={`text-[11px] font-bold ${ui.textSub}`}>실 집행액</div>
                             <div className="text-[16px] font-mono font-black mt-0.5">{formatKRW(activeEvent.spent)}</div>
                           </div>
                           <div className={`p-3 rounded-xl border ${ui.inset}`}>
-                            <div className={`text-[10.5px] font-bold ${ui.textSub}`}>잔액</div>
+                            <div className={`text-[11px] font-bold ${ui.textSub}`}>잔액</div>
                             <div className={`text-[16px] font-mono font-black mt-0.5 ${activeEvent.budget - activeEvent.spent < 0 ? 'text-rose-500' : ''}`}>
                               {formatKRW(activeEvent.budget - activeEvent.spent)}
                             </div>
@@ -3206,18 +3888,18 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                           }}
                           className="grid grid-cols-12 gap-2"
                         >
-                          <input type="text" value={newBudgetRow.item} onChange={(e) => setNewBudgetRow((p) => ({ ...p, item: e.target.value }))} placeholder="지출 항목 (예: 성탄 선물)" className={`col-span-5 h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                          <input type="number" step="1000" value={newBudgetRow.planned} onChange={(e) => setNewBudgetRow((p) => ({ ...p, planned: e.target.value }))} placeholder="계획(원)" className={`col-span-3 h-9 px-2 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                          <input type="number" step="1000" value={newBudgetRow.actual} onChange={(e) => setNewBudgetRow((p) => ({ ...p, actual: e.target.value }))} placeholder="집행(원)" className={`col-span-2 h-9 px-2 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                          <button type="submit" className={`col-span-2 h-9 rounded-xl text-[11.5px] font-bold cursor-pointer ${ui.primaryBtn}`}>추가</button>
+                          <input type="text" value={newBudgetRow.item} onChange={(e) => setNewBudgetRow((p) => ({ ...p, item: e.target.value }))} placeholder="지출 항목 (예: 성탄 선물)" className={`col-span-5 h-10 px-2.5 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
+                          <input type="number" step="1000" value={newBudgetRow.planned} onChange={(e) => setNewBudgetRow((p) => ({ ...p, planned: e.target.value }))} placeholder="계획(원)" className={`col-span-3 h-10 px-2 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
+                          <input type="number" step="1000" value={newBudgetRow.actual} onChange={(e) => setNewBudgetRow((p) => ({ ...p, actual: e.target.value }))} placeholder="집행(원)" className={`col-span-2 h-10 px-2 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
+                          <button type="submit" className={`col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>추가</button>
                         </form>
 
                         {(activeEvent.budgetItems || []).length > 0 && (
                           <div className="space-y-1.5">
                             {activeEvent.budgetItems.map((bg) => (
-                              <div key={bg.id} className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[12px] ${ui.inset}`}>
+                              <div key={bg.id} className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-[12.5px] ${ui.inset}`}>
                                 <span className="font-bold truncate">{bg.item}</span>
-                                <div className="flex items-center gap-3 font-mono text-[11.5px] shrink-0">
+                                <div className="flex items-center gap-3 font-mono text-[12px] shrink-0">
                                   <span className={ui.textSub}>계획 {formatKRW(bg.planned)}</span>
                                   <span className="font-black">집행 {formatKRW(bg.actual)}</span>
                                   <button type="button" onClick={() => updateEvent(activeEvent.id, { budgetItems: activeEvent.budgetItems.filter((x) => x.id !== bg.id) })} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
@@ -3230,10 +3912,10 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                     )}
                   </section>
                 ) : (
-                  <section className={`lg:col-span-8 p-8 rounded-2xl border text-center space-y-2 ${ui.card}`}>
+                  <section className={`lg:col-span-8 p-8 rounded-2xl border text-center space-y-2 order-1 lg:order-2 ${ui.card}`}>
                     <Calendar className={`w-8 h-8 mx-auto ${ui.textMuted}`} />
                     <h3 className="text-[15px] font-black">행사를 등록하거나 공지 텍스트를 자동 파싱하세요</h3>
-                    <p className={`text-[12px] ${ui.textSub}`}>카톡 공지나 행사 계획서를 붙여넣으면 일정·예산·Jira 태스크까지 자동 구조화됩니다.</p>
+                    <p className={`text-[12.5px] font-semibold ${ui.textSub}`}>카톡 공지나 행사 계획서를 붙여넣으면 일정·예산·준비 태스크까지 자동 구조화됩니다.</p>
                   </section>
                 )}
               </div>

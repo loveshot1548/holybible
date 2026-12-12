@@ -142,7 +142,19 @@ export function mergeExternalBirthdays(currentStudents) {
     return { changed: false, students: currentStudents };
   }
 }
+// KST(로컬) 기준 YYYY-MM-DD (UTC 시차로 주일 오전에 토요일로 밀리는 문제 방지)
+function formatLocalIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
+// 항상 '이번 주 주일(월~일 주차 기준)' 반환
+// 예: 12/07(월)~12/13(일) 접속 시 항상 '2026-12-13'
+function getThisWeekSundayIso(baseDate = new Date()) {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const diffToSunday = (7 - d.getDay()) % 7; // 일(0)->0, 월(1)->+6, ..., 토(6)->+1
+  d.setDate(d.getDate() + diffToSunday);
+  return formatLocalIso(d);
+}
 function getWeekRangeFromSunday(sundayIso) {
   const m = String(sundayIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return { rangeLabel: sundayIso || '', days: [] };
@@ -726,34 +738,40 @@ export function MobileFieldHub({
     };
   }, [open, onClose]);
 
+  const todayLocalIso = useMemo(() => formatLocalIso(new Date()), []);
+  const thisWeekSunday = useMemo(() => getThisWeekSundayIso(), []);
+  const isThisWeek = selectedDate === thisWeekSunday;
+
   const weekMeta = useMemo(() => getWeekRangeFromSunday(selectedDate), [selectedDate]);
-  const selectedMonthNum = Number(String(selectedDate || '').slice(5, 7)) || 12;
+  const selectedMonthNum =
+    Number(String(selectedDate || '').slice(5, 7)) || new Date().getMonth() + 1;
   const monthBirthdays = useMemo(
     () => getMonthBirthdayEntries(state.students, selectedMonthNum),
     [state.students, selectedMonthNum]
   );
 
+  // 연말(12/27) <-> 연초(1/3) 경계도 끊김 없이 7일 단위 이동
   const shiftSunday = useCallback(
     (delta) => {
-      const idx = yearSundays.indexOf(selectedDate);
-      if (idx < 0) return;
-      const next = yearSundays[idx + delta];
-      if (next) {
-        triggerHaptic(6);
-        setSelectedDate(next);
-      }
+      const m = String(selectedDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return;
+      const next = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta * 7);
+      const nextIso = formatLocalIso(next);
+      triggerHaptic(6);
+      setSelectedDate(nextIso);
+      setActiveDayIso(nextIso);
     },
-    [yearSundays, selectedDate, setSelectedDate]
+    [selectedDate, setSelectedDate]
   );
 
+  // KST 로컬 기준 실제 '이번 주 주일'로 정확히 점프 (연도 자동 동기화)
   const jumpToCurrentWeek = useCallback(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const closest = yearSundays.find((d) => d >= todayIso) || yearSundays[yearSundays.length - 1] || selectedDate;
+    const sunIso = getThisWeekSundayIso();
     triggerHaptic(8);
-    setSelectedDate(closest);
-    setActiveDayIso(closest);
-    onToast(`금주 주일(${closest.slice(5)}) 이동`);
-  }, [yearSundays, selectedDate, setSelectedDate, onToast]);
+    setSelectedDate(sunIso);
+    setActiveDayIso(sunIso);
+    onToast(`금주 주일(${sunIso.slice(5)}) 이동`);
+  }, [setSelectedDate, onToast]);
 
   const filteredList = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -952,7 +970,13 @@ export function MobileFieldHub({
                     <button type="button" onClick={() => setShowWeekStrip((v) => !v)} className={`h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer ${softBtn}`}>
                       {showWeekStrip ? '접기' : '달력'}
                     </button>
-                    <button type="button" onClick={jumpToCurrentWeek} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${primaryInkBtn}`}>
+                    <button
+                      type="button"
+                      onClick={jumpToCurrentWeek}
+                      className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                        isThisWeek ? primaryInkBtn : softBtn
+                      }`}
+                    >
                       금주
                     </button>
                   </div>
@@ -962,17 +986,21 @@ export function MobileFieldHub({
                   <div className="grid grid-cols-7 gap-1 pt-0.5">
                     {weekMeta.days.map((d) => {
                       const isSel = activeDayIso === d.iso;
+                      const isToday = d.iso === todayLocalIso;
                       return (
                         <button
                           key={d.iso}
                           type="button"
                           onClick={() => { triggerHaptic(5); setActiveDayIso(d.iso); }}
-                          className={`py-1.5 rounded-lg flex flex-col items-center justify-center leading-tight cursor-pointer ${
+                          className={`py-1.5 rounded-lg flex flex-col items-center justify-center leading-tight cursor-pointer relative ${
                             isSel ? primaryInkBtn : softBtn
                           }`}
                         >
                           <span className={`text-[9.5px] font-semibold ${isSel ? 'opacity-75' : d.isSunday ? 'text-rose-500' : mutedText}`}>{d.dow}</span>
                           <span className="text-[11.5px] font-mono font-bold tabular-nums mt-0.5">{d.dayNum}</span>
+                          {isToday && (
+                            <span className={`w-1 h-1 rounded-full mt-0.5 ${isSel ? 'bg-emerald-400' : 'bg-emerald-500'}`} />
+                          )}
                         </button>
                       );
                     })}

@@ -80,6 +80,7 @@ const TABS = [
 // =====================================================================
 // 2. 날짜 · 포맷 · 초기 데이터 생성 유틸리티
 // =====================================================================
+// KST(로컬) 기준 YYYY-MM-DD (toISOString UTC 9시간 시차 밀림 방지)
 function getSundaysOfYear(year) {
   const res = [];
   const d = new Date(year, 0, 1);
@@ -92,6 +93,17 @@ function getSundaysOfYear(year) {
     d.setDate(d.getDate() + 7);
   }
   return res;
+}
+function formatLocalIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// 항상 '이번 주 주일' 반환 (월~일 기준: 월~토 -> 다가오는 이번 주일, 일 -> 오늘)
+function getThisWeekSundayIso(baseDate = new Date()) {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const diffToSunday = (7 - d.getDay()) % 7; // 일(0)->0, 월(1)->+6, ..., 토(6)->+1
+  d.setDate(d.getDate() + diffToSunday);
+  return formatLocalIso(d);
 }
 
 function formatKoreanDate(iso) {
@@ -943,8 +955,9 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
 
   const [state, setState] = useState(loadState);
   const [activeTab, setActiveTab] = useState('weekly');
-  const [selectedYear, setSelectedYear] = useState(2026);
-  const [selectedDate, setSelectedDate] = useState('2026-12-06');
+  const thisWeekSunday = useMemo(() => getThisWeekSundayIso(), []);
+  const [selectedYear, setSelectedYear] = useState(() => Number(getThisWeekSundayIso().slice(0, 4)));
+  const [selectedDate, setSelectedDate] = useState(() => getThisWeekSundayIso());
 
   const [padRole, setPadRole] = useState('students');
   const [classFilter, setClassFilter] = useState('전체');
@@ -987,9 +1000,9 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
   });
 
   const [matrixScope, setMatrixScope] = useState('students');
-  const [matrixMonth, setMatrixMonth] = useState(12);
+  const [matrixMonth, setMatrixMonth] = useState(() => Number(getThisWeekSundayIso().slice(5, 7)));
   const [reportScope, setReportScope] = useState('weekly');
-  const [reportMonth, setReportMonth] = useState(11);
+  const [reportMonth, setReportMonth] = useState(() => Number(getThisWeekSundayIso().slice(5, 7)));
 
   const [showRosterModal, setShowRosterModal] = useState(false);
   const [detailTarget, setDetailTarget] = useState(null);
@@ -1024,14 +1037,74 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
       return next;
     });
   };
+  
+  // KST(로컬) 기준 YYYY-MM-DD 포맷 (toISOString UTC 9시간 밀림 방지)
+function formatLocalIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+// YYYY-MM-DD 안전 파싱 (로컬 자정 기준)
+function parseLocalIso(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return new Date();
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+// 항상 '이번 주 주일(월~일 기준)' 반환
+// 예: 12/07(월)~12/13(일) 어느 날 열어도 -> '2026-12-13'
+function getThisWeekSundayIso(baseDate = new Date()) {
+  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
+  const diffToSunday = (7 - d.getDay()) % 7; // 일(0)->0, 월(1)->+6, ..., 토(6)->+1
+  d.setDate(d.getDate() + diffToSunday);
+  return formatLocalIso(d);
+}
+
+// 해당 연도의 52~53주 전체 주일 배열 (미래 주일 포함 · 로컬 기준)
+function getAllSundaysOfYear(year) {
+  const out = [];
+  const d = new Date(Number(year), 0, 1);
+  while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
+  while (d.getFullYear() === Number(year)) {
+    out.push(formatLocalIso(d));
+    d.setDate(d.getDate() + 7);
+  }
+  return out;
+}
+
+// 모바일 헤더용 월~일 범위 문자열 ('2026-12-13' -> '12.07 ~ 12.13')
+function formatMonToSunRange(sundayIso) {
+  const sun = parseLocalIso(sundayIso);
+  const mon = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 6);
+  const f = (dt) => `${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')}`;
+  return `${f(mon)} ~ ${f(sun)}`;
+}
 
   const yearSundays = useMemo(() => getSundaysOfYear(selectedYear), [selectedYear]);
+  const isThisWeek = selectedDate === thisWeekSunday;
+
+  const handleSelectDate = useCallback((nextIso) => {
+    if (!nextIso) return;
+    const y = Number(String(nextIso).slice(0, 4));
+    if (y && y !== selectedYear) setSelectedYear(y);
+    setSelectedDate(nextIso);
+  }, [selectedYear]);
+
+  const jumpToThisWeek = useCallback(() => {
+    const sun = getThisWeekSundayIso();
+    setSelectedYear(Number(sun.slice(0, 4)));
+    setSelectedDate(sun);
+  }, []);
 
   useEffect(() => {
     if (!yearSundays.includes(selectedDate)) {
-      const m = selectedDate.slice(5, 7);
-      const match = yearSundays.find((d) => d.slice(5, 7) === m) || yearSundays[0];
-      if (match) setSelectedDate(match);
+      const curSun = getThisWeekSundayIso();
+      if (yearSundays.includes(curSun)) {
+        setSelectedDate(curSun);
+      } else {
+        const m = selectedDate.slice(5, 7);
+        const match = yearSundays.find((d) => d.slice(5, 7) === m) || yearSundays[0];
+        if (match) setSelectedDate(match);
+      }
     }
   }, [yearSundays, selectedDate]);
 
@@ -1337,10 +1410,10 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
   const selectedWeekSummary = analytics.weekMap[selectedDate] || { sP: 0, sA: 0, tP: 0, tA: 0, sRate: 0, tRate: 0, offering: 0, specialTotal: 0, newFriendsCount: 0 };
 
   const shiftSunday = (delta) => {
-    const idx = yearSundays.indexOf(selectedDate);
-    if (idx < 0) return;
-    const nextIdx = idx + delta;
-    if (nextIdx >= 0 && nextIdx < yearSundays.length) setSelectedDate(yearSundays[nextIdx]);
+    const m = String(selectedDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + delta * 7);
+    handleSelectDate(formatLocalIso(d));
   };
 
   const handleExportCsv = () => {
@@ -1702,6 +1775,34 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
                   {/* Row 1: 주일 선택 + 당일 실시간 핵심 지표 칩 */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1 flex-1 sm:flex-initial">
+                      <div className="flex items-center gap-1 flex-1 sm:flex-initial">
+                      <button type="button" onClick={() => shiftSunday(-1)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="지난 주일">
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <select value={selectedDate} onChange={(e) => handleSelectDate(e.target.value)} className={`flex-1 sm:flex-initial px-2.5 h-8 rounded-lg text-[12.5px] font-black font-mono border outline-none cursor-pointer ${ui.input}`}>
+                        {yearSundays.map((iso) => {
+                          const w = analytics.weekMap[iso];
+                          const isCur = iso === thisWeekSunday;
+                          return (
+                            <option key={iso} value={iso}>
+                              {iso} ({Number(iso.slice(5, 7))}월 {Number(iso.slice(8, 10))}일){isCur ? ' · 이번 주' : ''}{w?.hasData ? ` · ${w.sP}명` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button type="button" onClick={() => shiftSunday(1)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="다음 주일">
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={jumpToThisWeek}
+                        className={`h-8 px-2.5 rounded-lg text-[11.5px] font-black border shrink-0 cursor-pointer ${
+                          isThisWeek ? ui.accentBtn + ' border-transparent' : ui.ghostBtn
+                        }`}
+                      >
+                        금주
+                      </button>
+                    </div>
                       <button type="button" onClick={() => shiftSunday(-1)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="지난 주일">
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -2587,7 +2688,7 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
         state={state}
         setState={setState}
         selectedDate={selectedDate}
-        setSelectedDate={setSelectedDate}
+        setSelectedDate={handleSelectDate}
         yearSundays={yearSundays}
         analytics={analytics}
         selectedWeekSummary={selectedWeekSummary}
