@@ -3311,8 +3311,10 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
         return <HaesungPlatform initialModule="curriculum" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
       case 'haesungComms':
         return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+      case 'haesungArt':
+        return <HaesungPlatform initialModule="art" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
       case 'haesungOps':
-        return <HaesungPlatform initialModule="events" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return <HaesungPlatform initialModule="people" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
 
       case 'sermonArchiveAdvanced':
         return (
@@ -4068,7 +4070,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'trainingCurriculum',
               'trainingSubPages',
               'QTArchiveDetail',
-              'haesungPlatform', 'haesungCurriculum', 'haesungComms', 'haesungOps',
+              'haesungPlatform', 'haesungCurriculum', 'haesungComms', 'haesungOps', 'haesungArt',
               'interlinear_kids',
               'kindergartenAttendance',
               'directChannel',

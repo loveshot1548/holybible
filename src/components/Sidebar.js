@@ -88,12 +88,13 @@ export const MENU_GROUPS = [
     subtitle: '미디어·해성',
     items: [
       { id: 'reelsStudio', sketch: 'microphone', icon: Layers, label: 'Reels Studio (Pro)' },
-      { id: 'haesungPlatform', sketch: 'compass', icon: Sparkles, label: '해성유치부 AI 허브' },
+      { id: 'haesungPlatform', sketch: 'compass', icon: Sparkles, label: '해성유치부 포탈' },
       { id: 'juboStudio', sketch: 'workbook', icon: BookOpen, label: '주보 스튜디오' },
       { id: 'kindergartenAttendance', sketch: 'tracker', icon: ClipboardList, label: '유치부 출석부' },
       { id: 'haesungCurriculum', sketch: 'curriculum', icon: BookOpen, label: '하나바이블 공과' },
-      { id: 'haesungComms', sketch: 'board', icon: MessageCircle, label: '교사STT·부모안내·QR' },
-      { id: 'haesungOps', sketch: 'cell', icon: Users, label: '교사·행사 관리' }
+      { id: 'haesungComms', sketch: 'board', icon: MessageCircle, label: '교사STT·부모·QR' },
+      { id: 'haesungArt', sketch: 'note', icon: PenLine, label: '시각자료·작화' },
+      { id: 'haesungOps', sketch: 'cell', icon: Users, label: '교사·달란트·행사' }
     ]
   }
 ];

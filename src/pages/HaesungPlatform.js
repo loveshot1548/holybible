@@ -1,7 +1,10 @@
 // src/pages/HaesungPlatform.js
-// 해성유치부 통합 운영 플랫폼 v2 (하나바이블 공과·영상·자료실 · 교사공지 녹음 STT 요약 · 부모안내 · ISO QR · 교사·행사)
-// - 여름성경학교/포스터/감사카드 제거 · 실무 핵심 5대 모듈 고밀도 압축
-// - 다크/라이트/iOS Safari 다크모드 완벽 대응 · 줄 늘어남/가로 넘침 원천 차단 · 이모지 0개
+// 해성유치부 통합 운영 포탈 v4 (Ultra-Precision Edition)
+// - 하나바이블 공과 유튜브 공식 카탈로그 자동 매핑 + 유튜브 URL 실시간 파싱(oEmbed/AI) + 준비물·4단계 자동 기록
+// - 교사 직분(전도사/목사/장로/권사/집사) · 부서직책(부장/부감/총무/회계/서기/찬양/미디어) 마스터 등록·수정 및 출석부 양방향 동기화
+// - ISO 정식 QR 허브 정밀화 (중복제거 · 임시링크 진단 · 주보 QR 인라인 수정 · 확대 스캔 테스트 · 라벨 카드 PNG)
+// - 교사 공지 STT 초고도화 (연속 자동재연결 · 일시정지 · 라이브 구간태그 · 실명/도메인 교정 · 카톡/액션테이블/주보2줄 3단 요약)
+// - 연간 행사 Notion(표/타임라인) · Confluence(기획서/안전/예산) · Jira(칸반/이슈트래커/능동리스크대응/텍스트파싱) 워크스페이스
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -30,6 +33,7 @@ import {
   Mic,
   Square,
   Play,
+  Pause,
   Video,
   FileText,
   Paperclip,
@@ -39,530 +43,166 @@ import {
   ChevronRight,
   Link2,
   ListChecks,
-  Volume2
+  Volume2,
+  Settings,
+  Image as ImageIcon,
+  HeartHandshake,
+  Phone,
+  Database,
+  KeyRound,
+  ArrowRight,
+  AlertTriangle,
+  Sparkles,
+  Maximize2,
+  Edit3,
+  Columns,
+  Table as TableIcon,
+  GanttChart,
+  ShieldAlert,
+  Tag
 } from 'lucide-react';
 import { RealScannableQr } from '../components/JuboModularEngine';
+import {
+  ATT_KEY,
+  ATT_LEGACY_KEY,
+  JUBO_KEY,
+  JUBO_MODULAR_KEY,
+  SHARED_BIRTHDAYS_KEY,
+  HANA_PRESETS_KEY,
+  GEMINI_KEY_STORAGE,
+  PLATFORM_KEY,
+  PLATFORM_LEGACY_V3,
+  PLATFORM_LEGACY_V2,
+  SYNC_EVENT,
+  ENV_GEMINI_KEY,
+  DB_STORES,
+  ART_PRESETS,
+  DEFAULT_CHURCH_TITLES,
+  DEFAULT_DEPT_POSITIONS,
+  DEFAULT_CLASSES,
+  OFFICIAL_HANA_CATALOG,
+  EVENT_STAGES,
+  loadJsonSafe,
+  saveJsonSafe,
+  broadcastHaesungSync,
+  savePortalBlob,
+  loadPortalBlob,
+  deletePortalBlob,
+  pushArtToJuboStudio,
+  autoMapLessonWithCatalog,
+  parseYoutubeLessonUrl,
+  formatTeacherDisplayRole,
+  formatKRW,
+  formatBytes,
+  formatDuration,
+  calcDDay,
+  getNextSundayInfo,
+  extractYoutubeId,
+  validateQrUrl,
+  downloadSvgElementAsPng,
+  computeLiveTelemetry,
+  appendTalentToAttendance,
+  appendNewsToJuboStudio,
+  refineKoreanChurchTranscript,
+  analyzeTeacherSttLocally,
+  analyzeTeacherSttWithGemini,
+  transcribeAndAnalyzeAudioWithGemini,
+  polishNoticeTextWithGemini,
+  normalizeEventItem,
+  evaluateEventHealth,
+  parseEventFromRawTextLocally,
+  parseEventFromRawTextWithGemini,
+  composeArtPrompt,
+  generateNanoBananaImage,
+  AttendanceOfferingSvgChart,
+  ClassBreakdownChart
+} from '../components/HaesungPortalCore';
 
-// =====================================================================
-// 1. 공용 스토리지 키 & IndexedDB (학습자료 파일 영구 보관)
-// =====================================================================
-const ATT_KEY = 'haesung_kindergarten_attendance_v2';
-const JUBO_KEY = 'haesung_jubo_studio_v1';
-const HANA_PRESETS_KEY = 'haesung_hana6_presets_v1';
-const GEMINI_KEY_STORAGE = 'haesung_jubo_gemini_key_v1';
-const PLATFORM_KEY = 'haesung_ai_platform_v2';
-const LEGACY_PLATFORM_KEY = 'haesung_ai_platform_v1';
-const SYNC_EVENT = 'haesung:attendance-updated';
-
-const ENV_GEMINI_KEY =
-  (typeof process !== 'undefined' && process.env && (process.env.REACT_APP_GEMINI_API_KEY || process.env.REACT_APP_GOOGLE_API_KEY)) ||
-  '';
-
-const MATERIALS_DB = 'haesung_lesson_materials_db_v1';
-const MATERIALS_STORE = 'files';
-
-function openMaterialsDb() {
-  return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') return reject(new Error('No IDB'));
-    const req = indexedDB.open(MATERIALS_DB, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(MATERIALS_STORE)) {
-        req.result.createObjectStore(MATERIALS_STORE);
-      }
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function saveMaterialBlob(id, dataUrl) {
-  try {
-    const db = await openMaterialsDb();
-    await new Promise((res, rej) => {
-      const tx = db.transaction(MATERIALS_STORE, 'readwrite');
-      tx.objectStore(MATERIALS_STORE).put(dataUrl, id);
-      tx.oncomplete = res;
-      tx.onerror = () => rej(tx.error);
-    });
-  } catch (_) {}
-}
-
-async function loadMaterialBlob(id) {
-  try {
-    const db = await openMaterialsDb();
-    return await new Promise((res) => {
-      const tx = db.transaction(MATERIALS_STORE, 'readonly');
-      const req = tx.objectStore(MATERIALS_STORE).get(id);
-      req.onsuccess = () => res(req.result || '');
-      req.onerror = () => res('');
-    });
-  } catch (_) {
-    return '';
-  }
-}
-
-async function deleteMaterialBlob(id) {
-  try {
-    const db = await openMaterialsDb();
-    await new Promise((res) => {
-      const tx = db.transaction(MATERIALS_STORE, 'readwrite');
-      tx.objectStore(MATERIALS_STORE).delete(id);
-      tx.oncomplete = res;
-      tx.onerror = res;
-    });
-  } catch (_) {}
-}
-
-// =====================================================================
-// 2. 유튜브 ID 파서 & 오디오 STT / AI 요약 엔진
-// =====================================================================
-function extractYoutubeId(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return '';
-  if (/^[\w-]{11}$/.test(s)) return s;
-  const patterns = [
-    /(?:youtube\.com\/watch\?[^#]*v=)([\w-]{11})/,
-    /(?:youtu\.be\/)([\w-]{11})/,
-    /(?:youtube\.com\/embed\/)([\w-]{11})/,
-    /(?:youtube\.com\/shorts\/)([\w-]{11})/,
-    /(?:youtube\.com\/live\/)([\w-]{11})/
-  ];
-  for (let i = 0; i < patterns.length; i++) {
-    const m = s.match(patterns[i]);
-    if (m && m[1]) return m[1];
-  }
-  return '';
-}
-
-function formatBytes(bytes) {
-  const n = Number(bytes) || 0;
-  if (n < 1024) return `${n}B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
-}
-
-function formatDuration(sec) {
-  const s = Math.max(0, Math.floor(sec));
-  const mm = String(Math.floor(s / 60)).padStart(2, '0');
-  const ss = String(s % 60).padStart(2, '0');
-  return `${mm}:${ss}`;
-}
-
-// 무비용 로컬 한국어 STT 회의록 -> 교사 공지 구조화 요약 엔진
-function summarizeTeacherTranscriptLocally(transcript, context) {
-  const raw = String(transcript || '').trim();
-  if (!raw) return '';
-  const sentences = raw
-    .split(/(?<=[.?!요다])\s+|\n+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 2);
-
-  const schedule = [];
-  const tasks = [];
-  const care = [];
-  const general = [];
-
-  sentences.forEach((line) => {
-    if (/\d{1,2}시|\d{1,2}분|오전|오후|주일|토요일|금요일|월례회|기도회|리허설|모임|일정|날짜|\d{1,2}월|\d{1,2}일/.test(line)) {
-      schedule.push(line);
-    } else if (/준비|챙겨|가져|당번|기도|찬양|사회|헌금|청소|간식|자료|놀이북|영상|출력|인쇄|확인|담당/.test(line)) {
-      tasks.push(line);
-    } else if (/결석|심방|새친구|생일|아프|감기|기도제목|안부|연락|축하/.test(line)) {
-      care.push(line);
-    } else {
-      general.push(line);
-    }
-  });
-
-  const blocks = [`[해성유치부 교사 공지 요약]`, `기준일: ${context.dateStr}`];
-  if (general.length > 0) {
-    blocks.push('', '1. 핵심 전달사항', ...general.map((g) => `- ${g}`));
-  }
-  if (schedule.length > 0) {
-    blocks.push('', '2. 일정 · 시간 안내', ...schedule.map((s) => `- ${s}`));
-  }
-  if (tasks.length > 0) {
-    blocks.push('', '3. 준비물 · 당번 체크', ...tasks.map((t) => `- ${t}`));
-  }
-  if (care.length > 0) {
-    blocks.push('', '4. 심방 · 생일 · 기도제목', ...care.map((c) => `- ${c}`));
-  }
-  if (general.length === 0 && schedule.length === 0 && tasks.length === 0 && care.length === 0) {
-    blocks.push('', '1. 전달 내용', `- ${raw}`);
-  }
-  blocks.push('', '확인하신 선생님께서는 댓글로 체크 부탁드립니다.');
-  return blocks.join('\n');
-}
-
-// Gemini 2.5 Flash 텍스트 정밀 요약 (STT 원문 -> 교사 공지)
-async function summarizeTranscriptWithGemini(apiKey, transcript, context) {
-  if (!apiKey) throw new Error('Gemini API 키가 없습니다. 로컬 요약으로 대체하거나 키를 등록해 주세요.');
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: `당신은 한국 교회 유치부 운영 디렉터입니다. 아래 교사 녹음(STT) 원문을 카카오톡 교사 단톡방에 바로 올릴 수 있도록 군더더기 없이 간결하고 정확하게 구조화 요약하세요.
-규칙:
-- 이모지, 마크다운(**, ##) 절대 사용 금지
-- 누락 없이 [핵심 공지 / 일정·시간 / 준비물·당번 / 심방·기도제목] 중 해당하는 항목만 번호 목록으로 정리
-- 구어체·반복어를 자연스러운 서면 공지체로 정돈
-- 기준 주일: ${context.dateStr}, 금주 설교: ${context.sermonTitle}
-
-[녹음 원문]
-${transcript}`
-              }
-            ]
-          }
-        ],
-        generationConfig: { temperature: 0.3 }
-      })
-    }
-  );
-  if (!resp.ok) throw new Error('AI 요약 호출에 실패했습니다.');
-  const json = await resp.json();
-  const out = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  if (!out.trim()) throw new Error('AI 응답이 비어 있습니다.');
-  return out.trim();
-}
-
-// Gemini 2.5 Flash 오디오 파일/녹음본 직접 STT + 요약 (iOS Safari 완벽 백업)
-async function transcribeAudioWithGemini(apiKey, audioBlob, context) {
-  if (!apiKey) throw new Error('오디오 파일 자동 STT는 Gemini API 키가 필요합니다.');
-  const base64 = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const str = String(reader.result || '');
-      const idx = str.indexOf(',');
-      resolve(idx >= 0 ? str.slice(idx + 1) : str);
-    };
-    reader.onerror = () => reject(new Error('오디오 읽기 실패'));
-    reader.readAsDataURL(audioBlob);
-  });
-
-  const mimeType = audioBlob.type && audioBlob.type.startsWith('audio/') ? audioBlob.type : 'audio/webm';
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { inlineData: { mimeType, data: base64 } },
-              {
-                text: `이 한국어 음성 녹음을 정확히 텍스트로 받아쓰기(STT)한 뒤, 해성유치부 교사 단톡방 공지용으로 구조화 요약해 주세요.
-반드시 아래 JSON 형식으로만 답하세요(마크다운 금지, 이모지 금지):
-{"transcript":"받아쓴 전체 원문","summary":"[해성유치부 교사 공지 요약]\\n기준일: ${context.dateStr}\\n..."}`
-              }
-            ]
-          }
-        ],
-        generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
-      })
-    }
-  );
-  if (!resp.ok) throw new Error('오디오 STT 요청 실패 (파일 크기 15MB 이하 권장)');
-  const json = await resp.json();
-  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  const parsed = JSON.parse(rawText.replace(/```json|```/g, '').trim());
-  return {
-    transcript: String(parsed.transcript || '').trim(),
-    summary: String(parsed.summary || '').trim()
-  };
-}
-
-async function polishTextWithGemini(apiKey, rawText, toneGuide) {
-  if (!apiKey) throw new Error('Gemini API 키가 등록되어 있지 않습니다.');
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: `당신은 한국 교회 유치부 전문 디렉터입니다. 아래 글을 ${toneGuide} 톤으로 간결하고 정중하게 다듬어 주세요. 이모지와 마크다운(**)은 절대 사용하지 말고 순수 텍스트로 출력하세요.\n\n${rawText}`
-              }
-            ]
-          }
-        ],
-        generationConfig: { temperature: 0.4 }
-      })
-    }
-  );
-  if (!resp.ok) throw new Error('AI 다듬기 호출 실패');
-  const json = await resp.json();
-  const out = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  if (!out.trim()) throw new Error('응답이 비어 있습니다.');
-  return out.trim();
-}
-
-// =====================================================================
-// 3. 총회교육개발원 하나바이블 6과정 실제 유튜브 구조 반영 공과 시드
-//    (공과시연영상 · 성경스토리 · 단원송 · 단원챈트 + 5단계 진행 구조)
-// =====================================================================
 const VIDEO_CATEGORY_OPTIONS = ['공과시연', '성경스토리', '단원송(찬양)', '단원 챈트', '교사 참고'];
 
-const DEFAULT_CURRICULUM = [
-  {
-    id: 'hana_6_43',
-    course: '6과정 2학기',
-    unit: '12단원',
-    lesson: '43과',
-    date: '2026-12-13',
-    title: '모두가 행복한 세상을 만들어요',
-    bigIdea: '하나님은 도움이 필요한 이웃을 사랑으로 돌보시며, 우리도 사랑을 행동으로 보여주길 원하세요.',
-    verse: '호세아 6장 1절',
-    chant: '오라 우리가 여호와께로 돌아가자 (호세아 6장 1절)',
-    song: '샬롬을 보여줄래요',
-    materials: '43과 교회용 놀이북, 43과 교사용 도움자료, 풀(양면테이프), 찍찍이(까슬이·보슬이)',
-    status: '진행중',
-    keyPoints: [
-      '그림 속 외롭고 아프고 약한 이웃을 함께 찾으며 하나님의 돌보심을 이해한다.',
-      '도움 카드(응원해, 같이 놀자, 기도할게, 함께 나눌게)를 사랑손 바구니에 담아본다.',
-      '이웃을 돕는 작은 실천이 곧 하나님을 사랑하는 일임을 고백하고 기도한다.'
-    ],
-    steps: {
-      intro: '말씀안경 착! 생각 쑥쑥 — 그림 속 도움이 필요한 이웃을 살펴보고 하나님의 마음을 나눠요.',
-      activity: '사랑손 바구니 도안을 선 따라 접고 손잡이를 붙여 도움 카드를 넣어요.',
-      apply: '바구니에서 도움 카드를 뽑아 외로운 친구·아픈 이웃을 도울 방법을 이야기해요.',
-      prayer: '하나님 아버지, 주변에 도움이 필요한 이웃을 잘 살피고 사랑으로 돌보는 어린이가 되게 해주세요. 아멘.'
-    },
-    videos: [
-      { id: 'v_43_demo', category: '공과시연', title: '12단원 43과 유치부 공과시연영상', url: 'https://www.youtube.com/watch?v=TdAD-SOzrkA' },
-      { id: 'v_43_story', category: '성경스토리', title: '12단원 43과 영유아유치부 성경스토리', url: 'https://www.youtube.com/watch?v=WaY_E8yCxAY' },
-      { id: 'v_12_song', category: '단원송(찬양)', title: '12단원송 - 샬롬을 보여줄래요', url: 'https://www.youtube.com/watch?v=GY3Lw_y24i4' },
-      { id: 'v_12_chant', category: '단원 챈트', title: '12단원 챈트 [호세아 6장 1절]', url: 'https://www.youtube.com/watch?v=kvt_IYQ8oXE' }
-    ],
-    attachments: [],
-    externalLinks: [{ id: 'ext_1', label: '총회교육.com 공과 자료실', url: 'http://총회교육.com' }]
-  },
-  {
-    id: 'hana_6_42',
-    course: '6과정 2학기',
-    unit: '12단원',
-    lesson: '42과',
-    date: '2026-12-06',
-    title: '하나님의 샬롬을 전해요',
-    bigIdea: '예수님 안에서 참된 평화(샬롬)를 누리고 가정과 친구에게 전해요.',
-    verse: '예레미야 29장 11절',
-    chant: '오라 우리가 여호와께로 돌아가자 (호세아 6장 1절)',
-    song: '샬롬을 보여줄래요',
-    materials: '42과 교회용 놀이북, 교사용 도움자료, 색연필, 풀',
-    status: '완료',
-    keyPoints: [
-      '하나님이 주시는 참된 평안(샬롬)이 무엇인지 성경 스토리로 이해한다.',
-      '가정과 유치부 친구들에게 평화의 인사를 나누는 연습을 한다.',
-      '주중 가정 연계 활동을 통해 가족과 함께 감사 기도를 드린다.'
-    ],
-    steps: {
-      intro: '마음이 불안하거나 속상했던 경험을 나누고 평안을 주시는 하나님을 소개해요.',
-      activity: '42과 놀이북 스티커와 만들기 활동을 진행하며 핵심 문장을 반복해요.',
-      apply: '옆 친구 손을 잡고 "예수님의 평안(샬롬)을 전해줄게"라고 인사해요.',
-      prayer: '평화의 왕 예수님, 우리 마음과 가정에 참된 샬롬을 가득 채워주세요. 아멘.'
-    },
-    videos: [
-      { id: 'v_42_story', category: '성경스토리', title: '12단원 42과 영유아유치부 성경스토리', url: 'https://www.youtube.com/watch?v=eeCVgd0lFhM' },
-      { id: 'v_12_song2', category: '단원송(찬양)', title: '12단원송 - 샬롬을 보여줄래요', url: 'https://www.youtube.com/watch?v=GY3Lw_y24i4' },
-      { id: 'v_12_chant2', category: '단원 챈트', title: '12단원 챈트 [호세아 6장 1절]', url: 'https://www.youtube.com/watch?v=kvt_IYQ8oXE' }
-    ],
-    attachments: [],
-    externalLinks: []
-  },
-  {
-    id: 'hana_6_44',
-    course: '6과정 2학기',
-    unit: '12단원',
-    lesson: '44과',
-    date: '2026-12-20',
-    title: '하나님께로 돌아가요 (12단원 마무리)',
-    bigIdea: '언제나 우리를 기다리시는 하나님께 기쁨으로 나아가 예배해요.',
-    verse: '호세아 6장 1절',
-    chant: '오라 우리가 여호와께로 돌아가자 (호세아 6장 1절)',
-    song: '샬롬을 보여줄래요',
-    materials: '44과 교회용 놀이북, 성탄 발표회 큐시트, 달란트 스티커',
-    status: '예정',
-    keyPoints: [
-      '12단원 전체 핵심 말씀과 호세아 6장 1절 챈트를 함께 복습한다.',
-      '성경 스토리 영상을 시청하며 하나님께 돌아가는 기쁨을 배운다.',
-      '가정에서 한 주간 실천할 감사와 사랑의 약속을 정한다.'
-    ],
-    steps: {
-      intro: '12단원 챈트와 단원송을 함께 부르며 지난 시간 배운 말씀을 떠올려요.',
-      activity: '44과 놀이북 활동으로 단원 핵심 내용을 정리해요.',
-      apply: '이번 주 가족과 함께 실천할 사랑의 미션 1가지를 정해요.',
-      prayer: '언제나 우리를 사랑하시는 하나님, 매일 말씀 따라 살아가는 어린이가 되게 해주세요. 아멘.'
-    },
-    videos: [
-      { id: 'v_44_story', category: '성경스토리', title: '12단원 44과 영유아유치부 성경스토리', url: 'https://www.youtube.com/watch?v=BxhN-MB-3tI' },
-      { id: 'v_12_chant3', category: '단원 챈트', title: '12단원 챈트 [호세아 6장 1절]', url: 'https://www.youtube.com/watch?v=kvt_IYQ8oXE' }
-    ],
-    attachments: [],
-    externalLinks: []
-  }
-];
-
-const DEFAULT_EVENTS = [
-  {
-    id: 'ev_1',
-    title: '2026 해성유치부 성탄 감사 발표회',
-    category: '절기행사',
-    date: '2026-12-20',
-    time: '오후 2시 00분',
-    location: '해성교회 본당 (3층)',
-    budget: 350000,
-    spent: 180000,
-    status: '준비중',
-    description: '아기 예수님 탄생을 축하하며 유치부 어린이들이 준비한 찬양과 율동 발표회입니다.',
-    checklist: [
-      { id: 'c1', text: '발표회 찬양·율동 음원 및 MR 최종 점검', done: true },
-      { id: 'c2', text: '어린이 의상 사이즈 확인 및 소품 준비', done: true },
-      { id: 'c3', text: '성탄 선물 및 간식 30세트 발주', done: false },
-      { id: 'c4', text: '부모님 초청 안내문 발송', done: false }
-    ]
-  },
-  {
-    id: 'ev_2',
-    title: '유치부 주일학교 수료예배 & 진급식',
-    category: '정기행사',
-    date: '2026-12-27',
-    time: '오전 10시 50분',
-    location: '2층 유치부실',
-    budget: 200000,
-    spent: 0,
-    status: '기획중',
-    description: '한 해 동안 믿음 안에서 자란 유치부 어린이들을 축복하고 유년부 진급을 축하합니다.',
-    checklist: [
-      { id: 'c1', text: '수료증 및 개근상 명단 확정 (출석부 연동)', done: false },
-      { id: 'c2', text: '연간 활동 하이라이트 영상 편집', done: false }
-    ]
-  },
-  {
-    id: 'ev_3',
-    title: '상반기 유치부 달란트 시장',
-    category: '특별활동',
-    date: '2027-05-30',
-    time: '오전 11시 45분 (2부)',
-    location: '2층 유치부실',
-    budget: 450000,
-    spent: 0,
-    status: '기획중',
-    description: '주일 출석과 말씀 암송으로 모은 달란트로 장을 보고 나눔을 실천하는 축제입니다.',
-    checklist: [
-      { id: 'c1', text: '출석부 달란트 잔액 정산 및 쿠폰 준비', done: false },
-      { id: 'c2', text: '문구·완구·먹거리 부스 물품 구매', done: false }
-    ]
-  }
-];
-
-const DEFAULT_QRS = [
-  { id: 'qr1', label: '12단원송 - 샬롬을 보여줄래요', url: 'https://www.youtube.com/watch?v=GY3Lw_y24i4', note: '찬양·율동' },
-  { id: 'qr2', label: '12단원 챈트 (호세아 6:1)', url: 'https://www.youtube.com/watch?v=kvt_IYQ8oXE', note: '말씀 암송' },
-  { id: 'qr3', label: '43과 성경스토리 영상', url: 'https://www.youtube.com/watch?v=WaY_E8yCxAY', note: '가정 복습' }
-];
-
-function loadJsonSafe(key, fallback = null) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch (_) {
-    return fallback;
-  }
-}
-
-function loadPlatformState() {
-  const saved = loadJsonSafe(PLATFORM_KEY, null) || loadJsonSafe(LEGACY_PLATFORM_KEY, null);
-  const rawCur = Array.isArray(saved?.curriculum) && saved.curriculum.length ? saved.curriculum : DEFAULT_CURRICULUM;
-  const normalizedCur = rawCur.map((c) => ({
-    course: '6과정 2학기',
-    bigIdea: '',
-    keyPoints: [],
-    steps: { intro: '', activity: '', apply: '', prayer: '' },
-    videos: [],
-    attachments: [],
-    externalLinks: [],
-    ...c,
-    steps: { intro: '', activity: '', apply: '', prayer: '', ...(c.steps || {}) },
-    keyPoints: Array.isArray(c.keyPoints) ? c.keyPoints : [],
-    videos: Array.isArray(c.videos) ? c.videos : [],
-    attachments: Array.isArray(c.attachments) ? c.attachments : [],
-    externalLinks: Array.isArray(c.externalLinks) ? c.externalLinks : []
-  }));
-  const rawEvents = (Array.isArray(saved?.events) && saved.events.length ? saved.events : DEFAULT_EVENTS).filter(
-    (e) => e.category !== 'VBS' && !String(e.title || '').includes('여름성경학교')
-  );
-  return {
-    curriculum: normalizedCur,
-    events: rawEvents.length ? rawEvents : DEFAULT_EVENTS,
-    qrs: Array.isArray(saved?.qrs) && saved.qrs.length ? saved.qrs : DEFAULT_QRS,
-    sttHistory: Array.isArray(saved?.sttHistory) ? saved.sttHistory : []
-  };
-}
-
-function calcDDay(isoDate) {
-  if (!isoDate) return '';
-  const target = new Date(`${isoDate}T00:00:00`);
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const diff = Math.round((target - today) / 86400000);
-  if (diff === 0) return 'D-DAY';
-  return diff > 0 ? `D-${diff}` : `D+${Math.abs(diff)}`;
-}
-
-function parseBirthdayMD(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return null;
-  const m = s.match(/^\d{4}[.\-/](\d{1,2})[.\-/](\d{1,2})$/) || s.match(/^(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?$/);
-  if (!m) return null;
-  const mo = Number(m[1]);
-  const dy = Number(m[2]);
-  return mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 ? { month: mo, day: dy } : null;
-}
-
-function downloadSvgElementAsPng(svgEl, filename, pixelSize = 1024) {
-  if (!svgEl) return;
-  const svgStr = new XMLSerializer().serializeToString(svgEl);
-  const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const img = new Image();
-  img.onload = () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = pixelSize;
-    canvas.height = pixelSize;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(0, 0, pixelSize, pixelSize);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, 0, 0, pixelSize, pixelSize);
-    URL.revokeObjectURL(url);
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL('image/png');
-    a.download = filename;
-    a.click();
-  };
-  img.src = url;
-}
-
-// =====================================================================
-// 4. 메인 플랫폼 컴포넌트: HaesungPlatform (5대 핵심 모듈 고밀도 UI)
-// =====================================================================
-const PLATFORM_TABS = [
-  { id: 'overview', label: '통합 허브', shortLabel: '허브', icon: LayoutGrid },
+const PORTAL_TABS = [
+  { id: 'overview', label: '통합 관제', shortLabel: '관제', icon: LayoutGrid },
   { id: 'curriculum', label: '하나바이블 공과', shortLabel: '공과', icon: BookOpen },
-  { id: 'comms', label: '교사STT·부모안내·QR', shortLabel: '공지·QR', icon: MessageSquare },
-  { id: 'teachers', label: '교사 사역', shortLabel: '교사', icon: Users },
+  { id: 'comms', label: '교사STT·부모·QR', shortLabel: 'STT·QR', icon: MessageSquare },
+  { id: 'art', label: '시각자료·작화', shortLabel: '작화', icon: ImageIcon },
+  { id: 'people', label: '교사·출결·달란트', shortLabel: '교사·달란트', icon: Users },
   { id: 'events', label: '연간 행사', shortLabel: '행사', icon: Calendar }
 ];
 
+function normalizeLesson(c) {
+  return {
+    id: c.id || `hana_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    course: c.course || '6과정 2학기',
+    unit: c.unit || c.unitNo || '',
+    lesson: c.lesson || c.lessonNo || '',
+    date: c.date || '',
+    title: c.title || c.sermonTitle || '',
+    bigIdea: c.bigIdea || '',
+    verse: c.verse || c.sermonVerse || '',
+    chant: c.chant || c.chantVerse || '',
+    song: c.song || c.themeSongTitle || '',
+    materials: c.materials || '',
+    status: c.status || '예정',
+    keyPoints: Array.isArray(c.keyPoints) ? c.keyPoints : [],
+    steps: { intro: '', activity: '', apply: '', prayer: '', ...(c.steps || {}) },
+    videos: Array.isArray(c.videos) ? c.videos : [],
+    attachments: Array.isArray(c.attachments) ? c.attachments : [],
+    externalLinks: Array.isArray(c.externalLinks) ? c.externalLinks : []
+  };
+}
+
+function loadPortalState() {
+  const v4 = loadJsonSafe(PLATFORM_KEY, null);
+  const prev = !v4 ? loadJsonSafe(PLATFORM_LEGACY_V3, null) || loadJsonSafe(PLATFORM_LEGACY_V2, null) : null;
+  const saved = v4 || prev || {};
+
+  let curriculum = Array.isArray(saved.curriculum) ? saved.curriculum.map(normalizeLesson) : [];
+  // v3 -> v4 최초 업그레이드 시 영상이 비어있는 기존 공과에 공식 유튜브/준비물 자동 매핑
+  if (!v4 && curriculum.length > 0) {
+    curriculum = curriculum.map((c) => (c.videos.length === 0 ? autoMapLessonWithCatalog(c).updated : c));
+  }
+  if (curriculum.length === 0) {
+    const presets = loadJsonSafe(HANA_PRESETS_KEY, []);
+    if (Array.isArray(presets) && presets.length > 0) {
+      curriculum = presets.map((p, idx) =>
+        autoMapLessonWithCatalog(
+          normalizeLesson({
+            id: p.id || `preset_${idx}`,
+            unit: p.unitNo || '',
+            lesson: p.lessonNo || '',
+            title: p.sermonTitle || p.unitTitle || '',
+            verse: p.sermonVerse || '',
+            chant: p.chantVerse || '',
+            song: p.themeSongTitle || '',
+            status: idx === 0 ? '진행중' : '예정'
+          })
+        ).updated
+      );
+    }
+  }
+
+  const events = Array.isArray(saved.events)
+    ? saved.events
+        .filter((e) => e.category !== 'VBS' && !String(e.title || '').includes('여름성경학교'))
+        .map(normalizeEventItem)
+    : [];
+
+  return {
+    curriculum,
+    events,
+    qrs: Array.isArray(saved.qrs) ? saved.qrs : [],
+    sttHistory: Array.isArray(saved.sttHistory) ? saved.sttHistory : [],
+    gallery: Array.isArray(saved.gallery) ? saved.gallery : [],
+    churchTitles:
+      Array.isArray(saved.churchTitles) && saved.churchTitles.length ? saved.churchTitles : DEFAULT_CHURCH_TITLES,
+    deptPositions:
+      Array.isArray(saved.deptPositions) && saved.deptPositions.length ? saved.deptPositions : DEFAULT_DEPT_POSITIONS
+  };
+}
+
+// =====================================================================
+// 메인 해성유치부 통합 운영 포탈 v4
+// =====================================================================
 export default function HaesungPlatform({
   initialModule = 'overview',
   isDarkMode,
@@ -570,12 +210,9 @@ export default function HaesungPlatform({
   onBack,
   setIsSidebarOpen
 }) {
-  // iOS Safari / OS 시스템 다크모드 자동 감지 + props 동기화
-  const [sysDark, setSysDark] = useState(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  });
-
+  const [sysDark, setSysDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
+  );
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-color-scheme: dark)');
@@ -583,133 +220,101 @@ export default function HaesungPlatform({
     mq.addEventListener?.('change', onChange);
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
-
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : sysDark;
 
-  const normalizeTab = (mod) => {
-    if (PLATFORM_TABS.some((t) => t.id === mod)) return mod;
+  const resolveTab = (mod) => {
+    if (mod === 'teachers') return 'people';
+    if (PORTAL_TABS.some((t) => t.id === mod)) return mod;
     return 'overview';
   };
-
-  const [activeTab, setActiveTab] = useState(() => normalizeTab(initialModule));
+  const [activeTab, setActiveTab] = useState(() => resolveTab(initialModule));
   useEffect(() => {
-    if (initialModule) setActiveTab(normalizeTab(initialModule));
+    if (initialModule) setActiveTab(resolveTab(initialModule));
   }, [initialModule]);
 
-  const [attData, setAttData] = useState(() => loadJsonSafe(ATT_KEY, null));
+  const [attData, setAttData] = useState(() => loadJsonSafe(ATT_KEY, null) || loadJsonSafe(ATT_LEGACY_KEY, null));
   const [juboData, setJuboData] = useState(() => loadJsonSafe(JUBO_KEY, null));
-  const [platform, setPlatform] = useState(loadPlatformState);
-  const [geminiApiKey] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '');
+  const [juboModular, setJuboModular] = useState(() => loadJsonSafe(JUBO_MODULAR_KEY, null));
+  const [sharedBirthdays, setSharedBirthdays] = useState(() => loadJsonSafe(SHARED_BIRTHDAYS_KEY, []));
+  const [portal, setPortal] = useState(loadPortalState);
+  const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '');
+
+  const [showSearchModal, setShowSearchModal] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState('');
+  const backupFileRef = useRef(null);
 
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
   const showToast = useCallback((msg) => {
     setToast(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), 2500);
+    toastTimer.current = setTimeout(() => setToast(''), 2800);
   }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(PLATFORM_KEY, JSON.stringify(platform));
-    } catch (_) {}
-  }, [platform]);
+    saveJsonSafe(PLATFORM_KEY, portal);
+  }, [portal]);
 
-  const refreshLinkedStores = useCallback(() => {
-    setAttData(loadJsonSafe(ATT_KEY, null));
+  const refreshAllLinkedStores = useCallback(() => {
+    setAttData(loadJsonSafe(ATT_KEY, null) || loadJsonSafe(ATT_LEGACY_KEY, null));
     setJuboData(loadJsonSafe(JUBO_KEY, null));
+    setJuboModular(loadJsonSafe(JUBO_MODULAR_KEY, null));
+    setSharedBirthdays(loadJsonSafe(SHARED_BIRTHDAYS_KEY, []));
   }, []);
 
   useEffect(() => {
-    window.addEventListener(SYNC_EVENT, refreshLinkedStores);
-    window.addEventListener('storage', refreshLinkedStores);
+    window.addEventListener(SYNC_EVENT, refreshAllLinkedStores);
+    window.addEventListener('storage', refreshAllLinkedStores);
     return () => {
-      window.removeEventListener(SYNC_EVENT, refreshLinkedStores);
-      window.removeEventListener('storage', refreshLinkedStores);
+      window.removeEventListener(SYNC_EVENT, refreshAllLinkedStores);
+      window.removeEventListener('storage', refreshAllLinkedStores);
     };
-  }, [refreshLinkedStores]);
+  }, [refreshAllLinkedStores]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowSearchModal((v) => !v);
+      } else if (e.key === 'Escape') {
+        setShowSearchModal(false);
+        setShowSettingsModal(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const goScreen = (screenId) => {
     if (typeof setActiveScreen === 'function') setActiveScreen(screenId);
     else window.dispatchEvent(new CustomEvent('app:navigate', { detail: { screen: screenId } }));
   };
+  const handleGoBack = () => (typeof onBack === 'function' ? onBack() : goScreen('home'));
+  const handleOpenSidebar = () =>
+    typeof setIsSidebarOpen === 'function' ? setIsSidebarOpen(true) : window.dispatchEvent(new CustomEvent('app:open-sidebar'));
 
-  const handleGoBack = () => {
-    if (typeof onBack === 'function') return onBack();
-    goScreen('home');
-  };
-
-  const handleOpenSidebar = () => {
-    if (typeof setIsSidebarOpen === 'function') return setIsSidebarOpen(true);
-    window.dispatchEvent(new CustomEvent('app:open-sidebar'));
-  };
-
-  // ===================================================================
-  // 실시간 집계 요약 (출석부 · 주보 · 행사 통합)
-  // ===================================================================
-  const liveSummary = useMemo(() => {
-    const students = attData?.students || [];
-    const teachers = attData?.teachers || [];
-    const curMonth = Number(juboData?.month) || new Date().getMonth() + 1;
-
-    const monthBirthdays = students
-      .map((s) => {
-        const p = parseBirthdayMD(s.birthday);
-        return p && p.month === curMonth ? { ...s, ...p } : null;
-      })
-      .filter(Boolean)
-      .sort((a, b) => a.day - b.day);
-
-    const allDates = Object.keys(attData?.weeklyRecords || {}).sort();
-    const last3 = allDates.slice(-3);
-    const careStudents =
-      last3.length >= 3
-        ? students.filter((s) => !s.isGuest && last3.every((iso) => attData?.studentAtt?.[s.id]?.[iso] === 'A'))
-        : [];
-
-    const teacherRows = teachers.map((t) => {
-      const m = attData?.teacherAtt?.[t.id] || {};
-      const vals = Object.values(m);
-      const p = vals.filter((v) => v === 'P').length;
-      const a = vals.filter((v) => v === 'A').length;
-      return { ...t, present: p, absent: a, rate: p + a > 0 ? Math.round((p / (p + a)) * 100) : 0 };
-    });
-
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const upcomingEvent =
-      [...platform.events].filter((e) => e.date >= todayIso).sort((a, b) => a.date.localeCompare(b.date))[0] ||
-      platform.events[0];
-
-    return {
-      studentCount: students.length,
-      teacherCount: teachers.length,
-      curMonth,
-      monthBirthdays,
-      careStudents,
-      teacherRows,
-      upcomingEvent,
-      sermonTitle: juboData?.sermonTitle || '모두가 행복한 세상을 만들어요',
-      sermonVerse: juboData?.sermonVerse || '호세아 6장 1절',
-      chantVerse: juboData?.verseRef || juboData?.chantVerse || '호세아 6장 1절',
-      dateStr: juboData?.dateStr || '2026.12.13.',
-      prayerPerson: juboData?.prayerPerson || '담당 교사',
-      offeringKid: juboData?.offeringKid || '헌금 어린이',
-      praiseLeader: juboData?.praiseLeader || '찬양 선생님',
-      worshipPresider: juboData?.worshipPresider || '사회 선생님'
-    };
-  }, [attData, juboData, platform.events]);
+  const telemetry = useMemo(
+    () => computeLiveTelemetry(attData, juboData, sharedBirthdays, portal.events),
+    [attData, juboData, sharedBirthdays, portal.events]
+  );
+  const nextSunday = useMemo(() => getNextSundayInfo(), []);
+  const teacherNames = useMemo(() => telemetry.teacherRows.map((t) => t.name), [telemetry.teacherRows]);
+  const studentNames = useMemo(() => telemetry.studentRows.map((s) => s.name), [telemetry.studentRows]);
 
   // ===================================================================
-  // TAB 2: 하나바이블 공과 · 유튜브 플레이어 · 학습자료실 상태
+  // TAB 2: 하나바이블 공과 — 유튜브 자동 파싱 & 카탈로그 자동 매핑
   // ===================================================================
-  const [selectedLessonId, setSelectedLessonId] = useState(platform.curriculum[0]?.id || '');
+  const [selectedLessonId, setSelectedLessonId] = useState(portal.curriculum[0]?.id || '');
   const [lessonSearch, setLessonSearch] = useState('');
   const [showAddLessonModal, setShowAddLessonModal] = useState(false);
+  const [isParsingYt, setIsParsingYt] = useState(false);
   const [newLessonForm, setNewLessonForm] = useState({
     course: '6과정 2학기',
     unit: '12단원',
     lesson: '',
-    date: '2026-12-27',
+    date: nextSunday.iso,
     title: '',
     bigIdea: '',
     verse: '',
@@ -720,17 +325,13 @@ export default function HaesungPlatform({
   });
 
   const activeLesson = useMemo(
-    () => platform.curriculum.find((c) => c.id === selectedLessonId) || platform.curriculum[0] || null,
-    [platform.curriculum, selectedLessonId]
+    () => portal.curriculum.find((c) => c.id === selectedLessonId) || portal.curriculum[0] || null,
+    [portal.curriculum, selectedLessonId]
   );
 
   const [activeVideoId, setActiveVideoId] = useState('');
   useEffect(() => {
-    if (activeLesson?.videos?.length) {
-      setActiveVideoId(activeLesson.videos[0].id);
-    } else {
-      setActiveVideoId('');
-    }
+    setActiveVideoId(activeLesson?.videos?.[0]?.id || '');
   }, [activeLesson?.id]);
 
   const activeVideo = useMemo(() => {
@@ -745,7 +346,7 @@ export default function HaesungPlatform({
   const materialInputRef = useRef(null);
 
   const updateLesson = useCallback((id, patch) => {
-    setPlatform((prev) => ({
+    setPortal((prev) => ({
       ...prev,
       curriculum: prev.curriculum.map((c) => (c.id === id ? { ...c, ...patch } : c))
     }));
@@ -753,45 +354,135 @@ export default function HaesungPlatform({
 
   const filteredCurriculum = useMemo(() => {
     const q = lessonSearch.trim().toLowerCase();
-    if (!q) return platform.curriculum;
-    return platform.curriculum.filter((c) =>
-      [c.course, c.unit, c.lesson, c.title, c.verse, c.bigIdea].some((v) => String(v || '').toLowerCase().includes(q))
+    if (!q) return portal.curriculum;
+    return portal.curriculum.filter((c) =>
+      [c.course, c.unit, c.lesson, c.title, c.verse, c.bigIdea, c.materials].some((v) =>
+        String(v || '').toLowerCase().includes(q)
+      )
     );
-  }, [platform.curriculum, lessonSearch]);
+  }, [portal.curriculum, lessonSearch]);
+
+  // 전체 공과 유튜브 + 준비물 + 4단계 일괄 자동 매핑
+  const handleAutoMapAllLessons = () => {
+    let mappedCount = 0;
+    setPortal((prev) => {
+      const next = prev.curriculum.map((c) => {
+        const res = autoMapLessonWithCatalog(c);
+        if (res.matched) mappedCount++;
+        return res.updated;
+      });
+      return { ...prev, curriculum: next };
+    });
+    showToast(`${mappedCount}개 공과에 공식 하나바이블 유튜브 영상·준비물·4단계 가이드 자동 매핑 완료`);
+  };
+
+  // 공식 하나바이블 6과정 2학기 전체 6과(40~44과 + 성탄주일) 불러오기
+  const handleImportFullHanaCatalog = () => {
+    let added = 0;
+    setPortal((prev) => {
+      const ids = new Set(prev.curriculum.map((c) => c.id));
+      const toAdd = OFFICIAL_HANA_CATALOG.filter((c) => !ids.has(c.id)).map(normalizeLesson);
+      added = toAdd.length;
+      if (!toAdd.length) return prev;
+      return { ...prev, curriculum: [...toAdd, ...prev.curriculum] };
+    });
+    setSelectedLessonId(OFFICIAL_HANA_CATALOG[OFFICIAL_HANA_CATALOG.length - 1].id);
+    showToast(added ? `공식 6과정 2학기 ${added}개 공과(유튜브·준비물·지도안 포함) 등록 완료` : '공식 6과정 2학기 공과가 이미 모두 등록되어 있습니다.');
+  };
+
+  // 유튜브 URL 실시간 파싱 -> 영상 추가 + 주제/준비물/4단계 자동 기록
+  const handleParseAndAttachYoutube = async (e) => {
+    if (e) e.preventDefault();
+    if (!activeLesson) return;
+    if (!newVideoForm.url.trim()) return showToast('유튜브 링크(URL)를 먼저 붙여넣어 주세요.');
+
+    setIsParsingYt(true);
+    try {
+      const parsed = await parseYoutubeLessonUrl(newVideoForm.url, geminiApiKey);
+      const exists = activeLesson.videos.some((v) => extractYoutubeId(v.url) === parsed.ytId);
+      const vObj = {
+        id: `v_${Date.now()}`,
+        category: newVideoForm.category || parsed.category,
+        title: newVideoForm.title.trim() || parsed.videoTitle,
+        url: parsed.url
+      };
+      const nextVideos = exists ? activeLesson.videos : [...activeLesson.videos, vObj];
+
+      // 비어있는 필드(또는 공식 카탈로그 정밀 매칭 시) 자동 채움
+      const patch = {
+        videos: nextVideos,
+        bigIdea: activeLesson.bigIdea?.trim() ? activeLesson.bigIdea : parsed.bigIdea || activeLesson.bigIdea,
+        materials: activeLesson.materials?.trim() ? activeLesson.materials : parsed.materials || activeLesson.materials,
+        verse: activeLesson.verse?.trim() ? activeLesson.verse : parsed.verse || activeLesson.verse,
+        chant: activeLesson.chant?.trim() ? activeLesson.chant : parsed.chant || activeLesson.chant,
+        song: activeLesson.song?.trim() ? activeLesson.song : parsed.song || activeLesson.song,
+        keyPoints: activeLesson.keyPoints?.length ? activeLesson.keyPoints : parsed.keyPoints || [],
+        steps: {
+          intro: activeLesson.steps?.intro?.trim() ? activeLesson.steps.intro : parsed.steps?.intro || '',
+          activity: activeLesson.steps?.activity?.trim() ? activeLesson.steps.activity : parsed.steps?.activity || '',
+          apply: activeLesson.steps?.apply?.trim() ? activeLesson.steps.apply : parsed.steps?.apply || '',
+          prayer: activeLesson.steps?.prayer?.trim() ? activeLesson.steps.prayer : parsed.steps?.prayer || ''
+        }
+      };
+
+      updateLesson(activeLesson.id, patch);
+      if (!exists) setActiveVideoId(vObj.id);
+      setNewVideoForm({ category: parsed.category, title: '', url: '' });
+      showToast(`[${parsed.source}] 영상 연결 및 주제·준비물 자동 기록 완료`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setIsParsingYt(false);
+    }
+  };
+
+  // 신규 공과 모달에서 유튜브 URL 자동 파싱
+  const handleParseNewLessonModalUrl = async () => {
+    if (!newLessonForm.videoUrl.trim()) return showToast('유튜브 링크를 입력해 주세요.');
+    setIsParsingYt(true);
+    try {
+      const p = await parseYoutubeLessonUrl(newLessonForm.videoUrl, geminiApiKey);
+      setNewLessonForm((prev) => ({
+        ...prev,
+        course: p.course || prev.course,
+        unit: p.unit || prev.unit,
+        lesson: p.lesson || prev.lesson,
+        title: p.title || prev.title,
+        bigIdea: p.bigIdea || prev.bigIdea,
+        verse: p.verse || prev.verse,
+        chant: p.chant || prev.chant,
+        song: p.song || prev.song,
+        materials: p.materials || prev.materials
+      }));
+      showToast(`[${p.source}] 공과 정보 자동 채움 완료`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setIsParsingYt(false);
+    }
+  };
 
   const handleCreateLesson = (e) => {
     e.preventDefault();
     if (!newLessonForm.title.trim()) return showToast('공과 제목을 입력해 주세요.');
-    const vid = extractYoutubeId(newLessonForm.videoUrl);
-    const item = {
+    const ytId = extractYoutubeId(newLessonForm.videoUrl);
+    const rawItem = normalizeLesson({
       id: `hana_${Date.now()}`,
-      course: newLessonForm.course.trim() || '6과정',
-      unit: newLessonForm.unit.trim() || '단원',
-      lesson: newLessonForm.lesson.trim() || '신규과',
-      date: newLessonForm.date,
-      title: newLessonForm.title.trim(),
-      bigIdea: newLessonForm.bigIdea.trim(),
-      verse: newLessonForm.verse.trim(),
-      chant: newLessonForm.chant.trim(),
-      song: newLessonForm.song.trim(),
-      materials: newLessonForm.materials.trim(),
-      status: '예정',
+      ...newLessonForm,
       keyPoints: newLessonForm.bigIdea.trim() ? [newLessonForm.bigIdea.trim()] : [],
-      steps: { intro: '', activity: '', apply: '', prayer: '' },
-      videos: vid
-        ? [{ id: `v_${Date.now()}`, category: '공과시연', title: `${newLessonForm.lesson || ''} 공과 영상`.trim(), url: `https://www.youtube.com/watch?v=${vid}` }]
-        : [],
-      attachments: [],
-      externalLinks: []
-    };
-    setPlatform((p) => ({ ...p, curriculum: [item, ...p.curriculum] }));
-    setSelectedLessonId(item.id);
+      videos: ytId
+        ? [{ id: `v_${Date.now()}`, category: '공과시연', title: `${newLessonForm.lesson || ''} 공과 영상`.trim(), url: `https://www.youtube.com/watch?v=${ytId}` }]
+        : []
+    });
+    const finalItem = autoMapLessonWithCatalog(rawItem).updated;
+    setPortal((p) => ({ ...p, curriculum: [finalItem, ...p.curriculum] }));
+    setSelectedLessonId(finalItem.id);
     setShowAddLessonModal(false);
     setNewLessonForm({
       course: newLessonForm.course,
       unit: newLessonForm.unit,
       lesson: '',
-      date: newLessonForm.date,
+      date: nextSunday.iso,
       title: '',
       bigIdea: '',
       verse: '',
@@ -800,24 +491,7 @@ export default function HaesungPlatform({
       materials: '',
       videoUrl: ''
     });
-    showToast(`[${item.title}] 공과가 추가되었습니다.`);
-  };
-
-  const handleAddLessonVideo = (e) => {
-    e.preventDefault();
-    if (!activeLesson) return;
-    const ytId = extractYoutubeId(newVideoForm.url);
-    if (!ytId) return showToast('올바른 유튜브 주소(URL) 또는 영상 ID를 입력해 주세요.');
-    const vObj = {
-      id: `v_${Date.now()}`,
-      category: newVideoForm.category,
-      title: newVideoForm.title.trim() || `${activeLesson.lesson} ${newVideoForm.category}`,
-      url: `https://www.youtube.com/watch?v=${ytId}`
-    };
-    updateLesson(activeLesson.id, { videos: [...activeLesson.videos, vObj] });
-    setActiveVideoId(vObj.id);
-    setNewVideoForm({ category: newVideoForm.category, title: '', url: '' });
-    showToast('유튜브 영상이 공과 플레이리스트에 추가되었습니다.');
+    showToast(`[${finalItem.title}] 공과 등록 및 자동 매핑 완료`);
   };
 
   const handleUploadLessonFiles = async (fileList) => {
@@ -826,7 +500,7 @@ export default function HaesungPlatform({
     for (let i = 0; i < fileList.length; i++) {
       const f = fileList[i];
       if (f.size > 15 * 1024 * 1024) {
-        showToast(`[${f.name}] 15MB 이하 파일만 첨부할 수 있습니다.`);
+        showToast(`[${f.name}] 15MB 이하 파일만 첨부 가능합니다.`);
         continue;
       }
       const dataUrl = await new Promise((resolve) => {
@@ -837,7 +511,7 @@ export default function HaesungPlatform({
       });
       if (!dataUrl) continue;
       const attId = `mat_${Date.now()}_${i}`;
-      await saveMaterialBlob(attId, dataUrl);
+      await savePortalBlob(DB_STORES.FILES, attId, dataUrl);
       added.push({
         id: attId,
         name: f.name,
@@ -852,9 +526,9 @@ export default function HaesungPlatform({
     }
   };
 
-  const handleOpenOrDownloadAttachment = async (att, mode = 'download') => {
-    const dataUrl = await loadMaterialBlob(att.id);
-    if (!dataUrl) return showToast('저장된 파일을 찾을 수 없습니다.');
+  const handleAttachmentAction = async (att, mode = 'download') => {
+    const dataUrl = await loadPortalBlob(DB_STORES.FILES, att.id);
+    if (!dataUrl) return showToast('파일 데이터를 찾을 수 없습니다.');
     if (mode === 'preview' && (att.mime.startsWith('image/') || att.mime === 'application/pdf')) {
       setPreviewAttachment({ ...att, dataUrl });
       return;
@@ -865,91 +539,98 @@ export default function HaesungPlatform({
     a.click();
   };
 
-  const handleDeleteAttachment = async (attId) => {
-    if (!activeLesson) return;
-    await deleteMaterialBlob(attId);
-    updateLesson(activeLesson.id, { attachments: activeLesson.attachments.filter((a) => a.id !== attId) });
-    showToast('자료가 삭제되었습니다.');
-  };
-
   const handlePushLessonToJubo = (lesson) => {
-    try {
-      const curJubo = loadJsonSafe(JUBO_KEY, {}) || {};
-      const songVid = lesson.videos.find((v) => v.category.includes('찬양'));
-      const chantVid = lesson.videos.find((v) => v.category.includes('챈트'));
-      const nextDate = lesson.date ? `${lesson.date.replace(/-/g, '.')}.` : curJubo.dateStr;
-      const nextMonth = lesson.date ? String(Number(lesson.date.slice(5, 7))) : curJubo.month;
-      const updated = {
-        ...curJubo,
-        dateStr: nextDate,
-        month: nextMonth,
-        sermonTitle: lesson.title,
-        sermonVerse: lesson.verse,
-        chantVerse: lesson.chant,
-        verseText: lesson.chant,
-        themeSongTitle: lesson.song ? `주제곡: ${lesson.song}` : curJubo.themeSongTitle,
-        songQrUrl: songVid?.url || curJubo.songQrUrl,
-        verseQrUrl: chantVid?.url || curJubo.verseQrUrl
-      };
-      localStorage.setItem(JUBO_KEY, JSON.stringify(updated));
+    const curJubo = loadJsonSafe(JUBO_KEY, {}) || {};
+    const curMod = loadJsonSafe(JUBO_MODULAR_KEY, {}) || {};
+    const songVid = lesson.videos.find((v) => v.category.includes('찬양'));
+    const chantVid = lesson.videos.find((v) => v.category.includes('챈트'));
+    const storyVid = lesson.videos.find((v) => v.category.includes('스토리') || v.category.includes('시연'));
+    const nextDate = lesson.date ? `${lesson.date.replace(/-/g, '.')}.` : curJubo.dateStr;
+    const nextMonth = lesson.date ? String(Number(lesson.date.slice(5, 7))) : curJubo.month;
 
-      const presets = loadJsonSafe(HANA_PRESETS_KEY, []) || [];
-      if (!presets.some((x) => x.sermonTitle === lesson.title)) {
-        presets.unshift({
-          id: `hp_${Date.now()}`,
-          unitNo: lesson.unit,
-          lessonNo: lesson.lesson,
-          sermonTitle: lesson.title,
-          sermonVerse: lesson.verse,
-          chantVerse: lesson.chant,
-          themeSongTitle: lesson.song
-        });
-        localStorage.setItem(HANA_PRESETS_KEY, JSON.stringify(presets));
-      }
-      refreshLinkedStores();
-      showToast(`[${lesson.lesson}] 설교·암송·영상 QR 주보 전송 완료`);
-    } catch (_) {
-      showToast('주보 연동 중 오류가 발생했습니다.');
+    saveJsonSafe(JUBO_KEY, {
+      ...curJubo,
+      dateStr: nextDate,
+      month: nextMonth,
+      sermonTitle: lesson.title,
+      sermonVerse: lesson.verse,
+      chantVerse: lesson.chant,
+      verseText: lesson.chant,
+      themeSongTitle: lesson.song ? `주제곡: ${lesson.song}` : curJubo.themeSongTitle,
+      ...(songVid?.url ? { songQrUrl: songVid.url } : {}),
+      ...(chantVid?.url ? { verseQrUrl: chantVid.url } : {})
+    });
+    if (storyVid?.url) {
+      saveJsonSafe(JUBO_MODULAR_KEY, { ...curMod, sermonQrUrl: storyVid.url });
     }
+    broadcastHaesungSync('portal-lesson');
+    refreshAllLinkedStores();
+    showToast(`[${lesson.lesson || lesson.title}] 설교·암송·실제 유튜브 QR 주보 전송 완료`);
   };
 
   // ===================================================================
-  // TAB 3: 교사 공지 (녹음 STT -> 자동 요약) · 부모안내 · ISO QR 허브
+  // TAB 3: 초정밀 교사 STT (연속 자동재연결 · 일시정지 · 구간태그 · 3단 요약) + 부모안내 + QR 허브
   // ===================================================================
   const [commTab, setCommTab] = useState('teacherStt'); // 'teacherStt' | 'parent' | 'qr'
   const [isRecording, setIsRecording] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [micBars, setMicBars] = useState(() => new Array(16).fill(8));
   const [sttTranscript, setSttTranscript] = useState('');
   const [sttInterim, setSttInterim] = useState('');
-  const [teacherNoticeText, setTeacherNoticeText] = useState('');
+  const [sttSegments, setSttSegments] = useState([]);
+  const [summaryViewMode, setSummaryViewMode] = useState('kakao'); // 'kakao' | 'actions' | 'jubo'
+  const [sttResult, setSttResult] = useState({
+    kakaoNotice: '',
+    juboDigest: '',
+    actionItems: [],
+    mentionedTeachers: [],
+    mentionedStudents: []
+  });
   const [recordedAudioUrl, setRecordedAudioUrl] = useState('');
   const [recordedBlob, setRecordedBlob] = useState(null);
   const [isSummarizing, setIsSummarizing] = useState(false);
 
+  const isRecordingRef = useRef(false);
+  const isPausedRef = useRef(false);
   const recognitionRef = useRef(null);
   const mediaRecorderRef = useRef(null);
   const audioChunksRef = useRef([]);
   const recordTimerRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const animFrameRef = useRef(null);
   const audioUploadRef = useRef(null);
   const finalTranscriptRef = useRef('');
+  const recSecRef = useRef(0);
 
-  const speechSupported = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
-  }, []);
+  const speechSupported = useMemo(
+    () => typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition),
+    []
+  );
 
   const stopRecordingSession = useCallback(() => {
+    isRecordingRef.current = false;
+    isPausedRef.current = false;
     setIsRecording(false);
+    setIsPaused(false);
     setSttInterim('');
+    setMicBars(new Array(16).fill(8));
     if (recordTimerRef.current) {
       clearInterval(recordTimerRef.current);
       recordTimerRef.current = null;
     }
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = null;
+    }
+    try {
+      audioCtxRef.current?.close();
+    } catch (_) {}
+    audioCtxRef.current = null;
     try {
       recognitionRef.current?.stop();
     } catch (_) {}
     recognitionRef.current = null;
-
     try {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
@@ -957,11 +638,59 @@ export default function HaesungPlatform({
     } catch (_) {}
   }, []);
 
-  useEffect(() => {
-    return () => {
-      stopRecordingSession();
-    };
-  }, [stopRecordingSession]);
+  useEffect(() => () => stopRecordingSession(), [stopRecordingSession]);
+
+  const spawnSpeechRecognizer = useCallback(() => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    try {
+      const rec = new SR();
+      rec.lang = 'ko-KR';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (event) => {
+        if (isPausedRef.current) return;
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const rawPiece = String(event.results[i][0]?.transcript || '').trim();
+          if (!rawPiece) continue;
+          const refined = refineKoreanChurchTranscript(rawPiece);
+          if (event.results[i].isFinal) {
+            finalTranscriptRef.current = `${finalTranscriptRef.current}${finalTranscriptRef.current ? ' ' : ''}${refined}`;
+            setSttSegments((prev) => [
+              ...prev,
+              { id: `seg_${Date.now()}_${i}`, time: formatDuration(recSecRef.current), text: refined }
+            ]);
+          } else {
+            interim += `${refined} `;
+          }
+        }
+        setSttTranscript(finalTranscriptRef.current.trim());
+        setSttInterim(interim.trim());
+      };
+      rec.onerror = (ev) => {
+        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
+          isRecordingRef.current = false;
+        }
+      };
+      // Chrome/Android 60초 자동끊김 원천 차단: 녹음 중이면 무중단 자동 재연결
+      rec.onend = () => {
+        if (isRecordingRef.current && !isPausedRef.current) {
+          setTimeout(() => {
+            if (isRecordingRef.current && !isPausedRef.current) {
+              try {
+                rec.start();
+              } catch (_) {}
+            }
+          }, 180);
+        }
+      };
+      rec.start();
+      return rec;
+    } catch (_) {
+      return null;
+    }
+  }, []);
 
   const startRecordingSession = async () => {
     if (isRecording) {
@@ -969,46 +698,51 @@ export default function HaesungPlatform({
       return;
     }
 
-    finalTranscriptRef.current = sttTranscript ? `${sttTranscript.trim()} ` : '';
+    finalTranscriptRef.current = sttTranscript.trim();
     setSttInterim('');
     setRecordSeconds(0);
+    recSecRef.current = 0;
+    isRecordingRef.current = true;
+    isPausedRef.current = false;
     setIsRecording(true);
+    setIsPaused(false);
 
     recordTimerRef.current = setInterval(() => {
-      setRecordSeconds((s) => s + 1);
+      if (!isPausedRef.current) {
+        recSecRef.current += 1;
+        setRecordSeconds(recSecRef.current);
+      }
     }, 1000);
 
-    // 1) 실시간 Web Speech API STT 시작 (Chrome/Edge/Android/Safari 지원 시)
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SR) {
-      try {
-        const rec = new SR();
-        rec.lang = 'ko-KR';
-        rec.continuous = true;
-        rec.interimResults = true;
-        rec.onresult = (event) => {
-          let interim = '';
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            const txt = event.results[i][0]?.transcript || '';
-            if (event.results[i].isFinal) {
-              finalTranscriptRef.current += `${txt.trim()} `;
-            } else {
-              interim += txt;
-            }
-          }
-          setSttTranscript(finalTranscriptRef.current.trim());
-          setSttInterim(interim.trim());
-        };
-        rec.onerror = () => {};
-        rec.start();
-        recognitionRef.current = rec;
-      } catch (_) {}
-    }
+    recognitionRef.current = spawnSpeechRecognizer();
 
-    // 2) 백업 오디오 동시 녹음 (다시 듣기 + iOS/오디오 AI STT 폴백)
     try {
       if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          const src = ctx.createMediaStreamSource(stream);
+          src.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          audioCtxRef.current = ctx;
+          const tick = () => {
+            if (!isPausedRef.current) {
+              analyser.getByteFrequencyData(dataArr);
+              const bars = [];
+              for (let b = 0; b < 16; b++) {
+                bars.push(Math.max(8, Math.min(100, Math.round(((dataArr[b] || 0) / 255) * 100))));
+              }
+              setMicBars(bars);
+            } else {
+              setMicBars(new Array(16).fill(10));
+            }
+            animFrameRef.current = requestAnimationFrame(tick);
+          };
+          tick();
+        }
         const mr = new MediaRecorder(stream);
         audioChunksRef.current = [];
         mr.ondataavailable = (ev) => {
@@ -1027,53 +761,90 @@ export default function HaesungPlatform({
         mediaRecorderRef.current = mr;
       }
     } catch (_) {
-      if (!SR) {
+      if (!recognitionRef.current) {
         stopRecordingSession();
-        showToast('마이크 권한을 허용하거나 [음성파일 업로드]를 이용해 주세요.');
+        showToast('마이크 권한을 허용하거나 [음성파일 STT]를 이용해 주세요.');
       }
     }
+  };
+
+  const togglePauseRecording = () => {
+    if (!isRecording) return;
+    const nextPaused = !isPaused;
+    isPausedRef.current = nextPaused;
+    setIsPaused(nextPaused);
+    try {
+      if (nextPaused) {
+        recognitionRef.current?.stop();
+        if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.pause();
+      } else {
+        recognitionRef.current = spawnSpeechRecognizer();
+        if (mediaRecorderRef.current?.state === 'paused') mediaRecorderRef.current.resume();
+      }
+    } catch (_) {}
+  };
+
+  const insertLiveSttTag = (tagLabel) => {
+    const stamp = `[${tagLabel}] `;
+    finalTranscriptRef.current = `${finalTranscriptRef.current}${finalTranscriptRef.current ? '\n' : ''}${stamp}`;
+    setSttTranscript(finalTranscriptRef.current);
+    showToast(`${stamp.trim()} 구간 태그 삽입`);
   };
 
   const handleSummarizeStt = async (useAi = false) => {
     const cleanText = sttTranscript.trim();
     if (!cleanText && !recordedBlob) return showToast('먼저 녹음하거나 STT 원문을 입력해 주세요.');
+    const ctxDate = telemetry.jubo.dateStr || nextSunday.iso;
+    const ctxSermon = activeLesson?.title || telemetry.jubo.sermonTitle;
 
     setIsSummarizing(true);
     try {
-      let finalTranscript = cleanText;
-      let summary = '';
-
+      let res = null;
       if (!cleanText && recordedBlob) {
-        // 원문 없이 오디오만 녹음된 경우(iOS Safari 등) -> Gemini 오디오 직접 STT + 요약
-        const res = await transcribeAudioWithGemini(geminiApiKey, recordedBlob, liveSummary);
-        finalTranscript = res.transcript;
-        summary = res.summary || summarizeTeacherTranscriptLocally(res.transcript, liveSummary);
-        setSttTranscript(finalTranscript);
+        res = await transcribeAndAnalyzeAudioWithGemini(geminiApiKey, recordedBlob, ctxDate, ctxSermon, teacherNames, studentNames);
+        setSttTranscript(res.cleanedTranscript);
       } else if (useAi && geminiApiKey) {
-        summary = await summarizeTranscriptWithGemini(geminiApiKey, cleanText, liveSummary);
+        res = await analyzeTeacherSttWithGemini(geminiApiKey, cleanText, ctxDate, ctxSermon, teacherNames, studentNames);
+        setSttTranscript(res.cleanedTranscript);
       } else {
-        summary = summarizeTeacherTranscriptLocally(cleanText, liveSummary);
+        res = analyzeTeacherSttLocally(cleanText, ctxDate, teacherNames, studentNames);
+        setSttTranscript(res.cleanedTranscript);
       }
 
-      setTeacherNoticeText(summary);
-      setPlatform((p) => ({
+      setSttResult({
+        kakaoNotice: res.kakaoNotice,
+        juboDigest: res.juboDigest,
+        actionItems: res.actionItems || [],
+        mentionedTeachers: res.mentionedTeachers || [],
+        mentionedStudents: res.mentionedStudents || []
+      });
+
+      setPortal((p) => ({
         ...p,
         sttHistory: [
           {
             id: `stt_${Date.now()}`,
             createdAt: new Date().toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
-            transcript: finalTranscript,
-            summary
+            transcript: res.cleanedTranscript,
+            kakaoNotice: res.kakaoNotice,
+            juboDigest: res.juboDigest,
+            actionItems: res.actionItems || []
           },
-          ...(p.sttHistory || []).slice(0, 9)
+          ...(p.sttHistory || []).slice(0, 14)
         ]
       }));
-      showToast(useAi && geminiApiKey ? 'AI 교사 공지 구조화 요약 완료' : '녹음 내용 교사 공지 요약 완료');
+      showToast(useAi && geminiApiKey ? 'AI 초정밀 3단 요약 및 담당자 매칭 완료' : '구조화 요약 및 실행항목 추출 완료');
     } catch (err) {
       if (cleanText) {
-        const localSum = summarizeTeacherTranscriptLocally(cleanText, liveSummary);
-        setTeacherNoticeText(localSum);
-        showToast('로컬 엔진으로 교사 공지를 요약했습니다.');
+        const local = analyzeTeacherSttLocally(cleanText, ctxDate, teacherNames, studentNames);
+        setSttResult({
+          kakaoNotice: local.kakaoNotice,
+          juboDigest: local.juboDigest,
+          actionItems: local.actionItems,
+          mentionedTeachers: local.mentionedTeachers,
+          mentionedStudents: local.mentionedStudents
+        });
+        showToast('로컬 정밀 엔진으로 요약 완료');
       } else {
         showToast(err.message);
       }
@@ -1090,27 +861,43 @@ export default function HaesungPlatform({
       return URL.createObjectURL(file);
     });
     if (!geminiApiKey) {
-      showToast('음성 파일이 로드되었습니다. 자동 STT는 Gemini API 키 등록 후 실행됩니다.');
+      showToast('음성파일 로드 완료. 자동 STT는 [API 설정]에서 Gemini API 키 등록 후 실행됩니다.');
       return;
     }
     setIsSummarizing(true);
     try {
-      const res = await transcribeAudioWithGemini(geminiApiKey, file, liveSummary);
-      setSttTranscript(res.transcript);
-      setTeacherNoticeText(res.summary || summarizeTeacherTranscriptLocally(res.transcript, liveSummary));
-      setPlatform((p) => ({
+      const ctxDate = telemetry.jubo.dateStr || nextSunday.iso;
+      const res = await transcribeAndAnalyzeAudioWithGemini(
+        geminiApiKey,
+        file,
+        ctxDate,
+        activeLesson?.title || telemetry.jubo.sermonTitle,
+        teacherNames,
+        studentNames
+      );
+      setSttTranscript(res.cleanedTranscript);
+      setSttResult({
+        kakaoNotice: res.kakaoNotice,
+        juboDigest: res.juboDigest,
+        actionItems: res.actionItems || [],
+        mentionedTeachers: res.mentionedTeachers || [],
+        mentionedStudents: res.mentionedStudents || []
+      });
+      setPortal((p) => ({
         ...p,
         sttHistory: [
           {
             id: `stt_${Date.now()}`,
             createdAt: new Date().toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }),
-            transcript: res.transcript,
-            summary: res.summary
+            transcript: res.cleanedTranscript,
+            kakaoNotice: res.kakaoNotice,
+            juboDigest: res.juboDigest,
+            actionItems: res.actionItems || []
           },
-          ...(p.sttHistory || []).slice(0, 9)
+          ...(p.sttHistory || []).slice(0, 14)
         ]
       }));
-      showToast('음성 파일 STT 변환 및 교사 공지 요약 완료');
+      showToast('음성파일 STT 변환 및 3단 구조화 요약 완료');
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -1118,169 +905,617 @@ export default function HaesungPlatform({
     }
   };
 
-  const insertAutoTeacherTemplate = () => {
-    const careNames =
-      liveSummary.careStudents.length > 0
-        ? liveSummary.careStudents.map((s) => `${s.name}(${s.className})`).join(', ')
-        : '없음';
-    const bdayNames =
-      liveSummary.monthBirthdays.length > 0
-        ? liveSummary.monthBirthdays.map((b) => `${b.name}(${b.month}/${b.day})`).join(', ')
-        : '확인 필요';
-    const text = `[해성유치부 주일 교사 공지]
-기준일: ${liveSummary.dateStr}
+  const insertLiveDataTeacherNotice = () => {
+    const careNames = telemetry.careStudents.length
+      ? telemetry.careStudents.map((s) => `${s.name}(${s.className})`).join(', ')
+      : '없음';
+    const bdayNames = telemetry.monthBirthdays.length
+      ? telemetry.monthBirthdays.map((b) => `${b.name}(${b.month}/${b.day})`).join(', ')
+      : telemetry.jubo.birthdays || '미등록';
 
-1. 예배 · 당번 안내
+    const notice = `[해성유치부 주일 교사 공지]
+기준일: ${telemetry.jubo.dateStr || nextSunday.label}
+
+1. 예배 · 당번 현황
 - 교사 기도회: 오전 10시 20분 (유치부실)
-- 사회: ${liveSummary.worshipPresider} / 찬양: ${liveSummary.praiseLeader}
-- 기도: ${liveSummary.prayerPerson} / 헌금: ${liveSummary.offeringKid}
+- 사회: ${telemetry.jubo.worshipPresider || '미지정'} / 찬양: ${telemetry.jubo.praiseLeader || '미지정'}
+- 기도: ${telemetry.jubo.prayerPerson || '미지정'} / 헌금: ${telemetry.jubo.offeringKid || '미지정'}
 
 2. 금주 하나바이블 공과
-- 제목: ${activeLesson?.title || liveSummary.sermonTitle} (${activeLesson?.verse || liveSummary.sermonVerse})
+- 제목: ${activeLesson?.title || telemetry.jubo.sermonTitle || '미입력'} (${activeLesson?.verse || telemetry.jubo.sermonVerse || '-'})
 - 준비물: ${activeLesson?.materials || '공과책 및 기본 준비물'}
 
-3. 심방 · 생일 체크
+3. 출결 · 심방 · 생일 (${telemetry.curMonth}월)
+- 최근 출석: ${telemetry.latestWeek ? `학생 ${telemetry.latestWeek.sP}명(${telemetry.latestWeek.sRate}%) / 교사 ${telemetry.latestWeek.tP}명` : '출석부 미연동'}
 - 3주 연속 결석 심방: ${careNames}
-- ${liveSummary.curMonth}월 생일 어린이: ${bdayNames}`;
-    setTeacherNoticeText(text);
-    showToast('주보·출석부 연동 교사 공지 초안 생성');
+- 이달 생일자: ${bdayNames}${telemetry.upcomingEvent ? `\n\n4. 예정 행사\n- ${telemetry.upcomingEvent.title} (${telemetry.upcomingEvent.date} · ${calcDDay(telemetry.upcomingEvent.date)})` : ''}`;
+
+    setSttResult((prev) => ({ ...prev, kakaoNotice: notice }));
+    setSummaryViewMode('kakao');
+    showToast('실시간 출결·주보·공과 데이터로 교사 공지 자동 조합 완료');
   };
 
-  // 부모안내문 생성
+  // 부모안내 자동작성
   const [parentPreset, setParentPreset] = useState('weekly');
   const [parentExtraNote, setParentExtraNote] = useState('');
   const [parentNoticeText, setParentNoticeText] = useState('');
   const [isPolishingParent, setIsPolishingParent] = useState(false);
 
   useEffect(() => {
-    const bdayNames =
-      liveSummary.monthBirthdays.length > 0
-        ? liveSummary.monthBirthdays.map((b) => `${b.name}(${b.month}/${b.day})`).join(', ')
-        : juboData?.birthdays || '이달 생일자 확인';
-    const ev = liveSummary.upcomingEvent;
+    const bdayNames = telemetry.monthBirthdays.length
+      ? telemetry.monthBirthdays.map((b) => `${b.name}(${b.month}/${b.day})`).join(', ')
+      : telemetry.jubo.birthdays || '등록된 생일자 없음';
+    const sermon = activeLesson?.title || telemetry.jubo.sermonTitle || '주일 예배 말씀';
+    const verse = activeLesson?.verse || telemetry.jubo.sermonVerse || '-';
+    const chant = activeLesson?.chant || telemetry.jubo.chantVerse || '-';
+    const ev = telemetry.upcomingEvent;
+
     let out = '';
     if (parentPreset === 'birthday') {
-      out = `[해성교회 유치부 ${liveSummary.curMonth}월 생일 축하 안내]\n\n사랑하는 학부모님, 평안하신지요.\n하나님의 귀한 선물로 태어난 ${liveSummary.curMonth}월 생일 어린이들을 진심으로 축복합니다.\n\n- 이달의 생일 어린이: ${bdayNames}\n- 축하 순서: 주일 2부 순서 (오전 11시 45분)\n\n가정에서도 아이를 꼭 안아주시며 축복 기도해 주세요.`;
+      out = `[해성교회 유치부 ${telemetry.curMonth}월 생일 축하 안내]\n\n학부모님, 평안하신지요.\n하나님의 귀한 선물로 태어난 ${telemetry.curMonth}월 생일 어린이들을 축복합니다.\n\n- 이달 생일 어린이: ${bdayNames}\n- 축하 순서: 주일 2부 순서 (오전 11시 45분)\n\n가정에서도 아이를 꼭 안아주시며 축복 기도해 주세요.`;
     } else if (parentPreset === 'welcome') {
-      out = `[해성교회 유치부 새친구 환영 안내]\n\n안녕하세요 학부모님. 오늘 해성교회 유치부 예배에 함께해 주셔서 진심으로 환영합니다.\n\n- 예배 시간: 주일 오전 10시 50분 (2층 유치부실)\n- 금주 말씀: ${liveSummary.sermonTitle} (${liveSummary.sermonVerse})\n\n아이가 즐겁고 안전하게 예배에 적응할 수 있도록 선생님들이 정성껏 섬기겠습니다.`;
+      out = `[해성교회 유치부 새친구 환영 인사]\n\n안녕하세요 학부모님. 해성교회 유치부 예배에 함께해 주셔서 진심으로 환영합니다.\n\n- 예배 시간: 주일 오전 10시 50분 (2층 유치부실)\n- 금주 말씀: ${sermon} (${verse})\n\n아이가 즐겁고 안전하게 예배에 적응할 수 있도록 선생님들이 정성껏 섬기겠습니다.`;
     } else if (parentPreset === 'care') {
-      out = `[해성교회 유치부 안부 인사]\n\n학부모님 안녕하세요. 이번 주일 예배에서 아이 얼굴을 보지 못해 많이 보고 싶었습니다.\n환절기에 아이와 가족 모두 건강하고 평안하시길 기도합니다.\n다음 주일 건강한 모습으로 다시 만나길 기다리겠습니다.`;
+      out = `[해성교회 유치부 사랑의 안부 인사]\n\n학부모님 안녕하세요. 이번 주일 예배에서 아이 얼굴을 보지 못해 많이 보고 싶었습니다.\n환절기에 아이와 가족 모두 건강하고 평안하시길 기도합니다.\n다음 주일 건강한 모습으로 다시 만나길 기다리겠습니다.`;
     } else {
-      out = `[해성교회 유치부 주간 가정통신문]\n날짜: ${liveSummary.dateStr}\n\n안녕하세요 학부모님. 이번 주일 유치부 예배와 가정 연계 안내드립니다.\n\n1. 이번 주 말씀\n- 제목: ${liveSummary.sermonTitle}\n- 본문: ${liveSummary.sermonVerse}\n- 암송: ${liveSummary.chantVerse}\n\n2. 주요 소식\n- 예배 시간: 주일 오전 10시 50분 (2층 유치부실)\n- ${liveSummary.curMonth}월 생일자: ${bdayNames}${ev ? `\n- 예정 행사: ${ev.title} (${ev.date}, ${calcDDay(ev.date)})` : ''}\n\n3. 가정 연계\n주보 QR코드로 이달의 찬양과 챈트를 들려주시고 잠들기 전 함께 기도해 주세요.`;
+      out = `[해성교회 유치부 주간 가정통신문]\n날짜: ${telemetry.jubo.dateStr || nextSunday.label}\n\n안녕하세요 학부모님. 이번 주일 유치부 예배 및 가정 신앙교육 안내드립니다.\n\n1. 이번 주 말씀\n- 제목: ${sermon}\n- 본문: ${verse}\n- 암송: ${chant}\n\n2. 주요 소식\n- 예배 시간: 주일 오전 10시 50분 (2층 유치부실)\n- ${telemetry.curMonth}월 생일자: ${bdayNames}${ev ? `\n- 예정 행사: ${ev.title} (${ev.date} · ${calcDDay(ev.date)})` : ''}\n\n3. 가정 연계\n주보 QR코드로 이달의 찬양과 챈트를 들려주시고 잠들기 전 함께 축복 기도해 주세요.`;
     }
     if (parentExtraNote.trim()) out += `\n\n[추가 안내]\n${parentExtraNote.trim()}`;
     setParentNoticeText(out);
-  }, [parentPreset, parentExtraNote, liveSummary, juboData]);
+  }, [parentPreset, parentExtraNote, telemetry, activeLesson, nextSunday.label]);
 
-  // 독립 ISO QR 허브
-  const [newQr, setNewQr] = useState({ label: '', url: '', note: '' });
+  // ===================================================================
+  // QR 허브 정밀화 (자동 중복제거 · 유효성 진단 · 주보 QR 인라인 수정 · 스캔 테스트 모달)
+  // ===================================================================
+  const [newQr, setNewQr] = useState({ label: '', url: '' });
+  const [editingQrId, setEditingQrId] = useState('');
+  const [editingQrUrl, setEditingQrUrl] = useState('');
+  const [scanModalQr, setScanModalQr] = useState(null);
   const qrSvgRefs = useRef({});
+
+  const allQrs = useMemo(() => {
+    const juboItems = [];
+    if (juboData?.songQrUrl) juboItems.push({ id: 'jubo_song', slot: 'songQrUrl', label: '주보 · 찬양 율동', url: juboData.songQrUrl, synced: true });
+    if (juboData?.verseQrUrl) juboItems.push({ id: 'jubo_chant', slot: 'verseQrUrl', label: '주보 · 말씀 챈트', url: juboData.verseQrUrl, synced: true });
+    if (juboModular?.sermonQrUrl) juboItems.push({ id: 'jubo_sermon', slot: 'sermonQrUrl', label: '주보 · 말씀 영상', url: juboModular.sermonQrUrl, synced: true });
+    if (juboModular?.homeActivityQrUrl) juboItems.push({ id: 'jubo_home', slot: 'homeActivityQrUrl', label: '주보 · 가정 활동', url: juboModular.homeActivityQrUrl, synced: true });
+    if (juboModular?.churchNewsQrUrl) juboItems.push({ id: 'jubo_church', slot: 'churchNewsQrUrl', label: '주보 · 교회 소식', url: juboModular.churchNewsQrUrl, synced: true });
+
+    const seenUrls = new Set(juboItems.map((x) => String(x.url || '').trim().toLowerCase()));
+    const customItems = portal.qrs.filter((q) => !seenUrls.has(String(q.url || '').trim().toLowerCase()));
+    return [...juboItems, ...customItems].map((item) => ({
+      ...item,
+      health: validateQrUrl(item.url)
+    }));
+  }, [juboData, juboModular, portal.qrs]);
+
+  const warnQrCount = useMemo(() => allQrs.filter((q) => q.health.status !== 'ok').length, [allQrs]);
+
   const handleAddQr = (e) => {
     e.preventDefault();
-    if (!newQr.label.trim() || !newQr.url.trim()) return showToast('QR 이름과 URL을 입력해 주세요.');
-    setPlatform((p) => ({ ...p, qrs: [{ id: `qr_${Date.now()}`, ...newQr }, ...p.qrs] }));
-    setNewQr({ label: '', url: '', note: '' });
-    showToast('스캔 가능한 ISO QR 코드 생성 완료');
+    const label = newQr.label.trim();
+    const url = newQr.url.trim();
+    if (!label || !url) return showToast('QR 이름과 URL을 입력해 주세요.');
+    const check = validateQrUrl(url);
+    if (check.status === 'error') return showToast(`URL 오류: ${check.message}`);
+    setPortal((p) => ({ ...p, qrs: [{ id: `qr_${Date.now()}`, label, url }, ...p.qrs] }));
+    setNewQr({ label: '', url: '' });
+    showToast(`[${label}] 정식 ISO QR 생성 완료`);
+  };
+
+  const handleSaveEditedQrUrl = (q) => {
+    const clean = editingQrUrl.trim();
+    const check = validateQrUrl(clean);
+    if (check.status === 'error') return showToast(`URL 오류: ${check.message}`);
+    if (q.synced && q.slot) {
+      if (q.slot === 'songQrUrl' || q.slot === 'verseQrUrl') {
+        const cur = loadJsonSafe(JUBO_KEY, {}) || {};
+        saveJsonSafe(JUBO_KEY, { ...cur, [q.slot]: clean });
+      } else {
+        const cur = loadJsonSafe(JUBO_MODULAR_KEY, {}) || {};
+        saveJsonSafe(JUBO_MODULAR_KEY, { ...cur, [q.slot]: clean });
+      }
+      broadcastHaesungSync('portal-qr-edit');
+      refreshAllLinkedStores();
+    } else {
+      setPortal((p) => ({ ...p, qrs: p.qrs.map((x) => (x.id === q.id ? { ...x, url: clean } : x)) }));
+    }
+    setEditingQrId('');
+    setEditingQrUrl('');
+    showToast(`[${q.label}] QR 주소 업데이트 완료`);
+  };
+
+  // 임시 플레이스홀더 QR을 실제 검증된 하나바이블 공식 유튜브 영상 링크로 1클릭 일괄 교체
+  const handleSyncRealHanaQrsToJubo = () => {
+    const lesson = activeLesson?.videos?.length ? activeLesson : OFFICIAL_HANA_CATALOG[4]; // 44과/성탄주일
+    const songVid = lesson.videos.find((v) => v.category.includes('찬양')) || { url: 'https://www.youtube.com/watch?v=GY3Lw_y24i4' };
+    const chantVid = lesson.videos.find((v) => v.category.includes('챈트')) || { url: 'https://www.youtube.com/watch?v=kvt_IYQ8oXE' };
+    const storyVid = lesson.videos.find((v) => v.category.includes('스토리')) || { url: 'https://www.youtube.com/watch?v=WaY_E8yCxAY' };
+    const demoVid = lesson.videos.find((v) => v.category.includes('시연')) || { url: 'https://www.youtube.com/watch?v=TdAD-SOzrkA' };
+
+    const curJubo = loadJsonSafe(JUBO_KEY, {}) || {};
+    saveJsonSafe(JUBO_KEY, { ...curJubo, songQrUrl: songVid.url, verseQrUrl: chantVid.url });
+    const curMod = loadJsonSafe(JUBO_MODULAR_KEY, {}) || {};
+    saveJsonSafe(JUBO_MODULAR_KEY, { ...curMod, sermonQrUrl: storyVid.url, homeActivityQrUrl: demoVid.url });
+    // 커스텀 QR에 남아있던 임시 플레이스홀더도 정리
+    setPortal((p) => ({
+      ...p,
+      qrs: p.qrs.filter((q) => !/haesung-kids-/i.test(q.url))
+    }));
+    broadcastHaesungSync('portal-qr-sync');
+    refreshAllLinkedStores();
+    showToast('주보 QR 4종을 실제 하나바이블 유튜브 링크로 일괄 교체 완료!');
   };
 
   // ===================================================================
-  // TAB 4: 교사 사역 관리 (출석부 양방향 동기화)
+  // TAB 4: 시각자료 · 작화 스튜디오 (기존 유지)
   // ===================================================================
-  const [newTeacher, setNewTeacher] = useState({ name: '', role: '믿음반', phone: '', memo: '' });
+  const [artPresetId, setArtPresetId] = useState('sermon_slide');
+  const [artTopic, setArtTopic] = useState('');
+  const [artVerse, setArtVerse] = useState('');
+  const [artExtra, setArtExtra] = useState('');
+  const [customArtPrompt, setCustomArtPrompt] = useState('');
+  const [isGeneratingArt, setIsGeneratingArt] = useState(false);
+  const [galleryThumbs, setGalleryThumbs] = useState({});
+  const [selectedGalleryId, setSelectedGalleryId] = useState('');
+  const artUploadInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!artTopic && (activeLesson?.title || telemetry.jubo.sermonTitle)) {
+      setArtTopic(activeLesson?.title || telemetry.jubo.sermonTitle);
+      setArtVerse(activeLesson?.verse || telemetry.jubo.sermonVerse);
+    }
+  }, [activeLesson?.title, telemetry.jubo.sermonTitle]);
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all(portal.gallery.map(async (g) => [g.id, await loadPortalBlob(DB_STORES.GALLERY, g.id)])).then((pairs) => {
+      if (!alive) return;
+      const map = {};
+      pairs.forEach(([k, v]) => { if (v) map[k] = v; });
+      setGalleryThumbs(map);
+    });
+    return () => { alive = false; };
+  }, [portal.gallery]);
+
+  const effectiveArtPrompt = useMemo(
+    () => customArtPrompt.trim() || composeArtPrompt(artPresetId, artTopic, artVerse, artExtra),
+    [customArtPrompt, artPresetId, artTopic, artVerse, artExtra]
+  );
+  const activeArtItem = useMemo(
+    () => portal.gallery.find((g) => g.id === selectedGalleryId) || portal.gallery[0] || null,
+    [portal.gallery, selectedGalleryId]
+  );
+
+  const handleGenerateArt = async () => {
+    const preset = ART_PRESETS.find((p) => p.id === artPresetId) || ART_PRESETS[0];
+    setIsGeneratingArt(true);
+    try {
+      const dataUrl = await generateNanoBananaImage(geminiApiKey, effectiveArtPrompt, preset.ratio);
+      const id = `art_${Date.now()}`;
+      await savePortalBlob(DB_STORES.GALLERY, id, dataUrl);
+      const meta = {
+        id,
+        title: artTopic.trim() || preset.label,
+        presetId: preset.id,
+        presetLabel: preset.label,
+        ratio: preset.ratio,
+        createdAt: new Date().toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+      };
+      setPortal((p) => ({ ...p, gallery: [meta, ...p.gallery] }));
+      setGalleryThumbs((prev) => ({ ...prev, [id]: dataUrl }));
+      setSelectedGalleryId(id);
+      showToast(`[${preset.label}] 고화질 작화 생성 완료`);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setIsGeneratingArt(false);
+    }
+  };
+
+  const handleUploadCustomArt = async (file) => {
+    if (!file) return;
+    const dataUrl = await new Promise((resolve) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ''));
+      r.onerror = () => resolve('');
+      r.readAsDataURL(file);
+    });
+    if (!dataUrl) return;
+    const id = `art_${Date.now()}`;
+    await savePortalBlob(DB_STORES.GALLERY, id, dataUrl);
+    const meta = {
+      id,
+      title: file.name.replace(/\.[^.]+$/, ''),
+      presetId: artPresetId,
+      presetLabel: '업로드 이미지',
+      ratio: '16:9',
+      createdAt: new Date().toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    };
+    setPortal((p) => ({ ...p, gallery: [meta, ...p.gallery] }));
+    setGalleryThumbs((prev) => ({ ...prev, [id]: dataUrl }));
+    setSelectedGalleryId(id);
+    showToast('시각자료 갤러리 저장 완료');
+  };
+
+  const handleSendArtToJubo = async (item, slotKey) => {
+    const dataUrl = galleryThumbs[item.id] || (await loadPortalBlob(DB_STORES.GALLERY, item.id));
+    if (!dataUrl) return showToast('이미지를 불러올 수 없습니다.');
+    await pushArtToJuboStudio(slotKey, dataUrl);
+    showToast(slotKey === 'hero_art' ? '주보 표지 메인 일러스트에 즉시 연결 완료!' : '주보 속면 색칠 도안에 즉시 연결 완료!');
+  };
+
+  // ===================================================================
+  // TAB 5: 교사 직분·직책·담당반 등록 & 마스터 관리 + 출결·달란트
+  // ===================================================================
+  const [peopleSubTab, setPeopleSubTab] = useState('teachers'); // 'teachers' | 'talent' | 'care'
+  const [selectedClassFilter, setSelectedClassFilter] = useState('전체');
+  const [teacherRoleFilter, setTeacherRoleFilter] = useState('전체');
+  const [showRoleMaster, setShowRoleMaster] = useState(false);
+  const [newChurchTitle, setNewChurchTitle] = useState('');
+  const [newDeptPosition, setNewDeptPosition] = useState('');
+  const [newTeacher, setNewTeacher] = useState({
+    name: '',
+    churchTitle: '집사',
+    deptPosition: '담임교사',
+    assignedClass: '믿음반',
+    phone: '',
+    memo: ''
+  });
+
+  const filteredTalentStudents = useMemo(
+    () =>
+      telemetry.studentRows
+        .filter((s) => !s.isGuest && (selectedClassFilter === '전체' || s.className === selectedClassFilter))
+        .sort((a, b) => b.totalTalent - a.totalTalent),
+    [telemetry.studentRows, selectedClassFilter]
+  );
+
+  const filteredTeachers = useMemo(() => {
+    if (teacherRoleFilter === '전체') return telemetry.teacherRows;
+    if (teacherRoleFilter === '교역자·임원') {
+      return telemetry.teacherRows.filter((t) => /전도사|목사|교역자|부장|부감|총무|회계|서기/.test(`${t.churchTitle} ${t.deptPosition} ${t.role}`));
+    }
+    if (teacherRoleFilter === '찬양·미디어') {
+      return telemetry.teacherRows.filter((t) => /찬양|율동|반주|미디어/.test(`${t.deptPosition} ${t.role}`));
+    }
+    return telemetry.teacherRows.filter((t) => /담임|보조|반/.test(`${t.deptPosition} ${t.assignedClass} ${t.role}`));
+  }, [telemetry.teacherRows, teacherRoleFilter]);
+
+  const handleQuickTalent = (student, delta, reason) => {
+    const ok = appendTalentToAttendance(student.id, delta, reason, telemetry.latestWeek?.iso || nextSunday.iso);
+    if (!ok) return showToast('출석부 데이터가 연동되어 있지 않습니다.');
+    refreshAllLinkedStores();
+    showToast(`[${student.name}] ${delta > 0 ? `+${delta}T` : `${delta}T`} (${reason}) 동기화 완료`);
+  };
+
   const updateAttTeacher = (id, patch) => {
     const cur = loadJsonSafe(ATT_KEY, null);
-    if (!cur || !Array.isArray(cur.teachers)) return showToast('유치부 출석부를 먼저 한 번 열어주세요.');
-    cur.teachers = cur.teachers.map((t) => (t.id === id ? { ...t, ...patch } : t));
-    localStorage.setItem(ATT_KEY, JSON.stringify(cur));
-    window.dispatchEvent(new CustomEvent(SYNC_EVENT));
-    refreshLinkedStores();
-    showToast('교사 정보 동기화 완료');
+    if (!cur || !Array.isArray(cur.teachers)) return showToast('유치부 출석부를 먼저 1회 열어주세요.');
+    cur.teachers = cur.teachers.map((t) => {
+      if (t.id !== id) return t;
+      const merged = { ...t, ...patch };
+      if ('churchTitle' in patch || 'deptPosition' in patch || 'assignedClass' in patch) {
+        merged.role = formatTeacherDisplayRole(merged.churchTitle, merged.deptPosition, merged.assignedClass);
+      }
+      return merged;
+    });
+    saveJsonSafe(ATT_KEY, cur);
+    broadcastHaesungSync('portal-teacher');
+    refreshAllLinkedStores();
+    showToast('교사 직분·정보가 출석부에 실시간 동기화되었습니다.');
+  };
+
+  const deleteAttTeacher = (teacher) => {
+    if (!window.confirm(`[${teacher.name}] 선생님을 명단에서 삭제할까요? (출석부에도 반영됩니다)`)) return;
+    const cur = loadJsonSafe(ATT_KEY, null);
+    if (!cur || !Array.isArray(cur.teachers)) return;
+    cur.teachers = cur.teachers.filter((t) => t.id !== teacher.id);
+    saveJsonSafe(ATT_KEY, cur);
+    broadcastHaesungSync('portal-teacher-del');
+    refreshAllLinkedStores();
+    showToast(`[${teacher.name}] 교사 삭제 완료`);
   };
 
   const addAttTeacher = (e) => {
     e.preventDefault();
     if (!newTeacher.name.trim()) return showToast('선생님 성함을 입력해 주세요.');
     const cur = loadJsonSafe(ATT_KEY, null);
-    if (!cur || !Array.isArray(cur.teachers)) return showToast('유치부 출석부를 먼저 한 번 열어주세요.');
+    if (!cur || !Array.isArray(cur.teachers)) return showToast('유치부 출석부를 먼저 1회 열어 초기 데이터를 생성해 주세요.');
     const id = `t_${Date.now()}`;
+    const roleLabel = formatTeacherDisplayRole(newTeacher.churchTitle, newTeacher.deptPosition, newTeacher.assignedClass);
     cur.teachers.push({
       id,
       name: newTeacher.name.trim(),
-      role: newTeacher.role.trim() || '교사',
+      churchTitle: newTeacher.churchTitle,
+      deptPosition: newTeacher.deptPosition,
+      assignedClass: newTeacher.assignedClass,
+      role: roleLabel,
       phone: newTeacher.phone.trim(),
       memo: newTeacher.memo.trim(),
       active: true
     });
     cur.teacherAtt = { ...(cur.teacherAtt || {}), [id]: {} };
-    localStorage.setItem(ATT_KEY, JSON.stringify(cur));
-    window.dispatchEvent(new CustomEvent(SYNC_EVENT));
-    refreshLinkedStores();
-    setNewTeacher({ name: '', role: '믿음반', phone: '', memo: '' });
-    showToast(`[${newTeacher.name}] 선생님 등록 및 출석부 동기화 완료`);
+    saveJsonSafe(ATT_KEY, cur);
+    broadcastHaesungSync('portal-teacher-add');
+    refreshAllLinkedStores();
+    setNewTeacher((p) => ({ ...p, name: '', phone: '', memo: '' }));
+    showToast(`[${newTeacher.name} (${roleLabel})] 출석부 동기화 등록 완료`);
   };
 
   // ===================================================================
-  // TAB 5: 연간 행사 관리
+  // TAB 6: 연간 행사 — Notion · Confluence · Jira 하이브리드 워크스페이스
   // ===================================================================
-  const [selectedEventId, setSelectedEventId] = useState(platform.events[0]?.id || '');
+  const [eventViewMode, setEventViewMode] = useState('kanban'); // 'kanban' | 'timeline' | 'table'
+  const [selectedEventId, setSelectedEventId] = useState(portal.events[0]?.id || '');
+  const [eventDetailTab, setEventDetailTab] = useState('issues'); // 'issues' | 'spec' | 'budget'
+  const [showEventParserModal, setShowEventParserModal] = useState(false);
+  const [rawEventParseText, setRawEventParseText] = useState('');
+  const [isParsingEvent, setIsParsingEvent] = useState(false);
+
   const [newEventForm, setNewEventForm] = useState({
     title: '',
-    category: '특별행사',
-    date: '2027-04-04',
+    category: '정기행사',
+    date: nextSunday.iso,
     time: '오전 10시 50분',
     location: '2층 유치부실',
-    budget: 300000
+    owner: '미지정',
+    budget: ''
   });
-  const [newCheckText, setNewCheckText] = useState('');
-  const activeEvent = platform.events.find((e) => e.id === selectedEventId) || platform.events[0];
+  const [newIssueForm, setNewIssueForm] = useState({ title: '', priority: '보통', assignee: '미지정', dueDate: '' });
+  const [newBudgetRow, setNewBudgetRow] = useState({ item: '', planned: '', actual: '' });
+
+  const enrichedEvents = useMemo(
+    () => portal.events.map((ev) => ({ ...ev, health: evaluateEventHealth(ev) })),
+    [portal.events]
+  );
+
+  const globalEventRisks = useMemo(() => {
+    const items = [];
+    enrichedEvents.forEach((ev) => {
+      ev.health.alerts.forEach((al, idx) => {
+        items.push({ id: `${ev.id}_${idx}`, eventId: ev.id, eventTitle: ev.title, ...al });
+      });
+    });
+    return items.sort((a, b) => (a.level === 'critical' ? -1 : 1) - (b.level === 'critical' ? -1 : 1));
+  }, [enrichedEvents]);
+
+  const activeEvent = useMemo(
+    () => enrichedEvents.find((e) => e.id === selectedEventId) || enrichedEvents[0] || null,
+    [enrichedEvents, selectedEventId]
+  );
+
+  const updateEvent = (id, patch) => {
+    setPortal((p) => ({
+      ...p,
+      events: p.events.map((e) => {
+        if (e.id !== id) return e;
+        const merged = { ...e, ...patch };
+        if (patch.budgetItems) {
+          merged.budget = patch.budgetItems.reduce((a, b) => a + (Number(b.planned) || 0), 0);
+          merged.spent = patch.budgetItems.reduce((a, b) => a + (Number(b.actual) || 0), 0);
+        }
+        return merged;
+      })
+    }));
+  };
 
   const handleAddEvent = (e) => {
     e.preventDefault();
     if (!newEventForm.title.trim()) return showToast('행사명을 입력해 주세요.');
-    const ev = {
+    const ev = normalizeEventItem({
       id: `ev_${Date.now()}`,
       ...newEventForm,
+      stage: 'backlog',
       budget: Number(newEventForm.budget) || 0,
       spent: 0,
-      status: '기획중',
-      description: '',
-      checklist: []
-    };
-    setPlatform((p) => ({ ...p, events: [...p.events, ev] }));
+      issues: []
+    });
+    setPortal((p) => ({ ...p, events: [...p.events, ev] }));
     setSelectedEventId(ev.id);
-    setNewEventForm({ title: '', category: '특별행사', date: '2027-04-04', time: '오전 10시 50분', location: '2층 유치부실', budget: 300000 });
+    setNewEventForm({ title: '', category: '정기행사', date: nextSunday.iso, time: '오전 10시 50분', location: '2층 유치부실', owner: '미지정', budget: '' });
     showToast(`[${ev.title}] 행사 등록 완료`);
   };
 
-  const updateEvent = (id, patch) => {
-    setPlatform((p) => ({ ...p, events: p.events.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
+  const handleParseEventText = async (useAi = false) => {
+    if (!rawEventParseText.trim()) return showToast('파싱할 행사 공지나 계획서 내용을 붙여넣어 주세요.');
+    setIsParsingEvent(true);
+    try {
+      const ev = useAi && geminiApiKey
+        ? await parseEventFromRawTextWithGemini(geminiApiKey, rawEventParseText, teacherNames)
+        : parseEventFromRawTextLocally(rawEventParseText, teacherNames);
+      setPortal((p) => ({ ...p, events: [ev, ...p.events] }));
+      setSelectedEventId(ev.id);
+      setShowEventParserModal(false);
+      setRawEventParseText('');
+      showToast(`[${ev.title}] 행사·일정·Jira 태스크 ${ev.issues.length}건 자동 파싱 완료`);
+    } catch (_) {
+      showToast('파싱 중 오류가 발생했습니다.');
+    } finally {
+      setIsParsingEvent(false);
+    }
   };
 
-  const deleteEvent = (id) => {
-    if (platform.events.length <= 1) return showToast('최소 1개 행사는 유지되어야 합니다.');
-    if (!window.confirm('이 행사를 삭제할까요?')) return;
-    setPlatform((p) => ({ ...p, events: p.events.filter((e) => e.id !== id) }));
-    showToast('행사가 삭제되었습니다.');
+  const handleAddIssueToEvent = (e) => {
+    e.preventDefault();
+    if (!activeEvent || !newIssueForm.title.trim()) return;
+    const nextNum = (activeEvent.issues?.length || 0) + 1;
+    const issue = {
+      id: `iss_${Date.now()}`,
+      key: `HS-${nextNum}`,
+      title: newIssueForm.title.trim(),
+      status: 'todo',
+      priority: newIssueForm.priority,
+      assignee: newIssueForm.assignee,
+      dueDate: newIssueForm.dueDate || activeEvent.date
+    };
+    updateEvent(activeEvent.id, { issues: [...(activeEvent.issues || []), issue] });
+    setNewIssueForm({ title: '', priority: '보통', assignee: '미지정', dueDate: '' });
+  };
+
+  const pushSttActionsToJiraEvent = () => {
+    if (!sttResult.actionItems.length) return showToast('추출된 실행 항목이 없습니다.');
+    const target = activeEvent;
+    const baseIdx = target?.issues?.length || 0;
+    const mapped = sttResult.actionItems.map((act, idx) => ({
+      id: `iss_${Date.now()}_${idx}`,
+      key: `HS-${baseIdx + idx + 1}`,
+      title: act.title,
+      status: 'todo',
+      priority: act.priority || '보통',
+      assignee: act.assignee || '미지정',
+      dueDate: target?.date || nextSunday.iso
+    }));
+
+    if (target) {
+      updateEvent(target.id, { issues: [...(target.issues || []), ...mapped] });
+      showToast(`[${target.title}] Jira 이슈 트래커에 ${mapped.length}건 자동 전송 완료`);
+    } else {
+      const ev = normalizeEventItem({
+        id: `ev_${Date.now()}`,
+        title: `${telemetry.jubo.dateStr || nextSunday.label} 주일 사역 실행 보드`,
+        category: '정기행사',
+        stage: 'in_progress',
+        date: nextSunday.iso,
+        issues: mapped
+      });
+      setPortal((p) => ({ ...p, events: [ev, ...p.events] }));
+      setSelectedEventId(ev.id);
+      showToast(`새 행사 보드에 Jira 이슈 ${mapped.length}건 생성 완료`);
+    }
+  };
+
+  const sendEventProactiveAlertToTeachers = (ev) => {
+    const open = (ev.issues || []).filter((i) => i.status !== 'done');
+    const msg = `[해성유치부 행사 점검 공지]
+행사명: ${ev.title} (${ev.date} · ${calcDDay(ev.date)})
+일시/장소: ${ev.time} / ${ev.location}
+총괄: ${ev.owner || '미지정'} · 진행률: ${ev.health.progress}%
+
+미완료 준비 항목 (${open.length}건):
+${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assignee})`).join('\n') : '- 모든 항목 완료'}
+
+확인 부탁드립니다.`;
+    setSttResult((prev) => ({ ...prev, kakaoNotice: msg }));
+    setSummaryViewMode('kakao');
+    setCommTab('teacherStt');
+    setActiveTab('comms');
+    showToast(`[${ev.title}] 미완료 점검 교사 공지 초안 생성`);
+  };
+
+  // 전역 검색
+  const searchResults = useMemo(() => {
+    const q = globalSearch.trim().toLowerCase();
+    if (!q) return [];
+    const list = [];
+    telemetry.studentRows.forEach((s) => {
+      if (s.name.toLowerCase().includes(q) || s.className.toLowerCase().includes(q)) {
+        list.push({
+          type: '어린이',
+          title: `${s.name} (${s.className})`,
+          sub: `출석 ${s.present}회 (${s.rate}%) · ${s.totalTalent}T`,
+          action: () => { setSelectedClassFilter(s.className); setPeopleSubTab('talent'); setActiveTab('people'); }
+        });
+      }
+    });
+    telemetry.teacherRows.forEach((t) => {
+      if (t.name.toLowerCase().includes(q) || String(t.role || '').toLowerCase().includes(q) || String(t.churchTitle || '').includes(q)) {
+        list.push({
+          type: '교사',
+          title: `${t.name} (${t.role})`,
+          sub: `연간 출석 ${t.rate}%`,
+          action: () => { setPeopleSubTab('teachers'); setActiveTab('people'); }
+        });
+      }
+    });
+    portal.curriculum.forEach((c) => {
+      if (c.title.toLowerCase().includes(q) || c.verse.toLowerCase().includes(q) || c.lesson.toLowerCase().includes(q)) {
+        list.push({
+          type: '공과',
+          title: `${c.unit} ${c.lesson} · ${c.title}`,
+          sub: c.verse,
+          action: () => { setSelectedLessonId(c.id); setActiveTab('curriculum'); }
+        });
+      }
+    });
+    portal.events.forEach((e) => {
+      if (e.title.toLowerCase().includes(q)) {
+        list.push({
+          type: '행사',
+          title: e.title,
+          sub: `${e.date} · ${e.location}`,
+          action: () => { setSelectedEventId(e.id); setActiveTab('events'); }
+        });
+      }
+    });
+    return list.slice(0, 12);
+  }, [globalSearch, telemetry.studentRows, telemetry.teacherRows, portal.curriculum, portal.events]);
+
+  const handleExportPortalBackup = () => {
+    const blob = new Blob([JSON.stringify({ version: 4, exportedAt: new Date().toISOString(), portal }, null, 2)], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `해성유치부포탈_v4_백업_${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast('포탈 백업 JSON 다운로드 완료');
+  };
+
+  const handleImportPortalBackup = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        const next = parsed.portal || parsed;
+        if (!Array.isArray(next.curriculum)) throw new Error('Invalid');
+        setPortal({
+          curriculum: next.curriculum.map(normalizeLesson),
+          events: Array.isArray(next.events) ? next.events.map(normalizeEventItem) : [],
+          qrs: Array.isArray(next.qrs) ? next.qrs : [],
+          sttHistory: Array.isArray(next.sttHistory) ? next.sttHistory : [],
+          gallery: Array.isArray(next.gallery) ? next.gallery : [],
+          churchTitles: Array.isArray(next.churchTitles) && next.churchTitles.length ? next.churchTitles : DEFAULT_CHURCH_TITLES,
+          deptPositions: Array.isArray(next.deptPositions) && next.deptPositions.length ? next.deptPositions : DEFAULT_DEPT_POSITIONS
+        });
+        showToast('포탈 백업 복원 완료');
+      } catch (_) {
+        showToast('올바른 포탈 백업 파일이 아닙니다.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   };
 
   // ===================================================================
-  // 미니멀 고밀도 UI 토큰 (라이트 · 다크 · iOS Safari 다크모드 완벽 대응)
+  // 에디토리얼 3-Tier 디자인 토큰 (다크/라이트/iOS 완벽 호환)
   // ===================================================================
   const ui = {
-    canvas: isDark ? 'bg-[#0E1117] text-[#F2F4F6]' : 'bg-[#F3F4F6] text-[#191F28]',
-    header: isDark ? 'bg-[#141820]/95 border-[#252C38]' : 'bg-white/95 border-[#E5E8EB]',
-    card: isDark ? 'bg-[#161B24] border-[#262D3B] text-[#F2F4F6]' : 'bg-white border-[#E5E8EB] text-[#191F28]',
-    subCard: isDark ? 'bg-[#1D2330] border-[#2C3445]' : 'bg-[#F8F9FA] border-[#E9ECF0]',
-    border: isDark ? 'border-[#252C38]' : 'border-[#E5E8EB]',
-    textSub: isDark ? 'text-[#9BA4B0]' : 'text-[#5C6673]',
-    textMuted: isDark ? 'text-[#6B7684]' : 'text-[#8B95A1]',
+    canvas: isDark ? 'bg-[#0B0E14] text-[#F1F5F9]' : 'bg-[#F5F6F8] text-[#111827]',
+    header: isDark ? 'bg-[#11151E]/95 border-[#202736]' : 'bg-white/95 border-[#E2E6EC]',
+    card: isDark ? 'bg-[#131720] border-[#232A38] text-[#F1F5F9]' : 'bg-white border-[#E2E6EC] text-[#111827] shadow-[0_1px_2px_rgba(15,23,42,0.03)]',
+    inset: isDark ? 'bg-[#1A202D] border-[#2A3344]' : 'bg-[#F8F9FB] border-[#EAEEF3]',
+    border: isDark ? 'border-[#232A38]' : 'border-[#E2E6EC]',
+    textSub: isDark ? 'text-[#94A3B8]' : 'text-[#525E6E]',
+    textMuted: isDark ? 'text-[#64748B]' : 'text-[#8793A2]',
     input: isDark
-      ? 'hp-field-dark bg-[#10141C] border-[#2F3748] text-[#F2F4F6] placeholder:text-[#6B7684] focus:border-[#E5E7EB]'
-      : 'hp-field-light bg-white border-[#D8DCE2] text-[#191F28] placeholder:text-[#9CA3AF] focus:border-[#191F28]',
-    primaryBtn: isDark ? 'bg-[#F2F4F6] hover:bg-white text-[#10141C]' : 'bg-[#191F28] hover:bg-black text-white',
-    softBtn: isDark ? 'bg-[#232A38] hover:bg-[#2C3546] text-[#DCE1E8]' : 'bg-[#EFF1F4] hover:bg-[#E3E7EC] text-[#3B4452]',
-    ghostBtn: isDark ? 'bg-[#161B24] hover:bg-[#1E2532] text-[#DCE1E8] border-[#2E3647]' : 'bg-white hover:bg-[#F8F9FA] text-[#333D4B] border-[#D8DCE2]'
+      ? 'hp4-dark-field bg-[#0E121A] border-[#2D3648] text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#E2E8F0]'
+      : 'hp4-light-field bg-white border-[#D6DCE5] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#111827]',
+    primaryBtn: isDark ? 'bg-[#F8FAFC] hover:bg-white text-[#0B0E14]' : 'bg-[#111827] hover:bg-black text-white',
+    forestBtn: isDark ? 'bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14]' : 'bg-[#1F5132] hover:bg-[#163C24] text-white',
+    softBtn: isDark ? 'bg-[#202736] hover:bg-[#2A3346] text-[#E2E8F0]' : 'bg-[#EEF1F5] hover:bg-[#E2E7EE] text-[#334155]',
+    ghostBtn: isDark ? 'bg-[#131720] hover:bg-[#1C2230] text-[#E2E8F0] border-[#2B3345]' : 'bg-white hover:bg-[#F8F9FB] text-[#334155] border-[#D6DCE5]'
   };
+
+  const pipelineSteps = [
+    { step: '01', label: '공과 · 영상', status: activeLesson ? `${activeLesson.lesson || '등록'} · 영상 ${activeLesson.videos.length}` : '공과 미등록', ready: Boolean(activeLesson?.videos?.length), onClick: () => setActiveTab('curriculum') },
+    { step: '02', label: '시각자료 · 작화', status: portal.gallery.length ? `갤러리 ${portal.gallery.length}장` : '작화 생성', ready: portal.gallery.length > 0, onClick: () => setActiveTab('art') },
+    { step: '03', label: '주보 스튜디오', status: telemetry.jubo.sermonTitle ? '설교 연동됨' : '미연동', ready: Boolean(telemetry.jubo.sermonTitle), onClick: () => goScreen('juboStudio') },
+    { step: '04', label: '교사STT · QR', status: warnQrCount > 0 ? `QR 점검 ${warnQrCount}건` : `STT ${portal.sttHistory.length}건`, ready: warnQrCount === 0 && portal.sttHistory.length > 0, onClick: () => { setCommTab(warnQrCount > 0 ? 'qr' : 'teacherStt'); setActiveTab('comms'); } },
+    { step: '05', label: '출결 · 달란트', status: telemetry.latestWeek ? `최근 ${telemetry.latestWeek.sP}명 (${telemetry.latestWeek.sRate}%)` : '출석부 열기', ready: Boolean(telemetry.latestWeek), onClick: () => goScreen('kindergartenAttendance') }
+  ];
 
   return (
     <div
@@ -1288,23 +1523,20 @@ export default function HaesungPlatform({
         colorScheme: isDark ? 'dark' : 'light',
         fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif"
       }}
-      className={`hp-root w-full max-w-full h-[100dvh] flex flex-col overflow-x-hidden overflow-y-hidden relative select-none break-keep ${ui.canvas}`}
+      className={`hp4-root w-full max-w-full h-[100dvh] flex flex-col overflow-x-hidden overflow-y-hidden relative select-none break-keep ${ui.canvas}`}
     >
       <style>{`
-        .hp-root { -webkit-text-size-adjust: 100%; }
-        .hp-tabular { font-variant-numeric: tabular-nums; }
-        .hp-no-scrollbar::-webkit-scrollbar { display: none; }
-        .hp-no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-        .hp-safe-top { padding-top: max(0.45rem, env(safe-area-inset-top)); }
-        .hp-safe-bottom { padding-bottom: max(0.35rem, env(safe-area-inset-bottom)); }
-        /* iOS Safari 다크모드 입력폼 색상 강제 보호 + 포커스 줌 방지 */
-        .hp-field-dark { background-color: #10141C !important; color: #F2F4F6 !important; -webkit-text-fill-color: #F2F4F6; color-scheme: dark; }
-        .hp-field-dark option { background-color: #161B24; color: #F2F4F6; }
-        .hp-field-light { background-color: #FFFFFF !important; color: #191F28 !important; -webkit-text-fill-color: #191F28; color-scheme: light; }
-        .hp-field-light option { background-color: #FFFFFF; color: #191F28; }
-        @media (max-width: 767px) {
-          .hp-root input, .hp-root select, .hp-root textarea { font-size: 16px; }
-        }
+        .hp4-root { -webkit-text-size-adjust: 100%; }
+        .hp4-tabular { font-variant-numeric: tabular-nums; }
+        .hp3-no-scroll::-webkit-scrollbar, .hp4-no-scroll::-webkit-scrollbar { display: none; }
+        .hp3-no-scroll, .hp4-no-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        .hp4-safe-top { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+        .hp4-safe-bottom { padding-bottom: max(0.35rem, env(safe-area-inset-bottom)); }
+        .hp4-dark-field { background-color: #0E121A !important; color: #F1F5F9 !important; -webkit-text-fill-color: #F1F5F9; color-scheme: dark; }
+        .hp4-dark-field option { background-color: #131720; color: #F1F5F9; }
+        .hp4-light-field { background-color: #FFFFFF !important; color: #111827 !important; -webkit-text-fill-color: #111827; color-scheme: light; }
+        .hp4-light-field option { background-color: #FFFFFF; color: #111827; }
+        @media (max-width: 767px) { .hp4-root input, .hp4-root select, .hp4-root textarea { font-size: 16px; } }
         @media print {
           @page { size: A4 portrait; margin: 10mm; }
           body > *:not(#haesung-qr-print-root) { display: none !important; }
@@ -1313,50 +1545,59 @@ export default function HaesungPlatform({
       `}</style>
 
       {toast && (
-        <div className="fixed bottom-16 md:bottom-4 left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:right-4 z-[999] max-w-[92vw] px-3 py-2 rounded-xl bg-[#191F28] text-white text-[12px] font-bold shadow-xl flex items-center gap-2 border border-white/15">
-          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <div className="fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 md:left-auto md:translate-x-0 md:right-5 z-[999] max-w-[92vw] px-3.5 py-2.5 rounded-xl bg-[#111827] text-white text-[12px] font-bold shadow-2xl flex items-center gap-2 border border-white/15">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span className="truncate">{toast}</span>
         </div>
       )}
 
-      {/* 1. 초슬림 상단 헤더 (줄 늘어남 0%) */}
-      <header className={`shrink-0 hp-safe-top px-2.5 sm:px-4 pb-2 border-b ${ui.header} backdrop-blur-md z-30`}>
+      {/* 1. 상단 통합 헤더 */}
+      <header className={`shrink-0 hp4-safe-top px-3 sm:px-6 pb-2.5 border-b ${ui.header} backdrop-blur-md z-30`}>
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <button type="button" onClick={handleGoBack} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="뒤로가기">
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-            <button type="button" onClick={handleOpenSidebar} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="메뉴">
-              <Menu className="w-4 h-4" />
-            </button>
-            <div className="flex items-center gap-1.5 min-w-0">
-              <h1 className="text-[14px] sm:text-[15px] font-black tracking-tight truncate">해성유치부 플랫폼</h1>
-              <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 shrink-0 whitespace-nowrap">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> SYNC
+          <div className="flex items-center gap-2 min-w-0">
+            <button type="button" onClick={handleGoBack} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="뒤로가기"><ArrowLeft className="w-4 h-4" /></button>
+            <button type="button" onClick={handleOpenSidebar} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="메뉴"><Menu className="w-4 h-4" /></button>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-[14.5px] sm:text-[15.5px] font-black tracking-tight truncate">해성유치부 포탈</h1>
+              <span className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold shrink-0 whitespace-nowrap ${ui.softBtn}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${telemetry.connectedAtt ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                {nextSunday.daysLeft === 0 ? '오늘 주일' : `주일 D-${nextSunday.daysLeft}`}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
+          <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+            <button type="button" onClick={() => setShowSearchModal(true)} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-semibold border inline-flex items-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">통합 검색</span>
+              <span className={`hidden lg:inline text-[10px] font-mono px-1 rounded ${ui.softBtn}`}>Ctrl K</span>
+            </button>
+            <button type="button" onClick={() => { setApiKeyDraft(geminiApiKey); setShowSettingsModal(true); }} className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${ui.ghostBtn}`} title="API 키 · 백업 설정">
+              <Settings className="w-3.5 h-3.5" />
+            </button>
             <button type="button" onClick={() => goScreen('juboStudio')} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
-              <span>주보</span>
+              <span className="hidden sm:inline">주보 스튜디오</span>
+              <span className="sm:hidden">주보</span>
             </button>
-            <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.primaryBtn}`}>
+            <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
               <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-              <span>출석부</span>
+              <span className="hidden sm:inline">유치부 출석부</span>
+              <span className="sm:hidden">출석</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* 2. PC/태블릿 슬림 서브탭 바 */}
-      <nav className={`hidden md:block shrink-0 border-b ${ui.border} ${isDark ? 'bg-[#141820]' : 'bg-white'} px-4`}>
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2 py-1.5">
-          <div className="flex items-center gap-1 overflow-x-auto hp-no-scrollbar">
-            {PLATFORM_TABS.map((t) => {
+      {/* 2. PC/태블릿 서브 내비게이션 */}
+      <nav className={`hidden md:block shrink-0 border-b ${ui.border} ${isDark ? 'bg-[#11151E]' : 'bg-white'} px-6`}>
+        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4 py-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto hp4-no-scroll">
+            {PORTAL_TABS.map((t) => {
               const Icon = t.icon;
               const act = activeTab === t.id;
+              const badgeCount =
+                t.id === 'people' ? telemetry.careStudents.length : t.id === 'events' ? globalEventRisks.length : t.id === 'comms' ? warnQrCount : 0;
               return (
                 <button
                   key={t.id}
@@ -1368,261 +1609,233 @@ export default function HaesungPlatform({
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.label}</span>
+                  {badgeCount > 0 && (
+                    <span className={`px-1.5 py-[1px] rounded-full text-[9.5px] font-mono ${t.id === 'comms' ? 'bg-amber-500 text-white' : 'bg-rose-500 text-white'}`}>
+                      {badgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </div>
-          <div className={`text-[11px] font-mono hp-tabular shrink-0 whitespace-nowrap ${ui.textSub}`}>
-            {liveSummary.dateStr} · 학생 {liveSummary.studentCount} · 교사 {liveSummary.teacherCount}
+          <div className={`text-[11px] font-mono hp4-tabular shrink-0 whitespace-nowrap flex items-center gap-3 ${ui.textSub}`}>
+            <span>{telemetry.connectedAtt ? `재적 ${telemetry.regularCount} · 교사 ${telemetry.teacherCount}` : '출석부 미연동'}</span>
+            {telemetry.connectedAtt && <span>누적달란트 {telemetry.totalTalentPool.toLocaleString()}T</span>}
+            <button type="button" onClick={refreshAllLinkedStores} className="hover:opacity-100 opacity-70 cursor-pointer" title="실시간 동기화"><RefreshCw className="w-3.5 h-3.5" /></button>
           </div>
         </div>
       </nav>
 
-      {/* 3. 메인 스크롤 콘텐츠 (고밀도 압축 패딩 · 가로 넘침 차단) */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 sm:px-4 py-2.5 sm:py-3 pb-20 md:pb-6 overscroll-contain hp-no-scrollbar">
-        <div className="max-w-[1440px] mx-auto space-y-2.5 min-w-0">
+      {/* 3. 메인 스크롤 콘텐츠 */}
+      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-6 py-4 sm:py-5 pb-24 md:pb-10 overscroll-contain hp4-no-scroll">
+        <div className="max-w-[1440px] mx-auto space-y-4 min-w-0">
           {/* ================================================================= */}
-          {/* TAB 1: 통합 허브                                                    */}
+          {/* TAB 1: 통합 관제                                                    */}
           {/* ================================================================= */}
           {activeTab === 'overview' && (
-            <div className="space-y-2.5">
-              {/* 4대 실시간 지표 1줄 요약 */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 hp-tabular">
-                <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`p-3 rounded-xl border text-left cursor-pointer min-w-0 ${ui.card}`}>
-                  <div className={`text-[10.5px] font-semibold truncate ${ui.textSub}`}>유치부 재적 · 교사</div>
-                  <div className="text-[19px] font-mono font-black mt-0.5 truncate">
-                    {liveSummary.studentCount}명 <span className={`text-[12px] font-semibold ${ui.textMuted}`}>/ {liveSummary.teacherCount}</span>
+            <div className="space-y-4">
+              {!telemetry.connectedAtt && (
+                <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${ui.card}`}>
+                  <div>
+                    <div className="text-[13.5px] font-black">유치부 출석부 실제 데이터가 아직 로드되지 않았습니다</div>
+                    <p className={`text-[12px] mt-0.5 ${ui.textSub}`}>[유치부 출석부]를 1회 열면 출결·교사·달란트·헌금 데이터가 자동 연동됩니다.</p>
                   </div>
-                  <div className={`text-[10.5px] mt-0.5 truncate ${ui.textMuted}`}>3주 결석 심방 {liveSummary.careStudents.length}명</div>
-                </button>
+                  <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-9 px-4 rounded-xl text-[12px] font-bold cursor-pointer ${ui.forestBtn}`}>유치부 출석부 열기</button>
+                </div>
+              )}
 
-                <button type="button" onClick={() => setActiveTab('curriculum')} className={`p-3 rounded-xl border text-left cursor-pointer min-w-0 ${ui.card}`}>
-                  <div className={`text-[10.5px] font-semibold truncate ${ui.textSub}`}>진행 공과 ({activeLesson?.lesson || '하나바이블'})</div>
-                  <div className="text-[13.5px] font-black mt-1 truncate">{activeLesson?.title || liveSummary.sermonTitle}</div>
-                  <div className={`text-[10.5px] mt-0.5 truncate ${ui.textSub}`}>{activeLesson?.verse || liveSummary.sermonVerse}</div>
-                </button>
+              {/* 주간 사역 5단계 파이프라인 */}
+              <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${ui.card}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-[14px] font-black">주간 사역 워크플로우</h2>
+                    <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>공과 준비부터 작화·주보·STT 공지·주일 출결까지 1클릭 이동</p>
+                  </div>
+                  <span className={`text-[11px] font-mono font-bold ${ui.textSub}`}>{nextSunday.label}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                  {pipelineSteps.map((st, idx) => (
+                    <button key={st.step} type="button" onClick={st.onClick} className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer group hover:border-slate-400 min-w-0 ${ui.inset}`}>
+                      <div className="flex items-center justify-between gap-1 mb-2">
+                        <span className={`text-[10.5px] font-mono font-black ${ui.textMuted}`}>STEP {st.step}</span>
+                        <span className={`w-2 h-2 rounded-full ${st.ready ? 'bg-emerald-500' : isDark ? 'bg-slate-600' : 'bg-slate-300'}`} />
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[13px] font-black truncate">{st.label}</span>
+                        {idx < pipelineSteps.length - 1 ? <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${ui.textMuted}`} /> : <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${ui.textMuted}`} />}
+                      </div>
+                      <div className={`text-[11px] mt-1 truncate ${ui.textSub}`}>{st.status}</div>
+                    </button>
+                  ))}
+                </div>
+              </section>
 
-                <button type="button" onClick={() => { setCommTab('teacherStt'); setActiveTab('comms'); }} className={`p-3 rounded-xl border text-left cursor-pointer min-w-0 ${ui.card}`}>
-                  <div className={`text-[10.5px] font-semibold truncate ${ui.textSub}`}>교사 공지 STT 요약</div>
-                  <div className="text-[19px] font-mono font-black mt-0.5">{platform.sttHistory.length}건</div>
-                  <div className={`text-[10.5px] mt-0.5 truncate ${ui.textMuted}`}>마이크 녹음 → 카톡 공지 자동화</div>
+              {/* 4대 실시간 KPI */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 hp4-tabular">
+                <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
+                  <div className={`text-[11px] font-semibold truncate ${ui.textSub}`}>학생 출석률 ({telemetry.recordedWeeksCount}주 누적)</div>
+                  <div className="text-[24px] font-mono font-black mt-1">{telemetry.overallStudentRate}%</div>
+                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>주평균 {telemetry.avgStudentPresent}명 · 교사 {telemetry.overallTeacherRate}%</div>
                 </button>
-
-                <button type="button" onClick={() => setActiveTab('events')} className={`p-3 rounded-xl border text-left cursor-pointer min-w-0 ${ui.card}`}>
+                <button type="button" onClick={() => { setPeopleSubTab('talent'); setActiveTab('people'); }} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
+                  <div className={`text-[11px] font-semibold truncate ${ui.textSub}`}>유치부 누적 달란트</div>
+                  <div className="text-[24px] font-mono font-black mt-1">{telemetry.totalTalentPool.toLocaleString()}T</div>
+                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>재적 {telemetry.regularCount}명 · 거래 {telemetry.talentLogs.length}건</div>
+                </button>
+                <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
+                  <div className={`text-[11px] font-semibold truncate ${ui.textSub}`}>{telemetry.targetYear}년 누적 헌금</div>
+                  <div className="text-[20px] sm:text-[22px] font-mono font-black mt-1 truncate">{formatKRW(telemetry.totalOfferingYear)}</div>
+                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>주평균 {formatKRW(telemetry.avgWeeklyOffering)}</div>
+                </button>
+                <button type="button" onClick={() => setActiveTab('events')} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
                   <div className="flex items-center justify-between gap-1">
-                    <span className={`text-[10.5px] font-semibold truncate ${ui.textSub}`}>예정 행사</span>
-                    {liveSummary.upcomingEvent && (
-                      <span className="px-1.5 py-[1px] rounded text-[9.5px] font-mono font-black bg-[#191F28] text-white dark:bg-white dark:text-[#10141C] shrink-0">
-                        {calcDDay(liveSummary.upcomingEvent.date)}
-                      </span>
-                    )}
+                    <span className={`text-[11px] font-semibold truncate ${ui.textSub}`}>행사 능동 경보 · 심방</span>
+                    {globalEventRisks.length > 0 && <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-mono font-black">경보 {globalEventRisks.length}</span>}
                   </div>
-                  <div className="text-[13.5px] font-black mt-1 truncate">{liveSummary.upcomingEvent?.title || '등록된 행사 없음'}</div>
-                  <div className={`text-[10.5px] font-mono mt-0.5 truncate ${ui.textMuted}`}>{liveSummary.upcomingEvent?.date || ''}</div>
+                  <div className="text-[24px] font-mono font-black mt-1">{telemetry.careStudents.length}명 <span className={`text-[12px] font-sans font-semibold ${ui.textMuted}`}>심방 필요</span></div>
+                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>{telemetry.upcomingEvent ? `${telemetry.upcomingEvent.title} (${calcDDay(telemetry.upcomingEvent.date)})` : '예정 행사 없음'}</div>
                 </button>
               </div>
 
-              {/* 핵심 사역 바로가기 6종 그리드 */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-                {[
-                  { title: '주보 스튜디오', sub: '4스킨 · AI활동지 · QR', icon: BookOpen, onClick: () => goScreen('juboStudio') },
-                  { title: '유치부 출석부', sub: '모바일뷰 · 생일연동', icon: ClipboardList, onClick: () => goScreen('kindergartenAttendance') },
-                  { title: '하나바이블 공과', sub: `영상·자료 ${platform.curriculum.length}과`, icon: Video, onClick: () => setActiveTab('curriculum') },
-                  { title: '교사공지 STT', sub: '녹음 변환 · 핵심요약', icon: Mic, onClick: () => { setCommTab('teacherStt'); setActiveTab('comms'); } },
-                  { title: '부모안내 · QR', sub: '가정통신 · 스캔 QR', icon: MessageSquare, onClick: () => { setCommTab('parent'); setActiveTab('comms'); } },
-                  { title: '교사 · 행사', sub: `교사 ${liveSummary.teacherCount} · 행사 ${platform.events.length}`, icon: Calendar, onClick: () => setActiveTab('events') }
-                ].map((m, idx) => {
-                  const Icon = m.icon;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={m.onClick}
-                      className={`p-3 rounded-xl border text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors hover:border-slate-400 active:scale-[0.98] min-w-0 ${ui.card}`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${ui.textMuted}`} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-black truncate">{m.title}</div>
-                        <div className={`text-[10.5px] truncate mt-0.5 ${ui.textSub}`}>{m.sub}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* 하단 2컬럼 실무 요약: 금주 공과 핵심 + 이달 생일/심방 */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5">
-                <section className={`lg:col-span-7 p-3.5 rounded-xl border space-y-2 min-w-0 ${ui.card}`}>
+              {/* 복합 SVG 차트 + 반별 차트 */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <section className={`lg:col-span-7 p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-[13px] font-black truncate">금주 하나바이블 핵심 요약 ({activeLesson?.unit} {activeLesson?.lesson})</h2>
-                    <button type="button" onClick={() => setActiveTab('curriculum')} className={`text-[11px] font-bold shrink-0 whitespace-nowrap cursor-pointer ${ui.textSub}`}>
-                      영상·자료 보기
-                    </button>
-                  </div>
-                  {activeLesson && (
-                    <div className="space-y-1.5 text-[12px]">
-                      <div className={`p-2.5 rounded-lg border ${ui.subCard}`}>
-                        <div className="font-black">{activeLesson.title} <span className={`font-semibold text-[11px] ml-1 ${ui.textSub}`}>({activeLesson.verse})</span></div>
-                        {activeLesson.bigIdea && <div className={`text-[11.5px] mt-1 leading-snug ${ui.textSub}`}>{activeLesson.bigIdea}</div>}
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        <div className={`px-2.5 py-1.5 rounded-lg border text-[11.5px] truncate ${ui.subCard}`}>
-                          <span className={`font-bold mr-1.5 ${ui.textMuted}`}>영상</span>
-                          <span className="font-semibold">{activeLesson.videos.length}개 연결됨</span>
-                        </div>
-                        <div className={`px-2.5 py-1.5 rounded-lg border text-[11.5px] truncate ${ui.subCard}`}>
-                          <span className={`font-bold mr-1.5 ${ui.textMuted}`}>준비물</span>
-                          <span className="font-semibold">{activeLesson.materials || '미입력'}</span>
-                        </div>
-                      </div>
+                    <div>
+                      <h3 className="text-[14px] font-black">{telemetry.targetYear}년 월별 출결 · 헌금 추이</h3>
+                      <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>출석부 실제 기록 기반 실시간 도식화</p>
                     </div>
-                  )}
+                    <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>상세 분석</button>
+                  </div>
+                  <AttendanceOfferingSvgChart monthlyStats={telemetry.monthlyStats} overallRate={telemetry.overallStudentRate} isDark={isDark} />
                 </section>
-
-                <section className={`lg:col-span-5 p-3.5 rounded-xl border space-y-2 min-w-0 ${ui.card}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-[13px] font-black truncate">{liveSummary.curMonth}월 생일 · 심방 체크</h2>
-                    <button type="button" onClick={refreshLinkedStores} className={`p-1 rounded cursor-pointer ${ui.textSub}`} title="동기화">
-                      <RefreshCw className="w-3.5 h-3.5" />
-                    </button>
+                <section className={`lg:col-span-5 p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
+                  <div>
+                    <h3 className="text-[14px] font-black">반별 출석률 · 누적 달란트</h3>
+                    <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>반 클릭 시 달란트 원장으로 즉시 필터링</p>
                   </div>
-                  <div className={`p-2.5 rounded-lg border text-[11.5px] space-y-1 ${ui.subCard}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`font-bold shrink-0 ${ui.textSub}`}>이달 생일자</span>
-                      <span className="font-bold truncate">
-                        {liveSummary.monthBirthdays.length > 0
-                          ? liveSummary.monthBirthdays.map((b) => `${b.name}(${b.month}/${b.day})`).join(', ')
-                          : '등록된 생일자 없음'}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`font-bold shrink-0 ${ui.textSub}`}>3주 연속 결석</span>
-                      <span className={`font-bold truncate ${liveSummary.careStudents.length > 0 ? 'text-rose-500' : ''}`}>
-                        {liveSummary.careStudents.length > 0
-                          ? liveSummary.careStudents.map((s) => `${s.name}(${s.className})`).join(', ')
-                          : '없음'}
-                      </span>
-                    </div>
-                  </div>
+                  <ClassBreakdownChart
+                    classStats={telemetry.classStats}
+                    isDark={isDark}
+                    selectedClass={selectedClassFilter}
+                    onSelectClass={(cls) => { setSelectedClassFilter(cls); setPeopleSubTab('talent'); setActiveTab('people'); }}
+                  />
                 </section>
               </div>
             </div>
           )}
 
           {/* ================================================================= */}
-          {/* TAB 2: 하나바이블 공과 (유튜브 플레이어 · 5단계 구조 · 학습자료실)    */}
+          {/* TAB 2: 하나바이블 공과 (유튜브 자동 매핑 + URL 파싱 + 준비물·4단계)   */}
           {/* ================================================================= */}
           {activeTab === 'curriculum' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
-              {/* 좌측 4컬럼: 공과 목록 + 검색 + 추가 */}
-              <aside className={`lg:col-span-4 p-3 rounded-xl border space-y-2 min-w-0 ${ui.card}`}>
-                <div className="flex items-center justify-between gap-1.5">
-                  <h2 className="text-[13.5px] font-black truncate">하나바이블 공과 ({filteredCurriculum.length})</h2>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddLessonModal(true)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${ui.primaryBtn}`}
-                  >
-                    <Plus className="w-3.5 h-3.5" /> 공과 추가
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <aside className={`lg:col-span-4 p-4 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[14px] font-black truncate">하나바이블 공과 ({filteredCurriculum.length})</h2>
+                  <button type="button" onClick={() => setShowAddLessonModal(true)} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.primaryBtn}`}>
+                    <Plus className="w-3.5 h-3.5" /> 공과 등록
+                  </button>
+                </div>
+
+                {/* 원클릭 자동 매핑 & 공식 6과정 2학기 카탈로그 불러오기 */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button type="button" onClick={handleAutoMapAllLessons} className={`h-8 px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.forestBtn}`}>
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" /> 전체 자동 매핑
+                  </button>
+                  <button type="button" onClick={handleImportFullHanaCatalog} className={`h-8 px-2 rounded-lg text-[11px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
+                    <Video className="w-3.5 h-3.5 shrink-0" /> 6과정 공식 6과
                   </button>
                 </div>
 
                 <div className="relative">
-                  <Search className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${ui.textMuted}`} />
-                  <input
-                    type="text"
-                    value={lessonSearch}
-                    onChange={(e) => setLessonSearch(e.target.value)}
-                    placeholder="단원·과·제목·본문 검색"
-                    className={`w-full h-8 pl-8 pr-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`}
-                  />
+                  <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${ui.textMuted}`} />
+                  <input type="text" value={lessonSearch} onChange={(e) => setLessonSearch(e.target.value)} placeholder="단원 · 과 · 제목 · 준비물 검색" className={`w-full h-9 pl-9 pr-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
                 </div>
 
-                {/* 모바일 가로 칩 / PC 세로 리스트 능동형 전환 */}
-                <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-visible hp-no-scrollbar pb-0.5 lg:max-h-[68vh] lg:overflow-y-auto">
-                  {filteredCurriculum.map((c) => {
-                    const isSel = activeLesson?.id === c.id;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => setSelectedLessonId(c.id)}
-                        className={`min-w-[195px] lg:min-w-0 lg:w-full p-2.5 rounded-xl border text-left transition-colors cursor-pointer shrink-0 ${
-                          isSel ? ui.primaryBtn + ' border-transparent' : ui.subCard
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-mono">
-                          <span className="font-bold truncate">{c.unit} {c.lesson}</span>
-                          <span className={isSel ? 'opacity-80 shrink-0' : `${ui.textMuted} shrink-0`}>{c.date.slice(5)}</span>
-                        </div>
-                        <div className="text-[12.5px] font-black truncate mt-0.5">{c.title}</div>
-                        <div className={`text-[10.5px] mt-1 flex items-center justify-between gap-1 ${isSel ? 'opacity-80' : ui.textSub}`}>
-                          <span className="truncate">{c.verse}</span>
-                          <span className="font-mono shrink-0">영상 {c.videos.length} · 자료 {c.attachments.length}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                {filteredCurriculum.length > 0 ? (
+                  <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-x-visible hp4-no-scroll pb-1 lg:max-h-[60vh] lg:overflow-y-auto">
+                    {filteredCurriculum.map((c) => {
+                      const isSel = activeLesson?.id === c.id;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setSelectedLessonId(c.id)}
+                          className={`min-w-[215px] lg:min-w-0 lg:w-full p-3 rounded-xl border text-left transition-colors cursor-pointer shrink-0 ${
+                            isSel ? ui.primaryBtn + ' border-transparent' : ui.inset
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
+                            <span className="font-bold truncate">{c.unit} {c.lesson}</span>
+                            <span className={isSel ? 'opacity-75 shrink-0' : `${ui.textMuted} shrink-0`}>{c.date ? c.date.slice(5) : c.status}</span>
+                          </div>
+                          <div className="text-[13px] font-black truncate mt-1">{c.title}</div>
+                          <div className={`text-[11px] mt-1.5 flex items-center justify-between gap-2 ${isSel ? 'opacity-80' : ui.textSub}`}>
+                            <span className="truncate">{c.verse || '-'}</span>
+                            <span className="font-mono text-[10.5px] shrink-0">영상 {c.videos.length} · 자료 {c.attachments.length}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className={`p-5 rounded-xl border border-dashed text-center space-y-2 ${ui.border}`}>
+                    <div className="text-[13px] font-bold">등록된 공과가 없습니다</div>
+                    <p className={`text-[11.5px] ${ui.textSub}`}>상단 [6과정 공식 6과]를 누르면 검증된 유튜브·준비물·4단계 가이드가 자동 채워집니다.</p>
+                  </div>
+                )}
               </aside>
 
-              {/* 우측 8컬럼: 선택 공과 상세 (유튜브 플레이어 + 핵심 포인트 + 5단계 구조 + 자료실) */}
-              {activeLesson && (
-                <div className="lg:col-span-8 space-y-2.5 min-w-0">
-                  {/* 공과 헤더 & 주보 연동 액션 */}
-                  <section className={`p-3 rounded-xl border space-y-2.5 min-w-0 ${ui.card}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-2">
+              {activeLesson ? (
+                <div className="lg:col-span-8 space-y-4 min-w-0">
+                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap text-[11px] font-mono">
-                          <span className={`px-1.5 py-0.5 rounded font-bold ${ui.softBtn}`}>{activeLesson.course}</span>
+                        <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+                          <span className={`px-2 py-0.5 rounded-md font-bold ${ui.softBtn}`}>{activeLesson.course}</span>
                           <span className="font-bold">{activeLesson.unit} {activeLesson.lesson}</span>
                           <span className={ui.textMuted}>{activeLesson.date}</span>
                         </div>
-                        <h2 className="text-[16px] sm:text-[17px] font-black tracking-tight mt-1 leading-snug">{activeLesson.title}</h2>
-                        <div className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>
-                          본문: <b>{activeLesson.verse}</b> · 찬양: <b>{activeLesson.song || '-'}</b>
-                        </div>
+                        <h2 className="text-[18px] font-black tracking-tight mt-1.5 leading-snug">{activeLesson.title}</h2>
+                        <div className={`text-[12px] mt-1 ${ui.textSub}`}>본문 <b>{activeLesson.verse || '-'}</b> · 찬양 <b>{activeLesson.song || '-'}</b></div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-                        <select
-                          value={activeLesson.status}
-                          onChange={(e) => updateLesson(activeLesson.id, { status: e.target.value })}
-                          className={`h-8 px-2 rounded-lg text-[11.5px] font-bold border outline-none cursor-pointer ${ui.input}`}
-                        >
-                          <option value="예정">예정</option>
-                          <option value="진행중">진행중</option>
-                          <option value="완료">완료</option>
-                        </select>
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handlePushLessonToJubo(activeLesson)}
-                          className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.primaryBtn}`}
+                          onClick={() => {
+                            const res = autoMapLessonWithCatalog(activeLesson);
+                            if (res.matched) {
+                              updateLesson(activeLesson.id, res.updated);
+                              showToast(`[${res.matchedTitle}] 영상·준비물·가이드 자동 매핑 완료`);
+                            } else {
+                              showToast('일치하는 공식 카탈로그가 없습니다. 아래에 유튜브 링크를 붙여 파싱해 주세요.');
+                            }
+                          }}
+                          className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
                         >
+                          <Sparkles className="w-3.5 h-3.5" /> 이 과 자동매핑
+                        </button>
+                        <button type="button" onClick={() => handlePushLessonToJubo(activeLesson)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
                           <Send className="w-3.5 h-3.5" /> 주보로 전송
                         </button>
-                        {platform.curriculum.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!window.confirm(`[${activeLesson.title}] 공과를 삭제할까요?`)) return;
-                              setPlatform((p) => ({ ...p, curriculum: p.curriculum.filter((x) => x.id !== activeLesson.id) }));
-                              showToast('공과가 삭제되었습니다.');
-                            }}
-                            className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer text-slate-400 hover:text-rose-500 ${ui.ghostBtn}`}
-                            title="공과 삭제"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!window.confirm(`[${activeLesson.title}] 공과를 삭제할까요?`)) return;
+                            setPortal((p) => ({ ...p, curriculum: p.curriculum.filter((x) => x.id !== activeLesson.id) }));
+                            showToast('공과 삭제 완료');
+                          }}
+                          className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer text-slate-400 hover:text-rose-500 ${ui.ghostBtn}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
 
-                    {/* 1. 하나바이블 유튜브 영상 플레이어 & 멀티 트랙 전환 */}
-                    <div className={`rounded-xl border overflow-hidden ${ui.subCard}`}>
+                    {/* 유튜브 플레이어 + 실시간 URL 자동 파싱 */}
+                    <div className={`rounded-xl border overflow-hidden ${ui.inset}`}>
                       {activeVideo && extractYoutubeId(activeVideo.url) ? (
                         <div className="w-full aspect-video bg-black">
                           <iframe
@@ -1635,167 +1848,90 @@ export default function HaesungPlatform({
                           />
                         </div>
                       ) : (
-                        <div className="py-8 px-4 text-center space-y-1">
+                        <div className="py-10 px-4 text-center space-y-2">
                           <Video className={`w-6 h-6 mx-auto ${ui.textMuted}`} />
-                          <div className="text-[12.5px] font-bold">등록된 유튜브 영상이 없습니다</div>
-                          <p className={`text-[11px] ${ui.textSub}`}>아래에서 하나바이블 유튜브 링크를 붙여넣으면 교사들이 즉시 시청할 수 있습니다.</p>
+                          <div className="text-[13px] font-bold">등록된 유튜브 영상이 없습니다</div>
+                          <p className={`text-[11.5px] ${ui.textSub}`}>유튜브 링크를 붙여넣고 [링크 파싱 · 자동채움]을 누르거나 상단 [이 과 자동매핑]을 클릭하세요.</p>
                         </div>
                       )}
 
-                      {/* 영상 트랙 선택 바 */}
-                      <div className={`p-2.5 border-t ${ui.border} space-y-2`}>
+                      <div className={`p-3 border-t ${ui.border} space-y-2.5`}>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1 overflow-x-auto hp-no-scrollbar flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 overflow-x-auto hp4-no-scroll flex-1 min-w-0">
                             {activeLesson.videos.map((v) => {
                               const isAct = activeVideo?.id === v.id;
                               return (
                                 <div key={v.id} className="inline-flex items-center shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => setActiveVideoId(v.id)}
-                                    className={`h-7 px-2.5 rounded-l-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                                      isAct ? ui.primaryBtn : ui.softBtn
-                                    }`}
-                                  >
+                                  <button type="button" onClick={() => setActiveVideoId(v.id)} className={`h-7 px-2.5 rounded-l-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${isAct ? ui.primaryBtn : ui.softBtn}`}>
                                     <Play className="w-3 h-3 shrink-0" />
                                     <span>{v.category}</span>
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => updateLesson(activeLesson.id, { videos: activeLesson.videos.filter((x) => x.id !== v.id) })}
-                                    className={`h-7 px-1.5 rounded-r-lg text-[10px] border-l border-black/10 dark:border-white/10 cursor-pointer ${
-                                      isAct ? ui.primaryBtn : ui.softBtn
-                                    }`}
-                                    title="영상 제거"
-                                  >
+                                  <button type="button" onClick={() => updateLesson(activeLesson.id, { videos: activeLesson.videos.filter((x) => x.id !== v.id) })} className={`h-7 px-1.5 rounded-r-lg border-l border-black/10 dark:border-white/10 cursor-pointer ${isAct ? ui.primaryBtn : ui.softBtn}`}>
                                     <X className="w-3 h-3" />
                                   </button>
                                 </div>
                               );
                             })}
                           </div>
-
                           <a
                             href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`총회교육개발원 하나바이블 유치부 ${activeLesson.unit} ${activeLesson.lesson}`)}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={`h-7 px-2 rounded-lg text-[10.5px] font-bold border inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${ui.ghostBtn}`}
+                            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${ui.ghostBtn}`}
                           >
-                            <ExternalLink className="w-3 h-3" /> 유튜브 찾기
+                            <ExternalLink className="w-3 h-3" /> 유튜브 검색
                           </a>
                         </div>
 
-                        {/* 유튜브 링크 추가 폼 */}
-                        <form onSubmit={handleAddLessonVideo} className="grid grid-cols-12 gap-1.5">
-                          <select
-                            value={newVideoForm.category}
-                            onChange={(e) => setNewVideoForm((p) => ({ ...p, category: e.target.value }))}
-                            className={`col-span-4 sm:col-span-3 h-8 px-2 rounded-lg text-[11px] font-bold border outline-none ${ui.input}`}
-                          >
-                            {VIDEO_CATEGORY_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>{opt}</option>
-                            ))}
+                        <form onSubmit={handleParseAndAttachYoutube} className="grid grid-cols-12 gap-2">
+                          <select value={newVideoForm.category} onChange={(e) => setNewVideoForm((p) => ({ ...p, category: e.target.value }))} className={`col-span-4 sm:col-span-2 h-9 px-2 rounded-lg text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                            {VIDEO_CATEGORY_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
                           </select>
-                          <input
-                            type="text"
-                            value={newVideoForm.title}
-                            onChange={(e) => setNewVideoForm((p) => ({ ...p, title: e.target.value }))}
-                            placeholder="영상 제목 (선택)"
-                            className={`col-span-8 sm:col-span-3 h-8 px-2.5 rounded-lg text-[11.5px] border outline-none ${ui.input}`}
-                          />
-                          <input
-                            type="url"
-                            value={newVideoForm.url}
-                            onChange={(e) => setNewVideoForm((p) => ({ ...p, url: e.target.value }))}
-                            placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)"
-                            className={`col-span-9 sm:col-span-4 h-8 px-2.5 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`}
-                          />
-                          <button type="submit" className={`col-span-3 sm:col-span-2 h-8 rounded-lg text-[11.5px] font-bold cursor-pointer whitespace-nowrap ${ui.primaryBtn}`}>
-                            영상 추가
+                          <input type="text" value={newVideoForm.title} onChange={(e) => setNewVideoForm((p) => ({ ...p, title: e.target.value }))} placeholder="제목 (비우면 자동 파싱)" className={`col-span-8 sm:col-span-3 h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
+                          <input type="url" value={newVideoForm.url} onChange={(e) => setNewVideoForm((p) => ({ ...p, url: e.target.value }))} placeholder="유튜브 URL 붙여넣기 (https://youtu.be/...)" className={`col-span-8 sm:col-span-4 h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
+                          <button type="submit" disabled={isParsingYt} className={`col-span-4 sm:col-span-3 h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${ui.primaryBtn}`}>
+                            {isParsingYt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
+                            <span>파싱·자동채움</span>
                           </button>
                         </form>
                       </div>
                     </div>
                   </section>
 
-                  {/* 2. 공과 핵심 포인트 & 4단계 교수·학습 구조 (하나바이블 공식 시연 구조 반영) */}
-                  <section className={`p-3 rounded-xl border space-y-2.5 min-w-0 ${ui.card}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-[13px] font-black flex items-center gap-1.5">
-                        <ListChecks className="w-4 h-4 shrink-0" />
-                        <span>공과 핵심 요약 & 교사 진행 가이드</span>
-                      </h3>
-                      <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>자동 저장</span>
-                    </div>
-
-                    {/* 핵심 주제 (Big Idea) & 준비물 */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {/* 교사 핵심 가이드 & 4단계 진행안 */}
+                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
+                    <h3 className="text-[14px] font-black flex items-center gap-1.5"><ListChecks className="w-4 h-4" /> 교사 핵심 가이드 · 준비물 · 4단계 교수 흐름</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>핵심 메시지 (Big Idea)</label>
-                        <input
-                          type="text"
-                          value={activeLesson.bigIdea || ''}
-                          onChange={(e) => updateLesson(activeLesson.id, { bigIdea: e.target.value })}
-                          placeholder="오늘 아이들이 꼭 기억해야 할 한 문장"
-                          className={`w-full h-9 px-2.5 rounded-lg text-[12px] font-semibold border outline-none ${ui.input}`}
-                        />
+                        <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>핵심 메시지 (Big Idea)</label>
+                        <input type="text" value={activeLesson.bigIdea || ''} onChange={(e) => updateLesson(activeLesson.id, { bigIdea: e.target.value })} placeholder="오늘 아이들이 꼭 기억해야 할 한 문장" className={`w-full h-9 px-3 rounded-xl text-[12px] font-semibold border outline-none ${ui.input}`} />
                       </div>
                       <div>
-                        <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>공과 준비물 (놀이북 · 교사용 도움자료)</label>
-                        <input
-                          type="text"
-                          value={activeLesson.materials || ''}
-                          onChange={(e) => updateLesson(activeLesson.id, { materials: e.target.value })}
-                          placeholder="놀이북, 교사용 도움자료, 풀, 색연필 등"
-                          className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`}
-                        />
+                        <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>준비물 (놀이북 · 교사용 도움자료)</label>
+                        <input type="text" value={activeLesson.materials || ''} onChange={(e) => updateLesson(activeLesson.id, { materials: e.target.value })} placeholder="놀이북, 도움자료, 풀, 색연필 등" className={`w-full h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
                       </div>
                     </div>
 
-                    {/* 자료 핵심 포인트 리스트 */}
-                    <div className={`p-2.5 rounded-xl border space-y-1.5 ${ui.subCard}`}>
-                      <div className="text-[11.5px] font-black">교사 전달 핵심 포인트 ({activeLesson.keyPoints.length})</div>
-                      <div className="space-y-1">
+                    <div className={`p-3.5 rounded-xl border space-y-2 ${ui.inset}`}>
+                      <div className="text-[12px] font-black">자료 핵심 포인트 ({activeLesson.keyPoints.length})</div>
+                      <div className="space-y-1.5">
                         {activeLesson.keyPoints.map((kp, idx) => (
-                          <div key={idx} className={`px-2.5 py-1.5 rounded-lg border flex items-start justify-between gap-2 text-[12px] ${ui.card}`}>
+                          <div key={idx} className={`px-3 py-2 rounded-lg border flex items-start justify-between gap-2 text-[12px] ${ui.card}`}>
                             <div className="flex items-start gap-2 min-w-0">
-                              <span className="font-mono font-black text-[11px] mt-0.5 shrink-0">{idx + 1}.</span>
+                              <span className={`font-mono font-black text-[11px] mt-0.5 shrink-0 ${ui.textMuted}`}>{idx + 1}.</span>
                               <span className="leading-snug">{kp}</span>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => updateLesson(activeLesson.id, { keyPoints: activeLesson.keyPoints.filter((_, i) => i !== idx) })}
-                              className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
+                            <button type="button" onClick={() => updateLesson(activeLesson.id, { keyPoints: activeLesson.keyPoints.filter((_, i) => i !== idx) })} className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
                           </div>
                         ))}
                       </div>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!newKeyPoint.trim()) return;
-                          updateLesson(activeLesson.id, { keyPoints: [...activeLesson.keyPoints, newKeyPoint.trim()] });
-                          setNewKeyPoint('');
-                        }}
-                        className="flex gap-1.5 pt-0.5"
-                      >
-                        <input
-                          type="text"
-                          value={newKeyPoint}
-                          onChange={(e) => setNewKeyPoint(e.target.value)}
-                          placeholder="핵심 전달 포인트 추가..."
-                          className={`flex-1 h-8 px-2.5 rounded-lg text-[12px] border outline-none min-w-0 ${ui.input}`}
-                        />
-                        <button type="submit" className={`h-8 px-3 rounded-lg text-[11.5px] font-bold shrink-0 cursor-pointer ${ui.primaryBtn}`}>
-                          추가
-                        </button>
+                      <form onSubmit={(e) => { e.preventDefault(); if (!newKeyPoint.trim()) return; updateLesson(activeLesson.id, { keyPoints: [...activeLesson.keyPoints, newKeyPoint.trim()] }); setNewKeyPoint(''); }} className="flex gap-2 pt-1">
+                        <input type="text" value={newKeyPoint} onChange={(e) => setNewKeyPoint(e.target.value)} placeholder="핵심 전달 포인트 추가..." className={`flex-1 h-9 px-3 rounded-lg text-[12px] border outline-none min-w-0 ${ui.input}`} />
+                        <button type="submit" className={`h-9 px-3.5 rounded-lg text-[12px] font-bold shrink-0 cursor-pointer ${ui.primaryBtn}`}>추가</button>
                       </form>
                     </div>
 
-                    {/* 하나바이블 4단계 교수·학습 흐름 */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {[
                         { k: 'intro', label: '1단계 · 말씀안경 착! (도입 질문)' },
                         { k: 'activity', label: '2단계 · 교회용 놀이북 만들기' },
@@ -1803,206 +1939,125 @@ export default function HaesungPlatform({
                         { k: 'prayer', label: '4단계 · 함께 기도해요' }
                       ].map((st) => (
                         <div key={st.k}>
-                          <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>{st.label}</label>
-                          <textarea
-                            rows={2}
-                            value={activeLesson.steps?.[st.k] || ''}
-                            onChange={(e) =>
-                              updateLesson(activeLesson.id, { steps: { ...activeLesson.steps, [st.k]: e.target.value } })
-                            }
-                            className={`w-full p-2 rounded-lg text-[11.5px] leading-snug border outline-none resize-none ${ui.input}`}
-                          />
+                          <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>{st.label}</label>
+                          <textarea rows={2} value={activeLesson.steps?.[st.k] || ''} onChange={(e) => updateLesson(activeLesson.id, { steps: { ...activeLesson.steps, [st.k]: e.target.value } })} className={`w-full p-2.5 rounded-xl text-[12px] leading-snug border outline-none resize-none ${ui.input}`} />
                         </div>
                       ))}
                     </div>
                   </section>
 
-                  {/* 3. 학습 자료실 (PDF · PPT · HWP · 이미지 업로드 + 외부 링크) */}
-                  <section className={`p-3 rounded-xl border space-y-2.5 min-w-0 ${ui.card}`}>
+                  {/* 학습 자료실 */}
+                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <Paperclip className="w-4 h-4 shrink-0" />
-                        <h3 className="text-[13px] font-black truncate">학습 자료실 (지도안 · 활동지 · PPT · PDF)</h3>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <input
-                          ref={materialInputRef}
-                          type="file"
-                          multiple
-                          accept=".pdf,.ppt,.pptx,.hwp,.hwpx,.doc,.docx,.png,.jpg,.jpeg,.webp,.mp3"
-                          onChange={(e) => {
-                            handleUploadLessonFiles(e.target.files);
-                            e.target.value = '';
-                          }}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => materialInputRef.current?.click()}
-                          className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.primaryBtn}`}
-                        >
-                          <Upload className="w-3.5 h-3.5" /> 자료 파일 업로드
+                      <h3 className="text-[14px] font-black flex items-center gap-1.5"><Paperclip className="w-4 h-4" /> 학습 자료실 (PDF · PPT · HWP · 이미지)</h3>
+                      <div>
+                        <input ref={materialInputRef} type="file" multiple accept=".pdf,.ppt,.pptx,.hwp,.hwpx,.doc,.docx,.png,.jpg,.jpeg,.webp,.mp3" onChange={(e) => { handleUploadLessonFiles(e.target.files); e.target.value = ''; }} className="hidden" />
+                        <button type="button" onClick={() => materialInputRef.current?.click()} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.primaryBtn}`}>
+                          <Upload className="w-3.5 h-3.5" /> 파일 업로드
                         </button>
                       </div>
                     </div>
 
                     {activeLesson.attachments.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                        {activeLesson.attachments.map((att) => {
-                          const canPreview = att.mime.startsWith('image/') || att.mime === 'application/pdf';
-                          return (
-                            <div key={att.id} className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 min-w-0 ${ui.subCard}`}>
-                              <div className="flex items-center gap-2 min-w-0">
-                                <FileText className="w-4 h-4 shrink-0 opacity-70" />
-                                <div className="min-w-0">
-                                  <div className="text-[12px] font-bold truncate">{att.name}</div>
-                                  <div className={`text-[10px] font-mono ${ui.textMuted}`}>{formatBytes(att.size)} · {att.uploadedAt}</div>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                {canPreview && (
-                                  <button type="button" onClick={() => handleOpenOrDownloadAttachment(att, 'preview')} className={`p-1.5 rounded-md cursor-pointer ${ui.softBtn}`} title="미리보기">
-                                    <Eye className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                <button type="button" onClick={() => handleOpenOrDownloadAttachment(att, 'download')} className={`p-1.5 rounded-md cursor-pointer ${ui.softBtn}`} title="다운로드">
-                                  <Download className="w-3.5 h-3.5" />
-                                </button>
-                                <button type="button" onClick={() => handleDeleteAttachment(att.id)} className="p-1.5 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer" title="삭제">
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {activeLesson.attachments.map((att) => (
+                          <div key={att.id} className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 min-w-0 ${ui.inset}`}>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 shrink-0 opacity-70" />
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-bold truncate">{att.name}</div>
+                                <div className={`text-[10px] font-mono ${ui.textMuted}`}>{formatBytes(att.size)} · {att.uploadedAt}</div>
                               </div>
                             </div>
-                          );
-                        })}
+                            <div className="flex items-center gap-1 shrink-0">
+                              {(att.mime.startsWith('image/') || att.mime === 'application/pdf') && (
+                                <button type="button" onClick={() => handleAttachmentAction(att, 'preview')} className={`p-1.5 rounded-md cursor-pointer ${ui.softBtn}`}><Eye className="w-3.5 h-3.5" /></button>
+                              )}
+                              <button type="button" onClick={() => handleAttachmentAction(att, 'download')} className={`p-1.5 rounded-md cursor-pointer ${ui.softBtn}`}><Download className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={async () => { await deletePortalBlob(DB_STORES.FILES, att.id); updateLesson(activeLesson.id, { attachments: activeLesson.attachments.filter((a) => a.id !== att.id) }); showToast('자료 삭제 완료'); }} className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     ) : (
-                      <div className={`px-3 py-3 rounded-lg border border-dashed text-center text-[11.5px] ${ui.textSub} ${ui.border}`}>
-                        공과 지도안(PDF/HWP/PPT)이나 활동지 이미지를 올려 교사들과 공유하세요.
-                      </div>
+                      <div className={`p-4 rounded-xl border border-dashed text-center text-[12px] ${ui.textSub} ${ui.border}`}>지도안(PDF/HWP/PPT)이나 활동지 파일을 업로드해 교사들과 공유하세요.</div>
                     )}
 
-                    {/* 외부 참고 링크 */}
-                    <div className={`pt-2 border-t ${ui.border} space-y-1.5`}>
+                    <div className={`pt-2.5 border-t ${ui.border} space-y-2`}>
                       <div className="flex flex-wrap gap-1.5">
                         {activeLesson.externalLinks.map((lk) => (
-                          <span key={lk.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${ui.subCard}`}>
+                          <span key={lk.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${ui.inset}`}>
                             <Link2 className="w-3 h-3 shrink-0" />
-                            <a href={lk.url} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-[180px]">{lk.label}</a>
-                            <button
-                              type="button"
-                              onClick={() => updateLesson(activeLesson.id, { externalLinks: activeLesson.externalLinks.filter((x) => x.id !== lk.id) })}
-                              className="text-slate-400 hover:text-rose-500 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
+                            <a href={lk.url} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-[200px]">{lk.label}</a>
+                            <button type="button" onClick={() => updateLesson(activeLesson.id, { externalLinks: activeLesson.externalLinks.filter((x) => x.id !== lk.id) })} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3 h-3" /></button>
                           </span>
                         ))}
                       </div>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (!newExtLink.label.trim() || !newExtLink.url.trim()) return;
-                          updateLesson(activeLesson.id, {
-                            externalLinks: [...activeLesson.externalLinks, { id: `lk_${Date.now()}`, ...newExtLink }]
-                          });
-                          setNewExtLink({ label: '', url: '' });
-                        }}
-                        className="grid grid-cols-12 gap-1.5"
-                      >
-                        <input
-                          type="text"
-                          value={newExtLink.label}
-                          onChange={(e) => setNewExtLink((p) => ({ ...p, label: e.target.value }))}
-                          placeholder="자료 링크명"
-                          className={`col-span-4 h-8 px-2.5 rounded-lg text-[11.5px] border outline-none ${ui.input}`}
-                        />
-                        <input
-                          type="url"
-                          value={newExtLink.url}
-                          onChange={(e) => setNewExtLink((p) => ({ ...p, url: e.target.value }))}
-                          placeholder="https://..."
-                          className={`col-span-6 h-8 px-2.5 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`}
-                        />
-                        <button type="submit" className={`col-span-2 h-8 rounded-lg text-[11px] font-bold cursor-pointer ${ui.softBtn}`}>링크</button>
+                      <form onSubmit={(e) => { e.preventDefault(); if (!newExtLink.label.trim() || !newExtLink.url.trim()) return; updateLesson(activeLesson.id, { externalLinks: [...activeLesson.externalLinks, { id: `lk_${Date.now()}`, ...newExtLink }] }); setNewExtLink({ label: '', url: '' }); }} className="grid grid-cols-12 gap-2">
+                        <input type="text" value={newExtLink.label} onChange={(e) => setNewExtLink((p) => ({ ...p, label: e.target.value }))} placeholder="외부 자료명" className={`col-span-4 h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
+                        <input type="url" value={newExtLink.url} onChange={(e) => setNewExtLink((p) => ({ ...p, url: e.target.value }))} placeholder="https://..." className={`col-span-6 h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
+                        <button type="submit" className={`col-span-2 h-9 rounded-lg text-[11.5px] font-bold cursor-pointer ${ui.softBtn}`}>링크</button>
                       </form>
                     </div>
                   </section>
                 </div>
-              )}
+              ) : null}
             </div>
           )}
 
           {/* ================================================================= */}
-          {/* TAB 3: 교사공지 (녹음 STT 요약) · 부모안내 · ISO QR 허브             */}
+          {/* TAB 3: 초정밀 교사 STT + 부모안내 + 정밀 QR 허브                     */}
           {/* ================================================================= */}
           {activeTab === 'comms' && (
-            <div className="space-y-2.5">
-              {/* 3분할 세그먼트 전환 */}
-              <div className={`p-1 rounded-xl border grid grid-cols-3 gap-1 max-w-[480px] ${ui.card}`}>
+            <div className="space-y-4">
+              <div className={`p-1 rounded-xl border grid grid-cols-3 gap-1 max-w-[520px] ${ui.card}`}>
                 {[
-                  { id: 'teacherStt', label: '교사공지 (녹음 STT)' },
+                  { id: 'teacherStt', label: '교사공지 (초정밀 STT)' },
                   { id: 'parent', label: '부모안내 자동작성' },
-                  { id: 'qr', label: `QR 허브 (${platform.qrs.length})` }
+                  { id: 'qr', label: `QR 허브 (${allQrs.length})` }
                 ].map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setCommTab(st.id)}
-                    className={`h-8 rounded-lg text-[11.5px] font-bold cursor-pointer whitespace-nowrap truncate px-2 ${
-                      commTab === st.id ? ui.primaryBtn : ui.textSub
-                    }`}
-                  >
+                  <button key={st.id} type="button" onClick={() => setCommTab(st.id)} className={`h-8 rounded-lg text-[12px] font-bold cursor-pointer whitespace-nowrap truncate px-2 ${commTab === st.id ? ui.primaryBtn : ui.textSub}`}>
                     {st.label}
                   </button>
                 ))}
               </div>
 
-              {/* --- 3-A. 교사 공지 녹음 -> STT -> 구조화 요약 --- */}
+              {/* --- 3-A. 초정밀 교사 STT --- */}
               {commTab === 'teacherStt' && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
-                  {/* 좌측 6컬럼: 녹음 콘솔 + 실시간 STT 원문 */}
-                  <section className={`lg:col-span-6 p-3.5 rounded-xl border space-y-2.5 min-w-0 ${ui.card}`}>
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  <section className={`lg:col-span-6 p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
                     <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <h2 className="text-[14px] font-black truncate">교사 회의·공지 녹음 STT</h2>
-                        <p className={`text-[11px] truncate ${ui.textSub}`}>말씀하시면 실시간 텍스트로 변환 후 교사 공지문으로 요약합니다.</p>
+                      <div>
+                        <h2 className="text-[15px] font-black">교사 회의 · 공지 초정밀 녹음 STT</h2>
+                        <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>무중단 연속 녹음 · 도메인 용어 자동교정 · 14명 교사/26명 어린이 실명 자동 매칭</p>
                       </div>
-                      <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-black hp-tabular shrink-0 ${isRecording ? 'bg-rose-600 text-white' : ui.softBtn}`}>
-                        {isRecording ? `REC ${formatDuration(recordSeconds)}` : 'READY'}
+                      <span className={`px-2.5 py-1 rounded-lg font-mono text-[11px] font-black hp4-tabular shrink-0 ${isRecording ? (isPaused ? 'bg-amber-500 text-white' : 'bg-rose-600 text-white') : ui.softBtn}`}>
+                        {isRecording ? `${isPaused ? 'PAUSED' : 'REC'} ${formatDuration(recordSeconds)}` : 'STANDBY'}
                       </span>
                     </div>
 
-                    {/* 녹음 & 파일 업로드 컨트롤 바 */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                      <button
-                        type="button"
-                        onClick={startRecordingSession}
-                        className={`h-10 rounded-xl text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] ${
-                          isRecording ? 'bg-rose-600 hover:bg-rose-700 text-white' : ui.primaryBtn
-                        }`}
-                      >
+                    {/* 16밴드 파형 미터 */}
+                    <div className={`h-12 px-4 rounded-xl border flex items-center justify-center gap-1.5 ${ui.inset}`}>
+                      {micBars.map((val, idx) => (
+                        <div key={idx} className={`w-1.5 rounded-full transition-all duration-75 ${isRecording && !isPaused ? 'bg-rose-500' : isDark ? 'bg-slate-600' : 'bg-slate-300'}`} style={{ height: `${Math.max(15, val)}%` }} />
+                      ))}
+                    </div>
+
+                    {/* 녹음 / 일시정지 / 음성파일 / 초기화 */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <button type="button" onClick={startRecordingSession} className={`h-10 rounded-xl text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${isRecording ? 'bg-rose-600 hover:bg-rose-700 text-white' : ui.primaryBtn}`}>
                         {isRecording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
-                        <span>{isRecording ? '녹음 정지' : '녹음 시작'}</span>
+                        <span>{isRecording ? '녹음 종료' : '녹음 시작'}</span>
                       </button>
 
-                      <input
-                        ref={audioUploadRef}
-                        type="file"
-                        accept="audio/*,.m4a,.mp3,.wav,.webm"
-                        onChange={(e) => {
-                          handleUploadAudioForStt(e.target.files?.[0]);
-                          e.target.value = '';
-                        }}
-                        className="hidden"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => audioUploadRef.current?.click()}
-                        className={`h-10 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>음성파일 STT</span>
+                      <button type="button" disabled={!isRecording} onClick={togglePauseRecording} className={`h-10 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 ${ui.ghostBtn}`}>
+                        {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                        <span>{isPaused ? '이어서' : '일시정지'}</span>
+                      </button>
+
+                      <input ref={audioUploadRef} type="file" accept="audio/*,.m4a,.mp3,.wav,.webm" onChange={(e) => { handleUploadAudioForStt(e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
+                      <button type="button" onClick={() => audioUploadRef.current?.click()} className={`h-10 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
+                        <Upload className="w-3.5 h-3.5" /> 음성파일
                       </button>
 
                       <button
@@ -2010,142 +2065,209 @@ export default function HaesungPlatform({
                         onClick={() => {
                           setSttTranscript('');
                           setSttInterim('');
+                          setSttSegments([]);
+                          setSttResult({ kakaoNotice: '', juboDigest: '', actionItems: [], mentionedTeachers: [], mentionedStudents: [] });
                           finalTranscriptRef.current = '';
                           setRecordedBlob(null);
                           setRecordedAudioUrl('');
                         }}
-                        className={`col-span-2 sm:col-span-1 h-10 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.softBtn}`}
+                        className={`h-10 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.softBtn}`}
                       >
-                        <X className="w-3.5 h-3.5" /> 원문 비우기
+                        <X className="w-3.5 h-3.5" /> 초기화
                       </button>
                     </div>
 
-                    {!speechSupported && (
-                      <div className={`px-2.5 py-2 rounded-lg border text-[11px] ${ui.subCard} ${ui.textSub}`}>
-                        현재 브라우저는 실시간 STT 제한이 있을 수 있습니다. 녹음 정지 후 [AI 정밀 요약] 또는 아이폰 [음성파일 STT]를 누르면 자동 변환됩니다.
-                      </div>
-                    )}
+                    {/* 라이브 구간 북마크 태그 */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`text-[10.5px] font-bold ${ui.textMuted}`}>구간 태그:</span>
+                      {['핵심', '일정', '준비물', '심방'].map((tg) => (
+                        <button key={tg} type="button" onClick={() => insertLiveSttTag(tg)} className={`h-6 px-2 rounded-md text-[10.5px] font-bold border cursor-pointer ${ui.ghostBtn}`}>
+                          + [{tg}]
+                        </button>
+                      ))}
+                    </div>
 
                     {recordedAudioUrl && (
-                      <div className={`p-2 rounded-lg border flex items-center gap-2 ${ui.subCard}`}>
+                      <div className={`p-2.5 rounded-xl border flex items-center gap-2 ${ui.inset}`}>
                         <Volume2 className="w-4 h-4 shrink-0 opacity-70" />
                         <audio controls src={recordedAudioUrl} className="w-full h-8" />
+                        <a href={recordedAudioUrl} download={`교사회의녹음_${new Date().toISOString().slice(0, 10)}.webm`} className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center shrink-0 ${ui.softBtn}`}>
+                          <Download className="w-3 h-3" />
+                        </a>
                       </div>
                     )}
 
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className={`font-bold ${ui.textSub}`}>변환된 음성 원문 (직접 수정 가능)</span>
-                        {sttInterim && <span className="text-rose-500 font-semibold truncate max-w-[60%]">인식중: {sttInterim}</span>}
+                        <span className={`font-bold ${ui.textSub}`}>STT 변환 원문 ({sttTranscript.length}자 · 발화 {sttSegments.length}구간)</span>
+                        {sttInterim && <span className="text-rose-500 font-semibold truncate max-w-[55%]">인식중: {sttInterim}</span>}
                       </div>
                       <textarea
-                        rows={7}
+                        rows={6}
                         value={sttTranscript}
-                        onChange={(e) => {
-                          setSttTranscript(e.target.value);
-                          finalTranscriptRef.current = e.target.value;
-                        }}
-                        placeholder="녹음 시작을 누르고 공지할 내용을 편하게 말씀하세요. (예: 이번 주일 교사 기도회는 10시 20분 정시에 시작하고, 43과 놀이북이랑 찍찍이 준비해 주세요. 김로운 어린이 감기 결석이라 심방 연락 부탁드립니다.)"
+                        onChange={(e) => { setSttTranscript(e.target.value); finalTranscriptRef.current = e.target.value; }}
+                        placeholder="녹음 시작을 누르고 말씀하세요. (예: 정하성 전도사님 이번 주일 교사 기도회는 오전 10시 20분 정시 시작입니다. 44과 놀이북과 보석 스티커는 김수연 서기 선생님이 챙겨주세요. 김로운 어린이 감기 결석이라 심방 연락 부탁드립니다.)"
                         className={`w-full p-3 rounded-xl text-[12.5px] leading-relaxed border outline-none resize-y ${ui.input}`}
                       />
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled={isSummarizing}
-                        onClick={() => handleSummarizeStt(false)}
-                        className={`h-9 rounded-lg text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.primaryBtn}`}
-                      >
+                    {/* 인식된 실명 태그 표시 */}
+                    {(sttResult.mentionedTeachers.length > 0 || sttResult.mentionedStudents.length > 0) && (
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {sttResult.mentionedTeachers.map((n) => (
+                          <span key={`mt_${n}`} className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold">교사: {n}</span>
+                        ))}
+                        {sttResult.mentionedStudents.map((n) => (
+                          <span key={`ms_${n}`} className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 font-bold">어린이: {n}</span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button type="button" disabled={isSummarizing} onClick={() => handleSummarizeStt(false)} className={`h-10 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.primaryBtn}`}>
                         {isSummarizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
                         즉시 구조화 요약
                       </button>
-                      <button
-                        type="button"
-                        disabled={isSummarizing}
-                        onClick={() => handleSummarizeStt(true)}
-                        className={`h-9 rounded-lg text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.ghostBtn}`}
-                      >
+                      <button type="button" disabled={isSummarizing} onClick={() => handleSummarizeStt(true)} className={`h-10 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.ghostBtn}`}>
                         {isSummarizing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
-                        AI 정밀 요약
+                        AI 초정밀 요약
                       </button>
                     </div>
                   </section>
 
-                  {/* 우측 6컬럼: 완성된 교사 공지문 + 최근 STT 이력 */}
-                  <section className={`lg:col-span-6 p-3.5 rounded-xl border space-y-2.5 min-w-0 ${ui.card}`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-[14px] font-black truncate">요약된 교사 공지문</h2>
-                      <button
-                        type="button"
-                        onClick={insertAutoTeacherTemplate}
-                        className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border shrink-0 whitespace-nowrap cursor-pointer ${ui.ghostBtn}`}
-                      >
-                        주보·당번 자동채움
-                      </button>
+                  {/* 우측 6컬럼: 3단 포맷 요약 결과 (카톡 / 액션테이블 / 주보2줄) */}
+                  <section className={`lg:col-span-6 p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className={`p-0.5 rounded-lg inline-flex gap-0.5 ${ui.inset}`}>
+                        {[
+                          { id: 'kakao', label: '카톡 공지' },
+                          { id: 'actions', label: `액션 테이블 (${sttResult.actionItems.length})` },
+                          { id: 'jubo', label: '주보 2줄' }
+                        ].map((m) => (
+                          <button key={m.id} type="button" onClick={() => setSummaryViewMode(m.id)} className={`h-7 px-2.5 rounded-md text-[11px] font-bold cursor-pointer ${summaryViewMode === m.id ? ui.primaryBtn : ui.textSub}`}>
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                      <button type="button" onClick={insertLiveDataTeacherNotice} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>출결·주보 자동채움</button>
                     </div>
 
-                    <textarea
-                      rows={11}
-                      value={teacherNoticeText}
-                      onChange={(e) => setTeacherNoticeText(e.target.value)}
-                      placeholder="좌측에서 녹음 후 [즉시 구조화 요약]을 누르거나 [주보·당번 자동채움]을 누르면 카카오톡 공지문이 완성됩니다."
-                      className={`w-full p-3 rounded-xl text-[12.5px] leading-relaxed border outline-none resize-y ${ui.input}`}
-                    />
+                    {summaryViewMode === 'kakao' && (
+                      <textarea
+                        rows={10}
+                        value={sttResult.kakaoNotice}
+                        onChange={(e) => setSttResult((p) => ({ ...p, kakaoNotice: e.target.value }))}
+                        placeholder="녹음 후 [즉시 구조화 요약] 또는 [AI 초정밀 요약]을 누르면 카카오톡 교사 공지문이 완성됩니다."
+                        className={`w-full p-3.5 rounded-xl text-[12.5px] leading-relaxed border outline-none resize-y ${ui.input}`}
+                      />
+                    )}
 
-                    <div className="flex items-center justify-end gap-1.5">
+                    {summaryViewMode === 'actions' && (
+                      <div className={`rounded-xl border overflow-hidden ${ui.border}`}>
+                        {sttResult.actionItems.length > 0 ? (
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-[11.5px] border-collapse">
+                              <thead>
+                                <tr className={ui.inset}>
+                                  <th className="px-3 py-2 text-left font-bold">실행 항목</th>
+                                  <th className="px-2 py-2 text-center font-bold w-20">담당자</th>
+                                  <th className="px-2 py-2 text-center font-bold w-20">기한</th>
+                                  <th className="px-2 py-2 text-center font-bold w-14">우선</th>
+                                </tr>
+                              </thead>
+                              <tbody className={`divide-y ${isDark ? 'divide-[#232A38]' : 'divide-[#E2E6EC]'}`}>
+                                {sttResult.actionItems.map((act) => (
+                                  <tr key={act.id}>
+                                    <td className="px-3 py-2 font-semibold">{act.title}</td>
+                                    <td className="px-2 py-2 text-center font-bold">{act.assignee}</td>
+                                    <td className="px-2 py-2 text-center font-mono text-[10.5px]">{act.due}</td>
+                                    <td className="px-2 py-2 text-center">
+                                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${act.priority === '긴급' ? 'bg-rose-500/15 text-rose-500' : act.priority === '높음' ? 'bg-amber-500/15 text-amber-600' : ui.softBtn}`}>
+                                        {act.priority}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div className={`p-6 text-center text-[12px] ${ui.textSub}`}>녹음을 요약하면 담당자·기한·우선순위가 자동 추출됩니다.</div>
+                        )}
+                      </div>
+                    )}
+
+                    {summaryViewMode === 'jubo' && (
+                      <div className="space-y-2">
+                        <textarea
+                          rows={4}
+                          value={sttResult.juboDigest}
+                          onChange={(e) => setSttResult((p) => ({ ...p, juboDigest: e.target.value }))}
+                          placeholder="주보 유치부 소식란에 들어갈 1~2줄 압축 광고 문구"
+                          className={`w-full p-3.5 rounded-xl text-[12.5px] leading-relaxed border outline-none ${ui.input}`}
+                        />
+                        <button
+                          type="button"
+                          disabled={!sttResult.juboDigest.trim()}
+                          onClick={() => {
+                            if (appendNewsToJuboStudio(sttResult.juboDigest)) showToast('주보 스튜디오 [유치부 소식]에 추가 완료!');
+                            else showToast('주보 스튜디오를 먼저 1회 열어주세요.');
+                          }}
+                          className={`h-9 px-4 rounded-xl text-[12px] font-bold cursor-pointer disabled:opacity-40 ${ui.forestBtn}`}
+                        >
+                          주보 소식란에 즉시 추가
+                        </button>
+                      </div>
+                    )}
+
+                    {/* 통합 연동 바 */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
-                        disabled={!teacherNoticeText.trim()}
+                        disabled={!sttResult.kakaoNotice.trim()}
                         onClick={async () => {
-                          try {
-                            await navigator.clipboard.writeText(teacherNoticeText);
-                            showToast('교사 공지문이 복사되었습니다.');
-                          } catch (_) {}
+                          try { await navigator.clipboard.writeText(sttResult.kakaoNotice); showToast('교사 공지문 복사 완료'); } catch (_) {}
                         }}
-                        className={`h-9 px-4 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-40 ${ui.primaryBtn}`}
+                        className={`h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.primaryBtn}`}
                       >
                         <Copy className="w-3.5 h-3.5" /> 카톡 복사
                       </button>
-                      {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
-                        <button
-                          type="button"
-                          disabled={!teacherNoticeText.trim()}
-                          onClick={() => navigator.share({ title: '해성유치부 교사 공지', text: teacherNoticeText }).catch(() => {})}
-                          className={`h-9 px-3 rounded-lg text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40 ${ui.softBtn}`}
-                        >
-                          <Send className="w-3.5 h-3.5" /> 공유
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        disabled={!sttResult.actionItems.length}
+                        onClick={pushSttActionsToJiraEvent}
+                        className={`h-9 rounded-lg text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.ghostBtn}`}
+                      >
+                        <ListChecks className="w-3.5 h-3.5" /> 행사 Jira 전송
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!sttResult.kakaoNotice.trim()}
+                        onClick={() => { setParentExtraNote(sttResult.kakaoNotice); setCommTab('parent'); showToast('부모안내 추가 문구로 연결 완료'); }}
+                        className={`col-span-2 sm:col-span-1 h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.softBtn}`}
+                      >
+                        <Send className="w-3.5 h-3.5" /> 부모안내 연동
+                      </button>
                     </div>
 
-                    {/* 최근 녹음 요약 보관함 */}
-                    {platform.sttHistory.length > 0 && (
-                      <div className={`pt-2.5 border-t ${ui.border} space-y-1.5`}>
-                        <div className="flex items-center justify-between text-[11.5px] font-black">
-                          <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> 최근 녹음 요약 ({platform.sttHistory.length})</span>
-                        </div>
-                        <div className="space-y-1 max-h-36 overflow-y-auto">
-                          {platform.sttHistory.map((h) => (
-                            <div key={h.id} className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-[11.5px] ${ui.subCard}`}>
+                    {portal.sttHistory.length > 0 && (
+                      <div className={`pt-3 border-t ${ui.border} space-y-1.5`}>
+                        <div className="text-[11.5px] font-black flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> 최근 녹음 요약 ({portal.sttHistory.length})</div>
+                        <div className="space-y-1 max-h-32 overflow-y-auto">
+                          {portal.sttHistory.map((h) => (
+                            <div key={h.id} className={`px-3 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-[11.5px] ${ui.inset}`}>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setSttTranscript(h.transcript);
-                                  setTeacherNoticeText(h.summary);
+                                  setSttTranscript(h.transcript || '');
+                                  setSttResult({ kakaoNotice: h.kakaoNotice || h.summary || '', juboDigest: h.juboDigest || '', actionItems: h.actionItems || [], mentionedTeachers: [], mentionedStudents: [] });
                                 }}
                                 className="min-w-0 flex-1 text-left truncate cursor-pointer hover:underline"
                               >
-                                <span className={`font-mono text-[10.5px] mr-1.5 ${ui.textMuted}`}>{h.createdAt}</span>
-                                <span className="font-semibold">{h.transcript.slice(0, 48)}</span>
+                                <span className={`font-mono text-[10.5px] mr-2 ${ui.textMuted}`}>{h.createdAt}</span>
+                                <span className="font-semibold">{(h.transcript || '').slice(0, 48)}</span>
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => setPlatform((p) => ({ ...p, sttHistory: p.sttHistory.filter((x) => x.id !== h.id) }))}
-                                className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
+                              <button type="button" onClick={() => setPortal((p) => ({ ...p, sttHistory: p.sttHistory.filter((x) => x.id !== h.id) }))} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
                             </div>
                           ))}
                         </div>
@@ -2157,137 +2279,156 @@ export default function HaesungPlatform({
 
               {/* --- 3-B. 부모안내 자동작성 --- */}
               {commTab === 'parent' && (
-                <section className={`p-3.5 rounded-xl border space-y-2.5 max-w-[820px] ${ui.card}`}>
+                <section className={`p-4 sm:p-5 rounded-2xl border space-y-3.5 max-w-[840px] ${ui.card}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-[14px] font-black">부모안내 가정통신문 자동 작성</h2>
-                    <div className="flex items-center gap-1 overflow-x-auto hp-no-scrollbar">
+                    <h2 className="text-[15px] font-black">부모안내 가정통신문 자동 작성</h2>
+                    <div className="flex items-center gap-1.5 overflow-x-auto hp4-no-scroll">
                       {[
                         { id: 'weekly', label: '주간 안내' },
                         { id: 'birthday', label: '생일 축하' },
                         { id: 'welcome', label: '새친구 환영' },
                         { id: 'care', label: '결석 안부' }
                       ].map((pr) => (
-                        <button
-                          key={pr.id}
-                          type="button"
-                          onClick={() => setParentPreset(pr.id)}
-                          className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${
-                            parentPreset === pr.id ? ui.primaryBtn + ' border-transparent' : ui.ghostBtn
-                          }`}
-                        >
+                        <button key={pr.id} type="button" onClick={() => setParentPreset(pr.id)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold border whitespace-nowrap cursor-pointer ${parentPreset === pr.id ? ui.primaryBtn + ' border-transparent' : ui.ghostBtn}`}>
                           {pr.label}
                         </button>
                       ))}
                     </div>
                   </div>
-
-                  <input
-                    type="text"
-                    value={parentExtraNote}
-                    onChange={(e) => setParentExtraNote(e.target.value)}
-                    placeholder="추가 안내 문구 (선택)"
-                    className={`w-full h-9 px-3 rounded-lg text-[12px] border outline-none ${ui.input}`}
-                  />
-
-                  <textarea
-                    rows={11}
-                    value={parentNoticeText}
-                    onChange={(e) => setParentNoticeText(e.target.value)}
-                    className={`w-full p-3 rounded-xl text-[12.5px] leading-relaxed border outline-none resize-y ${ui.input}`}
-                  />
-
+                  <input type="text" value={parentExtraNote} onChange={(e) => setParentExtraNote(e.target.value)} placeholder="추가 안내 문구 (선택)" className={`w-full h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                  <textarea rows={12} value={parentNoticeText} onChange={(e) => setParentNoticeText(e.target.value)} className={`w-full p-3.5 rounded-xl text-[12.5px] leading-relaxed border outline-none resize-y ${ui.input}`} />
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       disabled={isPolishingParent}
                       onClick={async () => {
                         setIsPolishingParent(true);
-                        try {
-                          const out = await polishTextWithGemini(geminiApiKey, parentNoticeText, '따뜻하고 정중한 유치부 학부모 가정통신문');
-                          setParentNoticeText(out);
-                          showToast('AI 문장 다듬기 완료');
-                        } catch (err) {
-                          showToast(err.message);
-                        } finally {
-                          setIsPolishingParent(false);
-                        }
+                        try { setParentNoticeText(await polishNoticeTextWithGemini(geminiApiKey, parentNoticeText, '따뜻하고 정중한 유치부 학부모 가정통신문')); showToast('AI 문장 다듬기 완료'); }
+                        catch (err) { showToast(err.message); }
+                        finally { setIsPolishingParent(false); }
                       }}
-                      className={`h-9 px-3 rounded-lg text-[12px] font-bold border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.ghostBtn}`}
+                      className={`h-9 px-3.5 rounded-xl text-[12px] font-bold border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.ghostBtn}`}
                     >
-                      {isPolishingParent ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
-                      AI 다듬기
+                      {isPolishingParent ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} AI 다듬기
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(parentNoticeText);
-                          showToast('부모안내문이 복사되었습니다.');
-                        } catch (_) {}
-                      }}
-                      className={`h-9 px-4 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.primaryBtn}`}
-                    >
+                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(parentNoticeText); showToast('부모안내문 복사 완료'); } catch (_) {} }} className={`h-9 px-4 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.primaryBtn}`}>
                       <Copy className="w-3.5 h-3.5" /> 카톡 복사
                     </button>
                   </div>
                 </section>
               )}
 
-              {/* --- 3-C. ISO 정식 QR 생성 허브 --- */}
+              {/* --- 3-C. 정밀 ISO QR 허브 (중복 제거 · 임시링크 진단 · 인라인 수정 · 스캔 테스트) --- */}
               {commTab === 'qr' && (
-                <section className={`p-3.5 rounded-xl border space-y-3 ${ui.card}`}>
+                <section className={`p-4 sm:p-5 rounded-2xl border space-y-4 ${ui.card}`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-[14px] font-black">ISO 정식 스캔 QR 생성 허브</h2>
-                      <p className={`text-[11px] ${ui.textSub}`}>유튜브·신청서 링크 입력 즉시 스마트폰 카메라로 찍히는 QR 생성 및 1024px PNG 저장</p>
+                      <h2 className="text-[15px] font-black">ISO 정식 스캔 QR 허브 (정밀 검증)</h2>
+                      <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>중복 자동 제거 · 임시링크 경고 · 주보 연동 QR 인라인 수정 · 확대 스캔 테스트 · 라벨 카드 PNG</p>
                     </div>
-                    <button type="button" onClick={() => window.print()} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
-                      <Printer className="w-3.5 h-3.5" /> QR 시트 인쇄
-                    </button>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button type="button" onClick={handleSyncRealHanaQrsToJubo} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
+                        <Sparkles className="w-3.5 h-3.5" /> 하나바이블 실제 QR 일괄 교체
+                      </button>
+                      <button type="button" onClick={() => window.print()} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
+                        <Printer className="w-3.5 h-3.5" /> A4 시트 인쇄
+                      </button>
+                    </div>
                   </div>
 
-                  <form onSubmit={handleAddQr} className={`p-2.5 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-1.5 ${ui.subCard}`}>
-                    <input type="text" value={newQr.label} onChange={(e) => setNewQr((p) => ({ ...p, label: e.target.value }))} placeholder="QR 이름 *" className={`sm:col-span-4 h-9 px-2.5 rounded-lg text-[12px] font-bold border outline-none ${ui.input}`} />
-                    <input type="url" value={newQr.url} onChange={(e) => setNewQr((p) => ({ ...p, url: e.target.value }))} placeholder="https://..." className={`sm:col-span-6 h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
+                  {warnQrCount > 0 && (
+                    <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <div className="flex items-center gap-2 font-bold text-amber-700 dark:text-amber-300">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>임시/플레이스홀더 링크 {warnQrCount}건 감지됨 — 실제 유튜브나 교회 링크로 교체해야 스캔 후 정상 열립니다.</span>
+                      </div>
+                      <button type="button" onClick={handleSyncRealHanaQrsToJubo} className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-bold cursor-pointer shrink-0">
+                        실제 링크로 자동 교체
+                      </button>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleAddQr} className={`p-3 rounded-xl border grid grid-cols-1 sm:grid-cols-12 gap-2 ${ui.inset}`}>
+                    <input type="text" value={newQr.label} onChange={(e) => setNewQr((p) => ({ ...p, label: e.target.value }))} placeholder="QR 이름 *" className={`sm:col-span-4 h-9 px-3 rounded-lg text-[12px] font-bold border outline-none ${ui.input}`} />
+                    <input type="url" value={newQr.url} onChange={(e) => setNewQr((p) => ({ ...p, url: e.target.value }))} placeholder="https://www.youtube.com/watch?v=..." className={`sm:col-span-6 h-9 px-3 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
                     <button type="submit" className={`sm:col-span-2 h-9 rounded-lg text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>QR 생성</button>
                   </form>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                    {platform.qrs.map((q) => (
-                      <div key={q.id} className={`p-2.5 rounded-xl border flex items-center gap-3 min-w-0 ${ui.subCard}`}>
-                        <div ref={(el) => { qrSvgRefs.current[q.id] = el; }} className="p-1.5 rounded-lg bg-white border border-slate-200 shrink-0">
-                          <RealScannableQr value={q.url} size={68} fgColor="#111827" />
-                        </div>
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="text-[12.5px] font-black truncate">{q.label}</div>
-                          <div className={`text-[10.5px] font-mono truncate ${ui.textSub}`}>{q.url}</div>
-                          <div className="flex items-center gap-1 pt-0.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {allQrs.map((q) => {
+                      const isEd = editingQrId === q.id;
+                      return (
+                        <div key={q.id} className={`p-3.5 rounded-xl border space-y-2.5 min-w-0 ${ui.inset}`}>
+                          <div className="flex items-start gap-3">
                             <button
                               type="button"
-                              onClick={() => {
-                                const svg = qrSvgRefs.current[q.id]?.querySelector('svg');
-                                downloadSvgElementAsPng(svg, `QR_${q.label}.png`, 1024);
-                                showToast(`[${q.label}] 1024px PNG 저장`);
-                              }}
-                              className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.primaryBtn}`}
+                              onClick={() => setScanModalQr(q)}
+                              ref={(el) => { qrSvgRefs.current[q.id] = el; }}
+                              className="p-1.5 rounded-lg bg-white border border-slate-200 shrink-0 cursor-pointer hover:ring-2 hover:ring-[#1F5132]"
+                              title="클릭하여 확대 스캔 테스트"
                             >
-                              <Download className="w-3 h-3" /> PNG
+                              <RealScannableQr value={q.url} size={74} fgColor="#111827" />
                             </button>
-                            <a href={q.url} target="_blank" rel="noopener noreferrer" className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1 ${ui.softBtn}`}>
-                              <ExternalLink className="w-3 h-3" /> 열기
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => setPlatform((p) => ({ ...p, qrs: p.qrs.filter((x) => x.id !== q.id) }))}
-                              className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer ml-auto"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[13px] font-black truncate">{q.label}</span>
+                                {q.synced && <span className="px-1.5 py-[1px] rounded text-[9.5px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">주보연동</span>}
+                              </div>
+                              <div>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-[1px] rounded text-[10px] font-bold ${
+                                    q.health.status === 'ok'
+                                      ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                      : q.health.status === 'warn'
+                                      ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                      : 'bg-rose-500/15 text-rose-600'
+                                  }`}
+                                >
+                                  {q.health.message}
+                                </span>
+                              </div>
+                              <div className={`text-[10.5px] font-mono truncate ${ui.textSub}`}>{q.url}</div>
+                            </div>
                           </div>
+
+                          {isEd ? (
+                            <div className="flex gap-1.5">
+                              <input type="url" value={editingQrUrl} onChange={(e) => setEditingQrUrl(e.target.value)} className={`flex-1 h-8 px-2 rounded-lg text-[11px] font-mono border outline-none ${ui.input}`} />
+                              <button type="button" onClick={() => handleSaveEditedQrUrl(q)} className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.forestBtn}`}>저장</button>
+                              <button type="button" onClick={() => setEditingQrId('')} className={`h-8 px-2 rounded-lg text-[11px] cursor-pointer ${ui.softBtn}`}>취소</button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <button type="button" onClick={() => setScanModalQr(q)} className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.primaryBtn}`}>
+                                <Maximize2 className="w-3 h-3" /> 스캔테스트
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const svg = qrSvgRefs.current[q.id]?.querySelector('svg');
+                                  downloadSvgElementAsPng(svg, `QR카드_${q.label}.png`, 1024, q.label);
+                                  showToast(`[${q.label}] 라벨 카드형 PNG 저장`);
+                                }}
+                                className={`h-7 px-2 rounded-md text-[10.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
+                              >
+                                <Download className="w-3 h-3" /> 카드PNG
+                              </button>
+                              <button type="button" onClick={() => { setEditingQrId(q.id); setEditingQrUrl(q.url); }} className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.softBtn}`}>
+                                <Edit3 className="w-3 h-3" /> 수정
+                              </button>
+                              <a href={q.url} target="_blank" rel="noopener noreferrer" className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center ${ui.softBtn}`} title="링크 열기">
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                              {!q.synced && (
+                                <button type="button" onClick={() => setPortal((p) => ({ ...p, qrs: p.qrs.filter((x) => x.id !== q.id) }))} className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer ml-auto">
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}
@@ -2295,285 +2436,988 @@ export default function HaesungPlatform({
           )}
 
           {/* ================================================================= */}
-          {/* TAB 4: 교사 사역 관리 (출석부 양방향 동기화)                          */}
+          {/* TAB 4: 시각자료 · 작화 스튜디오                                      */}
           {/* ================================================================= */}
-          {activeTab === 'teachers' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
-              <form onSubmit={addAttTeacher} className={`lg:col-span-4 p-3.5 rounded-xl border space-y-2 min-w-0 ${ui.card}`}>
-                <h2 className="text-[13.5px] font-black">교사 신규 등록 (출석부 동기화)</h2>
-                <input type="text" value={newTeacher.name} onChange={(e) => setNewTeacher((p) => ({ ...p, name: e.target.value }))} placeholder="선생님 성함 *" className={`w-full h-9 px-2.5 rounded-lg text-[12px] font-bold border outline-none ${ui.input}`} />
-                <input type="text" value={newTeacher.role} onChange={(e) => setNewTeacher((p) => ({ ...p, role: e.target.value }))} placeholder="직분 / 담당반" className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                <input type="tel" value={newTeacher.phone} onChange={(e) => setNewTeacher((p) => ({ ...p, phone: e.target.value }))} placeholder="연락처 (010-0000-0000)" className={`w-full h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
-                <input type="text" value={newTeacher.memo} onChange={(e) => setNewTeacher((p) => ({ ...p, memo: e.target.value }))} placeholder="사역 메모" className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                <button type="submit" className={`w-full h-9 rounded-lg text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>교사 등록</button>
-
-                {juboData?.rosterRows && (
-                  <div className={`pt-2.5 border-t ${ui.border} space-y-1`}>
-                    <div className="text-[11.5px] font-black">{liveSummary.curMonth}월 주보 당번</div>
-                    {juboData.rosterRows.map((r, i) => (
-                      <div key={i} className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${ui.subCard}`}>
-                        <span className="font-mono font-bold shrink-0">{r.week}주차</span>
-                        <span className={`truncate ${ui.textSub}`}>기도 {r.prayer} · 청소 {r.clean}</span>
-                      </div>
-                    ))}
+          {activeTab === 'art' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <section className={`lg:col-span-5 p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
+                <div>
+                  <h2 className="text-[15px] font-black">시각자료 · 작화 스튜디오</h2>
+                  <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>설교 삽화 · 어린이 색칠 도안을 생성해 주보 스튜디오와 공과 자료실에 1클릭 연결</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {ART_PRESETS.map((pr) => (
+                    <button key={pr.id} type="button" onClick={() => { setArtPresetId(pr.id); setCustomArtPrompt(''); }} className={`p-3 rounded-xl border text-left cursor-pointer ${artPresetId === pr.id ? ui.primaryBtn + ' border-transparent' : ui.inset}`}>
+                      <div className="text-[12.5px] font-black">{pr.label}</div>
+                      <div className={`text-[10.5px] font-mono mt-0.5 ${artPresetId === pr.id ? 'opacity-75' : ui.textMuted}`}>비율 {pr.ratio}</div>
+                    </button>
+                  ))}
+                </div>
+                <div className="space-y-2.5">
+                  <input type="text" value={artTopic} onChange={(e) => setArtTopic(e.target.value)} placeholder="주제 / 설교 제목" className={`w-full h-9 px-3 rounded-xl text-[12.5px] font-bold border outline-none ${ui.input}`} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="text" value={artVerse} onChange={(e) => setArtVerse(e.target.value)} placeholder="성경 본문" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                    <input type="text" value={artExtra} onChange={(e) => setArtExtra(e.target.value)} placeholder="장면 포인트 (선택)" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
                   </div>
-                )}
-              </form>
-
-              <section className={`lg:col-span-8 p-3.5 rounded-xl border space-y-2.5 min-w-0 ${ui.card}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[13.5px] font-black truncate">교사 사역 · 연간 출석률 ({liveSummary.teacherRows.length}명)</h2>
-                  <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border shrink-0 whitespace-nowrap cursor-pointer ${ui.ghostBtn}`}>
-                    출석 체크
+                  <textarea rows={3} value={customArtPrompt || effectiveArtPrompt} onChange={(e) => setCustomArtPrompt(e.target.value)} className={`w-full p-2.5 rounded-xl text-[11.5px] font-mono leading-relaxed border outline-none resize-none ${ui.input}`} />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" disabled={isGeneratingArt} onClick={handleGenerateArt} className={`h-10 rounded-xl text-[12.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.forestBtn}`}>
+                    {isGeneratingArt ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
+                    {isGeneratingArt ? '생성 중...' : 'AI 작화 생성'}
+                  </button>
+                  <input ref={artUploadInputRef} type="file" accept="image/*" onChange={(e) => { handleUploadCustomArt(e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
+                  <button type="button" onClick={() => artUploadInputRef.current?.click()} className={`h-10 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                    <Upload className="w-4 h-4" /> 직접 업로드
                   </button>
                 </div>
+              </section>
 
-                {liveSummary.teacherRows.length > 0 ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {liveSummary.teacherRows.map((t) => (
-                      <div key={t.id} className={`p-2.5 rounded-xl border space-y-1.5 min-w-0 ${ui.subCard}`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0 truncate">
-                            <span className="text-[13.5px] font-black">{t.name}</span>
-                            <span className={`text-[11px] font-semibold ml-1.5 ${ui.textSub}`}>{t.role}</span>
-                          </div>
-                          <span className="text-[12px] font-mono font-black hp-tabular shrink-0">{t.rate}%</span>
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <input
-                            type="tel"
-                            defaultValue={t.phone || ''}
-                            placeholder="연락처"
-                            onBlur={(e) => { if (e.target.value.trim() !== (t.phone || '')) updateAttTeacher(t.id, { phone: e.target.value.trim() }); }}
-                            className={`h-8 px-2 rounded-md text-[11px] font-mono border outline-none ${ui.input}`}
-                          />
-                          <input
-                            type="text"
-                            defaultValue={t.memo || ''}
-                            placeholder="사역 메모"
-                            onBlur={(e) => { if (e.target.value.trim() !== (t.memo || '')) updateAttTeacher(t.id, { memo: e.target.value.trim() }); }}
-                            className={`h-8 px-2 rounded-md text-[11px] border outline-none ${ui.input}`}
-                          />
-                        </div>
-                        <div className={`text-[10.5px] font-mono ${ui.textMuted}`}>
-                          출석 {t.present}회 · 결석 {t.absent}회
-                        </div>
+              <section className={`lg:col-span-7 p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[14px] font-black">미리보기 · 주보/공과 1클릭 전송</h3>
+                  <span className={`text-[11px] font-mono ${ui.textMuted}`}>보관 {portal.gallery.length}장</span>
+                </div>
+                {activeArtItem && galleryThumbs[activeArtItem.id] ? (
+                  <div className="space-y-3">
+                    <div className={`rounded-2xl border overflow-hidden flex items-center justify-center max-h-[380px] ${ui.inset}`}>
+                      <img src={galleryThumbs[activeArtItem.id]} alt={activeArtItem.title} className="w-full h-full max-h-[380px] object-contain block" />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-black truncate">{activeArtItem.title}</div>
+                        <div className={`text-[11px] font-mono ${ui.textSub}`}>{activeArtItem.presetLabel} · {activeArtItem.createdAt}</div>
                       </div>
-                    ))}
+                      <div className="flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => handleSendArtToJubo(activeArtItem, 'hero_art')} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold cursor-pointer ${ui.forestBtn}`}>주보 표지 적용</button>
+                        <button type="button" onClick={() => handleSendArtToJubo(activeArtItem, 'coloring_art')} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold border cursor-pointer ${ui.ghostBtn}`}>색칠도안 적용</button>
+                        <a href={galleryThumbs[activeArtItem.id]} download={`${activeArtItem.title}.png`} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 ${ui.softBtn}`}><Download className="w-3.5 h-3.5" /> PNG</a>
+                      </div>
+                    </div>
                   </div>
                 ) : (
-                  <div className={`p-5 rounded-xl border text-center text-[12px] ${ui.subCard}`}>유치부 출석부를 한 번 열면 14명 교사 데이터가 자동 연동됩니다.</div>
+                  <div className={`py-16 px-4 rounded-2xl border border-dashed text-center space-y-2 ${ui.border}`}>
+                    <ImageIcon className={`w-8 h-8 mx-auto ${ui.textMuted}`} />
+                    <div className="text-[13.5px] font-bold">생성되거나 업로드된 시각자료가 없습니다</div>
+                  </div>
                 )}
               </section>
             </div>
           )}
 
           {/* ================================================================= */}
-          {/* TAB 5: 연간 행사 관리                                                */}
+          {/* TAB 5: 교사 직분·직책 등록 & 관리 · 달란트 · 심방                     */}
+          {/* ================================================================= */}
+          {activeTab === 'people' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className={`p-1 rounded-xl border inline-grid grid-cols-3 gap-1 ${ui.card}`}>
+                  {[
+                    { id: 'teachers', label: `교사 · 직분 (${telemetry.teacherCount})` },
+                    { id: 'talent', label: `달란트 · 출결 (${telemetry.regularCount})` },
+                    { id: 'care', label: `심방 · 생일 (${telemetry.careStudents.length})` }
+                  ].map((st) => (
+                    <button key={st.id} type="button" onClick={() => setPeopleSubTab(st.id)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold cursor-pointer whitespace-nowrap ${peopleSubTab === st.id ? ui.primaryBtn : ui.textSub}`}>
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-9 px-3.5 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.forestBtn}`}>
+                  <ClipboardList className="w-4 h-4" /> 주일 출석부 열기
+                </button>
+              </div>
+
+              {/* --- 5-A. 교사 직분 · 부서직책 · 담당반 등록 & 마스터 관리 --- */}
+              {peopleSubTab === 'teachers' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  <div className="lg:col-span-4 space-y-3 min-w-0">
+                    <form onSubmit={addAttTeacher} className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${ui.card}`}>
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-[14.5px] font-black">교사 · 직분 신규 등록</h3>
+                        <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">출석부 실시간 동기화</span>
+                      </div>
+
+                      <div>
+                        <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>선생님 성함 *</label>
+                        <input type="text" value={newTeacher.name} onChange={(e) => setNewTeacher((p) => ({ ...p, name: e.target.value }))} placeholder="성함 입력" className={`w-full h-9 px-3 rounded-xl text-[12.5px] font-bold border outline-none ${ui.input}`} />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>교회 직분</label>
+                          <select value={newTeacher.churchTitle} onChange={(e) => setNewTeacher((p) => ({ ...p, churchTitle: e.target.value }))} className={`w-full h-9 px-2.5 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
+                            <option value="">직분 선택</option>
+                            {portal.churchTitles.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                          </select>
+                        </div>
+                        <div>
+                          <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>부서 직책</label>
+                          <select value={newTeacher.deptPosition} onChange={(e) => setNewTeacher((p) => ({ ...p, deptPosition: e.target.value }))} className={`w-full h-9 px-2.5 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
+                            {portal.deptPositions.map((dp) => <option key={dp} value={dp}>{dp}</option>)}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>담당반</label>
+                        <select value={newTeacher.assignedClass} onChange={(e) => setNewTeacher((p) => ({ ...p, assignedClass: e.target.value }))} className={`w-full h-9 px-2.5 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
+                          {DEFAULT_CLASSES.map((cls) => <option key={cls} value={cls}>{cls}</option>)}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="tel" value={newTeacher.phone} onChange={(e) => setNewTeacher((p) => ({ ...p, phone: e.target.value }))} placeholder="연락처 (010-...)" className={`h-9 px-3 rounded-xl text-[12px] font-mono border outline-none ${ui.input}`} />
+                        <input type="text" value={newTeacher.memo} onChange={(e) => setNewTeacher((p) => ({ ...p, memo: e.target.value }))} placeholder="사역 메모" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                      </div>
+
+                      <div className={`px-3 py-2 rounded-xl border text-[11.5px] flex items-center justify-between ${ui.inset}`}>
+                        <span className={ui.textSub}>출석부 표기 미리보기</span>
+                        <span className="font-black">{formatTeacherDisplayRole(newTeacher.churchTitle, newTeacher.deptPosition, newTeacher.assignedClass)}</span>
+                      </div>
+
+                      <button type="submit" className={`w-full h-10 rounded-xl text-[12.5px] font-black cursor-pointer ${ui.primaryBtn}`}>
+                        교사 · 직분 등록
+                      </button>
+                    </form>
+
+                    {/* 커스텀 직분 / 부서 직책 마스터 관리 */}
+                    <section className={`p-4 rounded-2xl border space-y-2.5 ${ui.card}`}>
+                      <button type="button" onClick={() => setShowRoleMaster((v) => !v)} className="w-full flex items-center justify-between text-[13px] font-black cursor-pointer">
+                        <span className="inline-flex items-center gap-1.5"><Tag className="w-3.5 h-3.5" /> 직분 · 부서 직책 마스터 관리</span>
+                        <ChevronRight className={`w-4 h-4 transition-transform ${showRoleMaster ? 'rotate-90' : ''}`} />
+                      </button>
+
+                      {showRoleMaster && (
+                        <div className={`pt-2.5 border-t ${ui.border} space-y-3`}>
+                          <div className="space-y-1.5">
+                            <div className={`text-[11px] font-bold ${ui.textSub}`}>교회 직분 목록 ({portal.churchTitles.length})</div>
+                            <div className="flex flex-wrap gap-1">
+                              {portal.churchTitles.map((ct) => (
+                                <span key={ct} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${ui.softBtn}`}>
+                                  {ct}
+                                  <button type="button" onClick={() => setPortal((p) => ({ ...p, churchTitles: p.churchTitles.filter((x) => x !== ct) }))} className="opacity-60 hover:text-rose-500 cursor-pointer"><X className="w-3 h-3" /></button>
+                                </span>
+                              ))}
+                            </div>
+                            <div className="flex gap-1.5">
+                              <input type="text" value={newChurchTitle} onChange={(e) => setNewChurchTitle(e.target.value)} placeholder="직분 추가 (예: 선교사)" className={`flex-1 h-8 px-2.5 rounded-lg text-[11.5px] border outline-none ${ui.input}`} />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const v = newChurchTitle.trim();
+                                  if (!v || portal.churchTitles.includes(v)) return;
+                                  setPortal((p) => ({ ...p, churchTitles: [...p.churchTitles, v] }));
+                                  setNewChurchTitle('');
+                                  showToast(`[${v}] 직분 추가 완료`);
+                                }}
+                                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.primaryBtn}`}
+                              >
+                                추가
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <div className={`text-[11px] font-bold ${ui.textSub}`}>부서 직책 목록 ({portal.deptPositions.length})</div>
+                            <div className="flex flex-wrap gap-1">
+                              {portal.deptPositions.map((dp) => (
+                                <span key={dp} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold ${ui.softBtn}`}>
+                                  {dp}
+                                  <button type="button" onClick={() => setPortal((p) => ({ ...p, deptPositions: p.deptPositions.filter((x) => x !== dp) }))} className="opacity-60 hover:text-rose-500 cursor-pointer"><X className="w-3 h-3" /></button>
+                                </span>
+                              ))}
+                            </div>
+                            <div className="flex gap-1.5">
+                              <input type="text" value={newDeptPosition} onChange={(e) => setNewDeptPosition(e.target.value)} placeholder="직책 추가 (예: 간식팀장)" className={`flex-1 h-8 px-2.5 rounded-lg text-[11.5px] border outline-none ${ui.input}`} />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const v = newDeptPosition.trim();
+                                  if (!v || portal.deptPositions.includes(v)) return;
+                                  setPortal((p) => ({ ...p, deptPositions: [...p.deptPositions, v] }));
+                                  setNewDeptPosition('');
+                                  showToast(`[${v}] 직책 추가 완료`);
+                                }}
+                                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.primaryBtn}`}
+                              >
+                                추가
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+
+                  {/* 우측 8컬럼: 교사 명단 (직분·직책·담당반 인라인 수정 + 출석률) */}
+                  <section className={`lg:col-span-8 p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-[14.5px] font-black">유치부 교사 명단 · 직분 관리 ({filteredTeachers.length}명)</h3>
+                      <div className="flex items-center gap-1 overflow-x-auto hp4-no-scroll">
+                        {['전체', '교역자·임원', '담임교사', '찬양·미디어'].map((f) => (
+                          <button key={f} type="button" onClick={() => setTeacherRoleFilter(f)} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${teacherRoleFilter === f ? ui.primaryBtn + ' border-transparent' : ui.ghostBtn}`}>
+                            {f}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredTeachers.length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {filteredTeachers.map((t) => (
+                          <div key={t.id} className={`p-3.5 rounded-xl border space-y-2.5 min-w-0 ${ui.inset}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[14.5px] font-black">{t.name}</span>
+                                <span className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold ${ui.softBtn}`}>{t.role}</span>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[12.5px] font-mono font-black hp4-tabular">{t.rate}%</span>
+                                <button type="button" onClick={() => deleteAttTeacher(t)} className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer" title="삭제"><Trash2 className="w-3.5 h-3.5" /></button>
+                              </div>
+                            </div>
+
+                            {/* 직분 · 직책 · 담당반 즉시 수정 3분할 */}
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <select value={t.churchTitle || ''} onChange={(e) => updateAttTeacher(t.id, { churchTitle: e.target.value })} className={`h-8 px-1.5 rounded-lg text-[11px] font-bold border outline-none cursor-pointer ${ui.input}`}>
+                                <option value="">직분</option>
+                                {portal.churchTitles.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                              </select>
+                              <select value={t.deptPosition || ''} onChange={(e) => updateAttTeacher(t.id, { deptPosition: e.target.value })} className={`h-8 px-1.5 rounded-lg text-[11px] font-bold border outline-none cursor-pointer ${ui.input}`}>
+                                <option value="">직책</option>
+                                {portal.deptPositions.map((dp) => <option key={dp} value={dp}>{dp}</option>)}
+                              </select>
+                              <select value={t.assignedClass || ''} onChange={(e) => updateAttTeacher(t.id, { assignedClass: e.target.value })} className={`h-8 px-1.5 rounded-lg text-[11px] font-bold border outline-none cursor-pointer ${ui.input}`}>
+                                <option value="">담당반</option>
+                                {DEFAULT_CLASSES.map((cls) => <option key={cls} value={cls}>{cls}</option>)}
+                              </select>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <input type="tel" defaultValue={t.phone || ''} placeholder="연락처" onBlur={(e) => { if (e.target.value.trim() !== (t.phone || '')) updateAttTeacher(t.id, { phone: e.target.value.trim() }); }} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                              <input type="text" defaultValue={t.memo || ''} placeholder="사역 메모" onBlur={(e) => { if (e.target.value.trim() !== (t.memo || '')) updateAttTeacher(t.id, { memo: e.target.value.trim() }); }} className={`h-8 px-2.5 rounded-lg text-[11.5px] border outline-none ${ui.input}`} />
+                            </div>
+
+                            <div className="flex items-center justify-between text-[10.5px]">
+                              <span className={`font-mono ${ui.textMuted}`}>출석 {t.present}회 · 결석 {t.absent}회</span>
+                              {t.phone && (
+                                <a href={`tel:${t.phone}`} className="font-bold inline-flex items-center gap-1 hover:underline">
+                                  <Phone className="w-3 h-3" /> 전화
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className={`p-6 rounded-xl border text-center text-[12px] ${ui.inset} ${ui.textSub}`}>해당 직분/직책 교사가 없습니다.</div>
+                    )}
+                  </section>
+                </div>
+              )}
+
+              {/* --- 5-B. 달란트 원장 --- */}
+              {peopleSubTab === 'talent' && (
+                <section className={`p-4 sm:p-5 rounded-2xl border space-y-3.5 ${ui.card}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-[15px] font-black">어린이 출결 · 달란트 실시간 원장</h2>
+                      <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>지급·차감 내역이 유치부 출석부 달란트 은행에 즉시 동기화됩니다.</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto hp4-no-scroll">
+                      {['전체', ...telemetry.classStats.map((c) => c.className)].map((cls) => (
+                        <button key={cls} type="button" onClick={() => setSelectedClassFilter(cls)} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border whitespace-nowrap cursor-pointer ${selectedClassFilter === cls ? ui.primaryBtn + ' border-transparent' : ui.ghostBtn}`}>
+                          {cls}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 hp4-tabular">
+                    {filteredTalentStudents.map((s) => (
+                      <div key={s.id} className={`p-3.5 rounded-xl border space-y-2.5 ${ui.inset}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 truncate"><span className="text-[14px] font-black">{s.name}</span><span className={`text-[11.5px] ml-1.5 ${ui.textSub}`}>{s.className}</span></div>
+                          <span className="text-[15px] font-mono font-black shrink-0">{s.totalTalent.toLocaleString()}T</span>
+                        </div>
+                        <div className={`text-[11px] font-mono flex items-center justify-between ${ui.textMuted}`}>
+                          <span>출석 {s.present}회 ({s.rate}%)</span>
+                          <span>자동 {s.autoTalent} · 보너스 +{s.manualBonus}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button type="button" onClick={() => handleQuickTalent(s, telemetry.talentRules.recite, '말씀 암송')} className={`h-8 rounded-lg text-[11px] font-bold cursor-pointer ${ui.forestBtn}`}>암송 +{telemetry.talentRules.recite}T</button>
+                          <button type="button" onClick={() => handleQuickTalent(s, 10, '예배 모범')} className={`h-8 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>보너스 +10T</button>
+                          <button type="button" onClick={() => handleQuickTalent(s, -10, '달란트 사용')} className={`h-8 rounded-lg text-[11px] font-bold cursor-pointer ${ui.softBtn}`}>사용 -10T</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* --- 5-C. 심방 · 생일 --- */}
+              {peopleSubTab === 'care' && (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${ui.card}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[14px] font-black flex items-center gap-1.5"><HeartHandshake className="w-4 h-4 text-rose-500" /> 심방 필요 (3주 연속 결석)</h3>
+                      <span className="font-mono text-[12px] font-black text-rose-500">{telemetry.careStudents.length}명</span>
+                    </div>
+                    {telemetry.careStudents.length > 0 ? (
+                      <div className="space-y-2">
+                        {telemetry.careStudents.map((s) => (
+                          <div key={s.id} className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${ui.inset}`}>
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-black">{s.name} <span className={`text-[11.5px] font-medium ml-1 ${ui.textSub}`}>{s.className} · 출석률 {s.rate}%</span></div>
+                              {s.memo && <div className={`text-[11px] mt-0.5 ${ui.textMuted}`}>{s.memo}</div>}
+                            </div>
+                            <button type="button" onClick={() => { setParentPreset('care'); setCommTab('parent'); setActiveTab('comms'); }} className={`h-8 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>안부문자</button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className={`p-5 rounded-xl border text-center text-[12px] ${ui.inset} ${ui.textSub}`}>최근 3주 연속 결석 어린이가 없습니다.</div>
+                    )}
+                  </section>
+
+                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${ui.card}`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[14px] font-black">{telemetry.curMonth}월 생일 어린이</h3>
+                      <span className="font-mono text-[12px] font-black">{telemetry.monthBirthdays.length}명</span>
+                    </div>
+                    {telemetry.monthBirthdays.length > 0 ? (
+                      <div className="space-y-2">
+                        {telemetry.monthBirthdays.map((b) => (
+                          <div key={b.id} className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${ui.inset}`}>
+                            <div><span className="text-[13.5px] font-black">{b.name}</span><span className={`text-[11.5px] ml-2 ${ui.textSub}`}>{b.className} · {b.month}월 {b.day}일</span></div>
+                            <button type="button" onClick={() => handleQuickTalent(b, telemetry.talentRules.birthday, `${b.month}월 생일`)} className={`h-8 px-3 rounded-lg text-[11px] font-bold cursor-pointer ${ui.forestBtn}`}>생일 +{telemetry.talentRules.birthday}T</button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className={`p-5 rounded-xl border text-center text-[12px] ${ui.inset} ${ui.textSub}`}>출석부에서 어린이 생일을 입력하면 자동 연동됩니다.</div>
+                    )}
+                  </section>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 6: 연간 행사 — Notion · Confluence · Jira 하이브리드 워크스페이스 */}
           {/* ================================================================= */}
           {activeTab === 'events' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-start">
-              <div className="lg:col-span-5 space-y-2.5 min-w-0">
-                <section className={`p-3 rounded-xl border space-y-2 ${ui.card}`}>
-                  <h2 className="text-[13.5px] font-black">연간 행사 ({platform.events.length})</h2>
-                  <div className="space-y-1.5">
-                    {platform.events.map((ev) => {
-                      const active = activeEvent?.id === ev.id;
-                      const doneCnt = (ev.checklist || []).filter((c) => c.done).length;
+            <div className="space-y-4">
+              {/* 상단 글로벌 능동 리스크 레이더 (Proactive Radar) */}
+              {globalEventRisks.length > 0 && (
+                <section className={`p-3.5 rounded-2xl border space-y-2 ${isDark ? 'bg-rose-500/8 border-rose-500/30' : 'bg-rose-50/70 border-rose-200'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[12.5px] font-black text-rose-600 dark:text-rose-400">
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                      <span>능동 대처 경보 레이더 ({globalEventRisks.length}건)</span>
+                    </div>
+                    <span className={`text-[11px] ${ui.textSub}`}>클릭 시 해당 행사 이슈로 즉시 이동</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {globalEventRisks.slice(0, 6).map((rk) => (
+                      <button
+                        key={rk.id}
+                        type="button"
+                        onClick={() => { setSelectedEventId(rk.eventId); setEventDetailTab('issues'); }}
+                        className={`px-2.5 py-1.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                          rk.level === 'critical'
+                            ? 'bg-rose-600 text-white border-rose-600'
+                            : isDark ? 'bg-[#131720] border-amber-500/40 text-amber-300' : 'bg-white border-amber-300 text-amber-800'
+                        }`}
+                      >
+                        <span>[{rk.eventTitle}]</span>
+                        <span>{rk.text}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Notion 스타일 뷰 스위처 + 행사 텍스트 자동 파싱 버튼 */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className={`p-1 rounded-xl border inline-flex gap-1 ${ui.card}`}>
+                  {[
+                    { id: 'kanban', label: 'Jira 보드', icon: Columns },
+                    { id: 'timeline', label: '연간 타임라인', icon: GanttChart },
+                    { id: 'table', label: 'Notion 표', icon: TableIcon }
+                  ].map((v) => {
+                    const Icon = v.icon;
+                    return (
+                      <button key={v.id} type="button" onClick={() => setEventViewMode(v.id)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${eventViewMode === v.id ? ui.primaryBtn : ui.textSub}`}>
+                        <Icon className="w-3.5 h-3.5" /> {v.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => setShowEventParserModal(true)} className={`h-9 px-3.5 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.forestBtn}`}>
+                    <Wand2 className="w-3.5 h-3.5" /> 공지·계획서 자동 파싱
+                  </button>
+                </div>
+              </div>
+
+              {/* 뷰 1: Jira 4컬럼 칸반 보드 */}
+              {eventViewMode === 'kanban' && (
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+                  {EVENT_STAGES.map((st) => {
+                    const colEvents = enrichedEvents.filter((e) => e.stage === st.id);
+                    return (
+                      <div key={st.id} className={`p-3 rounded-2xl border space-y-2.5 min-h-[160px] ${ui.card}`}>
+                        <div className="flex items-center justify-between px-1">
+                          <span className="text-[12px] font-black">{st.label}</span>
+                          <span className={`px-2 py-0.5 rounded-md font-mono text-[10.5px] font-bold ${ui.softBtn}`}>{colEvents.length}</span>
+                        </div>
+                        <div className="space-y-2">
+                          {colEvents.map((ev) => {
+                            const isSel = activeEvent?.id === ev.id;
+                            return (
+                              <div
+                                key={ev.id}
+                                onClick={() => setSelectedEventId(ev.id)}
+                                className={`p-3 rounded-xl border space-y-2 cursor-pointer transition-all ${
+                                  isSel ? 'ring-2 ring-[#1F5132] dark:ring-emerald-400 border-transparent ' + ui.inset : ui.inset
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1 text-[10.5px] font-mono">
+                                  <span className={`px-1.5 py-[1px] rounded font-bold ${ev.health.riskLevel === '위험' ? 'bg-rose-500/15 text-rose-500' : ev.health.riskLevel === '주의' ? 'bg-amber-500/15 text-amber-600' : 'bg-emerald-500/15 text-emerald-600'}`}>
+                                    {ev.health.riskLevel}
+                                  </span>
+                                  <span className="font-bold">{calcDDay(ev.date)}</span>
+                                </div>
+                                <div className="text-[13px] font-black leading-snug">{ev.title}</div>
+                                <div className={`text-[10.5px] font-mono flex items-center justify-between ${ui.textSub}`}>
+                                  <span>{ev.date}</span>
+                                  <span>총괄: {ev.owner}</span>
+                                </div>
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[10px] font-mono">
+                                    <span>진행률 {ev.health.progress}%</span>
+                                    <span>{ev.health.done}/{ev.health.total}</span>
+                                  </div>
+                                  <div className={`w-full h-1.5 rounded-full overflow-hidden ${isDark ? 'bg-white/10' : 'bg-slate-200'}`}>
+                                    <div className="h-full rounded-full bg-[#1F5132] dark:bg-emerald-400" style={{ width: `${ev.health.progress}%` }} />
+                                  </div>
+                                </div>
+                                {/* 칸반 원클릭 단계 이동 */}
+                                <div className="flex items-center justify-between pt-1" onClick={(e) => e.stopPropagation()}>
+                                  <select value={ev.stage} onChange={(e) => updateEvent(ev.id, { stage: e.target.value })} className={`h-7 px-1.5 rounded text-[10px] font-bold border outline-none cursor-pointer ${ui.input}`}>
+                                    {EVENT_STAGES.map((opt) => <option key={opt.id} value={opt.id}>{opt.short}</option>)}
+                                  </select>
+                                  <span className={`text-[10px] font-mono ${ui.textMuted}`}>{ev.budget > 0 ? `${ev.health.budgetRatio}% 집행` : ''}</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* 뷰 2: 연간 1~12월 타임라인 로드맵 */}
+              {eventViewMode === 'timeline' && (
+                <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 ${ui.card}`}>
+                  <h3 className="text-[14px] font-black">연간 행사 로드맵 (1월 ~ 12월)</h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((mo) => {
+                      const monthEvs = enrichedEvents.filter((e) => e.date && Number(e.date.slice(5, 7)) === mo);
                       return (
-                        <button
-                          key={ev.id}
-                          type="button"
-                          onClick={() => setSelectedEventId(ev.id)}
-                          className={`w-full p-2.5 rounded-xl border text-left cursor-pointer ${
-                            active ? ui.primaryBtn + ' border-transparent' : ui.subCard
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[12.5px] font-black truncate">{ev.title}</span>
-                            <span className="text-[10px] font-mono font-bold shrink-0">{calcDDay(ev.date)}</span>
+                        <div key={mo} className={`p-3 rounded-xl border min-h-[108px] space-y-1.5 ${ui.inset}`}>
+                          <div className="flex items-center justify-between text-[11.5px] font-mono font-black">
+                            <span>{mo}월</span>
+                            {monthEvs.length > 0 && <span className="text-emerald-600 dark:text-emerald-400">{monthEvs.length}</span>}
                           </div>
-                          <div className={`text-[10.5px] font-mono mt-0.5 flex items-center justify-between gap-2 ${active ? 'opacity-80' : ui.textSub}`}>
-                            <span className="truncate">{ev.date} · {ev.location}</span>
-                            <span className="shrink-0">체크 {doneCnt}/{(ev.checklist || []).length}</span>
-                          </div>
-                        </button>
+                          {monthEvs.map((ev) => (
+                            <button
+                              key={ev.id}
+                              type="button"
+                              onClick={() => setSelectedEventId(ev.id)}
+                              className={`w-full p-2 rounded-lg border text-left text-[11px] cursor-pointer ${activeEvent?.id === ev.id ? ui.primaryBtn + ' border-transparent' : ui.card}`}
+                            >
+                              <div className="font-black truncate">{ev.title}</div>
+                              <div className="font-mono text-[9.5px] opacity-75 mt-0.5">{ev.date.slice(5)} · {ev.health.progress}%</div>
+                            </button>
+                          ))}
+                        </div>
                       );
                     })}
                   </div>
                 </section>
+              )}
 
-                <form onSubmit={handleAddEvent} className={`p-3 rounded-xl border space-y-2 ${ui.card}`}>
-                  <h3 className="text-[12.5px] font-black">새 행사 등록</h3>
-                  <input type="text" value={newEventForm.title} onChange={(e) => setNewEventForm((p) => ({ ...p, title: e.target.value }))} placeholder="행사명 *" className={`w-full h-9 px-2.5 rounded-lg text-[12px] font-bold border outline-none ${ui.input}`} />
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input type="date" value={newEventForm.date} onChange={(e) => setNewEventForm((p) => ({ ...p, date: e.target.value }))} className={`h-9 px-2 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                    <input type="text" value={newEventForm.location} onChange={(e) => setNewEventForm((p) => ({ ...p, location: e.target.value }))} placeholder="장소" className={`h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                  </div>
-                  <button type="submit" className={`w-full h-9 rounded-lg text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>행사 추가</button>
-                </form>
-              </div>
-
-              {activeEvent && (
-                <section className={`lg:col-span-7 p-3.5 rounded-xl border space-y-3 min-w-0 ${ui.card}`}>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className={`text-[10.5px] font-mono font-bold ${ui.textSub}`}>{activeEvent.category} · {calcDDay(activeEvent.date)}</span>
-                      <h2 className="text-[16px] font-black tracking-tight mt-0.5">{activeEvent.title}</h2>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setParentPreset('weekly');
-                          setParentExtraNote(`[${activeEvent.title}] 안내\n- 일시: ${activeEvent.date} ${activeEvent.time}\n- 장소: ${activeEvent.location}\n${activeEvent.description || ''}`);
-                          setCommTab('parent');
-                          setActiveTab('comms');
-                          showToast('부모안내문으로 행사 정보가 연결되었습니다.');
-                        }}
-                        className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" /> 부모안내 연동
-                      </button>
-                      <button type="button" onClick={() => deleteEvent(activeEvent.id)} className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer" title="삭제">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 hp-tabular">
-                    <div>
-                      <label className={`block text-[10px] font-bold mb-0.5 ${ui.textSub}`}>날짜</label>
-                      <input type="date" value={activeEvent.date} onChange={(e) => updateEvent(activeEvent.id, { date: e.target.value })} className={`w-full h-8 px-2 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                    </div>
-                    <div>
-                      <label className={`block text-[10px] font-bold mb-0.5 ${ui.textSub}`}>시간</label>
-                      <input type="text" value={activeEvent.time} onChange={(e) => updateEvent(activeEvent.id, { time: e.target.value })} className={`w-full h-8 px-2 rounded-lg text-[11.5px] border outline-none ${ui.input}`} />
-                    </div>
-                    <div>
-                      <label className={`block text-[10px] font-bold mb-0.5 ${ui.textSub}`}>예산 (원)</label>
-                      <input type="number" step="10000" value={activeEvent.budget} onChange={(e) => updateEvent(activeEvent.id, { budget: Number(e.target.value) || 0 })} className={`w-full h-8 px-2 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                    </div>
-                    <div>
-                      <label className={`block text-[10px] font-bold mb-0.5 ${ui.textSub}`}>집행액 (원)</label>
-                      <input type="number" step="10000" value={activeEvent.spent} onChange={(e) => updateEvent(activeEvent.id, { spent: Number(e.target.value) || 0 })} className={`w-full h-8 px-2 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className={`block text-[10px] font-bold mb-0.5 ${ui.textSub}`}>행사 개요</label>
-                    <textarea rows={2} value={activeEvent.description || ''} onChange={(e) => updateEvent(activeEvent.id, { description: e.target.value })} className={`w-full p-2 rounded-lg text-[12px] border outline-none resize-none ${ui.input}`} />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[12px] font-black">준비 체크리스트</div>
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (!newCheckText.trim()) return;
-                        updateEvent(activeEvent.id, { checklist: [...(activeEvent.checklist || []), { id: `ck_${Date.now()}`, text: newCheckText.trim(), done: false }] });
-                        setNewCheckText('');
-                      }}
-                      className="flex gap-1.5"
-                    >
-                      <input type="text" value={newCheckText} onChange={(e) => setNewCheckText(e.target.value)} placeholder="준비 항목 추가" className={`flex-1 h-9 px-2.5 rounded-lg text-[12px] border outline-none min-w-0 ${ui.input}`} />
-                      <button type="submit" className={`h-9 px-3 rounded-lg text-[11.5px] font-bold shrink-0 cursor-pointer ${ui.primaryBtn}`}>추가</button>
-                    </form>
-                    <div className="space-y-1">
-                      {(activeEvent.checklist || []).map((ck) => (
-                        <div key={ck.id} className={`px-2.5 py-2 rounded-lg border flex items-center justify-between gap-2 ${ui.subCard}`}>
-                          <label className="flex items-center gap-2 text-[12px] font-semibold cursor-pointer flex-1 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={ck.done}
-                              onChange={() =>
-                                updateEvent(activeEvent.id, { checklist: activeEvent.checklist.map((x) => (x.id === ck.id ? { ...x, done: !x.done } : x)) })
-                              }
-                              className="rounded accent-[#191F28] shrink-0"
-                            />
-                            <span className={`truncate ${ck.done ? 'line-through opacity-50' : ''}`}>{ck.text}</span>
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => updateEvent(activeEvent.id, { checklist: activeEvent.checklist.filter((x) => x.id !== ck.id) })}
-                            className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
+              {/* 뷰 3: Notion 데이터베이스 표 */}
+              {eventViewMode === 'table' && (
+                <section className={`rounded-2xl border overflow-hidden ${ui.card}`}>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[12px] border-collapse hp4-tabular">
+                      <thead>
+                        <tr className={ui.inset}>
+                          <th className="px-4 py-2.5 text-left font-black">행사명</th>
+                          <th className="px-3 py-2.5 text-center font-black">단계</th>
+                          <th className="px-3 py-2.5 text-center font-black">날짜 / D-Day</th>
+                          <th className="px-3 py-2.5 text-center font-black">총괄</th>
+                          <th className="px-3 py-2.5 text-center font-black">이슈 진행률</th>
+                          <th className="px-3 py-2.5 text-right font-black">예산 / 집행</th>
+                          <th className="px-3 py-2.5 text-center font-black">리스크</th>
+                        </tr>
+                      </thead>
+                      <tbody className={`divide-y ${isDark ? 'divide-[#232A38]' : 'divide-[#E2E6EC]'}`}>
+                        {enrichedEvents.map((ev) => (
+                          <tr key={ev.id} onClick={() => setSelectedEventId(ev.id)} className={`cursor-pointer ${activeEvent?.id === ev.id ? ui.inset : ''}`}>
+                            <td className="px-4 py-2.5 font-black">{ev.title}</td>
+                            <td className="px-3 py-2.5 text-center"><span className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${ui.softBtn}`}>{EVENT_STAGES.find((s) => s.id === ev.stage)?.short}</span></td>
+                            <td className="px-3 py-2.5 text-center font-mono text-[11px]">{ev.date} ({calcDDay(ev.date)})</td>
+                            <td className="px-3 py-2.5 text-center font-semibold">{ev.owner}</td>
+                            <td className="px-3 py-2.5 text-center font-mono font-bold">{ev.health.done}/{ev.health.total} ({ev.health.progress}%)</td>
+                            <td className="px-3 py-2.5 text-right font-mono text-[11px]">{formatKRW(ev.spent)} / {formatKRW(ev.budget)}</td>
+                            <td className="px-3 py-2.5 text-center">
+                              <span className={`px-2 py-0.5 rounded text-[10.5px] font-bold ${ev.health.riskLevel === '위험' ? 'bg-rose-500/15 text-rose-500' : ev.health.riskLevel === '주의' ? 'bg-amber-500/15 text-amber-600' : 'bg-emerald-500/15 text-emerald-600'}`}>
+                                {ev.health.riskLevel}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </section>
               )}
+
+              {/* 하단: 신규 빠른 등록(4컬럼) + 선택 행사 Confluence/Jira 상세 워크스페이스(8컬럼) */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <form onSubmit={handleAddEvent} className={`lg:col-span-4 p-4 sm:p-5 rounded-2xl border space-y-2.5 min-w-0 ${ui.card}`}>
+                  <h3 className="text-[14px] font-black">새 행사 빠른 등록</h3>
+                  <input type="text" value={newEventForm.title} onChange={(e) => setNewEventForm((p) => ({ ...p, title: e.target.value }))} placeholder="행사명 *" className={`w-full h-9 px-3 rounded-xl text-[12.5px] font-bold border outline-none ${ui.input}`} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="date" value={newEventForm.date} onChange={(e) => setNewEventForm((p) => ({ ...p, date: e.target.value }))} className={`h-9 px-2.5 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                    <select value={newEventForm.owner} onChange={(e) => setNewEventForm((p) => ({ ...p, owner: e.target.value }))} className={`h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                      <option value="미지정">총괄 교사 선택</option>
+                      {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input type="text" value={newEventForm.location} onChange={(e) => setNewEventForm((p) => ({ ...p, location: e.target.value }))} placeholder="장소" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                    <input type="number" step="10000" value={newEventForm.budget} onChange={(e) => setNewEventForm((p) => ({ ...p, budget: e.target.value }))} placeholder="예산 (원)" className={`h-9 px-3 rounded-xl text-[12px] font-mono border outline-none ${ui.input}`} />
+                  </div>
+                  <button type="submit" className={`w-full h-9 rounded-xl text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>행사 등록</button>
+                </form>
+
+                {activeEvent ? (
+                  <section className={`lg:col-span-8 p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono">
+                          <span className={`px-2 py-0.5 rounded font-bold ${ui.softBtn}`}>{activeEvent.category}</span>
+                          <span className="font-bold">{calcDDay(activeEvent.date)}</span>
+                          <span className={`font-bold ${activeEvent.health.riskLevel === '위험' ? 'text-rose-500' : activeEvent.health.riskLevel === '주의' ? 'text-amber-600' : 'text-emerald-600'}`}>
+                            리스크: {activeEvent.health.riskLevel}
+                          </span>
+                        </div>
+                        <h2 className="text-[18px] font-black tracking-tight mt-1">{activeEvent.title}</h2>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0 whitespace-nowrap">
+                        <button type="button" onClick={() => sendEventProactiveAlertToTeachers(activeEvent)} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
+                          <Send className="w-3.5 h-3.5" /> 미완료 교사공지
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setParentPreset('weekly');
+                            setParentExtraNote(`[${activeEvent.title}] 안내\n- 일시: ${activeEvent.date} ${activeEvent.time}\n- 장소: ${activeEvent.location}\n${activeEvent.description || ''}`);
+                            setCommTab('parent');
+                            setActiveTab('comms');
+                            showToast('부모안내문 연동 완료');
+                          }}
+                          className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" /> 부모안내
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!window.confirm('이 행사를 삭제할까요?')) return;
+                            setPortal((p) => ({ ...p, events: p.events.filter((e) => e.id !== activeEvent.id) }));
+                            showToast('행사 삭제 완료');
+                          }}
+                          className={`w-8 h-8 rounded-lg border flex items-center justify-center text-slate-400 hover:text-rose-500 cursor-pointer ${ui.ghostBtn}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 상세 서브탭: Jira 이슈 트래커 / Confluence 기획서 / 예산 원장 */}
+                    <div className={`p-1 rounded-xl border inline-flex gap-1 ${ui.inset}`}>
+                      {[
+                        { id: 'issues', label: `Jira 이슈 트래커 (${activeEvent.health.done}/${activeEvent.health.total})` },
+                        { id: 'spec', label: 'Confluence 기획서 · 안전' },
+                        { id: 'budget', label: `예산 원장 (${activeEvent.health.budgetRatio}%)` }
+                      ].map((dt) => (
+                        <button key={dt.id} type="button" onClick={() => setEventDetailTab(dt.id)} className={`h-7 px-3 rounded-lg text-[11.5px] font-bold cursor-pointer ${eventDetailTab === dt.id ? ui.primaryBtn : ui.textSub}`}>
+                          {dt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 6-1. Jira 이슈 트래커 */}
+                    {eventDetailTab === 'issues' && (
+                      <div className="space-y-3">
+                        <form onSubmit={handleAddIssueToEvent} className="grid grid-cols-12 gap-2">
+                          <input type="text" value={newIssueForm.title} onChange={(e) => setNewIssueForm((p) => ({ ...p, title: e.target.value }))} placeholder="새 준비 태스크 / 이슈 입력..." className={`col-span-12 sm:col-span-5 h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                          <select value={newIssueForm.priority} onChange={(e) => setNewIssueForm((p) => ({ ...p, priority: e.target.value }))} className={`col-span-4 sm:col-span-2 h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                            <option value="긴급">긴급</option>
+                            <option value="높음">높음</option>
+                            <option value="보통">보통</option>
+                          </select>
+                          <select value={newIssueForm.assignee} onChange={(e) => setNewIssueForm((p) => ({ ...p, assignee: e.target.value }))} className={`col-span-4 sm:col-span-3 h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                            <option value="미지정">담당 교사</option>
+                            {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+                          </select>
+                          <button type="submit" className={`col-span-4 sm:col-span-2 h-9 rounded-xl text-[12px] font-bold cursor-pointer ${ui.primaryBtn}`}>이슈 추가</button>
+                        </form>
+
+                        <div className="space-y-1.5">
+                          {(activeEvent.issues || []).map((iss) => (
+                            <div key={iss.id} className={`p-2.5 rounded-xl border flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 ${ui.inset}`}>
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextSt = iss.status === 'todo' ? 'in_progress' : iss.status === 'in_progress' ? 'done' : 'todo';
+                                    updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, status: nextSt } : x)) });
+                                  }}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 cursor-pointer ${
+                                    iss.status === 'done'
+                                      ? 'bg-emerald-600 text-white'
+                                      : iss.status === 'in_progress'
+                                      ? 'bg-sky-600 text-white'
+                                      : ui.softBtn
+                                  }`}
+                                >
+                                  {iss.status === 'done' ? '완료' : iss.status === 'in_progress' ? '진행' : '할일'}
+                                </button>
+                                <span className={`font-mono text-[10.5px] font-bold shrink-0 ${ui.textMuted}`}>{iss.key}</span>
+                                <span className={`text-[12.5px] font-semibold truncate ${iss.status === 'done' ? 'line-through opacity-50' : ''}`}>{iss.title}</span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <select
+                                  value={iss.priority}
+                                  onChange={(e) => updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, priority: e.target.value } : x)) })}
+                                  className={`h-7 px-1.5 rounded text-[10.5px] font-bold border outline-none ${ui.input}`}
+                                >
+                                  <option value="긴급">긴급</option>
+                                  <option value="높음">높음</option>
+                                  <option value="보통">보통</option>
+                                </select>
+                                <select
+                                  value={iss.assignee || '미지정'}
+                                  onChange={(e) => updateEvent(activeEvent.id, { issues: activeEvent.issues.map((x) => (x.id === iss.id ? { ...x, assignee: e.target.value } : x)) })}
+                                  className={`h-7 px-1.5 rounded text-[10.5px] font-bold border outline-none ${ui.input}`}
+                                >
+                                  <option value="미지정">미지정</option>
+                                  {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+                                </select>
+                                <button type="button" onClick={() => updateEvent(activeEvent.id, { issues: activeEvent.issues.filter((x) => x.id !== iss.id) })} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                              </div>
+                            </div>
+                          ))}
+                          {(!activeEvent.issues || activeEvent.issues.length === 0) && (
+                            <div className={`p-5 rounded-xl border border-dashed text-center text-[12px] ${ui.textSub} ${ui.border}`}>
+                              등록된 태스크가 없습니다. 위 입력칸에서 준비 항목과 담당 교사를 배정하세요.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6-2. Confluence 기획서 · 안전 계획 */}
+                    {eventDetailTab === 'spec' && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          <div>
+                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>날짜</label>
+                            <input type="date" value={activeEvent.date} onChange={(e) => updateEvent(activeEvent.id, { date: e.target.value })} className={`w-full h-9 px-2.5 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                          </div>
+                          <div>
+                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>시간</label>
+                            <input type="text" value={activeEvent.time} onChange={(e) => updateEvent(activeEvent.id, { time: e.target.value })} className={`w-full h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                          </div>
+                          <div>
+                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>장소</label>
+                            <input type="text" value={activeEvent.location} onChange={(e) => updateEvent(activeEvent.id, { location: e.target.value })} className={`w-full h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                          </div>
+                          <div>
+                            <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>총괄 담당</label>
+                            <select value={activeEvent.owner || '미지정'} onChange={(e) => updateEvent(activeEvent.id, { owner: e.target.value })} className={`w-full h-9 px-2 rounded-xl text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                              <option value="미지정">미지정</option>
+                              {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+                            </select>
+                          </div>
+                        </div>
+                        <div>
+                          <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>행사 목적 · 진행 개요 (Confluence Spec)</label>
+                          <textarea rows={3} value={activeEvent.description || ''} onChange={(e) => updateEvent(activeEvent.id, { description: e.target.value })} className={`w-full p-2.5 rounded-xl text-[12px] border outline-none resize-none ${ui.input}`} />
+                        </div>
+                        <div>
+                          <label className={`block text-[10.5px] font-bold mb-1 ${ui.textSub}`}>안전 · 비상 대처 계획 (알레르기 · 동선 · 우천 시 대안)</label>
+                          <textarea rows={2} value={activeEvent.safetyPlan || ''} onChange={(e) => updateEvent(activeEvent.id, { safetyPlan: e.target.value })} placeholder="예: 알레르기 어린이 간식 분리, 귀가 시 보호자 직접 인계, 구급함 비치" className={`w-full p-2.5 rounded-xl text-[12px] border outline-none resize-none ${ui.input}`} />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6-3. 항목별 예산 원장 */}
+                    {eventDetailTab === 'budget' && (
+                      <div className="space-y-3 hp4-tabular">
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className={`p-3 rounded-xl border ${ui.inset}`}>
+                            <div className={`text-[10.5px] font-bold ${ui.textSub}`}>총 예산</div>
+                            <div className="text-[16px] font-mono font-black mt-0.5">{formatKRW(activeEvent.budget)}</div>
+                          </div>
+                          <div className={`p-3 rounded-xl border ${ui.inset}`}>
+                            <div className={`text-[10.5px] font-bold ${ui.textSub}`}>실 집행액</div>
+                            <div className="text-[16px] font-mono font-black mt-0.5">{formatKRW(activeEvent.spent)}</div>
+                          </div>
+                          <div className={`p-3 rounded-xl border ${ui.inset}`}>
+                            <div className={`text-[10.5px] font-bold ${ui.textSub}`}>잔액</div>
+                            <div className={`text-[16px] font-mono font-black mt-0.5 ${activeEvent.budget - activeEvent.spent < 0 ? 'text-rose-500' : ''}`}>
+                              {formatKRW(activeEvent.budget - activeEvent.spent)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            if (!newBudgetRow.item.trim()) return;
+                            const next = [
+                              ...(activeEvent.budgetItems || []),
+                              { id: `bg_${Date.now()}`, item: newBudgetRow.item.trim(), planned: Number(newBudgetRow.planned) || 0, actual: Number(newBudgetRow.actual) || 0 }
+                            ];
+                            updateEvent(activeEvent.id, { budgetItems: next });
+                            setNewBudgetRow({ item: '', planned: '', actual: '' });
+                          }}
+                          className="grid grid-cols-12 gap-2"
+                        >
+                          <input type="text" value={newBudgetRow.item} onChange={(e) => setNewBudgetRow((p) => ({ ...p, item: e.target.value }))} placeholder="지출 항목 (예: 성탄 선물)" className={`col-span-5 h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                          <input type="number" step="1000" value={newBudgetRow.planned} onChange={(e) => setNewBudgetRow((p) => ({ ...p, planned: e.target.value }))} placeholder="계획(원)" className={`col-span-3 h-9 px-2 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                          <input type="number" step="1000" value={newBudgetRow.actual} onChange={(e) => setNewBudgetRow((p) => ({ ...p, actual: e.target.value }))} placeholder="집행(원)" className={`col-span-2 h-9 px-2 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                          <button type="submit" className={`col-span-2 h-9 rounded-xl text-[11.5px] font-bold cursor-pointer ${ui.primaryBtn}`}>추가</button>
+                        </form>
+
+                        {(activeEvent.budgetItems || []).length > 0 && (
+                          <div className="space-y-1.5">
+                            {activeEvent.budgetItems.map((bg) => (
+                              <div key={bg.id} className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[12px] ${ui.inset}`}>
+                                <span className="font-bold truncate">{bg.item}</span>
+                                <div className="flex items-center gap-3 font-mono text-[11.5px] shrink-0">
+                                  <span className={ui.textSub}>계획 {formatKRW(bg.planned)}</span>
+                                  <span className="font-black">집행 {formatKRW(bg.actual)}</span>
+                                  <button type="button" onClick={() => updateEvent(activeEvent.id, { budgetItems: activeEvent.budgetItems.filter((x) => x.id !== bg.id) })} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                ) : (
+                  <section className={`lg:col-span-8 p-8 rounded-2xl border text-center space-y-2 ${ui.card}`}>
+                    <Calendar className={`w-8 h-8 mx-auto ${ui.textMuted}`} />
+                    <h3 className="text-[15px] font-black">행사를 등록하거나 공지 텍스트를 자동 파싱하세요</h3>
+                    <p className={`text-[12px] ${ui.textSub}`}>카톡 공지나 행사 계획서를 붙여넣으면 일정·예산·Jira 태스크까지 자동 구조화됩니다.</p>
+                  </section>
+                )}
+              </div>
             </div>
           )}
         </div>
       </main>
 
-      {/* 4. 모바일 전용 5탭 하단 썸존 네비게이션 (iOS safe-area 대응) */}
-      <nav className={`md:hidden hp-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-1 pt-1`}>
-        <div className="grid grid-cols-5 gap-0.5">
-          {PLATFORM_TABS.map((t) => {
+      {/* 4. 모바일 하단 썸존 바 */}
+      <nav className={`md:hidden hp4-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-1 pt-1.5`}>
+        <div className="grid grid-cols-6 gap-0.5">
+          {PORTAL_TABS.map((t) => {
             const Icon = t.icon;
             const act = activeTab === t.id;
             return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                className={`py-1 rounded-lg flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-                  act ? (isDark ? 'text-white font-black' : 'text-[#191F28] font-black') : `${ui.textMuted} font-semibold`
-                }`}
-              >
-                <Icon className="w-[18px] h-[18px]" />
-                <span className="text-[10px] leading-tight whitespace-nowrap">{t.shortLabel}</span>
+              <button key={t.id} type="button" onClick={() => setActiveTab(t.id)} className={`py-1 rounded-lg flex flex-col items-center justify-center gap-0.5 cursor-pointer ${act ? (isDark ? 'text-white font-black' : 'text-[#111827] font-black') : `${ui.textMuted} font-semibold`}`}>
+                <Icon className="w-[17px] h-[17px]" />
+                <span className="text-[9.5px] leading-tight whitespace-nowrap">{t.shortLabel}</span>
               </button>
             );
           })}
         </div>
       </nav>
 
-      {/* 5. 신규 공과 등록 모달 */}
-      {showAddLessonModal && (
-        <div onClick={() => setShowAddLessonModal(false)} className="fixed inset-0 z-[360] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4">
-          <form onClick={(e) => e.stopPropagation()} onSubmit={handleCreateLesson} className={`w-full sm:max-w-[460px] max-h-[90dvh] rounded-t-2xl sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${ui.card}`}>
+      {/* 5. 확대 QR 스캔 테스트 모달 */}
+      {scanModalQr && (
+        <div onClick={() => setScanModalQr(null)} className="fixed inset-0 z-[390] bg-black/65 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[360px] rounded-2xl border shadow-2xl p-5 text-center space-y-3.5 ${ui.card}`}>
+            <div className="flex items-center justify-between">
+              <span className="text-[14px] font-black truncate">{scanModalQr.label}</span>
+              <button type="button" onClick={() => setScanModalQr(null)} className={`p-1 rounded-lg cursor-pointer ${ui.textSub}`}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-4 rounded-2xl bg-white border border-slate-200 inline-flex justify-center">
+              <RealScannableQr value={scanModalQr.url} size={248} fgColor="#111827" />
+            </div>
+            <div className={`text-[11px] font-mono break-all ${ui.textSub}`}>{scanModalQr.url}</div>
+            <div className={`text-[11.5px] font-bold ${scanModalQr.health?.status === 'ok' ? 'text-emerald-600' : 'text-amber-600'}`}>
+              {scanModalQr.health?.status === 'ok' ? '스마트폰 카메라를 위 QR에 대어 즉시 테스트해 보세요.' : `주의: ${scanModalQr.health?.message}`}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6. 행사 공지·계획서 스마트 자동 파싱 모달 */}
+      {showEventParserModal && (
+        <div onClick={() => setShowEventParserModal(false)} className="fixed inset-0 z-[385] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[540px] rounded-2xl border shadow-2xl overflow-hidden ${ui.card}`}>
             <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between`}>
-              <span className="text-[14px] font-black">하나바이블 공과 신규 등록</span>
+              <span className="text-[14px] font-black">행사 공지 · 계획서 자동 파싱 (Notion / Jira 변환)</span>
+              <button type="button" onClick={() => setShowEventParserModal(false)} className={`p-1 rounded-lg cursor-pointer ${ui.textSub}`}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className={`text-[12px] ${ui.textSub}`}>카카오톡 행사 공지나 한글 계획서 내용을 그대로 붙여넣으면 행사명·일시·장소·예산·담당교사·세부 Jira 태스크까지 자동으로 구조화합니다.</p>
+              <textarea
+                rows={8}
+                value={rawEventParseText}
+                onChange={(e) => setRawEventParseText(e.target.value)}
+                placeholder={`예시:\n2026 성탄 감사 발표회\n일시: 2026년 12월 20일 오후 2시\n장소: 해성교회 본당 3층\n예산: 350,000원 / 총괄: 홍정미\n- 음원 MR 최종 점검 (신지은)\n- 성탄 간식 30세트 발주 (이미란)\n- 부모님 초청 안내문 발송 (김수연)`}
+                className={`w-full p-3 rounded-xl text-[12.5px] leading-relaxed border outline-none ${ui.input}`}
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" disabled={isParsingEvent} onClick={() => handleParseEventText(false)} className={`h-10 rounded-xl text-[12px] font-bold cursor-pointer disabled:opacity-50 ${ui.primaryBtn}`}>
+                  즉시 로컬 파싱 등록
+                </button>
+                <button type="button" disabled={isParsingEvent} onClick={() => handleParseEventText(true)} className={`h-10 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.forestBtn}`}>
+                  {isParsingEvent ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} AI 정밀 파싱 등록
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. 전역 검색 모달 (Ctrl+K) */}
+      {showSearchModal && (
+        <div onClick={() => setShowSearchModal(false)} className="fixed inset-0 z-[380] bg-black/55 backdrop-blur-[2px] flex items-start justify-center pt-[12vh] p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[500px] rounded-2xl border shadow-2xl overflow-hidden ${ui.card}`}>
+            <div className={`px-4 py-3 border-b ${ui.border} flex items-center gap-2.5`}>
+              <Search className={`w-4 h-4 shrink-0 ${ui.textMuted}`} />
+              <input type="text" autoFocus value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="어린이, 교사, 직분, 공과, 행사 빠른 검색..." className="flex-1 bg-transparent text-[13.5px] font-semibold outline-none" />
+              <button type="button" onClick={() => setShowSearchModal(false)} className={`p-1 rounded-lg cursor-pointer ${ui.textSub}`}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="max-h-[55vh] overflow-y-auto p-2.5 space-y-1">
+              {globalSearch.trim() ? (
+                searchResults.length > 0 ? (
+                  searchResults.map((r, i) => (
+                    <button key={i} type="button" onClick={() => { r.action(); setShowSearchModal(false); setGlobalSearch(''); }} className={`w-full px-3 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer ${ui.inset}`}>
+                      <div className="min-w-0"><div className="text-[12.5px] font-black truncate">{r.title}</div><div className={`text-[11px] truncate ${ui.textSub}`}>{r.sub}</div></div>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${ui.softBtn}`}>{r.type}</span>
+                    </button>
+                  ))
+                ) : (
+                  <div className={`py-8 text-center text-[12px] ${ui.textSub}`}>검색 결과가 없습니다.</div>
+                )
+              ) : (
+                <div className={`py-6 text-center text-[12px] ${ui.textSub}`}>이름, 반, 직분, 공과, 행사를 입력해 바로 이동하세요.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. API 키 · 데이터 백업 모달 */}
+      {showSettingsModal && (
+        <div onClick={() => setShowSettingsModal(false)} className="fixed inset-0 z-[380] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[440px] rounded-2xl border shadow-2xl overflow-hidden ${ui.card}`}>
+            <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between`}>
+              <span className="text-[14px] font-black">포탈 환경 설정 · 백업</span>
+              <button type="button" onClick={() => setShowSettingsModal(false)} className={`p-1 rounded-lg cursor-pointer ${ui.textSub}`}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-4 space-y-4">
+              <div className="space-y-2">
+                <div className="text-[12.5px] font-black flex items-center gap-1.5"><KeyRound className="w-4 h-4" /> Gemini API 키 (주보·작화·STT·파싱 공용)</div>
+                <div className="flex gap-2">
+                  <input type="password" value={apiKeyDraft} onChange={(e) => setApiKeyDraft(e.target.value)} placeholder="AIza... 키 입력" className={`flex-1 h-9 px-3 rounded-xl text-[12px] font-mono border outline-none ${ui.input}`} />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = apiKeyDraft.trim();
+                      setGeminiApiKey(clean);
+                      if (clean) localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+                      else localStorage.removeItem(GEMINI_KEY_STORAGE);
+                      showToast(clean ? 'Gemini API 키 저장 완료' : 'API 키 해제됨');
+                    }}
+                    className={`h-9 px-3.5 rounded-xl text-[12px] font-bold shrink-0 cursor-pointer ${ui.forestBtn}`}
+                  >
+                    저장
+                  </button>
+                </div>
+              </div>
+              <div className={`pt-3 border-t ${ui.border} space-y-2`}>
+                <div className="text-[12.5px] font-black flex items-center gap-1.5"><Database className="w-4 h-4" /> 포탈 데이터 백업 · 복원 (JSON)</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button type="button" onClick={handleExportPortalBackup} className={`h-9 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.primaryBtn}`}><Download className="w-3.5 h-3.5" /> JSON 백업</button>
+                  <input ref={backupFileRef} type="file" accept=".json,application/json" onChange={handleImportPortalBackup} className="hidden" />
+                  <button type="button" onClick={() => backupFileRef.current?.click()} className={`h-9 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}><Upload className="w-3.5 h-3.5" /> 백업 복원</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. 신규 공과 등록 모달 (유튜브 URL 자동 파싱 포함) */}
+      {showAddLessonModal && (
+        <div onClick={() => setShowAddLessonModal(false)} className="fixed inset-0 z-[370] bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4">
+          <form onClick={(e) => e.stopPropagation()} onSubmit={handleCreateLesson} className={`w-full sm:max-w-[480px] max-h-[90dvh] rounded-t-2xl sm:rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${ui.card}`}>
+            <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between`}>
+              <span className="text-[14px] font-black">하나바이블 공과 등록 (유튜브 자동 파싱)</span>
               <button type="button" onClick={() => setShowAddLessonModal(false)} className={`p-1 rounded-lg cursor-pointer ${ui.textSub}`}><X className="w-4 h-4" /></button>
             </div>
             <div className="p-4 space-y-2.5 overflow-y-auto">
-              <div className="grid grid-cols-3 gap-1.5">
-                <input type="text" value={newLessonForm.course} onChange={(e) => setNewLessonForm((p) => ({ ...p, course: e.target.value }))} placeholder="6과정 2학기" className={`h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                <input type="text" value={newLessonForm.unit} onChange={(e) => setNewLessonForm((p) => ({ ...p, unit: e.target.value }))} placeholder="12단원" className={`h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                <input type="text" value={newLessonForm.lesson} onChange={(e) => setNewLessonForm((p) => ({ ...p, lesson: e.target.value }))} placeholder="45과" className={`h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
+              <div className="flex gap-1.5">
+                <input type="url" value={newLessonForm.videoUrl} onChange={(e) => setNewLessonForm((p) => ({ ...p, videoUrl: e.target.value }))} placeholder="유튜브 URL 먼저 붙여넣기 → 자동 채움" className={`flex-1 h-9 px-3 rounded-xl text-[12px] font-mono border outline-none ${ui.input}`} />
+                <button type="button" disabled={isParsingYt} onClick={handleParseNewLessonModalUrl} className={`h-9 px-3 rounded-xl text-[11.5px] font-bold shrink-0 inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
+                  {isParsingYt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} 파싱
+                </button>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <input type="date" value={newLessonForm.date} onChange={(e) => setNewLessonForm((p) => ({ ...p, date: e.target.value }))} className={`h-9 px-2 rounded-lg text-[11.5px] font-mono border outline-none ${ui.input}`} />
-                <input type="text" value={newLessonForm.verse} onChange={(e) => setNewLessonForm((p) => ({ ...p, verse: e.target.value }))} placeholder="성경 본문" className={`h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
+              <div className="grid grid-cols-3 gap-2">
+                <input type="text" value={newLessonForm.course} onChange={(e) => setNewLessonForm((p) => ({ ...p, course: e.target.value }))} placeholder="6과정 2학기" className={`h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                <input type="text" value={newLessonForm.unit} onChange={(e) => setNewLessonForm((p) => ({ ...p, unit: e.target.value }))} placeholder="12단원" className={`h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+                <input type="text" value={newLessonForm.lesson} onChange={(e) => setNewLessonForm((p) => ({ ...p, lesson: e.target.value }))} placeholder="44과" className={`h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
               </div>
-              <input type="text" value={newLessonForm.title} onChange={(e) => setNewLessonForm((p) => ({ ...p, title: e.target.value }))} placeholder="공과 / 설교 제목 *" className={`w-full h-9 px-2.5 rounded-lg text-[12.5px] font-bold border outline-none ${ui.input}`} />
-              <input type="text" value={newLessonForm.bigIdea} onChange={(e) => setNewLessonForm((p) => ({ ...p, bigIdea: e.target.value }))} placeholder="핵심 메시지 (Big Idea)" className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-              <input type="text" value={newLessonForm.song} onChange={(e) => setNewLessonForm((p) => ({ ...p, song: e.target.value }))} placeholder="단원송 (주제 찬양)" className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-              <input type="text" value={newLessonForm.chant} onChange={(e) => setNewLessonForm((p) => ({ ...p, chant: e.target.value }))} placeholder="단원 챈트 (암송 말씀)" className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-              <input type="text" value={newLessonForm.materials} onChange={(e) => setNewLessonForm((p) => ({ ...p, materials: e.target.value }))} placeholder="준비물 (놀이북, 도움자료 등)" className={`w-full h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-              <input type="url" value={newLessonForm.videoUrl} onChange={(e) => setNewLessonForm((p) => ({ ...p, videoUrl: e.target.value }))} placeholder="대표 유튜브 영상 링크 (선택)" className={`w-full h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
+              <div className="grid grid-cols-2 gap-2">
+                <input type="date" value={newLessonForm.date} onChange={(e) => setNewLessonForm((p) => ({ ...p, date: e.target.value }))} className={`h-9 px-2.5 rounded-xl text-[11.5px] font-mono border outline-none ${ui.input}`} />
+                <input type="text" value={newLessonForm.verse} onChange={(e) => setNewLessonForm((p) => ({ ...p, verse: e.target.value }))} placeholder="성경 본문" className={`h-9 px-2.5 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+              </div>
+              <input type="text" value={newLessonForm.title} onChange={(e) => setNewLessonForm((p) => ({ ...p, title: e.target.value }))} placeholder="공과 / 설교 제목 *" className={`w-full h-9 px-3 rounded-xl text-[12.5px] font-bold border outline-none ${ui.input}`} />
+              <input type="text" value={newLessonForm.bigIdea} onChange={(e) => setNewLessonForm((p) => ({ ...p, bigIdea: e.target.value }))} placeholder="핵심 메시지 (Big Idea)" className={`w-full h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
+              <input type="text" value={newLessonForm.materials} onChange={(e) => setNewLessonForm((p) => ({ ...p, materials: e.target.value }))} placeholder="준비물 (놀이북, 도움자료 등)" className={`w-full h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
               <button type="submit" className={`w-full h-10 rounded-xl text-[12.5px] font-black cursor-pointer ${ui.primaryBtn}`}>공과 저장</button>
             </div>
           </form>
         </div>
       )}
 
-      {/* 6. 학습자료 미리보기 모달 (이미지 / PDF) */}
+      {/* 10. 학습자료 미리보기 모달 */}
       {previewAttachment && (
-        <div onClick={() => setPreviewAttachment(null)} className="fixed inset-0 z-[370] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3">
+        <div onClick={() => setPreviewAttachment(null)} className="fixed inset-0 z-[380] bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-3">
           <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[820px] h-[85dvh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${ui.card}`}>
             <div className={`px-4 py-2.5 border-b ${ui.border} flex items-center justify-between gap-2`}>
               <span className="text-[13px] font-black truncate">{previewAttachment.name}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <a href={previewAttachment.dataUrl} download={previewAttachment.name} className={`h-7 px-2.5 rounded-md text-[11px] font-bold inline-flex items-center gap-1 ${ui.primaryBtn}`}>
-                  <Download className="w-3 h-3" /> 다운로드
-                </a>
+                <a href={previewAttachment.dataUrl} download={previewAttachment.name} className={`h-7 px-2.5 rounded-md text-[11px] font-bold inline-flex items-center gap-1 ${ui.primaryBtn}`}><Download className="w-3 h-3" /> 다운로드</a>
                 <button type="button" onClick={() => setPreviewAttachment(null)} className={`p-1 rounded-lg cursor-pointer ${ui.textSub}`}><X className="w-4 h-4" /></button>
               </div>
             </div>
@@ -2588,14 +3432,14 @@ export default function HaesungPlatform({
         </div>
       )}
 
-      {/* 7. A4 QR 스티커 시트 인쇄 포털 */}
+      {/* 11. A4 QR 시트 인쇄 포털 */}
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="haesung-qr-print-root" className="hidden">
             <div style={{ width: '190mm', margin: '0 auto' }}>
               <h2 style={{ fontSize: '18px', fontWeight: 900, marginBottom: '12px', color: '#111827' }}>해성교회 유치부 QR 코드 시트</h2>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10mm' }}>
-                {platform.qrs.map((q) => (
+                {allQrs.map((q) => (
                   <div key={q.id} style={{ border: '1px solid #D1D5DB', borderRadius: '12px', padding: '14px', textAlign: 'center', background: '#FFFFFF' }}>
                     <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px' }}>
                       <RealScannableQr value={q.url} size={132} fgColor="#111827" />

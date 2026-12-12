@@ -46,17 +46,18 @@ import {
   Table,
   Cake,
   Link2,
-  LayoutGrid
+  LayoutGrid,
+  ExternalLink
 } from 'lucide-react';
 import {
   JUBO_SKIN_LIST,
   DEFAULT_MODULAR_CONFIG,
   ModularBulletinPage,
-  ModularStudioControlPanel,
-  RealScannableQr
+  ModularStudioControlPanel
 } from '../components/JuboModularEngine';
 
 const STORAGE_KEY = 'haesung_jubo_studio_v1';
+const MODULAR_STORAGE_KEY = 'haesung_jubo_modular_v1';
 const PRESETS_STORAGE_KEY = 'haesung_hana6_presets_v1';
 const ANNUAL_ROSTER_STORAGE_KEY = 'haesung_jubo_annual_roster_v1';
 const ATTENDANCE_STORAGE_KEY = 'haesung_kindergarten_attendance_v2';
@@ -346,8 +347,28 @@ function generateQrMatrix(text) {
   return best;
 }
 
-function QrSvg({ value, size = 76 }) {
-  return <RealScannableQr value={value} size={size} />;
+function QrSvg({ value, size = 58 }) {
+  const matrix = useMemo(() => generateQrMatrix(value), [value]);
+  if (!matrix) {
+    return (
+      <div style={{ width: size, height: size }} className="border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[8px] text-slate-400">
+        QR
+      </div>
+    );
+  }
+  const n = matrix.length, quiet = 2, vb = n + quiet * 2;
+  const rects = [];
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (matrix[r][c]) rects.push(`M${c + quiet},${r + quiet}h1v1h-1z`);
+    }
+  }
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${vb} ${vb}`} shapeRendering="crispEdges" className="bg-white block shrink-0">
+      <rect width={vb} height={vb} fill="#FFFFFF" />
+      <path d={rects.join('')} fill="#111111" />
+    </svg>
+  );
 }
 
 // =====================================================================
@@ -5035,6 +5056,260 @@ function mergeBulletinData(saved) {
   };
 }
 
+
+// =====================================================================
+// 100% 백지 방지 격리 인쇄 / PDF 엔진 (Isolated Iframe + Dedicated Print Window)
+// - 부모 SPA의 overflow:hidden, dark mode, hidden, 충돌 @media print 원천 차단
+// - 모든 <img> decode() + document.fonts.ready 대기 후 인쇄 다이얼로그 호출
+// =====================================================================
+function collectSanitizedPrintStyles() {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const chunks = [];
+
+  if (typeof document !== 'undefined') {
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((lk) => {
+      const href = lk.getAttribute('href');
+      if (!href) return;
+      const absHref = href.startsWith('http') || href.startsWith('//') ? href : `${origin}${href.startsWith('/') ? '' : '/'}${href}`;
+      chunks.push(`<link rel="stylesheet" href="${absHref}" />`);
+    });
+
+    Array.from(document.styleSheets || []).forEach((sheet) => {
+      try {
+        if (sheet.href) return;
+        const rules = Array.from(sheet.cssRules || []);
+        const safeCss = rules
+          .map((rule) => {
+            const cssText = rule.cssText || '';
+            // 부모 SPA 인쇄 숨김 규칙 및 충돌 규칙 제거
+            if (
+              cssText.includes('jubo-print-root') ||
+              cssText.includes('haesung-qr-print-root') ||
+              cssText.includes('body > *:not(') ||
+              cssText.includes('.jubo-print-portal')
+            ) {
+              return '';
+            }
+            return cssText;
+          })
+          .filter(Boolean)
+          .join('\n');
+        if (safeCss) chunks.push(`<style>${safeCss}</style>`);
+      } catch (_) {}
+    });
+  }
+
+  chunks.push(`<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nanum+Brush+Script&display=swap" />`);
+  return chunks.join('\n');
+}
+
+function absolutizePrintHtmlUrls(html) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  if (!origin) return html;
+  return String(html || '')
+    .replace(/(src|href)=["'](\/[^"']+)["']/g, `$1="${origin}$2"`)
+    .replace(/url\((['"]?)(\/[^)'"]+)\1\)/g, `url($1${origin}$2$1)`);
+}
+
+function buildStandalonePrintHtml({ pagesHtmlList, title, isPopup }) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const headStyles = collectSanitizedPrintStyles();
+  const sheetsMarkup = pagesHtmlList
+    .map(
+      (innerHtml) => `
+      <div class="jubo-iso-page">
+        <div class="jubo-iso-scaler">
+          ${absolutizePrintHtmlUrls(innerHtml)}
+        </div>
+      </div>`
+    )
+    .join('\n');
+
+  const popupToolbar = isPopup
+    ? `
+    <div class="jubo-iso-toolbar">
+      <div class="jubo-iso-toolbar-left">
+        <strong>${title}</strong>
+        <span>A4 가로 · 여백 없음 · 배경 그래픽 켜기 · 양면(짧은 쪽 넘김)</span>
+      </div>
+      <div class="jubo-iso-toolbar-actions">
+        <button type="button" class="jubo-iso-btn-primary" onclick="window.print()">지금 인쇄 / PDF 저장</button>
+        <button type="button" class="jubo-iso-btn-close" onclick="window.close()">닫기</button>
+      </div>
+    </div>`
+    : '';
+
+  return `<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <base href="${origin}/" />
+  <title>${title}</title>
+  ${headStyles}
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+    *, *::before, *::after {
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+      color-adjust: exact !important;
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      width: auto !important;
+      height: auto !important;
+      min-height: 0 !important;
+      overflow: visible !important;
+      background: ${isPopup ? '#E2E8F0' : '#FFFFFF'} !important;
+      color: #111827 !important;
+      font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif;
+    }
+    .jubo-iso-toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 9999;
+      background: #111827;
+      color: #FFFFFF;
+      padding: 10px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+    }
+    .jubo-iso-toolbar-left {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .jubo-iso-toolbar-left strong { font-size: 14px; font-weight: 800; }
+    .jubo-iso-toolbar-left span { font-size: 11.5px; color: #CBD5E1; }
+    .jubo-iso-toolbar-actions { display: flex; gap: 8px; align-items: center; }
+    .jubo-iso-btn-primary {
+      background: #22C55E;
+      color: #052E16;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .jubo-iso-btn-close {
+      background: #334155;
+      color: #F8FAFC;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+    }
+    .jubo-iso-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: ${isPopup ? '18px' : '0'};
+      padding: ${isPopup ? '18px' : '0'};
+    }
+    .jubo-iso-page {
+      width: 297mm;
+      height: 209.2mm;
+      background: #FFFFFF;
+      overflow: hidden;
+      position: relative;
+      flex-shrink: 0;
+      ${isPopup ? 'box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22);' : ''}
+    }
+    .jubo-iso-scaler {
+      width: 1024px;
+      height: 724px;
+      transform: scale(1.0955);
+      transform-origin: top left;
+      background: #FFFFFF;
+    }
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 0;
+      }
+      html, body {
+        width: 297mm !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #FFFFFF !important;
+        overflow: visible !important;
+      }
+      .jubo-iso-toolbar { display: none !important; }
+      .jubo-iso-wrap {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        gap: 0 !important;
+      }
+      .jubo-iso-page {
+        width: 297mm !important;
+        height: 209.2mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        overflow: hidden !important;
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+      .jubo-iso-page:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  ${popupToolbar}
+  <div class="jubo-iso-wrap">
+    ${sheetsMarkup}
+  </div>
+</body>
+</html>`;
+}
+
+async function waitForPrintDocumentReady(doc) {
+  if (!doc) return;
+  try {
+    if (doc.fonts && doc.fonts.ready) {
+      await Promise.race([doc.fonts.ready, new Promise((r) => setTimeout(r, 1500))]);
+    }
+  } catch (_) {}
+
+  const imgs = Array.from(doc.querySelectorAll('img'));
+  if (imgs.length > 0) {
+    await Promise.race([
+      Promise.all(
+        imgs.map((img) => {
+          if (img.complete && img.naturalWidth > 0) {
+            return typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
+          }
+          return new Promise((res) => {
+            const done = () => res();
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+          });
+        })
+      ),
+      new Promise((r) => setTimeout(r, 2500))
+    ]);
+  }
+
+  await new Promise((r) => setTimeout(r, 220));
+}
+
 export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsSidebarOpen }) {
   const [data, setData] = useState(() => {
     try {
@@ -5060,26 +5335,47 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
   const [artOverrides, setArtOverrides] = useState({});
   const [brokenKeys, setBrokenKeys] = useState({});
   const [editorTab, setEditorTab] = useState('weekly');
-  const [modular, setModular] = useState(() => {
-    try {
-      const saved = localStorage.getItem('haesung_jubo_modular_v1');
-      if (saved) return { ...DEFAULT_MODULAR_CONFIG, ...JSON.parse(saved) };
-    } catch (_) {}
-    return DEFAULT_MODULAR_CONFIG;
-  });
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('haesung_jubo_modular_v1', JSON.stringify(modular));
-    } catch (_) {}
-  }, [modular]);
   const [previewMode, setPreviewMode] = useState('both');
   const [mobilePane, setMobilePane] = useState('editor'); // 모바일: 'editor' | 'preview'
   const [savedNotice, setSavedNotice] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   const [isAnalyzingPhoto, setIsAnalyzingPhoto] = useState(false);
+  const [modular, setModular] = useState(() => {
+    try {
+      const saved = localStorage.getItem(MODULAR_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          ...DEFAULT_MODULAR_CONFIG,
+          ...parsed,
+          modularActivityMode: parsed.migratedV4 ? parsed.modularActivityMode : 'studioSync',
+          migratedV4: true
+        };
+      }
+    } catch (_) {}
+    return { ...DEFAULT_MODULAR_CONFIG, migratedV4: true };
+  });
+
+  // [활동지] 탭에서 활동·테마·이미지 변경 시 속면 3면 자동 연동
+  const activitySyncMountRef = useRef(false);
+  useEffect(() => {
+    if (!activitySyncMountRef.current) {
+      activitySyncMountRef.current = true;
+      return;
+    }
+    setModular((prev) =>
+      prev.modularActivityMode === 'studioSync' ? prev : { ...prev, modularActivityMode: 'studioSync' }
+    );
+  }, [data.activityMode, data.activityThemeKey, data.activitySeed, data.customActivityImage]);
+
   const [showHelperModal, setShowHelperModal] = useState(false);
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [printScope, setPrintScope] = useState('both'); // 'both' | 'front' | 'back'
+  const [hideAnswerOnPrint, setHideAnswerOnPrint] = useState(true);
+  const [isPrintingNow, setIsPrintingNow] = useState(false);
+  const printFrontRef = useRef(null);
+  const printBackRef = useRef(null);
   const [showAssetModal, setShowAssetModal] = useState(false);
   const [pendingPhotoName, setPendingPhotoName] = useState('');
   const [pasteBoxText, setPasteBoxText] = useState('');
@@ -5178,7 +5474,21 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
   };
 
   useEffect(() => {
-    const onSync = () => setLinkedRosterInfo(readLinkedStudentsForBirthdays());
+    try {
+      localStorage.setItem(MODULAR_STORAGE_KEY, JSON.stringify(modular));
+    } catch (_) {}
+  }, [modular]);
+
+  useEffect(() => {
+    const onSync = () => {
+      setLinkedRosterInfo(readLinkedStudentsForBirthdays());
+      try {
+        const freshJubo = localStorage.getItem(STORAGE_KEY);
+        if (freshJubo) setData((prev) => mergeBulletinData({ ...prev, ...JSON.parse(freshJubo) }));
+        const freshMod = localStorage.getItem(MODULAR_STORAGE_KEY);
+        if (freshMod) setModular((prev) => ({ ...prev, ...JSON.parse(freshMod) }));
+      } catch (_) {}
+    };
     window.addEventListener('storage', onSync);
     window.addEventListener('focus', onSync);
     window.addEventListener('haesung:attendance-updated', onSync);
@@ -5648,14 +5958,56 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
   };
 
   const handleApplyPastedResult = () => {
+    const raw = String(pasteBoxText || '').trim();
+    if (!raw) return;
+
+    // 1) JSON 형식이면 기존대로 정확히 파싱
     try {
-      const parsed = JSON.parse(extractJsonText(pasteBoxText));
-      upsertPresetsFromParsed(parsed);
-      setPasteBoxText('');
-      setShowHelperModal(false);
-    } catch (_) {
-      alert('복사한 내용이 올바르지 않습니다. 채팅에서 받은 코드블록 전체를 붙여넣어 주세요.');
-    }
+      const parsed = JSON.parse(extractJsonText(raw));
+      const list = Array.isArray(parsed) ? parsed : [parsed];
+      const normalized = list.map((it, idx) => normalizeHanaPreset(it, idx));
+      if (normalized.length > 0) {
+        setHanaPresets((prev) => {
+          const map = new Map(prev.map((p) => [p.id, p]));
+          normalized.forEach((n) => map.set(n.id, n));
+          return Array.from(map.values());
+        });
+        applyPresetToData(normalized[0]);
+        setPasteBoxText('');
+        setShowHelperModal(false);
+        showToast(`${normalized.length}개 공과가 주보에 적용되었습니다!`);
+        return;
+      }
+    } catch (_) {}
+
+    // 2) JSON이 아닌 일반 공과/카톡 텍스트를 붙여넣어도 API 키 없이 무료 스마트 자동 추출!
+    const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const verseRe = /([가-힣]{1,8}\s*\d{1,3}\s*장\s*\d{1,3}(?:\s*[-~]\s*\d{1,3})?\s*절?)/;
+    const allVerses = [];
+    lines.forEach((ln) => {
+      const m = ln.match(verseRe);
+      if (m && !allVerses.includes(m[1])) allVerses.push(m[1]);
+    });
+    const findByLabel = (re) => {
+      const found = lines.find((l) => re.test(l));
+      return found ? found.replace(re, '').replace(/^[:：\-·\s]+/, '').trim() : '';
+    };
+    const sermonTitle = findByLabel(/^(?:설교\s*제목|제목|주제)/) || lines.find((l) => !verseRe.test(l) && l.length >= 4 && l.length <= 36) || data.sermonTitle;
+    const sermonVerse = findByLabel(/^(?:오늘의?\s*말씀|성경\s*본문|본문)/) || allVerses[0] || data.sermonVerse;
+    const chantVerse = findByLabel(/^(?:암송\s*말씀|암송\s*챈트|암송)/) || allVerses[1] || allVerses[0] || data.chantVerse;
+    const themeSongTitle = findByLabel(/^(?:주제\s*찬양|주제곡|찬양)/) || data.themeSongTitle;
+
+    setData((prev) => ({
+      ...prev,
+      sermonTitle,
+      sermonVerse,
+      chantVerse,
+      verseRef: chantVerse,
+      themeSongTitle: themeSongTitle.startsWith('주제곡') ? themeSongTitle : `주제곡: ${themeSongTitle}`
+    }));
+    setPasteBoxText('');
+    setShowHelperModal(false);
+    showToast('API 키 없이 공과 텍스트에서 제목·본문·암송을 자동 추출해 적용했습니다!');
   };
 
   const handleCopyPrompt = async () => {
@@ -5749,13 +6101,114 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
     window.dispatchEvent(new CustomEvent('app:open-sidebar'));
   };
 
-  const handlePrint = () => {
-    if (data.showActivityAnswer) {
-      setData((prev) => ({ ...prev, showActivityAnswer: false }));
-      setTimeout(() => window.print(), 80);
-    } else {
+  // 외부 폰트 링크를 <head>에 정식 마운트 (@import 블로킹 버그 제거)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('jubo-brush-font-link')) return;
+    const lk = document.createElement('link');
+    lk.id = 'jubo-brush-font-link';
+    lk.rel = 'stylesheet';
+    lk.href = 'https://fonts.googleapis.com/css2?family=Nanum+Brush+Script&display=swap';
+    document.head.appendChild(lk);
+  }, []);
+
+  const activeSkinMeta = useMemo(
+    () => JUBO_SKIN_LIST.find((s) => s.id === modular.skin) || JUBO_SKIN_LIST[0],
+    [modular.skin]
+  );
+
+  // 100% 백지 방지 격리 인쇄 실행기 (mode: 'iframe' | 'popup', scope: 'both' | 'front' | 'back')
+  const executeBulletinPrint = async ({ mode = 'iframe', scope = printScope } = {}) => {
+    setIsPrintingNow(true);
+    const prevShowDataAns = data.showActivityAnswer;
+    const prevShowModAns = modular.showAnswerKey;
+
+    try {
+      // 1) 정답지 자동 숨김 옵션 적용
+      if (hideAnswerOnPrint && (prevShowDataAns || prevShowModAns)) {
+        if (prevShowDataAns) setData((prev) => ({ ...prev, showActivityAnswer: false }));
+        if (prevShowModAns) setModular((prev) => ({ ...prev, showAnswerKey: false }));
+        await new Promise((r) => setTimeout(r, 140));
+      }
+
+      const frontHtml = printFrontRef.current?.innerHTML || '';
+      const backHtml = printBackRef.current?.innerHTML || '';
+      const pagesHtmlList = [];
+      if ((scope === 'both' || scope === 'front') && frontHtml.trim()) pagesHtmlList.push(frontHtml);
+      if ((scope === 'both' || scope === 'back') && backHtml.trim()) pagesHtmlList.push(backHtml);
+
+      if (pagesHtmlList.length === 0) {
+        showToast('인쇄할 주보 페이지가 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.');
+        return;
+      }
+
+      const title = `해성교회 유치부 주보 (${data.dateStr || ''})`;
+
+      // 2) 새 창 전용 인쇄실 모드 (팝업)
+      if (mode === 'popup') {
+        const popup = window.open('', '_blank', 'width=1200,height=860,noopener=no');
+        if (!popup) {
+          showToast('팝업이 차단되었습니다. 브라우저 팝업 허용 후 다시 시도하거나 [바로 인쇄]를 눌러주세요.');
+          return;
+        }
+        const html = buildStandalonePrintHtml({ pagesHtmlList, title, isPopup: true });
+        popup.document.open();
+        popup.document.write(html);
+        popup.document.close();
+        await waitForPrintDocumentReady(popup.document);
+        popup.focus();
+        popup.print();
+        setShowPrintModal(false);
+        return;
+      }
+
+      // 3) 기본 모드: 격리된 비표시 <iframe> 인쇄 (SPA CSS 간섭 0% · 백지 0%)
+      const oldFrame = document.getElementById('jubo-isolated-print-iframe');
+      if (oldFrame) oldFrame.remove();
+
+      const iframe = document.createElement('iframe');
+      iframe.id = 'jubo-isolated-print-iframe';
+      iframe.setAttribute('aria-hidden', 'true');
+      // 중요: display:none이나 width:0 사용 금지! 실제 1123x794 레이아웃으로 오프스크린 렌더링
+      iframe.style.cssText =
+        'position:fixed;left:-20000px;top:0;width:1123px;height:794px;border:0;opacity:1;pointer-events:none;background:#FFFFFF;';
+      document.body.appendChild(iframe);
+
+      const idoc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!idoc) throw new Error('인쇄 프레임 생성 실패');
+
+      const html = buildStandalonePrintHtml({ pagesHtmlList, title, isPopup: false });
+      idoc.open();
+      idoc.write(html);
+      idoc.close();
+
+      await waitForPrintDocumentReady(idoc);
+
+      const iwin = iframe.contentWindow;
+      if (!iwin) throw new Error('인쇄 창 접근 실패');
+
+      const cleanup = () => {
+        setTimeout(() => {
+          const el = document.getElementById('jubo-isolated-print-iframe');
+          if (el) el.remove();
+        }, 1200);
+      };
+      iwin.addEventListener?.('afterprint', cleanup, { once: true });
+      setTimeout(cleanup, 60000);
+
+      setShowPrintModal(false);
+      iwin.focus();
+      iwin.print();
+    } catch (_) {
+      // 최후 안전 폴백: 네이티브 인쇄
       window.print();
+    } finally {
+      setIsPrintingNow(false);
     }
+  };
+
+  const handlePrint = () => {
+    setShowPrintModal(true);
   };
 
   const fx = { ...DEFAULT_FIXED_CONFIG, ...(data.fixed || {}) };
@@ -5765,20 +6218,15 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
     'w-full px-2.5 py-1.5 rounded-lg text-[12px] bg-white border border-slate-200 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-200 text-slate-800 outline-none transition-colors';
   const labelCls = 'block text-[10.5px] font-bold text-slate-500 mb-1';
 
+  const studioActivityNode =
+    data.activityMode === 'custom' && data.customActivityImage ? (
+      <img src={data.customActivityImage} alt="활동지 도안" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain', display: 'block' }} />
+    ) : (
+      <ActivitySheetRouter data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
+    );
+
   return (
     <div className="w-full h-full flex flex-col bg-[#F6F7F9] text-slate-800 overflow-hidden relative">
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Nanum+Brush+Script&display=swap');
-        @media print {
-          @page { size: A4 landscape; margin: 0; }
-          html, body, #root { width: 297mm !important; height: auto !important; min-height: 0 !important; overflow: visible !important; margin: 0 !important; padding: 0 !important; background: #FFFFFF !important; }
-          body > *:not(#jubo-print-root) { display: none !important; }
-          #jubo-print-root { position: relative !important; display: block !important; width: 297mm !important; height: auto !important; margin: 0 !important; padding: 0 !important; background: #FFFFFF !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-          .jubo-print-page { width: 297mm !important; height: 210mm !important; overflow: hidden !important; page-break-after: always !important; break-after: page !important; position: relative !important; }
-          .jubo-print-page:last-child { page-break-after: auto !important; break-after: auto !important; }
-          .jubo-print-scale { width: 1024px !important; height: 724px !important; transform: scale(1.0962) !important; transform-origin: top left !important; }
-        }
-      `}</style>
 
       {toastMsg && (
         <div className="fixed bottom-5 right-5 z-[999] px-3.5 py-2 rounded-xl bg-slate-900 text-white text-[12px] font-bold shadow-lg flex items-center gap-2">
@@ -5906,7 +6354,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
           <div className="shrink-0 px-2 py-2 border-b border-slate-100 bg-slate-50/80 grid grid-cols-6 gap-1">
             {[
               { id: 'weekly', label: '주간', icon: Calendar },
-              { id: 'modular', label: '모듈·스킨', icon: LayoutGrid },
+              { id: 'modular', label: '모듈', icon: LayoutGrid },
               { id: 'activity', label: '활동지', icon: Dices },
               { id: 'news', label: '소식', icon: FileText },
               { id: 'monthly', label: '월간·QR', icon: Music },
@@ -6065,17 +6513,20 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                 </div>
               </>
             )}
-          {editorTab === 'modular' && (
+
+            {/* ==================== TAB 2: 가정 활동지 (출판 학습지 15종) ==================== */}
+            
+            {/* ==================== TAB 1.5: 모듈 · 테트리스 스튜디오 ==================== */}
+            {editorTab === 'modular' && (
               <ModularStudioControlPanel
                 data={data}
                 modular={modular}
                 setModular={setModular}
                 geminiApiKey={geminiApiKey}
                 onToast={showToast}
-                onUpdateField={updateField}
               />
             )}
-            {/* ==================== TAB 2: 가정 활동지 (출판 학습지 15종) ==================== */}
+
             {editorTab === 'activity' && (
               <div className="space-y-3">
                 <div className="p-3 rounded-xl bg-[#F4F8F0] border border-[#C2D7AE] space-y-2">
@@ -6103,6 +6554,9 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                               activityThemeKey: themes[0] || '',
                               activityTitle: ''
                             }));
+                            setModular((prev) =>
+                              prev.modularActivityMode === 'studioSync' ? prev : { ...prev, modularActivityMode: 'studioSync' }
+                            );
                           }}
                           className={`p-2 rounded-xl text-left border cursor-pointer transition-all ${
                             active ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : 'bg-white text-slate-800 border-slate-200 hover:border-[#8DB36B]'
@@ -6636,44 +7090,41 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
           </div>
         </section>
 
-        {/* 우측: 실시간 300DPI A4 양면 프리뷰 (4종 스킨 실시간 변신 지원) */}
+        {/* 우측: 실시간 300DPI A4 양면 프리뷰 */}
         <section className={`${mobilePane === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-7 xl:col-span-8 flex-col min-h-0 overflow-hidden bg-[#ECEFF3]`}>
-          <div className="shrink-0 px-3.5 py-2 bg-white/85 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="shrink-0 px-3 py-2 bg-white/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1">
               {[
                 { id: 'both', label: '앞·뒤 함께 보기' },
                 { id: 'outer', label: '겉면 (4·1면)' },
                 { id: 'inner', label: '속면 (2·3면)' }
               ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPreviewMode(m.id)}
-                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer transition-colors ${
-                    previewMode === m.id ? 'bg-slate-800 text-white' : 'text-slate-600 hover:bg-slate-100'
-                  }`}
-                >
+                <button key={m.id} type="button" onClick={() => setPreviewMode(m.id)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer transition-colors ${previewMode === m.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
                   {m.label}
                 </button>
               ))}
             </div>
 
-            {/* 1-Click 컨셉 스킨 빠른 전환 칩 */}
+            {/* 6종 스킨 1클릭 전환 바 */}
             <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
-              {JUBO_SKIN_LIST.map((sk) => (
-                <button
-                  key={sk.id}
-                  type="button"
-                  onClick={() => setModular((prev) => ({ ...prev, skin: sk.id }))}
-                  className={`px-2 py-1 rounded-md text-[10.5px] font-black cursor-pointer whitespace-nowrap border transition-colors ${
-                    modular.skin === sk.id
-                      ? 'bg-[#3F6B22] text-white border-[#3F6B22]'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  {sk.code} {sk.name.split(' ')[0]}
-                </button>
-              ))}
+              {JUBO_SKIN_LIST.map((sk) => {
+                const act = modular.skin === sk.id;
+                return (
+                  <button
+                    key={sk.id}
+                    type="button"
+                    onClick={() => setModular((prev) => ({ ...prev, skin: sk.id, tetrisCustom: false }))}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold border whitespace-nowrap cursor-pointer transition-colors ${
+                      act
+                        ? 'text-white border-transparent shadow-2xs'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                    style={act ? { background: sk.accent } : undefined}
+                  >
+                    {sk.code} {sk.name.split(' ')[0]}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -6684,9 +7135,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                   label={
                     modular.skin === 'original'
                       ? '1페이지 — 겉면 (좌: 유치부 소식·섬김 명단·생일 카드 / 우: 표지)'
-                      : modular.printLayout === 'twoUp'
-                      ? '1페이지 — 앞면 2부 절약 인쇄 (A4 1장 = A5 주보 2부)'
-                      : '1페이지 — 모듈형 주보 (좌: 뒷면 포틀렛 / 우: 앞면 표지)'
+                      : `1페이지 — ${activeSkinMeta.name} (${modular.printLayout === 'twoUp' ? 'A4 2부 절약 표지' : '좌: 뒷면 소식·생일파티 / 우: 앞면 표지'})`
                   }
                 >
                   {modular.skin === 'original' ? (
@@ -6697,20 +7146,16 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       data={data}
                       modular={modular}
                       logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
-                      QrSvg={QrSvg}
                     />
                   )}
                 </ScaledSheetPreview>
               )}
-
               {(previewMode === 'both' || previewMode === 'inner') && (
                 <ScaledSheetPreview
                   label={
                     modular.skin === 'original'
                       ? '2페이지 — 속면 (좌: 예배 순서·가정신앙교육 / 우: 가정 활동지·찬양·암송 QR)'
-                      : modular.printLayout === 'twoUp'
-                      ? '2페이지 — 뒷면 2부 절약 인쇄 (양면 인쇄 후 반으로 재단)'
-                      : '2페이지 — 원어성경 키즈 확장 워크북 · 가정 실천 도장판'
+                      : `2페이지 — ${activeSkinMeta.name} (${modular.printLayout === 'twoUp' ? 'A4 2부 절약 뒷면' : '좌: 예배 순서·원어·따라쓰기·도장판 / 우: 가정 활동지'})`
                   }
                 >
                   {modular.skin === 'original' ? (
@@ -6721,7 +7166,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       data={data}
                       modular={modular}
                       logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
-                      QrSvg={QrSvg}
+                      activitySlot={studioActivityNode}
                     />
                   )}
                 </ScaledSheetPreview>
@@ -6782,12 +7227,33 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                 </div>
               )}
 
+              <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-[11px] text-emerald-900 space-y-1">
+                <div className="font-black">API 키가 없어도 100% 무료로 바로 사용할 수 있어요!</div>
+                <p className="leading-relaxed text-emerald-800">
+                  아래 <b>방법 2</b>에 카톡·공과 텍스트를 그대로 붙여넣으면 자동 추출되며, <b>[모듈] 탭의 일러스트·도안·케이크</b>도 키 없이 무료 내장 엔진으로 즉시 생성됩니다.
+                </p>
+              </div>
+
               <div className="space-y-1.5">
-                <div className="font-black text-slate-800">방법 1. 무료 Gemini 키 1회 등록 (가장 편함)</div>
-                <p className="text-[11px] text-slate-500">한 번만 넣어두면 다음 주부터는 사진 올리자마자 자동으로 주보가 채워집니다.</p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-slate-800">방법 1. 무료 Gemini 키 1회 등록 (사진 자동 인식)</span>
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2 py-0.5 rounded-md bg-[#EAF4E1] hover:bg-[#D8ECC8] text-[#2D5016] text-[10px] font-black flex items-center gap-1 shrink-0"
+                  >
+                    <ExternalLink className="w-3 h-3" /> 무료 키 10초 발급
+                  </a>
+                </div>
+                <p className="text-[10.5px] text-slate-500 leading-relaxed">
+                  구글 로그인 → <b>Create API key</b> 클릭 → 복사해서 아래에 붙여넣기 (무료).
+                  <br />
+                  <span className="text-slate-400">교회 관리자 팁: 프로젝트 .env에 REACT_APP_GEMINI_API_KEY를 1번만 넣으면 교사 모두가 키 입력 없이 자동 사용합니다.</span>
+                </p>
                 <div className="flex gap-1.5">
                   <input type="password" value={geminiApiKey} onChange={(e) => setGeminiApiKey(e.target.value)} placeholder="AIza... 키 붙여넣기" className={inputCls} />
-                  <button type="button" onClick={() => { showToast('키가 저장되었습니다. 공과 사진을 다시 선택해 주세요.'); setShowHelperModal(false); }} className="px-3 py-1.5 rounded-lg bg-[#3F6B22] text-white font-bold text-[11.5px] shrink-0 cursor-pointer">
+                  <button type="button" onClick={() => { showToast('무료 Gemini 키가 저장되었습니다.'); setShowHelperModal(false); }} className="px-3 py-1.5 rounded-lg bg-[#3F6B22] text-white font-bold text-[11.5px] shrink-0 cursor-pointer">
                     저장
                   </button>
                 </div>
@@ -6795,14 +7261,14 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
 
               <div className="border-t border-slate-100 pt-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-black text-slate-800">방법 2. 채팅창에서 무료로 분석해서 가져오기</span>
+                  <span className="font-black text-slate-800">방법 2. 키 없이 공과 글 / AI 결과 바로 붙여넣기</span>
                   <button type="button" onClick={handleCopyPrompt} className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10.5px] font-bold flex items-center gap-1 cursor-pointer">
-                    <Copy className="w-3 h-3" /> 요청 문구 복사
+                    <Copy className="w-3 h-3" /> AI 요청문 복사
                   </button>
                 </div>
-                <textarea rows={3} value={pasteBoxText} onChange={(e) => setPasteBoxText(e.target.value)} placeholder="채팅에서 받은 분석 결과를 여기에 붙여넣고 아래 버튼을 누르세요." className={`${inputCls} resize-none`} />
+                <textarea rows={3} value={pasteBoxText} onChange={(e) => setPasteBoxText(e.target.value)} placeholder="카톡으로 받은 이번 주 공과 내용(제목·본문·암송)이나 AI 분석 결과를 그대로 붙여넣으세요." className={`${inputCls} resize-none`} />
                 <button type="button" onClick={handleApplyPastedResult} disabled={!pasteBoxText.trim()} className="w-full py-2 rounded-lg bg-slate-800 hover:bg-slate-900 disabled:opacity-40 text-white font-bold text-[12px] cursor-pointer">
-                  주보에 바로 적용하기
+                  주보에 바로 자동 적용하기 (무료)
                 </button>
               </div>
 
@@ -6817,12 +7283,183 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
         </div>
       )}
 
-      {/* A4 양면 인쇄 전용 숨김 루트 (300DPI · 4종 스킨 대응) */}
+      {/* 고도화 양면 인쇄 / PDF 출력 스튜디오 모달 */}
+      {showPrintModal && (
+        <div
+          onClick={() => !isPrintingNow && setShowPrintModal(false)}
+          className="fixed inset-0 z-[420] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] rounded-2xl bg-white border border-slate-200 shadow-2xl overflow-hidden"
+          >
+            <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#EAF4E1] text-[#2D5016] flex items-center justify-center">
+                  <Printer className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-[14px] font-black text-slate-900">A4 양면 인쇄 · PDF 저장</h3>
+                  <p className="text-[11px] text-slate-500">
+                    선택 스킨: <b>{activeSkinMeta.code} {activeSkinMeta.name}</b> · {data.dateStr}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPrintModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5">
+              {/* 인쇄 범위 선택 */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold text-slate-500">인쇄할 페이지 선택</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'both', label: '양면 전체 (2p)' },
+                    { id: 'front', label: '겉면만 (1p)' },
+                    { id: 'back', label: '속면만 (1p)' }
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPrintScope(opt.id)}
+                      className={`py-2 px-2 rounded-xl border text-[11.5px] font-bold cursor-pointer transition-colors ${
+                        printScope === opt.id
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 정답 자동 숨김 체크 */}
+              <label className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <div>
+                  <div className="text-[12px] font-black text-slate-800">인쇄 시 활동지 정답선 자동 숨김</div>
+                  <div className="text-[10.5px] text-slate-500">어린이 배포용 주보에 정답이 찍히지 않도록 보호합니다.</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={hideAnswerOnPrint}
+                  onChange={(e) => setHideAnswerOnPrint(e.target.checked)}
+                  className="w-4 h-4 rounded accent-[#2D5016]"
+                />
+              </label>
+
+              {/* 프린터 필수 체크 가이드 */}
+              <div className="p-3 rounded-xl bg-[#F4F8F0] border border-[#D4E6C5] text-[11px] text-[#2D5016] space-y-1">
+                <div className="font-black">인쇄 창에서 아래 3가지만 확인해 주세요</div>
+                <div className="leading-relaxed">
+                  1. 용지 방향: <b>가로 (Landscape)</b> · 여백: <b>없음 (None)</b>
+                  <br />
+                  2. 옵션: <b>배경 그래픽(Background graphics) 체크 ON</b>
+                  <br />
+                  3. 양면 인쇄 시: <b>짧은 쪽으로 넘기기 (Short-edge)</b>
+                </div>
+              </div>
+
+              {/* 실행 버튼 2종 (격리 Iframe 바로 인쇄 + 새 창 전용 인쇄실) */}
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isPrintingNow}
+                  onClick={() => executeBulletinPrint({ mode: 'iframe', scope: printScope })}
+                  className="w-full h-11 rounded-xl bg-[#2D5016] hover:bg-[#234010] text-white text-[13px] font-black flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {isPrintingNow ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+                  <span>{isPrintingNow ? '고화질 인쇄본 준비 중...' : '바로 인쇄 / PDF 저장 (권장)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isPrintingNow}
+                  onClick={() => executeBulletinPrint({ mode: 'popup', scope: printScope })}
+                  className="w-full h-10 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 text-[12px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>새 창 인쇄실로 열기 (프린터·Safari 호환 백업)</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A4 양면 인쇄 전용 오프스크린 소스 포털 (display:none 금지 -> 이미지/SVG 100% 사전 디코딩 + Ctrl+P 완벽 대응) */}
       {typeof document !== 'undefined' &&
         createPortal(
-          <div id="jubo-print-root" className="hidden">
+          <div id="jubo-print-root" className="jubo-print-portal">
+            <style>{`
+              @media screen {
+                #jubo-print-root.jubo-print-portal {
+                  position: fixed !important;
+                  left: -20000px !important;
+                  top: 0 !important;
+                  width: 1024px !important;
+                  height: 1px !important;
+                  overflow: hidden !important;
+                  pointer-events: none !important;
+                  z-index: -1 !important;
+                }
+              }
+              @media print {
+                @page { size: A4 landscape; margin: 0; }
+                html, body {
+                  width: 297mm !important;
+                  height: auto !important;
+                  min-height: 0 !important;
+                  overflow: visible !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  background: #FFFFFF !important;
+                }
+                body > *:not(#jubo-print-root) { display: none !important; }
+                #jubo-print-root.jubo-print-portal {
+                  position: static !important;
+                  left: auto !important;
+                  top: auto !important;
+                  display: block !important;
+                  width: 297mm !important;
+                  height: auto !important;
+                  overflow: visible !important;
+                  margin: 0 !important;
+                  padding: 0 !important;
+                  background: #FFFFFF !important;
+                  -webkit-print-color-adjust: exact !important;
+                  print-color-adjust: exact !important;
+                }
+                .jubo-print-page {
+                  width: 297mm !important;
+                  height: 209.2mm !important;
+                  overflow: hidden !important;
+                  page-break-after: always !important;
+                  break-after: page !important;
+                  position: relative !important;
+                  background: #FFFFFF !important;
+                }
+                .jubo-print-page:last-child {
+                  page-break-after: auto !important;
+                  break-after: auto !important;
+                }
+                .jubo-print-scale {
+                  width: 1024px !important;
+                  height: 724px !important;
+                  transform: scale(1.0955) !important;
+                  transform-origin: top left !important;
+                }
+              }
+            `}</style>
+
             <div className="jubo-print-page">
-              <div className="jubo-print-scale">
+              <div className="jubo-print-scale" ref={printFrontRef}>
                 {modular.skin === 'original' ? (
                   <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
                 ) : (
@@ -6831,13 +7468,13 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                     data={data}
                     modular={modular}
                     logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
-                    QrSvg={QrSvg}
                   />
                 )}
               </div>
             </div>
+
             <div className="jubo-print-page">
-              <div className="jubo-print-scale">
+              <div className="jubo-print-scale" ref={printBackRef}>
                 {modular.skin === 'original' ? (
                   <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
                 ) : (
@@ -6846,7 +7483,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                     data={data}
                     modular={modular}
                     logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
-                    QrSvg={QrSvg}
+                    activitySlot={studioActivityNode}
                   />
                 )}
               </div>
