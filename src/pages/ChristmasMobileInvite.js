@@ -17,6 +17,7 @@ import {
   Share2,
   Copy,
   Check,
+  CheckCircle2,
   ExternalLink,
   Plus,
   Trash2,
@@ -212,6 +213,28 @@ function buildSnowflakes(count = 28) {
 
 const SNOWFLAKES = buildSnowflakes(28);
 
+async function copyToClipboard(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch (_) {
+    return false;
+  }
+}
+
 function buildKakaoShareMessage(cfg, shareUrl) {
   return [
     `[해성교회 유치부 성탄 감사 예배 초대]`,
@@ -379,7 +402,7 @@ export function ChristmasMobileInviteView({
       {/* =============================================================== */}
       {/* SECTION 1. 움직이는 히어로 커버 (영상 / 이미지 + 튜닝 오버레이) */}
       {/* =============================================================== */}
-      <section className={`relative w-full ${isPreview ? 'h-[620px]' : 'h-[92dvh] min-h-[600px] max-h-[840px]'} overflow-hidden bg-[#141A16]`}>
+      <section className={`relative w-full ${isPreview ? 'h-[620px]' : 'h-[88dvh] min-h-[560px] max-h-[820px]'} overflow-hidden bg-[#141A16]`} style={{ touchAction: 'pan-y' }}>
         {showVideo ? (
           <video
             ref={videoRef}
@@ -1078,20 +1101,28 @@ export default function ChristmasMobileInvite({
     [onToast]
   );
 
+  const hasUserEditedRef = useRef(false);
+  const configRef = useRef(config);
+  useEffect(() => {
+    configRef.current = config;
+  }, [config]);
+
   const shareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
     return `${window.location.origin}/?invite=${encodeURIComponent(slug)}`;
   }, [slug]);
 
-  // 1) 클라우드(Supabase) + 로컬 IndexedDB 로드
+  // 1) 클라우드(Supabase) + 로컬 IndexedDB 로드 (편집 중인 로컬 수정값 절대 덮어쓰기 방지)
   useEffect(() => {
     let alive = true;
+    hasUserEditedRef.current = false;
     setLoadingCloud(true);
 
     const loadAll = async () => {
-      const [vBlob, pBlob] = await Promise.all([
+      const [vBlob, pBlob, idbCfg] = await Promise.all([
         loadMediaBlob(`hero_video_${slug}`),
-        loadMediaBlob(`hero_poster_${slug}`)
+        loadMediaBlob(`hero_poster_${slug}`),
+        loadMediaBlob(`config_json_${slug}`)
       ]);
       if (alive) {
         if (vBlob) {
@@ -1118,6 +1149,20 @@ export default function ChristmasMobileInvite({
         }
       }
 
+      // 로컬 저장본(localStorage + IndexedDB) 중 가장 최신본 확보
+      let localCfg = null;
+      try {
+        localCfg = JSON.parse(localStorage.getItem(`${LOCAL_CONFIG_PREFIX}${slug}`) || 'null');
+      } catch (_) {}
+      if (idbCfg && typeof idbCfg === 'object') {
+        if (!localCfg || (Number(idbCfg.updatedAt) || 0) >= (Number(localCfg.updatedAt) || 0)) {
+          localCfg = idbCfg;
+        }
+      }
+      if (alive && localCfg && !hasUserEditedRef.current) {
+        setConfig((prev) => ({ ...DEFAULT_INVITE_CONFIG, ...prev, ...localCfg, slug }));
+      }
+
       try {
         const localR = JSON.parse(localStorage.getItem(`${LOCAL_RSVP_PREFIX}${slug}`) || '[]');
         if (alive && Array.isArray(localR)) setRsvps(localR);
@@ -1127,11 +1172,17 @@ export default function ChristmasMobileInvite({
         try {
           const { data: row } = await supabase
             .from('haesung_mobile_invites')
-            .select('config_json')
+            .select('config_json, updated_at')
             .eq('slug', slug)
             .maybeSingle();
-          if (alive && row?.config_json && Object.keys(row.config_json).length > 0) {
-            setConfig((prev) => ({ ...DEFAULT_INVITE_CONFIG, ...prev, ...row.config_json, slug }));
+          if (alive && row?.config_json && Object.keys(row.config_json).length > 0 && !hasUserEditedRef.current) {
+            const cloudTs = Number(row.config_json.updatedAt) || (row.updated_at ? new Date(row.updated_at).getTime() : 0);
+            const localTs = Number(localCfg?.updatedAt) || 0;
+            // 전용뷰(학부모)는 클라우드 우선, 편집기에서는 로컬 수정본이 더 최신이면 절대 덮어쓰지 않음
+            const shouldApplyCloud = standalone ? (cloudTs >= localTs || !localCfg) : (!localCfg || cloudTs > localTs);
+            if (shouldApplyCloud) {
+              setConfig((prev) => ({ ...DEFAULT_INVITE_CONFIG, ...prev, ...row.config_json, slug }));
+            }
           }
         } catch (_) {}
 
@@ -1155,17 +1206,21 @@ export default function ChristmasMobileInvite({
     return () => {
       alive = false;
     };
-  }, [slug]);
+  }, [slug, standalone]);
 
-  // 로컬 설정 자동 저장
+  // 로컬 설정 자동 저장 (localStorage + IndexedDB 이중 영구 저장으로 용량 초과 초기화 방지)
   useEffect(() => {
     if (standalone) return;
     try {
       localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(config));
     } catch (_) {}
+    saveMediaBlob(`config_json_${slug}`, config);
   }, [config, slug, standalone]);
 
-  const updateConfig = (patch) => setConfig((prev) => ({ ...prev, ...patch }));
+  const updateConfig = (patch) => {
+    hasUserEditedRef.current = true;
+    setConfig((prev) => ({ ...prev, ...patch, updatedAt: Date.now() }));
+  };
 
   // 주보 스튜디오 데이터 1클릭 동기화
   const handleSyncFromJubo = () => {
@@ -1333,28 +1388,48 @@ export default function ChristmasMobileInvite({
     showToast('교회 약도 이미지가 적용되었습니다.');
   };
 
+  const [justPublished, setJustPublished] = useState(false);
+
+  const handleCopyShareUrl = async () => {
+    const ok = await copyToClipboard(shareUrl);
+    showToast(ok ? '초대장 링크가 복사되었습니다! 카톡에 바로 붙여넣으세요.' : `링크를 직접 복사해 주세요: ${shareUrl}`);
+  };
+
   // 클라우드 발행 저장 (Supabase haesung_mobile_invites)
   const handlePublishCloud = async () => {
     setSavingCloud(true);
+    const payloadConfig = { ...configRef.current, slug, updatedAt: Date.now() };
+    setConfig(payloadConfig);
     try {
-      localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(config));
+      try {
+        localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(payloadConfig));
+      } catch (_) {}
+      await saveMediaBlob(`config_json_${slug}`, payloadConfig);
+
       if (!supabase) {
-        showToast('로컬에 저장되었습니다. (Supabase 미연결)');
+        await copyToClipboard(shareUrl);
+        setJustPublished(true);
+        showToast('로컬 저장 완료 · 초대장 링크가 복사되었습니다.');
         return;
       }
       const { error } = await supabase.from('haesung_mobile_invites').upsert(
         {
           slug,
-          title: String(config.mainTitle || '').replace(/\n/g, ' '),
-          config_json: config,
-          published: true
+          title: String(payloadConfig.mainTitle || '').replace(/\n/g, ' '),
+          config_json: payloadConfig,
+          published: true,
+          updated_at: new Date(payloadConfig.updatedAt).toISOString()
         },
         { onConflict: 'slug' }
       );
       if (error) throw error;
-      showToast('클라우드 발행 완료! 전용뷰 링크를 카톡에 바로 공유하세요.');
-    } catch (_) {
-      showToast('로컬 저장 완료 · 클라우드 발행은 Supabase SQL 실행 후 활성화됩니다.');
+      setJustPublished(true);
+      await copyToClipboard(shareUrl);
+      showToast('클라우드 발행 완료! 수정한 내용이 고정되고 링크가 복사되었습니다.');
+    } catch (err) {
+      setJustPublished(true);
+      await copyToClipboard(shareUrl);
+      showToast(`로컬 고정 저장 완료 · 클라우드 오류: ${err?.message || 'SQL 실행 확인 필요'}`);
     } finally {
       setSavingCloud(false);
     }
@@ -1500,10 +1575,13 @@ export default function ChristmasMobileInvite({
   // ===================================================================
   if (standalone) {
     return (
-      <div className="min-h-screen w-full bg-[#15100D] flex justify-center">
-        <div className="w-full max-w-[460px] min-h-screen shadow-2xl relative">
+      <div
+        className="fixed inset-0 z-[9999] w-full h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#15100D]"
+        style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+      >
+        <div className="w-full max-w-[460px] mx-auto min-h-full shadow-2xl relative">
           {loadingCloud ? (
-            <div className="min-h-screen flex flex-col items-center justify-center bg-[#FAF5EC] text-[#57534E] gap-2">
+            <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#FAF5EC] text-[#57534E] gap-2">
               <Loader2 className="w-6 h-6 animate-spin text-[#9E1B24]" />
               <span className="text-[12px] font-bold">초청장을 불러오는 중입니다...</span>
             </div>
@@ -1613,6 +1691,13 @@ export default function ChristmasMobileInvite({
           >
             <RefreshCw className="w-3.5 h-3.5" /> 주보 정보 불러오기
           </button>
+          <button
+            type="button"
+            onClick={handleCopyShareUrl}
+            className="h-8 px-2.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Copy className="w-3.5 h-3.5" /> 링크 복사
+          </button>
           <a
             href={shareUrl}
             target="_blank"
@@ -1632,6 +1717,35 @@ export default function ChristmasMobileInvite({
           </button>
         </div>
       </header>
+
+      {justPublished && (
+        <div className="bg-[#1E4D32] text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#FDE68A] shrink-0" />
+            <span className="font-bold truncate">발행 완료! 공유 링크:</span>
+            <span className="font-mono text-[#FDE68A] truncate">{shareUrl}</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyShareUrl}
+              className="px-2.5 py-1 rounded-md bg-white text-[#1E4D32] font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Copy className="w-3 h-3" /> URL 복사
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await copyToClipboard(buildKakaoShareMessage(config, shareUrl));
+                showToast(ok ? '카톡 초대 문구 + 링크가 복사되었습니다!' : '복사에 실패했습니다.');
+              }}
+              className="px-2.5 py-1 rounded-md bg-[#FDE68A] text-[#1C1917] font-black text-[11px] inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Share2 className="w-3 h-3" /> 카톡 문구 복사
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 메인 2컬럼 워크스페이스 */}
       <div className="flex-1 max-w-[1360px] w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
