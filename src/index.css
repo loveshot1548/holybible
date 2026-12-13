@@ -2,87 +2,170 @@
 @tailwind components;
 @tailwind utilities;
 
-/* 🌟 [핵심] 모바일 사파리/크롬 뷰포트 고무줄 바운스 및 가로 밀림 영구 박멸 */
-html, body, #root {
+/* =====================================================================
+   1. 모바일 · 데스크톱 · 인쇄 통합 뷰포트 표준 (전용뷰 스크롤 & 입력 보장)
+   ===================================================================== */
+html, body {
   width: 100%;
-  height: 100%;
+  min-height: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow-x: hidden;
+  overscroll-behavior-y: none;
+  -webkit-overflow-scrolling: touch;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  width: 100%;
+  min-height: 100dvh;
+}
+
+/* 특정 풀스크린 게임/타이쿤 화면에서만 선택적으로 뷰포트 고정 */
+.app-viewport-lock {
   position: fixed;
-  overscroll-behavior: none;
-  -webkit-overscroll-behavior: none;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+  inset: 0;
+  overflow: hidden;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 입력창·텍스트영역 선택/붙여넣기/모바일 확대 방지(16px 이하 줌 제어) 보장 */
+input, textarea, select, [contenteditable="true"] {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  touch-action: manipulation;
+}
+
+/* iOS/Android 노치 & 하단 제스처 바 안전 여백 */
+.safe-area-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+.safe-area-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+/* 인쇄 시 뷰포트 고정 규칙 완전 해제 (다중 페이지 잘림 방지) */
+@media print {
+  html, body, #root {
+    position: static !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: auto !important;
+    background: #FFFFFF !important;
+  }
 }
 
 /* 다빈치 리졸브 규격 스텔스 마이크로 스크롤바 */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #121316;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2D3139;
-  border-radius: 2px;
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #4A505E;
+  background: rgba(100, 116, 139, 0.6);
 }
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2D3139 #121316;
+  scrollbar-color: rgba(100, 116, 139, 0.35) transparent;
 }
+
+/* =====================================================================
+   2. 로컬 설치 한글 폰트 & 스킨 앨리어스 매핑 (미선언 폰트 폴백 제거)
+   ===================================================================== */
 /* 마루부리 */
 @font-face {
   font-family: 'MaruBuri';
   src: url('./MaruBuri-Regular.ttf') format('truetype');
   font-weight: 400;
+  font-display: swap;
 }
 @font-face {
   font-family: 'MaruBuri';
   src: url('./MaruBuri-Bold.ttf') format('truetype');
   font-weight: 700;
+  font-display: swap;
 }
 
 /* 교보손글씨 2025 */
 @font-face {
   font-family: 'KyoboHandwriting';
   src: url('./KyoboHandwriting2025lyb.ttf') format('truetype');
+  font-display: swap;
 }
 
-/* 나눔명조 */
+/* 나눔명조 (띄어쓰기/붙여쓰기 양쪽 앨리어스 모두 등록) */
 @font-face {
   font-family: 'NanumMyeongjo';
   src: url('./NanumMyeongjo.ttf') format('truetype');
   font-weight: 400;
+  font-display: swap;
 }
 @font-face {
   font-family: 'NanumMyeongjo';
   src: url('./NanumMyeongjoBold.ttf') format('truetype');
   font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Nanum Myeongjo';
+  src: url('./NanumMyeongjo.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Nanum Myeongjo';
+  src: url('./NanumMyeongjoBold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
 }
 
 /* 나눔손글씨 펜 */
 @font-face {
   font-family: 'NanumPen';
   src: url('./NanumPen.ttf') format('truetype');
+  font-display: swap;
 }
 
 /* 밀양 아리랑 고딕 */
 @font-face {
   font-family: 'MYArirangGothic';
   src: url('./MYArirang_gothic.ttf') format('truetype');
+  font-display: swap;
 }
-/* =====================================================================
-   🎒 어린이 성경 탐험관 전용 슈퍼 키즈 CSS (초등 1학년 맞춤)
-   ===================================================================== */
 
-/* 1. 쫀득쫀득 젤리 바운스 터치 애니메이션 */
+/* 미설치 스킨 전용 폰트 앨리어스 -> 보유 고품질 TTF로 안전 매핑 */
+@font-face {
+  font-family: 'MYHaemalgeun';
+  src: url('./MaruBuri-Bold.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'HSGyeoul';
+  src: url('./KyoboHandwriting2025lyb.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MYYeongnamnu';
+  src: url('./NanumMyeongjoBold.ttf') format('truetype');
+  font-display: swap;
+}
+@font-face {
+  font-family: 'MYArirang';
+  src: url('./MYArirang_gothic.ttf') format('truetype');
+  font-display: swap;
+}
+
+/* =====================================================================
+   3. 어린이 성경 탐험관 전용 슈퍼 키즈 CSS
+   ===================================================================== */
 @keyframes kid-jelly {
   0% { transform: scale(1, 1); }
   30% { transform: scale(1.15, 0.85); }
@@ -90,17 +173,14 @@ html, body, #root {
   57% { transform: scale(1.05, 0.95); }
   100% { transform: scale(1, 1); }
 }
-
 .kid-bounce:active {
   animation: kid-jelly 0.4s ease;
 }
 
-/* 2. 에코 리딩 골드 네온 발광 효과 */
 @keyframes gold-pulse {
   0%, 100% { box-shadow: 0 0 10px rgba(245, 158, 11, 0.6), inset 0 0 5px rgba(251, 191, 36, 0.8); }
   50% { box-shadow: 0 0 22px rgba(245, 158, 11, 0.9), inset 0 0 12px rgba(251, 191, 36, 1); }
 }
-
 .echo-highlight {
   background: #FBBF24 !important;
   color: #1E293B !important;
@@ -109,18 +189,16 @@ html, body, #root {
   font-weight: 900 !important;
 }
 
-/* 3. 라이트 모드 글자 증발 방지 강제 대비 룰 */
 .kids-card-text {
-  color: #0F172A !important; /* 짙은 네이비 먹색 */
+  color: #0F172A !important;
 }
 .dark .kids-card-text {
-  color: #F8FAFC !important; /* 다크 모드 맑은 크림 화이트 */
+  color: #F8FAFC !important;
 }
 
-/* 4. 햇살 도화지 칠판 캔버스 */
 .kids-sketchbook {
   background-color: #FFFDF5 !important;
-  background-image: 
+  background-image:
     radial-gradient(#FDE68A 0.75px, transparent 0.75px),
     radial-gradient(#FDE68A 0.75px, #FFFDF5 0.75px);
   background-size: 20px 20px;

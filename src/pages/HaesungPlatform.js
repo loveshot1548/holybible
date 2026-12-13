@@ -1781,7 +1781,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
             <button type="button" onClick={handleGoBack} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="뒤로가기"><ArrowLeft className="w-4 h-4" /></button>
             <button type="button" onClick={handleOpenSidebar} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="메뉴"><Menu className="w-4 h-4" /></button>
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-[14.5px] sm:text-[15.5px] font-black tracking-tight truncate">해성유치부 포탈</h1>
+              <h1 className="text-[13.5px] sm:text-[15.5px] font-black tracking-tight whitespace-nowrap">해성유치부<span className="hidden sm:inline"> 포탈</span></h1>
               <span className={`hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-mono font-bold shrink-0 whitespace-nowrap ${ui.softBtn}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${telemetry.connectedAtt ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                 {nextSunday.daysLeft === 0 ? '오늘 주일' : `주일 D-${nextSunday.daysLeft}`}
@@ -2013,18 +2013,18 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
               {activeLesson ? (
                 <div className="lg:col-span-8 space-y-4 min-w-0">
                   <section className={`p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
+                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                      <div className="min-w-0 flex-1 w-full">
                         <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono">
                           <span className={`px-2 py-0.5 rounded-md font-bold ${ui.softBtn}`}>{activeLesson.course}</span>
                           <span className="font-bold">{activeLesson.unit} {activeLesson.lesson}</span>
                           <span className={ui.textMuted}>{activeLesson.date}</span>
                         </div>
-                        <h2 className="text-[18px] font-black tracking-tight mt-1.5 leading-snug">{activeLesson.title}</h2>
-                        <div className={`text-[12px] mt-1 ${ui.textSub}`}>본문 <b>{activeLesson.verse || '-'}</b> · 찬양 <b>{activeLesson.song || '-'}</b></div>
+                        <h2 className="text-[17px] sm:text-[19px] font-black tracking-tight mt-1.5 leading-snug break-keep">{activeLesson.title}</h2>
+                        <div className={`text-[12px] mt-1 leading-relaxed break-keep ${ui.textSub}`}>본문 <b>{activeLesson.verse || '-'}</b> · 찬양 <b>{activeLesson.song || '-'}</b></div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 flex-wrap shrink-0 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5 w-full sm:w-auto sm:shrink-0 whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => {
@@ -2036,11 +2036,11 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                               showToast('일치하는 공식 카탈로그가 없습니다. 아래에 유튜브 링크를 붙여 파싱해 주세요.');
                             }
                           }}
-                          className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}
+                          className={`flex-1 sm:flex-initial h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${ui.ghostBtn}`}
                         >
                           <Sparkles className="w-3.5 h-3.5" /> 이 과 자동매핑
                         </button>
-                        <button type="button" onClick={() => handlePushLessonToJubo(activeLesson)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.forestBtn}`}>
+                        <button type="button" onClick={() => handlePushLessonToJubo(activeLesson)} className={`flex-1 sm:flex-initial h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.forestBtn}`}>
                           <Send className="w-3.5 h-3.5" /> 주보로 전송
                         </button>
                         <button
@@ -2050,7 +2050,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                             setPortal((p) => ({ ...p, curriculum: p.curriculum.filter((x) => x.id !== activeLesson.id) }));
                             showToast('공과 삭제 완료');
                           }}
-                          className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer text-slate-400 hover:text-rose-500 ${ui.ghostBtn}`}
+                          className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer text-slate-400 hover:text-rose-500 ${ui.ghostBtn}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

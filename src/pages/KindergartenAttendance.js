@@ -43,8 +43,10 @@ import {
   syncBirthdaysToJuboStudio,
   mergeExternalBirthdays,
   KindergartenRegisterView,
-  MobileFieldHub
+  MobileFieldHub,
+  parseBirthdayMonthDay
 } from '../components/KindergartenExtensions';
+import { supabase } from '../lib/supabase';
 
 const STORAGE_KEY = 'haesung_kindergarten_attendance_v2';
 const LEGACY_STORAGE_KEY = 'haesung_kindergarten_attendance_v1';
@@ -80,7 +82,6 @@ const TABS = [
 // =====================================================================
 // 2. 날짜 · 포맷 · 초기 데이터 생성 유틸리티
 // =====================================================================
-// KST(로컬) 기준 YYYY-MM-DD (toISOString UTC 9시간 시차 밀림 방지)
 function getSundaysOfYear(year) {
   const res = [];
   const d = new Date(year, 0, 1);
@@ -94,14 +95,14 @@ function getSundaysOfYear(year) {
   }
   return res;
 }
+
 function formatLocalIso(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-// 항상 '이번 주 주일' 반환 (월~일 기준: 월~토 -> 다가오는 이번 주일, 일 -> 오늘)
 function getThisWeekSundayIso(baseDate = new Date()) {
   const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-  const diffToSunday = (7 - d.getDay()) % 7; // 일(0)->0, 월(1)->+6, ..., 토(6)->+1
+  const diffToSunday = (7 - d.getDay()) % 7;
   d.setDate(d.getDate() + diffToSunday);
   return formatLocalIso(d);
 }
@@ -976,6 +977,44 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
     syncBirthdaysToJuboStudio(state.students);
   }, [birthdaySig]);
 
+  // 1-B) Supabase 실시간 백그라운드 동기화 (원아 명단 + 출결 스냅샷 1.8초 디바운스)
+  useEffect(() => {
+    if (!supabase) return undefined;
+    const timer = setTimeout(async () => {
+      try {
+        const studentPayload = (state.students || [])
+          .filter((s) => s && String(s.name || '').trim())
+          .map((s) => {
+            const p = parseBirthdayMonthDay(s.birthday);
+            return {
+              id: String(s.id || s.name),
+              name: String(s.name).trim(),
+              class_name: s.className || '',
+              teacher: s.teacher || '',
+              birthday_md: p ? `${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}` : '',
+              birthday_month: p ? p.month : null,
+              birthday_day: p ? p.day : null,
+              parent_phone: s.parentPhone || '',
+              is_guest: Boolean(s.isGuest),
+              active: s.active !== false
+            };
+          });
+        if (studentPayload.length > 0) {
+          await supabase.from('haesung_students').upsert(studentPayload, { onConflict: 'id' });
+        }
+        await supabase.from('haesung_attendance_logs').upsert(
+          {
+            sync_key: `attendance_${selectedYear}`,
+            year_num: selectedYear,
+            payload_json: state
+          },
+          { onConflict: 'sync_key' }
+        );
+      } catch (_) {}
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, [state, selectedYear]);
+
   // 2) 주보 스튜디오 등 외부에서 생일 수정 시 유치부 명단에 실시간 역반영
   useEffect(() => {
     const syncFromExternal = (ev) => {
@@ -1037,47 +1076,6 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
       return next;
     });
   };
-  
-  // KST(로컬) 기준 YYYY-MM-DD 포맷 (toISOString UTC 9시간 밀림 방지)
-function formatLocalIso(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-// YYYY-MM-DD 안전 파싱 (로컬 자정 기준)
-function parseLocalIso(iso) {
-  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return new Date();
-  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-}
-
-// 항상 '이번 주 주일(월~일 기준)' 반환
-// 예: 12/07(월)~12/13(일) 어느 날 열어도 -> '2026-12-13'
-function getThisWeekSundayIso(baseDate = new Date()) {
-  const d = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate());
-  const diffToSunday = (7 - d.getDay()) % 7; // 일(0)->0, 월(1)->+6, ..., 토(6)->+1
-  d.setDate(d.getDate() + diffToSunday);
-  return formatLocalIso(d);
-}
-
-// 해당 연도의 52~53주 전체 주일 배열 (미래 주일 포함 · 로컬 기준)
-function getAllSundaysOfYear(year) {
-  const out = [];
-  const d = new Date(Number(year), 0, 1);
-  while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
-  while (d.getFullYear() === Number(year)) {
-    out.push(formatLocalIso(d));
-    d.setDate(d.getDate() + 7);
-  }
-  return out;
-}
-
-// 모바일 헤더용 월~일 범위 문자열 ('2026-12-13' -> '12.07 ~ 12.13')
-function formatMonToSunRange(sundayIso) {
-  const sun = parseLocalIso(sundayIso);
-  const mon = new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() - 6);
-  const f = (dt) => `${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')}`;
-  return `${f(mon)} ~ ${f(sun)}`;
-}
 
   const yearSundays = useMemo(() => getSundaysOfYear(selectedYear), [selectedYear]);
   const isThisWeek = selectedDate === thisWeekSunday;
@@ -1468,10 +1466,77 @@ function formatMonToSunRange(sundayIso) {
     return lines.join('\n');
   };
 
+  // 2주 이상 연속 결석 심방 요망 원아 자동 추출
+  const pastoralCareAlerts = useMemo(() => {
+    const pastSundays = yearSundays.filter((d) => d <= selectedDate).slice(-4).reverse();
+    if (pastSundays.length < 2) return [];
+    const out = [];
+    (state.students || []).forEach((s) => {
+      if (!s || s.isGuest || s.active === false) return;
+      let streak = 0;
+      for (const dt of pastSundays) {
+        if (state.studentAtt?.[s.id]?.[dt] === 'A') streak++;
+        else break;
+      }
+      if (streak >= 2) {
+        const lastReason = state.absenceReasons?.[pastSundays[0]]?.[s.id];
+        out.push({
+          id: s.id,
+          name: s.name,
+          className: s.className,
+          teacher: s.teacher || '',
+          streak,
+          reason: lastReason ? `${lastReason.category}${lastReason.detail ? `(${lastReason.detail})` : ''}` : '사유 미입력'
+        });
+      }
+    });
+    return out.sort((a, b) => b.streak - a.streak || a.name.localeCompare(b.name, 'ko'));
+  }, [yearSundays, selectedDate, state.students, state.studentAtt, state.absenceReasons]);
+
+  const buildMonthlyReportText = () => {
+    const moPrefix = `${selectedYear}-${String(reportMonth).padStart(2, '0')}-`;
+    const moSundays = yearSundays.filter((iso) => iso.startsWith(moPrefix));
+    let totalSP = 0, totalSA = 0, totalTP = 0, totalOff = 0, totalSpec = 0, totalNew = 0;
+    const weekLines = moSundays.map((iso, idx) => {
+      const sP = state.students.filter((s) => state.studentAtt?.[s.id]?.[iso] === 'P').length;
+      const sA = state.students.filter((s) => state.studentAtt?.[s.id]?.[iso] === 'A').length;
+      const tP = state.teachers.filter((t) => state.teacherAtt?.[t.id]?.[iso] === 'P').length;
+      const rec = state.weeklyRecords?.[iso] || {};
+      const off = Number(rec.offering || 0);
+      const spec = (rec.specialOfferings || []).reduce((acc, x) => acc + Number(x.amount || 0), 0);
+      const nf = (rec.newFriends || []).length;
+      totalSP += sP; totalSA += sA; totalTP += tP; totalOff += off; totalSpec += spec; totalNew += nf;
+      return `- ${idx + 1}주차 (${formatShortDate(iso)}): 학생 ${sP}명(결석 ${sA}) · 교사 ${tP}명 · 주정 ${formatKRW(off)}${spec ? ` + 특별 ${formatKRW(spec)}` : ''}`;
+    });
+    const avgSP = moSundays.length ? Math.round(totalSP / moSundays.length) : 0;
+    const avgRate = (totalSP + totalSA) > 0 ? Math.round((totalSP / (totalSP + totalSA)) * 100) : 0;
+    const lines = [
+      `[${state.departmentName} ${selectedYear}년 ${reportMonth}월 월간 결산 보고서]`,
+      ``,
+      `1. 월간 출석 요약 (${moSundays.length}주)`,
+      `- 주평균 학생 출석: ${avgSP}명 (월 평균 출석률 ${avgRate}%)`,
+      `- 월 누적 출석: 학생 ${totalSP}명 / 교사 ${totalTP}명 / 새친구 ${totalNew}명`,
+      ``,
+      `2. 월간 헌금 결산`,
+      `- 주정헌금 합계: ${formatKRW(totalOff)}`,
+      `- 특별헌금 합계: ${formatKRW(totalSpec)}`,
+      `- 월 총 헌금액: ${formatKRW(totalOff + totalSpec)}`,
+      ``,
+      `3. 주차별 상세`,
+      ...weekLines
+    ];
+    if (pastoralCareAlerts.length > 0) {
+      lines.push(``, `4. 심방 요망 (2주 이상 연속 결석: ${pastoralCareAlerts.length}명)`);
+      pastoralCareAlerts.forEach((a) => lines.push(`- [${a.className}] ${a.name} (${a.streak}주 연속 결석 / ${a.reason})`));
+    }
+    return lines.join('\n');
+  };
+
   const handleCopyReport = async () => {
     try {
-      await navigator.clipboard.writeText(buildWeeklyReportText());
-      showToast('주간 유치부 일지가 복사되었습니다.');
+      const txt = reportScope === 'monthly' ? buildMonthlyReportText() : buildWeeklyReportText();
+      await navigator.clipboard.writeText(txt);
+      showToast(reportScope === 'monthly' ? `${reportMonth}월 월간 결산 보고서가 복사되었습니다.` : '주간 유치부 일지가 복사되었습니다.');
     } catch (_) {
       showToast('복사에 실패했습니다.');
     }
@@ -1645,7 +1710,7 @@ function formatMonToSunRange(sundayIso) {
         colorScheme: isDark ? 'dark' : 'light',
         fontFamily: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif"
       }}
-      className={`w-full h-[100dvh] flex flex-col overflow-hidden relative select-none break-keep ${ui.canvas}`}
+      className={`w-full max-w-full h-[100dvh] flex flex-col overflow-x-hidden overflow-y-hidden relative select-none break-keep ${ui.canvas}`}
     >
       <style>{`
         .att-tabular { font-variant-numeric: tabular-nums; }
@@ -1654,6 +1719,7 @@ function formatMonToSunRange(sundayIso) {
         }
         @media print {
           @page { size: A4 portrait; margin: 12mm; }
+          html, body, #root { position: static !important; overflow: visible !important; height: auto !important; }
           body > *:not(#att-print-root) { display: none !important; }
           #att-print-root { display: block !important; background: #FFFFFF !important; color: #111827 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
@@ -1674,9 +1740,9 @@ function formatMonToSunRange(sundayIso) {
       {/* ===================================================================== */}
       {/* 1. 슬림 통합 상단 헤더 (48px 높이로 콘텐츠 가시 면적 극대화)             */}
       {/* ===================================================================== */}
-      <header className={`shrink-0 px-2.5 sm:px-4 py-1.5 border-b ${ui.header} backdrop-blur-md z-30`}>
-        <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
+      <header className={`shrink-0 px-2.5 sm:px-4 py-1.5 border-b ${ui.header} backdrop-blur-md z-30 w-full max-w-full overflow-hidden`}>
+        <div className="max-w-[1440px] w-full mx-auto flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 flex-1">
             <button type="button" onClick={handleGoBack} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="뒤로가기">
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -1684,49 +1750,50 @@ function formatMonToSunRange(sundayIso) {
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className={`text-[14px] sm:text-[15px] font-black tracking-tight truncate ${ui.textMain}`}>{state.departmentName}</h1>
-              <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))} className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold border outline-none cursor-pointer ${ui.input}`}>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <h1 className={`text-[13.5px] sm:text-[15px] font-black tracking-tight truncate ${ui.textMain}`}>{state.departmentName}</h1>
+              <select value={selectedYear} onChange={(e) => setSelectedYear(Number(e.target.value))} className={`px-1 sm:px-1.5 py-0.5 rounded-md text-[10.5px] sm:text-[11px] font-mono font-bold border outline-none cursor-pointer shrink-0 ${ui.input}`}>
                 {[2025, 2026, 2027, 2028].map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
             </div>
           </div>
-          <button
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
               type="button"
               onClick={() => setMobileHubOpen(true)}
-              className={`h-8 px-2.5 rounded-lg text-[11.5px] font-extrabold border inline-flex items-center gap-1.5 cursor-pointer transition-transform active:scale-95 ${
+              className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11px] sm:text-[11.5px] font-extrabold border inline-flex items-center gap-1 cursor-pointer transition-transform active:scale-95 ${
                 isDark
                   ? 'bg-white text-slate-950 border-white'
                   : 'bg-[#111827] text-white border-[#111827]'
               }`}
+              title="모바일 현장뷰"
             >
               <Smartphone className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">모바일 현장뷰</span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             </button>
-
             <button
               type="button"
               onClick={() => setActiveTab('register')}
-              className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+              className={`hidden sm:inline-flex h-8 px-2.5 rounded-lg text-[11.5px] font-bold border items-center gap-1 cursor-pointer ${
                 activeTab === 'register' ? ui.pillActive : ui.ghostBtn
               }`}
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">신규 등록</span>
+              <span>신규 등록</span>
             </button>
-          <div className="flex items-center gap-1 shrink-0">
-            <button type="button" onClick={toggleLargeFont} className={`h-8 px-2 rounded-lg text-[11px] font-bold border cursor-pointer ${largeFont ? (isDark ? 'bg-white text-slate-900 border-white' : 'bg-slate-900 text-white border-slate-900') : ui.ghostBtn}`} title="글자 크게 보기">
-              {largeFont ? '큰글씨' : '가+'}
+            <button type="button" onClick={toggleLargeFont} className={`h-8 px-2 rounded-lg text-[10.5px] sm:text-[11px] font-bold border cursor-pointer ${largeFont ? (isDark ? 'bg-white text-slate-900 border-white' : 'bg-slate-900 text-white border-slate-900') : ui.ghostBtn}`} title="글자 크게 보기">
+              {largeFont ? '큰' : '가+'}
             </button>
-            <button type="button" onClick={() => setShowRosterModal(true)} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
+            <button type="button" onClick={() => setShowRosterModal(true)} className={`h-8 px-2 sm:px-2.5 rounded-lg text-[11.5px] font-bold border flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`} title="명단·설정">
               <Edit3 className="w-3.5 h-3.5" /><span className="hidden sm:inline">명단·설정</span>
             </button>
             <button type="button" onClick={handleExportCsv} className={`hidden md:inline-flex h-8 px-2.5 rounded-lg text-[11.5px] font-bold border items-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
               <Download className="w-3.5 h-3.5" /> 엑셀
             </button>
-            <button type="button" onClick={() => window.print()} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1 cursor-pointer ${ui.accentBtn}`}>
-              <Printer className="w-3.5 h-3.5" /><span className="hidden sm:inline">일지 인쇄</span>
+            <button type="button" onClick={() => window.print()} className={`hidden sm:flex h-8 px-2.5 rounded-lg text-[11.5px] font-bold items-center gap-1 cursor-pointer ${ui.accentBtn}`}>
+              <Printer className="w-3.5 h-3.5" /><span>일지 인쇄</span>
             </button>
           </div>
         </div>
@@ -1761,31 +1828,30 @@ function formatMonToSunRange(sundayIso) {
       {/* ===================================================================== */}
       {/* 3. 메인 스크롤 콘텐츠 뷰포트 (컴팩트 호흡 패딩)                          */}
       {/* ===================================================================== */}
-      <main className="flex-1 overflow-y-auto px-2.5 sm:px-4 py-2.5 sm:py-3 pb-20 md:pb-6 hide-scrollbar">
-        <div className="max-w-[1440px] mx-auto space-y-2.5 sm:space-y-3">
+      <main className="flex-1 w-full max-w-full overflow-y-auto overflow-x-hidden px-2.5 sm:px-4 py-2.5 sm:py-3 pb-20 md:pb-6 hide-scrollbar">
+        <div className="max-w-[1440px] w-full min-w-0 mx-auto space-y-2.5 sm:space-y-3">
           {/* ================================================================= */}
           {/* TAB 1: 주간 출결 (통합 1박스 커맨드바 + 고밀도 1-Tap 출결 카드)      */}
           {/* ================================================================= */}
           {activeTab === 'weekly' && (
             <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
               {/* 좌측 메인 출결 영역 (8컬럼) */}
-              <div className="xl:col-span-8 space-y-2.5">
+              <div className="xl:col-span-8 space-y-2.5 min-w-0 w-full">
                 {/* 통합 1-BOX 컨트롤 헤더 (기존 2박스 -> 1박스 압축, 세로 공간 90px 절약!) */}
                 <div className={`p-2.5 rounded-xl border ${ui.card} space-y-2`}>
-                  {/* Row 1: 주일 선택 + 당일 실시간 핵심 지표 칩 */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1 flex-1 sm:flex-initial">
-                      <div className="flex items-center gap-1 flex-1 sm:flex-initial">
+                  {/* Row 1: 주일 선택 + 당일 실시간 핵심 지표 칩 (모바일 좌우 오버플로우 ZERO) */}
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 min-w-0 w-full">
+                    <div className="flex items-center gap-1 w-full sm:w-auto min-w-0">
                       <button type="button" onClick={() => shiftSunday(-1)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="지난 주일">
                         <ChevronLeft className="w-4 h-4" />
                       </button>
-                      <select value={selectedDate} onChange={(e) => handleSelectDate(e.target.value)} className={`flex-1 sm:flex-initial px-2.5 h-8 rounded-lg text-[12.5px] font-black font-mono border outline-none cursor-pointer ${ui.input}`}>
+                      <select value={selectedDate} onChange={(e) => handleSelectDate(e.target.value)} className={`flex-1 min-w-0 w-full sm:w-auto px-2 h-8 rounded-lg text-[12px] sm:text-[12.5px] font-black font-mono border outline-none cursor-pointer truncate ${ui.input}`}>
                         {yearSundays.map((iso) => {
                           const w = analytics.weekMap[iso];
                           const isCur = iso === thisWeekSunday;
                           return (
                             <option key={iso} value={iso}>
-                              {iso} ({Number(iso.slice(5, 7))}월 {Number(iso.slice(8, 10))}일){isCur ? ' · 이번 주' : ''}{w?.hasData ? ` · ${w.sP}명` : ''}
+                              {iso} ({Number(iso.slice(5, 7))}/{Number(iso.slice(8, 10))}){isCur ? ' · 이번 주' : ''}{w?.hasData ? ` · ${w.sP}명` : ''}
                             </option>
                           );
                         })}
@@ -1796,24 +1862,11 @@ function formatMonToSunRange(sundayIso) {
                       <button
                         type="button"
                         onClick={jumpToThisWeek}
-                        className={`h-8 px-2.5 rounded-lg text-[11.5px] font-black border shrink-0 cursor-pointer ${
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-black border shrink-0 cursor-pointer ${
                           isThisWeek ? ui.accentBtn + ' border-transparent' : ui.ghostBtn
                         }`}
                       >
                         금주
-                      </button>
-                    </div>
-                      <button type="button" onClick={() => shiftSunday(-1)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="지난 주일">
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <select value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className={`flex-1 sm:flex-initial px-2.5 h-8 rounded-lg text-[12.5px] font-black font-mono border outline-none cursor-pointer ${ui.input}`}>
-                        {yearSundays.map((iso) => {
-                          const w = analytics.weekMap[iso];
-                          return <option key={iso} value={iso}>{iso} ({Number(iso.slice(5, 7))}월 {Number(iso.slice(8, 10))}일){w?.hasData ? ` · ${w.sP}명` : ''}</option>;
-                        })}
-                      </select>
-                      <button type="button" onClick={() => shiftSunday(1)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.ghostBtn}`} aria-label="다음 주일">
-                        <ChevronRight className="w-4 h-4" />
                       </button>
                     </div>
 
@@ -1843,7 +1896,7 @@ function formatMonToSunRange(sundayIso) {
                     </div>
 
                     {padRole === 'students' && (
-                      <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar flex-1 min-w-[200px]">
+                      <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar w-full sm:flex-1 min-w-0">
                         {['전체', ...state.classes].map((cls) => {
                           const act = classFilter === cls;
                           const cs = analytics.classStats.find((x) => x.className === cls);
@@ -2725,14 +2778,52 @@ function formatMonToSunRange(sundayIso) {
       {typeof document !== 'undefined' &&
         createPortal(
           <div id="att-print-root" className="hidden p-4 font-sans text-slate-900">
-            <div style={{ borderBottom: '2px solid #111827', paddingBottom: 10, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            <div style={{ borderBottom: '2px solid #111827', paddingBottom: 12, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12 }}>
               <div>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>{state.departmentName}</div>
-                <div style={{ fontSize: 22, fontWeight: 900 }}>유치부 주간 일지</div>
+                <div style={{ fontSize: 22, fontWeight: 900 }}>
+                  {reportScope === 'monthly' ? `${selectedYear}년 ${reportMonth}월 월간 결산 보고서` : '유치부 주간 일지'}
+                </div>
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#334155', marginTop: 4 }}>
+                  {reportScope === 'monthly' ? `기준 기간: ${selectedYear}년 ${reportMonth}월` : `예배 일자: ${formatKoreanDate(selectedDate)}`}
+                </div>
               </div>
-              <div style={{ fontSize: 14, fontWeight: 800 }}>{formatKoreanDate(selectedDate)}</div>
+              <table style={{ borderCollapse: 'collapse', fontSize: 11, textAlign: 'center' }}>
+                <thead>
+                  <tr>
+                    <th style={{ border: '1px solid #334155', padding: '3px 10px', background: '#F8FAFC' }}>작성</th>
+                    <th style={{ border: '1px solid #334155', padding: '3px 10px', background: '#F8FAFC' }}>부감</th>
+                    <th style={{ border: '1px solid #334155', padding: '3px 10px', background: '#F8FAFC' }}>부장</th>
+                    <th style={{ border: '1px solid #334155', padding: '3px 10px', background: '#F8FAFC' }}>교역자</th>
+                    <th style={{ border: '1px solid #334155', padding: '3px 10px', background: '#F8FAFC' }}>담임목사</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td style={{ border: '1px solid #334155', height: 34, width: 52 }} />
+                    <td style={{ border: '1px solid #334155', height: 34, width: 52 }} />
+                    <td style={{ border: '1px solid #334155', height: 34, width: 52 }} />
+                    <td style={{ border: '1px solid #334155', height: 34, width: 52 }} />
+                    <td style={{ border: '1px solid #334155', height: 34, width: 52 }} />
+                  </tr>
+                </tbody>
+              </table>
             </div>
-            <pre style={{ fontFamily: 'inherit', whiteSpace: 'pre-wrap', fontSize: 13.5, lineHeight: 1.8 }}>{buildWeeklyReportText()}</pre>
+            <pre style={{ fontFamily: 'inherit', whiteSpace: 'pre-wrap', fontSize: 13.5, lineHeight: 1.85 }}>
+              {reportScope === 'monthly' ? buildMonthlyReportText() : buildWeeklyReportText()}
+            </pre>
+            {reportScope === 'weekly' && pastoralCareAlerts.length > 0 && (
+              <div style={{ marginTop: 18, padding: 12, border: '1px solid #FCA5A5', background: '#FEF2F2', borderRadius: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 900, color: '#991B1B', marginBottom: 6 }}>
+                  [심방 요망] 2주 이상 연속 결석 어린이 ({pastoralCareAlerts.length}명)
+                </div>
+                {pastoralCareAlerts.map((a) => (
+                  <div key={a.id} style={{ fontSize: 12, lineHeight: 1.65 }}>
+                    • [{a.className}] <b>{a.name}</b> — {a.streak}주 연속 결석 ({a.reason}) {a.teacher ? `/ 담임: ${a.teacher}` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>,
           document.body
         )}

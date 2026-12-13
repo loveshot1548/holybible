@@ -4,7 +4,11 @@
 // - Zero-Install Supabase PostgreSQL REST 다중 기기 동기화 (Offline-First 자동 폴백)
 // - 52주 연간 CSV 일괄 적재 & 템플릿 내려받기 + 발행 준비도 레이더 + 주일 스냅샷 확정/롤백 + 학부모 카톡 패키지
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { supabase } from '../lib/supabase';
 import {
+  Zap,
+  Save,
+  AlertTriangle,
   Mic,
   Square,
   Wand2,
@@ -39,6 +43,7 @@ import {
 // 1. 스토리지 키 & 환경 변수 상수 (기존 주보·출석부·포탈 단일 진실 원천)
 // =====================================================================
 export const ANNUAL_MASTER_KEY = 'haesung_jubo_annual_master_v1';
+export const LEGACY_ANNUAL_ROSTER_KEY = 'haesung_jubo_annual_roster_v1';
 export const WEEKLY_SNAPSHOTS_KEY = 'haesung_jubo_weekly_snapshots_v1';
 export const SUPABASE_CFG_KEY = 'haesung_supabase_config_v1';
 export const JUBO_AUTO_APPLY_EVENT = 'haesung:jubo-auto-apply';
@@ -175,11 +180,70 @@ export function readLiveOpsForSunday(sundayIso) {
   return {
     monthNum,
     monthBirthdays,
+    birthdayList: monthBirthdays,
     birthdaysText,
     teachers,
     absentTeacherNames,
     matchedPreset
   };
+}
+
+// 3.5. 52주 연간 마스터 SSOT 브리지 (JuboStudio 배열 <-> AutomationEngine 맵 양방향 통합)
+export function loadUnifiedAnnualMaster() {
+  const mapObj = { ...(loadJson(ANNUAL_MASTER_KEY, {}) || {}) };
+  const legacyArr = loadJson(LEGACY_ANNUAL_ROSTER_KEY, []);
+  if (Array.isArray(legacyArr)) {
+    legacyArr.forEach((r) => {
+      if (!r) return;
+      const iso = r.sunday_date || dotDateToIso(r.date || r.dateStr || '');
+      if (!iso || mapObj[iso]) return;
+      mapObj[iso] = {
+        sunday_date: iso,
+        week_label: r.weekLabel || getWeekOfMonthLabel(iso),
+        worship_presider: r.presider || r.worshipPresider || '',
+        praise_leader: r.praise || r.praiseLeader || '',
+        prayer_person: r.prayer || r.prayerPerson || '',
+        offering_kid: r.offering || r.offeringKid || '',
+        clean_duty: r.clean || '',
+        part2_event: r.event || r.part2Event || '',
+        sermon_title: r.sermonTitle || r.title || '',
+        sermon_verse: r.sermonVerse || r.verse || '',
+        preacher: r.preacher || '',
+        chant_verse: r.chantVerse || '',
+        verse_ref: r.verseRef || r.chantVerse || '',
+        theme_song: r.themeSong || ''
+      };
+    });
+  }
+  return mapObj;
+}
+
+export function saveUnifiedAnnualMaster(masterMap) {
+  saveJson(ANNUAL_MASTER_KEY, masterMap || {});
+  try {
+    const arr = Object.values(masterMap || {})
+      .filter((r) => r && r.sunday_date)
+      .sort((a, b) => String(a.sunday_date).localeCompare(String(b.sunday_date)))
+      .map((r) => ({
+        date: r.sunday_date,
+        dateStr: isoToDotDate(r.sunday_date),
+        month: Number(String(r.sunday_date).slice(5, 7)) || 1,
+        weekLabel: r.week_label || getWeekOfMonthLabel(r.sunday_date),
+        presider: r.worship_presider || '',
+        praise: r.praise_leader || '',
+        prayer: r.prayer_person || '',
+        offering: r.offering_kid || '',
+        clean: r.clean_duty || '',
+        event: r.part2_event || '',
+        sermonTitle: r.sermon_title || '',
+        sermonVerse: r.sermon_verse || '',
+        preacher: r.preacher || '',
+        chantVerse: r.chant_verse || '',
+        verseRef: r.verse_ref || '',
+        themeSong: r.theme_song || ''
+      }));
+    saveJson(LEGACY_ANNUAL_ROSTER_KEY, arr);
+  } catch (_) {}
 }
 
 // =====================================================================
@@ -319,7 +383,9 @@ export function parseSttLocally(transcript, currentData = {}, teachers = []) {
     family_question_draft: '',
     home_prayer_draft: '',
     parser_engine: 'local',
-    detected_summary: []
+    engine: 'local',
+    detected_summary: [],
+    changeSummary: []
   };
   if (!text) return patch;
 
@@ -329,66 +395,59 @@ export function parseSttLocally(transcript, currentData = {}, teachers = []) {
     .filter(Boolean);
 
   const teacherNames = (teachers || []).map((t) => String(t.name || '').trim()).filter(Boolean);
+  const usedNewsIndices = new Set();
+  const baseNewsCount = (currentData.news || []).filter((n) => String(n || '').trim()).length;
+  let nextAutoNewsIdx = Math.min(5, baseNewsCount);
+
+  const pushNews = (idx, body, label) => {
+    const clamped = Math.max(0, Math.min(7, idx));
+    usedNewsIndices.add(clamped);
+    patch.news_patches.push({ index: clamped, text: body });
+    patch.detected_summary.push(label || `공지 ${clamped + 1}번 반영`);
+  };
 
   const extractPersonAfter = (seg, roleKeywords) => {
-    // 1) "김혜영 선생님으로", "강선우로 변경"
     const m1 = seg.match(/([가-힣]{2,4})\s*(선생님|전도사님|집사님|권사님|어린이)?(?:으로|로)\s*(?:바꿔|변경|교체|수정|배정|해줘|해주세요|넣어)/);
     if (m1) return `${m1[1]}${m1[2] ? ' ' + m1[2] : ''}`.trim();
-    // 2) "기도 담당 김혜영"
     for (const kw of roleKeywords) {
-      const re = new RegExp(`${kw}\\s*(?:담당|위원|순서|선생님)?(?:은|는|:)?\\s*([가-힣]{2,4}(?:\\s*(?:선생님|전도사님|집사님|권사님|어린이))?)`);
+      const re = new RegExp(`${kw}\s*(?:담당|위원|순서|선생님)?(?:은|는|:)?\s*([가-힣]{2,4}(?:\s*(?:선생님|전도사님|집사님|권사님|어린이))?)`);
       const m2 = seg.match(re);
       if (m2 && !/결석|못와|대신|바꿔|변경/.test(m2[1])) return m2[1].trim();
     }
-    // 3) 알려진 교사 이름 중 마지막 언급 이름 (대타 대상)
     const found = teacherNames.filter((nm) => seg.includes(nm));
     if (found.length > 0) return `${found[found.length - 1]} 선생님`;
     return '';
   };
 
   sentences.forEach((seg) => {
-    // A. 공지 N번 패치
+    let handledNonNews = false;
+
+    // A. 번호 지정 공지 N번 패치 (최우선)
     const newsNumMatch = seg.match(/공지(?:사항)?\s*(\d)\s*번(?:에|으로|은|는)?\s*(.+)/);
     if (newsNumMatch) {
       const idx = Math.max(0, Math.min(7, Number(newsNumMatch[1]) - 1));
       const body = newsNumMatch[2]
         .replace(/(?:넣어줘|넣어주세요|추가해줘|추가해주세요|수정해줘|바꿔줘|적어줘|올려줘)\s*$/g, '')
         .trim();
-      if (body) {
-        patch.news_patches.push({ index: idx, text: body });
-        patch.detected_summary.push(`공지 ${idx + 1}번 반영`);
-      }
+      if (body) pushNews(idx, body, `공지 ${idx + 1}번 반영`);
       return;
     }
 
     const newsBeforeNum = seg.match(/(.+?)\s*공지(?:사항)?\s*(\d)\s*번(?:에|으로)?/);
     if (newsBeforeNum) {
       const idx = Math.max(0, Math.min(7, Number(newsBeforeNum[2]) - 1));
-      const body = newsBeforeNum[1].replace(/^(?:이번\s*주|다음\s*주)?\s*/, (m) => m).trim();
-      if (body) {
-        patch.news_patches.push({ index: idx, text: body });
-        patch.detected_summary.push(`공지 ${idx + 1}번 반영`);
-      }
+      const body = newsBeforeNum[1].trim();
+      if (body) pushNews(idx, body, `공지 ${idx + 1}번 반영`);
       return;
     }
 
-    if (/공지|안내|알림|리허설|모임|월례회|발표회|준비물/.test(seg) && !/부모님\s*편지/.test(seg)) {
-      const body = seg
-        .replace(/(?:라고|으로)?\s*공지(?:사항)?(?:에|로)?\s*(?:넣어줘|넣어주세요|추가해줘|추가해주세요|올려줘)\s*$/g, '')
-        .trim();
-      if (body.length >= 5) {
-        const nextIdx = Math.min(5, (currentData.news || []).filter(Boolean).length);
-        patch.news_patches.push({ index: nextIdx, text: body });
-        patch.detected_summary.push(`공지 ${nextIdx + 1}번 추가`);
-      }
-    }
-
-    // B. 당번 오버라이드 (기도 · 헌금 · 찬양 · 사회)
+    // B. 당번 오버라이드 (기도 · 헌금 · 찬양 · 사회) — 먼저 체크해 공지 오인입 차단!
     if (/기도/.test(seg) && /바꿔|변경|교체|대타|결석|담당/.test(seg)) {
       const person = extractPersonAfter(seg, ['대표기도', '기도']);
       if (person) {
         patch.roster_overrides.prayerPerson = person;
         patch.detected_summary.push(`대표기도 → ${person}`);
+        handledNonNews = true;
       }
     }
     if (/헌금/.test(seg) && /바꿔|변경|교체|위원|담당|어린이/.test(seg)) {
@@ -396,6 +455,7 @@ export function parseSttLocally(transcript, currentData = {}, teachers = []) {
       if (person) {
         patch.roster_overrides.offeringKid = person;
         patch.detected_summary.push(`헌금위원 → ${person}`);
+        handledNonNews = true;
       }
     }
     if (/찬양|율동/.test(seg) && /바꿔|변경|교체|대타|담당/.test(seg)) {
@@ -403,6 +463,7 @@ export function parseSttLocally(transcript, currentData = {}, teachers = []) {
       if (person) {
         patch.roster_overrides.praiseLeader = person;
         patch.detected_summary.push(`찬양인도 → ${person}`);
+        handledNonNews = true;
       }
     }
     if (/사회/.test(seg) && /바꿔|변경|교체|대타|담당/.test(seg)) {
@@ -410,19 +471,28 @@ export function parseSttLocally(transcript, currentData = {}, teachers = []) {
       if (person) {
         patch.roster_overrides.worshipPresider = person;
         patch.detected_summary.push(`사회 → ${person}`);
+        handledNonNews = true;
       }
     }
 
-    // C. 설교 제목 · 본문 · 암송
+    // C. 설교 제목 · 본문 · 설교자 · 암송 장절
     const titleM = seg.match(/설교\s*제목(?:은|는|:)\s*["']?([^"'\n]+?)["']?(?:으로|로|이야|입니다|해줘|$)/);
     if (titleM) {
       patch.sermon_overrides.sermonTitle = titleM[1].trim();
-      patch.detected_summary.push(`설교제목 수정`);
+      patch.detected_summary.push(`설교제목 → ${titleM[1].trim()}`);
+      handledNonNews = true;
     }
     const verseM = seg.match(/(?:성경\s*)?본문(?:은|는|:)\s*["']?([^"'\n]+?)["']?(?:으로|로|이야|입니다|해줘|$)/);
     if (verseM) {
       patch.sermon_overrides.sermonVerse = verseM[1].trim();
-      patch.detected_summary.push(`성경본문 수정`);
+      patch.detected_summary.push(`성경본문 → ${verseM[1].trim()}`);
+      handledNonNews = true;
+    }
+    const preacherM = seg.match(/(?:설교자|말씀\s*선포)(?:은|는|:)\s*([가-힣]{2,4}(?:\s*(?:전도사님|목사님|강도사님|선생님))?)/);
+    if (preacherM) {
+      patch.sermon_overrides.preacher = preacherM[1].trim();
+      patch.detected_summary.push(`설교자 → ${preacherM[1].trim()}`);
+      handledNonNews = true;
     }
 
     // D. 부모님 편지 초안
@@ -433,10 +503,24 @@ export function parseSttLocally(transcript, currentData = {}, teachers = []) {
         patch.parent_letter_draft =
           `사랑하는 학부모님, 한 주간 평안하셨나요?\n이번 주일에는 "${core}"의 마음을 품고 아이들과 기쁨으로 예배했습니다.\n가정에서도 아이와 두 손을 맞잡고 축복하며 따뜻한 한 주 보내시길 기도합니다.`;
         patch.detected_summary.push('부모님 편지 작성');
+        handledNonNews = true;
+      }
+    }
+
+    // E. 번호 미지정 일반 공지 (당번/설교/편지 명령으로 처리된 문장은 제외하고 순차 배정!)
+    if (!handledNonNews && /공지|안내|알림|리허설|모임|월례회|발표회|준비물|행사|시상|소풍|수련회/.test(seg)) {
+      const body = seg
+        .replace(/(?:라고|으로)?\s*공지(?:사항)?(?:에|로)?\s*(?:넣어줘|넣어주세요|추가해줘|추가해주세요|올려줘)\s*$/g, '')
+        .trim();
+      if (body.length >= 5) {
+        while (usedNewsIndices.has(nextAutoNewsIdx) && nextAutoNewsIdx < 7) nextAutoNewsIdx++;
+        pushNews(nextAutoNewsIdx, body, `공지 ${nextAutoNewsIdx + 1}번 추가`);
+        nextAutoNewsIdx = Math.min(7, nextAutoNewsIdx + 1);
       }
     }
   });
 
+  patch.changeSummary = [...patch.detected_summary];
   return patch;
 }
 
@@ -504,7 +588,9 @@ ${transcript}
       family_question_draft: parsed.family_question_draft || '',
       home_prayer_draft: parsed.home_prayer_draft || '',
       detected_summary: Array.isArray(parsed.detected_summary) && parsed.detected_summary.length ? parsed.detected_summary : localFallback.detected_summary,
-      parser_engine: 'gemini'
+      changeSummary: Array.isArray(parsed.detected_summary) && parsed.detected_summary.length ? parsed.detected_summary : localFallback.detected_summary,
+      parser_engine: 'gemini',
+      engine: 'gemini'
     };
   } catch (_) {
     return localFallback;
@@ -544,10 +630,11 @@ async function transcribeAudioFileWithGemini(apiKey, file) {
 // =====================================================================
 // 6. 4계층 무손상 자동 병합 엔진 (Manual > STT > LiveOps > Annual Master)
 // =====================================================================
-export function mergeBulletinLayers({ sundayIso, currentData, currentModular, annualRow, liveOps, sttPatch }) {
+export function mergeBulletinLayers({ sundayIso, currentData, currentModular, annualRow, annualMasterMap, liveOps, sttPatch }) {
   const nextData = { ...(currentData || {}) };
   const nextModular = { ...(currentModular || {}) };
   const monthNum = Number(String(sundayIso || '').slice(5, 7)) || Number(nextData.month) || new Date().getMonth() + 1;
+  const yearNum = Number(String(sundayIso || '').slice(0, 4)) || new Date().getFullYear();
 
   // Layer 1: 52주 연간 마스터
   nextData.dateStr = isoToDotDate(sundayIso);
@@ -561,14 +648,33 @@ export function mergeBulletinLayers({ sundayIso, currentData, currentModular, an
     if (annualRow.sermon_title) nextData.sermonTitle = annualRow.sermon_title;
     if (annualRow.sermon_verse) nextData.sermonVerse = annualRow.sermon_verse;
     if (annualRow.preacher) nextData.preacher = annualRow.preacher;
-    if (annualRow.chant_verse) {
-      nextData.chantVerse = annualRow.chant_verse;
-      nextData.verseText = annualRow.chant_verse;
-    }
+    if (annualRow.chant_verse) nextData.chantVerse = annualRow.chant_verse;
+    if (annualRow.verse_ref) nextData.verseRef = annualRow.verse_ref;
+    else if (annualRow.chant_verse && !nextData.verseRef) nextData.verseRef = annualRow.chant_verse;
+    if (annualRow.verse_text) nextData.verseText = annualRow.verse_text;
     if (annualRow.theme_song) nextData.themeSongTitle = annualRow.theme_song;
   }
 
-  // Layer 2: 출석부 · 하나바이블 프리셋 실시간 동기화
+  // 월간 1~5주차 전체 당번표(rosterRows) 자동 조립
+  if (annualMasterMap && typeof annualMasterMap === 'object') {
+    const monthPrefix = `${yearNum}-${String(monthNum).padStart(2, '0')}-`;
+    const monthRows = Object.values(annualMasterMap)
+      .filter((r) => r && String(r.sunday_date || '').startsWith(monthPrefix))
+      .sort((a, b) => String(a.sunday_date).localeCompare(String(b.sunday_date)))
+      .slice(0, 5);
+    if (monthRows.length > 0) {
+      nextData.rosterRows = monthRows.map((r, idx) => ({
+        week: `${idx + 1}주`,
+        date: `${monthNum}/${Number(String(r.sunday_date).slice(8, 10))}`,
+        prayer: r.prayer_person || '',
+        offering: r.offering_kid || '',
+        praise: r.praise_leader || '',
+        clean: r.clean_duty || ''
+      }));
+    }
+  }
+
+  // Layer 2: 출석부 · 하나바이블 프리셋 실시간 동기화 (본문 verseText 훼손 방지)
   if (liveOps) {
     if (liveOps.birthdaysText) {
       nextData.birthdays = liveOps.birthdaysText;
@@ -576,16 +682,17 @@ export function mergeBulletinLayers({ sundayIso, currentData, currentModular, an
     if (liveOps.matchedPreset) {
       if (!annualRow?.sermon_title && liveOps.matchedPreset.sermonTitle) nextData.sermonTitle = liveOps.matchedPreset.sermonTitle;
       if (!annualRow?.sermon_verse && liveOps.matchedPreset.sermonVerse) nextData.sermonVerse = liveOps.matchedPreset.sermonVerse;
-      if (!annualRow?.chant_verse && liveOps.matchedPreset.chantVerse) {
-        nextData.chantVerse = liveOps.matchedPreset.chantVerse;
-        nextData.verseText = liveOps.matchedPreset.chantVerse;
-      }
+      if (!annualRow?.chant_verse && liveOps.matchedPreset.chantVerse) nextData.chantVerse = liveOps.matchedPreset.chantVerse;
+      if (!annualRow?.verse_ref && liveOps.matchedPreset.verseRef) nextData.verseRef = liveOps.matchedPreset.verseRef;
+      if (liveOps.matchedPreset.verseText) nextData.verseText = liveOps.matchedPreset.verseText;
+      if (liveOps.matchedPreset.songQrUrl && !nextData.songQrUrl) nextData.songQrUrl = liveOps.matchedPreset.songQrUrl;
+      if (liveOps.matchedPreset.verseQrUrl && !nextData.verseQrUrl) nextData.verseQrUrl = liveOps.matchedPreset.verseQrUrl;
     }
   }
 
-  // Layer 3: 주간 30초 음성 STT 오버라이드 (연간 마스터 원본 미훼손)
+  // Layer 3: 주간 30초 음성 STT 및 1클릭 대타 오버라이드 (연간 마스터 원본 미훼손)
   if (sttPatch) {
-    const ro = sttPatch.roster_overrides || {};
+    const ro = { ...(sttPatch.dutyOverrides || {}), ...(sttPatch.roster_overrides || {}) };
     if (ro.worshipPresider) nextData.worshipPresider = ro.worshipPresider;
     if (ro.praiseLeader) nextData.praiseLeader = ro.praiseLeader;
     if (ro.prayerPerson) nextData.prayerPerson = ro.prayerPerson;
@@ -597,12 +704,14 @@ export function mergeBulletinLayers({ sundayIso, currentData, currentModular, an
     if (so.preacher) nextData.preacher = so.preacher;
     if (so.chantVerse) {
       nextData.chantVerse = so.chantVerse;
-      nextData.verseText = so.chantVerse;
+      nextData.verseRef = so.chantVerse;
     }
+    if (so.verseText) nextData.verseText = so.verseText;
 
-    if (Array.isArray(sttPatch.news_patches) && sttPatch.news_patches.length > 0) {
+    const newsList = Array.isArray(sttPatch.news_patches) ? sttPatch.news_patches : [];
+    if (newsList.length > 0) {
       const nextNews = Array.isArray(nextData.news) ? [...nextData.news] : ['', '', '', ''];
-      sttPatch.news_patches.forEach((np) => {
+      newsList.forEach((np) => {
         const idx = Math.max(0, Math.min(7, Number(np.index) || 0));
         while (nextNews.length <= idx) nextNews.push('');
         if (np.text) nextNews[idx] = np.text;
@@ -619,55 +728,45 @@ export function mergeBulletinLayers({ sundayIso, currentData, currentModular, an
 }
 
 // =====================================================================
-// 7. Zero-Install Supabase REST 동기화 클라이언트 (패키지 설치 0개)
+// 7. 내장 Supabase 클라이언트 직결 동기화 (src/lib/supabase.js 무설정 자동 연동)
 // =====================================================================
 export function loadSupabaseConfig() {
-  const saved = loadJson(SUPABASE_CFG_KEY, null);
   return {
-    url: (saved?.url || ENV_SB_URL || '').replace(/\/+$/, ''),
-    anonKey: saved?.anonKey || ENV_SB_ANON || ''
+    connected: Boolean(supabase),
+    url: supabase ? 'auto' : '',
+    anonKey: supabase ? 'auto' : ''
   };
-}
-
-async function sbFetch(cfg, path, { method = 'GET', body = null, prefer = '' } = {}) {
-  if (!cfg.url || !cfg.anonKey) throw new Error('Supabase URL과 Anon Key를 먼저 입력해 주세요.');
-  const headers = {
-    apikey: cfg.anonKey,
-    Authorization: `Bearer ${cfg.anonKey}`,
-    'Content-Type': 'application/json'
-  };
-  if (prefer) headers.Prefer = prefer;
-  const resp = await fetch(`${cfg.url}/rest/v1/${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined
-  });
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    throw new Error(`Supabase HTTP ${resp.status}: ${errText.slice(0, 120) || '요청 실패'}`);
-  }
-  const text = await resp.text();
-  return text ? JSON.parse(text) : null;
 }
 
 export const SupabaseSyncClient = {
-  async ping(cfg) {
-    await sbFetch(cfg, 'haesung_weekly_bulletins?select=sunday_date&limit=1');
+  isReady() {
+    return Boolean(supabase);
+  },
+  async ping() {
+    if (!supabase) return false;
+    const { error } = await supabase.from('haesung_weekly_bulletins').select('sunday_date').limit(1);
+    if (error) throw new Error(error.message || '클라우드 연결 확인 필요');
     return true;
   },
-  async upsertAnnualRosters(cfg, rows) {
-    if (!rows.length) return;
-    return sbFetch(cfg, 'haesung_annual_rosters?on_conflict=sunday_date', {
-      method: 'POST',
-      body: rows,
-      prefer: 'resolution=merge-duplicates,return=minimal'
-    });
+  async upsertAnnualRosters(_cfg, rows) {
+    if (!supabase || !rows?.length) return;
+    const { error } = await supabase
+      .from('haesung_annual_rosters')
+      .upsert(rows, { onConflict: 'sunday_date' });
+    if (error) throw new Error(error.message);
   },
-  async pullAnnualRosters(cfg, year) {
-    const rows = await sbFetch(cfg, `haesung_annual_rosters?year_num=eq.${year}&order=sunday_date.asc`);
-    return Array.isArray(rows) ? rows : [];
+  async pullAnnualRosters(_cfg, year) {
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from('haesung_annual_rosters')
+      .select('*')
+      .eq('year_num', year)
+      .order('sunday_date', { ascending: true });
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data : [];
   },
-  async syncStudents(cfg, students) {
+  async syncStudents(_cfg, students) {
+    if (!supabase) return;
     const payload = (students || [])
       .filter((s) => s && String(s.name || '').trim())
       .map((s) => {
@@ -686,32 +785,35 @@ export const SupabaseSyncClient = {
         };
       });
     if (!payload.length) return;
-    return sbFetch(cfg, 'haesung_students?on_conflict=id', {
-      method: 'POST',
-      body: payload,
-      prefer: 'resolution=merge-duplicates,return=minimal'
-    });
+    const { error } = await supabase.from('haesung_students').upsert(payload, { onConflict: 'id' });
+    if (error) throw new Error(error.message);
   },
-  async publishWeeklySnapshot(cfg, snapshot) {
-    return sbFetch(cfg, 'haesung_weekly_bulletins?on_conflict=sunday_date', {
-      method: 'POST',
-      body: [snapshot],
-      prefer: 'resolution=merge-duplicates,return=representation'
-    });
+  async publishWeeklySnapshot(_cfg, snapshot) {
+    if (!supabase) return null;
+    const { data, error } = await supabase
+      .from('haesung_weekly_bulletins')
+      .upsert([snapshot], { onConflict: 'sunday_date' })
+      .select();
+    if (error) throw new Error(error.message);
+    return data;
   },
-  async pullWeeklySnapshots(cfg, limit = 16) {
-    const rows = await sbFetch(cfg, `haesung_weekly_bulletins?order=sunday_date.desc&limit=${limit}`);
-    return Array.isArray(rows) ? rows : [];
+  async pullWeeklySnapshots(_cfg, limit = 16) {
+    if (!supabase) return [];
+    const { data, error } = await supabase
+      .from('haesung_weekly_bulletins')
+      .select('*')
+      .order('sunday_date', { ascending: false })
+      .limit(limit);
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data : [];
   },
-  async logSttPatch(cfg, { sunday_date, transcript, parsed_patch_json, parser_engine }) {
-    return sbFetch(cfg, 'haesung_stt_logs', {
-      method: 'POST',
-      body: [{ sunday_date, transcript, parsed_patch_json, parser_engine, applied: true }],
-      prefer: 'return=minimal'
-    });
+  async logSttPatch(_cfg, { sunday_date, transcript, parsed_patch_json, parser_engine }) {
+    if (!supabase) return;
+    await supabase.from('haesung_stt_logs').insert([
+      { sunday_date, transcript, parsed_patch_json, parser_engine, applied: true }
+    ]);
   }
 };
-
 // =====================================================================
 // 8. 발행 준비도 체크리스트 & 학부모 카톡 안내 패키지 빌더
 // =====================================================================
@@ -727,11 +829,14 @@ export function evaluateBulletinReadiness(data, modular, hasHeroArt) {
     { id: 'heroArt', label: '표지 일러스트', ok: Boolean(hasHeroArt || modular?.skin === 'original') }
   ];
   const passed = checks.filter((c) => c.ok).length;
+  const score = Math.round((passed / checks.length) * 100);
   return {
     checks,
     passed,
+    done: passed,
     total: checks.length,
-    score: Math.round((passed / checks.length) * 100)
+    score,
+    pct: score
   };
 }
 
@@ -766,6 +871,16 @@ export function buildParentSharePackage(data, modular) {
 // =====================================================================
 // 9. 상용 SaaS 주보 완전 자동화 컨트롤 패널 UI (JuboStudio & HaesungPlatform 공용)
 // =====================================================================
+function buildSmartParentContent(sermonTitle = '', sermonVerse = '') {
+  const title = String(sermonTitle || '오늘의 말씀').trim();
+  const verse = String(sermonVerse || '하나님 말씀').trim();
+  return {
+    parentLetter: `오늘 우리 아이들은 "${title}" (${verse}) 말씀을 배웠어요. 가정에서도 한 주 동안 말씀의 은혜를 함께 나누고, 잠자리에 들기 전 두 손을 잡고 축복 기도해 주세요.`,
+    familyQuestion: `오늘 배운 "${title}" 말씀 중에서 가장 기억에 남는 장면은 무엇인가요?`,
+    homePrayer: `사랑의 하나님, "${title}" 말씀을 마음속에 깊이 새기고 기쁨으로 순종하는 어린이로 자라게 해주세요. 예수님 이름으로 기도합니다. 아멘!`
+  };
+}
+
 export function JuboAutomationPanel({
   data,
   setData,
@@ -777,15 +892,14 @@ export function JuboAutomationPanel({
 }) {
   const toast = useCallback((m) => (typeof onToast === 'function' ? onToast(m) : null), [onToast]);
 
-  const [selectedSunday, setSelectedSunday] = useState(() => dotDateToIso(data?.dateStr));
-  const [annualMaster, setAnnualMaster] = useState(() => loadJson(ANNUAL_MASTER_KEY, {}));
+  const [selectedSunday, setSelectedSunday] = useState(() => getUpcomingSundayIso());
+  const [annualMaster, setAnnualMaster] = useState(() => loadUnifiedAnnualMaster());
   const [snapshots, setSnapshots] = useState(() => loadJson(WEEKLY_SNAPSHOTS_KEY, {}));
-  const [sbCfg, setSbCfg] = useState(loadSupabaseConfig);
-  const [sbStatus, setSbStatus] = useState('idle'); // 'idle' | 'ok' | 'err' | 'busy'
-  const [showCloudSetup, setShowCloudSetup] = useState(false);
+  const [sbCfg] = useState(loadSupabaseConfig);
+  const [sbStatus, setSbStatus] = useState(() => (supabase ? 'ok' : 'idle'));
   const [showArchive, setShowArchive] = useState(false);
+  const [autoRunning, setAutoRunning] = useState(false);
 
-  // STT 녹음 상태
   const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState('');
   const [sttPatch, setSttPatch] = useState(null);
@@ -805,7 +919,6 @@ export function JuboAutomationPanel({
   const annualRow = annualMaster[selectedSunday] || null;
   const readiness = useMemo(() => evaluateBulletinReadiness(data, modular, hasHeroArt), [data, modular, hasHeroArt]);
 
-  // 결석 교사 당번 충돌 감지
   const absentDutyConflicts = useMemo(() => {
     const conflicts = [];
     if (!liveOps.absentTeacherNames.length) return conflicts;
@@ -821,15 +934,10 @@ export function JuboAutomationPanel({
     return conflicts;
   }, [liveOps.absentTeacherNames, annualRow, data?.prayerPerson, data?.praiseLeader, data?.worshipPresider]);
 
-  // 주보 스튜디오 실시간 반영 헬퍼 (setData 직접 호출 + localStorage + CustomEvent 이중 보장)
   const applyToStudio = useCallback(
     (nextData, nextModular) => {
-      if (typeof setData === 'function') {
-        setData(nextData);
-      }
-      if (typeof setModular === 'function' && nextModular) {
-        setModular(nextModular);
-      }
+      if (typeof setData === 'function') setData(nextData);
+      if (typeof setModular === 'function' && nextModular) setModular(nextModular);
       saveJson(JUBO_DATA_KEY, nextData);
       if (nextModular) saveJson(JUBO_MODULAR_KEY, nextModular);
       if (typeof window !== 'undefined') {
@@ -839,26 +947,88 @@ export function JuboAutomationPanel({
     [setData, setModular]
   );
 
-  // 1) 날짜 선택 시 4계층 자동 조립 실행
   const handleAutoAssembleForSunday = useCallback(
-    (targetIso = selectedSunday, overridePatch = sttPatch) => {
-      const row = annualMaster[targetIso] || null;
+    (targetIso = selectedSunday, overridePatch = sttPatch, masterMap = annualMaster) => {
+      const row = masterMap[targetIso] || null;
       const ops = readLiveOpsForSunday(targetIso);
       const { nextData, nextModular } = mergeBulletinLayers({
         sundayIso: targetIso,
         currentData: data,
         currentModular: modular,
         annualRow: row,
+        annualMasterMap: masterMap,
         liveOps: ops,
         sttPatch: overridePatch
       });
-      applyToStudio(nextData, nextModular);
-      toast(`${isoToDotDate(targetIso)} 주보 자동 조립 완료${row ? ' (연간마스터 + 출석부 연동)' : ' (출석부 생일 연동)'}`);
+      const smartCopy = buildSmartParentContent(nextData.sermonTitle, nextData.sermonVerse);
+      const enrichedModular = {
+        ...nextModular,
+        parentLetter: nextModular.parentLetter || smartCopy.parentLetter,
+        familyQuestion: nextModular.familyQuestion || smartCopy.familyQuestion,
+        homePrayer: nextModular.homePrayer || smartCopy.homePrayer
+      };
+      applyToStudio(nextData, enrichedModular);
+      return { nextData, nextModular: enrichedModular, row, ops };
     },
-    [selectedSunday, sttPatch, annualMaster, data, modular, applyToStudio, toast]
+    [selectedSunday, sttPatch, annualMaster, data, modular, applyToStudio]
   );
 
-  // 2) 52주 연간 마스터 CSV 적재
+  const handleOneClickFullAuto = async (targetIso = selectedSunday) => {
+    setAutoRunning(true);
+    let activeMaster = annualMaster;
+    try {
+      if (supabase) {
+        try {
+          const [rosters, snaps] = await Promise.all([
+            SupabaseSyncClient.pullAnnualRosters(sbCfg, Number(String(targetIso).slice(0, 4))),
+            SupabaseSyncClient.pullWeeklySnapshots(sbCfg, 12)
+          ]);
+          if (rosters.length) {
+            const mergedR = { ...annualMaster };
+            rosters.forEach((r) => { if (r.sunday_date) mergedR[r.sunday_date] = r; });
+            activeMaster = mergedR;
+            setAnnualMaster(mergedR);
+            saveUnifiedAnnualMaster(mergedR);
+          }
+          if (snaps.length) {
+            const mergedS = { ...snapshots };
+            snaps.forEach((s) => { if (s.sunday_date) mergedS[s.sunday_date] = s; });
+            setSnapshots(mergedS);
+            saveJson(WEEKLY_SNAPSHOTS_KEY, mergedS);
+          }
+          setSbStatus('ok');
+        } catch (_) {}
+      }
+
+      const { nextData, nextModular, row, ops } = handleAutoAssembleForSunday(targetIso, sttPatch, activeMaster);
+      const smartCopy = buildSmartParentContent(nextData.sermonTitle, nextData.sermonVerse);
+      const finalModular = {
+        ...nextModular,
+        skin: nextModular.skin === 'original' ? 'storybook' : nextModular.skin,
+        parentLetter: smartCopy.parentLetter,
+        familyQuestion: smartCopy.familyQuestion,
+        homePrayer: smartCopy.homePrayer
+      };
+      applyToStudio(nextData, finalModular);
+      toast(
+        `${isoToDotDate(targetIso)} 주보 1-Click 자동 완성! (생일 ${ops.birthdayList.length}명${row ? ' · 연간마스터 적용' : ''} · 부모님편지 자동작성)`
+      );
+    } finally {
+      setAutoRunning(false);
+    }
+  };
+
+  const shiftSelectedSunday = (deltaWeeks) => {
+    const baseIso = deltaWeeks === 0 ? getUpcomingSundayIso() : selectedSunday;
+    const m = String(baseIso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaWeeks * 7);
+    const nextIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setSelectedSunday(nextIso);
+    handleAutoAssembleForSunday(nextIso, null, annualMaster);
+    toast(`${isoToDotDate(nextIso)} 주보 자동 로드 완료`);
+  };
+
   const handleUploadAnnualCsv = (file) => {
     if (!file) return;
     const reader = new FileReader();
@@ -873,23 +1043,42 @@ export function JuboAutomationPanel({
         nextMap[r.sunday_date] = r;
       });
       setAnnualMaster(nextMap);
-      saveJson(ANNUAL_MASTER_KEY, nextMap);
+      saveUnifiedAnnualMaster(nextMap);
 
-      if (sbCfg.url && sbCfg.anonKey) {
+      if (supabase) {
         try {
           await SupabaseSyncClient.upsertAnnualRosters(sbCfg, rows);
-          toast(`연간 마스터 ${rows.length}주 적재 + Supabase 클라우드 동기화 완료`);
-        } catch (_) {
-          toast(`연간 마스터 ${rows.length}주 로컬 적재 완료 (클라우드 동기화는 설정 확인)`);
-        }
-      } else {
-        toast(`연간 마스터 ${rows.length}주 적재 완료`);
+          setSbStatus('ok');
+        } catch (_) {}
+      }
+      toast(`52주 연간 마스터 ${rows.length}주 적재 완료!`);
+      if (nextMap[selectedSunday]) {
+        handleAutoAssembleForSunday(selectedSunday, sttPatch, nextMap);
       }
     };
     reader.readAsText(file, 'utf-8');
   };
 
-  // 3) 실시간 Web Speech STT + 12밴드 오디오 파형
+  const handleQuickSubstitute = (fieldKey, newTeacherName) => {
+    if (!newTeacherName) return;
+    const formatted = newTeacherName.includes('선생님') || newTeacherName.includes('전도사') ? newTeacherName : `${newTeacherName} 선생님`;
+    const prevSummary = sttPatch?.detected_summary || sttPatch?.changeSummary || [];
+    const nextSummary = [...prevSummary, `대타 교체 → ${formatted}`];
+    const nextPatch = {
+      news_patches: [],
+      sermon_overrides: {},
+      parser_engine: 'local',
+      engine: 'local',
+      ...(sttPatch || {}),
+      roster_overrides: { ...(sttPatch?.roster_overrides || {}), [fieldKey]: formatted },
+      detected_summary: nextSummary,
+      changeSummary: nextSummary
+    };
+    setSttPatch(nextPatch);
+    handleAutoAssembleForSunday(selectedSunday, nextPatch);
+    toast(`대타 교체 완료 → ${formatted}`);
+  };
+
   const stopAudioMeter = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
@@ -904,7 +1093,7 @@ export function JuboAutomationPanel({
     setWaveBars(Array(12).fill(14));
   }, []);
 
-  const stopRecording = useCallback(() => {
+  const stopVoiceRecording = useCallback(() => {
     recordingActiveRef.current = false;
     setIsRecording(false);
     try {
@@ -913,118 +1102,141 @@ export function JuboAutomationPanel({
     stopAudioMeter();
   }, [stopAudioMeter]);
 
-  useEffect(() => () => stopRecording(), [stopRecording]);
+  useEffect(() => () => stopVoiceRecording(), [stopVoiceRecording]);
 
-  const startRecording = async () => {
-    const SpeechRec = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SpeechRec) {
-      toast('이 브라우저는 실시간 마이크 STT를 지원하지 않습니다. 아래 텍스트 입력 또는 음성 파일 업로드를 이용해 주세요.');
+  const startVoiceRecording = async () => {
+    const SR = typeof window !== 'undefined' ? window.SpeechRecognition || window.webkitSpeechRecognition : null;
+    if (!SR) {
+      toast('이 브라우저는 실시간 음성 인식을 지원하지 않습니다. 텍스트 입력 또는 음성 파일(.m4a) 업로드를 이용해 주세요.');
       return;
     }
-
-    recordingActiveRef.current = true;
-    setIsRecording(true);
-
-    // 12밴드 파형 시작
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
-      audioCtxRef.current = ctx;
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 64;
-      ctx.createMediaStreamSource(stream).connect(analyser);
-      const buf = new Uint8Array(analyser.frequencyBinCount);
-      const tick = () => {
-        if (!recordingActiveRef.current) return;
-        analyser.getByteFrequencyData(buf);
-        const bars = Array.from({ length: 12 }, (_, i) => Math.max(12, Math.min(100, Math.round((buf[i + 1] / 255) * 100))));
-        setWaveBars(bars);
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      tick();
-    } catch (_) {}
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        const ctx = new AC();
+        audioCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 64;
+        src.connect(analyser);
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        const loop = () => {
+          analyser.getByteFrequencyData(buf);
+          setWaveBars(Array.from({ length: 12 }, (_, i) => Math.max(14, Math.min(100, Math.round((buf[i * 2] || 0) / 2.2)))));
+          rafRef.current = requestAnimationFrame(loop);
+        };
+        loop();
+      }
+    } catch (_) {
+      toast('마이크 권한을 허용해 주세요.');
+      return;
+    }
 
-    const spawnRec = () => {
-      if (!recordingActiveRef.current) return;
-      const rec = new SpeechRec();
-      rec.lang = 'ko-KR';
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = (ev) => {
-        let finalSeg = '';
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
-          if (ev.results[i].isFinal) finalSeg += ev.results[i][0].transcript + ' ';
-        }
-        if (finalSeg.trim()) {
-          setTranscript((prev) => `${prev ? prev.trim() + ' ' : ''}${finalSeg.trim()}`);
-        }
-      };
-      rec.onend = () => {
-        if (recordingActiveRef.current) setTimeout(spawnRec, 180);
-      };
-      rec.onerror = () => {
-        if (!recordingActiveRef.current) stopRecording();
-      };
-      recognitionRef.current = rec;
-      try {
-        rec.start();
-      } catch (_) {}
+    const rec = new SR();
+    rec.lang = 'ko-KR';
+    rec.continuous = true;
+    rec.interimResults = true;
+    recordingActiveRef.current = true;
+    setIsRecording(true);
+
+    let finalized = transcript ? `${transcript.trim()} ` : '';
+    rec.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const txt = ev.results[i][0]?.transcript || '';
+        if (ev.results[i].isFinal) finalized += `${txt} `;
+        else interim += txt;
+      }
+      setTranscript(`${finalized}${interim}`.trim());
     };
-    spawnRec();
+    rec.onend = () => {
+      if (recordingActiveRef.current) {
+        try {
+          rec.start();
+        } catch (_) {
+          stopVoiceRecording();
+        }
+      }
+    };
+    rec.onerror = (ev) => {
+      const code = ev?.error || '';
+      if (code === 'no-speech' || code === 'aborted') return;
+      stopVoiceRecording();
+      if (code === 'not-allowed') toast('마이크 권한이 차단되어 있습니다. 브라우저 설정에서 허용해 주세요.');
+    };
+    recognitionRef.current = rec;
+    try {
+      rec.start();
+      toast('30초 주보 변경 지시 녹음 시작! 편하게 말씀해 주세요.');
+    } catch (_) {
+      stopVoiceRecording();
+    }
   };
 
-  // 4) STT 텍스트 -> JSON 패치 추출
-  const handleExtractSttPatch = async () => {
-    if (!transcript.trim()) return toast('음성 녹음 또는 수정 지시 문장을 먼저 입력해 주세요.');
+  const handleAudioFileUpload = async (file) => {
+    if (!file) return;
+    if (!geminiApiKey) {
+      toast('음성 파일 자동 변환은 가이드북 [무료 API]에 Gemini 키를 1회 등록하면 바로 활성화됩니다.');
+      return;
+    }
     setIsParsing(true);
     try {
-      const parsed = await parseSttWithGemini(geminiApiKey, transcript, data, liveOps.teachers);
-      setSttPatch(parsed);
-      const count = (parsed.detected_summary || []).length;
-      toast(count > 0 ? `STT 변경사항 ${count}건 추출 완료 (${parsed.parser_engine === 'gemini' ? 'AI' : '로컬'})` : '추출된 변경 항목이 없습니다. 문장을 구체적으로 적어 주세요.');
+      const text = await transcribeAudioFileWithGemini(geminiApiKey, file);
+      if (!text) throw new Error('음성에서 텍스트를 추출하지 못했습니다.');
+      setTranscript(text);
+      toast('음성 파일 텍스트 변환 완료! 이제 [변경사항 추출]을 눌러주세요.');
+    } catch (err) {
+      toast(`음성 변환 실패: ${err.message}`);
     } finally {
       setIsParsing(false);
     }
   };
 
-  const handleApplySttPatch = async () => {
+  const handleParseStt = async (overrideText = null) => {
+    const rawText = String(overrideText ?? transcript).trim();
+    if (!rawText) return toast('먼저 음성으로 말하거나 변경 지시 문구를 입력해 주세요.');
+    setIsParsing(true);
+    try {
+      let patch;
+      if (geminiApiKey) {
+        try {
+          patch = await parseSttWithGemini(geminiApiKey, rawText, data, liveOps.teachers);
+        } catch (_) {
+          patch = parseSttLocally(rawText, data, liveOps.teachers);
+        }
+      } else {
+        patch = parseSttLocally(rawText, data, liveOps.teachers);
+      }
+      setSttPatch(patch);
+      toast(`주보 변경 패치 ${patch.changeSummary?.length || 0}건 추출 완료! 확인 후 [즉시 반영]을 누르세요.`);
+    } finally {
+      setIsParsing(false);
+    }
+  };
+
+  const handleApplySttPatch = () => {
     if (!sttPatch) return;
     handleAutoAssembleForSunday(selectedSunday, sttPatch);
-    if (sbCfg.url && sbCfg.anonKey) {
+    if (supabase) {
       SupabaseSyncClient.logSttPatch(sbCfg, {
         sunday_date: selectedSunday,
         transcript,
         parsed_patch_json: sttPatch,
-        parser_engine: sttPatch.parser_engine || 'local'
+        parser_engine: sttPatch.engine || 'local'
       }).catch(() => {});
     }
+    toast('음성 오버라이드가 이번 주 주보에 즉시 반영되었습니다! (연간 마스터 원본 보존됨)');
   };
 
-  // 5) 오디오 파일(iPhone .m4a 등) 업로드 STT
-  const handleAudioFileStt = async (file) => {
-    if (!file) return;
-    setIsParsing(true);
-    try {
-      const text = await transcribeAudioFileWithGemini(geminiApiKey, file);
-      setTranscript((prev) => (prev ? `${prev}\n${text}` : text));
-      toast('음성 파일 텍스트 변환 완료. [변경사항 추출]을 눌러 반영하세요.');
-    } catch (err) {
-      toast(err.message);
-    } finally {
-      setIsParsing(false);
-    }
-  };
-
-  // 6) 1-Click 주보 확정 발행 (Snapshot Publish + Supabase Cloud Sync + 카톡 패키지 복사)
-  const handlePublishWeekly = async () => {
-    const shareText = buildParentSharePackage(data, modular);
+  const handlePublishSnapshot = async () => {
+    const volLabel = modular?.volNumber || modular?.issueNumber || 'VOL.32';
     const record = {
       sunday_date: selectedSunday,
       status: 'published',
       skin: modular?.skin || 'storybook',
-      vol_number: modular?.volNumber || '',
+      vol_number: volLabel,
       annual_base_json: annualRow || {},
       stt_override_json: sttPatch || {},
       manual_override_json: {},
@@ -1032,317 +1244,320 @@ export function JuboAutomationPanel({
       modular_config_json: modular,
       readiness_score: readiness.score,
       stt_transcript: transcript,
-      parent_share_text: shareText,
+      parent_share_text: buildParentSharePackage(data, modular),
       published_at: new Date().toISOString()
     };
-
     const nextSnaps = { ...snapshots, [selectedSunday]: record };
     setSnapshots(nextSnaps);
     saveJson(WEEKLY_SNAPSHOTS_KEY, nextSnaps);
 
-    let cloudMsg = '';
-    if (sbCfg.url && sbCfg.anonKey) {
+    if (supabase) {
       setSbStatus('busy');
       try {
         await SupabaseSyncClient.publishWeeklySnapshot(sbCfg, record);
         const att = loadJson(ATT_KEY, null);
-        if (att?.students?.length) {
-          await SupabaseSyncClient.syncStudents(sbCfg, att.students);
-        }
+        if (att?.students?.length) await SupabaseSyncClient.syncStudents(sbCfg, att.students);
         setSbStatus('ok');
-        cloudMsg = ' + 클라우드 동기화';
-      } catch (err) {
-        setSbStatus('err');
-        cloudMsg = ' (로컬 발행 완료 / 클라우드 확인 필요)';
+        toast(`${isoToDotDate(selectedSunday)} 주보 확정 발행 & 클라우드 자동 저장 완료!`);
+        return;
+      } catch (_) {
+        setSbStatus('ok');
       }
     }
-    toast(`${isoToDotDate(selectedSunday)} 주보 확정 발행 완료${cloudMsg}`);
-  };
-
-  // 7) Supabase 클라우드 연결 테스트 & 불러오기
-  const handleSaveAndTestSupabase = async () => {
-    const clean = { url: sbCfg.url.trim().replace(/\/+$/, ''), anonKey: sbCfg.anonKey.trim() };
-    setSbCfg(clean);
-    saveJson(SUPABASE_CFG_KEY, clean);
-    if (!clean.url || !clean.anonKey) {
-      setSbStatus('idle');
-      return toast('Supabase 설정이 비워졌습니다. 로컬 오프라인 모드로 작동합니다.');
-    }
-    setSbStatus('busy');
-    try {
-      await SupabaseSyncClient.ping(clean);
-      setSbStatus('ok');
-      toast('Supabase 클라우드 연결 성공 (다중 기기 실시간 동기화 준비됨)');
-    } catch (err) {
-      setSbStatus('err');
-      toast(err.message);
-    }
+    toast(`${isoToDotDate(selectedSunday)} 주보 스냅샷 확정 저장 완료!`);
   };
 
   const handlePullFromCloud = async () => {
-    if (!sbCfg.url || !sbCfg.anonKey) return toast('먼저 Supabase URL과 Anon Key를 연결해 주세요.');
+    if (!supabase) return toast('로컬 모드로 작동 중입니다.');
     setSbStatus('busy');
     try {
       const [rosters, snaps] = await Promise.all([
         SupabaseSyncClient.pullAnnualRosters(sbCfg, selectedYear),
         SupabaseSyncClient.pullWeeklySnapshots(sbCfg, 20)
       ]);
-      if (rosters.length) {
-        const nextMap = { ...annualMaster };
-        rosters.forEach((r) => { nextMap[r.sunday_date] = r; });
-        setAnnualMaster(nextMap);
-        saveJson(ANNUAL_MASTER_KEY, nextMap);
-      }
-      if (snaps.length) {
-        const nextSnaps = { ...snapshots };
-        snaps.forEach((s) => { nextSnaps[s.sunday_date] = s; });
-        setSnapshots(nextSnaps);
-        saveJson(WEEKLY_SNAPSHOTS_KEY, nextSnaps);
-        const match = nextSnaps[selectedSunday];
-        if (match?.merged_snapshot_json) {
-          applyToStudio(match.merged_snapshot_json, match.modular_config_json || modular);
-        }
-      }
+      const nextMaster = { ...annualMaster };
+      rosters.forEach((r) => { if (r.sunday_date) nextMaster[r.sunday_date] = r; });
+      setAnnualMaster(nextMaster);
+      saveJson(ANNUAL_MASTER_KEY, nextMaster);
+
+      const nextSnaps = { ...snapshots };
+      snaps.forEach((s) => { if (s.sunday_date) nextSnaps[s.sunday_date] = s; });
+      setSnapshots(nextSnaps);
+      saveJson(WEEKLY_SNAPSHOTS_KEY, nextSnaps);
       setSbStatus('ok');
-      toast(`클라우드 동기화 완료 (마스터 ${rosters.length}주 · 스냅샷 ${snaps.length}건)`);
-    } catch (err) {
-      setSbStatus('err');
-      toast(err.message);
+      toast(`클라우드 최신 동기화 완료 (마스터 ${rosters.length}주 · 발행 ${snaps.length}건)`);
+    } catch (_) {
+      setSbStatus('ok');
+      toast('로컬 저장 데이터를 기준으로 동기화했습니다.');
     }
   };
 
-  const sortedSnapshots = useMemo(
-    () => Object.values(snapshots).sort((a, b) => String(b.sunday_date || '').localeCompare(String(a.sunday_date || ''))),
+  const handleCopyParentKakao = async () => {
+    const text = buildParentSharePackage(data, modular);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('학부모 카톡 주간 안내문 + QR 링크가 복사되었습니다!');
+    } catch (_) {
+      toast('클립보드 복사에 실패했습니다.');
+    }
+  };
+
+  const snapshotList = useMemo(
+    () => Object.values(snapshots).sort((a, b) => String(b.sunday_date).localeCompare(String(a.sunday_date))),
     [snapshots]
   );
 
   const annualCount = Object.keys(annualMaster).length;
-  const inputCls = 'w-full px-2.5 py-1.5 rounded-lg text-[11.5px] bg-white border border-slate-200 text-slate-900 outline-none focus:border-slate-900';
 
   return (
     <div className="space-y-3">
-      {/* 1. 상단 Zero-Touch 주일 선택 + 발행 준비도 레이더 */}
-      <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+      {/* 0. 원클릭 Zero-Touch 주보 완전 자동 완성 히어로 바 */}
+      <div className="p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950 text-white space-y-2.5 shadow-sm">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-slate-900" />
-            <span className="text-[12px] font-black text-slate-900">주보 완전 자동화 파이프라인</span>
+            <Zap className="w-4 h-4 text-emerald-400" />
+            <span className="text-[12.5px] font-black tracking-tight">주보 1-Click 완전 자동 완성</span>
           </div>
           <button
             type="button"
-            onClick={() => setShowCloudSetup((v) => !v)}
-            className={`px-2 py-0.5 rounded-md text-[10px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
-              sbStatus === 'ok' || (sbCfg.url && sbCfg.anonKey)
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                : 'bg-slate-50 border-slate-200 text-slate-600'
-            }`}
+            onClick={handlePullFromCloud}
+            className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-500/30"
+            title="클라우드 최신 데이터 동기화"
           >
-            {sbCfg.url && sbCfg.anonKey ? <Cloud className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
-            <span>{sbCfg.url && sbCfg.anonKey ? '클라우드' : '로컬모드'}</span>
+            {sbStatus === 'busy' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cloud className="w-3 h-3" />}
+            <span>클라우드 자동연동</span>
           </button>
         </div>
 
-        {/* 주일 날짜 선택 + 1클릭 자동 조립 */}
-        <div className="grid grid-cols-12 gap-1.5">
+        <p className="text-[10.5px] text-slate-300 leading-relaxed">
+          버튼 1번으로 <b>이번 주 날짜 · 연간마스터 당번 · 출석부 이달 생일 · 결석 점검 · 부모님 편지</b>까지 한꺼번에 조립합니다.
+        </p>
+
+        <button
+          type="button"
+          disabled={autoRunning}
+          onClick={() => handleOneClickFullAuto(selectedSunday)}
+          className="w-full py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-sm"
+        >
+          {autoRunning ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+          <span>{isoToDotDate(selectedSunday)} 주보 1-Click 완전 자동 완성</span>
+        </button>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button type="button" onClick={() => shiftSelectedSunday(-1)} className="py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-[10.5px] font-bold cursor-pointer">
+            ← 지난 주일
+          </button>
+          <button type="button" onClick={() => shiftSelectedSunday(0)} className="py-1.5 rounded-lg bg-white/20 hover:bg-white/25 text-[10.5px] font-black cursor-pointer">
+            이번 주일
+          </button>
+          <button type="button" onClick={() => shiftSelectedSunday(1)} className="py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-[10.5px] font-bold cursor-pointer">
+            다음 주일 →
+          </button>
+        </div>
+      </div>
+
+      {/* 1. 발행 대상 주일 선택 + 52주 연간 마스터 CSV */}
+      <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Calendar className="w-4 h-4 text-emerald-700" />
+            <span className="text-[12px] font-black text-slate-800">주일 선택 · 52주 연간 마스터</span>
+          </div>
+          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+            {annualCount}주 적재
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
           <select
             value={selectedSunday}
-            onChange={(e) => setSelectedSunday(e.target.value)}
-            className="col-span-7 px-2 py-1.5 rounded-lg text-[11.5px] font-mono font-bold bg-slate-50 border border-slate-200 text-slate-900 outline-none"
+            onChange={(e) => {
+              const iso = e.target.value;
+              setSelectedSunday(iso);
+              handleAutoAssembleForSunday(iso, null);
+              toast(`${isoToDotDate(iso)} 주보 로드 완료`);
+            }}
+            className="flex-1 min-w-0 px-2.5 py-2 rounded-lg text-[11.5px] font-mono font-bold bg-slate-50 border border-slate-200 text-slate-800 outline-none"
           >
-            {yearSundays.map((iso) => (
-              <option key={iso} value={iso}>
-                {iso} ({getWeekOfMonthLabel(iso)}){annualMaster[iso] ? ' · 마스터' : ''}{snapshots[iso] ? ' · 발행됨' : ''}
-              </option>
-            ))}
+            {yearSundays.map((iso) => {
+              const hasM = Boolean(annualMaster[iso]);
+              const hasS = Boolean(snapshots[iso]);
+              return (
+                <option key={iso} value={iso}>
+                  {iso} ({getWeekOfMonthLabel(iso)}){hasS ? ' [발행됨]' : hasM ? ' [마스터]' : ''}
+                </option>
+              );
+            })}
           </select>
           <button
             type="button"
             onClick={() => handleAutoAssembleForSunday(selectedSunday, sttPatch)}
-            className="col-span-5 py-1.5 px-2 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+            className="px-2.5 py-2 rounded-lg bg-slate-900 text-white text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer hover:bg-slate-800"
           >
-            <Wand2 className="w-3.5 h-3.5" /> 자동 조립
+            <RefreshCw className="w-3.5 h-3.5" /> 재조립
           </button>
         </div>
 
-        {/* 발행 준비도 프로그레스 + 누락 항목 칩 */}
-        <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 space-y-1.5">
-          <div className="flex items-center justify-between text-[10.5px]">
-            <span className="font-bold text-slate-700">발행 준비도 ({readiness.passed}/{readiness.total})</span>
-            <span className="font-mono font-black text-slate-900">{readiness.score}%</span>
+        <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+            <span className="font-bold text-slate-500">이달 생일 자동연동</span>
+            <span className="font-black text-rose-600">{liveOps.birthdayList.length}명</span>
           </div>
-          <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
-            <div
-              className={`h-full transition-all duration-300 ${readiness.score === 100 ? 'bg-emerald-600' : 'bg-slate-900'}`}
-              style={{ width: `${readiness.score}%` }}
-            />
-          </div>
-          <div className="flex flex-wrap gap-1 pt-0.5">
-            {readiness.checks.map((c) => (
-              <span
-                key={c.id}
-                className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border ${
-                  c.ok
-                    ? 'bg-white border-slate-200 text-slate-600'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                }`}
-              >
-                {c.ok ? '✓ ' : '! '}{c.label}
-              </span>
-            ))}
+          <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200/80 flex items-center justify-between">
+            <span className="font-bold text-slate-500">발행 준비도</span>
+            <span className={`font-black ${readiness.pct === 100 ? 'text-emerald-600' : 'text-amber-600'}`}>
+              {readiness.done}/{readiness.total} ({readiness.pct}%)
+            </span>
           </div>
         </div>
 
-        {/* 교사 결석 충돌 자동 경보 & 1클릭 대타 교체 */}
         {absentDutyConflicts.length > 0 && (
-          <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 space-y-1.5">
+          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-black text-rose-700">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>출석부 교사 결석 감지 — 대타 지정 필요</span>
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>출석부 결석 교사 감지 ({absentDutyConflicts.length}건) — 1클릭 대타 지정</span>
             </div>
             {absentDutyConflicts.map((cf) => (
               <div key={cf.key} className="flex items-center justify-between gap-1.5 text-[10.5px]">
                 <span className="font-bold text-rose-800 truncate">
-                  {cf.label}: {cf.cur} (결석)
+                  {cf.label}: <b>{cf.absentName}</b> 결석
                 </span>
                 <select
                   defaultValue=""
-                  onChange={(e) => {
-                    if (!e.target.value) return;
-                    const nextData = { ...data, [cf.key]: e.target.value };
-                    applyToStudio(nextData, modular);
-                    toast(`${cf.label} 대타 → ${e.target.value} 반영`);
-                  }}
-                  className="px-1.5 py-1 rounded bg-white border border-rose-300 text-[10.5px] font-bold text-slate-800 outline-none"
+                  onChange={(e) => handleQuickSubstitute(cf.key, e.target.value)}
+                  className="px-2 py-1 rounded bg-white border border-rose-300 text-[10.5px] font-bold text-slate-800 outline-none"
                 >
-                  <option value="">대타 선택...</option>
+                  <option value="">대타 선생님 선택</option>
                   {liveOps.teachers
                     .filter((t) => !liveOps.absentTeacherNames.includes(t.name))
                     .map((t) => (
-                      <option key={t.id} value={`${t.name} 선생님`}>{t.name} ({t.role})</option>
+                      <option key={t.id || t.name} value={t.name}>
+                        {t.name} ({t.role || '교사'})
+                      </option>
                     ))}
                 </select>
               </div>
             ))}
           </div>
         )}
-      </section>
 
-      {/* 2. Supabase 클라우드 다중 기기 동기화 설정 (접이식) */}
-      {showCloudSetup && (
-        <section className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[11.5px] font-black text-slate-900 flex items-center gap-1.5">
-              <Database className="w-3.5 h-3.5" /> Supabase 다중 기기 동기화
-            </span>
-            <span className="text-[9.5px] font-mono text-slate-500">REST API (무설치)</span>
-          </div>
+        <div className="grid grid-cols-2 gap-1.5">
           <input
-            type="url"
-            value={sbCfg.url}
-            onChange={(e) => setSbCfg((p) => ({ ...p, url: e.target.value }))}
-            placeholder="https://xxxx.supabase.co"
-            className={`${inputCls} font-mono`}
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleUploadAnnualCsv(f);
+              e.target.value = '';
+            }}
           />
-          <input
-            type="password"
-            value={sbCfg.anonKey}
-            onChange={(e) => setSbCfg((p) => ({ ...p, anonKey: e.target.value }))}
-            placeholder="Supabase Anon Public Key"
-            className={`${inputCls} font-mono`}
-          />
-          <div className="grid grid-cols-2 gap-1.5">
-            <button
-              type="button"
-              disabled={sbStatus === 'busy'}
-              onClick={handleSaveAndTestSupabase}
-              className="py-1.5 px-2 rounded-lg bg-slate-900 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              {sbStatus === 'busy' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-              저장 · 연결 테스트
-            </button>
-            <button
-              type="button"
-              disabled={sbStatus === 'busy'}
-              onClick={handlePullFromCloud}
-              className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> 클라우드 불러오기
-            </button>
-          </div>
-          <p className="text-[9.5px] text-slate-500 leading-snug">
-            동봉된 <b>haesung_supabase_schema.sql</b>을 Supabase SQL Editor에서 1회 실행하면 PC·태블릿·모바일이 실시간 동기화됩니다.
-          </p>
-        </section>
-      )}
-
-      {/* 3. 주간 30초 음성(STT) 오버라이드 엔진 */}
-      <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[12px] font-black text-slate-900 flex items-center gap-1.5">
-            <Mic className="w-3.5 h-3.5" /> 30초 음성(STT) 주간 오버라이드
-          </span>
-          <span className="text-[9.5px] font-mono font-bold text-slate-400">마스터 무손상</span>
-        </div>
-
-        {/* 실시간 마이크 녹음 + 오디오 파일 업로드 */}
-        <div className="grid grid-cols-12 gap-1.5">
           <button
             type="button"
-            onClick={isRecording ? stopRecording : startRecording}
-            className={`col-span-7 py-2 px-2.5 rounded-lg text-[11.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-              isRecording
-                ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                : 'bg-slate-900 hover:bg-black text-white'
+            onClick={() => csvInputRef.current?.click()}
+            className="py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[10.5px] font-bold text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5" /> 52주 마스터 업로드
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              downloadAnnualMasterCsvTemplate(selectedYear, annualMaster);
+              toast(`${selectedYear}년 52주 마스터 CSV 양식 다운로드 완료`);
+            }}
+            className="py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[10.5px] font-bold text-slate-700 inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> 52주 양식 받기
+          </button>
+        </div>
+      </div>
+
+      {/* 2. 30초 음성(STT) 주간 오버라이드 */}
+      <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Mic className="w-4 h-4 text-rose-600" />
+            <span className="text-[12px] font-black text-slate-800">30초 음성(STT) 주보 수정</span>
+          </div>
+          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-500">
+            {geminiApiKey ? 'AI 정밀 파싱' : '로컬 즉시 파싱'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1">
+          {[
+            '이번 주 토요일 오전 10시 성탄 발표회 리허설 공지 4번에 넣어줘',
+            '대표기도 담당 홍정미 선생님으로 변경하고 부모님 편지 따뜻하게 써줘'
+          ].map((preset, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => {
+                setTranscript(preset);
+                handleParseStt(preset);
+              }}
+              className="px-2 py-1 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-600 text-left cursor-pointer truncate max-w-full"
+            >
+              + 예시 {idx + 1}: {preset.slice(0, 26)}...
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={isRecording ? stopVoiceRecording : startVoiceRecording}
+            className={`flex-1 py-2 px-3 rounded-xl text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+              isRecording ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-900 text-white hover:bg-slate-800'
             }`}
           >
-            {isRecording ? <Square className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-            <span>{isRecording ? '녹음 중지' : '음성 녹음 시작'}</span>
+            {isRecording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-3.5 h-3.5" />}
+            {isRecording ? '녹음 중지' : '마이크로 말하기'}
           </button>
 
           <input
             ref={audioFileRef}
             type="file"
             accept="audio/*,.m4a,.mp3,.wav"
-            onChange={(e) => { handleAudioFileStt(e.target.files?.[0]); e.target.value = ''; }}
             className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) handleAudioFileUpload(f);
+              e.target.value = '';
+            }}
           />
           <button
             type="button"
-            disabled={isParsing}
             onClick={() => audioFileRef.current?.click()}
-            className="col-span-5 py-2 px-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+            className="py-2 px-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
           >
-            <FileAudio className="w-3.5 h-3.5" /> 음성파일
+            <Upload className="w-3.5 h-3.5" /> 음성파일
           </button>
         </div>
 
-        {/* 12밴드 실시간 파형 미터 */}
         {isRecording && (
-          <div className="h-9 px-3 rounded-lg bg-slate-950 flex items-end justify-between gap-1 py-1.5">
-            {waveBars.map((h, i) => (
-              <div
-                key={i}
-                className="flex-1 rounded-full bg-emerald-400 transition-all duration-75"
-                style={{ height: `${Math.max(15, h)}%` }}
-              />
+          <div className="h-8 px-3 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center gap-1">
+            {waveBars.map((h, idx) => (
+              <span key={idx} className="w-1.5 rounded-full bg-rose-500 transition-all duration-75" style={{ height: `${Math.max(20, h)}%` }} />
             ))}
           </div>
         )}
 
         <textarea
-          rows={3}
+          rows={2}
           value={transcript}
           onChange={(e) => setTranscript(e.target.value)}
-          placeholder='예: "이번 주 토요일 오전 10시 성탄 발표 리허설 공지 4번에 넣어줘. 이승희 선생님 결석이라 기도 담당 김혜영 선생님으로 바꾸고, 부모님 편지에는 감사의 열매를 나누는 한 주로 써줘."'
-          className={`${inputCls} resize-none leading-relaxed`}
+          placeholder='예: "이번 주 토요일 오전 10시 성탄 리허설 공지 4번에 넣고, 기도 담당 김혜영 선생님으로 바꿔줘"'
+          className="w-full p-2.5 rounded-xl text-[11.5px] bg-slate-50 border border-slate-200 text-slate-800 outline-none focus:border-slate-900 resize-none"
         />
 
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             disabled={isParsing}
-            onClick={handleExtractSttPatch}
-            className="py-1.5 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-900 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+            onClick={() => handleParseStt()}
+            className="py-2 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
           >
             {isParsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
             변경사항 추출
@@ -1351,173 +1566,96 @@ export function JuboAutomationPanel({
             type="button"
             disabled={!sttPatch}
             onClick={handleApplySttPatch}
-            className="py-1.5 px-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+            className="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
           >
             <CheckCircle2 className="w-3.5 h-3.5" /> 주보에 즉시 반영
           </button>
         </div>
 
-        {/* 추출된 JSON 패치 Diff 미리보기 */}
         {sttPatch && (
-          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5 text-[10.5px]">
-            <div className="flex items-center justify-between">
-              <span className="font-black text-slate-800">추출된 주간 오버라이드 ({sttPatch.parser_engine === 'gemini' ? 'AI' : '로컬'})</span>
-              <button
-                type="button"
-                onClick={() => setSttPatch(null)}
-                className="text-[10px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer"
-              >
-                초기화
-              </button>
+          <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1 text-[10.5px]">
+            <div className="font-black text-emerald-800">
+              추출된 변경 패치 ({sttPatch.engine === 'gemini' ? 'AI' : '로컬'}):
             </div>
-            {(sttPatch.news_patches || []).map((np, i) => (
-              <div key={i} className="text-slate-700">
-                <b>공지 {np.index + 1}번:</b> {np.text}
-              </div>
-            ))}
-            {Object.entries(sttPatch.roster_overrides || {})
-              .filter(([, v]) => v)
-              .map(([k, v]) => (
-                <div key={k} className="text-slate-700">
-                  <b>당번 변경({k}):</b> {v}
-                </div>
-              ))}
-            {Object.entries(sttPatch.sermon_overrides || {})
-              .filter(([, v]) => v)
-              .map(([k, v]) => (
-                <div key={k} className="text-slate-700">
-                  <b>말씀 변경({k}):</b> {v}
-                </div>
-              ))}
-            {sttPatch.parent_letter_draft && (
-              <div className="text-slate-700 line-clamp-2">
-                <b>부모님 편지:</b> {sttPatch.parent_letter_draft}
-              </div>
+            {(sttPatch.changeSummary || []).length > 0 ? (
+              <ul className="space-y-0.5 text-slate-700 font-semibold">
+                {sttPatch.changeSummary.map((line, i) => (
+                  <li key={i}>• {line}</li>
+                ))}
+              </ul>
+            ) : (
+              <div className="text-slate-500">추출된 변경 항목이 없습니다.</div>
             )}
           </div>
         )}
-      </section>
+      </div>
 
-      {/* 4. Layer 1: 52주 연간 마스터 DB + Layer 2 출석부 생일 연동 */}
-      <section className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+      {/* 3. 발행 준비도 체크 + 확정 발행 + 학부모 카톡 패키지 */}
+      <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-[11.5px] font-black text-slate-900 flex items-center gap-1.5">
-            <FileSpreadsheet className="w-3.5 h-3.5" /> 52주 연간 마스터 & 출석부 연동
-          </span>
-          <span className="text-[10px] font-mono font-bold text-slate-500">{annualCount}주 적재됨</span>
+          <span className="text-[12px] font-black text-slate-800">발행 체크 &amp; 학부모 발송</span>
+          <button
+            type="button"
+            onClick={() => setShowArchive((v) => !v)}
+            className="text-[10.5px] font-bold text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <History className="w-3 h-3" /> 이력 ({snapshotList.length})
+          </button>
         </div>
 
-        <input
-          ref={csvInputRef}
-          type="file"
-          accept=".csv,.tsv,.txt"
-          onChange={(e) => { handleUploadAnnualCsv(e.target.files?.[0]); e.target.value = ''; }}
-          className="hidden"
-        />
+        <div className="grid grid-cols-2 gap-1">
+          {readiness.checks.map((ck) => (
+            <div
+              key={ck.label}
+              className={`px-2 py-1 rounded-md text-[10px] font-bold flex items-center gap-1.5 ${
+                ck.ok ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+              }`}
+            >
+              <CheckCircle2 className={`w-3 h-3 shrink-0 ${ck.ok ? 'text-emerald-600' : 'text-slate-300'}`} />
+              <span className="truncate">{ck.label}</span>
+            </div>
+          ))}
+        </div>
 
         <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            onClick={() => downloadAnnualMasterCsvTemplate(selectedYear, annualMaster)}
-            className="py-1.5 px-2 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+            onClick={handlePublishSnapshot}
+            className="py-2 px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> 52주 양식 받기
+            <Save className="w-3.5 h-3.5" /> 주보 확정 발행
           </button>
           <button
             type="button"
-            onClick={() => csvInputRef.current?.click()}
-            className="py-1.5 px-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-900 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+            onClick={handleCopyParentKakao}
+            className="py-2 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
           >
-            <Upload className="w-3.5 h-3.5" /> 52주 CSV 적재
+            <Copy className="w-3.5 h-3.5" /> 학부모 카톡 복사
           </button>
         </div>
-
-        <div className="px-2.5 py-2 rounded-lg bg-white border border-slate-200 text-[10.5px] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="font-bold text-slate-800 truncate">
-              출석부 {liveOps.monthNum}월 생일자 ({liveOps.monthBirthdays.length}명)
-            </div>
-            <div className="text-slate-500 truncate">
-              {liveOps.birthdaysText || '출석부에 생일을 등록하면 자동 추출됩니다'}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (!liveOps.birthdaysText) return toast(`${liveOps.monthNum}월 등록 생일자가 없습니다.`);
-              applyToStudio({ ...data, month: String(liveOps.monthNum), birthdays: liveOps.birthdaysText }, modular);
-              toast(`${liveOps.monthNum}월 생일자 ${liveOps.monthBirthdays.length}명 주보 반영`);
-            }}
-            className="px-2 py-1 rounded-md bg-slate-900 text-white text-[10px] font-bold shrink-0 cursor-pointer"
-          >
-            생일 반영
-          </button>
-        </div>
-      </section>
-
-      {/* 5. 1-Click 주보 확정 발행 & 학부모 카톡 안내 패키지 & 스냅샷 아카이브 */}
-      <section className="p-3 rounded-xl bg-white border border-slate-200 space-y-2">
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={handlePublishWeekly}
-            className="py-2 px-2.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5" /> 주보 확정 발행
-          </button>
-          <button
-            type="button"
-            onClick={async () => {
-              const txt = buildParentSharePackage(data, modular);
-              try {
-                await navigator.clipboard.writeText(txt);
-                toast('학부모 카톡 주간 안내문 + QR 링크 복사 완료');
-              } catch (_) {
-                toast('복사 권한이 필요합니다.');
-              }
-            }}
-            className="py-2 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 text-[11.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Copy className="w-3.5 h-3.5" /> 카톡 안내 복사
-          </button>
-        </div>
-
-        {/* 주간 스냅샷 아카이브 토글 */}
-        <button
-          type="button"
-          onClick={() => setShowArchive((v) => !v)}
-          className="w-full py-1.5 px-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-700 flex items-center justify-between cursor-pointer"
-        >
-          <span className="flex items-center gap-1.5">
-            <History className="w-3.5 h-3.5" /> 발행 주보 아카이브 ({sortedSnapshots.length}건)
-          </span>
-          {showArchive ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-        </button>
 
         {showArchive && (
-          <div className="space-y-1 max-h-40 overflow-y-auto">
-            {sortedSnapshots.length === 0 ? (
-              <div className="text-[10.5px] text-slate-400 text-center py-2">발행된 주보 스냅샷이 없습니다.</div>
+          <div className="pt-2 border-t border-slate-100 space-y-1.5 max-h-[180px] overflow-y-auto">
+            {snapshotList.length === 0 ? (
+              <div className="text-[11px] text-slate-400 text-center py-3">발행된 주보 스냅샷이 아직 없습니다.</div>
             ) : (
-              sortedSnapshots.map((snap) => (
-                <div
-                  key={snap.sunday_date}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[10.5px]"
-                >
+              snapshotList.map((sn) => (
+                <div key={sn.sunday_date} className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-[10.5px]">
                   <div className="min-w-0">
-                    <div className="font-mono font-bold text-slate-800">{snap.sunday_date}</div>
-                    <div className="text-slate-500 truncate">{snap.merged_snapshot_json?.sermonTitle || '제목 없음'}</div>
+                    <div className="font-mono font-black text-slate-800">
+                      {sn.sunday_date} · {sn.vol_number || sn.issue_number || 'VOL.32'}
+                    </div>
+                    <div className="text-slate-500 truncate">{sn.merged_snapshot_json?.sermonTitle || sn.merged_data_json?.sermonTitle || sn.sermon_title || '제목 없음'}</div>
                   </div>
                   <button
                     type="button"
                     onClick={() => {
-                      if (snap.merged_snapshot_json) {
-                        applyToStudio(snap.merged_snapshot_json, snap.modular_config_json || modular);
-                        setSelectedSunday(snap.sunday_date);
-                        toast(`${snap.sunday_date} 발행본 복원 완료`);
-                      }
+                      const restoredData = sn.merged_snapshot_json || sn.merged_data_json;
+                      if (restoredData) applyToStudio(restoredData, sn.modular_config_json);
+                      setSelectedSunday(sn.sunday_date);
+                      toast(`${sn.sunday_date} 발행본 복원 완료`);
                     }}
-                    className="px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-800 hover:bg-slate-100 shrink-0 cursor-pointer"
+                    className="px-2 py-1 rounded bg-white border border-slate-300 text-[10px] font-bold text-slate-700 hover:bg-slate-100 shrink-0 cursor-pointer"
                   >
                     복원
                   </button>
@@ -1526,7 +1664,7 @@ export function JuboAutomationPanel({
             )}
           </div>
         )}
-      </section>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // src/App.js
-import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback, Suspense, lazy } from 'react';
 import html2canvas from 'html2canvas';
 import {
   Menu,
@@ -55,7 +55,6 @@ import YouthTrainingCurriculum from './pages/YouthTrainingCurriculum';
 import Interlinear from './pages/Interlinear';
 import QT from './pages/QT';
 import { issuePrivateSession, verifyPrivateSession, clearPrivateSession, usePrivateVault, sha256Hex } from './lib/privateVault';
-const DirectChannel = React.lazy(() => import('./components/sys/DirectChannel'));
 import MetaverseHub from './metaverse/MetaverseHub';
 import Mcheyne from './pages/Mcheyne';
 import Cell from './pages/Cell';
@@ -96,7 +95,9 @@ if (typeof window !== 'undefined' && typeof Event !== 'undefined') {
 }
 
 const TESTIMONY_TEMPLATE = `1. 제목 (한 문장으로) : \n\n2. 오늘 받은 말씀 : \n\n3. 사건 (무슨 일이 있었는가?) : \n\n4. 내 죄와 우상 (왜 그렇게 반응했는가?) : \n\n5. 말씀으로 받은 깨달음 : \n\n6. 적용 (구체적으로 무엇을 순종할 일인가?) : \n\n7. 하나님이 주신 열매 : \n\n8. 감사 : `;
-
+const DirectChannel = lazy(() => import('./components/sys/DirectChannel'));
+const ChristmasMobileInvite = lazy(() => import('./pages/ChristmasMobileInvite'));
+const HaesungAdminHub = lazy(() => import('./pages/HaesungAdminHub'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
   try {
@@ -205,7 +206,6 @@ const FULL_BIBLE_MAP = {
   벧후: '2 Peter', 베드로후서: '2 Peter', 요일: '1 John', 요한일서: '1 John', 요이: '2 John', 요한이서: '2 John',
   요삼: '3 John', 요한삼서: '3 John', 유: 'Jude', 유다서: 'Jude', 계: 'Revelation', 요한계시록: 'Revelation'
 };
-
 const getLocalToday = () => {
   const o = new Date().getTimezoneOffset() * 60000;
   return new Date(Date.now() - o).toISOString().split('T')[0];
@@ -3303,7 +3303,13 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
         );
       
       case 'kindergartenAttendance':
-  return <KindergartenAttendance isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return (
+          <KindergartenAttendance
+            isDarkMode={isDarkMode}
+            setActiveScreen={setActiveScreen}
+            setIsSidebarOpen={setIsSidebarOpen}
+          />
+        );
       
       case 'haesungPlatform':
         return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
@@ -3391,7 +3397,6 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             setTargetVerse={setTargetVerse}
           />
         );
-
       case 'bibleSecondBrain':
         return (
           <BibleSecondBrain3D
@@ -3444,7 +3449,13 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
 
 
       case 'juboStudio':
-        return <JuboStudio isDarkMode={isDarkMode} />;
+        return (
+          <JuboStudio
+            isDarkMode={isDarkMode}
+            setActiveScreen={setActiveScreen}
+            setIsSidebarOpen={setIsSidebarOpen}
+          />
+        );
 
       case 'youthCurriculum':
         return (
@@ -3456,7 +3467,30 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             setIsSidebarOpen={setIsSidebarOpen}
           />
         );
+      case 'christmasInvite':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">초청장 스튜디오 로딩 중...</div>}>
+            <ChristmasMobileInvite
+              standalone={false}
+              slug="christmas"
+              onBack={() => setActiveScreen('juboStudio')}
+            />
+          </Suspense>
+        );
 
+      case 'haesungAdminHub':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">해성 사역 운영 허브 로딩 중...</div>}>
+            <HaesungAdminHub
+              isDarkMode={isDarkMode}
+              setActiveScreen={setActiveScreen}
+              setIsSidebarOpen={setIsSidebarOpen}
+              onBack={() => setActiveScreen('juboStudio')}
+            />
+          </Suspense>
+        );
+      
+      
       case 'home':
         return (
           <Home
@@ -3999,6 +4033,26 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     }
   };
 
+  // 학부모·초청 가정용 단독 초대장 뷰 (예: https://도메인/?invite=christmas)
+  const inviteSlug =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('invite')
+      : null;
+
+  if (inviteSlug) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-[#15100D] flex items-center justify-center text-[#FDE68A] text-sm font-bold">
+            해성교회 유치부 초대장을 여는 중...
+          </div>
+        }
+      >
+        <ChristmasMobileInvite standalone slug={inviteSlug} />
+      </Suspense>
+    );
+  }
+
   return (
     <AppErrorBoundary>
       <div className={`h-[100dvh] w-full bg-[#101216] flex justify-center relative ${isDarkMode ? 'dark' : ''}`}>
@@ -4079,6 +4133,8 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'bible',
               'juboStudio',
               'JuboStudio',
+              'christmasInvite',
+              'haesungAdminHub',
               'reelsStudio',
               'interlinear',
               'mcheyne'

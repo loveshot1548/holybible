@@ -91,6 +91,8 @@ export const MENU_GROUPS = [
       { id: 'haesungPlatform', sketch: 'compass', icon: Sparkles, label: '해성유치부 포탈' },
       { id: 'juboStudio', sketch: 'workbook', icon: BookOpen, label: '주보 스튜디오' },
       { id: 'kindergartenAttendance', sketch: 'tracker', icon: ClipboardList, label: '유치부 출석부' },
+      { id: 'christmasInvite', sketch: 'star', icon: Sparkles, label: '성탄 모바일 초청장' },
+      { id: 'haesungAdminHub', sketch: 'sermon', icon: FileText, label: '회의록·일정·보고선' },
       { id: 'haesungCurriculum', sketch: 'curriculum', icon: BookOpen, label: '하나바이블 공과' },
       { id: 'haesungComms', sketch: 'board', icon: MessageCircle, label: '교사 음성·부모·큐알' },
       { id: 'haesungArt', sketch: 'note', icon: PenLine, label: '시각자료·작화' },
@@ -272,13 +274,13 @@ export default function Sidebar({
         id="app-sidebar"
         className={`fixed inset-y-0 left-0 z-[150] h-full flex flex-col transition-all duration-300 ease-out border-r md:relative ${ui.surface} ${ui.divider} ${
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        } ${isSlim ? 'w-[70px]' : 'w-[252px] md:w-[264px]'}`}
+        } ${isSlim ? 'w-[68px]' : 'w-[192px] sm:w-[218px] md:w-[252px]'}`}
       >
         {/* 데스크탑 접기/펼치기 미니 핸들 */}
         <button
           type="button"
           onClick={() => setIsSlim(!isSlim)}
-          className={`hidden md:flex absolute top-[22px] -right-3 w-6 h-6 rounded-full border items-center justify-center z-[160] transition-all cursor-pointer shadow-xs ${
+          className={`hidden md:flex absolute top-[22px] -right-3 w-6 h-6 rounded-full border items-center justify-center z-[160] transition-all cursor-pointer shadow-sm ${
             isDark
               ? 'bg-[#161920] border-white/10 text-slate-300 hover:text-white'
               : 'bg-white border-slate-200/90 text-slate-500 hover:text-slate-900'
@@ -291,7 +293,7 @@ export default function Sidebar({
         {/* 상단 워크스페이스 헤더 (탈-박스 플랫 디자인) */}
         <div
           onClick={handleLogoClick}
-          className={`shrink-0 h-[66px] flex items-center gap-3 px-4 border-b ${ui.divider} cursor-pointer transition-colors ${ui.itemHover} select-none`}
+          className={`shrink-0 h-[56px] sm:h-[64px] flex items-center gap-2.5 sm:gap-3 px-3 sm:px-4 border-b ${ui.divider} cursor-pointer transition-colors ${ui.itemHover} select-none`}
         >
           <div
             style={
@@ -362,7 +364,7 @@ export default function Sidebar({
         </div>
 
         {/* 메인 내비게이션 영역 (박스 없는 유려한 섹션 리스트) */}
-        <div className="flex-1 overflow-y-auto py-3 px-3 hide-scrollbar">
+        <div className="flex-1 overflow-y-auto py-2.5 px-2 sm:px-3 hide-scrollbar">
           {!isSlim && (
             <div className="flex items-center justify-between px-2 pb-2">
               <span className={`text-[11px] font-bold tracking-[-0.01em] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>
@@ -450,7 +452,7 @@ export default function Sidebar({
                   >
                     <nav
                       className={`overflow-hidden ${
-                        !isSlim ? `ml-[14px] pl-3 mt-1 border-l ${ui.rail} space-y-0.5` : 'space-y-1'
+                        !isSlim ? `ml-[11px] sm:ml-[14px] pl-2 sm:pl-3 mt-1 border-l ${ui.rail} space-y-0.5` : 'space-y-1'
                       }`}
                     >
                       {group.items.map((item) => {
@@ -465,8 +467,8 @@ export default function Sidebar({
                               if (window.innerWidth < 768) setIsSidebarOpen(false);
                             }}
                             title={isSlim ? `${group.title} · ${item.label}` : undefined}
-                            className={`group relative w-full flex items-center gap-2.5 rounded-lg text-[13.5px] tracking-[-0.015em] transition-all duration-150 focus:outline-none cursor-pointer ${
-                              isSlim ? 'justify-center p-2.5' : 'px-2.5 py-[7px]'
+                            className={`group relative w-full flex items-center gap-2.5 rounded-lg text-[12.5px] sm:text-[13.5px] tracking-[-0.015em] transition-all duration-150 focus:outline-none cursor-pointer ${
+                              isSlim ? 'justify-center p-2.5' : 'px-2 sm:px-2.5 py-[6.5px]'
                             } ${
                               isActive
                                 ? ui.itemActive
@@ -476,7 +478,7 @@ export default function Sidebar({
                             {/* 슬림 활성 세로 인디케이터 */}
                             {!isSlim && isActive && (
                               <span
-                                className={`absolute -left-[13px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-full ${ui.accentBar}`}
+                                className={`absolute -left-[9px] sm:-left-[13px] top-1/2 -translate-y-1/2 w-[2.5px] h-4 rounded-full ${ui.accentBar}`}
                               />
                             )}
 
@@ -506,7 +508,7 @@ export default function Sidebar({
         </div>
 
         {/* 하단 유틸리티 & 테마 & 로그아웃 (컴팩트 에디토리얼 푸터) */}
-        <div className={`shrink-0 px-3 py-2.5 border-t ${ui.divider} space-y-0.5`}>
+        <div className={`shrink-0 px-2 sm:px-3 py-2 border-t ${ui.divider} space-y-0.5`}>
           {canAccessAdminChat && (
             <button
               type="button"
@@ -601,14 +603,14 @@ export default function Sidebar({
               >
                 <span
                   className={`w-6 h-6 rounded-full flex items-center justify-center transition-all ${
-                    !isDark ? 'bg-white text-amber-500 shadow-xs' : 'text-slate-500'
+                    !isDark ? 'bg-white text-amber-500 shadow-sm' : 'text-slate-500'
                   }`}
                 >
                   <Sun className="w-3.5 h-3.5" />
                 </span>
                 <span
                   className={`w-6 h-6 rounded-full flex items-center justify-center transition-all ${
-                    isDark ? 'bg-slate-800 text-indigo-300 shadow-xs' : 'text-slate-400'
+                    isDark ? 'bg-slate-800 text-indigo-300 shadow-sm' : 'text-slate-400'
                   }`}
                 >
                   <Moon className="w-3.5 h-3.5" />

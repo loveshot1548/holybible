@@ -770,100 +770,29 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
           </div>
         </div>
 
-        {/* 2. Supabase 무료 클라우드 DB */}
-        <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
-          <div className="flex items-start justify-between gap-2">
-            <div>
+        {/* 2. Supabase 클라우드 DB (src/lib/supabase.js 기본 연동 완료) */}
+        <div className={`p-4 rounded-xl border ${ui.subCard} flex flex-col justify-between gap-3`}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Database className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
-                <span className="text-[13px] font-black">2. Supabase 무료 클라우드 (다중 기기)</span>
+                <span className="text-[13px] font-black">2. Supabase 클라우드 동기화</span>
               </div>
-              <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>
-                저장 키: <code>haesung_supabase_config_v1</code> · PC·폰·인쇄PC 실시간 공유
-              </p>
+              <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black border ${ui.pillActive}`}>
+                기본 자동 연동됨
+              </span>
             </div>
-            <a
-              href="https://supabase.com/dashboard"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 ${ui.card}`}
-            >
-              무료 생성 <ExternalLink className="w-3 h-3" />
-            </a>
+            <p className={`text-[12px] leading-relaxed ${ui.textSub}`}>
+              앱에 이미 연결된 <code>src/lib/supabase.js</code> 클라이언트를 통해 별도 키 입력 없이 주보 스냅샷·52주 연간 마스터·출석부·목장 나눔이 자동으로 동기화됩니다.
+            </p>
           </div>
-
-          <ol className={`text-[11.5px] space-y-1 pl-4 list-decimal ${ui.textSub}`}>
-            <li>Supabase 무료 프로젝트 생성 → <b>SQL Editor</b>에서 <code>haesung_supabase_schema.sql</code> 1회 실행</li>
-            <li><b>Project Settings → API</b>에서 Project URL과 <code>anon public</code> 키 복사</li>
-            <li>아래 붙여넣고 <b>[저장 · 연결 테스트]</b> 클릭 → 주보 자동화 클라우드 즉시 연동</li>
-          </ol>
-
-          <div className="space-y-1.5">
-            <input
-              type="url"
-              value={sbUrl}
-              onChange={(e) => setSbUrl(e.target.value)}
-              placeholder="https://xxxx.supabase.co"
-              className={inputCls}
-            />
-            <div className="relative">
-              <input
-                type={showSbKey ? 'text' : 'password'}
-                value={sbAnon}
-                onChange={(e) => setSbAnon(e.target.value)}
-                placeholder="eyJhbGciOi... Supabase Anon Public Key"
-                className={`${inputCls} pr-9`}
-              />
-              <button
-                type="button"
-                onClick={() => setShowSbKey((v) => !v)}
-                className={`absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer ${ui.textMuted}`}
-                aria-label="키 표시 전환"
-              >
-                {showSbKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+          <div className="flex flex-wrap gap-1">
+            {['52주 연간 마스터', '주일 스냅샷 아카이브', '원아·생일 동기화', 'STT 오버라이드 로그'].map((item) => (
+              <span key={item} className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ui.pillActive}`}>
+                ✓ {item}
+              </span>
+            ))}
           </div>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              disabled={sbState.status === 'busy'}
-              onClick={handleTestSupabase}
-              className={`flex-1 py-2 px-3 rounded-lg text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.accentBtn}`}
-            >
-              {sbState.status === 'busy' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cloud className="w-3.5 h-3.5" />}
-              저장 · 테이블 연결 테스트
-            </button>
-            {(sbUrl || sbAnon) && (
-              <button
-                type="button"
-                onClick={() => handleSaveSupabase(true)}
-                className={`py-2 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}
-              >
-                해제
-              </button>
-            )}
-          </div>
-
-          {sbState.msg && (
-            <div
-              className={`p-2.5 rounded-lg text-[11.5px] font-bold flex items-start gap-1.5 border ${
-                sbState.status === 'ok' || sbState.status === 'saved'
-                  ? isDark
-                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-                    : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                  : sbState.status === 'err'
-                  ? isDark
-                    ? 'bg-rose-950/40 border-rose-500/40 text-rose-300'
-                    : 'bg-rose-50 border-rose-200 text-rose-700'
-                  : ui.card
-              }`}
-            >
-              {sbState.status === 'err' ? <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> : <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
-              <span>{sbState.msg}</span>
-            </div>
-          )}
         </div>
       </div>
 

@@ -44,7 +44,9 @@ import {
   Edit3,
   BarChart3,
   Share2,
-  FlipHorizontal2
+  FlipHorizontal2,
+  Send,
+  StickyNote
 } from 'lucide-react';
 import CryptoJS from 'crypto-js';
 import { BIBLE_66_CANON } from '../pages/BibleKnowledgeGalaxy';
@@ -728,6 +730,74 @@ function renderStrokeSegment(ctx, tool, prev, pt, startPt, snapshot, color, size
 // =====================================================================
 // 5. 메인 컴포넌트 시작
 // =====================================================================
+
+// =====================================================================
+// 4-B. Pinvale 스타일 코르크 핀보드 · 찢어진 포스트잇 엔진 (긴급기도 · 이슈 · 특이사항)
+// =====================================================================
+const PINBOARD_STORAGE_KEY = 'thanks_book_pinboard_v1';
+
+const PIN_CATEGORIES = [
+  { id: 'urgent_prayer', label: '긴급 기도', badgeBg: '#FEE2E2', badgeInk: '#B91C1C', pinColor: '#DC2626' },
+  { id: 'issue', label: '이슈 · 알림', badgeBg: '#FEF3C7', badgeInk: '#B45309', pinColor: '#D97706' },
+  { id: 'must_know', label: '알아야 할 것', badgeBg: '#DBEAFE', badgeInk: '#1D4ED8', pinColor: '#2563EB' },
+  { id: 'special', label: '특이사항', badgeBg: '#DCFCE7', badgeInk: '#15803D', pinColor: '#16A34A' }
+];
+
+const PIN_NOTE_COLORS = [
+  { id: 'yellow', label: '레몬', bg: '#FEF3A3', border: '#E5D36A', ink: '#2B2415' },
+  { id: 'sky', label: '스카이', bg: '#D0EAFF', border: '#9CC8EB', ink: '#17293D' },
+  { id: 'pink', label: '로즈', bg: '#FFD6E6', border: '#E9AEC6', ink: '#3B1927' },
+  { id: 'mint', label: '민트', bg: '#CFF6DA', border: '#9CD9AE', ink: '#153320' },
+  { id: 'peach', label: '피치', bg: '#FFE0C2', border: '#E6BA90', ink: '#3B2312' }
+];
+
+// Pinvale TearSheet.tsx 절차적 찢어진 종이 하단 윤곽 (CSS clip-path polygon 생성)
+function buildTearPolygon(seedNum = 101) {
+  let r = Math.abs(Number(seedNum) * 9301 + 49297) % 233280;
+  const rand = () => {
+    r = (r * 9301 + 49297) % 233280;
+    return r / 233280;
+  };
+  const pts = ['0% 0%', '100% 0%', '100% 95.5%'];
+  const steps = 16;
+  for (let i = steps; i >= 0; i--) {
+    const xPct = ((i / steps) * 100).toFixed(1);
+    const yPct = (94.5 + rand() * 5.2).toFixed(1);
+    pts.push(`${xPct}% ${yPct}%`);
+  }
+  return `polygon(${pts.join(', ')})`;
+}
+
+function PinvalePushPin({ color = '#DC2626' }) {
+  return (
+    <svg width="24" height="26" viewBox="0 0 24 26" className="drop-shadow-[0_3px_3px_rgba(0,0,0,0.38)] pointer-events-none select-none">
+      <ellipse cx="13" cy="21" rx="4.5" ry="2.2" fill="rgba(0,0,0,0.22)" />
+      <circle cx="12" cy="10" r="7.2" fill={color} />
+      <circle cx="10" cy="7.8" r="2.4" fill="rgba(255,255,255,0.48)" />
+      <circle cx="12" cy="10" r="7.2" fill="none" stroke="rgba(0,0,0,0.18)" strokeWidth="1" />
+      <circle cx="12" cy="11.2" r="2.6" fill="rgba(0,0,0,0.16)" />
+    </svg>
+  );
+}
+
+function resolveCurrentDiaryWriterName() {
+  try {
+    const keys = ['goodtree_auth_user', 'authUser', 'currentUser', 'gt_user', 'user'];
+    for (let i = 0; i < keys.length; i++) {
+      const raw = localStorage.getItem(keys[i]);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw);
+        const nm = parsed?.name || parsed?.user_name || parsed?.username;
+        if (nm && String(nm).trim()) return String(nm).trim();
+      } catch (_) {
+        if (raw.trim() && raw.length < 20) return raw.trim();
+      }
+    }
+  } catch (_) {}
+  return '성도';
+}
+
 export default function ThanksDiaryBook({
   isOpen,
   onClose,
@@ -768,7 +838,69 @@ export default function ThanksDiaryBook({
 
   const todayYmd = getTodayYmd();
   const [currentDate, setCurrentDate] = useState(initialDate || todayYmd);
-  const [viewMode, setViewMode] = useState('monthly'); // 'monthly' | 'daily' | 'sketch'
+  const [viewMode, setViewMode] = useState('monthly'); // 'monthly' | 'daily' | 'sketch' | 'pinboard'
+  const [pinNotes, setPinNotes] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PINBOARD_STORAGE_KEY) || 'null');
+      if (Array.isArray(saved)) return saved;
+    } catch (_) {}
+    return [
+      {
+        id: 'pin_welcome_1',
+        title: '긴급 기도 · 이슈 포스트잇',
+        content: '중요한 기도제목, 목장 이슈, 꼭 기억해야 할 특이사항을 색깔별 포스트잇으로 꽂아두세요.',
+        category: 'urgent_prayer',
+        colorId: 'yellow',
+        pinned: true,
+        done: false,
+        date: todayYmd,
+        seed: 107,
+        tilt: -1.1
+      }
+    ];
+  });
+  const [pinFilter, setPinFilter] = useState('all'); // 'all' | 'pinned' | 'done' | category id
+  const [pinDraft, setPinDraft] = useState({
+    title: '',
+    content: '',
+    category: 'urgent_prayer',
+    colorId: 'yellow',
+    pinned: true
+  });
+
+  const persistPinNotes = useCallback((updater) => {
+    setPinNotes((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      try {
+        localStorage.setItem(PINBOARD_STORAGE_KEY, JSON.stringify(next));
+      } catch (_) {}
+      return next;
+    });
+  }, []);
+
+  const handleAddPinNote = (e) => {
+    if (e) e.preventDefault();
+    const title = pinDraft.title.trim();
+    const content = pinDraft.content.trim();
+    if (!title && !content) return showToast('포스트잇 제목이나 내용을 입력해 주세요.');
+    const seed = Date.now() % 9973;
+    const tilt = Number((((seed % 25) - 12) * 0.12).toFixed(2));
+    const item = {
+      id: `pin_${Date.now()}`,
+      title: title || PIN_CATEGORIES.find((c) => c.id === pinDraft.category)?.label || '메모',
+      content,
+      category: pinDraft.category,
+      colorId: pinDraft.colorId,
+      pinned: Boolean(pinDraft.pinned),
+      done: false,
+      date: currentDate,
+      seed,
+      tilt
+    };
+    persistPinNotes((prev) => [item, ...prev]);
+    setPinDraft((p) => ({ ...p, title: '', content: '' }));
+    showToast('포스트잇이 코르크 보드에 꽂혔습니다.');
+  };
 
   const [categories, setCategories] = useState(() => {
     try {
@@ -1404,6 +1536,78 @@ export default function ThanksDiaryBook({
     }
   };
 
+  // ★ 감사 다이어리 -> 목장 나눔(Cell.js) 직결 전송 (cell_shared_thanks & cell_incoming_prayers 규격 100% 매칭)
+  const sendThanksToCell = useCallback((customLines = null) => {
+    const lines = Array.isArray(customLines)
+      ? customLines.map((x) => String(x || '').trim()).filter(Boolean)
+      : (diaryData.thanksItems || []).map((x) => (x?.text || '').trim()).filter(Boolean);
+    if (lines.length === 0) {
+      showToast('전송할 감사 내용을 먼저 적어 주세요.');
+      return 0;
+    }
+    const writer = resolveCurrentDiaryWriterName();
+    const combinedText = lines.map((l, idx) => (lines.length > 1 ? `${idx + 1}. ${l}` : l)).join('\n');
+    try {
+      const existing = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
+      const next = [
+        ...(Array.isArray(existing) ? existing : []),
+        {
+          id: `diary_th_${currentDate}_${Date.now()}`,
+          writer,
+          text: encryptField(combinedText),
+          date: currentDate,
+          source: '감사 다이어리'
+        }
+      ];
+      localStorage.setItem('cell_shared_thanks', JSON.stringify(next));
+      window.dispatchEvent(new Event('storage'));
+      showToast(`감사 제목 ${lines.length}건이 목장 나눔으로 전송되었습니다.`);
+      return lines.length;
+    } catch (_) {
+      showToast('목장 전송 중 오류가 발생했습니다.');
+      return 0;
+    }
+  }, [diaryData.thanksItems, currentDate, showToast]);
+
+  const sendPrayersToCell = useCallback((customTexts = null) => {
+    const texts = Array.isArray(customTexts)
+      ? customTexts.map((x) => String(x || '').trim()).filter(Boolean)
+      : personalPrayers.filter((pr) => pr.date === currentDate).map((pr) => pr.text.trim()).filter(Boolean);
+    if (texts.length === 0) {
+      showToast('전송할 오늘의 기도제목을 먼저 등록해 주세요.');
+      return 0;
+    }
+    const writer = resolveCurrentDiaryWriterName();
+    try {
+      const existing = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]');
+      const added = texts.map((txt, idx) => ({
+        id: `diary_pr_${currentDate}_${Date.now()}_${idx}`,
+        name: writer,
+        text: encryptField(txt),
+        date: currentDate
+      }));
+      localStorage.setItem('cell_incoming_prayers', JSON.stringify([...(Array.isArray(existing) ? existing : []), ...added]));
+      window.dispatchEvent(new Event('storage'));
+      showToast(`기도제목 ${added.length}건이 목장 기도 보드로 전송되었습니다.`);
+      return added.length;
+    } catch (_) {
+      showToast('기도제목 목장 전송 중 오류가 발생했습니다.');
+      return 0;
+    }
+  }, [personalPrayers, currentDate, showToast]);
+
+  const sendAllTodayToCell = useCallback(() => {
+    const thanksLines = (diaryData.thanksItems || []).map((x) => (x?.text || '').trim()).filter(Boolean);
+    const prayerLines = personalPrayers.filter((pr) => pr.date === currentDate).map((pr) => pr.text.trim()).filter(Boolean);
+    if (thanksLines.length === 0 && prayerLines.length === 0) {
+      showToast('전송할 오늘의 감사나 기도제목을 먼저 작성해 주세요.');
+      return;
+    }
+    const tCnt = thanksLines.length ? sendThanksToCell(thanksLines) : 0;
+    const pCnt = prayerLines.length ? sendPrayersToCell(prayerLines) : 0;
+    showToast(`목장 전송 완료 (감사 ${tCnt}건 · 기도 ${pCnt}건)`);
+  }, [diaryData.thanksItems, personalPrayers, currentDate, sendThanksToCell, sendPrayersToCell, showToast]);
+
   const handleQuickAddThanksOnDate = useCallback((targetDate, text) => {
     const clean = text.trim();
     if (!clean) return;
@@ -2003,7 +2207,7 @@ export default function ThanksDiaryBook({
   };
 
   const handlePageTouchStart = (e) => {
-    if (viewMode === 'sketch' || (viewMode === 'monthly' && monthlyInteractMode === 'draw')) return;
+    if (viewMode === 'sketch' || viewMode === 'pinboard' || (viewMode === 'monthly' && monthlyInteractMode === 'draw')) return;
     if (draggingSticker || draggingMonthlySticker || flipLockRef.current) return;
     if (!e.touches || e.touches.length !== 1 || isInteractiveTarget(e.target)) {
       foldDragRef.current.active = false;
@@ -2687,7 +2891,8 @@ export default function ThanksDiaryBook({
             {[
               { id: 'monthly', label: '먼슬리', icon: CalendarIcon },
               { id: 'daily', label: '데일리', icon: BookOpen },
-              { id: 'sketch', label: '그림일기', icon: PenTool }
+              { id: 'sketch', label: '그림일기', icon: PenTool },
+              { id: 'pinboard', label: `핀보드${pinNotes.filter((n) => !n.done).length ? ` ${pinNotes.filter((n) => !n.done).length}` : ''}`, icon: StickyNote }
             ].map((tab) => {
               const IconC = tab.icon;
               const active = viewMode === tab.id;
@@ -2762,7 +2967,7 @@ export default function ThanksDiaryBook({
 
         <div className={`sm:hidden px-2.5 py-1 border-t ${hairline} flex items-center justify-between gap-2`}>
           <div className={`flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-bold`}>
-            {[{ id: 'monthly', label: '먼슬리' }, { id: 'daily', label: '데일리' }, { id: 'sketch', label: '그림일기' }].map((tab) => (
+            {[{ id: 'monthly', label: '먼슬리' }, { id: 'daily', label: '데일리' }, { id: 'sketch', label: '그림일기' }, { id: 'pinboard', label: '핀보드' }].map((tab) => (
               <button key={tab.id} type="button" onClick={() => handleSelectViewMode(tab.id)} className={`px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer ${viewMode === tab.id ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
                 {tab.label}
               </button>
@@ -3170,6 +3375,9 @@ export default function ThanksDiaryBook({
                         <button type="button" onClick={handleAutoFillFromSchedule} className="px-2 py-0.5 rounded-md bg-[#4A6B53]/15 text-[#4A6B53] dark:text-[#8FBE94] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer">
                           <CalendarCheck className="w-3 h-3" /> 연동
                         </button>
+                        <button type="button" onClick={sendAllTodayToCell} className="px-2 py-0.5 rounded-md bg-[#2563EB]/15 text-[#2563EB] dark:text-[#60A5FA] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer" title="오늘 감사·기도를 목장으로 전송">
+                          <Send className="w-3 h-3" /> 목장전송
+                        </button>
                         <button type="button" onClick={() => handleShareDiaryToGtcGram()} className="px-2 py-0.5 rounded-md bg-[#B8523A]/15 text-[#B8523A] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer" title="GTC GRAM 공유">
                           <Share2 className="w-3 h-3" /> GRAM
                         </button>
@@ -3267,11 +3475,51 @@ export default function ThanksDiaryBook({
                     )}
                   </div>
 
+                  {/* ★ 긴급 포스트잇 미니 바 (고정된 긴급기도·이슈가 있을 때 자동 노출) */}
+                  {pinNotes.some((n) => n.pinned && !n.done) && (
+                    <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
+                      {pinNotes
+                        .filter((n) => n.pinned && !n.done)
+                        .slice(0, 4)
+                        .map((pn) => {
+                          const col = PIN_NOTE_COLORS.find((c) => c.id === pn.colorId) || PIN_NOTE_COLORS[0];
+                          const cat = PIN_CATEGORIES.find((c) => c.id === pn.category) || PIN_CATEGORIES[0];
+                          return (
+                            <button
+                              key={pn.id}
+                              type="button"
+                              onClick={() => setViewMode('pinboard')}
+                              style={{ backgroundColor: col.bg, borderColor: col.border, color: col.ink }}
+                              className="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1.5 shrink-0 max-w-[230px] shadow-2xs cursor-pointer hover:brightness-95"
+                            >
+                              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.pinColor }} />
+                              <span className="truncate">{pn.title || pn.content}</span>
+                            </button>
+                          );
+                        })}
+                      <button
+                        type="button"
+                        onClick={() => setViewMode('pinboard')}
+                        className={`px-2 py-1 rounded-lg border text-[10.5px] font-bold shrink-0 cursor-pointer ${hairline} ${subtleBg}`}
+                      >
+                        + 핀보드
+                      </button>
+                    </div>
+                  )}
+
                   {/* 2. 오늘의 감사 */}
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-1">
+                    <div className="flex items-center justify-between gap-1 flex-wrap">
                       <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#B8523A]">GRATITUDE · 오늘의 감사</span>
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => sendThanksToCell()}
+                          className="px-2 py-0.5 rounded-md bg-[#2563EB]/12 text-[#2563EB] dark:text-[#60A5FA] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer hover:bg-[#2563EB]/20"
+                          title="오늘의 감사를 목장 나눔으로 전송"
+                        >
+                          <Send className="w-3 h-3" /> 목장 전송
+                        </button>
                         <select value={purposeFilter} onChange={(e) => setPurposeFilter(e.target.value)} className={`text-[11px] font-semibold bg-transparent outline-none cursor-pointer ${txtSub}`}>
                           <option value="all">전체 분류</option>
                           {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
@@ -3405,13 +3653,23 @@ export default function ThanksDiaryBook({
 
                   {/* ★ 오늘 날짜 전용 개인기도함 (날짜별 완전 분리) */}
                   <div className={`space-y-2 sm:pt-2 sm:border-t ${hairline}`}>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-1.5 flex-wrap">
                       <span className="text-[11px] font-mono font-bold tracking-wider uppercase text-[#4A6B53] dark:text-[#8FBE94]">
                         PRAYER LOG · 오늘의 기도 ({todayPersonalPrayers.length})
                       </span>
-                      <button type="button" onClick={() => setShowCategoryModal(true)} className={`text-[10.5px] font-semibold ${txtSub} hover:text-[#4A6B53] flex items-center gap-0.5 cursor-pointer`}>
-                        <Settings2 className="w-3 h-3" /> 분류 관리
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => sendPrayersToCell()}
+                          className="px-2 py-0.5 rounded-md bg-[#0D9488]/12 text-[#0D9488] dark:text-[#2DD4BF] text-[10.5px] font-bold flex items-center gap-1 cursor-pointer hover:bg-[#0D9488]/20"
+                          title="오늘의 기도제목을 목장 기도 보드로 전송"
+                        >
+                          <Send className="w-3 h-3" /> 목장 전송
+                        </button>
+                        <button type="button" onClick={() => setShowCategoryModal(true)} className={`text-[10.5px] font-semibold ${txtSub} hover:text-[#4A6B53] flex items-center gap-0.5 cursor-pointer`}>
+                          <Settings2 className="w-3 h-3" /> 분류
+                        </button>
+                      </div>
                     </div>
                     <div className="flex gap-1.5">
                       <select value={newPrayerPurpose} onChange={(e) => setNewPrayerPurpose(e.target.value)} className={`px-2 h-8 rounded-lg border ${hairline} bg-transparent text-[11.5px] font-semibold outline-none shrink-0`}>
@@ -3467,6 +3725,281 @@ export default function ThanksDiaryBook({
                     <textarea rows={5} value={diaryData.freeMemo} onChange={(e) => saveDiaryData((p) => ({ ...p, freeMemo: e.target.value }))} onKeyDown={(e) => handleBibleSpaceAutoComplete(e, 'freeMemo')} placeholder="오늘의 생각과 묵상을 자유롭게 기록하세요 ('창1:1' + 스페이스바 말씀 호출)" className={`flex-1 w-full min-w-0 bg-transparent ${bodyTxt} outline-none resize-none select-text`} />
                   </div>
                 </section>
+              </div>
+            )}
+
+            {/* =========================================================== */}
+            {/* VIEW D: Pinvale 스타일 코르크 핀보드 (긴급 기도 · 이슈 · 특이사항 포스트잇) */}
+            {/* =========================================================== */}
+            {viewMode === 'pinboard' && (
+              <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+                {/* 상단 Pinvale 일력 헤더 + 필터 바 */}
+                <div className={`px-3 sm:px-5 py-2.5 border-b ${hairline} ${barBg} flex flex-wrap items-center justify-between gap-2 shrink-0`}>
+                  <div className="flex items-center gap-2.5">
+                    {/* Pinvale 미니 일력 뱃지 */}
+                    <div className="w-10 h-10 rounded-xl bg-white dark:bg-[#23262F] border border-black/10 dark:border-white/15 shadow-xs flex flex-col items-center justify-center leading-none shrink-0">
+                      <span className="text-[8.5px] font-mono font-bold text-[#B8523A] uppercase">{dateInfo.monthEn.slice(0, 3)}</span>
+                      <span className="text-[16px] font-black text-[#1F242D] dark:text-white mt-0.5">{dateInfo.day}</span>
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <h2 style={{ fontFamily: "'Georgia', serif" }} className="text-[16px] sm:text-[18px] font-black tracking-tight">Pinboard</h2>
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#B8523A]/12 text-[#B8523A] text-[10px] font-mono font-black">
+                          {pinNotes.filter((n) => !n.done).length}
+                        </span>
+                      </div>
+                      <p className={`text-[10.5px] ${txtSub}`}>긴급 기도 · 이슈 · 알아야 할 것 · 특이사항 포스트잇</p>
+                    </div>
+                  </div>
+
+                  {/* 카테고리 필터 칩 */}
+                  <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
+                    {[
+                      { id: 'all', label: '전체' },
+                      { id: 'pinned', label: '상단고정' },
+                      ...PIN_CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
+                      { id: 'done', label: '완료됨' }
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setPinFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                          pinFilter === f.id
+                            ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]'
+                            : `${subtleBg} ${txtSub}`
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 본문: 코르크보드 + 포스트잇 입력창 + 찢어진 메모 그리드 */}
+                <div
+                  className="flex-1 overflow-y-auto p-3 sm:p-5 pb-[calc(3.5rem+env(safe-area-inset-bottom))] space-y-4 hide-scrollbar"
+                  style={{
+                    backgroundColor: isDark ? '#2B2118' : '#C89E72',
+                    backgroundImage: isDark
+                      ? 'radial-gradient(rgba(255,215,170,0.09) 1px, transparent 1px), radial-gradient(rgba(0,0,0,0.28) 1.2px, transparent 1.2px)'
+                      : 'radial-gradient(rgba(96,58,24,0.16) 1px, transparent 1px), radial-gradient(rgba(255,244,224,0.22) 1.2px, transparent 1.2px)',
+                    backgroundSize: '14px 14px, 21px 21px',
+                    backgroundPosition: '0 0, 7px 7px',
+                    boxShadow: 'inset 0 0 40px rgba(45,25,8,0.28)'
+                  }}
+                >
+                  {/* 새 포스트잇 빠른 부착 카드 */}
+                  <form
+                    onSubmit={handleAddPinNote}
+                    className={`p-3 sm:p-3.5 rounded-2xl border shadow-md space-y-2.5 backdrop-blur-md ${
+                      isDark ? 'bg-[#181A20]/95 border-white/12' : 'bg-[#FFFDF8]/95 border-[#D8C5A8]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {PIN_CATEGORIES.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setPinDraft((p) => ({ ...p, category: cat.id }))}
+                            style={
+                              pinDraft.category === cat.id
+                                ? { backgroundColor: cat.pinColor, color: '#FFFFFF' }
+                                : { backgroundColor: cat.badgeBg, color: cat.badgeInk }
+                            }
+                            className="px-2.5 py-1 rounded-full text-[11px] font-extrabold cursor-pointer transition-transform active:scale-95"
+                          >
+                            {cat.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* 포스트잇 종이 색상 선택 */}
+                      <div className="flex items-center gap-1.5">
+                        {PIN_NOTE_COLORS.map((col) => (
+                          <button
+                            key={col.id}
+                            type="button"
+                            onClick={() => setPinDraft((p) => ({ ...p, colorId: col.id }))}
+                            style={{ backgroundColor: col.bg, borderColor: col.border }}
+                            className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                              pinDraft.colorId === col.id ? 'scale-125 ring-2 ring-[#B8523A] ring-offset-1' : 'opacity-80'
+                            }`}
+                            title={col.label}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        value={pinDraft.title}
+                        onChange={(e) => setPinDraft((p) => ({ ...p, title: e.target.value }))}
+                        placeholder="포스트잇 제목 (예: 이번 주 긴급 중보기도 / 꼭 확인할 일정)"
+                        className={`sm:col-span-5 h-9 px-3 rounded-xl border ${hairline} ${subtleBg} text-[12.5px] font-bold outline-none select-text`}
+                      />
+                      <input
+                        type="text"
+                        value={pinDraft.content}
+                        onChange={(e) => setPinDraft((p) => ({ ...p, content: e.target.value }))}
+                        placeholder="세부 내용이나 특이사항을 적어 압정으로 꽂아두세요..."
+                        className={`sm:col-span-5 h-9 px-3 rounded-xl border ${hairline} ${subtleBg} text-[12.5px] outline-none select-text`}
+                      />
+                      <button
+                        type="submit"
+                        className="sm:col-span-2 h-9 px-3 rounded-xl bg-[#B8523A] hover:bg-[#9E422C] text-white text-[12px] font-black flex items-center justify-center gap-1 cursor-pointer shadow-xs"
+                      >
+                        <Pin className="w-3.5 h-3.5" /> 꽂기
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* 코르크보드 위 찢어진 포스트잇 그리드 */}
+                  {(() => {
+                    const filteredPins = [...pinNotes]
+                      .filter((n) => {
+                        if (pinFilter === 'done') return n.done;
+                        if (n.done) return false;
+                        if (pinFilter === 'pinned') return n.pinned;
+                        if (pinFilter === 'all') return true;
+                        return n.category === pinFilter;
+                      })
+                      .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+
+                    if (filteredPins.length === 0) {
+                      return (
+                        <div className="py-12 px-4 rounded-2xl border-2 border-dashed border-white/40 bg-black/15 text-center text-white space-y-1">
+                          <StickyNote className="w-7 h-7 mx-auto opacity-80" />
+                          <p className="text-[13.5px] font-bold">해당 조건의 포스트잇이 없습니다</p>
+                          <p className="text-[11.5px] opacity-80">위 입력창에서 긴급 기도나 특이사항을 꽂아두세요.</p>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pt-2">
+                        {filteredPins.map((note) => {
+                          const col = PIN_NOTE_COLORS.find((c) => c.id === note.colorId) || PIN_NOTE_COLORS[0];
+                          const cat = PIN_CATEGORIES.find((c) => c.id === note.category) || PIN_CATEGORIES[0];
+                          const tearClip = buildTearPolygon(note.seed || 101);
+                          return (
+                            <div
+                              key={note.id}
+                              style={{ transform: `rotate(${note.tilt || 0}deg)` }}
+                              className="relative pt-2.5 transition-transform duration-200 hover:rotate-0 hover:-translate-y-0.5"
+                            >
+                              {/* 3D 상단 압정 */}
+                              <div className="absolute -top-0.5 left-1/2 -translate-x-1/2 z-20">
+                                <PinvalePushPin color={cat.pinColor} />
+                              </div>
+
+                              {/* 찢어진 하단 종이 포스트잇 본체 */}
+                              <div
+                                style={{
+                                  backgroundColor: col.bg,
+                                  color: col.ink,
+                                  clipPath: tearClip,
+                                  boxShadow: '0 8px 18px rgba(32,18,6,0.28)'
+                                }}
+                                className={`px-4 pt-5 pb-6 min-h-[168px] flex flex-col justify-between gap-2.5 border-t border-white/60 ${
+                                  note.done ? 'opacity-65' : ''
+                                }`}
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <span
+                                      style={{ backgroundColor: cat.badgeBg, color: cat.badgeInk }}
+                                      className="px-2 py-0.5 rounded-full text-[10px] font-extrabold"
+                                    >
+                                      {cat.label}
+                                    </span>
+                                    <span className="text-[10px] font-mono font-bold opacity-60">{note.date}</span>
+                                  </div>
+
+                                  <h3
+                                    style={{ fontFamily: "'KyoboHandwriting', 'MaruBuri', sans-serif" }}
+                                    className={`text-[18px] font-bold leading-snug break-keep ${note.done ? 'line-through' : ''}`}
+                                  >
+                                    {note.title}
+                                  </h3>
+
+                                  {note.content && (
+                                    <p
+                                      style={{ fontFamily: "'MaruBuri', sans-serif" }}
+                                      className={`text-[12.5px] leading-relaxed whitespace-pre-wrap break-keep opacity-90 ${note.done ? 'line-through' : ''}`}
+                                    >
+                                      {note.content}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <div className="pt-2 border-t border-black/10 flex items-center justify-between gap-1">
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => persistPinNotes((prev) => prev.map((x) => (x.id === note.id ? { ...x, done: !x.done } : x)))}
+                                      className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer ${
+                                        note.done ? 'bg-[#15803D] text-white' : 'bg-black/8 hover:bg-black/15'
+                                      }`}
+                                    >
+                                      {note.done ? '완료됨' : '체크'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => persistPinNotes((prev) => prev.map((x) => (x.id === note.id ? { ...x, pinned: !x.pinned } : x)))}
+                                      className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer ${
+                                        note.pinned ? 'bg-[#B8523A] text-white' : 'bg-black/8 hover:bg-black/15'
+                                      }`}
+                                      title="데일리 상단 고정"
+                                    >
+                                      고정
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const payload = `[${cat.label}] ${note.title}${note.content ? ` - ${note.content}` : ''}`;
+                                        sendPrayersToCell([payload]);
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-md bg-[#2563EB]/15 text-[#1D4ED8] text-[10.5px] font-extrabold inline-flex items-center gap-0.5 cursor-pointer hover:bg-[#2563EB]/25"
+                                      title="이 포스트잇을 목장 기도 보드로 전송"
+                                    >
+                                      <Send className="w-2.5 h-2.5" /> 목장
+                                    </button>
+                                  </div>
+
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const cIdx = PIN_NOTE_COLORS.findIndex((c) => c.id === note.colorId);
+                                        const nextCol = PIN_NOTE_COLORS[(cIdx + 1) % PIN_NOTE_COLORS.length].id;
+                                        persistPinNotes((prev) => prev.map((x) => (x.id === note.id ? { ...x, colorId: nextCol } : x)));
+                                      }}
+                                      className="p-1 rounded hover:bg-black/10 cursor-pointer"
+                                      title="종이 색상 변경"
+                                    >
+                                      <Palette className="w-3.5 h-3.5 opacity-70" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => persistPinNotes((prev) => prev.filter((x) => x.id !== note.id))}
+                                      className="p-1 rounded text-rose-700 hover:bg-rose-500/15 cursor-pointer"
+                                      title="삭제"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
               </div>
             )}
 
@@ -3682,7 +4215,7 @@ export default function ThanksDiaryBook({
           </div>
 
           {/* 우측 끝 모서리 JAN~DEC 세로 인덱스 탭 */}
-          {viewMode !== 'sketch' && (
+          {viewMode !== 'sketch' && viewMode !== 'pinboard' && (
             <aside className="sticky top-0 flex flex-col shrink-0 w-[21px] sm:w-[27px] h-[calc(100dvh-104px)] lg:h-full z-20 py-0.5" aria-label="월별 인덱스 탭">
               {MONTH_ABBRS.map((abbr, i) => {
                 const mNum = i + 1;
