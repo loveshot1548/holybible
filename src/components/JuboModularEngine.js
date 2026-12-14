@@ -2819,7 +2819,7 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '', balloonSrc = '', ga
           <span className="text-[10.5px] font-mono font-bold" style={{ color: theme.accent }}>PAGE 04 · {data.month}월</span>
         </div>
 
-        <div className="h-[158px] grid grid-cols-12 gap-2.5 shrink-0">
+        <div className="h-[152px] grid grid-cols-12 gap-2.5 shrink-0 overflow-hidden">
           <div className="col-span-7 rounded-2xl p-3.5 text-white flex flex-col justify-between relative overflow-hidden" style={{ background: theme.accent }}>
             <span className="absolute -top-2 right-3 text-[64px] font-serif leading-none opacity-15 select-none">“</span>
             <div className="flex items-center justify-between text-[10.5px] font-bold opacity-90">
@@ -2982,7 +2982,7 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '', balloonSrc = '', ga
           <span className="text-[10.5px] font-bold" style={{ color: theme.subInk }}>해성교회 유치부 · {data.month}월</span>
         </div>
 
-        <div className="h-[158px] grid grid-cols-12 gap-3 shrink-0 pt-1">
+        <div className="h-[152px] grid grid-cols-12 gap-3 shrink-0 pt-1 overflow-hidden">
           <div className="col-span-6 relative">
             <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20"><ScrapbookPushPin color={theme.accent} /></div>
             <div className="w-full h-full px-3.5 pt-4 pb-5 flex flex-col justify-between text-center shadow-sm" style={{ background: '#FFF5B8', clipPath: getScrapbookTearClip(77), transform: 'rotate(-1deg)' }}>
@@ -3068,8 +3068,8 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '', balloonSrc = '', ga
             <span className="text-[10.5px] font-bold" style={{ color: theme.subInk }}>해성교회 유치부 · {data.month}월</span>
           </div>
 
-          <div className="h-[152px] grid grid-cols-12 gap-2.5 shrink-0">
-            <div className="col-span-6">
+          <div className="h-[146px] grid grid-cols-12 gap-2.5 shrink-0 overflow-hidden">
+            <div className="col-span-6 h-full min-h-0 overflow-hidden">
               <BirthdayPostcardCard
                 entries={birthdayEntries}
                 month={data.month}
@@ -3083,27 +3083,37 @@ function CoverBackPanel({ skin, data, modular, cakeSrc = '', balloonSrc = '', ga
               />
             </div>
 
-            <div className="col-span-6 rounded-2xl p-3 border flex flex-col justify-between text-center" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
-              <div className="text-[10.5px] font-black" style={{ color: theme.accent }}>{data.month}월 암송 말씀 ({data.verseRef || data.chantVerse})</div>
-              <p className="text-[18.5px] font-bold leading-[1.32] whitespace-pre-line break-keep" style={{ fontFamily: theme.scriptFont, color: theme.ink }}>{verseClean}</p>
-              <div className="text-[9.5px] font-bold" style={{ color: theme.subInk }}>주제 찬양 · {songNameClean || '이달의 찬양'}</div>
+            <div className="col-span-6 h-full min-h-0 rounded-2xl px-3 py-2 border flex flex-col justify-between text-center overflow-hidden" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
+              <div className="text-[10px] font-black truncate shrink-0" style={{ color: theme.accent }}>{data.month}월 암송 말씀 ({data.verseRef || data.chantVerse})</div>
+              <p
+                className="font-bold whitespace-pre-line break-keep flex-1 min-h-0 flex items-center justify-center overflow-hidden my-0.5"
+                style={{
+                  fontFamily: theme.scriptFont,
+                  color: theme.ink,
+                  fontSize: verseClean.split('\n').length >= 5 || verseClean.length > 36 ? '13.5px' : verseClean.split('\n').length >= 4 ? '15px' : '16.5px',
+                  lineHeight: 1.24
+                }}
+              >
+                {verseClean}
+              </p>
+              <div className="text-[9px] font-bold truncate shrink-0" style={{ color: theme.subInk }}>주제 찬양 · {songNameClean || '이달의 찬양'}</div>
             </div>
           </div>
 
-          <div className="rounded-2xl p-3.5 border bg-white shrink-0 space-y-1.5" style={{ borderColor: theme.border }}>
-            <div className="text-[14px] font-black pb-1 border-b border-dashed" style={{ fontFamily: theme.titleFont, borderColor: theme.border, color: theme.accent }}>유치부 소식과 알림</div>
-            <div className="space-y-1.5">
+          <div className="flex-1 min-h-0 rounded-2xl px-3.5 py-2.5 border bg-white flex flex-col overflow-hidden" style={{ borderColor: theme.border }}>
+            <div className="text-[13.5px] font-black pb-1 mb-1.5 border-b border-dashed shrink-0" style={{ fontFamily: theme.titleFont, borderColor: theme.border, color: theme.accent }}>유치부 소식과 알림</div>
+            <div className="flex-1 min-h-0 space-y-1.5 overflow-hidden">
               {newsList.map((line, i) => (
-                <div key={i} className="flex items-start gap-2 text-[11px] leading-[1.48] font-medium break-keep">
+                <div key={i} className="flex items-start gap-2 text-[10.5px] leading-[1.42] font-medium break-keep">
                   <span className="w-4 h-4 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 mt-0.5" style={{ background: theme.accent }}>{i + 1}</span>
-                  <span>{stripColorTags(line)}</span>
+                  <span className="line-clamp-3">{stripColorTags(line)}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 grid grid-cols-12 gap-2.5">
-            <div className="col-span-5 rounded-2xl p-3 border flex flex-col justify-between" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
+          <div className="h-[146px] shrink-0 grid grid-cols-12 gap-2.5 overflow-hidden">
+            <div className="col-span-5 h-full min-h-0 rounded-2xl p-2.5 border flex flex-col justify-between overflow-hidden" style={{ background: theme.cardAltBg, borderColor: theme.border }}>
               <div>
                 <div className="text-[11px] font-black mb-1" style={{ color: theme.accent }}>{data.month}월 섬김 당번</div>
                 <div className="space-y-0.5 text-[10px] font-bold">

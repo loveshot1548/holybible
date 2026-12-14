@@ -1798,6 +1798,11 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
             <button type="button" onClick={() => { setApiKeyDraft(geminiApiKey); setShowSettingsModal(true); }} className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${ui.ghostBtn}`} title="API 키 · 백업 설정">
               <Settings className="w-3.5 h-3.5" />
             </button>
+            <button type="button" onClick={() => goScreen('haesungAdminHub')} className={`hidden sm:inline-flex h-8 px-2.5 rounded-lg text-[11.5px] font-bold border items-center gap-1 cursor-pointer ${ui.ghostBtn}`} title="회의록·일정표·결재 보고선">
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden lg:inline">운영 허브</span>
+              <span className="lg:hidden">운영</span>
+            </button>
             <button type="button" onClick={() => goScreen('juboStudio')} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">주보 스튜디오</span>

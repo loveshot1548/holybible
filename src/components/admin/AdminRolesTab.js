@@ -33,7 +33,7 @@ const SvgCheck = () => (
   </svg>
 );
 
-const CHURCH_OFFICES = ['성도', '집사', '안수집사', '권사', '장로', '전도사', '목사'];
+const CHURCH_OFFICES = ['성도', '해성교회 성도', '집사', '안수집사', '권사', '장로', '전도사', '목사'];
 const MINISTRY_ROLES = ['목원', '부목자', '목자', '간사', '교사', '팀장'];
 
 const OFFICE_RANK = {
@@ -43,7 +43,8 @@ const OFFICE_RANK = {
   '권사': 4,
   '안수집사': 5,
   '집사': 6,
-  '성도': 7
+  '성도': 7,
+  '해성교회 성도': 8
 };
 
 const ROLE_RANK = {
@@ -170,6 +171,7 @@ export default function AdminRolesTab({ users = [], setUsers, authUser }) {
   const handleUpdateOffice = async (userName, newOffice) => {
     if (!canManageAdminRoles) return triggerAuditToast('권한 변경은 시스템 관리자만 가능합니다.');
     setUsers(prev => prev.map(u => (u.name === userName ? { ...u, office: newOffice } : u)));
+    syncSelfAuthStorage(userName, { office: newOffice });
     if (supabase) {
       try {
         await supabase.from('app_users').update({ office: newOffice }).eq('name', userName);

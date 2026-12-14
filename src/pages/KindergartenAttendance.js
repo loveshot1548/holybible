@@ -35,7 +35,8 @@ import {
   Undo2,
   HeartHandshake,
   Database,
-  Smartphone
+  Smartphone,
+  RefreshCw
 } from 'lucide-react';
 import {
   ATTENDANCE_SYNC_EVENT,
@@ -965,7 +966,10 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
-  const [mobileHubOpen, setMobileHubOpen] = useState(true);
+  const [mobileHubOpen, setMobileHubOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const [cloudSyncing, setCloudSyncing] = useState(false);
 
   // 1) 명단/생일 변경 시 주보 스튜디오 공유 저장소(haesung_shared_birthdays_v1) 자동 동기화
   const birthdaySig = useMemo(
@@ -976,6 +980,50 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
   useEffect(() => {
     syncBirthdaysToJuboStudio(state.students);
   }, [birthdaySig]);
+
+  const [toast, setToast] = useState(null);
+  const toastTimerRef = useRef(null);
+
+  const showToast = useCallback((msg, undoFn = null) => {
+    setToast({ msg, undoFn });
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), undoFn ? 4200 : 2400);
+  }, []);
+
+  // 1-A) Supabase 클라우드 출결 최신본 자동 Pull (다중 교사 기기 간 실시간 동기화)
+  const handlePullCloudAttendance = useCallback(async (silent = false) => {
+    if (!supabase) {
+      if (!silent) showToast('오프라인 로컬 모드로 동작 중입니다.');
+      return;
+    }
+    setCloudSyncing(true);
+    try {
+      const { data, error } = await supabase
+        .from('haesung_attendance_logs')
+        .select('payload_json')
+        .eq('sync_key', `attendance_${selectedYear}`)
+        .maybeSingle();
+      if (!error && data?.payload_json && Array.isArray(data.payload_json.students)) {
+        setState((prev) => ({
+          ...prev,
+          ...data.payload_json,
+          version: 2,
+          talentRules: { ...DEFAULT_TALENT_RULES, ...(data.payload_json.talentRules || {}) }
+        }));
+        if (!silent) showToast('클라우드 최신 출결 데이터를 불러왔습니다.');
+      } else if (!silent) {
+        showToast('현재 기기가 최신 상태입니다.');
+      }
+    } catch (_) {
+      if (!silent) showToast('클라우드 동기화 확인 중 오류가 발생했습니다.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, [selectedYear, showToast]);
+
+  useEffect(() => {
+    handlePullCloudAttendance(true);
+  }, [selectedYear]);
 
   // 1-B) Supabase 실시간 백그라운드 동기화 (원아 명단 + 출결 스냅샷 1.8초 디바운스)
   useEffect(() => {
@@ -1056,17 +1104,12 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
   const [specialForm, setSpecialForm] = useState({ type: '감사헌금', donor: '', amount: '' });
   const [newFriendInput, setNewFriendInput] = useState('');
 
-  const [toast, setToast] = useState(null);
-  const toastTimerRef = useRef(null);
-
-  const showToast = useCallback((msg, undoFn = null) => {
-    setToast({ msg, undoFn });
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), undoFn ? 4200 : 2400);
-  }, []);
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.dispatchEvent(new CustomEvent(ATTENDANCE_SYNC_EVENT, { detail: { source: 'kindergarten' } }));
+    } catch (_) {}
   }, [state]);
 
   const toggleLargeFont = () => {
@@ -1759,6 +1802,16 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => handlePullCloudAttendance(false)}
+              disabled={cloudSyncing}
+              className={`h-8 px-2 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${ui.ghostBtn}`}
+              title="클라우드 최신 출결 불러오기"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`} />
+              <span className="hidden lg:inline">동기화</span>
+            </button>
             <button
               type="button"
               onClick={() => setMobileHubOpen(true)}

@@ -5374,6 +5374,34 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
   const [brokenKeys, setBrokenKeys] = useState({});
   const [editorTab, setEditorTab] = useState('weekly');
   const [previewMode, setPreviewMode] = useState('both');
+  const [proofBw, setProofBw] = useState(false);
+  const [showFoldGuides, setShowFoldGuides] = useState(false);
+  const [bookletPage, setBookletPage] = useState('cover'); // 'cover' | 'inside' | 'back'
+
+  const playPaperTurnFoley = () => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ctx = new AC();
+      const bufSize = Math.floor(ctx.sampleRate * 0.14);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const dataArr = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        const env = Math.sin((i / bufSize) * Math.PI);
+        dataArr[i] = (Math.random() * 2 - 1) * env * 0.18;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1350;
+      filter.Q.value = 1.2;
+      src.connect(filter);
+      filter.connect(ctx.destination);
+      src.start();
+      setTimeout(() => ctx.close().catch(() => {}), 300);
+    } catch (_) {}
+  };
   const [mobilePane, setMobilePane] = useState('editor'); // 모바일: 'editor' | 'preview'
   const [savedNotice, setSavedNotice] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
@@ -7163,16 +7191,46 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
         {/* 우측: 실시간 300DPI A4 양면 프리뷰 */}
         <section className={`${mobilePane === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-7 xl:col-span-8 flex-col min-h-0 overflow-hidden bg-[#ECEFF3]`}>
           <div className="shrink-0 px-3 py-2 bg-white/90 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
               {[
-                { id: 'both', label: '앞·뒤 함께 보기' },
-                { id: 'outer', label: '겉면 (4·1면)' },
-                { id: 'inner', label: '속면 (2·3면)' }
+                { id: 'both', label: '앞·뒤 보기' },
+                { id: 'outer', label: '겉면 (4·1)' },
+                { id: 'inner', label: '속면 (2·3)' },
+                { id: 'booklet3d', label: '3D 반접지' }
               ].map((m) => (
-                <button key={m.id} type="button" onClick={() => setPreviewMode(m.id)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer transition-colors ${previewMode === m.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}>
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    setPreviewMode(m.id);
+                    if (m.id === 'booklet3d') playPaperTurnFoley();
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer transition-colors ${previewMode === m.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                >
                   {m.label}
                 </button>
               ))}
+              <span className="w-[1px] h-4 bg-slate-200 mx-0.5 hidden sm:inline-block" />
+              <button
+                type="button"
+                onClick={() => setProofBw((v) => !v)}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                  proofBw ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+                title="흑백 레이저 프린터 출력 시뮬레이션"
+              >
+                {proofBw ? '흑백 검수 ON' : '흑백 검수'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFoldGuides((v) => !v)}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                  showFoldGuides ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+                title="중앙 반접지선 및 3mm 인쇄 여백 가이드"
+              >
+                {showFoldGuides ? '접지·여백선 ON' : '접지·여백선'}
+              </button>
             </div>
 
             {/* 6종 스킨 1클릭 전환 바 */}
@@ -7199,7 +7257,103 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 sm:p-5 space-y-5 hide-scrollbar">
-            <div className="max-w-[920px] mx-auto space-y-5">
+            <div className={`max-w-[920px] mx-auto space-y-5 transition-all duration-200 ${proofBw ? 'grayscale contrast-110' : ''}`}>
+              {previewMode === 'booklet3d' && (
+                <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-slate-900 to-slate-800 text-white shadow-xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[11px] font-mono tracking-[0.2em] text-emerald-400 uppercase">3D INTERACTIVE BOOKLET PROOF</div>
+                      <div className="text-[14px] font-black mt-0.5">실물 A4 반접지 넘김 시뮬레이션</div>
+                    </div>
+                    <div className="inline-flex p-1 rounded-xl bg-white/10 gap-1">
+                      {[
+                        { id: 'cover', label: '1면 표지' },
+                        { id: 'inside', label: '2·3면 펼침' },
+                        { id: 'back', label: '4면 뒷면' }
+                      ].map((bp) => (
+                        <button
+                          key={bp.id}
+                          type="button"
+                          onClick={() => {
+                            setBookletPage(bp.id);
+                            playPaperTurnFoley();
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-[11.5px] font-black cursor-pointer transition-colors ${
+                            bookletPage === bp.id ? 'bg-white text-slate-900 shadow-sm' : 'text-white/75 hover:text-white'
+                          }`}
+                        >
+                          {bp.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-center py-2" style={{ perspective: '1600px' }}>
+                    {bookletPage === 'inside' ? (
+                      <div className="w-full max-w-[820px] relative rounded-xl overflow-hidden shadow-[0_24px_55px_rgba(0,0,0,0.55)] transition-transform duration-500">
+                        <ScaledSheetPreview label="속면 펼침 (2면 예배 순서 · 3면 가정 활동지)">
+                          <div className="relative w-[1024px] h-[724px]">
+                            {modular.skin === 'original' ? (
+                              <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
+                            ) : (
+                              <ModularBulletinPage
+                                side="back"
+                                data={data}
+                                modular={modular}
+                                logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                                activitySlot={studioActivityNode}
+                              />
+                            )}
+                            <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-8 pointer-events-none" style={{ background: 'linear-gradient(90deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.18) 50%, rgba(0,0,0,0) 100%)' }} />
+                          </div>
+                        </ScaledSheetPreview>
+                      </div>
+                    ) : (
+                      <div
+                        className="w-[340px] sm:w-[410px] aspect-[512/724] relative rounded-xl overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.6)] border border-white/15 bg-white transition-transform duration-500 cursor-pointer"
+                        style={{ transform: bookletPage === 'cover' ? 'rotateY(-6deg)' : 'rotateY(6deg)' }}
+                        onClick={() => {
+                          setBookletPage((p) => (p === 'cover' ? 'inside' : 'cover'));
+                          playPaperTurnFoley();
+                        }}
+                        title="클릭하여 페이지 넘기기"
+                      >
+                        <div
+                          style={{
+                            width: 1024,
+                            height: 724,
+                            transform: `scale(${410 / 512}) translateX(${bookletPage === 'cover' ? -512 : 0}px)`,
+                            transformOrigin: 'top left'
+                          }}
+                        >
+                          {modular.skin === 'original' ? (
+                            <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
+                          ) : (
+                            <ModularBulletinPage
+                              side="front"
+                              data={data}
+                              modular={modular}
+                              logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                            />
+                          )}
+                        </div>
+                        <div
+                          className="absolute inset-y-0 pointer-events-none"
+                          style={{
+                            left: bookletPage === 'cover' ? 0 : 'auto',
+                            right: bookletPage === 'back' ? 0 : 'auto',
+                            width: 18,
+                            background: bookletPage === 'cover'
+                              ? 'linear-gradient(90deg, rgba(0,0,0,0.22), transparent)'
+                              : 'linear-gradient(270deg, rgba(0,0,0,0.22), transparent)'
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {(previewMode === 'both' || previewMode === 'outer') && (
                 <ScaledSheetPreview
                   label={
@@ -7208,6 +7362,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       : `1페이지 — ${activeSkinMeta.name} (${modular.printLayout === 'twoUp' ? 'A4 2부 절약 표지' : '좌: 뒷면 소식·생일파티 / 우: 앞면 표지'})`
                   }
                 >
+<div className="relative w-[1024px] h-[724px]">
                   {modular.skin === 'original' ? (
                     <OuterBulletinSheet data={data} bgSrc={outerBg} logoSrc={artOverrides.haesung_official_logo} />
                   ) : (
@@ -7218,6 +7373,14 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
                     />
                   )}
+                  {showFoldGuides && (
+                    <div className="absolute inset-0 pointer-events-none z-50">
+                      <div className="absolute inset-[10px] border border-dashed border-sky-500/80" />
+                      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l-2 border-dashed border-rose-500/85" />
+                      <span className="absolute top-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-mono font-bold">중앙 반접지선</span>
+                    </div>
+                  )}
+</div>
                 </ScaledSheetPreview>
               )}
               {(previewMode === 'both' || previewMode === 'inner') && (
@@ -7228,6 +7391,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       : `2페이지 — ${activeSkinMeta.name} (${modular.printLayout === 'twoUp' ? 'A4 2부 절약 뒷면' : '좌: 예배 순서·원어·따라쓰기·도장판 / 우: 가정 활동지'})`
                   }
                 >
+<div className="relative w-[1024px] h-[724px]">
                   {modular.skin === 'original' ? (
                     <InnerBulletinSheet data={data} artOverrides={artOverrides} brokenKeys={brokenKeys} onArtError={handleArtError} />
                   ) : (
@@ -7239,6 +7403,14 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       activitySlot={studioActivityNode}
                     />
                   )}
+                  {showFoldGuides && (
+                    <div className="absolute inset-0 pointer-events-none z-50">
+                      <div className="absolute inset-[10px] border border-dashed border-sky-500/80" />
+                      <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 border-l-2 border-dashed border-rose-500/85" />
+                      <span className="absolute top-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-mono font-bold">중앙 반접지선</span>
+                    </div>
+                  )}
+</div>
                 </ScaledSheetPreview>
               )}
             </div>

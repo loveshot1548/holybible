@@ -53,7 +53,7 @@ const SvgPhone = () => (
   </svg>
 );
 
-const CHURCH_OFFICES = ['성도', '집사', '안수집사', '권사', '장로', '전도사', '목사'];
+const CHURCH_OFFICES = ['성도', '해성교회 성도', '집사', '안수집사', '권사', '장로', '전도사', '목사'];
 const MINISTRY_ROLES = ['목원', '부목자', '목자', '간사', '교사', '팀장'];
 
 const OFFICE_PRIORITY = {
@@ -63,7 +63,8 @@ const OFFICE_PRIORITY = {
   '권사': 4,
   '안수집사': 5,
   '집사': 6,
-  '성도': 7
+  '성도': 7,
+  '해성교회 성도': 8
 };
 
 export default function AdminPeopleTab({

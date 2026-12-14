@@ -2151,6 +2151,7 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
   const [loginPw, setLoginPw] = useState('');
   const [rememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   const [isPasswordChangeRequired, setIsPasswordChangeRequired] = useState(false);
   const [targetUserRecord, setTargetUserRecord] = useState(null);
@@ -2277,6 +2278,7 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
 
       const authData = {
         name: finalDisplayName,
+        office: matchedUser?.office || '성도',
         role: finalUserRole || '목원',
         group: finalShepherd || '목장 미배정',
         shepherdName: finalShepherd || '목장 미배정',
@@ -2335,6 +2337,7 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
 
       const authData = {
         name: targetUserRecord.name,
+        office: targetUserRecord.office || '성도',
         role: targetUserRecord.role || '목원',
         group: targetUserRecord.shepherd_name || '목장 미배정',
         shepherdName: targetUserRecord.shepherd_name || '목장 미배정',
@@ -2355,110 +2358,163 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
   };
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center h-full p-4 relative overflow-hidden select-none bg-[#F4F6FA]">
+    <div
+      className="flex-1 flex flex-col items-center justify-center h-full p-4 sm:p-6 relative overflow-hidden select-none bg-[#F5F6F8]"
+      style={{
+        backgroundImage:
+          'radial-gradient(circle at 18% 18%, rgba(99, 102, 241, 0.08), transparent 42%), radial-gradient(circle at 84% 82%, rgba(15, 23, 42, 0.06), transparent 44%)'
+      }}
+    >
+      {/* 미세한 배경 그리드 텍스처 */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-[0.35]"
+        style={{
+          backgroundImage: 'radial-gradient(#CBD5E1 1px, transparent 1px)',
+          backgroundSize: '24px 24px'
+        }}
+      />
+
       {isPasswordChangeRequired ? (
-        <div className="w-full max-w-[400px] rounded-3xl p-7 flex flex-col gap-5 bg-white border border-[#E5E8EB] shadow-sm">
-          <div className="flex flex-col gap-1">
-            <span className="text-[12px] font-bold text-[#3B82F6] bg-[#3B82F6]/10 px-2.5 py-1 rounded-lg w-max">
-              보안 비밀번호 변경
-            </span>
-            <h2 className="text-[18px] font-bold text-[#191F28] mt-2">비밀번호 변경이 필요합니다</h2>
-            <p className="text-[15px] text-[#6B7684] leading-relaxed">
-              초기 임시 비밀번호(1004)로 접속하셨습니다. 새 비밀번호로 변경해주세요.
+        <div className="relative z-10 w-full max-w-[408px] rounded-[28px] p-7 sm:p-8 flex flex-col gap-6 bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.12)]">
+          <div className="flex flex-col gap-1.5">
+            <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center mb-2 shadow-sm">
+              <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-5 h-5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+              </svg>
+            </div>
+            <h2 className="text-[21px] font-black text-slate-900 tracking-tight">비밀번호 변경</h2>
+            <p className="text-[13.5px] text-slate-500 leading-relaxed">
+              초기 임시 비밀번호(1004)로 접속하셨습니다. 안전을 위해 새 비밀번호를 설정해주세요.
             </p>
           </div>
 
           <div className="flex flex-col gap-3">
-            <input
-              type="password"
-              value={newPasswordInput}
-              onChange={(e) => setNewPasswordInput(e.target.value)}
-              placeholder="새 비밀번호 입력 (4자리 이상)"
-              className="w-full py-3.5 px-4 rounded-2xl text-[15px] font-medium bg-[#F2F4F6] text-[#191F28] outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              autoFocus
-            />
-            <input
-              type="password"
-              value={confirmPasswordInput}
-              onChange={(e) => setConfirmPasswordInput(e.target.value)}
-              placeholder="새 비밀번호 확인"
-              onKeyDown={(e) => e.key === 'Enter' && handleExecutePasswordChange()}
-              className="w-full py-3.5 px-4 rounded-2xl text-[15px] font-medium bg-[#F2F4F6] text-[#191F28] outline-none focus:ring-2 focus:ring-[#3B82F6]"
-            />
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] font-bold text-slate-600 pl-0.5">새 비밀번호</label>
+              <input
+                type="password"
+                value={newPasswordInput}
+                onChange={(e) => setNewPasswordInput(e.target.value)}
+                placeholder="4자리 이상 입력"
+                className="w-full py-3.5 px-4 rounded-2xl text-[14.5px] font-medium bg-slate-50 border border-slate-200/90 text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 transition-all"
+                autoFocus
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[12px] font-bold text-slate-600 pl-0.5">새 비밀번호 확인</label>
+              <input
+                type="password"
+                value={confirmPasswordInput}
+                onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                placeholder="한 번 더 입력"
+                onKeyDown={(e) => e.key === 'Enter' && handleExecutePasswordChange()}
+                className="w-full py-3.5 px-4 rounded-2xl text-[14.5px] font-medium bg-slate-50 border border-slate-200/90 text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 transition-all"
+              />
+            </div>
           </div>
 
           <button
             type="button"
             onClick={handleExecutePasswordChange}
             disabled={isLoading}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] text-white font-bold text-[15px] cursor-pointer mt-1"
+            className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-[15px] transition-all cursor-pointer shadow-[0_10px_24px_-10px_rgba(15,23,42,0.55)] disabled:opacity-60"
           >
             {isLoading ? '변경 처리 중...' : '비밀번호 변경 후 시작하기'}
           </button>
         </div>
       ) : (
-        <div className="w-full max-w-[400px] rounded-3xl p-7 flex flex-col gap-6 bg-white border border-[#E5E8EB] shadow-sm">
+        <div className="relative z-10 w-full max-w-[408px] rounded-[28px] p-7 sm:p-8 flex flex-col gap-6 bg-white/95 backdrop-blur-xl border border-slate-200/80 shadow-[0_24px_60px_-18px_rgba(15,23,42,0.12)]">
+          {/* 상단 헤더 (교회 로고/배지 제거 · 순수 로그인 포커스) */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-[12px] font-bold text-[#3B82F6] bg-[#3B82F6]/10 px-2.5 py-1 rounded-lg w-max">
-              좋은나무교회 말씀 동행
-            </span>
-            <h1 className="text-[18px] font-bold text-[#191F28] tracking-tight mt-2">
-              반갑습니다, 성도님
+            <h1 className="text-[24px] font-black text-slate-900 tracking-[-0.03em] leading-tight">
+              로그인
             </h1>
-            <p className="text-[15px] text-[#6B7684]">
+            <p className="text-[13.5px] text-slate-500 font-medium leading-relaxed">
               오늘의 묵상과 신앙 여정을 안전하게 기록합니다.
             </p>
           </div>
 
-          <div className="flex flex-col gap-3.5">
+          {/* 입력 폼 */}
+          <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12px] font-bold text-[#4E5968]">성도 이름</label>
-              <input
-                type="text"
-                value={loginName}
-                onChange={(e) => setLoginName(e.target.value)}
-                placeholder="이름을 입력하세요"
-                onKeyDown={(e) => e.key === 'Enter' && submitDirectLogin()}
-                className="w-full py-3.5 px-4 rounded-2xl text-[15px] font-medium bg-[#F2F4F6] text-[#191F28] placeholder-[#8B95A1] outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              />
+              <label className="text-[12px] font-bold text-slate-600 pl-0.5">이름</label>
+              <div className="relative flex items-center">
+                <span className="absolute left-3.5 text-slate-400 pointer-events-none">
+                  <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-[18px] h-[18px]">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+                  </svg>
+                </span>
+                <input
+                  type="text"
+                  value={loginName}
+                  onChange={(e) => setLoginName(e.target.value)}
+                  placeholder="이름을 입력하세요"
+                  onKeyDown={(e) => e.key === 'Enter' && submitDirectLogin()}
+                  className="w-full py-3.5 pl-10 pr-4 rounded-2xl text-[14.5px] font-semibold bg-slate-50 border border-slate-200/90 text-slate-900 placeholder:text-slate-400 placeholder:font-normal outline-none focus:bg-white focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 transition-all"
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label className="text-[12px] font-bold text-[#4E5968]">비밀번호</label>
-              <input
-                type="password"
-                value={loginPw}
-                onChange={(e) => setLoginPw(e.target.value)}
-                placeholder="비밀번호 입력 (최초: 1004)"
-                onKeyDown={(e) => e.key === 'Enter' && submitDirectLogin()}
-                className="w-full py-3.5 px-4 rounded-2xl text-[15px] font-medium bg-[#F2F4F6] text-[#191F28] placeholder-[#8B95A1] outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              />
+              <label className="text-[12px] font-bold text-slate-600 pl-0.5">비밀번호</label>
+              <div className="relative flex items-center">
+                <span className="absolute left-3.5 text-slate-400 pointer-events-none">
+                  <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-[18px] h-[18px]">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                  </svg>
+                </span>
+                <input
+                  type={showPw ? 'text' : 'password'}
+                  value={loginPw}
+                  onChange={(e) => setLoginPw(e.target.value)}
+                  placeholder="비밀번호 입력 (최초: 1004)"
+                  onKeyDown={(e) => e.key === 'Enter' && submitDirectLogin()}
+                  className="w-full py-3.5 pl-10 pr-11 rounded-2xl text-[14.5px] font-semibold bg-slate-50 border border-slate-200/90 text-slate-900 placeholder:text-slate-400 placeholder:font-normal outline-none focus:bg-white focus:border-slate-900 focus:ring-4 focus:ring-slate-900/5 transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-3 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                  aria-label={showPw ? '비밀번호 숨기기' : '비밀번호 보기'}
+                >
+                  {showPw ? (
+                    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-[17px] h-[17px]">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3.98 8.223A10.477 10.477 0 001.934 12C3.226 16.338 7.244 19.5 12 19.5c.993 0 1.953-.138 2.863-.395M6.228 6.228A10.45 10.45 0 0112 4.5c4.756 0 8.773 3.162 10.065 7.498a10.523 10.523 0 01-4.293 5.774M6.228 6.228L3 3m3.228 3.228l3.65 3.65m7.894 7.894L21 21m-3.228-3.228l-3.65-3.65m0 0a3 3 0 10-4.243-4.243m4.242 4.242L9.88 9.88" />
+                    </svg>
+                  ) : (
+                    <svg fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="w-[17px] h-[17px]">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    </svg>
+                  )}
+                </button>
+              </div>
             </div>
 
             {isSuperStepActive && (
-              <div className="p-4 rounded-2xl bg-[#F2F4F6] flex flex-col gap-3 mt-1">
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 flex flex-col gap-3 mt-0.5">
                 <div className="flex items-center justify-between cursor-pointer" onClick={() => setAdminModeToggle(!adminModeToggle)}>
-                  <span className="text-[12px] font-bold text-[#3B82F6]">
-                    운영자 인증 모드 (터치하여 활성화)
+                  <span className="text-[12px] font-bold text-slate-800">
+                    운영자 인증 모드
                   </span>
                   <input
                     type="checkbox"
                     checked={adminModeToggle}
                     onChange={(e) => setAdminModeToggle(e.target.checked)}
-                    className="w-4 h-4 accent-[#3B82F6] cursor-pointer"
+                    className="w-4 h-4 accent-slate-900 cursor-pointer"
                   />
                 </div>
 
                 {adminModeToggle && (
-                  <div className="flex flex-col gap-1.5 pt-1">
-                    <span className="text-[12px] font-medium text-[#4E5968]">2차 보안코드</span>
+                  <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-200/80">
+                    <span className="text-[11.5px] font-semibold text-slate-500">2차 보안코드</span>
                     <input
                       type="password"
                       value={secondaryAdminPw}
                       onChange={(e) => setSecondaryAdminPw(e.target.value)}
                       placeholder="보안코드 4자리 입력"
                       onKeyDown={(e) => e.key === 'Enter' && submitDirectLogin()}
-                      className="w-full py-2.5 px-3.5 rounded-xl text-[15px] bg-white border border-[#E5E8EB] text-[#191F28] outline-none focus:border-[#3B82F6]"
+                      className="w-full py-2.5 px-3.5 rounded-xl text-[14px] font-semibold bg-white border border-slate-200 text-slate-900 outline-none focus:border-slate-900 transition-all"
                       autoFocus
                     />
                   </div>
@@ -2467,13 +2523,21 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
             )}
           </div>
 
+          {/* 로그인 버튼 */}
           <button
             type="button"
             onClick={submitDirectLogin}
             disabled={isLoading}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#2563EB] to-[#4F46E5] text-white font-bold text-[15px] transition-colors cursor-pointer"
+            className="w-full py-3.5 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-[15px] tracking-tight transition-all cursor-pointer shadow-[0_10px_24px_-10px_rgba(15,23,42,0.55)] disabled:opacity-60 flex items-center justify-center gap-2"
           >
-            {isLoading ? '인증 중...' : '로그인하기'}
+            {isLoading ? (
+              <>
+                <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                <span>인증 중...</span>
+              </>
+            ) : (
+              <span>로그인하기</span>
+            )}
           </button>
         </div>
       )}
@@ -2589,6 +2653,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               Boolean(currentUserObj.isAdmin);
             const updated = {
               ...currentUserObj,
+              office: data.office || currentUserObj.office || '성도',
               role: resolvedRole,
               group: data.shepherd_name || currentUserObj.group || '목장 미배정',
               shepherdName: data.shepherd_name || currentUserObj.shepherdName || '목장 미배정',
@@ -3312,15 +3377,15 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
         );
       
       case 'haesungPlatform':
-        return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
       case 'haesungCurriculum':
-        return <HaesungPlatform initialModule="curriculum" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return <HaesungPlatform initialModule="curriculum" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
       case 'haesungComms':
-        return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
       case 'haesungArt':
-        return <HaesungPlatform initialModule="art" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return <HaesungPlatform initialModule="art" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
       case 'haesungOps':
-        return <HaesungPlatform initialModule="people" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} />;
+        return <HaesungPlatform initialModule="people" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
 
       case 'sermonArchiveAdvanced':
         return (
@@ -5217,6 +5282,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     initialDate={date}
     updateDay={updateDay}
     currDay={currDay}
+    authUser={authUser}
     setActiveScreen={(screen) => {
       setIsThanksBookOpen(false);
       setActiveScreen(screen);

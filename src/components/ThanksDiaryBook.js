@@ -780,18 +780,24 @@ function PinvalePushPin({ color = '#DC2626' }) {
   );
 }
 
-function resolveCurrentDiaryWriterName() {
+function resolveCurrentDiaryWriterName(authUserProp = null) {
+  if (typeof authUserProp === 'string' && authUserProp.trim()) return authUserProp.trim();
+  if (authUserProp && typeof authUserProp === 'object') {
+    const direct = authUserProp.name || authUserProp.user_name || authUserProp.username;
+    if (direct && String(direct).trim()) return String(direct).trim();
+  }
   try {
-    const keys = ['goodtree_auth_user', 'authUser', 'currentUser', 'gt_user', 'user'];
+    const keys = ['church_auth_user', 'login_user_name', 'goodtree_auth_user', 'qt_auth_user', 'authUser', 'currentUser', 'gt_user', 'user'];
     for (let i = 0; i < keys.length; i++) {
       const raw = localStorage.getItem(keys[i]);
       if (!raw) continue;
       try {
         const parsed = JSON.parse(raw);
+        if (typeof parsed === 'string' && parsed.trim()) return parsed.trim();
         const nm = parsed?.name || parsed?.user_name || parsed?.username;
         if (nm && String(nm).trim()) return String(nm).trim();
       } catch (_) {
-        if (raw.trim() && raw.length < 20) return raw.trim();
+        if (raw.trim() && raw.length < 30) return raw.trim();
       }
     }
   } catch (_) {}
@@ -806,7 +812,8 @@ export default function ThanksDiaryBook({
   updateDay,
   currDay,
   sidebarWidth,
-  setActiveScreen
+  setActiveScreen,
+  authUser
 }) {
   const sidebarLeftOffset = useActiveSidebarOffset(isOpen, sidebarWidth);
 
@@ -1545,7 +1552,7 @@ export default function ThanksDiaryBook({
       showToast('전송할 감사 내용을 먼저 적어 주세요.');
       return 0;
     }
-    const writer = resolveCurrentDiaryWriterName();
+    const writer = resolveCurrentDiaryWriterName(authUser);
     const combinedText = lines.map((l, idx) => (lines.length > 1 ? `${idx + 1}. ${l}` : l)).join('\n');
     try {
       const existing = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
@@ -1577,7 +1584,7 @@ export default function ThanksDiaryBook({
       showToast('전송할 오늘의 기도제목을 먼저 등록해 주세요.');
       return 0;
     }
-    const writer = resolveCurrentDiaryWriterName();
+    const writer = resolveCurrentDiaryWriterName(authUser);
     try {
       const existing = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]');
       const added = texts.map((txt, idx) => ({

@@ -216,6 +216,126 @@ const calculateDDay = (targetDateStr, progress = 0) => {
 };
 
 // 로컬 메타 백업(순서·의존성 영구 보존)
+// =========================================================================
+// 200~500명 대형 집회 D-Day 역산 마스터 플랜 (6개 분과 자동 생성 블루프린트)
+// =========================================================================
+const buildLargeEventMasterPlan = (eventTitle, dDayStr, scale = 500) => {
+  const is500 = Number(scale) >= 400;
+  const scaleLabel = is500 ? '500명 대형' : '200명 중형';
+  const baseTitle = (eventTitle || '연합 부흥성회').trim();
+
+  return [
+    {
+      project_name: `[기획·총괄] ${baseTitle} 마스터 플랜`,
+      department: '기획위원회',
+      phase: '기획 및 준비',
+      priority: '긴급',
+      manager: '총괄디렉터',
+      start_date: addDays(dDayStr, -60),
+      end_date: addDays(dDayStr, -30),
+      allocated_budget: is500 ? 4000000 : 2000000,
+      subtasks: [
+        { title: '집회 주제·목표 확정 및 당회 기획안 품의', completed: false, assignee: '담당목사', priority: '긴급', due_date: addDays(dDayStr, -55) },
+        { title: '주강사·게스트 섭외 및 사례/의전 확정', completed: false, assignee: '기획팀장', priority: '긴급', due_date: addDays(dDayStr, -48) },
+        { title: `${scaleLabel} 수용 공간 확정 및 행사 안전보험 가입`, completed: false, assignee: '행정간사', priority: '높음', due_date: addDays(dDayStr, -40) },
+        { title: '6개 분과 TF 팀장 위촉 및 1차 준비위원회 소집', completed: false, assignee: '총괄디렉터', priority: '높음', due_date: addDays(dDayStr, -32) }
+      ]
+    },
+    {
+      project_name: `[홍보·등록] ${baseTitle} 사전접수 및 초청`,
+      department: '홍보미디어부',
+      phase: '실행 및 홍보',
+      priority: '높음',
+      manager: '홍보팀장',
+      start_date: addDays(dDayStr, -45),
+      end_date: addDays(dDayStr, -7),
+      allocated_budget: is500 ? 2500000 : 1200000,
+      subtasks: [
+        { title: '메인 포스터·현수막·모바일 초청장 디자인 발주', completed: false, assignee: '디자인팀', priority: '높음', due_date: addDays(dDayStr, -38) },
+        { title: 'QR 사전등록 폼 오픈 및 목장별 참석 인원 취합', completed: false, assignee: '등록팀장', priority: '긴급', due_date: addDays(dDayStr, -28) },
+        { title: 'D-14 / D-7 / D-1 리마인드 문자·카톡 일괄 발송', completed: false, assignee: '행정실', priority: '보통', due_date: addDays(dDayStr, -14) },
+        { title: `집회 교재·명찰·순서지 ${is500 ? '550부' : '230부'} 인쇄 검수`, completed: false, assignee: '홍보팀장', priority: '높음', due_date: addDays(dDayStr, -7) }
+      ]
+    },
+    {
+      project_name: `[예배·방송] ${baseTitle} 음향·조명·리허설`,
+      department: '예배사역부',
+      phase: '실행 및 홍보',
+      priority: '긴급',
+      manager: '예배방송팀장',
+      start_date: addDays(dDayStr, -30),
+      end_date: addDays(dDayStr, -1),
+      allocated_budget: is500 ? 3500000 : 1500000,
+      subtasks: [
+        { title: '찬양팀 콘티 확정 및 특송/중보기도 순서 배치', completed: false, assignee: '찬양팀장', priority: '높음', due_date: addDays(dDayStr, -20) },
+        { title: '본당 음향·조명·LED 자막·유튜브 송출 장비 점검', completed: false, assignee: '방송실장', priority: '긴급', due_date: addDays(dDayStr, -10) },
+        { title: '당일 분 단위 큐시트(Run Sheet) 확정 및 전 팀 배포', completed: false, assignee: '예배방송팀장', priority: '긴급', due_date: addDays(dDayStr, -4) },
+        { title: 'D-1 전체 동선·음향·조명 드라이 리허설 완료', completed: false, assignee: '전 분과', priority: '긴급', due_date: addDays(dDayStr, -1) }
+      ]
+    },
+    {
+      project_name: `[시설·안전·주차] ${baseTitle} 동선 및 현장통제`,
+      department: '시설안전부',
+      phase: '본 행사 진행',
+      priority: '긴급',
+      manager: '안전총괄',
+      start_date: addDays(dDayStr, -21),
+      end_date: dDayStr,
+      allocated_budget: is500 ? 1800000 : 800000,
+      subtasks: [
+        { title: `${scaleLabel} 입퇴장 동선·비상구·병목구간 안전 시뮬레이션`, completed: false, assignee: '안전총괄', priority: '긴급', due_date: addDays(dDayStr, -14) },
+        { title: '임시 주차장 확보·셔틀버스 배차·주차요원 무전기 배정', completed: false, assignee: '주차팀장', priority: '높음', due_date: addDays(dDayStr, -10) },
+        { title: '구급함·AED·유아/노약자 전용석 및 안내 배너 설치', completed: false, assignee: '의료안내팀', priority: '높음', due_date: addDays(dDayStr, -2) },
+        { title: '당일 본당 좌석·냉난방·화장실 소모품 최종 점검', completed: false, assignee: '시설팀', priority: '긴급', due_date: dDayStr }
+      ]
+    },
+    {
+      project_name: `[식사·환대] ${baseTitle} 케이터링·안내데스크`,
+      department: '봉사위원회',
+      phase: '본 행사 진행',
+      priority: '높음',
+      manager: '봉사부장',
+      start_date: addDays(dDayStr, -14),
+      end_date: dDayStr,
+      allocated_budget: is500 ? 6000000 : 2500000,
+      subtasks: [
+        { title: `식사/다과/생수 ${is500 ? '500인분' : '200인분'} 업체 발주 및 위생 확인`, completed: false, assignee: '식당팀장', priority: '긴급', due_date: addDays(dDayStr, -10) },
+        { title: 'VIP/새신자 환영 데스크 및 선물 웰컴키트 포장', completed: false, assignee: '새가족팀', priority: '높음', due_date: addDays(dDayStr, -3) },
+        { title: '로비 등록 부스(사전/현장 분리) 및 봉사자 조 편성', completed: false, assignee: '봉사부장', priority: '높음', due_date: addDays(dDayStr, -2) },
+        { title: '행사 종료 후 쓰레기 분리배출 및 본당 원상복구', completed: false, assignee: '봉사팀', priority: '보통', due_date: dDayStr }
+      ]
+    },
+    {
+      project_name: `[결산·사후관리] ${baseTitle} 피드백 및 회계결산`,
+      department: '재정관리부',
+      phase: '사후 평가 및 결산',
+      priority: '보통',
+      manager: '회계간사',
+      start_date: addDays(dDayStr, 1),
+      end_date: addDays(dDayStr, 7),
+      allocated_budget: 0,
+      subtasks: [
+        { title: '새신자·결신자 명단 목장 배정 및 48시간 내 안부 연락', completed: false, assignee: '교구목사', priority: '긴급', due_date: addDays(dDayStr, 2) },
+        { title: '영수증 취합 및 회계 원장 지출결의서 최종 결산', completed: false, assignee: '회계간사', priority: '높음', due_date: addDays(dDayStr, 4) },
+        { title: '현장 사진/영상 아카이빙 및 성도 감사 나눔 배포', completed: false, assignee: '미디어팀', priority: '보통', due_date: addDays(dDayStr, 5) },
+        { title: 'TF 분과별 평가회의(잘된 점·보완점) 및 차기 매뉴얼화', completed: false, assignee: '총괄디렉터', priority: '보통', due_date: addDays(dDayStr, 7) }
+      ]
+    }
+  ];
+};
+
+const DEFAULT_RUNSHEET_ITEMS = [
+  { id: 'rs1', time: '08:00', duration: '60분', title: '전 분과 스태프 소집 · 무전기 지급 · 아침 기도회', dept: '기획총괄', manager: '총괄디렉터', cue: '무전기 채널 1(총괄) / 2(방송) / 3(주차·안내)', status: '대기' },
+  { id: 'rs2', time: '09:00', duration: '30분', title: '본당 음향·조명·자막 체크 및 등록/주차 부스 오픈', dept: '예배·안전', manager: '방송·주차팀', cue: '로비 BGM 송출, 주차요원 6명 외부 배치', status: '대기' },
+  { id: 'rs3', time: '09:30', duration: '30분', title: '성도 입장 · QR 출석 체크 · 안내 및 착석 유도', dept: '등록·안내', manager: '봉사부장', cue: '앞자리부터 순차 안내, 유아/노약자석 확보', status: '대기' },
+  { id: 'rs4', time: '10:00', duration: '25분', title: '오프닝 영상 및 경배와 찬양', dept: '예배·방송', manager: '찬양팀장', cue: '본당 조명 60% 디밍, 무대 워시 ON, 자막 송출', status: '대기' },
+  { id: 'rs5', time: '10:25', duration: '50분', title: '주제 말씀 선포 및 결단 기도회', dept: '예배·방송', manager: '주강사', cue: '강대상 핀마이크 ON, 기도회 시 반주 페이드인', status: '대기' },
+  { id: 'rs6', time: '11:15', duration: '15분', title: '축도 · 광고 · 단체 기념촬영 및 퇴장 안내', dept: '기획·안전', manager: '안내팀장', cue: '식당/셔틀 동선 구역별 순차 퇴장 유도', status: '대기' },
+  { id: 'rs7', time: '11:30', duration: '60분', title: '애찬(식사) 교제 및 VIP 환영 라운지 운영', dept: '식사·환대', manager: '봉사부장', cue: '배식 라인 2개 운영, 새가족 선물 증정', status: '대기' }
+];
+
+const RUNSHEET_STORAGE_KEY = 'erp_ministry_runsheet_v1';
+
 const getMetaMap = () => {
   try {
     return JSON.parse(localStorage.getItem('erp_timeline_meta_v1') || '{}') || {};
@@ -238,6 +358,28 @@ export default function ErpMinistryTimeline() {
   const [ledgerDeptSpendMap, setLedgerDeptSpendMap] = useState({});
   const [viewMode, setViewMode] = useState('gantt'); // 'gantt' | 'kanban' | 'feed' | 'dday'
   const [scaleDays, setScaleDays] = useState(60);
+  const [windowOffsetDays, setWindowOffsetDays] = useState(0);
+  const [showMasterModal, setShowMasterModal] = useState(false);
+  const [masterForm, setMasterForm] = useState(() => ({
+    title: '2027 연합 부흥성회',
+    dDay: addDays(getLocalToday(), 45),
+    scale: 500
+  }));
+  const [runsheetItems, setRunsheetItems] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RUNSHEET_STORAGE_KEY) || 'null');
+      if (Array.isArray(saved) && saved.length > 0) return saved;
+    } catch (_) {}
+    return DEFAULT_RUNSHEET_ITEMS;
+  });
+  const [newRunItem, setNewRunItem] = useState({ time: '12:00', duration: '30분', title: '', dept: '예배·방송', manager: '', cue: '' });
+
+  const saveRunsheet = useCallback((nextItems) => {
+    setRunsheetItems(nextItems);
+    try {
+      localStorage.setItem(RUNSHEET_STORAGE_KEY, JSON.stringify(nextItems));
+    } catch (_) {}
+  }, []);
   const [showKpiStrip, setShowKpiStrip] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
@@ -574,6 +716,64 @@ export default function ErpMinistryTimeline() {
     setShowCreateModal(false);
     setForm(createInitialForm());
     showToast('새로운 사역 프로젝트가 수립되었습니다.');
+  };
+
+  // ★ 200~500명 대형 집회 6개 분과 마스터 WBS 일괄 생성 (D-Day 역산)
+  const handleGenerateMasterPlan = async (e) => {
+    e.preventDefault();
+    if (!masterForm.title.trim() || !masterForm.dDay) return alert('행사명과 목표 행사일(D-Day)을 입력해주세요.');
+    const blueprint = buildLargeEventMasterPlan(masterForm.title, masterForm.dDay, masterForm.scale);
+    const maxOrder = projects.length > 0 ? Math.max(...projects.map(p => p.order_index || 0)) : 0;
+    const baseCount = projects.length;
+    const createdList = [];
+    let prevId = null;
+
+    for (let i = 0; i < blueprint.length; i++) {
+      const bp = blueprint[i];
+      const generatedId = `proj_${Date.now()}_${i}_${Math.random().toString(36).substr(2, 4)}`;
+      const deps = prevId && i < 4 ? [prevId] : [];
+      const subtasksWithId = bp.subtasks.map((st, sIdx) => ({ ...st, id: Date.now() + i * 100 + sIdx }));
+      const dbPayload = {
+        id: generatedId,
+        project_name: bp.project_name,
+        department: bp.department,
+        start_date: bp.start_date,
+        end_date: bp.end_date,
+        manager: bp.manager,
+        priority: bp.priority,
+        phase: bp.phase,
+        allocated_budget: bp.allocated_budget,
+        actual_spent: 0,
+        progress: 0,
+        status: '진행중',
+        subtasks: subtasksWithId,
+        logs: [{ id: Date.now() + i, date: getLocalToday(), memo: `${masterForm.scale}명 규모 마스터 플랜 자동 수립 (D-Day: ${masterForm.dDay})` }]
+      };
+
+      if (supabase) {
+        const { error } = await supabase.from('erp_ministry_timeline').insert([
+          { ...dbPayload, order_index: maxOrder + (i + 1) * 1000, dependencies: deps }
+        ]);
+        if (error && error.code === 'PGRST204') {
+          await supabase.from('erp_ministry_timeline').insert([dbPayload]);
+        }
+      }
+
+      createdList.push({
+        ...dbPayload,
+        code: `MP-${String(baseCount + i + 1).padStart(2, '0')}`,
+        order_index: maxOrder + (i + 1) * 1000,
+        dependencies: deps
+      });
+      prevId = generatedId;
+    }
+
+    const nextList = [...projects, ...createdList];
+    setProjects(nextList);
+    saveMetaMap(nextList);
+    setShowMasterModal(false);
+    setWindowOffsetDays(0);
+    showToast(`[${masterForm.title}] ${masterForm.scale}명 규모 6개 분과 WBS(총 24개 과업)가 자동 생성되었습니다.`);
   };
 
   // ★ 타 모듈 연동: 프로젝트 예산 -> 회계재정 지출 전표 기장 요청
@@ -936,7 +1136,7 @@ export default function ErpMinistryTimeline() {
     const days = [];
     const baseDate = new Date();
     baseDate.setHours(0, 0, 0, 0);
-    baseDate.setDate(baseDate.getDate() - 10);
+    baseDate.setDate(baseDate.getDate() - 10 + windowOffsetDays);
     const todayIso = getLocalToday();
 
     for (let i = 0; i < scaleDays; i++) {
@@ -954,7 +1154,7 @@ export default function ErpMinistryTimeline() {
       });
     }
     return days;
-  }, [scaleDays]);
+  }, [scaleDays, windowOffsetDays]);
 
   const timelineMonthSegments = useMemo(() => {
     const map = new Map();
@@ -1052,6 +1252,14 @@ export default function ErpMinistryTimeline() {
             </button>
             <button
               type="button"
+              onClick={() => setShowMasterModal(true)}
+              className="px-2.5 py-1 sm:py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-lg sm:rounded-xl text-[10.5px] sm:text-[11px] shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              title="200~500명 대형 집회 6개 분과 WBS 자동 생성"
+            >
+              <span>대형집회 마스터</span>
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setForm(createInitialForm());
                 setShowCreateModal(true);
@@ -1070,7 +1278,8 @@ export default function ErpMinistryTimeline() {
               { id: 'gantt', label: '타임라인' },
               { id: 'kanban', label: '칸반' },
               { id: 'feed', label: 'WBS' },
-              { id: 'dday', label: 'D-Day' }
+              { id: 'dday', label: 'D-Day' },
+              { id: 'runsheet', label: '당일 큐시트' }
             ].map(v => (
               <button
                 key={v.id}
@@ -1205,6 +1414,33 @@ export default function ErpMinistryTimeline() {
                   {s.label}
                 </button>
               ))}
+            </div>
+          )}
+          {viewMode === 'gantt' && (
+            <div className="flex items-center bg-white border border-zinc-200 rounded-lg p-0.5 text-[10.5px] font-bold shadow-2xs">
+              <button
+                type="button"
+                onClick={() => setWindowOffsetDays(d => d - 15)}
+                className="px-2 py-0.5 rounded hover:bg-zinc-100 text-zinc-600 cursor-pointer"
+                title="15일 이전으로 이동"
+              >
+                ◀ 이전
+              </button>
+              <button
+                type="button"
+                onClick={() => setWindowOffsetDays(0)}
+                className="px-2 py-0.5 rounded hover:bg-zinc-100 text-zinc-900 font-black cursor-pointer"
+              >
+                오늘
+              </button>
+              <button
+                type="button"
+                onClick={() => setWindowOffsetDays(d => d + 15)}
+                className="px-2 py-0.5 rounded hover:bg-zinc-100 text-zinc-600 cursor-pointer"
+                title="15일 다음으로 이동"
+              >
+                다음 ▶
+              </button>
             </div>
           )}
 
@@ -1749,6 +1985,250 @@ export default function ErpMinistryTimeline() {
                   </div>
                 );
               })}
+          </div>
+        </div>
+      )}
+
+      {/* 4-E. [뷰 5] 200~500명 대형 집회 당일 큐시트 (분 단위 Run Sheet) */}
+      {viewMode === 'runsheet' && (
+        <div className="flex-1 overflow-y-auto bg-zinc-50 p-3.5 sm:p-5 space-y-3.5 hide-scrollbar">
+          <div className="bg-white border border-zinc-200 p-4 rounded-2xl shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded bg-indigo-600 text-white font-mono text-[10px] font-black">RUN SHEET</span>
+                <h4 className="font-black text-zinc-900 text-sm sm:text-[15px]">당일 분 단위 진행 큐시트 (200~500명 현장 관제)</h4>
+              </div>
+              <p className="text-[11.5px] font-medium text-zinc-500 mt-0.5">
+                무대·음향·조명·안내·주차 스태프가 동시에 확인하는 실시간 타임테이블입니다.
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  saveRunsheet(DEFAULT_RUNSHEET_ITEMS);
+                  showToast('500명 연합집회 표준 큐시트를 불러왔습니다.');
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-700 font-bold text-[11px] cursor-pointer"
+              >
+                표준 큐시트 초기화
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const txt = runsheetItems
+                    .map(r => `[${r.time} (${r.duration})] ${r.title} | ${r.dept}(${r.manager || '-'}) | Cue: ${r.cue || '-'}`)
+                    .join('\n');
+                  navigator.clipboard?.writeText?.(`[당일 집회 진행 큐시트]\n${txt}`);
+                  showToast('당일 큐시트가 클립보드에 복사되었습니다.');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+              >
+                <SvgCopy /> 스태프 공유 복사
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              if (!newRunItem.title.trim()) return;
+              const next = [...runsheetItems, { ...newRunItem, id: `rs_${Date.now()}`, status: '대기' }].sort((a, b) =>
+                a.time.localeCompare(b.time)
+              );
+              saveRunsheet(next);
+              setNewRunItem({ time: '12:00', duration: '20분', title: '', dept: '예배·방송', manager: '', cue: '' });
+              showToast('큐시트 순서가 추가되었습니다.');
+            }}
+            className="bg-white border border-zinc-200 p-3 rounded-2xl grid grid-cols-2 sm:grid-cols-12 gap-2 shadow-2xs"
+          >
+            <input
+              type="time"
+              value={newRunItem.time}
+              onChange={e => setNewRunItem({ ...newRunItem, time: e.target.value })}
+              className="col-span-1 sm:col-span-2 border border-zinc-200 bg-zinc-50 px-2 py-1.5 rounded-lg font-mono font-bold text-[12px] outline-none"
+            />
+            <input
+              type="text"
+              value={newRunItem.duration}
+              onChange={e => setNewRunItem({ ...newRunItem, duration: e.target.value })}
+              placeholder="소요(예: 20분)"
+              className="col-span-1 sm:col-span-1 border border-zinc-200 bg-zinc-50 px-2 py-1.5 rounded-lg font-bold text-[11.5px] outline-none"
+            />
+            <input
+              type="text"
+              value={newRunItem.title}
+              onChange={e => setNewRunItem({ ...newRunItem, title: e.target.value })}
+              placeholder="진행 순서명 (예: 오프닝 영상 및 찬양)"
+              className="col-span-2 sm:col-span-3 border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 rounded-lg font-bold text-[12px] outline-none focus:bg-white focus:border-zinc-900"
+              required
+            />
+            <input
+              type="text"
+              value={newRunItem.dept}
+              onChange={e => setNewRunItem({ ...newRunItem, dept: e.target.value })}
+              placeholder="분과"
+              className="col-span-1 sm:col-span-1 border border-zinc-200 bg-zinc-50 px-2 py-1.5 rounded-lg font-bold text-[11.5px] outline-none"
+            />
+            <input
+              type="text"
+              value={newRunItem.manager}
+              onChange={e => setNewRunItem({ ...newRunItem, manager: e.target.value })}
+              placeholder="담당자"
+              className="col-span-1 sm:col-span-1 border border-zinc-200 bg-zinc-50 px-2 py-1.5 rounded-lg font-bold text-[11.5px] outline-none"
+            />
+            <input
+              type="text"
+              value={newRunItem.cue}
+              onChange={e => setNewRunItem({ ...newRunItem, cue: e.target.value })}
+              placeholder="음향·조명·동선 Cue 메모"
+              className="col-span-2 sm:col-span-3 border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 rounded-lg font-bold text-[11.5px] outline-none focus:bg-white focus:border-zinc-900"
+            />
+            <button
+              type="submit"
+              className="col-span-2 sm:col-span-1 bg-zinc-900 hover:bg-zinc-800 text-white font-black rounded-lg py-1.5 text-[12px] cursor-pointer"
+            >
+              추가
+            </button>
+          </form>
+
+          <div className="bg-white border border-zinc-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-[12px]">
+                <thead>
+                  <tr className="bg-zinc-50 border-b border-zinc-200 text-zinc-400 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                    <th className="py-2.5 px-3.5 w-20">시간</th>
+                    <th className="py-2.5 px-2.5 w-16">소요</th>
+                    <th className="py-2.5 px-3">진행 순서</th>
+                    <th className="py-2.5 px-3 w-28">담당 분과</th>
+                    <th className="py-2.5 px-3">무대 · 음향 · 동선 Cue</th>
+                    <th className="py-2.5 px-3 w-24 text-center">상태</th>
+                    <th className="py-2.5 px-2 w-10"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {runsheetItems.map(item => {
+                    const nextStatus = item.status === '대기' ? '진행중' : item.status === '진행중' ? '완료' : '대기';
+                    const badgeCls =
+                      item.status === '완료'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : item.status === '진행중'
+                        ? 'bg-rose-600 text-white border-rose-600 animate-pulse'
+                        : 'bg-zinc-100 text-zinc-600 border-zinc-200';
+                    return (
+                      <tr key={item.id} className={`hover:bg-zinc-50/70 ${item.status === '완료' ? 'opacity-60' : ''}`}>
+                        <td className="py-2.5 px-3.5 font-mono font-black text-zinc-900 whitespace-nowrap tabular-nums">{item.time}</td>
+                        <td className="py-2.5 px-2.5 font-mono text-[11px] text-zinc-500 whitespace-nowrap">{item.duration}</td>
+                        <td className={`py-2.5 px-3 font-black text-zinc-900 ${item.status === '완료' ? 'line-through text-zinc-400' : ''}`}>
+                          {item.title}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-700 font-bold text-[10.5px]">
+                            {item.dept}
+                          </span>
+                          {item.manager && <span className="ml-1.5 text-[11px] text-zinc-500 font-bold">{item.manager}</span>}
+                        </td>
+                        <td className="py-2.5 px-3 text-[11.5px] font-medium text-zinc-600">{item.cue || '-'}</td>
+                        <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              saveRunsheet(runsheetItems.map(r => (r.id === item.id ? { ...r, status: nextStatus } : r)))
+                            }
+                            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black border cursor-pointer ${badgeCls}`}
+                          >
+                            {item.status}
+                          </button>
+                        </td>
+                        <td className="py-2.5 px-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => saveRunsheet(runsheetItems.filter(r => r.id !== item.id))}
+                            className="text-zinc-300 hover:text-rose-600 font-bold cursor-pointer px-1"
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4-F. 200~500명 대형 집회 마스터 WBS 원클릭 생성 모달 */}
+      {showMasterModal && (
+        <div
+          className="fixed inset-0 z-[410] bg-zinc-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setShowMasterModal(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl border border-zinc-300 overflow-hidden"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-indigo-950 text-white flex items-center justify-between">
+              <div>
+                <span className="text-[10px] font-mono font-bold text-indigo-300 uppercase tracking-wider block">LARGE-SCALE EVENT MASTER</span>
+                <h3 className="text-[15.5px] font-black tracking-tight mt-0.5">200~500명 대형 집회 6분과 WBS 자동 생성</h3>
+              </div>
+              <button type="button" onClick={() => setShowMasterModal(false)} className="text-indigo-200 hover:text-white p-1 cursor-pointer">
+                <SvgClose />
+              </button>
+            </div>
+
+            <form onSubmit={handleGenerateMasterPlan} className="p-5 space-y-4 text-[12px]">
+              <p className="text-zinc-600 leading-relaxed font-medium bg-indigo-50/70 border border-indigo-100 p-3 rounded-xl">
+                목표 행사일(D-Day)만 입력하면 <b>D-60부터 D+7까지</b> 6개 분과(기획·홍보등록·예배방송·시설안전주차·식사환대·사후결산)의 <b>24개 핵심 과업</b>과 선행 의존성이 한 번에 자동 세팅됩니다.
+              </p>
+
+              <div>
+                <label className="block text-[11px] font-black text-zinc-500 uppercase mb-1">집회 / 행사명 *</label>
+                <input
+                  type="text"
+                  value={masterForm.title}
+                  onChange={e => setMasterForm({ ...masterForm, title: e.target.value })}
+                  placeholder="예: 2027 전교인 연합 부흥성회"
+                  className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white px-3 py-2.5 rounded-xl font-bold text-[13px] outline-none focus:border-indigo-600"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-black text-zinc-500 uppercase mb-1">목표 행사일 (D-Day) *</label>
+                  <input
+                    type="date"
+                    value={masterForm.dDay}
+                    onChange={e => setMasterForm({ ...masterForm, dDay: e.target.value })}
+                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white px-3 py-2.5 rounded-xl font-mono font-bold text-[12.5px] outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-black text-zinc-500 uppercase mb-1">예상 참석 규모</label>
+                  <select
+                    value={masterForm.scale}
+                    onChange={e => setMasterForm({ ...masterForm, scale: Number(e.target.value) })}
+                    className="w-full border border-zinc-300 bg-zinc-50 focus:bg-white px-3 py-2.5 rounded-xl font-bold text-[12.5px] outline-none cursor-pointer"
+                  >
+                    <option value={200}>200명 규모 (중형 연합집회)</option>
+                    <option value={500}>500명 규모 (대형 연합집회)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-zinc-200">
+                <button type="button" onClick={() => setShowMasterModal(false)} className="px-4 py-2.5 rounded-xl bg-zinc-100 hover:bg-zinc-200 font-bold text-zinc-700 cursor-pointer">
+                  취소
+                </button>
+                <button type="submit" className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black cursor-pointer shadow-sm">
+                  6개 분과 마스터 일괄 생성
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -117,11 +117,7 @@ export default function Sidebar({
 
   const [isSlim, setIsSlim] = useState(false);
   const [isAdminChatOpen, setIsAdminChatOpen] = useState(false);
-  const [expandedGroups, setExpandedGroups] = useState(() => ({
-    홈: true,
-    커뮤니케이션: true,
-    해성교회: true
-  }));
+  const [expandedGroups, setExpandedGroups] = useState(() => ({}));
   const [logoStatus, setLogoStatus] = useState({
     sparkle: false,
     bothOnline: false,
@@ -139,6 +135,14 @@ export default function Sidebar({
       : String(authUser?.name || authUser?.user_name || '').trim();
 
   const currentUserRole = typeof authUser === 'object' ? authUser?.role || '' : '';
+  const currentUserOffice = typeof authUser === 'object' ? authUser?.office || '' : '';
+  const currentUserGroup = typeof authUser === 'object' ? authUser?.group || authUser?.shepherdName || '' : '';
+  const isHaesungMember =
+    (typeof authUser === 'object' && authUser?.church === '해성교회') ||
+    String(currentUserOffice).includes('해성') ||
+    String(currentUserRole).includes('해성') ||
+    String(currentUserGroup).includes('해성');
+  const workspaceChurchName = isHaesungMember ? '해성교회' : '좋은나무교회';
   const isExplicitAdmin = typeof authUser === 'object' ? Boolean(authUser?.is_admin || authUser?.isAdmin) : false;
   const canAccessAdmin =
     vault.role === 'owner' ||
@@ -332,7 +336,7 @@ export default function Sidebar({
                     logoStatus.sparkle ? 'text-rose-400' : ui.textPrimary
                   }`}
                 >
-                  좋은나무교회
+                  {workspaceChurchName}
                 </span>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span

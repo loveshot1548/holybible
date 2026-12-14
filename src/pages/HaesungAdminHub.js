@@ -306,6 +306,16 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
     setJuboData(loadJson(JUBO_DATA_KEY, {}));
   }, []);
 
+  // 실시간 양방향 동기화 리스너 (출석부 · 주보 스튜디오 · 포탈 변경 즉시 반영)
+  useEffect(() => {
+    window.addEventListener('haesung:attendance-updated', refreshLiveSources);
+    window.addEventListener('storage', refreshLiveSources);
+    return () => {
+      window.removeEventListener('haesung:attendance-updated', refreshLiveSources);
+      window.removeEventListener('storage', refreshLiveSources);
+    };
+  }, [refreshLiveSources]);
+
   // 초기 Supabase 클라우드 로드 (회의록 & 일정표)
   useEffect(() => {
     refreshLiveSources();
@@ -492,6 +502,7 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
     saveJson(JUBO_DATA_KEY, nextData);
     setJuboData(nextData);
     window.dispatchEvent(new CustomEvent(JUBO_AUTO_APPLY_EVENT, { detail: { data: nextData } }));
+    window.dispatchEvent(new CustomEvent('haesung:attendance-updated', { detail: { source: 'admin-hub' } }));
     showToast('주보 스튜디오 소식란에 즉시 반영되었습니다!');
   };
 
@@ -785,6 +796,7 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
     saveJson(JUBO_DATA_KEY, nextData);
     saveJson(JUBO_MODULAR_KEY, nextMod);
     window.dispatchEvent(new CustomEvent(JUBO_AUTO_APPLY_EVENT, { detail: { data: nextData, modular: nextMod } }));
+    window.dispatchEvent(new CustomEvent('haesung:attendance-updated', { detail: { source: 'admin-hub-research' } }));
     showToast('딥 리서치 결과(원어 4단어·부모님 편지·질문·기도·작화 프롬프트)가 주보에 즉시 적용되었습니다!');
   };
 
@@ -855,8 +867,8 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
         </div>
       </header>
 
-      {/* 4대 핵심 모듈 탭 바 */}
-      <div className={`border-b px-3 sm:px-5 py-2 ${isDark ? 'bg-[#151822] border-white/10' : 'bg-white border-slate-200'}`}>
+      {/* 4대 핵심 모듈 탭 바 (PC/태블릿 상단, 모바일은 하단 썸존 바 자동 전환) */}
+      <div className={`hidden md:block border-b px-3 sm:px-5 py-2 ${isDark ? 'bg-[#151822] border-white/10' : 'bg-white border-slate-200'}`}>
         <div className="max-w-[1280px] mx-auto grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {[
             { id: 'meetings', label: '회의록 · STT 자동화', sub: `저장 ${meetings.length}건`, icon: Mic },
@@ -1359,6 +1371,20 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
               </div>
             </div>
 
+            {/* 결재선 커스텀 편집 */}
+            <div className={`px-3 py-2 rounded-xl border flex flex-wrap items-center gap-2 text-[11px] ${ui.card}`}>
+              <span className="font-black shrink-0">결재선 직책(쉼표 구분):</span>
+              <input
+                type="text"
+                value={approvers.join(', ')}
+                onChange={(e) => {
+                  const next = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                  if (next.length > 0) setApprovers(next.slice(0, 6));
+                }}
+                className={`flex-1 min-w-[200px] h-7 px-2 rounded-lg border text-[11.5px] font-bold outline-none ${ui.input}`}
+              />
+            </div>
+
             {/* 공식 결재선 미리보기 시트 */}
             <div className="max-w-[820px] mx-auto bg-white text-slate-900 rounded-2xl border border-slate-300 shadow-sm p-5 sm:p-7 space-y-5">
               <div className="flex flex-wrap items-end justify-between gap-4 pb-3 border-b-2 border-slate-900">
@@ -1612,6 +1638,34 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
           </div>
         )}
       </main>
+
+      {/* 모바일 전용 하단 썸존 네비게이션 바 */}
+      <nav className={`md:hidden fixed bottom-0 inset-x-0 z-40 border-t px-1.5 pt-1 pb-2 backdrop-blur-lg ${isDark ? 'bg-[#131620]/95 border-white/10' : 'bg-white/95 border-slate-200'}`}>
+        <div className="grid grid-cols-4 gap-1">
+          {[
+            { id: 'meetings', label: '회의록', icon: Mic },
+            { id: 'calendar', label: '일정표', icon: Calendar },
+            { id: 'reports', label: '결재보고', icon: ClipboardCheck },
+            { id: 'research', label: '딥리서치', icon: Compass }
+          ].map((t) => {
+            const Icon = t.icon;
+            const act = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                  act ? (isDark ? 'text-amber-300 font-black' : 'text-slate-900 font-black bg-slate-100') : `${ui.muted} font-semibold`
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span className="text-[10px] leading-tight">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* A4 공식 결재 보고서 인쇄 전용 포털 */}
       {typeof document !== 'undefined' &&
