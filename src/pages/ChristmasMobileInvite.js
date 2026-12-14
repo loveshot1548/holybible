@@ -856,21 +856,44 @@ async function copyToClipboard(text) {
   }
 }
 
+function resolveDepartmentShareTitle(cfg) {
+  const dept = String(cfg?.departmentLabel || '').trim();
+  const cleanMain = String(cfg?.mainTitle || '').replace(/\n+/g, ' ').trim();
+  const rawShare = String(cfg?.shareTitle || '').trim();
+  if (dept && rawShare && !rawShare.includes(dept)) {
+    return `해성교회 ${dept} 초청장`;
+  }
+  return rawShare || cleanMain || `해성교회 ${dept || ''} 초청장`.trim();
+}
+
 function buildKakaoShareMessage(cfg, shareUrl) {
+  const dept = String(cfg?.departmentLabel || '').trim();
+  const titleLine = resolveDepartmentShareTitle(cfg);
+  const descLine = String(cfg?.shareDesc || cfg?.subTitle || '').trim();
+  const slugVal = String(cfg?.slug || 'christmas').trim();
+  const resolvedUrl =
+    shareUrl && shareUrl.includes(`slug=${encodeURIComponent(slugVal)}`)
+      ? shareUrl
+      : typeof window !== 'undefined'
+      ? `${window.location.origin}/api/invite?slug=${encodeURIComponent(slugVal)}`
+      : shareUrl || '';
+
   return [
-    `[해성교회 ${cfg.departmentLabel || ''} 초대장]`,
+    `[${dept ? `해성교회 ${dept}` : '해성교회'} 초대장]`,
     ``,
-    `${cfg.heroHook}`,
-    `${String(cfg.mainTitle || '').replace(/\n/g, ' ')}`,
-    `"${cfg.subTitle}"`,
+    `${cfg?.heroHook || ''}`,
+    `${titleLine}`,
+    descLine ? `"${descLine}"` : '',
     ``,
-    `- 일시: ${cfg.dateLabel} ${cfg.timeLabel}`,
-    `- 장소: ${cfg.placeName} (${cfg.address})`,
-    `- 문의: ${cfg.phone}`,
+    `- 일시: ${cfg?.dateLabel || ''} ${cfg?.timeLabel || ''}`.trim(),
+    `- 장소: ${cfg?.placeName || ''} (${cfg?.address || ''})`.trim(),
+    `- 문의: ${cfg?.phone || ''}`.trim(),
     ``,
     `모바일 초대장 열기:`,
-    shareUrl
-  ].join('\n');
+    resolvedUrl
+  ]
+    .filter((ln) => ln !== '')
+    .join('\n');
 }
 
 function normalizeSectionModules(list) {
@@ -3218,10 +3241,11 @@ export default function ChristmasMobileInvite({
     [onToast]
   );
 
+  const activeSlug = config.slug || slug;
   const shareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/api/invite?slug=${encodeURIComponent(slug)}`;
-  }, [slug]);
+    return `${window.location.origin}/api/invite?slug=${encodeURIComponent(activeSlug)}`;
+  }, [activeSlug]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -3541,7 +3565,15 @@ export default function ChristmasMobileInvite({
 
   const handlePublishCloud = async () => {
     setSavingCloud(true);
-    const payloadConfig = { ...configRef.current, slug, updatedAt: Date.now() };
+    const targetSlug = configRef.current.slug || slug;
+    if (targetSlug !== slug) setSlug(targetSlug);
+    const resolvedTitle = resolveDepartmentShareTitle(configRef.current);
+    const payloadConfig = {
+      ...configRef.current,
+      slug: targetSlug,
+      shareTitle: resolvedTitle,
+      updatedAt: Date.now()
+    };
     setConfig(payloadConfig);
     try {
       try { localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(payloadConfig)); } catch (_) {}
@@ -4392,7 +4424,7 @@ export default function ChristmasMobileInvite({
                 </div>
                 <div className="p-3 space-y-1">
                   <div className="text-[13px] font-black text-slate-900 truncate">
-                    {config.shareTitle || String(config.mainTitle || '').replace(/\n/g, ' ')}
+                    {resolveDepartmentShareTitle(config)}
                   </div>
                   <div className="text-[11px] text-slate-500 line-clamp-2 leading-snug">
                     {config.shareDesc || `${config.dateLabel} ${config.timeLabel} · ${config.placeName}`}

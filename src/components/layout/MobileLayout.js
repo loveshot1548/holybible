@@ -462,10 +462,10 @@ export default function MobileLayout({
 
       {/* 3. 정밀 셔틀 컨트롤러 */}
       <div className="h-10 px-3 bg-[#111317] border-y border-white/10 flex items-center justify-between shrink-0 text-xs shadow-md z-10 touch-none">
-        <div onClick={executeRewind} className="font-mono font-bold text-white flex items-center gap-1 cursor-pointer">
-          <span className="text-[#00E5FF] text-[11.5px] w-12 text-right">{formatTimecode(playhead)}</span>
+        <div onClick={executeRewind} className="font-mono font-bold text-white flex items-center gap-1 cursor-pointer whitespace-nowrap tabular-nums shrink-0">
+          <span className="text-[#00E5FF] text-[11px]">{formatTimecode(playhead)}</span>
           <span className="text-zinc-600 text-[10px]">/</span>
-          <span className="text-zinc-400 text-[10px] w-12">{formatTimecode(totalDuration)}</span>
+          <span className="text-zinc-400 text-[10px]">{formatTimecode(projectDuration || totalDuration)}</span>
         </div>
 
         <div className="flex items-center gap-1.5">

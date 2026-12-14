@@ -117,6 +117,28 @@ const VIRAL_PRESETS = [
     },
     animation: 'blurReveal',
     animationDuration: 0.5
+  },
+  {
+    id: 'magazine_serif',
+    name: '매거진 세리프 카드',
+    desc: '다빈치 부록2 영화 포스터풍 코너라벨 + 세리프',
+    style: {
+      preset: 'magazine-serif',
+      fontFamily: 'MaruBuri',
+      fontSize: 28,
+      fontWeight: '800',
+      color: '#FFFDF8',
+      topLeftLabel: 'GIMPO · KOREA',
+      topRightLabel: 'HAESUNG',
+      badgeText: '2026 SPECIAL',
+      bottomCaption: '함께 드리는 은혜의 순간',
+      strokeWidth: 0,
+      backgroundColor: 'transparent',
+      scale: 100,
+      rotation: 0
+    },
+    animation: 'popSpring',
+    animationDuration: 0.45
   }
 ];
 
@@ -563,9 +585,11 @@ export default function TextAnimator({ clip }) {
               <label className="text-[10.5px] font-mono text-zinc-400 block uppercase">IN-ANIMATION</label>
               <div className="grid grid-cols-2 gap-1.5">
                 {[
-                  { id: 'popSpring', name: '스프링 팝업' },
+                  { id: 'popSpring', name: '오버슈트 팝인 (118%)' },
+                  { id: 'typewriter', name: '타이핑 (Crop Right)' },
+                  { id: 'neonFlicker', name: '네온 깜빡임 (Hold)' },
+                  { id: 'softRise', name: '부드러운 라이즈인' },
                   { id: 'slideUp', name: '슬라이드 업' },
-                  { id: 'typewriter', name: '타자기 연출' },
                   { id: 'blurReveal', name: '시네마 블러' },
                   { id: 'fade', name: '페이드 인' },
                   { id: 'none', name: '모션 없음' }

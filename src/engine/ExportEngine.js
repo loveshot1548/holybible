@@ -13,49 +13,102 @@ import { CinemaWebGLRenderer } from './CinemaWebGLRenderer';
 /**
  * 1080x1920 오프스크린 컴포지터용 미디어 로더 (마스크 이미지 포함)
  */
+const EXPORT_SLOT_LUT_CSS = {
+  none: 'none',
+  cinema_warm: 'contrast(1.08) saturate(1.18) sepia(0.15)',
+  teal_orange: 'contrast(1.15) saturate(1.25) hue-rotate(-5deg)',
+  noir_bw: 'grayscale(1) contrast(1.25)',
+  vintage_fade: 'contrast(0.92) brightness(1.05) sepia(0.25)',
+  vivid_pop: 'contrast(1.12) saturate(1.45)'
+};
+
+function computeExportGridSeqOrder(totalCells, rows, cols, pattern = 'cascade_lr') {
+  const indices = Array.from({ length: totalCells }, (_, i) => i);
+  if (pattern === 'cascade_lr') return indices;
+  if (pattern === 'wave') {
+    return [...indices].sort((a, b) => (Math.floor(a / cols) + (a % cols)) - (Math.floor(b / cols) + (b % cols)));
+  }
+  if (pattern === 'spiral_in') {
+    const cx = (cols - 1) / 2;
+    const cy = (rows - 1) / 2;
+    return [...indices].sort((a, b) => Math.hypot((b % cols) - cx, Math.floor(b / cols) - cy) - Math.hypot((a % cols) - cx, Math.floor(a / cols) - cy));
+  }
+  if (pattern === 'center_out') {
+    const cx = (cols - 1) / 2;
+    const cy = (rows - 1) / 2;
+    return [...indices].sort((a, b) => Math.hypot((a % cols) - cx, Math.floor(a / cols) - cy) - Math.hypot((b % cols) - cx, Math.floor(b / cols) - cy));
+  }
+  if (pattern === 'random') {
+    return [...indices].sort((a, b) => ((a * 7 + 3) % 13) - ((b * 7 + 3) % 13));
+  }
+  return indices;
+}
+
+function isUrlVideo(url, fallbackType = 'image') {
+  if (!url) return fallbackType === 'video';
+  if (url.startsWith('data:video') || /\.(mp4|mov|webm|mkv|avi|m4v)(\?.*)?$/i.test(url)) return true;
+  if (url.startsWith('data:image') || /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(url)) return false;
+  return fallbackType === 'video';
+}
+
+async function loadMediaAssetByUrl(url, isVideo) {
+  return new Promise((resolve) => {
+    if (!url) return resolve(null);
+    if (isVideo) {
+      const vid = document.createElement('video');
+      vid.crossOrigin = 'anonymous';
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      vid.onloadeddata = () => resolve({ type: 'video', el: vid });
+      vid.onerror = () => resolve(null);
+      vid.src = url;
+    } else {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve({ type: 'image', el: img });
+      img.onerror = () => resolve(null);
+      img.src = url;
+    }
+  });
+}
+
 async function preloadVisualAssets(clips) {
   const assetMap = new Map();
+  const urlTypeMap = new Map();
+
+  clips.forEach((c) => {
+    if (c.url) urlTypeMap.set(c.url, c.type === 'video');
+  });
+
   await Promise.all(
     clips.map(async (clip) => {
       if (clip.maskConfig?.enabled && clip.maskConfig?.maskDataUrl && !assetMap.has(`mask_${clip.id}`)) {
-        await new Promise((resolve) => {
-          const mImg = new Image();
-          mImg.crossOrigin = 'anonymous';
-          mImg.onload = () => {
-            assetMap.set(`mask_${clip.id}`, { type: 'mask', el: mImg });
-            resolve();
-          };
-          mImg.onerror = () => resolve();
-          mImg.src = clip.maskConfig.maskDataUrl;
-        });
+        const mAsset = await loadMediaAssetByUrl(clip.maskConfig.maskDataUrl, false);
+        if (mAsset) assetMap.set(`mask_${clip.id}`, { type: 'mask', el: mAsset.el });
       }
 
-      if (!clip.url || assetMap.has(clip.id)) return;
-      if (clip.type === 'image') {
-        await new Promise((resolve) => {
-          const img = new Image();
-          img.crossOrigin = 'anonymous';
-          img.onload = () => {
-            assetMap.set(clip.id, { type: 'image', el: img });
-            resolve();
-          };
-          img.onerror = () => resolve();
-          img.src = clip.url;
-        });
-      } else if (clip.type === 'video') {
-        await new Promise((resolve) => {
-          const vid = document.createElement('video');
-          vid.crossOrigin = 'anonymous';
-          vid.muted = true;
-          vid.playsInline = true;
-          vid.preload = 'auto';
-          vid.onloadeddata = () => {
-            assetMap.set(clip.id, { type: 'video', el: vid });
-            resolve();
-          };
-          vid.onerror = () => resolve();
-          vid.src = clip.url;
-        });
+      if (clip.url && !assetMap.has(clip.id)) {
+        const loaded = await loadMediaAssetByUrl(clip.url, clip.type === 'video');
+        if (loaded) {
+          assetMap.set(clip.id, loaded);
+          if (!assetMap.has(`url_${clip.url}`)) assetMap.set(`url_${clip.url}`, loaded);
+        }
+      }
+
+      // 그리드 셀 내부 미디어(cellMedia)까지 모두 사전 프리로드
+      const cellMedia = clip.gridConfig?.cellMedia;
+      if (cellMedia && typeof cellMedia === 'object') {
+        const urls = Object.values(cellMedia).filter(Boolean);
+        await Promise.all(
+          urls.map(async (u) => {
+            const key = `url_${u}`;
+            if (assetMap.has(key)) return;
+            const guessVideo = urlTypeMap.has(u) ? urlTypeMap.get(u) : isUrlVideo(u, 'image');
+            const loaded = await loadMediaAssetByUrl(u, guessVideo);
+            if (loaded) assetMap.set(key, loaded);
+          })
+        );
       }
     })
   );
@@ -262,15 +315,245 @@ export function useExportEngine() {
   };
 
   /**
-   * 1080x1920 오프스크린 캔버스에 WebGL2 GPU 셰이더 + 키프레임/셰이크 + 마스크 + 자막 1:1 합성
+   * 매트릭스 그리드 (4분할 스플릿 / 2x2 / 3x3 순차 점등) 오프스크린 1:1 렌더러
+   */
+  const drawMatrixGridClip = async (ctx, width, height, clip, t, assetMap) => {
+    const grid = clip.gridConfig || {};
+    const isFreeformGrid = grid.mode === 'freeform' && Array.isArray(grid.freeformSlots) && grid.freeformSlots.length > 0;
+    const rows = grid.rows || 2;
+    const cols = grid.cols || 2;
+    const isAsym = ['1top_2bot', '2top_1bot', 'center_hero_5'].includes(grid.topologyPreset);
+    const totalSlots = isFreeformGrid
+      ? grid.freeformSlots.length
+      : grid.topologyPreset === 'center_hero_5' ? 5 : isAsym ? 3 : rows * cols;
+    const cellMedia = grid.cellMedia || {};
+    const cellTransforms = grid.cellTransforms || {};
+
+    const uiScale = width / 360;
+    const outerMargin = (grid.outerMargin ?? 6) * uiScale;
+    const gap = (grid.gap ?? 4) * uiScale;
+    const radius = (grid.cellRadius ?? 6) * uiScale;
+    const borderW = (grid.borderWidth ?? 1) * uiScale;
+    const borderColor = grid.borderColor || '#27272A';
+
+    const localT = Math.max(0, t - (clip.start || 0));
+    const clipDur = Math.max(0.5, clip.duration || 3.5);
+    const seqOrder = computeExportGridSeqOrder(totalSlots, rows, cols, grid.sequencePattern || 'cascade_lr');
+    const pushScale = grid.globalPushIn
+      ? 1 + ((grid.globalPushSpeed || 4) / 100) * Math.min(1, localT / clipDur)
+      : 1;
+
+    ctx.save();
+    ctx.fillStyle = grid.canvasBgColor || '#050507';
+    ctx.fillRect(0, 0, width, height);
+
+    if (pushScale !== 1) {
+      ctx.translate(width / 2, height / 2);
+      ctx.scale(pushScale, pushScale);
+      ctx.translate(-width / 2, -height / 2);
+    }
+
+    const slotRects = [];
+    if (isFreeformGrid) {
+      grid.freeformSlots.forEach((ff, idx) => {
+        slotRects.push({
+          idx,
+          x: (ff.leftPct / 100) * width,
+          y: (ff.topPct / 100) * height,
+          w: (ff.widthPct / 100) * width,
+          h: (ff.heightPct / 100) * height,
+          tilt: ff.tilt || 0,
+          zIndex: ff.zIndex || idx + 1
+        });
+      });
+      slotRects.sort((a, b) => (a.zIndex || 0) - (b.zIndex || 0));
+    } else {
+      const innerW = width - outerMargin * 2;
+      const innerH = height - outerMargin * 2;
+      const cellW = (innerW - gap * (cols - 1)) / cols;
+      const cellH = (innerH - gap * (rows - 1)) / rows;
+
+      // 각 슬롯의 (col, row, colSpan, rowSpan) 좌표 계산
+      const occupied = Array.from({ length: rows + 4 }, () => Array(cols).fill(false));
+      for (let idx = 0; idx < totalSlots; idx++) {
+        const ct = cellTransforms[idx] || {};
+        const presetSpanTwo =
+          (grid.topologyPreset === '1top_2bot' && idx === 0) ||
+          (grid.topologyPreset === '2top_1bot' && idx === 2) ||
+          (grid.topologyPreset === 'center_hero_5' && idx === 0);
+        const cSpan = Math.min(cols, ct.colSpan > 1 ? ct.colSpan : presetSpanTwo ? 2 : 1);
+        const rSpan = Math.min(rows, ct.rowSpan > 1 ? ct.rowSpan : 1);
+
+        let placedR = 0;
+        let placedC = 0;
+        let found = false;
+        for (let r = 0; r < occupied.length && !found; r++) {
+          for (let c = 0; c <= cols - cSpan; c++) {
+            let free = true;
+            for (let dr = 0; dr < rSpan && free; dr++) {
+              for (let dc = 0; dc < cSpan; dc++) {
+                if (occupied[r + dr]?.[c + dc]) { free = false; break; }
+              }
+            }
+            if (free) {
+              placedR = r;
+              placedC = c;
+              for (let dr = 0; dr < rSpan; dr++) {
+                for (let dc = 0; dc < cSpan; dc++) {
+                  if (occupied[r + dr]) occupied[r + dr][c + dc] = true;
+                }
+              }
+              found = true;
+              break;
+            }
+          }
+        }
+        const x = outerMargin + placedC * (cellW + gap);
+        const y = outerMargin + placedR * (cellH + gap);
+        const w = cellW * cSpan + gap * (cSpan - 1);
+        const h = cellH * rSpan + gap * (rSpan - 1);
+        slotRects.push({ idx, x, y, w, h, tilt: 0 });
+      }
+    }
+
+    for (const slot of slotRects) {
+      const { idx, x, y, w, h } = slot;
+      const u = cellMedia[idx] || clip.url;
+      const slotAsset = assetMap.get(`url_${u}`) || assetMap.get(clip.id);
+      if (!slotAsset?.el) continue;
+
+      const ct = cellTransforms[idx] || {};
+      if (slotAsset.type === 'video') {
+        const slotVidTime = (ct.inPoint || 0) + localT * (clip.speed || 1.0);
+        await seekVideoExact(slotAsset.el, slotVidTime);
+      }
+
+      let cellOpacity = (ct.opacity ?? 100) / 100;
+      let cellScale = 1;
+      let cellOffsetY = 0;
+      let wipeRatio = 0;
+      let flashBright = 1;
+
+      if (grid.sequentialPlay) {
+        const seqRank = Math.max(0, seqOrder.indexOf(idx));
+        const startDelay = seqRank * (grid.staggerDelay ?? 0.18);
+        const mDur = Math.max(0.1, grid.motionDuration ?? 0.45);
+        const rawP = (localT - startDelay) / mDur;
+        const p = Math.max(0, Math.min(1, rawP));
+        const easeOut = 1 - Math.pow(1 - p, 3);
+        const fxMode = grid.entranceFx || 'punch_in';
+
+        if (rawP <= 0) {
+          cellOpacity = grid.dimInactiveSlots ? 0.12 : 0;
+          if (fxMode === 'punch_in') cellScale = 0.72;
+          else if (fxMode === 'slide_up') cellOffsetY = 30 * uiScale;
+          else if (fxMode === 'anamorphic_wipe') wipeRatio = 0.5;
+        } else if (p < 1) {
+          if (fxMode === 'punch_in') {
+            cellScale = p < 0.7 ? 0.72 + (p / 0.7) * 0.36 : 1.08 - ((p - 0.7) / 0.3) * 0.08;
+            cellOpacity *= Math.min(1, p * 2.4);
+          } else if (fxMode === 'film_flash') {
+            cellOpacity *= easeOut;
+            flashBright = 1 + Math.sin(p * Math.PI) * 1.4;
+          } else if (fxMode === 'slide_up') {
+            cellOffsetY = (1 - easeOut) * 30 * uiScale;
+            cellOpacity *= easeOut;
+          } else if (fxMode === 'anamorphic_wipe') {
+            wipeRatio = (1 - easeOut) * 0.5;
+          } else if (fxMode === 'dissolve') {
+            cellOpacity *= easeOut;
+          }
+        }
+      }
+
+      if (cellOpacity <= 0.005) continue;
+
+      ctx.save();
+      ctx.globalAlpha = cellOpacity;
+
+      const cx = x + w / 2;
+      const cy = y + h / 2 + cellOffsetY;
+      ctx.translate(cx, cy);
+      if (slot.tilt) ctx.rotate((slot.tilt * Math.PI) / 180);
+      ctx.scale(cellScale, cellScale);
+
+      // 슬롯 클리핑 (라운드 모서리 + 와이프)
+      const clipInsetX = w * wipeRatio;
+      ctx.beginPath();
+      ctx.roundRect(-w / 2 + clipInsetX, -h / 2, Math.max(1, w - clipInsetX * 2), h, radius);
+      ctx.clip();
+
+      const sW = slotAsset.el.videoWidth || slotAsset.el.naturalWidth || w;
+      const sH = slotAsset.el.videoHeight || slotAsset.el.naturalHeight || h;
+      const fitScale = ct.fit === 'contain' ? Math.min(w / sW, h / sH) : Math.max(w / sW, h / sH);
+      const drawW = ct.fit === 'fill' ? w : sW * fitScale;
+      const drawH = ct.fit === 'fill' ? h : sH * fitScale;
+
+      const lutCss = EXPORT_SLOT_LUT_CSS[ct.lut || 'none'] || 'none';
+      const brightCss = flashBright > 1.01 ? `brightness(${flashBright.toFixed(2)})` : '';
+      const combinedFilter = `${lutCss !== 'none' ? lutCss : ''} ${brightCss}`.trim();
+      ctx.filter = combinedFilter || 'none';
+
+      ctx.save();
+      ctx.translate((ct.x || 0) * uiScale, (ct.y || 0) * uiScale);
+      ctx.rotate(((ct.rotate || 0) * Math.PI) / 180);
+      ctx.scale(((ct.scale || 100) / 100) * (ct.flipX ? -1 : 1), (ct.scale || 100) / 100);
+      ctx.drawImage(slotAsset.el, -drawW / 2, -drawH / 2, drawW, drawH);
+      ctx.restore();
+
+      ctx.filter = 'none';
+
+      // 슬롯 라벨 뱃지
+      if (ct.label && cellOpacity > 0.2) {
+        ctx.font = `700 ${8.5 * uiScale}px monospace`;
+        const lblW = ctx.measureText(ct.label).width + 10 * uiScale;
+        const lblH = 15 * uiScale;
+        ctx.fillStyle = 'rgba(0,0,0,0.72)';
+        ctx.beginPath();
+        ctx.roundRect(-w / 2 + 6 * uiScale, h / 2 - lblH - 6 * uiScale, lblW, lblH, 4 * uiScale);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(ct.label, -w / 2 + 11 * uiScale, h / 2 - lblH / 2 - 6 * uiScale);
+      }
+
+      // 슬롯 테두리
+      if (borderW > 0 && borderColor !== 'transparent') {
+        ctx.strokeStyle = borderColor;
+        ctx.lineWidth = borderW;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, radius);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    ctx.restore();
+  };
+
+  /**
+   * 1080x1920 오프스크린 캔버스에 WebGL2 GPU 셰이더 + 매트릭스 그리드 + 키프레임/셰이크 + 마스크 + 자막 1:1 합성
    */
   const drawFrameAtTime = async (ctx, width, height, t, visualClips, textClips, assetMap, gpuContext) => {
     ctx.fillStyle = '#020305';
     ctx.fillRect(0, 0, width, height);
 
+    const uiScale = width / 360;
     const activeVisuals = visualClips.filter((c) => t >= (c.start || 0) && t < (c.start || 0) + (c.duration || 3.5));
 
     for (const clip of activeVisuals) {
+      const isMatrixGrid =
+        (clip.gridConfig?.mode === 'freeform' && Array.isArray(clip.gridConfig?.freeformSlots) && clip.gridConfig.freeformSlots.length > 0) ||
+        (clip.gridConfig?.mode === 'matrix' &&
+        ((clip.gridConfig?.rows || 1) > 1 || (clip.gridConfig?.cols || 1) > 1));
+
+      if (isMatrixGrid) {
+        await drawMatrixGridClip(ctx, width, height, clip, t, assetMap);
+        continue;
+      }
+
       const asset = assetMap.get(clip.id);
       if (!asset?.el) continue;
 
@@ -321,6 +604,8 @@ export function useExportEngine() {
         }
       }
 
+      const maskAsset = clip.maskConfig?.enabled ? assetMap.get(`mask_${clip.id}`) : null;
+
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.globalCompositeOperation = tf.blendMode && tf.blendMode !== 'normal' ? tf.blendMode : 'source-over';
@@ -332,14 +617,44 @@ export function useExportEngine() {
         ctx.filter = 'none';
       }
 
-      ctx.translate(width / 2 + tf.x * 2, height / 2 + tf.y * 2);
-      ctx.rotate((tf.rotate * Math.PI) / 180);
-      ctx.scale((tf.scale / 100) * (tf.flipH ? -1 : 1), (tf.scale / 100) * (tf.flipV ? -1 : 1));
-      ctx.drawImage(drawSource, -drawW / 2, -drawH / 2, drawW, drawH);
+      if (maskAsset?.el) {
+        if (!gpuContext.maskScratch) {
+          gpuContext.maskScratch = document.createElement('canvas');
+          gpuContext.maskScratch.width = width;
+          gpuContext.maskScratch.height = height;
+        }
+        const mCtx = gpuContext.maskScratch.getContext('2d');
+        mCtx.clearRect(0, 0, width, height);
+        mCtx.save();
+        mCtx.translate(width / 2 + tf.x * uiScale, height / 2 + tf.y * uiScale);
+        mCtx.rotate((tf.rotate * Math.PI) / 180);
+        mCtx.scale((tf.scale / 100) * (tf.flipH ? -1 : 1), (tf.scale / 100) * (tf.flipV ? -1 : 1));
+        mCtx.drawImage(drawSource, -drawW / 2, -drawH / 2, drawW, drawH);
+        mCtx.restore();
+        mCtx.globalCompositeOperation = 'destination-in';
+        mCtx.drawImage(maskAsset.el, 0, 0, width, height);
+        mCtx.globalCompositeOperation = 'source-over';
+        ctx.drawImage(gpuContext.maskScratch, 0, 0, width, height);
+      } else {
+        ctx.translate(width / 2 + tf.x * uiScale, height / 2 + tf.y * uiScale);
+        ctx.rotate((tf.rotate * Math.PI) / 180);
+        ctx.scale((tf.scale / 100) * (tf.flipH ? -1 : 1), (tf.scale / 100) * (tf.flipV ? -1 : 1));
+        ctx.drawImage(drawSource, -drawW / 2, -drawH / 2, drawW, drawH);
+      }
       ctx.restore();
+
+      // 시네마스코프 레터박스 바
+      if (clip.fx?.letterbox && localTime <= 2.0) {
+        const barH = Math.max(0, (1 - localTime / 2.0) * height * 0.12);
+        if (barH > 0.5) {
+          ctx.fillStyle = '#000000';
+          ctx.fillRect(0, 0, width, barH);
+          ctx.fillRect(0, height - barH, width, barH);
+        }
+      }
     }
 
-    // 키네틱 자막 합성
+    // 키네틱 자막 · 에디토리얼 타이틀 · 매거진 세리프 카드 1:1 합성
     if (textClips.length > 0) {
       OpenCapReelsEngine.renderKineticReelsCaptions(ctx, width, height, t, textClips, VIRAL_CAPTION_STYLES.HORMOZI_NEON);
     }

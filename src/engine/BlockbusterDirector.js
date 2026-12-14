@@ -201,6 +201,32 @@ export const BLOCKBUSTER_STYLES = {
     bgmDuckingDb: -16,
     sfxKit: ['whoosh', 'subdrop'],
     baseColor: { lift: 4, gamma: 108, gain: 102, saturation: 108, temperature: 5400, tint: 5 }
+  },
+  SPLIT_EDITORIAL_4: {
+    id: 'SPLIT_EDITORIAL_4',
+    name: '4분할 스플릿 에디토리얼 (DaVinci Split-Screen)',
+    lutMode: 1,
+    letterbox: false,
+    filmGrain: 10,
+    vignette: 28,
+    cameraPacing: 'editorial',
+    splitOpener: true,
+    bgmDuckingDb: -18,
+    sfxKit: ['typing', 'riser', 'whoosh', 'subdrop'],
+    baseColor: { lift: -4, gamma: 106, gain: 114, saturation: 118, temperature: 6100, tint: 2 }
+  },
+  THREE_ACT_MINISTRY_FILM: {
+    id: 'THREE_ACT_MINISTRY_FILM',
+    name: '3막 시네마틱 완급 연출 (DaVinci 3-Act Film)',
+    lutMode: 2,
+    letterbox: false,
+    filmGrain: 14,
+    vignette: 32,
+    cameraPacing: 'threeAct',
+    threeActFilm: true,
+    bgmDuckingDb: -22,
+    sfxKit: ['whoosh', 'riser', 'subdrop'],
+    baseColor: { lift: 2, gamma: 106, gain: 104, saturation: 106, temperature: 5700, tint: 3 }
   }
 };
 
@@ -316,6 +342,38 @@ class HollywoodAcousticSynthesizer {
         left[i] = val;
         right[i] = val;
       }
+      return this.bufferToBlobUrl(buffer);
+    } catch (_) { return ''; }
+  }
+
+  // E. [KEYBOARD TYPING] 기계식 타이핑 사운드 (Write-On 타이틀 싱크용)
+  static createKeyboardTyping(dur = 1.8) {
+    try {
+      const ctx = this.getAudioContext();
+      const buffer = ctx.createBuffer(2, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const left = buffer.getChannelData(0);
+      const right = buffer.getChannelData(1);
+
+      const clickTimes = [];
+      let tCur = 0.06;
+      while (tCur < dur - 0.08) {
+        clickTimes.push(tCur);
+        tCur += 0.075 + Math.random() * 0.065;
+      }
+
+      clickTimes.forEach((ct, idx) => {
+        const startSample = Math.floor(ct * ctx.sampleRate);
+        const clickLen = Math.floor(0.022 * ctx.sampleRate);
+        const pan = idx % 2 === 0 ? 0.42 : 0.58;
+        for (let j = 0; j < clickLen && startSample + j < buffer.length; j++) {
+          const lt = j / ctx.sampleRate;
+          const env = Math.exp(-lt * 220.0);
+          const click = ((Math.random() * 2 - 1) * 0.65 + Math.sin(2 * Math.PI * (1600 + (idx % 4) * 240) * lt) * 0.35) * env * 0.7;
+          left[startSample + j] += click * (1 - pan);
+          right[startSample + j] += click * pan;
+        }
+      });
+
       return this.bufferToBlobUrl(buffer);
     } catch (_) { return ''; }
   }
@@ -497,7 +555,9 @@ export class BlockbusterDirectorEngine {
       orchestratedClips = sorted.map((c, i) => {
         const ratio = i / Math.max(1, sorted.length - 1);
         const act = ratio < 0.2 ? 'hook' : ratio < 0.55 ? 'build' : ratio < 0.85 ? 'climax' : 'resolve';
-        const targetDur = act === 'hook' ? 2.2 : act === 'build' ? 2.8 : act === 'climax' ? 3.4 : 2.6;
+        const targetDur = style.threeActFilm
+          ? (act === 'hook' ? 2.6 : act === 'build' ? 2.4 : act === 'climax' ? 4.2 : 3.6)
+          : (act === 'hook' ? 2.2 : act === 'build' ? 2.8 : act === 'climax' ? 3.4 : 2.6);
         return {
           ...c,
           id: `clip_${act}_${Date.now()}_${i}`,
@@ -535,14 +595,35 @@ export class BlockbusterDirectorEngine {
         duration: dur,
         trackId: 'V1',
         scaling: 'fill',
-        filterPreset: 'tealAndOrange',
+        filterPreset: style.threeActFilm ? (clip.act === 'hook' ? 'tealAndOrange' : 'warmGrace') : 'tealAndOrange',
         lutMode: style.lutMode,
         filmGrain: style.filmGrain,
-        vignette: style.vignette,
-        color: {
-          ...style.baseColor,
-          saturation: clip.act === 'climax' ? style.baseColor.saturation + 12 : style.baseColor.saturation
-        },
+        vignette: style.threeActFilm && (clip.act === 'climax' || clip.act === 'resolve') ? 55 : style.vignette,
+        filmic: style.threeActFilm
+          ? {
+              stock: clip.act === 'hook' ? 'arri_alexa' : 'kodak_portra',
+              lutMix: clip.act === 'hook' ? 70 : 88,
+              halationStrength: clip.act === 'climax' ? 35 : 15,
+              grainAmount: clip.act === 'hook' ? 8 : 18,
+              grainSize: 1.0
+            }
+          : undefined,
+        optics: style.threeActFilm
+          ? {
+              vignetteAmount: clip.act === 'climax' || clip.act === 'resolve' ? 55 : 22,
+              vignetteFeather: 65
+            }
+          : undefined,
+        color: style.threeActFilm
+          ? {
+              ...style.baseColor,
+              saturation: clip.act === 'hook' ? 114 : clip.act === 'build' ? 95 : 92,
+              temperature: clip.act === 'hook' ? 6300 : 5600
+            }
+          : {
+              ...style.baseColor,
+              saturation: clip.act === 'climax' ? style.baseColor.saturation + 12 : style.baseColor.saturation
+            },
         keyframes,
         transform: {
           x: 0,
@@ -561,71 +642,200 @@ export class BlockbusterDirectorEngine {
 
     onProgress(68, '4/6. OpenCap 키네틱 단어 팝업 타이포그래피 생성...');
 
-    // 5. T2: 상단 3초 훅 킬러 타이틀
+    // 4-A. [THREE_ACT_MINISTRY_FILM] 1막 오프닝 순차 그리드 채우기 (다빈치 부록 4)
+    if (style.threeActFilm && orchestratedClips.length > 0) {
+      const firstId = orchestratedClips[0].id;
+      const isNine = orchestratedClips.length >= 6;
+      const rows = isNine ? 3 : 2;
+      const cols = isNine ? 3 : 2;
+      const totalCells = rows * cols;
+      const cellMedia = {};
+      for (let ci = 0; ci < totalCells; ci++) {
+        cellMedia[ci] = orchestratedClips[ci % orchestratedClips.length].url;
+      }
+      nextClips[firstId] = {
+        ...nextClips[firstId],
+        gridConfig: {
+          mode: 'matrix',
+          rows,
+          cols,
+          topologyPreset: isNine ? '3x3_hollywood' : '2x2_quad',
+          gap: 4,
+          outerMargin: 6,
+          cellRadius: 6,
+          borderWidth: 1,
+          borderColor: '#FFFFFF',
+          canvasBgColor: '#050507',
+          sequentialPlay: true,
+          sequencePattern: 'wave',
+          staggerDelay: isNine ? 0.12 : 0.18,
+          motionDuration: 0.4,
+          entranceFx: 'punch_in',
+          dimInactiveSlots: false,
+          globalPushIn: true,
+          globalPushSpeed: 5,
+          cellMedia
+        }
+      };
+    }
+
+    // 4-B. [SPLIT_EDITORIAL_4] 4분할 스플릿 스크린 오프너 자동 구성
+    if (style.splitOpener && orchestratedClips.length > 0) {
+      const firstId = orchestratedClips[0].id;
+      const cols = Math.min(4, Math.max(2, orchestratedClips.length));
+      const cellMedia = {};
+      for (let ci = 0; ci < cols; ci++) {
+        cellMedia[ci] = orchestratedClips[ci % orchestratedClips.length].url;
+      }
+      nextClips[firstId] = {
+        ...nextClips[firstId],
+        gridConfig: {
+          mode: 'matrix',
+          rows: 1,
+          cols,
+          gap: 3,
+          outerMargin: 0,
+          cellRadius: 0,
+          borderWidth: 0,
+          canvasBgColor: '#050507',
+          cellMedia
+        }
+      };
+    }
+
+    // 5. T2: 오프닝 킬러 타이틀 (Write-On 대형 에디토리얼 타이틀)
     const hookId = `hero_hook_${Date.now()}`;
+    const hookDur = Math.min(2.4, Math.max(1.8, (orchestratedClips[0]?.duration || 2.2) - 0.1));
     nextClips[hookId] = {
       id: hookId,
       type: 'text',
-      content: `${finalHookTitle}\n${finalSubSlug}`,
+      content: `${finalHookTitle}`,
       start: 0.1,
-      duration: 2.1,
+      duration: Number(hookDur.toFixed(2)),
       trackId: 'T2',
       style: {
-        fontSize: 22,
-        preset: 'standard',
-        fontFamily: 'Montserrat, sans-serif',
-        color: '#FFFFFF',
+        fontSize: style.splitOpener ? 30 : style.threeActFilm ? 28 : 24,
+        preset: style.splitOpener ? 'editorial-split' : style.threeActFilm ? 'magazine-serif' : 'standard',
+        badgeText: finalSubSlug,
+        topLeftLabel: 'GIMPO · KOREA',
+        topRightLabel: 'HAESUNG',
+        bottomCaption: context.badgeText,
+        fontFamily: style.splitOpener ? 'Montserrat, sans-serif' : 'MaruBuri, serif',
+        color: style.splitOpener ? '#FACC15' : '#FFFDF8',
         strokeColor: '#000000',
-        strokeWidth: 4,
+        strokeWidth: style.splitOpener || style.threeActFilm ? 0 : 3,
         align: 'center',
-        lineHeight: 1.25
+        lineHeight: 1.15
       },
-      transform: { x: 0, y: -190, scale: 100, rotate: 0 },
+      transform: { x: 0, y: style.splitOpener ? -60 : style.threeActFilm ? 0 : -150, scale: 100, rotate: 0 },
       opacity: 100,
-      animation: 'popIn'
+      animation: style.threeActFilm ? 'popSpring' : 'popIn',
+      animationOut: 'fade'
     };
     nextTracks['T2'].clipIds.push(hookId);
 
-    // 6. T1: 말씀/사역 본문 (OpenCap 키네틱 워드 바이럴 자막 주입)
+    // 6. T1: 긴 본문 화면 가림 원천 차단 — 1~2줄(최대 26자) 단위 자동 청킹 & 컷 싱크 분할 자막
     let finalScriptureText = context.narrativeBody || '';
     try {
-      finalScriptureText = await checkAndFetchScripture(rawScriptureTarget, { formatReels: true });
+      const fetched = await checkAndFetchScripture(rawScriptureTarget, { formatReels: false });
+      if (fetched) finalScriptureText = fetched;
     } catch (_) {
-      finalScriptureText = context.narrativeBody;
+      finalScriptureText = context.narrativeBody || '';
     }
 
-    const scriptureDuration = Math.min(6.5, Math.max(4.0, timeCursor - 2.8));
-    const scriptureStart = 2.4;
+    // [예레미야애가 3:55-66] 라벨 추출 + 긴 본문을 짧은 숏폼 자막 청크(최대 26자)로 분할
+    const refMatch = String(finalScriptureText).match(/\[([^\]]+)\]/);
+    const refBadge = refMatch ? refMatch[1] : context.badgeText;
+    const cleanedBody = String(finalScriptureText)
+      .replace(/\[[^\]]+\]/g, ' ')
+      .replace(/\d+절\.?/g, ' ')
+      .replace(/["“”\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
 
-    const scriptureId = `kinetic_scripture_${Date.now()}`;
-    const wordTokens = OpenCapReelsEngine.generateWordTokensFromSentence(
-      finalScriptureText,
-      scriptureStart,
-      scriptureDuration
-    );
+    const words = cleanedBody.split(' ').filter(Boolean);
+    const chunks = [];
+    let curChunk = '';
+    for (const w of words) {
+      if ((curChunk + ' ' + w).trim().length <= 24) {
+        curChunk = (curChunk + ' ' + w).trim();
+      } else {
+        if (curChunk) chunks.push(curChunk);
+        curChunk = w;
+      }
+    }
+    if (curChunk) chunks.push(curChunk);
 
-    nextClips[scriptureId] = {
-      id: scriptureId,
-      type: 'text',
-      content: finalScriptureText,
-      start: scriptureStart,
-      duration: scriptureDuration,
-      trackId: 'T1',
-      _wordTokens: wordTokens,
-      style: {
-        fontSize: 20,
-        preset: 'sermon-badge',
-        badgeText: context.badgeText,
-        fontFamily: 'MaruBuri, serif',
-        color: '#FFFFFF',
-        align: 'center',
-        lineHeight: 1.45
-      },
-      transform: { x: 0, y: 155, scale: 100, rotate: 0 },
-      opacity: 100,
-      animation: 'slideUp'
-    };
-    nextTracks['T1'].clipIds.push(scriptureId);
+    const availableSpan = Math.max(2.0, timeCursor - (hookDur + 0.2));
+    const maxChunks = Math.max(1, Math.min(chunks.length, Math.floor(availableSpan / 1.45)));
+    const activeChunks = chunks.slice(0, maxChunks);
+    const chunkDur = Number((availableSpan / Math.max(1, activeChunks.length)).toFixed(2));
+    let subCursor = Number((hookDur + 0.15).toFixed(2));
+
+    activeChunks.forEach((chunkText, cIdx) => {
+      const cId = `kinetic_sub_${Date.now()}_${cIdx}`;
+      const cEnd = cIdx === activeChunks.length - 1 ? Math.max(subCursor + 0.8, timeCursor - 0.1) : subCursor + chunkDur;
+      const dur = Number(Math.max(0.8, cEnd - subCursor).toFixed(2));
+      const wordTokens = OpenCapReelsEngine.generateWordTokensFromSentence(chunkText, subCursor, dur);
+
+      nextClips[cId] = {
+        id: cId,
+        type: 'text',
+        content: chunkText,
+        start: Number(subCursor.toFixed(2)),
+        duration: dur,
+        trackId: 'T1',
+        _wordTokens: wordTokens,
+        style: {
+          fontSize: style.splitOpener ? 22 : 20,
+          preset: stylePreset === 'VIRAL_REELS_PRO' ? 'hormozi' : 'sermon-badge',
+          badgeText: refBadge,
+          fontFamily: 'MaruBuri, serif',
+          color: '#FFFFFF',
+          align: 'center',
+          lineHeight: 1.35
+        },
+        transform: { x: 0, y: 150, scale: 100, rotate: 0 },
+        opacity: 100,
+        animation: 'slideUp'
+      };
+      nextTracks['T1'].clipIds.push(cId);
+      subCursor += dur;
+    });
+
+    // 6-B. [THREE_ACT_MINISTRY_FILM] 3막 아웃트로 부드러운 라이즈인 (다빈치 부록 3 STEP E)
+    if (style.threeActFilm && timeCursor >= 5.0) {
+      const outroDur = Math.min(2.8, Math.max(1.8, timeCursor * 0.24));
+      const outroStart = Number(Math.max(hookDur + 0.5, timeCursor - outroDur).toFixed(2));
+      const outroId = `outro_rise_${Date.now()}`;
+      nextClips[outroId] = {
+        id: outroId,
+        type: 'text',
+        content: context.actionProclamation || '이제는, 삶의 예배로',
+        start: outroStart,
+        duration: Number(outroDur.toFixed(2)),
+        trackId: 'T2',
+        style: {
+          fontSize: 22,
+          preset: 'standard',
+          fontFamily: 'MaruBuri, serif',
+          color: '#FFFDF8',
+          strokeWidth: 0,
+          backgroundColor: 'transparent',
+          shadowBlur: 16,
+          shadowOffsetY: 3,
+          shadowColor: 'rgba(0,0,0,0.9)',
+          align: 'center',
+          lineHeight: 1.4
+        },
+        transform: { x: 0, y: 120, scale: 100, rotate: 0 },
+        opacity: 100,
+        animation: 'softRise',
+        animationDuration: 0.85,
+        animationOut: 'fade'
+      };
+      nextTracks['T2'].clipIds.push(outroId);
+    }
 
     onProgress(84, '5/6. 48kHz 물리 사운드 합성 (Braam / 808 Sub-Drop / Whoosh)...');
 
@@ -635,8 +845,24 @@ export class BlockbusterDirectorEngine {
     const whooshUrl = HollywoodAcousticSynthesizer.createCinematicWhoosh();
     const riserUrl = HollywoodAcousticSynthesizer.createTensionRiser();
 
+    const typingUrl = style.splitOpener ? HollywoodAcousticSynthesizer.createKeyboardTyping(hookDur) : '';
+    if (typingUrl) {
+      const typingId = `sfx_typing_${Date.now()}`;
+      nextClips[typingId] = {
+        id: typingId,
+        type: 'audio',
+        name: 'Keyboard Typing SFX',
+        url: typingUrl,
+        start: 0.1,
+        duration: hookDur,
+        volume: 85,
+        trackId: 'A3'
+      };
+      nextTracks['A3'].clipIds.push(typingId);
+    }
+
     // 훅 시작점: Braam 브라스 작렬
-    if (braamUrl) {
+    if (braamUrl && !style.splitOpener) {
       const braamId = `sfx_braam_${Date.now()}`;
       nextClips[braamId] = {
         id: braamId,

@@ -705,6 +705,20 @@ export default function ReelsStudio({ setActiveScreen = () => {} }) {
                 <div className="space-y-1.5">
                   {[
                     {
+                      key: 'THREE_ACT_MINISTRY_FILM',
+                      tag: '3-ACT · PRO',
+                      accent: 'bg-rose-400',
+                      title: '3막 시네마틱 완급 연출 (다빈치 가이드)',
+                      desc: '1막 순차 그리드·세리프 카드 → 2막 웜 필름룩 → 3막 비네트·더킹·라이즈인'
+                    },
+                    {
+                      key: 'SPLIT_EDITORIAL_4',
+                      tag: '4-SPLIT · NEW',
+                      accent: 'bg-[#FACC15]',
+                      title: 'Split Screen Editorial (다빈치 스타일)',
+                      desc: '4분할 스플릿 오프닝 · Write-On 대형 타이틀 · 타이핑/라이저 싱크'
+                    },
+                    {
                       key: 'HOLY_CINEMATIC',
                       tag: '2.39:1',
                       accent: 'bg-sky-400',

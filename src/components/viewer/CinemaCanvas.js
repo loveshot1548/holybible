@@ -37,6 +37,114 @@ const UNIFIED_LUT_CSS = {
   cinema_noir: 'grayscale(1) contrast(1.38) brightness(0.94)'
 };
 
+const SLOT_LUT_CSS = {
+  none: 'none',
+  cinema_warm: 'contrast(1.08) saturate(1.18) sepia(0.15)',
+  teal_orange: 'contrast(1.15) saturate(1.25) hue-rotate(-5deg)',
+  noir_bw: 'grayscale(1) contrast(1.25)',
+  vintage_fade: 'contrast(0.92) brightness(1.05) sepia(0.25)',
+  vivid_pop: 'contrast(1.12) saturate(1.45)'
+};
+
+function computeGridSeqOrder(totalCells, rows, cols, pattern = 'cascade_lr') {
+  const indices = Array.from({ length: totalCells }, (_, i) => i);
+  if (pattern === 'cascade_lr') return indices;
+  if (pattern === 'wave') {
+    return [...indices].sort((a, b) => ((Math.floor(a / cols) + (a % cols)) - (Math.floor(b / cols) + (b % cols))));
+  }
+  if (pattern === 'spiral_in') {
+    const cx = (cols - 1) / 2;
+    const cy = (rows - 1) / 2;
+    return [...indices].sort((a, b) => Math.hypot((b % cols) - cx, Math.floor(b / cols) - cy) - Math.hypot((a % cols) - cx, Math.floor(a / cols) - cy));
+  }
+  if (pattern === 'center_out') {
+    const cx = (cols - 1) / 2;
+    const cy = (rows - 1) / 2;
+    return [...indices].sort((a, b) => Math.hypot((a % cols) - cx, Math.floor(a / cols) - cy) - Math.hypot((b % cols) - cx, Math.floor(b / cols) - cy));
+  }
+  if (pattern === 'random') {
+    return [...indices].sort((a, b) => ((a * 7 + 3) % 13) - ((b * 7 + 3) % 13));
+  }
+  return indices;
+}
+
+// 다빈치 부록 3 텍스트 임팩트 이펙트 실시간 연산 (타이핑 Crop Right · 오버슈트 팝인 · 네온 깜빡임 · 라이즈인 Crop Bottom)
+function computeDaVinciTextMotion(clip, playhead) {
+  const anim = clip.animation || 'none';
+  const animOut = clip.animationOut || 'none';
+  const start = clip.start || 0;
+  const dur = Math.max(0.2, clip.duration || 3.0);
+  const inDur = Math.max(0.15, Math.min(dur * 0.85, clip.animationDuration ?? 0.45));
+  const localT = Math.max(0, playhead - start);
+  const timeLeft = Math.max(0, start + dur - playhead);
+  const p = Math.min(1, localT / inDur);
+  const easeOut = 1 - Math.pow(1 - p, 3);
+
+  let opacity = 1;
+  let transform = '';
+  let clipPath = undefined;
+  let filter = undefined;
+
+  if (anim === 'typewriter') {
+    const typeDur = Math.max(0.35, Math.min(dur * 0.7, clip.animationDuration ?? 0.9));
+    const tp = Math.min(1, localT / typeDur);
+    clipPath = `inset(0 ${((1 - tp) * 100).toFixed(1)}% 0 0)`;
+  } else if (anim === 'popSpring' || anim === 'popIn') {
+    // 0% -> 118% 오버슈트 -> 100% 탄성 안착
+    let s = 1;
+    if (p < 0.68) {
+      const sp = p / 0.68;
+      s = (1 - Math.pow(1 - sp, 3)) * 1.18;
+    } else if (p < 1) {
+      const sp = (p - 0.68) / 0.32;
+      s = 1.18 - 0.18 * sp;
+    }
+    opacity = Math.min(1, p * 4);
+    transform = `scale(${s.toFixed(3)})`;
+  } else if (anim === 'neonFlicker') {
+    // Hold 계단식 불규칙 네온 깜빡임
+    const flickerDur = Math.max(0.4, Math.min(dur * 0.6, clip.animationDuration ?? 0.55));
+    if (localT < flickerDur) {
+      const fp = localT / flickerDur;
+      if (fp < 0.14) opacity = 0.05;
+      else if (fp < 0.28) opacity = 1;
+      else if (fp < 0.40) opacity = 0.18;
+      else if (fp < 0.56) opacity = 1;
+      else if (fp < 0.66) opacity = 0.0;
+      else if (fp < 0.80) opacity = 0.85;
+      else opacity = 1;
+    }
+  } else if (anim === 'softRise') {
+    // Crop Bottom 100% -> 0% 부드러운 차오름 (아웃트로용)
+    const riseDur = Math.max(0.4, Math.min(dur * 0.65, clip.animationDuration ?? 0.75));
+    const rp = Math.min(1, localT / riseDur);
+    const re = 1 - Math.pow(1 - rp, 3);
+    clipPath = `inset(0 0 ${((1 - re) * 100).toFixed(1)}% 0)`;
+    transform = `translateY(${((1 - re) * 18).toFixed(1)}px)`;
+    opacity = Math.min(1, re * 1.25);
+  } else if (anim === 'blurReveal') {
+    opacity = easeOut;
+    filter = `blur(${((1 - easeOut) * 10).toFixed(1)}px)`;
+  } else if (anim === 'slideUp') {
+    opacity = easeOut;
+    transform = `translateY(${((1 - easeOut) * 28).toFixed(1)}px)`;
+  } else if (anim === 'fade') {
+    opacity = easeOut;
+  }
+
+  // 아웃 애니메이션 (마지막 0.28초)
+  const outDur = 0.28;
+  if (animOut !== 'none' && timeLeft < outDur && dur > outDur * 2) {
+    const op = Math.max(0, timeLeft / outDur);
+    opacity *= op;
+    if (animOut === 'slideDown') {
+      transform = `${transform} translateY(${((1 - op) * 20).toFixed(1)}px)`.trim();
+    }
+  }
+
+  return { opacity, transform, clipPath, filter };
+}
+
 // =====================================================================
 // WebGL2 GPU 실시간 셰이더 캔버스 레이어 (CORS/미지원 시 자동 DOM 폴백)
 // =====================================================================
@@ -367,34 +475,107 @@ export default function CinemaCanvas() {
     const resolvedUrl = resolveClipUrl(clip) || sourceUrl;
     const isVideo = isVideoSource(clip, resolvedUrl);
 
-    if (grid.mode === 'matrix' && ((grid.rows || 1) > 1 || (grid.cols || 1) > 1)) {
+    const isFreeformGrid = grid.mode === 'freeform' && Array.isArray(grid.freeformSlots) && grid.freeformSlots.length > 0;
+    if (isFreeformGrid || (grid.mode === 'matrix' && ((grid.rows || 1) > 1 || (grid.cols || 1) > 1))) {
       const rows = grid.rows || 2;
       const cols = grid.cols || 2;
       const isAsym = ['1top_2bot', '2top_1bot', 'center_hero_5'].includes(grid.topologyPreset);
-      const totalSlots = grid.topologyPreset === 'center_hero_5' ? 5 : isAsym ? 3 : rows * cols;
+      const totalSlots = isFreeformGrid
+        ? grid.freeformSlots.length
+        : grid.topologyPreset === 'center_hero_5' ? 5 : isAsym ? 3 : rows * cols;
       const cellMedia = grid.cellMedia || {};
       const cellTransforms = grid.cellTransforms || {};
 
+      const localT = Math.max(0, playhead - (clip.start || 0));
+      const clipDur = Math.max(0.5, clip.duration || 3.5);
+      const seqOrder = computeGridSeqOrder(totalSlots, rows, cols, grid.sequencePattern || 'cascade_lr');
+      const pushScale = grid.globalPushIn
+        ? 1 + ((grid.globalPushSpeed || 4) / 100) * Math.min(1, localT / clipDur)
+        : 1;
+
       return (
         <div
-          className="w-full h-full grid overflow-hidden"
-          style={{
+          className={`w-full h-full overflow-hidden ${isFreeformGrid ? 'relative' : 'grid'}`}
+          style={isFreeformGrid ? {
+            backgroundColor: grid.canvasBgColor || '#050507',
+            transform: pushScale !== 1 ? `scale(${pushScale.toFixed(4)})` : undefined
+          } : {
             backgroundColor: grid.canvasBgColor || '#050507',
             padding: `${grid.outerMargin ?? 6}px`,
             gap: `${grid.gap ?? 4}px`,
             gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))`,
-            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`
+            gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+            transform: pushScale !== 1 ? `scale(${pushScale.toFixed(4)})` : undefined
           }}
         >
           {Array.from({ length: totalSlots }).map((_, idx) => {
             const u = cellMedia[idx] || resolvedUrl;
             const ct = cellTransforms[idx] || {};
-            const spanStyle =
-              (grid.topologyPreset === '1top_2bot' && idx === 0) ||
-              (grid.topologyPreset === '2top_1bot' && idx === 2) ||
-              (grid.topologyPreset === 'center_hero_5' && idx === 0)
-                ? { gridColumn: 'span 2 / span 2' }
-                : {};
+            const ffRect = isFreeformGrid ? grid.freeformSlots[idx] : null;
+            const spanStyle = isFreeformGrid
+              ? {
+                  position: 'absolute',
+                  left: `${ffRect.leftPct}%`,
+                  top: `${ffRect.topPct}%`,
+                  width: `${ffRect.widthPct}%`,
+                  height: `${ffRect.heightPct}%`,
+                  zIndex: ffRect.zIndex || idx + 1
+                }
+              : {
+                  ...(ct.colSpan > 1
+                    ? { gridColumn: `span ${ct.colSpan} / span ${ct.colSpan}` }
+                    : ((grid.topologyPreset === '1top_2bot' && idx === 0) ||
+                       (grid.topologyPreset === '2top_1bot' && idx === 2) ||
+                       (grid.topologyPreset === 'center_hero_5' && idx === 0))
+                      ? { gridColumn: 'span 2 / span 2' }
+                      : {}),
+                  ...(ct.rowSpan > 1 ? { gridRow: `span ${ct.rowSpan} / span ${ct.rowSpan}` } : {})
+                };
+
+            // 순차 점등 시퀀서 실시간 연산 (GridSettings.js 완벽 연동)
+            let cellOpacity = (ct.opacity ?? 100) / 100;
+            let cellMotionTransform = '';
+            let cellClipPath = undefined;
+            let cellFlashFilter = '';
+
+            if (grid.sequentialPlay) {
+              const seqRank = Math.max(0, seqOrder.indexOf(idx));
+              const startDelay = seqRank * (grid.staggerDelay ?? 0.18);
+              const mDur = Math.max(0.1, grid.motionDuration ?? 0.45);
+              const rawP = (localT - startDelay) / mDur;
+              const p = Math.max(0, Math.min(1, rawP));
+              const easeOut = 1 - Math.pow(1 - p, 3);
+              const fxMode = grid.entranceFx || 'punch_in';
+
+              if (rawP <= 0) {
+                cellOpacity = grid.dimInactiveSlots ? 0.12 : 0;
+                if (fxMode === 'punch_in') cellMotionTransform = 'scale(0.72)';
+                else if (fxMode === 'slide_up') cellMotionTransform = 'translateY(30px)';
+                else if (fxMode === 'anamorphic_wipe') cellClipPath = 'inset(0 50% 0 50%)';
+              } else if (p < 1) {
+                if (fxMode === 'punch_in') {
+                  const s = p < 0.7 ? 0.72 + (p / 0.7) * 0.36 : 1.08 - ((p - 0.7) / 0.3) * 0.08;
+                  cellMotionTransform = `scale(${s.toFixed(3)})`;
+                  cellOpacity *= Math.min(1, p * 2.4);
+                } else if (fxMode === 'film_flash') {
+                  cellOpacity *= easeOut;
+                  cellFlashFilter = `brightness(${(1 + Math.sin(p * Math.PI) * 1.4).toFixed(2)})`;
+                } else if (fxMode === 'slide_up') {
+                  cellMotionTransform = `translateY(${((1 - easeOut) * 30).toFixed(1)}px)`;
+                  cellOpacity *= easeOut;
+                } else if (fxMode === 'anamorphic_wipe') {
+                  const insetX = ((1 - easeOut) * 50).toFixed(1);
+                  cellClipPath = `inset(0 ${insetX}% 0 ${insetX}%)`;
+                } else if (fxMode === 'dissolve') {
+                  cellOpacity *= easeOut;
+                }
+              }
+            }
+
+            const slotLutFilter = SLOT_LUT_CSS[ct.lut || 'none'] || 'none';
+            const mergedFilter = `${slotLutFilter !== 'none' ? slotLutFilter : ''} ${cellFlashFilter}`.trim() || undefined;
+            const fitClass = ct.fit === 'contain' ? 'object-contain' : ct.fit === 'fill' ? 'object-fill' : 'object-cover';
+            const innerTf = `translate(${ct.x || 0}px, ${ct.y || 0}px) scale(${(ct.scale || 100) / 100}) rotate(${ct.rotate || 0}deg) scaleX(${ct.flipX ? -1 : 1})`;
 
             return (
               <div
@@ -402,14 +583,22 @@ export default function CinemaCanvas() {
                 style={{
                   ...spanStyle,
                   borderRadius: `${grid.cellRadius ?? 6}px`,
-                  border: `${grid.borderWidth ?? 1}px solid ${grid.borderColor || '#27272A'}`
+                  border: `${grid.borderWidth ?? 1}px solid ${grid.borderColor || '#27272A'}`,
+                  opacity: cellOpacity,
+                  transform: `${cellMotionTransform} ${ffRect?.tilt ? `rotate(${ffRect.tilt}deg)` : ''}`.trim() || undefined,
+                  clipPath: cellClipPath
                 }}
                 className="relative overflow-hidden bg-black"
               >
                 {isVideoSource(clip, u) ? (
-                  <video src={u} className="w-full h-full object-cover" style={{ transform: `translate(${ct.x || 0}px, ${ct.y || 0}px) scale(${(ct.scale || 100) / 100}) rotate(${ct.rotate || 0}deg) scaleX(${ct.flipX ? -1 : 1})` }} autoPlay loop muted={idx !== (grid.masterAudioSlot ?? 0)} playsInline />
+                  <video src={u} className={`w-full h-full ${fitClass}`} style={{ transform: innerTf, filter: mergedFilter }} autoPlay loop muted={idx !== (grid.masterAudioSlot ?? 0)} playsInline />
                 ) : (
-                  <img src={u} alt="" className="w-full h-full object-cover" style={{ transform: `translate(${ct.x || 0}px, ${ct.y || 0}px) scale(${(ct.scale || 100) / 100}) rotate(${ct.rotate || 0}deg) scaleX(${ct.flipX ? -1 : 1})` }} />
+                  <img src={u} alt="" className={`w-full h-full ${fitClass}`} style={{ transform: innerTf, filter: mergedFilter }} />
+                )}
+                {ct.label && cellOpacity > 0.2 && (
+                  <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[8.5px] font-mono font-bold text-white/90 pointer-events-none">
+                    {ct.label}
+                  </span>
                 )}
               </div>
             );
@@ -501,14 +690,100 @@ export default function CinemaCanvas() {
       : '0 2px 4px rgba(0,0,0,0.85)';
 
     const isBadgePreset = style.preset === 'sermon-badge';
+    const isEditorialSplit = style.preset === 'editorial-split';
+    const isMagazineSerif = style.preset === 'magazine-serif';
     const isHeroTitle = clip.trackId === 'T2';
     const isHormozi = style.preset === 'hormozi';
+    const dvMotion = computeDaVinciTextMotion(clip, playhead);
+    const wrapMotion = (node) => (
+      <div
+        className="w-full flex items-center justify-center pointer-events-none select-none"
+        style={{
+          opacity: dvMotion.opacity,
+          transform: dvMotion.transform || undefined,
+          clipPath: dvMotion.clipPath,
+          filter: dvMotion.filter
+        }}
+      >
+        {node}
+      </div>
+    );
+
+    // 다빈치 부록 2: 매거진 세리프 타이틀 카드 (Playfair / MaruBuri + 코너 라벨 + 넓은 자간)
+    if (isMagazineSerif) {
+      return wrapMotion(
+        <div className="w-[92%] max-w-[340px] flex flex-col items-center justify-center text-center px-3 py-4 pointer-events-none select-none">
+          <div className="w-full flex items-center justify-between text-[8.5px] font-mono tracking-[0.26em] text-white/80 uppercase mb-5">
+            <span>{style.topLeftLabel || 'GIMPO · KOREA'}</span>
+            <span>{style.topRightLabel || 'HAESUNG'}</span>
+          </div>
+          <div className="w-12 h-px bg-gradient-to-r from-transparent via-amber-300/80 to-transparent mb-3" />
+          <h2
+            style={{
+              fontFamily: style.fontFamily || "'Playfair Display', 'MaruBuri', serif",
+              fontSize: `${Math.min(34, Math.max(24, fontSize))}px`,
+              letterSpacing: '0.06em',
+              lineHeight: 1.18,
+              fontWeight: 800,
+              color: color || '#FFFDF8',
+              textShadow: '0 4px 20px rgba(0,0,0,0.85)'
+            }}
+            className="break-keep"
+          >
+            {clip.content || 'THE GRACE'}
+          </h2>
+          {style.badgeText && (
+            <span className="mt-2.5 text-[10px] font-mono tracking-[0.36em] text-amber-200/95 uppercase font-bold drop-shadow">
+              {style.badgeText}
+            </span>
+          )}
+          <div className="w-12 h-px bg-gradient-to-r from-transparent via-amber-300/80 to-transparent mt-3.5" />
+          {style.bottomCaption && (
+            <p className="mt-3 text-[11px] italic text-white/85 break-keep leading-relaxed drop-shadow">
+              {style.bottomCaption}
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    // DaVinci Resolve Write-On 대형 에디토리얼 타이틀 (IMG_4605 스타일)
+    if (isEditorialSplit) {
+      const clipProg = Math.max(0, Math.min(1, (playhead - (clip.start || 0)) / Math.max(0.4, (clip.duration || 2.0) * 0.65)));
+      const fullText = String(clip.content || 'THE MOMENT');
+      const visibleChars = Math.max(1, Math.ceil(fullText.length * clipProg));
+      return (
+        <div className="w-[94%] flex flex-col items-center justify-center text-center px-2 pointer-events-none select-none">
+          {style.badgeText && (
+            <span className="text-[9.5px] font-mono tracking-[0.28em] text-white/85 uppercase font-bold mb-1.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+              {style.badgeText}
+            </span>
+          )}
+          <h2
+            style={{
+              fontFamily,
+              fontSize: `${Math.min(34, Math.max(24, fontSize))}px`,
+              letterSpacing: '0.04em',
+              lineHeight: 1.08,
+              fontWeight: 900,
+              color: color || '#FACC15',
+              textShadow: '0 4px 20px rgba(0,0,0,0.85), 0 2px 4px rgba(0,0,0,0.95)'
+            }}
+            className="break-keep font-black uppercase"
+          >
+            {fullText.slice(0, visibleChars)}
+          </h2>
+        </div>
+      );
+    }
 
     if (isHeroTitle) {
-      return (
-        <div className="flex flex-col items-center justify-center text-center px-4 pointer-events-none select-none">
-          <span className="text-[10px] font-mono tracking-[0.25em] text-[#00E5FF] uppercase font-bold mb-1 opacity-90 drop-shadow">PROLOGUE</span>
-          <h2 style={{ fontFamily, fontSize: `${Math.min(26, fontSize)}px`, letterSpacing: '0.08em', lineHeight: 1.25, fontWeight: 900, color, textShadow: '0 2px 14px rgba(0,0,0,0.9), 0 0 25px rgba(0,229,255,0.45)' }} className="break-keep font-black">
+      return wrapMotion(
+        <div className="flex flex-col items-center justify-center text-center px-4 pointer-events-none select-none max-w-[90%]">
+          <span className="text-[9.5px] font-mono tracking-[0.25em] text-[#00E5FF] uppercase font-bold mb-1 opacity-90 drop-shadow">
+            {style.badgeText || 'PROLOGUE'}
+          </span>
+          <h2 style={{ fontFamily, fontSize: `${Math.min(26, fontSize)}px`, letterSpacing: '0.06em', lineHeight: 1.25, fontWeight: 900, color, textShadow: '0 2px 14px rgba(0,0,0,0.9), 0 0 25px rgba(0,229,255,0.45)' }} className="break-keep font-black">
             {clip.content || 'THE MOMENT'}
           </h2>
           <div className="w-10 h-[2px] bg-gradient-to-r from-transparent via-[#00E5FF] to-transparent mt-2 opacity-90 rounded-full" />
@@ -518,19 +793,27 @@ export default function CinemaCanvas() {
 
     const tokens = clip._wordTokens || (clip.content ? OpenCapReelsEngine.generateWordTokensFromSentence(clip.content, clip.start || 0, clip.duration || 3.5) : []);
 
+    // CapCut 스타일 자동 윈도우 페이지네이션: 아무리 긴 텍스트가 들어와도 한 화면에 최대 7단어(2줄 이내)만 표시하여 영상 가림 원천 방지
+    const WINDOW_SIZE = 7;
+    const activeTokenIdx = Math.max(0, tokens.findIndex((tok) => playhead >= tok.start && playhead < tok.end));
+    const pageIdx = Math.floor(activeTokenIdx / WINDOW_SIZE);
+    const visibleTokens = tokens.length > WINDOW_SIZE
+      ? tokens.slice(pageIdx * WINDOW_SIZE, (pageIdx + 1) * WINDOW_SIZE)
+      : tokens;
+
     if (isBadgePreset) {
-      return (
-        <div className="relative w-[88%] max-w-[340px] px-4.5 py-3.5 rounded-2xl pointer-events-none select-none shadow-2xl" style={{ background: 'linear-gradient(180deg, rgba(8,12,18,0.78) 0%, rgba(4,6,10,0.90) 100%)', backdropFilter: 'blur(16px)', border: '1px solid rgba(255,255,255,0.12)' }}>
-          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#00E5FF]/15 border border-[#00E5FF]/30 mb-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF] animate-pulse" />
-            <span className="text-[#00E5FF] font-black text-[9.5px] tracking-widest font-mono">{style.badgeText || '말씀'}</span>
+      return wrapMotion(
+        <div className="relative w-[88%] max-w-[330px] px-4 py-2.5 rounded-2xl pointer-events-none select-none shadow-2xl" style={{ background: 'linear-gradient(180deg, rgba(8,12,18,0.72) 0%, rgba(4,6,10,0.86) 100%)', backdropFilter: 'blur(12px)', border: '1px solid rgba(255,255,255,0.14)' }}>
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#00E5FF]/15 border border-[#00E5FF]/30 mb-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#00E5FF]" />
+            <span className="text-[#00E5FF] font-black text-[9px] tracking-widest font-mono">{style.badgeText || '말씀'}</span>
           </div>
-          <p style={{ fontFamily, fontSize: `${Math.min(19, fontSize)}px`, lineHeight, fontWeight: 700 }} className="break-keep text-left flex flex-wrap gap-x-1.5 gap-y-1">
-            {tokens.map((tok, tIdx) => {
+          <p style={{ fontFamily, fontSize: `${Math.min(18, fontSize)}px`, lineHeight: 1.38, fontWeight: 700 }} className="break-keep text-left flex flex-wrap gap-x-1.5 gap-y-0.5">
+            {visibleTokens.map((tok, tIdx) => {
               const isActive = playhead >= tok.start && playhead < tok.end;
               return (
-                <span key={tok.id || tIdx} className={`transition-all duration-100 inline-block ${isActive ? 'text-[#00E5FF] scale-110 font-black drop-shadow-[0_0_12px_rgba(0,229,255,0.8)]' : 'text-white/80'}`}>
-                  {tok.word}{tok.emoji && isActive && <span className="ml-0.5 inline-block">{tok.emoji}</span>}
+                <span key={tok.id || tIdx} className={`transition-all duration-100 inline-block ${isActive ? 'text-[#00E5FF] scale-105 font-black drop-shadow-[0_0_10px_rgba(0,229,255,0.8)]' : 'text-white/85'}`}>
+                  {tok.word}
                 </span>
               );
             })}
@@ -540,21 +823,21 @@ export default function CinemaCanvas() {
     }
 
     if (isHormozi) {
-      return (
-        <div className="px-4 py-2 text-center pointer-events-none select-none max-w-[92%] flex flex-wrap justify-center gap-x-2 gap-y-1">
-          {tokens.map((tok, tIdx) => {
+      return wrapMotion(
+        <div className="px-4 py-1.5 text-center pointer-events-none select-none max-w-[90%] flex flex-wrap justify-center gap-x-2 gap-y-0.5">
+          {visibleTokens.map((tok, tIdx) => {
             const isActive = playhead >= tok.start && playhead < tok.end;
             return (
               <span
                 key={tok.id || tIdx}
                 style={{
-                  fontFamily, fontSize: `${fontSize * (isActive ? 1.22 : 1.0)}px`, fontWeight: 900,
-                  color: isActive ? '#FFE600' : '#FFFFFF', WebkitTextStroke: '2.5px #000000',
-                  textShadow: isActive ? '0 0 24px rgba(255,230,0,0.9), 0 4px 8px rgba(0,0,0,0.9)' : '0 3px 6px rgba(0,0,0,0.85)'
+                  fontFamily, fontSize: `${Math.min(26, fontSize) * (isActive ? 1.18 : 1.0)}px`, fontWeight: 900,
+                  color: isActive ? '#FFE600' : '#FFFFFF', WebkitTextStroke: '2px #000000',
+                  textShadow: isActive ? '0 0 18px rgba(255,230,0,0.85), 0 3px 6px rgba(0,0,0,0.9)' : '0 2px 5px rgba(0,0,0,0.85)'
                 }}
-                className={`transition-all duration-100 inline-block ${isActive ? 'scale-115 z-20' : 'scale-100 z-10'}`}
+                className={`transition-all duration-100 inline-block ${isActive ? 'scale-110 z-20' : 'scale-100 z-10'}`}
               >
-                {tok.word}{tok.emoji && isActive && <span className="ml-1 text-[1.2em] inline-block">{tok.emoji}</span>}
+                {tok.word}
               </span>
             );
           })}
@@ -562,7 +845,7 @@ export default function CinemaCanvas() {
       );
     }
 
-    return (
+    return wrapMotion(
       <div
         className="pointer-events-none select-none max-w-[90%]"
         style={{
@@ -708,7 +991,7 @@ export default function CinemaCanvas() {
                 const timeToEnd = Math.max(0, start + duration - playhead);
                 const currentClipUrl = resolveClipUrl(clip);
                 const isVideo = isVideoSource(clip, currentClipUrl);
-                const isMatrixGrid = clip.gridConfig?.mode === 'matrix' && ((clip.gridConfig?.rows || 1) > 1 || (clip.gridConfig?.cols || 1) > 1);
+                const isMatrixGrid = clip.gridConfig?.mode === 'freeform' || (clip.gridConfig?.mode === 'matrix' && ((clip.gridConfig?.rows || 1) > 1 || (clip.gridConfig?.cols || 1) > 1));
                 const useWebGL = gpuEnabled && !gpuFailedIds[clip.id] && clip.type !== 'text' && !isMatrixGrid;
 
                 if (isVideo && mediaRefs.current[clip.id]) {
@@ -752,7 +1035,7 @@ export default function CinemaCanvas() {
                   }
                 }
 
-                const motionTransform = typeof computeClipMotion === 'function' ? computeClipMotion(clip.animation, timeFromStart, duration) : '';
+                const motionTransform = clip.type !== 'text' && typeof computeClipMotion === 'function' ? computeClipMotion(clip.animation, timeFromStart, duration) : '';
                 const totalScale = tf.scale / 100;
                 const compTransform = `translate(${tf.x}px, ${tf.y}px) scale(${totalScale * (tf.flipH ? -1 : 1)}, ${totalScale * (tf.flipV ? -1 : 1)}) rotate(${tf.rotate}deg) ${transTransform} ${motionTransform}`.trim();
 

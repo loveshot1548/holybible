@@ -175,7 +175,20 @@ export default function CaptionManager() {
         fontFamily: font
       };
 
-      if (preset === 'sermon_badge') {
+      if (preset === 'magazine_serif') {
+        updatedStyle = {
+          ...updatedStyle,
+          preset: 'magazine-serif',
+          fontFamily: font || 'MaruBuri',
+          color: '#FFFDF8',
+          topLeftLabel: curStyle.topLeftLabel || 'GIMPO · KOREA',
+          topRightLabel: curStyle.topRightLabel || 'HAESUNG',
+          badgeText: curStyle.badgeText || '2026 SPECIAL',
+          bottomCaption: curStyle.bottomCaption || '함께 드리는 은혜의 순간',
+          strokeWidth: 0,
+          backgroundColor: 'transparent'
+        };
+      } else if (preset === 'sermon_badge') {
         updatedStyle = {
           ...updatedStyle,
           preset: 'sermon-badge',
@@ -216,6 +229,21 @@ export default function CaptionManager() {
     });
 
     showToast(`전체 자막에 [${preset}] 서식과 [${font}] 폰트가 적용되었습니다.`);
+  };
+
+  // 1-B. 다빈치 부록 3 텍스트 임팩트 모션 전체 일괄 적용
+  const handleApplyGlobalMotion = (motionId, label) => {
+    if (captionClips.length === 0) return showToast('적용할 자막이 없습니다.');
+    triggerHaptic(20);
+    const durMap = { popSpring: 0.4, typewriter: 0.85, neonFlicker: 0.55, softRise: 0.75 };
+    captionClips.forEach((clip) => {
+      updateClip(clip.id, {
+        animation: motionId,
+        animationDuration: durMap[motionId] ?? 0.45,
+        animationOut: 'fade'
+      });
+    });
+    showToast(`전체 자막(${captionClips.length}개)에 [${label}] 모션이 일괄 적용되었습니다.`);
   };
 
   // 2. 현재 플레이헤드 위치에 신규 자막 큐 추가
@@ -581,7 +609,8 @@ export default function CaptionManager() {
             className="bg-[#151822] border border-white/10 text-white text-[10.5px] font-bold rounded-lg px-2 py-1 outline-none cursor-pointer"
             title="전체 자막 스타일 프리셋 일괄 적용"
           >
-            <option value="sermon_badge">🏷️ 설교 적용질문 뱃지 폼</option>
+            <option value="magazine_serif">매거진 세리프 카드 (다빈치)</option>
+            <option value="sermon_badge">설교 적용질문 뱃지 폼</option>
             <option value="reels_bold">릴스 볼드</option>
             <option value="viral_yellow">바이럴 옐로우</option>
             <option value="cinematic_minimal">시네마틱 미니멀</option>
@@ -641,6 +670,37 @@ export default function CaptionManager() {
             <SvgUpload />
           </button>
         </div>
+      </div>
+
+      {/* =========================================================================
+          [2-B] 매거진 세리프 & 다빈치 텍스트 모션 원클릭 일괄 적용 바
+          ========================================================================= */}
+      <div className="px-3 py-1.5 bg-[#101219] border-b border-white/5 flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
+        <span className="text-[9.5px] font-mono text-zinc-500 font-bold shrink-0">BATCH FX:</span>
+        <button
+          type="button"
+          onClick={() => handleApplyGlobalStyle(28, 'magazine_serif', 'MaruBuri')}
+          className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-[10px] font-bold shrink-0 cursor-pointer active:scale-95"
+          title="전체 자막에 다빈치 매거진 세리프 타이틀 카드 일괄 적용"
+        >
+          매거진 세리프 일괄
+        </button>
+        <span className="w-px h-3 bg-white/10 shrink-0" />
+        {[
+          { id: 'popSpring', label: '팝인 118%' },
+          { id: 'typewriter', label: '타이핑' },
+          { id: 'neonFlicker', label: '네온 깜빡임' },
+          { id: 'softRise', label: '라이즈인' }
+        ].map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => handleApplyGlobalMotion(m.id, m.label)}
+            className="px-2 py-0.5 rounded bg-white/5 hover:bg-[#00E5FF]/20 border border-white/10 hover:border-[#00E5FF]/50 text-zinc-200 hover:text-[#00E5FF] text-[10px] font-semibold shrink-0 cursor-pointer transition-colors active:scale-95"
+          >
+            {m.label}
+          </button>
+        ))}
       </div>
 
       {/* =========================================================================

@@ -59,9 +59,9 @@ import {
 const GUIDE_GROUPS = [
   {
     id: 'haesung',
-    title: '해성교회 운영 · 자동화',
-    subtitle: '전체 로직 · 주보 자동화 · 무료 API',
-    tabIds: ['haesungEcosystemGuide', 'juboStudioGuide']
+    title: '해성교회  · 자동화',
+    subtitle: '9대 페이지 · 주보 · 모바일 초청장',
+    tabIds: ['haesungEcosystemGuide', 'juboStudioGuide', 'christmasInviteGuide']
   },
   {
     id: 'featured',
@@ -87,20 +87,20 @@ const GUIDE_TABS = [
   {
     id: 'haesungEcosystemGuide',
     groupId: 'haesung',
-    shortLabel: '해성교회 전체 로직',
-    label: '해성교회 유치부 통합 운영 플랫폼 — 7대 페이지 전체 로직 & 데이터 연동 구조',
-    badge: 'ARCHITECTURE',
+    shortLabel: '해성교회 전체 ',
+    label: '해성교회 9대 전용 페이지 전체 서 — 주간 운영 루틴 & 데이터 연동 지도',
+    badge: 'HANDOVER · 9 PAGES',
     icon: Cpu,
     isFeatured: true,
     targetScreen: 'haesungPlatform',
     targetBtnLabel: '해성유치부 포탈 열기',
-    keywords: ['해성교회', '유치부', '포탈', '출석부', '모바일 현장뷰', '하나바이블', '공과', 'STT', 'QR', '시각자료', '작화', '달란트', '행사', '칸반', '알림', '협업', 'API', 'Supabase', '로직', '구조'],
-    easySummary: '해성교회 7개 전용 페이지(유치부 포탈·주보 스튜디오·출석부·하나바이블 공과·교사 음성/QR·시각자료 작화·교사/달란트/행사)가 하나의 데이터 버스(SSOT)로 양방향 실시간 연결되는 전체 구조와 운영 로직을 시청각 도식으로 안내합니다. 하단 무료 API 허브에 키를 1회만 입력하면 7개 페이지 전체에 자동 매핑됩니다.',
-    ttsScript: '해성교회 통합 플랫폼 전체 로직 가이드입니다. 유치부 출석부에 등록한 생일과 결석 정보가 주보 스튜디오로 자동 전달되고, 하나바이블 공과와 시각자료 작화가 주보 표지와 큐알코드로 직결됩니다. 또한 무료 제미나이 에이피아이 키와 수파베이스 키를 이 가이드북에서 한 번만 등록하면 모든 해성교회 페이지에 자동으로 연동됩니다.',
+    keywords: ['해성교회', '', '유치부', '포탈', '출석부', '모바일 현장뷰', '하나바이블', '공과', 'STT', 'QR', '시각자료', '작화', '달란트', '행사', '칸반', '알림', '협업', '초청장', '회의록', '결재', '보고선', 'API', 'Supabase', '로직', '구조'],
+    easySummary: '처음 해성교회 부서 운영을 맡으신 선생님도 당장 이번 주일부터 막힘없이 진행하실 수 있도록 9대 전용 페이지(유치부 포탈 · 주보 스튜디오 · 모바일 초청장 · 출석부 · 하나바이블 공과 · 교사 음성/QR · 시각자료 작화 · 교사/달란트/행사 · 회의/보고 허브)의 역할, 요일별 루틴, 실시간 데이터 연동 구조를 서 형식으로 정리했습니다.',
+    ttsScript: '해성교회 9대 전용 페이지 전체  가이드입니다. 출석부에 입력한 원아 생일과 교사 결석이 주보 스튜디오로 자동 전달되고, 하나바이블 공과와 시각자료 작화가 주보 표지와 큐알코드로 직결됩니다. 모바일 초청장과 회의 보고 허브까지 한 곳에서 이어지므로 요일별 루틴만 따라오시면 누구나 쉽게 운영하실 수 있습니다.',
     missions: [
-      { id: 'm_hs_1', text: '아래 무료 API 통합 센터에서 무료 Gemini API 키를 등록하고 연결 테스트 통과하기', screen: 'guidebook' },
-      { id: 'm_hs_2', text: '유치부 출석부에서 이번 주 주일 출결·생일을 확인하고 주보 스튜디오 연동 상태 점검하기', screen: 'kindergartenAttendance' },
-      { id: 'm_hs_3', text: '해성유치부 포탈 [연간 행사] 칸반 보드에서 드래그 이동 및 교사 알림함 체험하기', screen: 'haesungOps' }
+      { id: 'm_hs_1', text: '아래 무료 API 통합 센터에서 무료 Gemini API 키를 1회 등록하고 연결 테스트 통과하기', screen: 'guidebook' },
+      { id: 'm_hs_2', text: '유치부 출석부에서 이번 주 주일 출결·생일을 확인하고 주보 스튜디오 자동 연동 점검하기', screen: 'kindergartenAttendance' },
+      { id: 'm_hs_3', text: '교사·달란트·행사 칸반 보드 및 회의·보고 허브(haesungAdminHub) 둘러보기', screen: 'haesungAdminHub' }
     ]
   },
   {
@@ -120,6 +120,25 @@ const GUIDE_TABS = [
       { id: 'm_jubo_1', text: '주보 스튜디오 [모듈] -> [완전자동화 · STT] 탭에서 52주 양식 받기 및 이번 주 [자동 조립] 눌러보기', screen: 'juboStudio' },
       { id: 'm_jubo_2', text: '30초 음성(STT) 창에 변경 지시를 말하거나 입력해 [변경사항 추출] -> [주보에 즉시 반영] 체험하기', screen: 'juboStudio' },
       { id: 'm_jubo_3', text: '이 가이드 하단의 무료 API 센터에 Gemini 키를 저장해 모든 AI 기능 자동 매핑 확인하기', screen: 'guidebook' }
+    ]
+  },
+  {
+    id: 'christmasInviteGuide',
+    groupId: 'haesung',
+    shortLabel: '모바일 초청장 OS v7',
+    label: '해성교회 전 부서 모바일 초청장 OS v7 — 원클릭 6종 · 원-비디오 · 포토 6종 ',
+    badge: 'INVITE OS v7',
+    icon: Sparkles,
+    isFeatured: true,
+    targetScreen: 'christmasInvite',
+    targetBtnLabel: '모바일 초청장 열기',
+    keywords: ['초청장', '모바일 초청장', '성탄', '발표회', '전도', '친구초청', '원비디오', '릴스형', '포토 6종', '포스트잇', '필름스트립', '카드스택', '매거진 콜라주', '켄번즈', '폴라로이드', 'PNG 프레임', 'QR', '카톡 공유'],
+    easySummary: '성탄절 발표회, 친구 초청 주일, 부활절·여름성경학교 등 해성교회 모든 부서 행사를 카카오톡으로 보낼 움직이는 모바일 초청장으로 3분 만에 제작하는 스튜디오입니다. 원클릭 추천 모드 6종, 영상 1개로 끝내는 원-비디오, 캔바·캡컷급 포토 6종, 커스텀 투명 PNG 프레임, 한글·영문 11종 폰트와 주보 QR 연계까지  순서대로 안내합니다.',
+    ttsScript: '해성교회 모바일 초청장  가이드입니다. 성탄절이나 친구 초청 주일에 학부모님과 이웃에게 보낼 움직이는 모바일 초청장을 쉽게 만들 수 있습니다. 추천 모드 6종이나 영상 1개로 끝내는 원비디오를 고르고, 행사 일시와 사진만 넣은 뒤 링크를 복사해 카톡방에 공유하거나 주보 큐알코드에 연결해 보세요.',
+    missions: [
+      { id: 'm_inv_1', text: '모바일 초청장 OS v7에서 원클릭 추천 모드 6종 또는 원-비디오 모드 눌러 미리보기 확인하기', screen: 'christmasInvite' },
+      { id: 'm_inv_2', text: '행사 제목·일시·장소를 입력하고 포토 6종(필름스트립·폴라로이드 등) 중 1개 적용해 보기', screen: 'christmasInvite' },
+      { id: 'm_inv_3', text: '완성된 초청장 링크를 복사해 카톡 공유 또는 주보 스튜디오 QR에 연결해 보기', screen: 'christmasInvite' }
     ]
   },
   {
@@ -405,7 +424,9 @@ const QUICK_LAUNCH_DIRECTORY = [
   { screen: 'haesungCurriculum', label: '하나바이블 공과', cat: '해성교회', desc: '공식 유튜브 자동 매핑 · URL 파싱 · 설교/QR 주보 직결 전송', icon: BookOpen, guideId: 'haesungEcosystemGuide' },
   { screen: 'haesungComms', label: '교사 음성·부모·큐알', cat: '해성교회', desc: '교사 회의 STT 3단 요약 · 학부모 안내문 · 정식 ISO QR 허브', icon: Mic, guideId: 'haesungEcosystemGuide' },
   { screen: 'haesungArt', label: '시각자료·작화', cat: '해성교회', desc: '나노바나나 AI 동화/클레이 작화 생성 · 주보 표지/색칠 즉시 연결', icon: Wand2, guideId: 'haesungEcosystemGuide' },
+  { screen: 'christmasInvite', label: '모바일 초청장 OS', cat: '해성교회', desc: '원클릭 6종 · 원-비디오 · 포토 6종 · 커스텀 PNG 프레임 · 카톡/QR 공유', icon: Sparkles, guideId: 'christmasInviteGuide' },
   { screen: 'haesungOps', label: '교사·달란트·행사', cat: '해성교회', desc: '드래그앤드롭 행사 칸반 · 교사 협업 알림함 · 달란트/교사 관리', icon: Calendar, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungAdminHub', label: '회의·보고·일정 허브', cat: '해성교회', desc: '회의록 STT · 통합 사역 일정표 · 공식 결재 보고선 · 딥리서치 v2', icon: FileText, guideId: 'haesungEcosystemGuide' },
   { screen: 'diary', label: '감사 다이어리 Pro', cat: '주보·다이어리', desc: '5년 기록 · 커스텀 분류 · 스티커북 다꾸 · 3D 그림일기', icon: NotebookPen, guideId: 'thanksDiaryGuide' },
   { screen: 'sermon', label: '예배노트 Pro', cat: '예배·묵상', desc: '설교 필기 · 마인드맵 자동 구조화 · 원클릭 PNG 캡쳐', icon: Network, guideId: 'sermonNotePro' },
   { screen: 'gtcGram', label: 'GTC GRAM', cat: '공동체·소통', desc: '우리 교회 전용 은혜 피드 · 사진·캡쳐·릴스 나눔', icon: Camera, guideId: 'gtcGramGuide' },
@@ -1098,6 +1119,8 @@ const HAESUNG_MODULES = [
     screen: 'haesungPlatform',
     title: '해성유치부 포탈',
     short: '통합 관제 허브',
+    when: '토요일 저녁 최종 점검 · 주일 아침',
+    handoverTip: '부서 전체 상황을 한눈에 보는 상황판입니다. 당번 결석이나 누락된 준비 항목을 빨간 경보로 먼저 알려주니 토요일 밤에 딱 한 번만 열어보세요.',
     logic: '출석부·주보·공과·행사·달란트 전체 데이터를 실시간 집계(computeLiveTelemetry)하여 주일 준비 5단계 파이프라인과 능동 리스크 경보를 한눈에 관제합니다.',
     reads: 'att_v2 · jubo_v1 · platform_v4',
     writes: '전역 검색 · 백업 JSON · Sync 브로드캐스트'
@@ -1107,15 +1130,30 @@ const HAESUNG_MODULES = [
     screen: 'juboStudio',
     title: '주보 스튜디오',
     short: '4계층 자동 주보',
+    when: '금~토요일 (매주 5분 완성)',
+    handoverTip: '일요일 날짜만 고르면 52주 마스터와 출석부 생일·결석이 자동 조립됩니다. 급한 공지나 대타만 30초 음성(STT)으로 말하고 [양면 인쇄 / PDF]를 누르세요.',
     logic: '52주 연간 마스터 + 출석부 생일/결석 + 30초 STT 오버라이드를 무손상 병합해 6종 스킨(기존+A~E안), 15종 활동지, 정식 ISO QR, A4 300DPI 양면 인쇄까지 생성합니다.',
     reads: 'annual_master · att_v2 · shared_birthdays · gemini_key',
     writes: 'jubo_v1 · modular_v1 · weekly_snapshots · Supabase'
+  },
+  {
+    id: 'invite',
+    screen: 'christmasInvite',
+    title: '모바일 초청장 OS',
+    short: '전 부서 움직이는 초청장',
+    when: '성탄 · 절기 · 친구초청 주일 1~2주 전',
+    handoverTip: '원클릭 추천 모드 6종이나 영상 1개(원-비디오)로 3분 만에 움직이는 초청장을 만들고, 링크를 카톡에 뿌리거나 주보 QR에 연결하세요.',
+    logic: '원클릭 추천 모드 6종, 원-비디오, 상하 스크롤/좌우 릴스형, 실사급 멀티레이어 테두리 6종 + 커스텀 투명 PNG, 캔바·캡컷급 포토 6종, 11종 폰트와 iOS 다크모드를 지원합니다.',
+    reads: '행사 일시·장소 · 클라우드/로컬 사진·영상 · 투명 PNG 프레임',
+    writes: '모바일 초청장 공유 링크 · 주보 QR 연계 · PNG 캡쳐'
   },
   {
     id: 'attendance',
     screen: 'kindergartenAttendance',
     title: '유치부 출석부',
     short: 'PC + 모바일 현장뷰',
+    when: '주일 오전 예배 현장 (3분)',
+    handoverTip: 'KST 기준 이번 주 주일이 자동 선택됩니다. 새 친구 생일을 여기에 한 번만 등록해 두시면 주보 생일 엽서에 자동으로 반영됩니다.',
     logic: 'KST 로컬 기준 항상 이번 주 주일(월~일)을 자동 선택하며 1-Tap 출결, 결석사유, 헌금, 달란트 은행을 관리합니다. 원아 생일을 등록하면 주보 스튜디오 생일 엽서에 즉시 동기화됩니다.',
     reads: 'att_v2 · shared_birthdays',
     writes: 'att_v2 · shared_birthdays · Sync 브로드캐스트'
@@ -1125,6 +1163,8 @@ const HAESUNG_MODULES = [
     screen: 'haesungCurriculum',
     title: '하나바이블 공과',
     short: '유튜브·공과 자동 매핑',
+    when: '수~목요일 설교·공과 준비',
+    handoverTip: '이번 주 과를 고르거나 유튜브 찬양 링크만 넣으면 단원·본문·암송·준비물이 정리되고, 버튼 1개로 주보 스튜디오에 바로 전송됩니다.',
     logic: '하나바이블 공식 카탈로그 매핑 및 유튜브 URL 파싱(oEmbed/AI)으로 단원·본문·암송·주제곡·준비물을 자동 정리하고 버튼 1개로 주보 스튜디오 설교·QR에 직결 전송합니다.',
     reads: 'hana6_presets · gemini_key',
     writes: 'jubo_v1 (설교·암송·찬양 QR 자동 주입)'
@@ -1134,6 +1174,8 @@ const HAESUNG_MODULES = [
     screen: 'haesungComms',
     title: '교사 음성·부모·큐알',
     short: '회의 STT · 카톡 · QR',
+    when: '주일 오후 교사 회의 직후',
+    handoverTip: '교사 회의 녹음(.m4a)을 올리면 카톡 공지·실행 할 일·주보 2줄 광고로 3단 자동 요약해 줍니다. 정식 ISO QR PNG 발급도 여기서 합니다.',
     logic: '교사 회의 실시간 마이크/음성파일(.m4a)을 한국어 교회 용어 교정 후 카톡 공지·실행 태스크·주보 2줄 광고로 3단 요약하고, ISO/IEC 18004 정식 QR 카드를 PNG로 발급합니다.',
     reads: 'att_v2 (실명 교정) · jubo_v1 · gemini_key',
     writes: '주보 소식란 직결 · 행사 Jira 이슈 자동 전송'
@@ -1143,6 +1185,8 @@ const HAESUNG_MODULES = [
     screen: 'haesungArt',
     title: '시각자료·작화',
     short: 'AI 동화·클레이·색칠',
+    when: '목~금요일 표지·활동지 그림 필요 시',
+    handoverTip: '설교 주제만 넣으면 한국 동화 수채화·3D 클레이·색칠 라인아트가 생성되고, 버튼 1개로 주보 표지나 색칠공부 칸에 꽂힙니다.',
     logic: '설교 주제에 맞춰 한국 동화 수채화·3D 클레이·색칠 라인아트를 생성·갤러리 보관(IndexedDB)하고, 버튼 1개로 주보 표지(hero_art) 또는 속면 색칠(coloring_art) 슬롯에 꽂아줍니다.',
     reads: 'jubo_v1 · gemini_key',
     writes: 'IndexedDB(haesung_jubo_modular_art_db_v1)'
@@ -1152,9 +1196,22 @@ const HAESUNG_MODULES = [
     screen: 'haesungOps',
     title: '교사·달란트·행사',
     short: '칸반 드래그 · 협업 알림',
+    when: '월간·절기 행사 & 달란트 시장 준비',
+    handoverTip: '행사 카드를 드래그해 진행 단계를 옮기고 담당 선생님을 지정하면 인앱 알림과 카톡 공유로 협업이 이어집니다.',
     logic: '연간 행사를 4컬럼 드래그앤드롭 칸반(모바일 스와이프)으로 관리하고, 담당 선생님 배정 시 인앱 알림함·브라우저 푸시·카톡/문자 공유로 즉시 알람을 띄워 댓글로 협업합니다.',
     reads: 'att_v2 (교사/연락처) · platform_v4',
     writes: 'teacher_alerts · 행사 이슈/예산/협업 댓글'
+  },
+  {
+    id: 'adminHub',
+    screen: 'haesungAdminHub',
+    title: '회의·보고·일정 허브',
+    short: '회의록 · 결재 · 딥리서치',
+    when: '월례회 · 제직회 보고 · 연간 일정 정리',
+    handoverTip: '주보 스튜디오 상단 [회의·보고] 버튼으로도 바로 열립니다. 회의록 STT, 통합 사역 일정표, 공식 결재 보고선, 딥리서치를 한곳에서 관리합니다.',
+    logic: '회의록 STT 자동 정리, 출석부·52주 연간마스터·주보와 연동되는 통합 사역 일정표, 공식 결재 보고선 및 딥리서치 스튜디오 v2를 제공합니다.',
+    reads: 'att_v2 · annual_master · jubo_v1 · Supabase',
+    writes: '공식 회의록 · 통합 일정표 · 결재 보고서 아카이브'
   }
 ];
 
@@ -1170,7 +1227,7 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
             HAESUNG ECOSYSTEM · SINGLE SOURCE OF TRUTH (SSOT)
           </span>
           <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
-            해성교회 7대 페이지 통합 아키텍처 &amp; 실시간 데이터 연동 지도
+            해성교회 9대 페이지  지도 &amp; 실시간 데이터 연동 구조
           </h3>
         </div>
         <button
@@ -1182,8 +1239,8 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
         </button>
       </div>
 
-      {/* 상단: 7개 모듈 클릭형 노드 맵 */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-1.5">
+      {/* 상단: 9개 모듈 클릭형 노드 맵 */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
         {HAESUNG_MODULES.map((m, idx) => {
           const isSel = selectedModId === m.id;
           return (
@@ -1231,6 +1288,12 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
+        <div className={`p-3 rounded-lg border-l-[3px] text-[12px] leading-relaxed ${
+          isDark ? 'bg-emerald-950/30 border-l-emerald-400 text-emerald-100' : 'bg-[#F2F7F2] border-l-[#2F5233] text-slate-800'
+        }`}>
+          <span className="font-black mr-1.5">[ 팁 · {cur.when}]</span>
+          <span>{cur.handoverTip}</span>
+        </div>
         <p className={ui.bodySize}>{cur.logic}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px] font-mono">
           <div className={`p-2.5 rounded-lg border ${ui.card}`}>
@@ -1268,6 +1331,28 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* 처음 맡은 선생님을 위한 요일별 주간 운영  루틴 */}
+      <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-2.5`}>
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <span className="text-[12.5px] font-black">처음 맡은 선생님을 위한 1주일 운영 루틴 (총 18분 컷)</span>
+          <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>WEEKLY HANDOVER TIMETABLE</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11.5px]">
+          {[
+            { day: '수~목요일 (5분)', pages: '하나바이블 공과 → 시각자료·작화', todo: '이번 주 공과 확인 후 버튼 1개로 주보 전송, 필요 시 표지/색칠 그림 1장 생성' },
+            { day: '금~토요일 (5분)', pages: '주보 스튜디오 → 모바일 초청장', todo: '30초 음성(STT)으로 주간 공지·대타 반영 → 확정 발행 → A4 양면 인쇄 · 학부모 카톡 발송' },
+            { day: '주일 오전 (3분)', pages: '유치부 출석부 (모바일 현장뷰)', todo: '원아 1-Tap 출결 체크 · 결석 사유 · 헌금 · 새 친구 생일 입력 (주보 자동 연동)' },
+            { day: '주일 오후 (5분)', pages: '교사 음성·QR → 행사·회의 허브', todo: '교사 회의 녹음 3단 요약 → 다음 주 주보 소식·행사 칸반·회의록 아카이브 반영' }
+          ].map((r) => (
+            <div key={r.day} className={`p-3 rounded-lg border ${ui.card} space-y-1`}>
+              <div className="font-mono text-[10.5px] font-black text-[#2F5233] dark:text-emerald-400">{r.day}</div>
+              <div className="font-bold text-[12px]">{r.pages}</div>
+              <p className={`text-[11px] leading-relaxed ${ui.textSub}`}>{r.todo}</p>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -1319,6 +1404,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
 
   // 인터랙티브 체험 위젯 상태
   const [demoJuboStep, setDemoJuboStep] = useState('step1');
+  const [demoInviteStep, setDemoInviteStep] = useState('mode');
   const [demoDiaryPreviewTab, setDemoDiaryPreviewTab] = useState('daily');
   const [demoMindNode, setDemoMindNode] = useState('core');
   const [demoCaptureToast, setDemoCaptureToast] = useState(false);
@@ -1719,14 +1805,14 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className={`text-[14px] sm:text-[15.5px] font-black tracking-tight truncate ${ui.textMain}`}>
-                  좋은나무 가이드북
+                  가이드북
                 </h1>
                 <span className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${ui.pillActive}`}>
-                  17 Chapters · {missionStats.rate}%
+                  18 Chapters · {missionStats.rate}%
                 </span>
               </div>
               <p className={`hidden md:block text-[11px] truncate ${ui.textSub}`}>
-                주보 스튜디오 · 감사 다이어리 · 예배노트 · 성경 연구 통합 매뉴얼
+                해성교회 9대 페이지  · 주보 · 모바일 초청장 · 감사 다이어리 통합 매뉴얼
               </p>
             </div>
           </div>
@@ -2081,10 +2167,10 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 {/* ================================================================= */}
                 <section className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                   {[
-                    { tabId: 'haesungEcosystemGuide', tag: '해성 전체 로직', title: '해성교회 7대 페이지', desc: 'SSOT 연동 · 출석부 · 행사 칸반', icon: Cpu },
-                    { tabId: 'juboStudioGuide', tag: '시청각 · API', title: '주보 완전 자동화', desc: '4계층 파이프라인 · 30초 STT · API', icon: Printer },
-                    { tabId: 'thanksDiaryGuide', tag: '기록 · 다꾸', title: '감사 다이어리 Pro', desc: '5년 기록·분류·3D 그림일기', icon: NotebookPen },
-                    { tabId: 'sermonNotePro', tag: '설교 정리', title: '예배노트 Pro', desc: '마인드맵 구조화·1초 캡쳐', icon: Network }
+                    { tabId: 'haesungEcosystemGuide', tag: ' · 9대 페이지', title: '해성교회 전체 지도', desc: '요일별 루틴 · 출석부 · 회의/보고', icon: Cpu },
+                    { tabId: 'juboStudioGuide', tag: '주보 5분 완성', title: '주보 완전 자동화', desc: '4계층 · 6종 스킨 · 30초 STT · API', icon: Printer },
+                    { tabId: 'christmasInviteGuide', tag: '초청장 OS v7', title: '모바일 초청장', desc: '원클릭 6종 · 원-비디오 · 포토 6종', icon: Sparkles },
+                    { tabId: 'thanksDiaryGuide', tag: '기록 · 다꾸', title: '감사 다이어리 Pro', desc: '5년 기록·분류·3D 그림일기', icon: NotebookPen }
                   ].map((item) => {
                     const Icon = item.icon;
                     const isSel = activeTab === item.tabId;
@@ -2375,6 +2461,151 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                             ))}
                           </tbody>
                         </table>
+                      </div>
+                    </section>
+
+                    {/* 처음 주보를 맡으신 선생님을 위한  자주 묻는 질문 (Q&A) */}
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-3`}>
+                      <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>주보  실무 Q&amp;A (실수 방지 체크포인트)</h3>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {[
+                          {
+                            q: 'Q1. 토요일 밤에 갑자기 대표기도 선생님이 결석하신대요!',
+                            a: '출석부에서 결석 처리하거나 주보 [완전자동화 · STT]에서 "이번 주 기도 담당 ○○○ 선생님으로 바꿔줘"라고 10초만 말하세요. 이번 주 주보에만 덮어씌워지고 52주 연간 원본은 그대로 유지됩니다.'
+                          },
+                          {
+                            q: 'Q2. 상단 [초청장]과 [회의·보고] 버튼은 무엇인가요?',
+                            a: '주보 스튜디오 우측 상단에서 바로 움직이는 모바일 초청장(christmasInvite)과 회의록·통합 일정·결재 보고선 허브(haesungAdminHub)로 1클릭 이동할 수 있도록 직결해 두었습니다.'
+                          },
+                          {
+                            q: 'Q3. 스킨 6종(기존 + A~E안)을 바꾸면 입력한 내용이 날아가나요?',
+                            a: '아니요! 내용(데이터)과 디자인(스킨)이 완전히 분리되어 있어 6종 스킨을 아무리 눌러 바꿔도 설교·순서·소식·생일자 텍스트는 100% 안전하게 유지됩니다.'
+                          },
+                          {
+                            q: 'Q4. Gemini 무료 API 키를 아직 안 넣었는데 주보를 만들 수 있나요?',
+                            a: '네, 100% 가능합니다. 52주 CSV 적재, 출석부 생일·결석 연동, 브라우저 마이크 STT, 15종 활동지, 정식 QR, 300DPI 양면 인쇄는 API 키 없이도 0원으로 동작합니다.'
+                          }
+                        ].map((qa) => (
+                          <div key={qa.q} className={`p-3.5 rounded-lg border ${ui.subCard} space-y-1`}>
+                            <div className="text-[12.5px] font-black">{qa.q}</div>
+                            <p className={ui.subSize}>{qa.a}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [챕터 1-B · 신규] 해성교회 전 부서 모바일 초청장 OS v7      */}
+                {/* ================================================================= */}
+                {activeTab === 'christmasInviteGuide' && (
+                  <div className="space-y-4">
+                    {/* 4단계 초청장 제작  워크플로우 */}
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            HAESUNG MOBILE INVITE OS v7 · 3-MINUTE HANDOVER
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+                            움직이는 모바일 초청장 — 4단계  실무 가이드
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'mode', label: '1. 모드·원비디오' },
+                            { id: 'photo', label: '2. 포토 6종·프레임' },
+                            { id: 'style', label: '3. 폰트·다크모드' },
+                            { id: 'share', label: '4. 카톡·주보 QR' }
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setDemoInviteStep(st.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold border cursor-pointer transition-colors ${
+                                demoInviteStep === st.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
+                        {demoInviteStep === 'mode' && (
+                          <>
+                            <div className="text-[13.5px] font-black">1단계. 원클릭 추천 모드 6종 &amp; 원-비디오(영상 1개로 끝내기)</div>
+                            <p className={ui.subSize}>
+                              디자인이 막막할 때는 상단의 <b>원클릭 추천 모드 6종</b> 중 행사 분위기에 맞는 프리셋을 고르세요.
+                              이미 촬영한 홍보 영상이나 AI 영상이 1개 있다면 <b>[원-비디오]</b> 모드를 켜면 영상 1개만으로 모바일 전체 화면 초청장이 즉시 완성됩니다.
+                              열람 방식도 어르신들이 편한 <b>상하 스크롤형</b>과 젊은 부모님·청년부가 좋아하는 <b>좌우 스토리(릴스형)</b>를 1클릭으로 전환할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoInviteStep === 'photo' && (
+                          <>
+                            <div className="text-[13.5px] font-black">2단계. 캔바·캡컷급 포토 6종 &amp; 멀티레이어 투명 PNG 프레임</div>
+                            <p className={ui.subSize}>
+                              단순 사진 나열이 아니라 <b>포토 6종</b>(포스트잇 스크랩북 · 35mm 필름스트립 · 인터랙티브 카드스택 · 매거진 콜라주 · 켄번즈 슬라이드 · 폴라로이드)을 선택해 사진에 생동감을 더합니다.
+                              여기에 <b>실사급 멀티레이어 테두리 프레임 6종</b>을 얹거나, 미리 만들어둔 <b>커스텀 투명 PNG 프레임</b>을 업로드해 투명도·맞춤모드를 즉시 검증하며 적용할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoInviteStep === 'style' && (
+                          <>
+                            <div className="text-[13.5px] font-black">3단계. 한글·영문 스타일리쉬 폰트 11종 &amp; PC/모바일 실시간 프리뷰</div>
+                            <p className={ui.subSize}>
+                              성탄·부활절·수련회 무드에 맞는 <b>한글·영문 폰트 11종</b>과 글자 색상·배경 투명도를 슬라이더로 미세 조정합니다.
+                              PC와 태블릿에서는 우측 <b>실시간 9:16 캔버스 프리뷰</b>를 보며 바로 수정할 수 있고, 받는 분의 휴대폰이 <b>라이트 모드든 아이폰(iOS) 다크모드든</b> 글자가 깨지거나 안 보이지 않도록 자동 최적화됩니다.
+                            </p>
+                          </>
+                        )}
+                        {demoInviteStep === 'share' && (
+                          <>
+                            <div className="text-[13.5px] font-black">4단계. 학부모 카톡 배포 &amp; 주보 스튜디오 QR 코드 동시 연계</div>
+                            <p className={ui.subSize}>
+                              초청장을 저장·발행한 뒤 <b>공유 링크를 복사</b>해 학부모 단체 카톡방이나 반별 카톡방에 바로 보내세요.
+                              종이 주보에도 함께 실으려면 복사한 초청장 링크를 <b>[교사 음성·부모·큐알]</b> 또는 <b>[주보 스튜디오 → 월간·QR]</b>에 붙여넣어 정식 ISO QR 코드로 인쇄하면 현장 학부모님들이 휴대폰으로 찍어 지인에게 바로 전달할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </section>
+
+                    {/* 부서별 초청장 추천 세팅표 */}
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-3`}>
+                      <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>해성교회 행사별 추천 초청장 조합표</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {[
+                          {
+                            event: '성탄 축하 발표회 (유치부 · 유초등부)',
+                            combo: '상하 스크롤 + 폴라로이드 / 35mm 필름스트립 + 멀티레이어 프레임',
+                            tip: '아이들 연습 사진 4~6장을 넣고 일시·장소·준비물을 하단 카드로 정리한 뒤 주보 4면 QR에도 함께 실어주세요.'
+                          },
+                          {
+                            event: '친구 초청 주일 · 전도 축제',
+                            combo: '좌우 스토리(릴스형) + 원-비디오 + 인터랙티브 카드스택',
+                            tip: '15초 짧은 초대 영상을 첫 장에 배치하면 이웃 엄마들이 카톡에서 눌렀을 때 이탈 없이 끝까지 확인합니다.'
+                          },
+                          {
+                            event: '여름 성경학교 · 수련회 안내',
+                            combo: '상하 스크롤 + 포스트잇 스크랩북 / 매거진 콜라주',
+                            tip: '일정표와 준비물, 장소 안내를 카드별로 깔끔하게 나누고 커스텀 투명 PNG 로고 프레임을 얹어 통일감을 주세요.'
+                          },
+                          {
+                            event: '장년부 · 전교인 절기 특별예배',
+                            combo: '상하 스크롤 + 켄번즈 슬라이드 + 명조 세리프 폰트',
+                            tip: '어르신도 읽기 편하도록 글자 크기를 넉넉히 키우고 대비가 뚜렷한 컬러 조합으로 설정하세요.'
+                          }
+                        ].map((row) => (
+                          <div key={row.event} className={`p-3.5 rounded-lg border ${ui.subCard} space-y-1`}>
+                            <div className="text-[12.5px] font-black">{row.event}</div>
+                            <div className="text-[11px] font-mono font-bold text-[#2F5233] dark:text-emerald-400">{row.combo}</div>
+                            <p className={ui.subSize}>{row.tip}</p>
+                          </div>
+                        ))}
                       </div>
                     </section>
                   </div>
@@ -3451,7 +3682,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             className={`w-[280px] max-w-[84vw] h-full border-r flex flex-col overflow-hidden ${ui.sidebar}`}
           >
             <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between`}>
-              <span className="text-[13.5px] font-black">가이드북 전체 목차 (17)</span>
+              <span className="text-[13.5px] font-black">가이드북 전체 목차 (18)</span>
               <button type="button" onClick={() => setMobileTocOpen(false)} className={`p-1 rounded-lg ${ui.textSub}`}>
                 <X className="w-4 h-4" />
               </button>

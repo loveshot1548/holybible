@@ -50,6 +50,80 @@ const TOPOLOGY_PRESETS = [
   { id: '4x4_mega', name: '4×4 메가 매트릭스', rows: 4, cols: 4, slotCount: 16, desc: '16분할 웅장한 합창·이벤트 쇼케이스' }
 ];
 
+// 자유 배치(Freeform) 에디토리얼 위치 컨셉 프리셋
+export const FREEFORM_CONCEPTS = [
+  {
+    id: 'bento_editorial',
+    name: '벤토 매거진',
+    desc: '좌상단 히어로 + 우측 2단 + 하단 와이드',
+    slots: [
+      { leftPct: 3, topPct: 3, widthPct: 58, heightPct: 54, zIndex: 1, tilt: 0 },
+      { leftPct: 63, topPct: 3, widthPct: 34, heightPct: 26, zIndex: 2, tilt: 0 },
+      { leftPct: 63, topPct: 31, widthPct: 34, heightPct: 26, zIndex: 3, tilt: 0 },
+      { leftPct: 3, topPct: 59, widthPct: 94, heightPct: 38, zIndex: 4, tilt: 0 }
+    ]
+  },
+  {
+    id: 'polaroid_scatter',
+    name: '폴라로이드 콜라주',
+    desc: '감성 틸트 겹침 프레임 4장 구성',
+    slots: [
+      { leftPct: 5, topPct: 6, widthPct: 56, heightPct: 38, zIndex: 1, tilt: -3.5 },
+      { leftPct: 39, topPct: 20, widthPct: 56, heightPct: 38, zIndex: 2, tilt: 3 },
+      { leftPct: 7, topPct: 44, widthPct: 54, heightPct: 36, zIndex: 3, tilt: 2 },
+      { leftPct: 40, topPct: 58, widthPct: 55, heightPct: 36, zIndex: 4, tilt: -2.5 }
+    ]
+  },
+  {
+    id: 'diagonal_cascade',
+    name: '대각선 캐스케이드',
+    desc: '좌상→우하 계단식 레이어드 연출',
+    slots: [
+      { leftPct: 3, topPct: 4, widthPct: 64, heightPct: 30, zIndex: 1, tilt: 0 },
+      { leftPct: 14, topPct: 26, widthPct: 64, heightPct: 30, zIndex: 2, tilt: 0 },
+      { leftPct: 24, topPct: 48, widthPct: 64, heightPct: 30, zIndex: 3, tilt: 0 },
+      { leftPct: 33, topPct: 68, widthPct: 64, heightPct: 28, zIndex: 4, tilt: 0 }
+    ]
+  },
+  {
+    id: 'filmstrip_stagger',
+    name: '필름스트립 스태거',
+    desc: '세로 4패널 높이 교차 에디토리얼',
+    slots: [
+      { leftPct: 2, topPct: 4, widthPct: 22.5, heightPct: 82, zIndex: 1, tilt: 0 },
+      { leftPct: 26.5, topPct: 14, widthPct: 22.5, heightPct: 82, zIndex: 2, tilt: 0 },
+      { leftPct: 51, topPct: 4, widthPct: 22.5, heightPct: 82, zIndex: 3, tilt: 0 },
+      { leftPct: 75.5, topPct: 14, widthPct: 22.5, heightPct: 82, zIndex: 4, tilt: 0 }
+    ]
+  },
+  {
+    id: 'hero_inset_pip',
+    name: '메인 + 인셋 PIP',
+    desc: '풀배경 위 우하단·좌상단 인셋 박스 (다빈치 부록2)',
+    slots: [
+      { leftPct: 0, topPct: 0, widthPct: 100, heightPct: 100, zIndex: 1, tilt: 0 },
+      { leftPct: 6, topPct: 8, widthPct: 42, heightPct: 26, zIndex: 2, tilt: -1.5 },
+      { leftPct: 52, topPct: 64, widthPct: 42, heightPct: 28, zIndex: 3, tilt: 1.5 }
+    ]
+  }
+];
+
+function generateRandomFreeformSlots(count = 4) {
+  const n = Math.max(3, Math.min(6, count));
+  const bandH = 88 / n;
+  return Array.from({ length: n }, (_, i) => {
+    const w = Math.round(46 + Math.random() * 26);
+    const h = Math.round(Math.max(24, Math.min(44, bandH * 1.45 + Math.random() * 8)));
+    const isLeft = i % 2 === 0;
+    const left = isLeft
+      ? Math.round(3 + Math.random() * 14)
+      : Math.round(Math.max(6, 97 - w - Math.random() * 14));
+    const top = Math.round(Math.max(2, Math.min(96 - h, 4 + i * bandH + (Math.random() * 6 - 3))));
+    const tilt = Number(((Math.random() * 7) - 3.5).toFixed(1));
+    return { leftPct: left, topPct: top, widthPct: w, heightPct: h, zIndex: i + 1, tilt };
+  });
+}
+
 // 🎨 슬롯별 LUT / 컬러 필터 프리셋
 const SLOT_LUT_PRESETS = [
   { id: 'none', name: '원본 (Bypass)', filter: 'none' },
@@ -146,10 +220,16 @@ export default function GridSettings({ clip }) {
     ...(clip.gridConfig || {})
   } : null;
 
+  const isFreeform = grid?.mode === 'freeform';
+  const freeformSlots = Array.isArray(grid?.freeformSlots) && grid.freeformSlots.length > 0
+    ? grid.freeformSlots
+    : FREEFORM_CONCEPTS[0].slots;
   const activePresetObj = TOPOLOGY_PRESETS.find(p => p.id === grid?.topologyPreset);
-  const totalCells = activePresetObj?.isAsymmetric
-    ? activePresetObj.slotCount
-    : ((grid?.rows || 1) * (grid?.cols || 1));
+  const totalCells = isFreeform
+    ? freeformSlots.length
+    : activePresetObj?.isAsymmetric
+      ? activePresetObj.slotCount
+      : ((grid?.rows || 1) * (grid?.cols || 1));
 
   // 시퀀서 점등 시뮬레이션 타이머
   useEffect(() => {
@@ -275,11 +355,77 @@ export default function GridSettings({ clip }) {
   const applyPreset = (preset) => {
     setSelectedSlotIndex(0);
     handleGridPatch({
+      mode: 'matrix',
       rows: preset.rows,
       cols: preset.cols,
       topologyPreset: preset.id,
       cellRadius: preset.rows >= 3 ? 4 : 8
     });
+  };
+
+  // 자유 배치(Freeform) 위치 컨셉 적용
+  const applyFreeformConcept = (concept) => {
+    setSelectedSlotIndex(0);
+    const pool = Array.isArray(mediaPool) && mediaPool.length > 0 ? mediaPool : [{ url: clip.url }];
+    const nextMedia = { ...(grid.cellMedia || {}) };
+    concept.slots.forEach((_, idx) => {
+      if (!nextMedia[idx]) nextMedia[idx] = pool[idx % pool.length]?.url || clip.url;
+    });
+    handleGridPatch({
+      mode: 'freeform',
+      freeformConcept: concept.id,
+      freeformSlots: concept.slots.map((s) => ({ ...s })),
+      cellMedia: nextMedia,
+      cellRadius: concept.id === 'polaroid_scatter' ? 8 : 6,
+      borderWidth: concept.id === 'polaroid_scatter' ? 2 : 1,
+      borderColor: concept.id === 'polaroid_scatter' ? '#F4F4F5' : (grid.borderColor || '#27272A')
+    });
+  };
+
+  // 원클릭 컨셉 랜덤 셔플 (임의 위치·크기·각도 즉석 생성)
+  const handleRandomizeConcept = () => {
+    const slotCount = Math.max(3, Math.min(5, (mediaPool?.length || 4)));
+    const randomSlots = generateRandomFreeformSlots(slotCount);
+    const pool = Array.isArray(mediaPool) && mediaPool.length > 0 ? mediaPool : [{ url: clip.url }];
+    const nextMedia = {};
+    for (let i = 0; i < randomSlots.length; i++) {
+      nextMedia[i] = pool[i % pool.length]?.url || clip.url;
+    }
+    setSelectedSlotIndex(0);
+    handleGridPatch({
+      mode: 'freeform',
+      freeformConcept: 'custom_random',
+      freeformSlots: randomSlots,
+      cellMedia: nextMedia,
+      sequentialPlay: true,
+      entranceFx: 'punch_in'
+    });
+  };
+
+  // 자유 배치 개별 슬롯 좌표/크기/레이어 수정
+  const updateFreeformSlot = (idx, patch) => {
+    const next = freeformSlots.map((s, i) => (i === idx ? { ...s, ...patch } : s));
+    handleGridPatch({ mode: 'freeform', freeformConcept: 'custom', freeformSlots: next });
+  };
+
+  const addFreeformSlot = () => {
+    if (freeformSlots.length >= 8) return;
+    const pool = Array.isArray(mediaPool) && mediaPool.length > 0 ? mediaPool : [{ url: clip.url }];
+    const idx = freeformSlots.length;
+    const next = [
+      ...freeformSlots,
+      { leftPct: 20, topPct: 20, widthPct: 50, heightPct: 32, zIndex: idx + 1, tilt: 0 }
+    ];
+    const nextMedia = { ...(grid.cellMedia || {}), [idx]: pool[idx % pool.length]?.url || clip.url };
+    setSelectedSlotIndex(idx);
+    handleGridPatch({ mode: 'freeform', freeformConcept: 'custom', freeformSlots: next, cellMedia: nextMedia });
+  };
+
+  const removeFreeformSlot = (idx) => {
+    if (freeformSlots.length <= 2) return;
+    const next = freeformSlots.filter((_, i) => i !== idx);
+    setSelectedSlotIndex(Math.max(0, idx - 1));
+    handleGridPatch({ mode: 'freeform', freeformConcept: 'custom', freeformSlots: next });
   };
 
   // 슬롯 트랜스폼 리셋
@@ -301,18 +447,23 @@ export default function GridSettings({ clip }) {
     handleGridKey('cellTransforms', nextTransforms);
   };
 
-  // 비대칭 프리셋의 개별 슬롯 CSS Grid Span 계산
+  // 비대칭 프리셋 및 슬롯별 임의 colSpan / rowSpan 계산
   const getSlotSpanStyle = (idx) => {
-    if (grid.topologyPreset === '1top_2bot' && idx === 0) {
-      return { gridColumn: 'span 2 / span 2' };
+    const ct = grid.cellTransforms?.[idx] || {};
+    const style = {};
+    if (ct.colSpan && ct.colSpan > 1) {
+      style.gridColumn = `span ${ct.colSpan} / span ${ct.colSpan}`;
+    } else if (
+      (grid.topologyPreset === '1top_2bot' && idx === 0) ||
+      (grid.topologyPreset === '2top_1bot' && idx === 2) ||
+      (grid.topologyPreset === 'center_hero_5' && idx === 0)
+    ) {
+      style.gridColumn = 'span 2 / span 2';
     }
-    if (grid.topologyPreset === '2top_1bot' && idx === 2) {
-      return { gridColumn: 'span 2 / span 2' };
+    if (ct.rowSpan && ct.rowSpan > 1) {
+      style.gridRow = `span ${ct.rowSpan} / span ${ct.rowSpan}`;
     }
-    if (grid.topologyPreset === 'center_hero_5' && idx === 0) {
-      return { gridColumn: 'span 2 / span 2' };
-    }
-    return {};
+    return style;
   };
 
   return (
@@ -345,10 +496,12 @@ export default function GridSettings({ clip }) {
           <span className="text-amber-400 font-bold">Slot #{selectedSlotIndex + 1} 편집중</span>
         </div>
 
-        {/* 9:16 세로 릴스 뷰포트 내 가상 그리드 월 모니터 */}
-        <div 
-          className="w-full aspect-[9/16] max-h-48 rounded-xl border border-zinc-800 grid mx-auto shadow-inner transition-all duration-300 relative overflow-hidden"
-          style={{
+        {/* 9:16 세로 릴스 뷰포트 내 가상 그리드 / 자유 배치 모니터 */}
+        <div
+          className={`w-full aspect-[9/16] max-h-48 rounded-xl border border-zinc-800 mx-auto shadow-inner transition-all duration-300 relative overflow-hidden ${isFreeform ? 'block' : 'grid'}`}
+          style={isFreeform ? {
+            backgroundColor: grid.canvasBgColor || '#050507'
+          } : {
             backgroundColor: grid.canvasBgColor || '#050507',
             padding: `${Math.min(16, (grid.outerMargin ?? 6) * 0.6)}px`,
             gap: `${Math.min(12, (grid.gap ?? 4) * 0.7)}px`,
@@ -362,10 +515,34 @@ export default function GridSettings({ clip }) {
             const slotMediaUrl = grid.cellMedia?.[idx] || clip.url;
             const slotT = grid.cellTransforms?.[idx] || {};
             const lutObj = SLOT_LUT_PRESETS.find(l => l.id === slotT.lut) || SLOT_LUT_PRESETS[0];
+            const ffRect = isFreeform ? (freeformSlots[idx] || { leftPct: 10, topPct: 10, widthPct: 45, heightPct: 30, zIndex: idx + 1, tilt: 0 }) : null;
 
             // 시퀀서 점등 순서 계산
             const seqRank = seqOrderArr.indexOf(idx);
             const isLitInSim = !isSimulatingSeq || seqRank < activeSeqStep;
+
+            const boxStyle = isFreeform ? {
+              position: 'absolute',
+              left: `${ffRect.leftPct}%`,
+              top: `${ffRect.topPct}%`,
+              width: `${ffRect.widthPct}%`,
+              height: `${ffRect.heightPct}%`,
+              zIndex: isSelected ? 40 : (ffRect.zIndex || idx + 1),
+              borderRadius: `${Math.min(14, (grid.cellRadius ?? 6) * 0.8)}px`,
+              borderWidth: `${Math.min(3, grid.borderWidth ?? 1)}px`,
+              borderColor: isSelected ? '#F59E0B' : (grid.borderColor || '#27272A'),
+              opacity: isLitInSim ? (slotT.opacity ?? 100) / 100 : 0.12,
+              transform: `${isLitInSim ? 'scale(1)' : 'scale(0.82)'} rotate(${ffRect.tilt || 0}deg)`,
+              transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
+            } : {
+              ...getSlotSpanStyle(idx),
+              borderRadius: `${Math.min(14, (grid.cellRadius ?? 6) * 0.8)}px`,
+              borderWidth: `${Math.min(3, grid.borderWidth ?? 1)}px`,
+              borderColor: isSelected ? '#F59E0B' : (grid.borderColor || '#27272A'),
+              opacity: isLitInSim ? (slotT.opacity ?? 100) / 100 : 0.12,
+              transform: isLitInSim ? 'scale(1)' : 'scale(0.82)',
+              transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
+            };
 
             return (
               <div
@@ -378,16 +555,8 @@ export default function GridSettings({ clip }) {
                   setDraggedSlotIdx(null);
                 }}
                 onClick={() => setSelectedSlotIndex(idx)}
-                style={{
-                  ...getSlotSpanStyle(idx),
-                  borderRadius: `${Math.min(14, (grid.cellRadius ?? 6) * 0.8)}px`,
-                  borderWidth: `${Math.min(3, grid.borderWidth ?? 1)}px`,
-                  borderColor: isSelected ? '#F59E0B' : (grid.borderColor || '#27272A'),
-                  opacity: isLitInSim ? (slotT.opacity ?? 100) / 100 : 0.12,
-                  transform: isLitInSim ? 'scale(1)' : 'scale(0.82)',
-                  transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)'
-                }}
-                className={`relative overflow-hidden flex flex-col items-center justify-between p-1 cursor-pointer select-none ${
+                style={boxStyle}
+                className={`${isFreeform ? 'absolute' : 'relative'} overflow-hidden flex flex-col items-center justify-between p-1 cursor-pointer select-none ${
                   isSelected 
                     ? 'ring-2 ring-amber-400/90 bg-amber-500/15 z-20 shadow-lg' 
                     : 'bg-zinc-900/75 hover:border-zinc-500'
@@ -433,30 +602,38 @@ export default function GridSettings({ clip }) {
           })}
         </div>
 
-        {/* 퀵 매크로 툴바 (자동 채우기 / 시퀀스 테스트 / 전체 동기화) */}
-        <div className="grid grid-cols-3 gap-1.5 mt-2.5">
+        {/* 퀵 매크로 툴바 (컨셉 랜덤 / 자동 채우기 / 점등 프리뷰 / 전체 동기화) */}
+        <div className="grid grid-cols-4 gap-1 mt-2.5">
+          <button
+            type="button"
+            onClick={handleRandomizeConcept}
+            className="py-1.5 px-1.5 rounded-lg bg-[#00E5FF]/15 hover:bg-[#00E5FF]/25 text-[#00E5FF] font-bold text-[10px] border border-[#00E5FF]/40 transition-colors cursor-pointer truncate"
+            title="자유 배치 위치·크기·각도 컨셉을 즉석에서 랜덤 생성합니다"
+          >
+            컨셉 랜덤
+          </button>
           <button
             type="button"
             onClick={autoFillSlotsFromMediaPool}
-            className="py-1.5 px-2 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 font-semibold text-[10.5px] border border-zinc-700/60 transition-colors cursor-pointer truncate"
+            className="py-1.5 px-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 font-semibold text-[10px] border border-zinc-700/60 transition-colors cursor-pointer truncate"
             title="미디어풀의 영상들을 각 슬롯에 순서대로 자동 배치합니다"
           >
-            ⚡ 자동 채우기
+            자동 채우기
           </button>
           <button
             type="button"
             onClick={() => setIsSimulatingSeq(true)}
-            className="py-1.5 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold text-[10.5px] border border-amber-500/40 transition-colors cursor-pointer truncate"
+            className="py-1.5 px-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold text-[10px] border border-amber-500/40 transition-colors cursor-pointer truncate"
           >
-            ▶️ 점등 프리뷰
+            점등 프리뷰
           </button>
           <button
             type="button"
             onClick={syncCurrentDVEToAllSlots}
-            className="py-1.5 px-2 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 font-semibold text-[10.5px] border border-zinc-700/60 transition-colors cursor-pointer truncate"
+            className="py-1.5 px-1.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 font-semibold text-[10px] border border-zinc-700/60 transition-colors cursor-pointer truncate"
             title="현재 슬롯의 줌·필터·비율 설정을 모든 슬롯에 똑같이 복사합니다"
           >
-            📋 전체 동기화
+            전체 동기화
           </button>
         </div>
       </div>
@@ -490,6 +667,63 @@ export default function GridSettings({ clip }) {
         {/* ================= TAB 1: TOPOLOGY & LAYOUT ================= */}
         {activeTab === 'topology' && (
           <div className="space-y-4">
+            {/* 레이아웃 엔진 모드 전환 (정형 그리드 / 자유 위치 컨셉) */}
+            <div className="grid grid-cols-2 gap-1 bg-[#14161F] p-1 rounded-lg border border-zinc-800">
+              <button
+                type="button"
+                onClick={() => handleGridPatch({ mode: 'matrix' })}
+                className={`py-1.5 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                  !isFreeform ? 'bg-amber-500 text-black' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                정형 그리드 (행×열)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyFreeformConcept(FREEFORM_CONCEPTS.find(c => c.id === grid.freeformConcept) || FREEFORM_CONCEPTS[0])}
+                className={`py-1.5 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                  isFreeform ? 'bg-[#00E5FF] text-black' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                자유 위치 컨셉 (임의)
+              </button>
+            </div>
+
+            {/* 자유 배치 에디토리얼 위치 컨셉 프리셋 */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-mono text-[#00E5FF] uppercase tracking-wider font-bold">
+                  FREEFORM POSITION CONCEPTS
+                </span>
+                <button
+                  type="button"
+                  onClick={handleRandomizeConcept}
+                  className="text-[10px] font-mono font-bold text-[#00E5FF] hover:underline cursor-pointer"
+                >
+                  임의 셔플 ↻
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {FREEFORM_CONCEPTS.map((concept) => (
+                  <button
+                    key={concept.id}
+                    type="button"
+                    onClick={() => applyFreeformConcept(concept)}
+                    className={`p-2 text-left rounded-lg border transition-all flex flex-col gap-0.5 cursor-pointer ${
+                      isFreeform && grid.freeformConcept === concept.id
+                        ? 'bg-[#00E5FF]/15 border-[#00E5FF] text-white shadow-sm'
+                        : 'bg-zinc-900/70 border-zinc-800 hover:border-zinc-700 text-zinc-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[11px] text-zinc-100">{concept.name}</span>
+                      <span className="text-[8.5px] px-1 rounded bg-white/10 text-zinc-300 font-mono">{concept.slots.length}칸</span>
+                    </div>
+                    <span className="text-[9.5px] text-zinc-400 line-clamp-1">{concept.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="space-y-1.5">
               <span className="text-[10px] font-mono text-zinc-400 uppercase tracking-wider block font-bold">
                 HOLLYWOOD TOPOLOGY PRESETS
@@ -699,6 +933,70 @@ export default function GridSettings({ clip }) {
                 <IconReset /> 초기화
               </button>
             </div>
+
+            {/* 자유 배치 좌표/크기 튜닝 OR 정형 그리드 임의 병합(Span) 튜닝 */}
+            {isFreeform ? (() => {
+              const ff = freeformSlots[selectedSlotIndex] || { leftPct: 10, topPct: 10, widthPct: 45, heightPct: 30, zIndex: selectedSlotIndex + 1, tilt: 0 };
+              return (
+                <div className="bg-[#14161F] p-2.5 rounded-xl border border-[#00E5FF]/35 space-y-2.5">
+                  <div className="flex items-center justify-between border-b border-zinc-800 pb-1.5">
+                    <span className="text-[10px] font-mono text-[#00E5FF] font-bold uppercase">FREEFORM RECT (임의 위치·크기)</span>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={addFreeformSlot} className="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-[9.5px] font-bold text-zinc-200 cursor-pointer">+슬롯</button>
+                      <button type="button" onClick={() => removeFreeformSlot(selectedSlotIndex)} disabled={freeformSlots.length <= 2} className="px-1.5 py-0.5 rounded bg-rose-950/60 hover:bg-rose-900 text-[9.5px] font-bold text-rose-300 disabled:opacity-30 cursor-pointer">-삭제</button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>LEFT X</span><span className="text-[#00E5FF] font-bold">{ff.leftPct}%</span></div>
+                      <input type="range" min="-15" max="90" value={ff.leftPct} onChange={(e) => updateFreeformSlot(selectedSlotIndex, { leftPct: Number(e.target.value) })} className="w-full h-1 bg-zinc-800 accent-[#00E5FF] rounded cursor-pointer" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>TOP Y</span><span className="text-[#00E5FF] font-bold">{ff.topPct}%</span></div>
+                      <input type="range" min="-15" max="90" value={ff.topPct} onChange={(e) => updateFreeformSlot(selectedSlotIndex, { topPct: Number(e.target.value) })} className="w-full h-1 bg-zinc-800 accent-[#00E5FF] rounded cursor-pointer" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>WIDTH</span><span className="text-zinc-200 font-bold">{ff.widthPct}%</span></div>
+                      <input type="range" min="15" max="100" value={ff.widthPct} onChange={(e) => updateFreeformSlot(selectedSlotIndex, { widthPct: Number(e.target.value) })} className="w-full h-1 bg-zinc-800 accent-[#00E5FF] rounded cursor-pointer" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>HEIGHT</span><span className="text-zinc-200 font-bold">{ff.heightPct}%</span></div>
+                      <input type="range" min="12" max="100" value={ff.heightPct} onChange={(e) => updateFreeformSlot(selectedSlotIndex, { heightPct: Number(e.target.value) })} className="w-full h-1 bg-zinc-800 accent-[#00E5FF] rounded cursor-pointer" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>FRAME TILT</span><span className="text-amber-300 font-bold">{ff.tilt || 0}°</span></div>
+                      <input type="range" min="-25" max="25" step="0.5" value={ff.tilt || 0} onChange={(e) => updateFreeformSlot(selectedSlotIndex, { tilt: Number(e.target.value) })} className="w-full h-1 bg-zinc-800 accent-amber-400 rounded cursor-pointer" />
+                    </div>
+                    <div>
+                      <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>Z-LAYER</span><span className="text-zinc-200 font-bold">L{ff.zIndex || 1}</span></div>
+                      <input type="range" min="1" max="10" value={ff.zIndex || 1} onChange={(e) => updateFreeformSlot(selectedSlotIndex, { zIndex: Number(e.target.value) })} className="w-full h-1 bg-zinc-800 accent-zinc-400 rounded cursor-pointer" />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1 pt-1">
+                    <button type="button" onClick={() => updateFreeformSlot(selectedSlotIndex, { leftPct: Math.round((100 - ff.widthPct) / 2), topPct: Math.round((100 - ff.heightPct) / 2), tilt: 0 })} className="py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-zinc-200 cursor-pointer">중앙 정렬</button>
+                    <button type="button" onClick={() => updateFreeformSlot(selectedSlotIndex, { leftPct: 0, topPct: 0, widthPct: 100, heightPct: 100, tilt: 0, zIndex: 1 })} className="py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-zinc-200 cursor-pointer">풀배경 채움</button>
+                    <button type="button" onClick={() => updateFreeformSlot(selectedSlotIndex, { zIndex: 10 })} className="py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-[10px] font-semibold text-zinc-200 cursor-pointer">맨 앞으로</button>
+                  </div>
+                </div>
+              );
+            })() : (
+              <div className="bg-[#14161F] p-2.5 rounded-xl border border-zinc-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-mono text-amber-400 font-bold uppercase">CUSTOM CELL SPAN (임의 칸 확장)</span>
+                  <button type="button" onClick={() => { handleSlotDVE('colSpan', 1); handleSlotDVE('rowSpan', 1); }} className="text-[9.5px] text-zinc-400 hover:text-white cursor-pointer">1×1 복원</button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>가로 병합 (COL)</span><span className="text-amber-400 font-bold">{currentSlotDVE.colSpan || 1}칸</span></div>
+                    <input type="range" min="1" max={Math.max(2, grid.cols || 3)} value={currentSlotDVE.colSpan || 1} onChange={(e) => handleSlotDVE('colSpan', Number(e.target.value))} className="w-full h-1 bg-zinc-800 accent-amber-500 rounded cursor-pointer" />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[9.5px] font-mono text-zinc-400"><span>세로 병합 (ROW)</span><span className="text-amber-400 font-bold">{currentSlotDVE.rowSpan || 1}칸</span></div>
+                    <input type="range" min="1" max={Math.max(2, grid.rows || 3)} value={currentSlotDVE.rowSpan || 1} onChange={(e) => handleSlotDVE('rowSpan', Number(e.target.value))} className="w-full h-1 bg-zinc-800 accent-amber-500 rounded cursor-pointer" />
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* 슬롯 미디어 소스 할당 */}
             <div className="space-y-1">

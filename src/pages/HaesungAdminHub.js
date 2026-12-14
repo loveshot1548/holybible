@@ -30,7 +30,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
-  HeartHandshake
+  HeartHandshake,
+  LayoutGrid
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -232,7 +233,9 @@ ${transcript}
 // =====================================================================
 export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, setIsSidebarOpen }) {
   const isDark = Boolean(isDarkMode);
-  const [activeTab, setActiveTab] = useState('meetings'); // 'meetings' | 'calendar' | 'reports' | 'research'
+  const [activeTab, setActiveTab] = useState('meetings');
+  const [meetingView, setMeetingView] = useState('doc'); // 'doc' | 'kanban'
+  const [quickTask, setQuickTask] = useState({ task: '', owner: '', due: '' }); // 'meetings' | 'calendar' | 'reports' | 'research'
   const [toast, setToast] = useState('');
 
   // 외부 연동 데이터 로드
@@ -809,6 +812,97 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
     } catch (_) {}
   };
 
+  const kanbanCards = useMemo(() => {
+    const cards = [];
+    (meetings || []).forEach((m) => {
+      const items = Array.isArray(m.action_items) ? m.action_items : [];
+      items.forEach((it, idx) => {
+        const status = it.status || (it.done ? 'done' : 'todo');
+        cards.push({
+          key: `${m.id}_${idx}`,
+          meetingId: m.id,
+          meetingTitle: m.title || '회의록',
+          meetingDate: m.meeting_date || '',
+          itemIndex: idx,
+          task: it.task || '',
+          owner: it.owner || '미지정',
+          due: it.due || '',
+          status
+        });
+      });
+    });
+    return cards;
+  }, [meetings]);
+
+  const moveKanbanCard = async (meetingId, itemIndex, nextStatus) => {
+    const nextList = (meetings || []).map((m) => {
+      if (m.id !== meetingId) return m;
+      const items = (Array.isArray(m.action_items) ? m.action_items : []).map((it, i) =>
+        i === itemIndex ? { ...it, status: nextStatus, done: nextStatus === 'done' } : it
+      );
+      return { ...m, action_items: items, updated_at: new Date().toISOString() };
+    });
+    setMeetings(nextList);
+    saveJson(MEETINGS_KEY, nextList);
+    const target = nextList.find((m) => m.id === meetingId);
+    if (supabase && target) {
+      try {
+        await supabase.from('haesung_meeting_minutes').upsert(target, { onConflict: 'id' });
+      } catch (_) {}
+    }
+  };
+
+  const handleAddQuickTask = async () => {
+    if (!quickTask.task.trim()) return showToast('할 일 내용을 입력해 주세요.');
+    const targetMeeting = meetings[0];
+    const newItem = {
+      task: quickTask.task.trim(),
+      owner: quickTask.owner.trim() || '담당 미지정',
+      due: quickTask.due || '',
+      status: 'todo',
+      done: false
+    };
+    let nextList;
+    if (targetMeeting) {
+      nextList = meetings.map((m, i) =>
+        i === 0 ? { ...m, action_items: [newItem, ...(m.action_items || [])], updated_at: new Date().toISOString() } : m
+      );
+    } else {
+      const created = {
+        id: `mtg_${Date.now()}`,
+        meeting_date: todayIso(),
+        title: `${calMonth}월 사역 실행 과제`,
+        category: '주간나눔',
+        attendees: [],
+        transcript: '',
+        summary: '',
+        decisions: [],
+        action_items: [newItem],
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+      nextList = [created];
+    }
+    setMeetings(nextList);
+    saveJson(MEETINGS_KEY, nextList);
+    setQuickTask({ task: '', owner: '', due: '' });
+    if (supabase && nextList[0]) {
+      try {
+        await supabase.from('haesung_meeting_minutes').upsert(nextList[0], { onConflict: 'id' });
+      } catch (_) {}
+    }
+    showToast('칸반 보드에 과제가 추가되었습니다.');
+  };
+
+  const activeHeaderTitle =
+    activeTab === 'meetings'
+      ? '회의록 · 과제'
+      : activeTab === 'calendar'
+      ? '사역 일정표'
+      : activeTab === 'reports'
+      ? '결재 보고서'
+      : '말씀 리서치';
+
   const goScreen = (id) => {
     if (typeof setActiveScreen === 'function') setActiveScreen(id);
     else window.dispatchEvent(new CustomEvent('app:navigate', { detail: { screen: id } }));
@@ -833,36 +927,39 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
         }
       `}</style>
 
-      {/* 상단 고정 헤더 */}
-      <header className={`sticky top-0 z-30 border-b px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 backdrop-blur-md ${isDark ? 'bg-[#131620]/95 border-white/10' : 'bg-white/95 border-slate-200'}`}>
+      {/* 상단 고정 헤더 (모바일·PC 단일 행 클린 구성) */}
+      <header className={`sticky top-0 z-30 border-b px-3 sm:px-5 py-2 flex items-center justify-between gap-2 backdrop-blur-md ${isDark ? 'bg-[#131620]/95 border-white/10' : 'bg-white/95 border-slate-200'}`}>
         <div className="flex items-center gap-2 min-w-0">
           {typeof setIsSidebarOpen === 'function' && (
-            <button type="button" onClick={() => setIsSidebarOpen((v) => !v)} className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${ui.sub}`}>
+            <button type="button" onClick={() => setIsSidebarOpen((v) => !v)} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.sub}`} title="메뉴">
               <Menu className="w-4 h-4" />
             </button>
           )}
           {onBack && (
-            <button type="button" onClick={onBack} className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${ui.sub}`}>
+            <button type="button" onClick={onBack} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.sub}`} title="뒤로">
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-700 text-white text-[10px] font-black">해성 사역 OS</span>
-              <h1 className="text-[14.5px] sm:text-[16px] font-black truncate">회의록 · 일정표 · 결재 보고선 · 딥리서치</h1>
-            </div>
-            <p className={`text-[10.5px] truncate ${ui.muted}`}>
-              출석부 · 52주 당번표 · 주보 스튜디오 · Supabase 실시간 통합 운영 허브
-            </p>
-          </div>
+          <h1 className="text-[15px] sm:text-[16px] font-black tracking-tight truncate">{activeHeaderTitle}</h1>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => { refreshLiveSources(); showToast('출결·주보·연간마스터 최신 데이터를 동기화했습니다.'); }} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.sub}`}>
-            <RefreshCw className="w-3.5 h-3.5" /> 새로고침
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => { refreshLiveSources(); showToast('최신 데이터를 동기화했습니다.'); }}
+            className={`h-8 px-2 sm:px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.sub}`}
+            title="동기화"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">동기화</span>
           </button>
-          <button type="button" onClick={() => goScreen('juboStudio')} className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer">
-            <BookOpen className="w-3.5 h-3.5" /> 주보로 이동
+          <button
+            type="button"
+            onClick={() => goScreen('juboStudio')}
+            className="h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-black text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>주보</span>
           </button>
         </div>
       </header>
@@ -871,10 +968,10 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
       <div className={`hidden md:block border-b px-3 sm:px-5 py-2 ${isDark ? 'bg-[#151822] border-white/10' : 'bg-white border-slate-200'}`}>
         <div className="max-w-[1280px] mx-auto grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {[
-            { id: 'meetings', label: '회의록 · STT 자동화', sub: `저장 ${meetings.length}건`, icon: Mic },
-            { id: 'calendar', label: '통합 사역 일정표', sub: upcomingConflicts.length ? `충돌 ${upcomingConflicts.length}건` : `${calMonth}월 ${unifiedMonthItems.length}건`, icon: Calendar },
-            { id: 'reports', label: '공식 결재 보고선', sub: reportSummary.pastoral.length ? `심방요망 ${reportSummary.pastoral.length}명` : '주간·월간·분기', icon: ClipboardCheck },
-            { id: 'research', label: '딥 리서치 v2', sub: '원어·공과·작화', icon: Compass }
+            { id: 'meetings', label: '회의록 · 칸반', sub: `회의 ${meetings.length} · 과제 ${kanbanCards.filter((c) => c.status !== 'done').length}`, icon: Mic },
+            { id: 'calendar', label: '사역 일정표', sub: upcomingConflicts.length ? `충돌 ${upcomingConflicts.length}건` : `${calMonth}월 ${unifiedMonthItems.length}건`, icon: Calendar },
+            { id: 'reports', label: '결재 보고서', sub: reportSummary.pastoral.length ? `심방 ${reportSummary.pastoral.length}명` : '주간·월간·분기', icon: ClipboardCheck },
+            { id: 'research', label: '말씀 리서치', sub: '원어·공과·질문', icon: Compass }
           ].map((t) => {
             const Icon = t.icon;
             const act = activeTab === t.id;
@@ -905,15 +1002,147 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
       </div>
 
       {/* 메인 콘텐츠 컨테이너 */}
-      <main className="flex-1 max-w-[1280px] w-full mx-auto p-3 sm:p-5 pb-16 safe-area-bottom">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto p-3 sm:p-5 pb-24 md:pb-12 safe-area-bottom">
         {/* =============================================================== */}
         {/* TAB 1: 교사 회의록 & 월례회 STT 자동화                           */}
         {/* =============================================================== */}
         {activeTab === 'meetings' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className={`lg:col-span-7 rounded-2xl border p-4 space-y-3.5 ${ui.card}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-[15px] font-black">회의록 작성 · 음성(STT) 자동 구조화</h2>
+          <div className="space-y-3.5">
+            {/* Confluence 문서형 / Jira 칸반 보드 전환 바 */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className={`inline-flex p-1 rounded-xl border ${ui.card}`}>
+                <button
+                  type="button"
+                  onClick={() => setMeetingView('doc')}
+                  className={`h-8 px-3 rounded-lg text-[12px] font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    meetingView === 'doc' ? 'bg-slate-900 text-white' : ui.muted
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5" /> 회의록 문서
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMeetingView('kanban')}
+                  className={`h-8 px-3 rounded-lg text-[12px] font-black inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    meetingView === 'kanban' ? 'bg-slate-900 text-white' : ui.muted
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> 실행 과제 칸반
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono leading-none ${meetingView === 'kanban' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'}`}>
+                    {kanbanCards.length}
+                  </span>
+                </button>
+              </div>
+              <div className={`text-[11px] font-bold ${ui.muted}`}>
+                진행 중 {kanbanCards.filter((c) => c.status === 'doing').length} · 완료 {kanbanCards.filter((c) => c.status === 'done').length}
+              </div>
+            </div>
+
+            {meetingView === 'kanban' ? (
+              <div className="space-y-3.5">
+                {/* 빠른 과제 등록 바 */}
+                <div className={`p-3 rounded-2xl border grid grid-cols-1 sm:grid-cols-12 gap-2 ${ui.card}`}>
+                  <input
+                    type="text"
+                    value={quickTask.task}
+                    onChange={(e) => setQuickTask((p) => ({ ...p, task: e.target.value }))}
+                    placeholder="새 실행 과제 입력 (예: 성탄 발표회 의상 안내 발송)"
+                    className={`sm:col-span-6 h-9 px-3 rounded-xl border text-[12px] font-bold ${ui.input}`}
+                  />
+                  <input
+                    type="text"
+                    value={quickTask.owner}
+                    onChange={(e) => setQuickTask((p) => ({ ...p, owner: e.target.value }))}
+                    placeholder="담당 교사"
+                    className={`sm:col-span-2 h-9 px-2.5 rounded-xl border text-[12px] ${ui.input}`}
+                  />
+                  <input
+                    type="date"
+                    value={quickTask.due}
+                    onChange={(e) => setQuickTask((p) => ({ ...p, due: e.target.value }))}
+                    className={`sm:col-span-2 h-9 px-2 rounded-xl border text-[11.5px] font-mono ${ui.input}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddQuickTask}
+                    className="sm:col-span-2 h-9 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[12px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> 과제 추가
+                  </button>
+                </div>
+
+                {/* Jira 스타일 3열 칸반 보드 */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {[
+                    { id: 'todo', label: '할 일', dot: 'bg-slate-400', badge: 'bg-slate-100 text-slate-700' },
+                    { id: 'doing', label: '진행 중', dot: 'bg-blue-500', badge: 'bg-blue-50 text-blue-700' },
+                    { id: 'done', label: '완료', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700' }
+                  ].map((col) => {
+                    const colCards = kanbanCards.filter((c) => c.status === col.id);
+                    return (
+                      <div key={col.id} className={`rounded-2xl border p-3 space-y-2.5 min-h-[260px] ${ui.card}`}>
+                        <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/70">
+                          <div className="flex items-center gap-2">
+                            <span className={`w-2 h-2 rounded-full ${col.dot}`} />
+                            <span className="text-[13px] font-black">{col.label}</span>
+                          </div>
+                          <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-black ${col.badge}`}>
+                            {colCards.length}
+                          </span>
+                        </div>
+
+                        {colCards.length === 0 ? (
+                          <div className={`py-10 text-center text-[11.5px] ${ui.muted}`}>해당 상태의 과제가 없습니다.</div>
+                        ) : (
+                          <div className="space-y-2">
+                            {colCards.map((card) => (
+                              <div key={card.key} className={`p-3 rounded-xl border space-y-2 transition-shadow hover:shadow-sm ${ui.sub}`}>
+                                <div className={`text-[12.5px] font-bold leading-snug ${card.status === 'done' ? 'line-through opacity-60' : ''}`}>
+                                  {card.task}
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
+                                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-bold">
+                                    {card.owner}
+                                  </span>
+                                  <span className={`font-mono ${ui.muted}`}>{card.due || card.meetingDate}</span>
+                                </div>
+                                <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60">
+                                  <span className={`text-[10px] truncate max-w-[130px] ${ui.muted}`}>{card.meetingTitle}</span>
+                                  <div className="flex items-center gap-1">
+                                    {col.id !== 'todo' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => moveKanbanCard(card.meetingId, card.itemIndex, col.id === 'done' ? 'doing' : 'todo')}
+                                        className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                      >
+                                        이전
+                                      </button>
+                                    )}
+                                    {col.id !== 'done' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => moveKanbanCard(card.meetingId, card.itemIndex, col.id === 'todo' ? 'doing' : 'done')}
+                                        className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold hover:bg-black cursor-pointer"
+                                      >
+                                        {col.id === 'todo' ? '시작' : '완료'}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className={`lg:col-span-7 rounded-2xl border p-4 space-y-3.5 ${ui.card}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-black">회의록 작성</h2>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -1159,6 +1388,8 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
               )}
             </div>
           </div>
+            )}
+          </div>
         )}
 
         {/* =============================================================== */}
@@ -1211,7 +1442,7 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* 좌측: 월간 통합 타임라인 */}
               <div className={`lg:col-span-8 rounded-2xl border p-4 space-y-3 ${ui.card}`}>
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -1219,23 +1450,23 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
                         if (calMonth === 1) { setCalYear((y) => y - 1); setCalMonth(12); }
                         else setCalMonth((m) => m - 1);
                       }}
-                      className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${ui.sub}`}
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.sub}`}
                     >
                       <ChevronLeft className="w-4 h-4" />
                     </button>
-                    <h2 className="text-[16px] font-black font-mono">{calYear}년 {calMonth}월 통합 사역표</h2>
+                    <h2 className="text-[15.5px] sm:text-[16px] font-black font-mono whitespace-nowrap">{calYear}년 {calMonth}월</h2>
                     <button
                       type="button"
                       onClick={() => {
                         if (calMonth === 12) { setCalYear((y) => y + 1); setCalMonth(1); }
                         else setCalMonth((m) => m + 1);
                       }}
-                      className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${ui.sub}`}
+                      className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.sub}`}
                     >
                       <ChevronRight className="w-4 h-4" />
                     </button>
                   </div>
-                  <span className={`text-[11px] font-bold ${ui.muted}`}>예배 · 행사 · 회의 · 원아 생일 통합</span>
+                  <span className={`text-[11px] font-bold whitespace-nowrap ${ui.muted}`}>일정 {unifiedMonthItems.length}건</span>
                 </div>
 
                 {unifiedMonthItems.length === 0 ? (
@@ -1359,14 +1590,14 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
                   onClick={() => copyToClip(buildReportKakaoText(), 'report', '교역자·임원 카톡 보고서가 복사되었습니다!')}
                   className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-[12px] font-black inline-flex items-center gap-1 cursor-pointer"
                 >
-                  {copiedKey === 'report' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} 카톡 10초 보고 복사
+                  {copiedKey === 'report' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} 카톡 보고 복사
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
                   className="h-9 px-3.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[12px] font-black inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Printer className="w-3.5 h-3.5" /> A4 결재서 인쇄
+                  <Printer className="w-3.5 h-3.5" /> A4 인쇄
                 </button>
               </div>
             </div>
@@ -1396,23 +1627,25 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
                   <div className="text-[12px] font-bold text-slate-600 mt-1">보고 기간: {reportSummary.periodLabel}</div>
                 </div>
 
-                {/* 결재란 테이블 */}
-                <table className="border-collapse text-[11px] text-center">
-                  <thead>
-                    <tr className="bg-slate-50">
-                      {approvers.map((ap, i) => (
-                        <th key={i} className="border border-slate-700 px-2.5 py-1 font-black">{ap}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      {approvers.map((_, i) => (
-                        <td key={i} className="border border-slate-700 h-10 w-14" />
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
+                {/* 결재란 테이블 (모바일 가로 스크롤 · 줄바꿈 방지) */}
+                <div className="overflow-x-auto max-w-full">
+                  <table className="border-collapse text-[11px] text-center">
+                    <thead>
+                      <tr className="bg-slate-50">
+                        {approvers.map((ap, i) => (
+                          <th key={i} className="border border-slate-700 px-2.5 py-1 font-black whitespace-nowrap">{ap}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        {approvers.map((_, i) => (
+                          <td key={i} className="border border-slate-700 h-11 min-w-[54px]" />
+                        ))}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               {/* 핵심 KPI 4칸 */}
@@ -1505,7 +1738,7 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
             <div className={`lg:col-span-5 rounded-2xl border p-4 space-y-3 ${ui.card}`}>
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-[15px] font-black flex items-center gap-1.5">
-                  <Compass className="w-4 h-4 text-emerald-600" /> 말씀 · 공과 딥 리서치 v2
+                  <Compass className="w-4 h-4 text-emerald-600" /> 말씀 · 공과 리서치
                 </h2>
                 <button
                   type="button"
@@ -1522,7 +1755,7 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
                 </button>
               </div>
               <p className={`text-[11.5px] leading-relaxed ${ui.muted}`}>
-                설교 제목과 본문을 넣으면 <b>원어 4단어 · 4~7세 공과 10분 스크립트 · 분반 질문 3단계 · 부모님 편지 · 나노바나나 작화 프롬프트</b>를 한 번에 생성합니다.
+                설교 제목과 본문을 입력하면 <b>원어 해설 · 공과 스크립트 · 분반 질문 · 가정 편지</b>를 한 번에 정리합니다.
               </p>
 
               <div className="space-y-2.5">
@@ -1545,7 +1778,7 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, onBack, s
                   className="w-full h-11 rounded-xl bg-slate-900 hover:bg-black text-white text-[13px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {resLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4 text-amber-300" />}
-                  {geminiApiKey ? 'Gemini 2.5 AI 딥 리서치 실행' : '로컬 16대 성경사전 딥 리서치 실행'}
+                  {geminiApiKey ? 'AI 말씀 리서치 실행' : '성경사전 리서치 실행'}
                 </button>
               </div>
             </div>

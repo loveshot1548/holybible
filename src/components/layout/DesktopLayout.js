@@ -241,51 +241,104 @@ export default function DesktopLayout({
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden bg-[#0B0C0E] text-zinc-100 text-sm font-sans select-none relative">
-      {/* 1. 상단 마스터 네비게이션 헤더 */}
-      <header className="h-11 px-3 bg-[#13151B] border-b border-white/10 flex items-center justify-between shrink-0 z-30">
-        <div className="flex items-center gap-2">
-          <button onClick={() => (setActiveScreen ? setActiveScreen('home') : null)} title="홈 화면으로 나가기" className="w-7 h-7 flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white font-bold text-xs border border-white/10 cursor-pointer">
+      {/* 1. 상단 마스터 네비게이션 헤더 (3-Zone DaVinci / SaaS 프로 툴바) */}
+      <header className="h-11 px-3 bg-[#111319] border-b border-zinc-800/90 flex items-center justify-between gap-3 shrink-0 z-30">
+        {/* [ZONE 1] 브랜드 · 뷰포트 · 업로드 모드 */}
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            onClick={() => (setActiveScreen ? setActiveScreen('home') : null)}
+            title="홈 화면으로 나가기"
+            className="w-7 h-7 flex items-center justify-center rounded-md bg-zinc-900 hover:bg-zinc-800 text-zinc-400 hover:text-white font-bold text-xs border border-zinc-800 cursor-pointer shrink-0"
+          >
             ✕
           </button>
-          <span className="font-mono font-black text-xs text-[#00E5FF] tracking-wider">REELS STUDIO PRO</span>
-          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
+          <span className="font-mono font-black text-[11.5px] text-zinc-100 tracking-wider shrink-0">
+            REELS <span className="text-[#00E5FF]">PRO</span>
+          </span>
+          <span className="w-px h-3.5 bg-zinc-800 mx-0.5 shrink-0" />
 
-          <button onClick={() => setReelsFrameMode(!reelsFrameMode)} className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer border ${reelsFrameMode ? 'bg-[#00E5FF]/15 border-[#00E5FF] text-[#00E5FF]' : 'bg-white/5 border-white/10 text-zinc-400'}`}>
-            9:16 프레임 {reelsFrameMode ? 'ON' : 'OFF'}
-          </button>
-
-          <button onClick={handleMagicWandAutoEdit} className="px-3 py-1 rounded-lg bg-[#00E5FF]/15 hover:bg-[#00E5FF]/25 border border-[#00E5FF]/50 text-[#00E5FF] text-xs font-bold cursor-pointer shadow-sm active:scale-95">
-            Auto Edit
-          </button>
-
-          <button onClick={handleOpenDuckingModal} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${duckingSettings?.enabled ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-white/5 border-white/10 text-zinc-400'}`}>
-            오디오 더킹 {duckingSettings?.enabled ? 'ACTIVE' : 'OFF'}
-          </button>
-
-          <button onClick={() => setActiveInspectorTab('grid')} className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${activeInspectorTab === 'grid' ? 'bg-[#00E5FF] text-black border-[#00E5FF] font-black' : 'bg-sky-500/20 border-sky-500/40 text-[#00E5FF]'}`}>
-            그리드 튜너
-          </button>
-
-          {typeof handleAutoSequenceAllClips === 'function' && (
-            <button onClick={handleAutoSequenceAllClips} className="px-2.5 py-1 rounded-lg bg-[#00E5FF]/15 border border-[#00E5FF]/30 text-[#00E5FF] text-[11px] font-bold cursor-pointer hover:bg-[#00E5FF]/25">
-              순차 정렬
+          <div className="flex items-center bg-[#0A0B0F] border border-zinc-800 rounded-md p-0.5 shrink-0">
+            <button
+              onClick={() => setReelsFrameMode(!reelsFrameMode)}
+              className={`px-2 py-0.5 rounded text-[10.5px] font-mono font-bold cursor-pointer transition-colors ${
+                reelsFrameMode ? 'bg-zinc-800 text-[#00E5FF]' : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+              title="9:16 릴스 세로 프레임 가이드 전환"
+            >
+              9:16
             </button>
-          )}
-
-          <div className="flex items-center bg-black/40 border border-white/10 rounded-lg p-0.5 ml-2">
-            <button onClick={() => setUploadMode('stack')} className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${uploadMode === 'stack' ? 'bg-[#00E5FF] text-black' : 'text-zinc-400 hover:text-white'}`}>레이어 적층</button>
-            <button onClick={() => setUploadMode('sequence')} className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${uploadMode === 'sequence' ? 'bg-[#00E5FF] text-black' : 'text-zinc-400 hover:text-white'}`}>순차 이어붙이기</button>
+            <span className="w-px h-3 bg-zinc-800 mx-0.5" />
+            <button
+              onClick={() => setUploadMode('stack')}
+              className={`px-2 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                uploadMode === 'stack' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              적층
+            </button>
+            <button
+              onClick={() => setUploadMode('sequence')}
+              className={`px-2 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer transition-colors ${
+                uploadMode === 'sequence' ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-zinc-300'
+              }`}
+            >
+              순차
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <input type="file" id="import-gtc-desktop" accept=".gtc,application/json" className="hidden" onChange={(e) => { if (e.target.files?.length > 0) ProjectSerializer.importProject(e.target.files[0]); }} />
-          <label htmlFor="import-gtc-desktop" className="px-3 py-1 bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-bold rounded-lg cursor-pointer border border-white/10">열기</label>
-          <button onClick={() => ProjectSerializer.exportProject()} className="px-3 py-1 bg-white/5 hover:bg-white/10 text-zinc-200 text-xs font-bold rounded-lg cursor-pointer border border-white/10">저장</button>
-          <span className="w-px h-3.5 bg-white/10 mx-0.5" />
-          <button onClick={undo} disabled={historyIndex <= 0} className="w-7 h-7 rounded-lg bg-white/5 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer hover:bg-white/10">↶</button>
-          <button onClick={redo} className="w-7 h-7 rounded-lg bg-white/5 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer hover:bg-white/10">↷</button>
-          <button onClick={handleExport} className="ml-1 px-4 py-1.5 rounded-lg bg-[#00E5FF] hover:bg-[#00d0e8] text-black font-black text-xs tracking-wider shadow-sm active:scale-95 cursor-pointer">
+        {/* [ZONE 2] 중앙 디렉터 & 자동화 도구 랙 */}
+        <div className="flex items-center gap-1.5 bg-[#0A0B0F] border border-zinc-800 rounded-lg p-0.5 shrink-0">
+          <button
+            onClick={handleMagicWandAutoEdit}
+            className="px-3 py-1 rounded-md bg-[#00E5FF]/15 hover:bg-[#00E5FF]/25 border border-[#00E5FF]/40 text-[#00E5FF] text-[11px] font-bold cursor-pointer transition-colors active:scale-95"
+          >
+            Auto Edit
+          </button>
+          <button
+            onClick={() => setActiveInspectorTab('grid')}
+            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+              activeInspectorTab === 'grid' ? 'bg-zinc-800 text-[#00E5FF] font-bold' : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+            }`}
+          >
+            그리드
+          </button>
+          {typeof handleAutoSequenceAllClips === 'function' && (
+            <button
+              onClick={handleAutoSequenceAllClips}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-zinc-900 cursor-pointer transition-colors"
+            >
+              순차정렬
+            </button>
+          )}
+          <button
+            onClick={handleOpenDuckingModal}
+            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors flex items-center gap-1.5 ${
+              duckingSettings?.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+            }`}
+          >
+            <span className={`w-1.5 h-1.5 rounded-full ${duckingSettings?.enabled ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
+            더킹
+          </button>
+        </div>
+
+        {/* [ZONE 3] 프로젝트 I/O · 히스토리 · 내보내기 */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center bg-[#0A0B0F] border border-zinc-800 rounded-md p-0.5">
+            <input type="file" id="import-gtc-desktop" accept=".gtc,application/json" className="hidden" onChange={(e) => { if (e.target.files?.length > 0) ProjectSerializer.importProject(e.target.files[0]); }} />
+            <label htmlFor="import-gtc-desktop" className="px-2 py-0.5 hover:bg-zinc-800 text-zinc-300 text-[11px] font-semibold rounded cursor-pointer transition-colors">열기</label>
+            <button onClick={() => ProjectSerializer.exportProject()} className="px-2 py-0.5 hover:bg-zinc-800 text-zinc-300 text-[11px] font-semibold rounded cursor-pointer transition-colors">저장</button>
+          </div>
+
+          <div className="flex items-center bg-[#0A0B0F] border border-zinc-800 rounded-md p-0.5">
+            <button onClick={undo} disabled={historyIndex <= 0} className="w-6 h-6 rounded hover:bg-zinc-800 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer">↶</button>
+            <button onClick={redo} className="w-6 h-6 rounded hover:bg-zinc-800 text-zinc-300 disabled:opacity-30 text-xs font-bold flex items-center justify-center cursor-pointer">↷</button>
+          </div>
+
+          <button
+            onClick={handleExport}
+            className="ml-0.5 px-3.5 py-1.5 rounded-md bg-[#00E5FF] hover:bg-[#1eeaff] text-[#090B0E] font-black text-[11px] tracking-wide shadow-sm active:scale-95 cursor-pointer transition-colors"
+          >
             내보내기 (MP4)
           </button>
         </div>
