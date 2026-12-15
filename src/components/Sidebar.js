@@ -96,10 +96,93 @@ export const MENU_GROUPS = [
       { id: 'haesungCurriculum', sketch: 'curriculum', icon: BookOpen, label: '하나바이블 공과' },
       { id: 'haesungComms', sketch: 'board', icon: MessageCircle, label: '교사 음성·부모·큐알' },
       { id: 'haesungArt', sketch: 'note', icon: PenLine, label: '시각자료·작화' },
-      { id: 'haesungOps', sketch: 'cell', icon: Users, label: '교사·달란트·행사' }
+      { id: 'haesungOps', sketch: 'cell', icon: Users, label: '교사·달란트·행사' },
+      { id: 'haesungLounge', sketch: 'board', icon: Users, label: '학생·청년 라운지' }
     ]
   }
 ];
+
+
+// 2026년 12월 31일 23:59:59 (KST)까지 사이드바 전체에 내리는 터치 무간섭 눈꽃 레이어
+const SNOW_DEADLINE_MS = new Date('2026-12-31T23:59:59+09:00').getTime();
+
+const SIDEBAR_SNOWFLAKES = Array.from({ length: 28 }, (_, i) => {
+  const s1 = Math.sin((i + 1) * 17.31) * 43758.5453;
+  const r1 = s1 - Math.floor(s1);
+  const s2 = Math.sin((i + 5) * 63.17) * 24634.6345;
+  const r2 = s2 - Math.floor(s2);
+  const s3 = Math.sin((i + 11) * 41.89) * 19283.7465;
+  const r3 = s3 - Math.floor(s3);
+  const size = +(3 + r1 * 4).toFixed(1); // 3px ~ 7px
+  const dur = +(7.5 + r2 * 7.5).toFixed(2); // 7.5s ~ 15s
+  const drift = Math.round((r3 > 0.5 ? 1 : -1) * (10 + r1 * 18));
+  const lightPalette = ['#7DD3FC', '#93C5FD', '#60A5FA', '#A5B4FC', '#38BDF8'];
+  const darkPalette = ['#FFFFFF', '#E0F2FE', '#BAE6FD', '#C7D2FE', '#F8FAFC'];
+  return {
+    id: i,
+    left: +(r1 * 94 + 3).toFixed(1),
+    size,
+    dur,
+    delay: +(-(r2 * dur)).toFixed(2),
+    opacity: +(0.45 + r3 * 0.4).toFixed(2),
+    drift,
+    lightColor: lightPalette[i % lightPalette.length],
+    darkColor: darkPalette[i % darkPalette.length]
+  };
+});
+
+function SidebarSnowOverlay({ isDark }) {
+  const [active, setActive] = useState(() => Date.now() <= SNOW_DEADLINE_MS);
+
+  useEffect(() => {
+    const remain = SNOW_DEADLINE_MS - Date.now();
+    if (remain <= 0) {
+      setActive(false);
+      return undefined;
+    }
+    if (remain < 2147483647) {
+      const t = setTimeout(() => setActive(false), remain);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, []);
+
+  if (!active) return null;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[5]"
+    >
+      <style>{`
+        @keyframes sidebarSnowFall {
+          0% { transform: translate3d(0, -12px, 0); }
+          50% { transform: translate3d(var(--sf-drift, 12px), 50vh, 0); }
+          100% { transform: translate3d(0, 105vh, 0); }
+        }
+      `}</style>
+      {SIDEBAR_SNOWFLAKES.map((sf) => (
+        <span
+          key={sf.id}
+          className="pointer-events-none select-none absolute rounded-full will-change-transform"
+          style={{
+            left: `${sf.left}%`,
+            top: '-10px',
+            width: `${sf.size}px`,
+            height: `${sf.size}px`,
+            opacity: sf.opacity,
+            background: isDark ? sf.darkColor : sf.lightColor,
+            boxShadow: isDark
+              ? `0 0 ${Math.round(sf.size * 1.4)}px rgba(224,242,254,0.65)`
+              : `0 0 ${Math.round(sf.size * 1.2)}px rgba(56,189,248,0.45)`,
+            '--sf-drift': `${sf.drift}px`,
+            animation: `sidebarSnowFall ${sf.dur}s linear ${sf.delay}s infinite`
+          }}
+        />
+      ))}
+    </div>
+  );
+}
 
 export default function Sidebar({
   isSidebarOpen,
@@ -280,6 +363,8 @@ export default function Sidebar({
           isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
         } ${isSlim ? 'w-[68px]' : 'w-[192px] sm:w-[218px] md:w-[252px]'}`}
       >
+        {/* 2026년 12월 31일 자정까지 내리는 터치 무간섭 눈 애니메이션 */}
+        <SidebarSnowOverlay isDark={isDark} />
         {/* 데스크탑 접기/펼치기 미니 핸들 */}
         <button
           type="button"

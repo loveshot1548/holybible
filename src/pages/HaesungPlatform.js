@@ -5,7 +5,7 @@
 // - ISO 정식 QR 허브 정밀화 (중복제거 · 임시링크 진단 · 주보 QR 인라인 수정 · 확대 스캔 테스트 · 라벨 카드 PNG)
 // - 교사 공지 STT 초고도화 (연속 자동재연결 · 일시정지 · 라이브 구간태그 · 실명/도메인 교정 · 카톡/액션테이블/주보2줄 3단 요약)
 // - 연간 행사 Notion(표/타임라인) · Confluence(기획서/안전/예산) · Jira(칸반/이슈트래커/능동리스크대응/텍스트파싱) 워크스페이스
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -121,6 +121,9 @@ import {
   AttendanceOfferingSvgChart,
   ClassBreakdownChart
 } from '../components/HaesungPortalCore';
+
+const HaesungCurriculum = lazy(() => import('./HaesungCurriculum'));
+const HaesungArtStudio = lazy(() => import('./HaesungArtStudio'));
 
 const VIDEO_CATEGORY_OPTIONS = ['공과시연', '성경스토리', '단원송(찬양)', '단원 챈트', '교사 참고'];
 
@@ -1954,282 +1957,17 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
           )}
 
           {/* ================================================================= */}
-          {/* TAB 2: 하나바이블 공과 (유튜브 자동 매핑 + URL 파싱 + 준비물·4단계)   */}
+          {/* TAB 2: 하나바이블 공과 (신규 HaesungCurriculum.js 완전 연동)         */}
           {/* ================================================================= */}
           {activeTab === 'curriculum' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              <aside className={`lg:col-span-4 p-4 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[14px] font-black truncate">하나바이블 공과 ({filteredCurriculum.length})</h2>
-                  <button type="button" onClick={() => setShowAddLessonModal(true)} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.primaryBtn}`}>
-                    <Plus className="w-3.5 h-3.5" /> 공과 등록
-                  </button>
-                </div>
-
-                {/* 원클릭 자동 매핑 & 공식 6과정 2학기 카탈로그 불러오기 */}
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button type="button" onClick={handleAutoMapAllLessons} className={`h-8 px-2 rounded-lg text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.forestBtn}`}>
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" /> 전체 자동 매핑
-                  </button>
-                  <button type="button" onClick={handleImportFullHanaCatalog} className={`h-8 px-2 rounded-lg text-[11px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${ui.ghostBtn}`}>
-                    <Video className="w-3.5 h-3.5 shrink-0" /> 6과정 공식 6과
-                  </button>
-                </div>
-
-                <div className="relative">
-                  <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${ui.textMuted}`} />
-                  <input type="text" value={lessonSearch} onChange={(e) => setLessonSearch(e.target.value)} placeholder="단원 · 과 · 제목 · 준비물 검색" className={`w-full h-9 pl-9 pr-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                </div>
-
-                {filteredCurriculum.length > 0 ? (
-                  <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-x-visible hp4-no-scroll pb-1 lg:max-h-[60vh] lg:overflow-y-auto">
-                    {filteredCurriculum.map((c) => {
-                      const isSel = activeLesson?.id === c.id;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setSelectedLessonId(c.id)}
-                          className={`min-w-[215px] lg:min-w-0 lg:w-full p-3 rounded-xl border text-left transition-colors cursor-pointer shrink-0 ${
-                            isSel ? ui.primaryBtn + ' border-transparent' : ui.inset
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 text-[10.5px] font-mono">
-                            <span className="font-bold truncate">{c.unit} {c.lesson}</span>
-                            <span className={isSel ? 'opacity-75 shrink-0' : `${ui.textMuted} shrink-0`}>{c.date ? c.date.slice(5) : c.status}</span>
-                          </div>
-                          <div className="text-[13px] font-black truncate mt-1">{c.title}</div>
-                          <div className={`text-[11px] mt-1.5 flex items-center justify-between gap-2 ${isSel ? 'opacity-80' : ui.textSub}`}>
-                            <span className="truncate">{c.verse || '-'}</span>
-                            <span className="font-mono text-[10.5px] shrink-0">영상 {c.videos.length} · 자료 {c.attachments.length}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className={`p-5 rounded-xl border border-dashed text-center space-y-2 ${ui.border}`}>
-                    <div className="text-[13px] font-bold">등록된 공과가 없습니다</div>
-                    <p className={`text-[11.5px] ${ui.textSub}`}>상단 [6과정 공식 6과]를 누르면 검증된 유튜브·준비물·4단계 가이드가 자동 채워집니다.</p>
-                  </div>
-                )}
-              </aside>
-
-              {activeLesson ? (
-                <div className="lg:col-span-8 space-y-4 min-w-0">
-                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
-                    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                      <div className="min-w-0 flex-1 w-full">
-                        <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono">
-                          <span className={`px-2 py-0.5 rounded-md font-bold ${ui.softBtn}`}>{activeLesson.course}</span>
-                          <span className="font-bold">{activeLesson.unit} {activeLesson.lesson}</span>
-                          <span className={ui.textMuted}>{activeLesson.date}</span>
-                        </div>
-                        <h2 className="text-[17px] sm:text-[19px] font-black tracking-tight mt-1.5 leading-snug break-keep">{activeLesson.title}</h2>
-                        <div className={`text-[12px] mt-1 leading-relaxed break-keep ${ui.textSub}`}>본문 <b>{activeLesson.verse || '-'}</b> · 찬양 <b>{activeLesson.song || '-'}</b></div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 w-full sm:w-auto sm:shrink-0 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = autoMapLessonWithCatalog(activeLesson);
-                            if (res.matched) {
-                              updateLesson(activeLesson.id, res.updated);
-                              showToast(`[${res.matchedTitle}] 영상·준비물·가이드 자동 매핑 완료`);
-                            } else {
-                              showToast('일치하는 공식 카탈로그가 없습니다. 아래에 유튜브 링크를 붙여 파싱해 주세요.');
-                            }
-                          }}
-                          className={`flex-1 sm:flex-initial h-8 px-2.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer ${ui.ghostBtn}`}
-                        >
-                          <Sparkles className="w-3.5 h-3.5" /> 이 과 자동매핑
-                        </button>
-                        <button type="button" onClick={() => handlePushLessonToJubo(activeLesson)} className={`flex-1 sm:flex-initial h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.forestBtn}`}>
-                          <Send className="w-3.5 h-3.5" /> 주보로 전송
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!window.confirm(`[${activeLesson.title}] 공과를 삭제할까요?`)) return;
-                            setPortal((p) => ({ ...p, curriculum: p.curriculum.filter((x) => x.id !== activeLesson.id) }));
-                            showToast('공과 삭제 완료');
-                          }}
-                          className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer text-slate-400 hover:text-rose-500 ${ui.ghostBtn}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* 유튜브 플레이어 + 실시간 URL 자동 파싱 */}
-                    <div className={`rounded-xl border overflow-hidden ${ui.inset}`}>
-                      {activeVideo && extractYoutubeId(activeVideo.url) ? (
-                        <div className="w-full aspect-video bg-black">
-                          <iframe
-                            key={activeVideo.id}
-                            title={activeVideo.title}
-                            src={`https://www.youtube-nocookie.com/embed/${extractYoutubeId(activeVideo.url)}?rel=0&modestbranding=1`}
-                            className="w-full h-full border-0 block"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                          />
-                        </div>
-                      ) : (
-                        <div className="py-10 px-4 text-center space-y-2">
-                          <Video className={`w-6 h-6 mx-auto ${ui.textMuted}`} />
-                          <div className="text-[13px] font-bold">등록된 유튜브 영상이 없습니다</div>
-                          <p className={`text-[11.5px] ${ui.textSub}`}>유튜브 링크를 붙여넣고 [링크 파싱 · 자동채움]을 누르거나 상단 [이 과 자동매핑]을 클릭하세요.</p>
-                        </div>
-                      )}
-
-                      <div className={`p-3 border-t ${ui.border} space-y-2.5`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 overflow-x-auto hp4-no-scroll flex-1 min-w-0">
-                            {activeLesson.videos.map((v) => {
-                              const isAct = activeVideo?.id === v.id;
-                              return (
-                                <div key={v.id} className="inline-flex items-center shrink-0">
-                                  <button type="button" onClick={() => setActiveVideoId(v.id)} className={`h-7 px-2.5 rounded-l-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${isAct ? ui.primaryBtn : ui.softBtn}`}>
-                                    <Play className="w-3 h-3 shrink-0" />
-                                    <span>{v.category}</span>
-                                  </button>
-                                  <button type="button" onClick={() => updateLesson(activeLesson.id, { videos: activeLesson.videos.filter((x) => x.id !== v.id) })} className={`h-7 px-1.5 rounded-r-lg border-l border-black/10 dark:border-white/10 cursor-pointer ${isAct ? ui.primaryBtn : ui.softBtn}`}>
-                                    <X className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                          <a
-                            href={`https://www.youtube.com/results?search_query=${encodeURIComponent(`총회교육개발원 하나바이블 유치부 ${activeLesson.unit} ${activeLesson.lesson}`)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 shrink-0 whitespace-nowrap ${ui.ghostBtn}`}
-                          >
-                            <ExternalLink className="w-3 h-3" /> 유튜브 검색
-                          </a>
-                        </div>
-
-                        <form onSubmit={handleParseAndAttachYoutube} className="grid grid-cols-12 gap-2">
-                          <select value={newVideoForm.category} onChange={(e) => setNewVideoForm((p) => ({ ...p, category: e.target.value }))} className={`col-span-4 sm:col-span-2 h-9 px-2 rounded-lg text-[11.5px] font-bold border outline-none ${ui.input}`}>
-                            {VIDEO_CATEGORY_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                          </select>
-                          <input type="text" value={newVideoForm.title} onChange={(e) => setNewVideoForm((p) => ({ ...p, title: e.target.value }))} placeholder="제목 (비우면 자동 파싱)" className={`col-span-8 sm:col-span-3 h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                          <input type="url" value={newVideoForm.url} onChange={(e) => setNewVideoForm((p) => ({ ...p, url: e.target.value }))} placeholder="유튜브 URL 붙여넣기 (https://youtu.be/...)" className={`col-span-8 sm:col-span-4 h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
-                          <button type="submit" disabled={isParsingYt} className={`col-span-4 sm:col-span-3 h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 ${ui.primaryBtn}`}>
-                            {isParsingYt ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />}
-                            <span>파싱·자동채움</span>
-                          </button>
-                        </form>
-                      </div>
-                    </div>
-                  </section>
-
-                  {/* 교사 핵심 가이드 & 4단계 진행안 */}
-                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
-                    <h3 className="text-[14px] font-black flex items-center gap-1.5"><ListChecks className="w-4 h-4" /> 교사 핵심 가이드 · 준비물 · 4단계 교수 흐름</h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>핵심 메시지 (Big Idea)</label>
-                        <input type="text" value={activeLesson.bigIdea || ''} onChange={(e) => updateLesson(activeLesson.id, { bigIdea: e.target.value })} placeholder="오늘 아이들이 꼭 기억해야 할 한 문장" className={`w-full h-9 px-3 rounded-xl text-[12px] font-semibold border outline-none ${ui.input}`} />
-                      </div>
-                      <div>
-                        <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>준비물 (놀이북 · 교사용 도움자료)</label>
-                        <input type="text" value={activeLesson.materials || ''} onChange={(e) => updateLesson(activeLesson.id, { materials: e.target.value })} placeholder="놀이북, 도움자료, 풀, 색연필 등" className={`w-full h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                      </div>
-                    </div>
-
-                    <div className={`p-3.5 rounded-xl border space-y-2 ${ui.inset}`}>
-                      <div className="text-[12px] font-black">자료 핵심 포인트 ({activeLesson.keyPoints.length})</div>
-                      <div className="space-y-1.5">
-                        {activeLesson.keyPoints.map((kp, idx) => (
-                          <div key={idx} className={`px-3 py-2 rounded-lg border flex items-start justify-between gap-2 text-[12px] ${ui.card}`}>
-                            <div className="flex items-start gap-2 min-w-0">
-                              <span className={`font-mono font-black text-[11px] mt-0.5 shrink-0 ${ui.textMuted}`}>{idx + 1}.</span>
-                              <span className="leading-snug">{kp}</span>
-                            </div>
-                            <button type="button" onClick={() => updateLesson(activeLesson.id, { keyPoints: activeLesson.keyPoints.filter((_, i) => i !== idx) })} className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
-                          </div>
-                        ))}
-                      </div>
-                      <form onSubmit={(e) => { e.preventDefault(); if (!newKeyPoint.trim()) return; updateLesson(activeLesson.id, { keyPoints: [...activeLesson.keyPoints, newKeyPoint.trim()] }); setNewKeyPoint(''); }} className="flex gap-2 pt-1">
-                        <input type="text" value={newKeyPoint} onChange={(e) => setNewKeyPoint(e.target.value)} placeholder="핵심 전달 포인트 추가..." className={`flex-1 h-9 px-3 rounded-lg text-[12px] border outline-none min-w-0 ${ui.input}`} />
-                        <button type="submit" className={`h-9 px-3.5 rounded-lg text-[12px] font-bold shrink-0 cursor-pointer ${ui.primaryBtn}`}>추가</button>
-                      </form>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {[
-                        { k: 'intro', label: '1단계 · 말씀안경 착! (도입 질문)' },
-                        { k: 'activity', label: '2단계 · 교회용 놀이북 만들기' },
-                        { k: 'apply', label: '3단계 · 삶에 적용 · 나눔 대화' },
-                        { k: 'prayer', label: '4단계 · 함께 기도해요' }
-                      ].map((st) => (
-                        <div key={st.k}>
-                          <label className={`block text-[11px] font-bold mb-1 ${ui.textSub}`}>{st.label}</label>
-                          <textarea rows={2} value={activeLesson.steps?.[st.k] || ''} onChange={(e) => updateLesson(activeLesson.id, { steps: { ...activeLesson.steps, [st.k]: e.target.value } })} className={`w-full p-2.5 rounded-xl text-[12px] leading-snug border outline-none resize-none ${ui.input}`} />
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-
-                  {/* 학습 자료실 */}
-                  <section className={`p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-[14px] font-black flex items-center gap-1.5"><Paperclip className="w-4 h-4" /> 학습 자료실 (PDF · PPT · HWP · 이미지)</h3>
-                      <div>
-                        <input ref={materialInputRef} type="file" multiple accept=".pdf,.ppt,.pptx,.hwp,.hwpx,.doc,.docx,.png,.jpg,.jpeg,.webp,.mp3" onChange={(e) => { handleUploadLessonFiles(e.target.files); e.target.value = ''; }} className="hidden" />
-                        <button type="button" onClick={() => materialInputRef.current?.click()} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.primaryBtn}`}>
-                          <Upload className="w-3.5 h-3.5" /> 파일 업로드
-                        </button>
-                      </div>
-                    </div>
-
-                    {activeLesson.attachments.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {activeLesson.attachments.map((att) => (
-                          <div key={att.id} className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 min-w-0 ${ui.inset}`}>
-                            <div className="flex items-center gap-2 min-w-0">
-                              <FileText className="w-4 h-4 shrink-0 opacity-70" />
-                              <div className="min-w-0">
-                                <div className="text-[12px] font-bold truncate">{att.name}</div>
-                                <div className={`text-[10px] font-mono ${ui.textMuted}`}>{formatBytes(att.size)} · {att.uploadedAt}</div>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {(att.mime.startsWith('image/') || att.mime === 'application/pdf') && (
-                                <button type="button" onClick={() => handleAttachmentAction(att, 'preview')} className={`p-1.5 rounded-md cursor-pointer ${ui.softBtn}`}><Eye className="w-3.5 h-3.5" /></button>
-                              )}
-                              <button type="button" onClick={() => handleAttachmentAction(att, 'download')} className={`p-1.5 rounded-md cursor-pointer ${ui.softBtn}`}><Download className="w-3.5 h-3.5" /></button>
-                              <button type="button" onClick={async () => { await deletePortalBlob(DB_STORES.FILES, att.id); updateLesson(activeLesson.id, { attachments: activeLesson.attachments.filter((a) => a.id !== att.id) }); showToast('자료 삭제 완료'); }} className="p-1.5 text-slate-400 hover:text-rose-500 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className={`p-4 rounded-xl border border-dashed text-center text-[12px] ${ui.textSub} ${ui.border}`}>지도안(PDF/HWP/PPT)이나 활동지 파일을 업로드해 교사들과 공유하세요.</div>
-                    )}
-
-                    <div className={`pt-2.5 border-t ${ui.border} space-y-2`}>
-                      <div className="flex flex-wrap gap-1.5">
-                        {activeLesson.externalLinks.map((lk) => (
-                          <span key={lk.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${ui.inset}`}>
-                            <Link2 className="w-3 h-3 shrink-0" />
-                            <a href={lk.url} target="_blank" rel="noopener noreferrer" className="hover:underline truncate max-w-[200px]">{lk.label}</a>
-                            <button type="button" onClick={() => updateLesson(activeLesson.id, { externalLinks: activeLesson.externalLinks.filter((x) => x.id !== lk.id) })} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3 h-3" /></button>
-                          </span>
-                        ))}
-                      </div>
-                      <form onSubmit={(e) => { e.preventDefault(); if (!newExtLink.label.trim() || !newExtLink.url.trim()) return; updateLesson(activeLesson.id, { externalLinks: [...activeLesson.externalLinks, { id: `lk_${Date.now()}`, ...newExtLink }] }); setNewExtLink({ label: '', url: '' }); }} className="grid grid-cols-12 gap-2">
-                        <input type="text" value={newExtLink.label} onChange={(e) => setNewExtLink((p) => ({ ...p, label: e.target.value }))} placeholder="외부 자료명" className={`col-span-4 h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                        <input type="url" value={newExtLink.url} onChange={(e) => setNewExtLink((p) => ({ ...p, url: e.target.value }))} placeholder="https://..." className={`col-span-6 h-9 px-2.5 rounded-lg text-[12px] font-mono border outline-none ${ui.input}`} />
-                        <button type="submit" className={`col-span-2 h-9 rounded-lg text-[11.5px] font-bold cursor-pointer ${ui.softBtn}`}>링크</button>
-                      </form>
-                    </div>
-                  </section>
-                </div>
-              ) : null}
+            <div className="-mx-3.5 sm:-mx-6 -mt-4 sm:-mt-5">
+              <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">하나바이블 공과 불러오는 중...</div>}>
+                <HaesungCurriculum
+                  isDarkMode={isDark}
+                  setActiveScreen={setActiveScreen}
+                  onToast={showToast}
+                />
+              </Suspense>
             </div>
           )}
 
@@ -2664,73 +2402,12 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
           )}
 
           {/* ================================================================= */}
-          {/* TAB 4: 시각자료 · 작화 스튜디오                                      */}
+          {/* TAB 4: 시각자료 · 활동지 스튜디오 (독립 컴포넌트 HaesungArtStudio)    */}
           {/* ================================================================= */}
           {activeTab === 'art' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              <section className={`lg:col-span-5 p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
-                <div>
-                  <h2 className="text-[15px] font-black">시각자료 · 작화 스튜디오</h2>
-                  <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>설교 삽화 · 어린이 색칠 도안을 생성해 주보 스튜디오와 공과 자료실에 1클릭 연결</p>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {ART_PRESETS.map((pr) => (
-                    <button key={pr.id} type="button" onClick={() => { setArtPresetId(pr.id); setCustomArtPrompt(''); }} className={`p-3 rounded-xl border text-left cursor-pointer ${artPresetId === pr.id ? ui.primaryBtn + ' border-transparent' : ui.inset}`}>
-                      <div className="text-[12.5px] font-black">{pr.label}</div>
-                      <div className={`text-[10.5px] font-mono mt-0.5 ${artPresetId === pr.id ? 'opacity-75' : ui.textMuted}`}>비율 {pr.ratio}</div>
-                    </button>
-                  ))}
-                </div>
-                <div className="space-y-2.5">
-                  <input type="text" value={artTopic} onChange={(e) => setArtTopic(e.target.value)} placeholder="주제 / 설교 제목" className={`w-full h-9 px-3 rounded-xl text-[12.5px] font-bold border outline-none ${ui.input}`} />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input type="text" value={artVerse} onChange={(e) => setArtVerse(e.target.value)} placeholder="성경 본문" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                    <input type="text" value={artExtra} onChange={(e) => setArtExtra(e.target.value)} placeholder="장면 포인트 (선택)" className={`h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                  </div>
-                  <textarea rows={3} value={customArtPrompt || effectiveArtPrompt} onChange={(e) => setCustomArtPrompt(e.target.value)} className={`w-full p-2.5 rounded-xl text-[11.5px] font-mono leading-relaxed border outline-none resize-none ${ui.input}`} />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button type="button" disabled={isGeneratingArt} onClick={handleGenerateArt} className={`h-10 rounded-xl text-[12.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.forestBtn}`}>
-                    {isGeneratingArt ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-                    {isGeneratingArt ? '생성 중...' : 'AI 작화 생성'}
-                  </button>
-                  <input ref={artUploadInputRef} type="file" accept="image/*" onChange={(e) => { handleUploadCustomArt(e.target.files?.[0]); e.target.value = ''; }} className="hidden" />
-                  <button type="button" onClick={() => artUploadInputRef.current?.click()} className={`h-10 rounded-xl text-[12px] font-bold border inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
-                    <Upload className="w-4 h-4" /> 직접 업로드
-                  </button>
-                </div>
-              </section>
-
-              <section className={`lg:col-span-7 p-4 sm:p-5 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-[14px] font-black">미리보기 · 주보/공과 1클릭 전송</h3>
-                  <span className={`text-[11px] font-mono ${ui.textMuted}`}>보관 {portal.gallery.length}장</span>
-                </div>
-                {activeArtItem && galleryThumbs[activeArtItem.id] ? (
-                  <div className="space-y-3">
-                    <div className={`rounded-2xl border overflow-hidden flex items-center justify-center max-h-[380px] ${ui.inset}`}>
-                      <img src={galleryThumbs[activeArtItem.id]} alt={activeArtItem.title} className="w-full h-full max-h-[380px] object-contain block" />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[13.5px] font-black truncate">{activeArtItem.title}</div>
-                        <div className={`text-[11px] font-mono ${ui.textSub}`}>{activeArtItem.presetLabel} · {activeArtItem.createdAt}</div>
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button type="button" onClick={() => handleSendArtToJubo(activeArtItem, 'hero_art')} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold cursor-pointer ${ui.forestBtn}`}>주보 표지 적용</button>
-                        <button type="button" onClick={() => handleSendArtToJubo(activeArtItem, 'coloring_art')} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold border cursor-pointer ${ui.ghostBtn}`}>색칠도안 적용</button>
-                        <a href={galleryThumbs[activeArtItem.id]} download={`${activeArtItem.title}.png`} className={`h-8 px-2.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 ${ui.softBtn}`}><Download className="w-3.5 h-3.5" /> PNG</a>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className={`py-16 px-4 rounded-2xl border border-dashed text-center space-y-2 ${ui.border}`}>
-                    <ImageIcon className={`w-8 h-8 mx-auto ${ui.textMuted}`} />
-                    <div className="text-[13.5px] font-bold">생성되거나 업로드된 시각자료가 없습니다</div>
-                  </div>
-                )}
-              </section>
-            </div>
+            <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">시각자료 스튜디오 불러오는 중...</div>}>
+              <HaesungArtStudio isDarkMode={isDark} onToast={showToast} />
+            </Suspense>
           )}
 
           {/* ================================================================= */}

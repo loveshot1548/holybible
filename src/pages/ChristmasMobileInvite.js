@@ -599,7 +599,7 @@ function compressImageToDataUrl(file, maxSide = 1280, quality = 0.85, preserveAl
 export const DEFAULT_INVITE_CONFIG = {
   slug: 'christmas',
   shareTitle: '해성교회 유치부 성탄절 초청장',
-  shareDesc: '2026년 12월 25일 오전 10시 50분 · 해성교회 본당에서 드리는 예배에 초대합니다.',
+  shareDesc: '12/25(금) 오전 10:50 · 해성교회 본당',
   themeId: 'christmas',
   colorMode: 'auto', // 'light' | 'dark' | 'auto' (아이폰 다크모드 자동 대응)
   navMode: 'vertical', // 'vertical' | 'horizontal' | 'singleVideo'
@@ -672,6 +672,48 @@ function getFontFamily(fontId, fallback = "'MaruBuri', serif") {
 function parseYoutubeId(url) {
   const m = String(url || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([A-Za-z0-9_-]{11})/);
   return m ? m[1] : '';
+}
+
+function downloadInviteIcs(cfg) {
+  try {
+    const rawDate = String(cfg?.eventDate || '2026-12-25').replace(/[^0-9]/g, '');
+    const ymd = rawDate.length === 8 ? rawDate : '20261225';
+    const timeMatch = String(cfg?.timeLabel || '10:50').match(/(\d{1,2})\s*(?:시|:)\s*(\d{1,2})?/);
+    let hh = timeMatch ? Number(timeMatch[1]) : 10;
+    const mm = timeMatch && timeMatch[2] ? Number(timeMatch[2]) : 0;
+    if (/오후|pm/i.test(String(cfg?.timeLabel || '')) && hh < 12) hh += 12;
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const dtStart = `${ymd}T${pad2(hh)}${pad2(mm)}00`;
+    const dtEnd = `${ymd}T${pad2(Math.min(23, hh + 2))}${pad2(mm)}00`;
+    const title = String(cfg?.shareTitle || cfg?.mainTitle || '해성교회 초청장').replace(/\n+/g, ' ').trim();
+    const loc = [cfg?.placeName, cfg?.address].filter(Boolean).join(' ');
+    const desc = String(cfg?.shareDesc || cfg?.subTitle || '소중한 분들을 예배에 초대합니다.').replace(/\n+/g, ' ');
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Haesung Church//Mobile Invite//KO',
+      'BEGIN:VEVENT',
+      `DTSTART;TZID=Asia/Seoul:${dtStart}`,
+      `DTEND;TZID=Asia/Seoul:${dtEnd}`,
+      `SUMMARY:${title}`,
+      `LOCATION:${loc}`,
+      `DESCRIPTION:${desc}`,
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\r\n');
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `해성교회_초청장_${ymd}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 function calcDDay(isoDate) {
@@ -804,35 +846,6 @@ const FAIRY_LIGHTS = [
   { id: 'fl13', x: 94.5, y: 76, size: 2.8, halo: 40, dur: 6.5, delay: -3.6, anim: 'haesungBulbBreath' }
 ];
 
-
-function downloadInviteIcs(cfg) {
-  const rawDate = (cfg.eventDate || '2026-12-25').replace(/-/g, '');
-  const title = (cfg.mainTitle || '해성교회 성탄 감사 예배').replace(/\n/g, ' ');
-  const loc = [cfg.placeName, cfg.address].filter(Boolean).join(' ');
-  const desc = (cfg.subTitle || '해성교회 유치부 성탄 감사 예배에 초대합니다.').replace(/\n/g, ' ');
-  const ics = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Haesung Church//Mobile Invite//KO',
-    'BEGIN:VEVENT',
-    `DTSTART;TZID=Asia/Seoul:${rawDate}T105000`,
-    `DTEND;TZID=Asia/Seoul:${rawDate}T123000`,
-    `SUMMARY:${title}`,
-    `LOCATION:${loc}`,
-    `DESCRIPTION:${desc}`,
-    'END:VEVENT',
-    'END:VCALENDAR'
-  ].join('\r\n');
-  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${cfg.slug || 'haesung-invite'}.ics`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 async function copyToClipboard(text) {
   try {
@@ -1959,7 +1972,13 @@ export function ChristmasMobileInviteView({
   isPreview = false,
   replayKey = 0,
   onExitStandalone,
-  onToast
+  onToast,
+  directEditMode = false,
+  onQuickEditConfig,
+  onTriggerHeroUpload,
+  onTriggerPhotoUpload,
+  onMoveSection,
+  onToggleSection
 }) {
   const baseTheme = INVITE_THEMES[config.themeId] || INVITE_THEMES.christmas;
   const videoRef = useRef(null);
@@ -2033,6 +2052,30 @@ export function ChristmasMobileInviteView({
   const [lightboxIdx, setLightboxIdx] = useState(-1);
   const [storyIdx, setStoryIdx] = useState(0);
   const [copiedType, setCopiedType] = useState('');
+  const [inlineEdit, setInlineEdit] = useState(null); // { key, label, multiline }
+  const isDirectEdit = Boolean(isPreview && directEditMode && typeof onQuickEditConfig === 'function');
+
+  useEffect(() => {
+    if (!isDirectEdit && inlineEdit) setInlineEdit(null);
+  }, [isDirectEdit, inlineEdit]);
+
+  const getEditableProps = (key, label, multiline = false) => {
+    if (!isDirectEdit) return {};
+    const active = inlineEdit?.key === key;
+    return {
+      onClick: (e) => {
+        e.stopPropagation();
+        setInlineEdit({ key, label, multiline });
+      },
+      title: `터치하여 [${label}] 즉시 수정`,
+      style: {
+        outline: active ? '2px solid #FDE68A' : '1px dashed rgba(253,230,138,0.58)',
+        outlineOffset: '3px',
+        borderRadius: '6px',
+        cursor: 'text'
+      }
+    };
+  };
   const [singleModal, setSingleModal] = useState(''); // '' | 'location' | 'rsvp'
 
   // RSVP
@@ -2374,6 +2417,16 @@ export function ChristmasMobileInviteView({
               <span>{isBgmPlaying ? '음악끔' : '캐롤켜기'}</span>
             </button>
           )}
+          {isDirectEdit && typeof onTriggerHeroUpload === 'function' && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); onTriggerHeroUpload(); }}
+              className="h-7 px-2.5 rounded-full bg-[#FDE68A] hover:bg-amber-200 text-[#1C1917] text-[10px] font-black inline-flex items-center gap-1 cursor-pointer shadow-md"
+              title="표지 배경 영상/이미지 즉시 교체"
+            >
+              <Upload className="w-3 h-3" /> 배경교체
+            </button>
+          )}
           {!isPreview && typeof onExitStandalone === 'function' && (
             <button type="button" onClick={onExitStandalone} className="w-7 h-7 rounded-full bg-black/60 border border-white/30 text-white flex items-center justify-center cursor-pointer" title="닫기">
               <X className="w-3.5 h-3.5" />
@@ -2526,11 +2579,16 @@ export function ChristmasMobileInviteView({
               <div className="text-[10px] font-mono tracking-[0.28em] uppercase" style={{ color: isGalaGold ? '#F5D68E' : theme.accentLight }}>
                 {config.seasonBadge}
               </div>
-              <div className="text-[13px] font-semibold tracking-wider" style={{ color: isGalaGold ? '#F6E1AE' : 'rgba(255,255,255,0.92)' }}>
+              <div
+                {...getEditableProps('heroHook', '상단 후킹 문구')}
+                className="text-[13px] font-semibold tracking-wider inline-block px-1"
+                style={{ color: isGalaGold ? '#F6E1AE' : 'rgba(255,255,255,0.92)', ...(getEditableProps('heroHook', '상단 후킹 문구').style || {}) }}
+              >
                 {config.heroHook}
               </div>
               <h1
-                className="font-black leading-[1.24] tracking-tight whitespace-pre-line pt-0.5"
+                onClick={isDirectEdit ? (e) => { e.stopPropagation(); setInlineEdit({ key: 'mainTitle', label: '메인 제목', multiline: true }); } : undefined}
+                className={`font-black leading-[1.24] tracking-tight whitespace-pre-line pt-0.5 ${isDirectEdit ? 'cursor-text ring-1 ring-dashed ring-amber-200/70 rounded-lg px-1' : ''}`}
                 style={
                   isGalaGold
                     ? {
@@ -2551,7 +2609,11 @@ export function ChristmasMobileInviteView({
               >
                 {config.mainTitle}
               </h1>
-              <p className="text-[12.5px] font-medium leading-relaxed break-keep px-2" style={{ color: isGalaGold ? '#F4E3BC' : 'rgba(255,255,255,0.88)' }}>
+              <p
+                {...getEditableProps('subTitle', '부제목')}
+                className="text-[12.5px] font-medium leading-relaxed break-keep px-2"
+                style={{ color: isGalaGold ? '#F4E3BC' : 'rgba(255,255,255,0.88)', ...(getEditableProps('subTitle', '부제목').style || {}) }}
+              >
                 {config.subTitle}
               </p>
               <div className="pt-2.5 space-y-1.5">
@@ -2607,8 +2669,9 @@ export function ChristmasMobileInviteView({
               {sectionNum} · INVITATION
             </span>
             <h2
-              className="text-[22px] font-black leading-[1.36] break-keep max-w-[300px] mt-1"
-              style={{ color: theme.primary, fontFamily: titleFontFamily }}
+              {...getEditableProps('greetingTitle', '초대의 글 제목')}
+              className="text-[22px] font-black leading-[1.36] break-keep max-w-[300px] mt-1 px-1"
+              style={{ color: theme.primary, fontFamily: titleFontFamily, ...(getEditableProps('greetingTitle', '초대의 글 제목').style || {}) }}
             >
               {config.greetingTitle}
             </h2>
@@ -2616,8 +2679,9 @@ export function ChristmasMobileInviteView({
 
           {/* 넉넉하고 품격 있는 에디토리얼 레터 본문 */}
           <p
-            className="text-[14px] leading-[2.08] whitespace-pre-line break-keep max-w-[320px] mx-auto"
-            style={{ color: theme.textMain }}
+            {...getEditableProps('greetingBody', '초대의 글 본문', true)}
+            className="text-[14px] leading-[2.08] whitespace-pre-line break-keep max-w-[320px] mx-auto px-1"
+            style={{ color: theme.textMain, ...(getEditableProps('greetingBody', '초대의 글 본문', true).style || {}) }}
           >
             {config.greetingBody}
           </p>
@@ -2625,8 +2689,9 @@ export function ChristmasMobileInviteView({
           {/* 필기/에디토리얼 서명 (박스 없이 우아한 이탤릭+곡선 밑줄) */}
           <div className="mt-6 flex flex-col items-center gap-1.5">
             <span
-              className="text-[12.5px] font-bold tracking-[0.06em]"
-              style={{ color: isDark ? theme.accentLight : theme.secondary, fontFamily: titleFontFamily }}
+              {...getEditableProps('greetingAuthor', '초대 서명')}
+              className="text-[12.5px] font-bold tracking-[0.06em] px-1"
+              style={{ color: isDark ? theme.accentLight : theme.secondary, fontFamily: titleFontFamily, ...(getEditableProps('greetingAuthor', '초대 서명').style || {}) }}
             >
               {config.greetingAuthor}
             </span>
@@ -2661,8 +2726,9 @@ export function ChristmasMobileInviteView({
                   <span className="w-1.5 h-1.5 rounded-full bg-current inv-star-twinkle-delay inline-block" />
                 </div>
                 <p
-                  className="text-[14px] font-bold leading-[1.85] whitespace-pre-line break-keep"
-                  style={{ color: isDark ? '#FDE68A' : theme.secondary, fontFamily: titleFontFamily }}
+                  {...getEditableProps('verseText', '주제 말씀 구절', true)}
+                  className="text-[14px] font-bold leading-[1.85] whitespace-pre-line break-keep px-1"
+                  style={{ color: isDark ? '#FDE68A' : theme.secondary, fontFamily: titleFontFamily, ...(getEditableProps('verseText', '주제 말씀 구절', true).style || {}) }}
                 >
                   “{config.verseText}”
                 </p>
@@ -2751,9 +2817,24 @@ export function ChristmasMobileInviteView({
             <div className="text-[10px] font-mono font-bold tracking-[0.34em] uppercase" style={{ color: theme.accent }}>
               {sectionNum} · GALLERY
             </div>
-            <h2 className="text-[21px] font-black" style={{ color: theme.textMain, fontFamily: titleFontFamily }}>
+            <h2
+              {...getEditableProps('galleryTitle', '갤러리 제목')}
+              className="text-[21px] font-black inline-block px-1"
+              style={{ color: theme.textMain, fontFamily: titleFontFamily, ...(getEditableProps('galleryTitle', '갤러리 제목').style || {}) }}
+            >
               {config.galleryTitle || '함께 기다리는 순간'}
             </h2>
+            {isDirectEdit && typeof onTriggerPhotoUpload === 'function' && (
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onTriggerPhotoUpload(); }}
+                  className="px-2.5 py-1 rounded-full bg-[#FDE68A] text-[#1C1917] text-[10px] font-black inline-flex items-center gap-1 cursor-pointer shadow-sm"
+                >
+                  <Plus className="w-3 h-3" /> 사진 바로 추가
+                </button>
+              </div>
+            )}
             <p className="text-[11px]" style={{ color: theme.textSub }}>사진을 터치하면 크게 감상하실 수 있습니다</p>
           </div>
           <div className="px-4">
@@ -2765,18 +2846,41 @@ export function ChristmasMobileInviteView({
 
     if (modId === 'youtube') {
       if (!ytId) return null;
+      const watchUrl = `https://youtu.be/${ytId}`;
       return (
         <section key="youtube" className="px-6 py-7 space-y-4">
           <div className="text-center space-y-1">
             <div className="text-[10px] font-mono font-bold tracking-[0.34em] uppercase" style={{ color: theme.accent }}>
               {sectionNum} · FILM
             </div>
-            <h2 className="text-[20px] font-black" style={{ color: theme.textMain, fontFamily: titleFontFamily }}>
+            <h2
+              {...getEditableProps('youtubeTitle', '영상 섹션 제목')}
+              className="text-[20px] font-black break-keep leading-snug inline-block px-1"
+              style={{ color: theme.textMain, fontFamily: titleFontFamily, ...(getEditableProps('youtubeTitle', '영상 섹션 제목').style || {}) }}
+            >
               {config.youtubeTitle || '초대 영상'}
             </h2>
           </div>
           <div className="relative w-full aspect-video rounded-[22px] overflow-hidden bg-black shadow-xl">
-            <iframe src={`https://www.youtube.com/embed/${ytId}`} title="초대 영상" className="w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${ytId}?rel=0&playsinline=1`}
+              title="초대 영상"
+              className="w-full h-full border-0"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+            />
+          </div>
+          <div className="text-center">
+            <a
+              href={watchUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-bold border transition-opacity opacity-85 hover:opacity-100"
+              style={{ borderColor: hexToRgba(theme.accent, 0.45), color: theme.textMain }}
+            >
+              <ExternalLink className="w-3 h-3" style={{ color: theme.accent }} />
+              <span>유튜브 앱에서 직접 보기</span>
+            </a>
           </div>
         </section>
       );
@@ -2842,6 +2946,18 @@ export function ChristmasMobileInviteView({
             <a href={kakaoMapUrl} target="_blank" rel="noreferrer" className="h-10 rounded-full bg-[#FEE500] text-[#191919] text-[11.5px] font-black flex items-center justify-center gap-1 shadow-sm"><MapPin className="w-3.5 h-3.5" /> 카카오</a>
             <a href={tmapUrl} target="_blank" rel="noreferrer" className="h-10 rounded-full text-white text-[11.5px] font-black flex items-center justify-center gap-1 shadow-sm" style={{ background: theme.secondary }}><ExternalLink className="w-3.5 h-3.5" /> 티맵</a>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              const ok = downloadInviteIcs(config);
+              if (ok && onToast) onToast('내 캘린더 일정 파일(.ics)이 저장되었습니다!');
+            }}
+            className="w-full h-10 rounded-full border text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90"
+            style={{ borderColor: hexToRgba(theme.accent, 0.55), color: theme.textMain, background: hexToRgba(theme.accent, 0.08) }}
+          >
+            <Calendar className="w-3.5 h-3.5" style={{ color: theme.accent }} />
+            <span>내 캘린더에 예배 일정 저장</span>
+          </button>
           {config.phone && (
             <div className="text-center pt-1">
               <a href={`tel:${String(config.phone).replace(/[^0-9]/g, '')}`} className="inline-flex items-center gap-1.5 text-[12px] font-bold opacity-85 hover:opacity-100" style={{ color: theme.textMain }}>
@@ -2861,10 +2977,18 @@ export function ChristmasMobileInviteView({
             <div className="text-[10px] font-mono font-bold tracking-[0.34em] uppercase" style={{ color: theme.accent }}>
               {sectionNum} · R.S.V.P
             </div>
-            <h2 className="text-[21px] font-black" style={{ color: theme.textMain, fontFamily: titleFontFamily }}>
+            <h2
+              {...getEditableProps('rsvpTitle', '참석 알림 제목')}
+              className="text-[21px] font-black inline-block px-1"
+              style={{ color: theme.textMain, fontFamily: titleFontFamily, ...(getEditableProps('rsvpTitle', '참석 알림 제목').style || {}) }}
+            >
               {config.rsvpTitle || '참석 알림 & 축복 한마디'}
             </h2>
-            <p className="text-[12px] leading-relaxed break-keep max-w-[290px] mx-auto" style={{ color: theme.textSub }}>
+            <p
+              {...getEditableProps('rsvpDesc', '참석 알림 안내 문구', true)}
+              className="text-[12px] leading-relaxed break-keep max-w-[290px] mx-auto px-1"
+              style={{ color: theme.textSub, ...(getEditableProps('rsvpDesc', '참석 알림 안내 문구', true).style || {}) }}
+            >
               {config.rsvpDesc}
             </p>
           </div>
@@ -2880,19 +3004,19 @@ export function ChristmasMobileInviteView({
           ) : (
             /* 럭셔리 스테이셔너리 언더라인 입력 폼 (투박한 사각 박스 제거) */
             <form onSubmit={handleRsvpSubmit} className="space-y-4 max-w-[330px] mx-auto">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3 w-full">
                 <input
                   type="text"
                   value={childName}
                   onChange={(e) => setChildName(e.target.value)}
                   placeholder="성함 *"
-                  className="h-10 px-1 bg-transparent border-b text-[13px] outline-none transition-colors"
+                  className="w-full min-w-0 h-10 px-1 bg-transparent border-b text-[13px] outline-none transition-colors"
                   style={{ borderColor: hexToRgba(theme.accent, 0.55), color: theme.textMain }}
                 />
                 <select
                   value={headcountLabel}
                   onChange={(e) => setHeadcountLabel(e.target.value)}
-                  className="h-10 px-1 bg-transparent border-b text-[12.5px] outline-none"
+                  className="w-full min-w-0 h-10 px-1 bg-transparent border-b text-[12.5px] outline-none"
                   style={{ borderColor: hexToRgba(theme.accent, 0.55), color: theme.textMain }}
                 >
                   <option style={{ background: theme.cardBg, color: theme.textMain }}>1명 (본인)</option>
@@ -2977,7 +3101,11 @@ export function ChristmasMobileInviteView({
         <div className="inline-flex px-4 py-1.5 rounded-full bg-white/95 shadow-[0_0_24px_rgba(253,232,176,0.28)]">
           <img src={HAESUNG_WORDMARK_KO_HD} alt="해성교회" className="h-[20px] object-contain block" />
         </div>
-        <p className="text-[14.5px] font-bold tracking-wide leading-relaxed break-keep" style={{ color: theme.accentLight, fontFamily: titleFontFamily }}>
+        <p
+          {...getEditableProps('closingMessage', '맨 마지막 엔딩 멘트')}
+          className="text-[14.5px] font-bold tracking-wide leading-relaxed break-keep inline-block px-2 py-0.5"
+          style={{ color: theme.accentLight, fontFamily: titleFontFamily, ...(getEditableProps('closingMessage', '맨 마지막 엔딩 멘트').style || {}) }}
+        >
           {config.closingMessage}
         </p>
         <div className="grid grid-cols-2 gap-2.5 max-w-[310px] mx-auto pt-1">
@@ -3006,7 +3134,7 @@ export function ChristmasMobileInviteView({
 
   return (
     <div
-      className={`relative w-full ${isSingleVideo || isHorizontal ? 'h-full flex flex-col overflow-hidden' : isPreview ? '' : 'min-h-screen'} select-none`}
+      className={`relative w-full max-w-full overflow-x-hidden ${isSingleVideo || isHorizontal ? 'h-full flex flex-col overflow-hidden' : isPreview ? '' : 'min-h-screen'} select-none`}
       style={{
         background: theme.bgPage,
         color: theme.textMain,
@@ -3146,12 +3274,31 @@ export function ChristmasMobileInviteView({
           {renderHeroSection()}
           <EditorialCurveDivider theme={theme} variant="archWave" />
           <div>
-            {activeSections.map((m, idx) => (
-              <React.Fragment key={m.id}>
-                {idx > 0 && <EditorialCurveDivider theme={theme} variant={idx % 2 === 0 ? 'double' : 'silk'} />}
-                {renderSection(m.id, String(idx + 1).padStart(2, '0'))}
-              </React.Fragment>
-            ))}
+            {activeSections.map((m, idx) => {
+              const rawIdx = sectionModules.findIndex((sm) => sm.id === m.id);
+              return (
+                <React.Fragment key={m.id}>
+                  {idx > 0 && <EditorialCurveDivider theme={theme} variant={idx % 2 === 0 ? 'double' : 'silk'} />}
+                  <div className="relative">
+                    {isDirectEdit && (
+                      <div className="flex items-center justify-end gap-1 px-4 pt-1 -mb-3 relative z-30">
+                        <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-black/50 text-amber-200">{m.label}</span>
+                        {typeof onMoveSection === 'function' && (
+                          <>
+                            <button type="button" onClick={(e) => { e.stopPropagation(); onMoveSection(rawIdx, -1); }} className="w-5 h-5 rounded bg-black/60 hover:bg-black text-white flex items-center justify-center cursor-pointer" title="섹션 위로"><ChevronUp className="w-3 h-3" /></button>
+                            <button type="button" onClick={(e) => { e.stopPropagation(); onMoveSection(rawIdx, 1); }} className="w-5 h-5 rounded bg-black/60 hover:bg-black text-white flex items-center justify-center cursor-pointer" title="섹션 아래로"><ChevronDown className="w-3 h-3" /></button>
+                          </>
+                        )}
+                        {typeof onToggleSection === 'function' && (
+                          <button type="button" onClick={(e) => { e.stopPropagation(); onToggleSection(m.id); }} className="px-1.5 h-5 rounded bg-rose-900/80 hover:bg-rose-800 text-rose-100 text-[9px] font-bold cursor-pointer" title="이 섹션 숨기기">숨김</button>
+                        )}
+                      </div>
+                    )}
+                    {renderSection(m.id, String(idx + 1).padStart(2, '0'))}
+                  </div>
+                </React.Fragment>
+              );
+            })}
           </div>
           {renderFooter()}
         </div>
@@ -3162,6 +3309,78 @@ export function ChristmasMobileInviteView({
           <button type="button" onClick={() => setLightboxIdx(-1)} className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 text-white flex items-center justify-center cursor-pointer"><X className="w-5 h-5" /></button>
           <img src={photos[lightboxIdx].url} alt="" onClick={(e) => e.stopPropagation()} className="max-w-full max-h-[78vh] rounded-2xl object-contain shadow-2xl" />
           {photos[lightboxIdx].caption && <div className="mt-3 text-white text-[13px] font-semibold text-center">{photos[lightboxIdx].caption}</div>}
+          {isDirectEdit && inlineEdit && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="sticky bottom-2 mx-2.5 z-[190] rounded-2xl bg-[#141418]/96 backdrop-blur-xl border border-[#FDE68A]/55 p-3 shadow-[0_12px_36px_rgba(0,0,0,0.85)] space-y-2 text-white"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-black text-[#FDE68A] inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> {inlineEdit.label} 즉시 수정
+            </span>
+            <button
+              type="button"
+              onClick={() => setInlineEdit(null)}
+              className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
+            >
+              완료
+            </button>
+          </div>
+          {inlineEdit.multiline ? (
+            <textarea
+              autoFocus
+              rows={3}
+              value={config[inlineEdit.key] || ''}
+              onChange={(e) => onQuickEditConfig({ [inlineEdit.key]: e.target.value })}
+              className="w-full p-2 rounded-xl bg-black/70 border border-white/20 text-[12px] text-white outline-none focus:border-[#FDE68A] resize-none leading-relaxed"
+            />
+          ) : (
+            <input
+              autoFocus
+              type="text"
+              value={config[inlineEdit.key] || ''}
+              onChange={(e) => onQuickEditConfig({ [inlineEdit.key]: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-xl bg-black/70 border border-white/20 text-[12px] text-white outline-none focus:border-[#FDE68A]"
+            />
+          )}
+        </div>
+      )}
+    </div>
+      )}
+      {isDirectEdit && inlineEdit && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="sticky bottom-2 mx-2.5 z-[190] rounded-2xl bg-[#141418]/96 backdrop-blur-xl border border-[#FDE68A]/55 p-3 shadow-[0_12px_36px_rgba(0,0,0,0.85)] space-y-2 text-white"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10.5px] font-black text-[#FDE68A] inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> {inlineEdit.label} 즉시 수정
+            </span>
+            <button
+              type="button"
+              onClick={() => setInlineEdit(null)}
+              className="px-2 py-0.5 rounded-md bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
+            >
+              완료
+            </button>
+          </div>
+          {inlineEdit.multiline ? (
+            <textarea
+              autoFocus
+              rows={3}
+              value={config[inlineEdit.key] || ''}
+              onChange={(e) => onQuickEditConfig({ [inlineEdit.key]: e.target.value })}
+              className="w-full p-2 rounded-xl bg-black/70 border border-white/20 text-[12px] text-white outline-none focus:border-[#FDE68A] resize-none leading-relaxed"
+            />
+          ) : (
+            <input
+              autoFocus
+              type="text"
+              value={config[inlineEdit.key] || ''}
+              onChange={(e) => onQuickEditConfig({ [inlineEdit.key]: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-xl bg-black/70 border border-white/20 text-[12px] text-white outline-none focus:border-[#FDE68A]"
+            />
+          )}
         </div>
       )}
     </div>
@@ -3213,6 +3432,7 @@ export default function ChristmasMobileInvite({
 
   const [mobileViewMode, setMobileViewMode] = useState('edit');
   const [previewDevice, setPreviewDevice] = useState('iphone'); // 'iphone' | 'galaxy' | 'kakao'
+  const [directEditMode, setDirectEditMode] = useState(true);
   const [editorTab, setEditorTab] = useState('concept'); // 'concept' | 'style' | 'hero' | 'info' | 'photos' | 'modules' | 'rsvp'
   const [selectedPhotoId, setSelectedPhotoId] = useState('');
   const [isDraggingHero, setIsDraggingHero] = useState(false);
@@ -3244,8 +3464,9 @@ export default function ChristmasMobileInvite({
   const activeSlug = config.slug || slug;
   const shareUrl = useMemo(() => {
     if (typeof window === 'undefined') return '';
-    return `${window.location.origin}/api/invite?slug=${encodeURIComponent(activeSlug)}`;
-  }, [activeSlug]);
+    const vTag = config.updatedAt ? `&v=${Math.floor(config.updatedAt / 1000)}` : '';
+    return `${window.location.origin}/api/invite?slug=${encodeURIComponent(activeSlug)}${vTag}`;
+  }, [activeSlug, config.updatedAt]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -3770,12 +3991,9 @@ export default function ChristmasMobileInvite({
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="px-1.5 py-0.5 rounded bg-[#9E1B24] text-white text-[9.5px] font-black shrink-0">{config.departmentLabel || '초청장'}</span>
-                <h1 className="text-[13.5px] sm:text-[14.5px] font-black text-slate-900 truncate">에디토리얼 초청장 스튜디오 Pro</h1>
-              </div>
-              <div className="text-[10px] text-slate-500 font-mono truncate">{shareUrl}</div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="px-1.5 py-0.5 rounded bg-[#9E1B24] text-white text-[10px] font-black shrink-0">{config.departmentLabel || '해성교회'}</span>
+              <h1 className="text-[13.5px] font-black text-slate-900 truncate">초청장</h1>
             </div>
           </div>
 
@@ -4217,6 +4435,68 @@ export default function ChristmasMobileInvite({
                     ))}
                   </div>
                 </section>
+
+                {/* 카톡 공유 하단 설명 & 맨 마지막 엔딩 멘트 바로 수정 */}
+                <section className="p-3.5 rounded-2xl bg-[#FDF7F2] border border-[#E6C578] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-black text-[#9E1B24]">카톡 공유 카드 · 맨 마지막 엔딩 멘트</span>
+                    <span className={`text-[10px] font-mono font-black ${(config.shareDesc || '').length > 32 ? 'text-rose-600' : 'text-emerald-700'}`}>
+                      카톡 설명 {(config.shareDesc || '').length}/28자
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelCls}>카톡 공유 제목</label>
+                      <input type="text" value={config.shareTitle || ''} onChange={(e) => updateConfig({ shareTitle: e.target.value })} placeholder="예: 해성교회 유치부 성탄절 초청장" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>카톡 하단 설명 (28자 이내 권장 · 끊김 방지)</label>
+                      <input type="text" value={config.shareDesc || ''} onChange={(e) => updateConfig({ shareDesc: e.target.value })} placeholder="예: 12/25(금) 오전 10:50 · 해성교회 본당" className={inputCls} />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      `${config.dateLabel ? config.dateLabel.replace(/2026년\s*/, '') : '12/25(금)'} ${config.timeLabel || '10:50'} · ${config.placeName || '해성교회'}`,
+                      '기쁘다 구주 오셨네! 성탄 예배에 초대합니다.',
+                      '사랑하는 가족·친구와 함께 오세요!'
+                    ].map((presetDesc, pIdx) => (
+                      <button
+                        key={pIdx}
+                        type="button"
+                        onClick={() => updateConfig({ shareDesc: presetDesc })}
+                        className="px-2 py-1 rounded-lg bg-white hover:bg-amber-50 border border-amber-200 text-[10px] font-bold text-slate-700 cursor-pointer"
+                      >
+                        {presetDesc}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pt-1 border-t border-amber-200/70 space-y-1.5">
+                    <label className={labelCls}>맨 마지막 엔딩 멘트 (초청장 최하단 표시)</label>
+                    <input
+                      type="text"
+                      value={config.closingMessage || ''}
+                      onChange={(e) => updateConfig({ closingMessage: e.target.value })}
+                      placeholder="예: 소중한 분들과 은혜의 자리에 꼭 함께해 주세요!"
+                      className={inputCls}
+                    />
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        '소중한 분들과 꼭 함께해 주세요!',
+                        '기쁜 성탄, 온 가족을 축복하며 기다립니다.',
+                        '따뜻한 은혜와 쉼의 자리로 초대합니다.'
+                      ].map((cm, cIdx) => (
+                        <button
+                          key={cIdx}
+                          type="button"
+                          onClick={() => updateConfig({ closingMessage: cm })}
+                          className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-slate-200 text-[10px] font-bold text-slate-600 cursor-pointer"
+                        >
+                          {cm}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
               </>
             )}
 
@@ -4345,7 +4625,7 @@ export default function ChristmasMobileInvite({
                   <div className="text-[12.5px] font-black text-[#9E1B24]">카톡 공유 미리보기 제목 · 부서별 맞춤 문구</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <div><label className={labelCls}>링크 공유 제목 (카톡 미리보기)</label><input type="text" value={config.shareTitle || ''} onChange={(e) => updateConfig({ shareTitle: e.target.value })} placeholder="예: 해성교회 유치부 성탄절 초청장" className={inputCls} /></div>
-                    <div><label className={labelCls}>링크 공유 설명</label><input type="text" value={config.shareDesc || ''} onChange={(e) => updateConfig({ shareDesc: e.target.value })} placeholder="예: 12월 25일 오전 10시 50분 본당" className={inputCls} /></div>
+                    <div><label className={labelCls}>링크 공유 설명 ({(config.shareDesc || '').length}/28자 권장)</label><input type="text" value={config.shareDesc || ''} onChange={(e) => updateConfig({ shareDesc: e.target.value })} placeholder="예: 12/25(금) 오전 10:50 · 해성교회 본당" className={inputCls} /></div>
                   </div>
                   <div><label className={labelCls}>참석 알림(RSVP) 안내 문구</label><input type="text" value={config.rsvpDesc || ''} onChange={(e) => updateConfig({ rsvpDesc: e.target.value })} className={inputCls} /></div>
                   <div><label className={labelCls}>맨 하단 엔딩 초대 인사 (부서별 자유 수정)</label><input type="text" value={config.closingMessage} onChange={(e) => updateConfig({ closingMessage: e.target.value })} className={inputCls} /></div>
@@ -4386,10 +4666,19 @@ export default function ChristmasMobileInvite({
         {/* 우측 스마트폰 · 카톡 OG 실시간 미리보기 */}
         <div className={`${mobileViewMode === 'preview' ? 'flex' : 'hidden lg:flex'} lg:col-span-5 flex-col items-center min-h-0 h-full`}>
           <div className="w-full max-w-[390px] flex items-center justify-between gap-2 mb-2 shrink-0">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600">
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>실시간 검수</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => setDirectEditMode((v) => !v)}
+              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black inline-flex items-center gap-1 border cursor-pointer transition-colors ${
+                directEditMode
+                  ? 'bg-[#9E1B24] text-white border-[#9E1B24] shadow-xs'
+                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+              }`}
+              title="미리보기 화면에서 글자·배경·섹션을 바로 눌러 수정합니다"
+            >
+              <Wand2 className="w-3 h-3" />
+              <span>{directEditMode ? '직접 편집 ON' : '직접 편집 OFF'}</span>
+            </button>
             <div className="inline-flex p-0.5 rounded-lg bg-slate-200/80 text-[10.5px] font-bold">
               {[
                 { id: 'iphone', label: 'iPhone 16 Pro' },
@@ -4462,6 +4751,12 @@ export default function ChristmasMobileInvite({
                   isPreview={true}
                   replayKey={replayKey}
                   onToast={showToast}
+                  directEditMode={directEditMode}
+                  onQuickEditConfig={updateConfig}
+                  onTriggerHeroUpload={() => heroVideoInputRef.current?.click()}
+                  onTriggerPhotoUpload={() => galleryInputRef.current?.click()}
+                  onMoveSection={moveModule}
+                  onToggleSection={toggleModule}
                 />
               </div>
             </div>

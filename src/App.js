@@ -98,6 +98,8 @@ const TESTIMONY_TEMPLATE = `1. 제목 (한 문장으로) : \n\n2. 오늘 받은 
 const DirectChannel = lazy(() => import('./components/sys/DirectChannel'));
 const ChristmasMobileInvite = lazy(() => import('./pages/ChristmasMobileInvite'));
 const HaesungAdminHub = lazy(() => import('./pages/HaesungAdminHub'));
+const HaesungLounge = lazy(() => import('./pages/HaesungLounge'));
+const HaesungCurriculum = lazy(() => import('./pages/HaesungCurriculum'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
   try {
@@ -3379,7 +3381,15 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       case 'haesungPlatform':
         return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
       case 'haesungCurriculum':
-        return <HaesungPlatform initialModule="curriculum" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">하나바이블 공과 로딩 중...</div>}>
+            <HaesungCurriculum
+              isDarkMode={isDarkMode}
+              setActiveScreen={setActiveScreen}
+              onBack={() => setActiveScreen('haesungPlatform')}
+            />
+          </Suspense>
+        );
       case 'haesungComms':
         return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
       case 'haesungArt':
@@ -3551,6 +3561,16 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               setActiveScreen={setActiveScreen}
               setIsSidebarOpen={setIsSidebarOpen}
               onBack={() => setActiveScreen('juboStudio')}
+            />
+          </Suspense>
+        );
+
+      case 'haesungLounge':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">해성교회 라운지 로딩 중...</div>}>
+            <HaesungLounge
+              isDarkMode={isDarkMode}
+              onBack={() => setActiveScreen('home')}
             />
           </Suspense>
         );
@@ -4200,6 +4220,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'JuboStudio',
               'christmasInvite',
               'haesungAdminHub',
+              'haesungLounge',
               'reelsStudio',
               'interlinear',
               'mcheyne'

@@ -3,31 +3,31 @@ const DEPT_FALLBACKS = {
   'christmas': {
     siteName: '해성교회 유치부',
     title: '해성교회 유치부 성탄절 초청장',
-    description: '기쁘다 구주 오셨네! 사랑하는 친구들과 가족을 해성교회 유치부 성탄 감사 예배에 초대합니다.',
+    description: '12/25(금) 오전 10:50 · 해성교회 본당',
     imagePath: '/jubo/christmas_cover.png'
   },
   'elem-invite': {
     siteName: '해성교회 초등부',
     title: '해성교회 초등부 특별 초청장',
-    description: '즐거운 예배와 나눔의 자리에 해성교회 초등부 친구들과 가족을 초대합니다.',
+    description: '해성교회 초등부 예배에 초대합니다.',
     imagePath: '/jubo/christmas_cover.png'
   },
   'youth-invite': {
     siteName: '해성교회 학생부',
     title: '해성교회 학생부 스페셜 나잇 초청장',
-    description: '함께 모여 찬양하고 교제하는 해성교회 학생부 스페셜 나잇에 초대합니다.',
+    description: '해성교회 학생부 스페셜 나잇 초대장',
     imagePath: '/jubo/christmas_cover.png'
   },
   'young-invite': {
     siteName: '해성교회 청년부',
     title: '해성교회 청년부 초청장',
-    description: '은혜와 따뜻한 교제가 있는 해성교회 청년부 예배 및 모임에 초대합니다.',
+    description: '해성교회 청년부 예배에 초대합니다.',
     imagePath: '/jubo/christmas_cover.png'
   },
   'adult-invite': {
     siteName: '해성교회 장년부',
     title: '해성교회 온세대 감사 예배 초청장',
-    description: '사랑하는 가족과 이웃을 해성교회 온세대 감사 예배에 정중히 초대합니다.',
+    description: '해성교회 온세대 감사 예배에 초대합니다.',
     imagePath: '/jubo/christmas_cover.png'
   }
 };
@@ -108,16 +108,21 @@ export default async function handler(req, res) {
   }
 
   const siteName = deptLabel ? `해성교회 ${deptLabel}` : fallback.siteName;
-  const description =
-    String(cfg.shareDesc || cfg.subTitle || '').trim() ||
+  const rawDesc =
+    String(cfg.shareDesc || '').trim() ||
     [cfg.dateLabel, cfg.timeLabel, cfg.placeName].filter(Boolean).join(' · ') ||
+    String(cfg.subTitle || '').trim() ||
     fallback.description;
+  const description = rawDesc.length > 42 ? `${rawDesc.slice(0, 40).trim()}…` : rawDesc;
 
   const rawImg = cfg.heroPosterUrl || (Array.isArray(cfg.photos) && cfg.photos[0]?.url) || fallback.imagePath;
   const ogImage = resolveAbsoluteUrl(rawImg, origin);
 
   const targetUrl = `${origin}/?invite=${encodeURIComponent(slug)}`;
-  const shareUrl = `${origin}/invite/${encodeURIComponent(slug)}`;
+  const vParam = String(req.query.v || '').replace(/[^0-9]/g, '');
+  const shareUrl = vParam
+    ? `${origin}/api/invite?slug=${encodeURIComponent(slug)}&v=${vParam}`
+    : `${origin}/invite/${encodeURIComponent(slug)}`;
 
   const safeTitle = escapeHtml(title);
   const safeSiteName = escapeHtml(siteName);
