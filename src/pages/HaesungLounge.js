@@ -1251,7 +1251,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
   // ===================================================================
   if (!hasAccess) {
     return (
-      <div style={{ colorScheme: isDark ? 'dark' : 'light' }} className={`min-h-[100dvh] w-full flex flex-col ${t.page} font-sans antialiased`}>
+      <div style={{ colorScheme: isDark ? 'dark' : 'light' }} className={`h-full w-full flex flex-col overflow-y-auto overscroll-contain ${isDark ? 'dark' : ''} ${t.page} font-sans antialiased`}>
         <header className={`h-12 border-b px-3 sm:px-5 flex items-center justify-between ${t.header}`}>
           <div className="flex items-center gap-2">
             {onBack && (
@@ -1334,15 +1334,19 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
   const creatorIsMedia = creatorBgType !== 'color' && Boolean(creatorBgUrl);
 
   return (
-    <div style={{ colorScheme: isDark ? 'dark' : 'light' }} className={`min-h-[100dvh] w-full max-w-full overflow-x-hidden pb-20 ${t.page} font-sans antialiased`}>
+    <div
+      style={{ colorScheme: isDark ? 'dark' : 'light' }}
+      className={`h-full w-full max-w-full flex flex-col overflow-hidden ${isDark ? 'dark' : ''} ${t.page} font-sans antialiased`}
+    >
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        .lounge-scroll { -webkit-overflow-scrolling: touch; }
       `}</style>
 
-      {/* 1. 단일 행 헤더 */}
-      <header className={`sticky top-0 z-30 h-12 border-b backdrop-blur-xl px-3 sm:px-5 ${t.header}`}>
-        <div className="max-w-[1240px] h-full mx-auto flex items-center justify-between gap-2">
+      {/* 1. 상단 고정 헤더 (모바일 겹침 방지 2단 분리) */}
+      <header className={`shrink-0 z-30 border-b backdrop-blur-xl px-3 sm:px-5 ${t.header}`}>
+        <div className="max-w-[1240px] h-12 mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             {onBack && (
               <button type="button" onClick={onBack} className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer ${t.btnGhost}`}>
@@ -1374,28 +1378,9 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
                 );
               })}
             </div>
-
-            <div className={`inline-flex p-0.5 rounded-xl border shrink-0 ${t.subtle}`}>
-              {[{ id: 'feed', label: '피드' }, { id: 'reels', label: '릴스' }].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setViewMode(m.id)}
-                  className={`h-7 px-2.5 rounded-lg text-[11px] font-black whitespace-nowrap cursor-pointer ${
-                    viewMode === m.id ? (isDark ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-900 text-white') : t.muted
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <button type="button" onClick={() => openCreator('thread')} className={`h-8 px-2.5 rounded-xl text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${t.btnAccent}`}>
-              <Plus className="w-3.5 h-3.5" /> 올리기
-            </button>
-
             {isOperator && (
               <button type="button" onClick={() => setShowPermModal(true)} className={`h-8 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${t.btnGhost}`}>
                 <Shield className="w-3.5 h-3.5 text-emerald-500" />
@@ -1404,12 +1389,46 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
               </button>
             )}
 
-            <button type="button" onClick={() => setManualDark((d) => !(d !== null ? d : isDark))} className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${t.btnGhost}`}>
+            <button type="button" onClick={() => setManualDark((d) => !(d !== null ? d : isDark))} className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${t.btnGhost}`} aria-label="다크모드 전환">
               {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
 
             <button type="button" onClick={() => { setSession(null); saveJson(SESSION_KEY, null); }} className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${t.btnGhost}`} title="로그아웃">
               <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* 서브 액션 바: 피드/릴스 전환 + 예배 체크인 + 올리기 */}
+        <div className={`max-w-[1240px] py-1.5 mx-auto border-t flex items-center justify-between gap-2 ${t.divider}`}>
+          <div className={`inline-flex p-0.5 rounded-xl border shrink-0 ${t.subtle}`}>
+            {[{ id: 'feed', label: '피드' }, { id: 'reels', label: '릴스' }].map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setViewMode(m.id)}
+                className={`h-7 px-3 rounded-lg text-[11px] font-black whitespace-nowrap cursor-pointer ${
+                  viewMode === m.id ? (isDark ? 'bg-zinc-100 text-zinc-950' : 'bg-zinc-900 text-white') : t.muted
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleCheckin}
+              className={`h-7 px-2.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer border ${
+                isCheckedIn ? t.btnGhost : (isDark ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' : 'border-emerald-600/30 bg-emerald-50 text-emerald-800')
+              }`}
+            >
+              <CheckCircle2 className="w-3 h-3" />
+              <span>{isCheckedIn ? `출석(${checkedNames.length})` : '예배 체크인'}</span>
+            </button>
+            <button type="button" onClick={() => openCreator('thread')} className={`h-7 px-3 rounded-full text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${t.btnAccent}`}>
+              <Plus className="w-3.5 h-3.5" /> 올리기
             </button>
           </div>
         </div>
@@ -1419,7 +1438,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
       {/* VIEW MODE 1: 세로 스냅 릴스 (사진 · 그림 · 영상 배경 지원)          */}
       {/* ================================================================= */}
       {viewMode === 'reels' ? (
-        <div className="w-full h-[calc(100dvh-48px)] bg-black flex justify-center overflow-hidden">
+        <div className="flex-1 w-full min-h-0 bg-black flex justify-center overflow-hidden">
           <div className="w-full max-w-[440px] h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar">
             {reelsItems.map((it) => {
               const isMedia = it.bgType !== 'color' && Boolean(it.bgUrl);
@@ -1490,34 +1509,8 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
         /* =============================================================== */
         /* VIEW MODE 2: 학생부 vs 청년부 확실한 차별화 레이아웃               */
         /* =============================================================== */
-        <>
-          {/* 주일 예배 체크인 바 */}
-          <div className={`border-b px-3 sm:px-5 py-2 ${t.surface}`}>
-            <div className="max-w-[1240px] mx-auto flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 ${isYouth ? 'bg-indigo-500/15 text-indigo-500' : 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300'}`}>
-                  {isYouth ? 'YOUTH 14-19' : 'YOUNG 2030'}
-                </span>
-                <span className="text-[11.5px] font-bold truncate">
-                  {checkedNames.length > 0
-                    ? `${checkedNames.slice(0, 3).join(', ')}${checkedNames.length > 3 ? ` 외 ${checkedNames.length - 3}명` : ''} 출석 중`
-                    : '이번 주일 첫 예배 체크인'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleToggleCheckin}
-                className={`h-7 px-3 rounded-full text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0 ${
-                  isCheckedIn ? t.btnGhost + ' border' : t.btnAccent
-                }`}
-              >
-                <CheckCircle2 className="w-3 h-3" />
-                <span>{isCheckedIn ? '체크인 완료' : '예배 체크인'}</span>
-              </button>
-            </div>
-          </div>
-
-          <main className="max-w-[1240px] mx-auto px-3 sm:px-5 pt-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain lounge-scroll pb-24">
+          <main className="max-w-[1240px] mx-auto px-3 sm:px-5 pt-3.5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
             {/* =========================================================== */}
             {/* LEFT COLUMN (PC 5열) — 학생부 vs 청년부 전용 모듈 분기       */}
             {/* =========================================================== */}
@@ -1973,7 +1966,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
               </div>
             </section>
           </main>
-        </>
+        </div>
       )}
 
       {/* ================================================================= */}

@@ -634,7 +634,7 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* 좌측 5컬럼: 템플릿 · 데이터 연동 · 배경 그라데이션 · 글씨/폰트 커스텀 · 이미지 */}
-        <section className={`lg:col-span-5 p-4 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
+        <section className={`order-2 lg:order-1 lg:col-span-5 p-3.5 sm:p-4 rounded-2xl border space-y-3.5 min-w-0 overflow-hidden ${ui.card}`}>
           {/* [1] 완성형 템플릿 4종 */}
           <div className="grid grid-cols-2 gap-1.5">
             {TEMPLATES.map((tpl) => {
@@ -683,9 +683,9 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
 
           {/* [3] 문구 입력 */}
           <div className="space-y-2">
-            <div className="grid grid-cols-12 gap-1.5">
-              <input type="text" value={badgeText} onChange={(e) => setBadgeText(e.target.value)} placeholder="상단 배지" className={`${ui.input} col-span-8`} />
-              <input type="date" value={dateText} onChange={(e) => setDateText(e.target.value)} className={`${ui.input} col-span-4 font-mono`} />
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input type="text" value={badgeText} onChange={(e) => setBadgeText(e.target.value)} placeholder="상단 배지" className={`${ui.input} sm:col-span-7 min-w-0`} />
+              <input type="date" value={dateText} onChange={(e) => setDateText(e.target.value)} className={`${ui.input} sm:col-span-5 min-w-0 font-mono`} />
             </div>
             <input type="text" value={titleText} onChange={(e) => setTitleText(e.target.value)} placeholder="메인 제목" className={`${ui.input} font-bold`} />
             <input type="text" value={verseText} onChange={(e) => setVerseText(e.target.value)} placeholder="성경 본문 / 부제" className={ui.input} />
@@ -701,11 +701,11 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
               <span className={`text-[10.5px] font-mono ${ui.muted}`}>크기 {fontScale}%</span>
             </div>
 
-            <div className="grid grid-cols-12 gap-1.5 items-center">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
               <select
                 value={fontId}
                 onChange={(e) => setFontId(e.target.value)}
-                className={`${ui.input} col-span-7 font-bold cursor-pointer`}
+                className={`${ui.input} sm:col-span-7 min-w-0 font-bold cursor-pointer`}
               >
                 {FONT_OPTIONS.map((f) => (
                   <option key={f.id} value={f.id}>{f.label}</option>
@@ -717,7 +717,7 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
                 max={135}
                 value={fontScale}
                 onChange={(e) => setFontScale(Number(e.target.value))}
-                className="col-span-5"
+                className="w-full sm:col-span-5 min-w-0"
                 title="글씨 크기 배율"
               />
             </div>
@@ -878,7 +878,7 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
         </section>
 
         {/* 우측 7컬럼: 실시간 완성 미리보기 + 1클릭 배포 + 보관함 */}
-        <section className={`lg:col-span-7 p-4 rounded-2xl border space-y-4 min-w-0 ${ui.card}`}>
+        <section className={`order-1 lg:order-2 lg:col-span-7 p-3.5 sm:p-4 rounded-2xl border space-y-3.5 min-w-0 overflow-hidden ${ui.card}`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[13.5px] font-black">{activeTemplate.label} 실시간 미리보기</span>
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -900,7 +900,7 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
           <div className={`p-3 rounded-xl border flex items-center justify-center ${ui.inset}`}>
             <canvas
               ref={canvasRef}
-              className="max-w-full max-h-[480px] w-auto h-auto rounded-lg shadow-md border border-black/10"
+              className="max-w-full max-h-[300px] sm:max-h-[480px] w-auto h-auto rounded-lg shadow-md border border-black/10"
             />
           </div>
 
