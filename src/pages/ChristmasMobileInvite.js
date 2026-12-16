@@ -236,6 +236,81 @@ export const INVITE_THEMES = {
   }
 };
 
+const CUSTOM_PRESETS_KEY = 'haesung_mobile_invite_custom_presets_v1';
+
+export const SEASON_STANDARD_PRESETS = [
+  {
+    id: 'season_christmas',
+    label: '성탄절',
+    slug: 'christmas',
+    themeId: 'christmas',
+    badge: '2026 CHRISTMAS',
+    patch: {
+      themeId: 'christmas',
+      seasonBadge: '2026 CHRISTMAS',
+      mainTitle: '아기 예수님 생일잔치에 초대합니다',
+      subtitle: '기쁨과 사랑이 가득한 성탄 축하 예배',
+      colorMode: 'dark'
+    }
+  },
+  {
+    id: 'season_easter',
+    label: '부활절 · 봄',
+    slug: 'easter',
+    themeId: 'spring',
+    badge: 'EASTER SUNDAY',
+    patch: {
+      themeId: 'spring',
+      seasonBadge: 'EASTER SUNDAY',
+      mainTitle: '다시 사신 예수님, 부활의 기쁨을 함께!',
+      subtitle: '새 생명과 희망이 가득한 부활주일 초청 예배',
+      colorMode: 'light'
+    }
+  },
+  {
+    id: 'season_children',
+    label: '어린이주일 · 초청',
+    slug: 'children',
+    themeId: 'blessing',
+    badge: 'HAPPY KIDS DAY',
+    patch: {
+      themeId: 'blessing',
+      seasonBadge: 'HAPPY KIDS DAY',
+      mainTitle: '해성교회 어린이주일 친구초청잔치',
+      subtitle: '웃음과 선물이 가득한 우리 아이 행복한 주일',
+      colorMode: 'light'
+    }
+  },
+  {
+    id: 'season_vbs',
+    label: '여름성경학교(VBS)',
+    slug: 'vbs',
+    themeId: 'summer',
+    badge: 'SUMMER VBS',
+    patch: {
+      themeId: 'summer',
+      seasonBadge: 'SUMMER VBS',
+      mainTitle: '2026 여름성경학교에 초대합니다',
+      subtitle: '말씀·찬양·물놀이가 함께하는 신나는 여름 캠프',
+      colorMode: 'light'
+    }
+  },
+  {
+    id: 'season_thanksgiving',
+    label: '추수감사절 · 가을',
+    slug: 'thanksgiving',
+    themeId: 'autumn',
+    badge: 'THANKSGIVING',
+    patch: {
+      themeId: 'autumn',
+      seasonBadge: 'THANKSGIVING',
+      mainTitle: '풍성한 은혜, 추수감사주일 초청',
+      subtitle: '한 해의 감사를 함께 나누는 축복의 예배',
+      colorMode: 'light'
+    }
+  }
+];
+
 export const RECOMMENDED_PRESETS = [
   {
     id: 'snowWhiteTriptych',
@@ -3564,6 +3639,62 @@ export default function ChristmasMobileInvite({
     showToast(`[${preset.label}] 추천 모드가 적용되었습니다!`);
   };
 
+  const [customPresets, setCustomPresets] = useState(() => {
+    try {
+      const raw = localStorage.getItem(CUSTOM_PRESETS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  });
+  const [newPresetLabel, setNewPresetLabel] = useState('');
+
+  const handleApplySeasonPreset = (pr) => {
+    if (pr.slug) setSlug(pr.slug);
+    updateConfig({ ...pr.patch, ...(pr.slug ? { slug: pr.slug } : {}) });
+    setReplayKey((k) => k + 1);
+    showToast(`[${pr.label}] 초청장 프리셋이 적용되었습니다! (?invite=${pr.slug || slug})`);
+  };
+
+  const handleSaveCustomPreset = () => {
+    const label = newPresetLabel.trim();
+    if (!label) return showToast('저장할 커스텀 프리셋 이름을 입력해 주세요.');
+    const safeSlug =
+      (slug && slug !== 'christmas' ? slug : `event_${Date.now().toString(36).slice(-4)}`).replace(/[^a-zA-Z0-9_-]/g, '');
+    const entry = {
+      id: `custom_${Date.now()}`,
+      label,
+      slug: safeSlug,
+      patch: {
+        themeId: config.themeId,
+        colorMode: config.colorMode,
+        seasonBadge: config.seasonBadge,
+        mainTitle: config.mainTitle,
+        subtitle: config.subtitle,
+        departmentLabel: config.departmentLabel,
+        placeName: config.placeName,
+        navMode: config.navMode,
+        coverStyle: config.coverStyle,
+        frameStyle: config.frameStyle,
+        titleFont: config.titleFont,
+        bodyFont: config.bodyFont
+      }
+    };
+    const next = [entry, ...customPresets];
+    setCustomPresets(next);
+    try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next)); } catch (_) {}
+    setNewPresetLabel('');
+    showToast(`[${label}] 커스텀 프리셋으로 저장되었습니다!`);
+  };
+
+  const handleDeleteCustomPreset = (id) => {
+    const next = customPresets.filter((p) => p.id !== id);
+    setCustomPresets(next);
+    try { localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next)); } catch (_) {}
+    showToast('커스텀 프리셋이 삭제되었습니다.');
+  };
+
   const handleApplyDepartment = (dept) => {
     setSlug(dept.defaultSlug);
     hasUserEditedRef.current = true;
@@ -4062,6 +4193,68 @@ export default function ChristmasMobileInvite({
             {/* TAB 1: 원클릭 추천 모드 · 부서 · 탐색모드(원-비디오 포함) · 4종 임팩트 */}
             {editorTab === 'concept' && (
               <>
+                <section className="p-3.5 rounded-2xl bg-white border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-black text-slate-900">사계절 표준 · 커스텀 행사 프리셋</span>
+                    <span className="text-[10px] font-mono text-slate-500">?invite={slug}</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SEASON_STANDARD_PRESETS.map((sp) => (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => handleApplySeasonPreset(sp)}
+                        className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black border cursor-pointer transition-colors ${
+                          slug === sp.slug
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {sp.label}
+                      </button>
+                    ))}
+                    {customPresets.map((cp) => (
+                      <div key={cp.id} className="inline-flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => handleApplySeasonPreset(cp)}
+                          className={`px-2.5 py-1.5 rounded-l-xl text-[11px] font-black border cursor-pointer ${
+                            slug === cp.slug
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}
+                        >
+                          {cp.label}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomPreset(cp.id)}
+                          className="px-1.5 py-1.5 rounded-r-xl border-y border-r border-emerald-200 bg-emerald-50 text-emerald-700 hover:text-rose-600 cursor-pointer"
+                          title="삭제"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      value={newPresetLabel}
+                      onChange={(e) => setNewPresetLabel(e.target.value)}
+                      placeholder="현재 디자인을 커스텀 프리셋으로 저장 (예: 임직식, 가을소풍)"
+                      className={`${inputCls} flex-1`}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCustomPreset}
+                      className="h-9 px-3 rounded-xl bg-slate-900 hover:bg-black text-white text-[11px] font-black whitespace-nowrap cursor-pointer shrink-0 inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> 프리셋 저장
+                    </button>
+                  </div>
+                </section>
+
                 <section className="p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 text-white space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12.5px] font-black flex items-center gap-1.5 text-[#FDE68A]"><Sparkles className="w-4 h-4" /> 원클릭 추천 모드 (스타일 + 폰트 + 연출 완성)</span>

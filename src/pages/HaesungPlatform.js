@@ -118,19 +118,18 @@ import {
   parseEventFromRawTextWithGemini,
   composeArtPrompt,
   generateNanoBananaImage,
-  AttendanceOfferingSvgChart,
-  ClassBreakdownChart
 } from '../components/HaesungPortalCore';
 
 const HaesungCurriculum = lazy(() => import('./HaesungCurriculum'));
 const HaesungArtStudio = lazy(() => import('./HaesungArtStudio'));
+const HaesungParentReport = lazy(() => import('./HaesungParentReport'));
 
 const VIDEO_CATEGORY_OPTIONS = ['공과시연', '성경스토리', '단원송(찬양)', '단원 챈트', '교사 참고'];
 
 const PORTAL_TABS = [
   { id: 'overview', label: '통합 관제', shortLabel: '관제', icon: LayoutGrid },
   { id: 'curriculum', label: '하나바이블 공과', shortLabel: '공과', icon: BookOpen },
-  { id: 'comms', label: '교사STT·부모·QR', shortLabel: 'STT·QR', icon: MessageSquare },
+  { id: 'comms', label: '교사STT·알림장·QR', shortLabel: '알림·QR', icon: MessageSquare },
   { id: 'art', label: '시각자료·작화', shortLabel: '작화', icon: ImageIcon },
   { id: 'people', label: '교사·출결·달란트', shortLabel: '교사·달란트', icon: Users },
   { id: 'events', label: '연간 행사', shortLabel: '행사', icon: Calendar }
@@ -210,6 +209,536 @@ function loadPortalState() {
 // =====================================================================
 // 메인 해성유치부 통합 운영 포탈 v4
 // =====================================================================
+
+// =====================================================================
+// 상용 SaaS급 인터랙티브 차트 1: 월별 출결 · 헌금 복합 차트 (소프트 파스텔 튜닝)
+// (유려한 곡선 무빙 라이트닝 · 발광 오브 · 포인트 확장 · 전월 대비 증가분 Δ · 백라이트)
+// =====================================================================
+function ProAttendanceOfferingChart({ monthlyStats = [], overallRate = 0, isDark = false }) {
+  const rows = useMemo(() => {
+    const base = Array.isArray(monthlyStats) && monthlyStats.length > 0 ? monthlyStats : [];
+    return base.map((m, idx) => {
+      const monthNum = m.month ?? m.m ?? idx + 1;
+      const label = m.label || `${monthNum}월`;
+      const avgStudent = Number(m.avgStudent ?? m.avgPresent ?? m.studentAvg ?? m.present ?? m.students ?? 0);
+      const offering = Number(m.offering ?? m.totalOffering ?? m.offeringTotal ?? m.amount ?? 0);
+      return { monthNum, label, avgStudent, offering };
+    });
+  }, [monthlyStats]);
+
+  const latestActiveIdx = useMemo(() => {
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].avgStudent > 0 || rows[i].offering > 0) return i;
+    }
+    return Math.max(0, rows.length - 1);
+  }, [rows]);
+
+  const [hoverIdx, setHoverIdx] = useState(null);
+  const [backlightOn, setBacklightOn] = useState(true);
+
+  const activeIdx = hoverIdx !== null && rows[hoverIdx] ? hoverIdx : latestActiveIdx;
+  const activeRow = rows[activeIdx] || null;
+  const prevRow = activeIdx > 0 ? rows[activeIdx - 1] : null;
+
+  const studentDelta = activeRow && prevRow ? +(activeRow.avgStudent - prevRow.avgStudent).toFixed(1) : 0;
+  const offeringDelta = activeRow && prevRow ? activeRow.offering - prevRow.offering : 0;
+
+  if (!rows.length) {
+    return (
+      <div className={`h-[260px] rounded-2xl border border-dashed flex items-center justify-center text-[12px] ${isDark ? 'border-slate-800 text-slate-500' : 'border-stone-200 text-stone-400'}`}>
+        출석부 데이터가 연동되면 월별 출결·헌금 그래프가 표시됩니다.
+      </div>
+    );
+  }
+
+  const W = 680;
+  const H = 252;
+  const padL = 36;
+  const padR = 46;
+  const padT = 26;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const maxStu = Math.max(10, ...rows.map((r) => r.avgStudent)) * 1.16;
+  const maxOff = Math.max(50000, ...rows.map((r) => r.offering)) * 1.16;
+  const stepX = plotW / Math.max(1, rows.length);
+  const barW = Math.min(24, Math.max(12, stepX * 0.42));
+
+  const points = rows.map((r, i) => {
+    const cx = padL + stepX * i + stepX / 2;
+    const barH = Math.max(0, (r.avgStudent / maxStu) * plotH);
+    const barY = padT + plotH - barH;
+    const lineY = padT + plotH - (r.offering / maxOff) * plotH;
+    return { ...r, i, cx, barH, barY, lineY, hasOff: r.offering > 0 };
+  });
+
+  const linePts = points.filter((p) => p.hasOff);
+  const buildSmoothPath = (pts) => {
+    if (pts.length === 0) return '';
+    if (pts.length === 1) return `M ${pts[0].cx} ${pts[0].lineY}`;
+    let d = `M ${pts[0].cx.toFixed(1)} ${pts[0].lineY.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const midX = ((p0.cx + p1.cx) / 2).toFixed(1);
+      d += ` C ${midX} ${p0.lineY.toFixed(1)}, ${midX} ${p1.lineY.toFixed(1)}, ${p1.cx.toFixed(1)} ${p1.lineY.toFixed(1)}`;
+    }
+    return d;
+  };
+
+  const linePath = buildSmoothPath(linePts);
+  const areaPath =
+    linePts.length > 1
+      ? `${linePath} L ${linePts[linePts.length - 1].cx.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${linePts[0].cx.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+      : '';
+
+  const activePt = points[activeIdx] || null;
+  const fmtMan = (v) => (v >= 10000 ? `${Math.round(v / 10000)}만` : v > 0 ? `${Math.round(v / 1000)}천` : '0');
+
+  return (
+    <div className="space-y-3 select-none">
+      <style>{`
+        @keyframes hp4FluidTrail {
+          0% { stroke-dashoffset: 100; }
+          100% { stroke-dashoffset: 0; }
+        }
+        @keyframes hp4PulseRing {
+          0% { transform: scale(1); opacity: 0.72; }
+          100% { transform: scale(2.4); opacity: 0; }
+        }
+        .hp4-fluid-trail {
+          stroke-dasharray: 22 78;
+          animation: hp4FluidTrail 4.2s linear infinite;
+        }
+        .hp4-fluid-core {
+          stroke-dasharray: 8 92;
+          animation: hp4FluidTrail 4.2s linear infinite;
+        }
+        .hp4-pulse-dot {
+          transform-box: fill-box;
+          transform-origin: center;
+          animation: hp4PulseRing 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+        }
+      `}</style>
+
+      {/* 상단 인터랙티브 HUD (파스텔 소프트 톤) */}
+      <div className={`px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 transition-colors ${isDark ? 'bg-[#121622] border-slate-800' : 'bg-[#FBF9F6] border-[#EDE7DF]'}`}>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+          <span className={`px-2.5 py-0.5 rounded-lg font-mono font-black text-[11px] ${isDark ? 'bg-[#F2A68D]/20 text-[#F8C4B4]' : 'bg-[#FDECE6] text-[#B85741]'}`}>
+            {activeRow?.label || '-'}
+          </span>
+
+          <div className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#F29E85]" />
+            <span className={isDark ? 'text-slate-400' : 'text-[#78716C]'}>출석</span>
+            <span className="font-mono font-black hp4-tabular">{activeRow?.avgStudent ?? 0}명</span>
+            {prevRow && studentDelta !== 0 && (
+              <span className={`text-[10.5px] font-mono font-bold px-1.5 py-0.2 rounded-md ${studentDelta > 0 ? 'bg-[#ECFDF5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-[#FFF1F2] text-[#E11D48] dark:bg-rose-500/15 dark:text-rose-300'}`}>
+                {studentDelta > 0 ? `▲ +${studentDelta}` : `▼ ${studentDelta}`}
+              </span>
+            )}
+          </div>
+
+          <div className="inline-flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-[#8BB8F1]" />
+            <span className={isDark ? 'text-slate-400' : 'text-[#78716C]'}>헌금</span>
+            <span className="font-mono font-black hp4-tabular">{formatKRW(activeRow?.offering || 0)}</span>
+            {prevRow && offeringDelta !== 0 && (
+              <span className={`text-[10.5px] font-mono font-bold px-1.5 py-0.2 rounded-md ${offeringDelta > 0 ? 'bg-[#EFF6FF] text-[#3B82F6] dark:bg-sky-500/15 dark:text-sky-300' : 'bg-[#FEF7E6] text-[#B47B2B] dark:bg-amber-500/15 dark:text-amber-300'}`}>
+                {offeringDelta > 0 ? `▲ +${formatKRW(offeringDelta)}` : `▼ ${formatKRW(offeringDelta)}`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <span className={`hidden sm:inline text-[11px] font-mono font-bold ${isDark ? 'text-slate-400' : 'text-[#78716C]'}`}>
+            연평균 {overallRate}%
+          </span>
+          <button
+            type="button"
+            onClick={() => setBacklightOn((v) => !v)}
+            className={`h-6 px-2.5 rounded-lg text-[10.5px] font-bold border transition-all cursor-pointer ${
+              backlightOn
+                ? isDark
+                  ? 'bg-[#F2A68D]/15 border-[#F2A68D]/45 text-[#F8C4B4] shadow-[0_0_12px_rgba(242,166,141,0.22)]'
+                  : 'bg-[#FFF3EE] border-[#F4C2B3] text-[#B85741]'
+                : isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-500'
+                : 'bg-white border-stone-200 text-stone-400'
+            }`}
+          >
+            백라이트 {backlightOn ? 'ON' : 'OFF'}
+          </button>
+        </div>
+      </div>
+
+      {/* 메인 인터랙티브 SVG 그래프 */}
+      <div className="relative w-full overflow-hidden rounded-xl">
+        {/* 소프트 파스텔 백라이트 오라 */}
+        {backlightOn && activePt && (
+          <div
+            className="pointer-events-none absolute top-0 bottom-6 w-40 -translate-x-1/2 rounded-full blur-2xl transition-all duration-300"
+            style={{
+              left: `${(activePt.cx / W) * 100}%`,
+              background: isDark
+                ? 'radial-gradient(circle, rgba(242,158,133,0.22) 0%, rgba(139,184,241,0.16) 55%, transparent 78%)'
+                : 'radial-gradient(circle, rgba(242,158,133,0.22) 0%, rgba(147,197,253,0.16) 55%, transparent 78%)'
+            }}
+          />
+        )}
+
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block relative z-10" onMouseLeave={() => setHoverIdx(null)}>
+          <defs>
+            <linearGradient id="hp4BarGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={isDark ? '#F5B5A1' : '#F6B8A5'} />
+              <stop offset="100%" stopColor={isDark ? '#D47B63' : '#E58D75'} />
+            </linearGradient>
+            <linearGradient id="hp4BarActiveGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#FBA78E" />
+              <stop offset="100%" stopColor="#E0735B" />
+            </linearGradient>
+            <linearGradient id="hp4AreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#93C5FD" stopOpacity={isDark ? '0.24' : '0.22'} />
+              <stop offset="100%" stopColor="#DDD6FE" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="hp4LineStroke" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#7DAEF0" />
+              <stop offset="50%" stopColor="#A594F9" />
+              <stop offset="100%" stopColor="#F29E85" />
+            </linearGradient>
+            <linearGradient id="hp4BeamTrail" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#BAE6FD" stopOpacity="0.2" />
+              <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.95" />
+              <stop offset="100%" stopColor="#FDE68A" stopOpacity="0.3" />
+            </linearGradient>
+            <filter id="hp4SoftGlow" x="-35%" y="-35%" width="170%" height="170%">
+              <feGaussianBlur stdDeviation="3.2" result="blur" />
+              <feMerge>
+                <feMergeNode in="blur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          {/* 가로 기준선 & 좌우 축 라벨 */}
+          {[0, 0.5, 1].map((ratio, idx) => {
+            const y = padT + plotH * (1 - ratio);
+            return (
+              <g key={idx}>
+                <line
+                  x1={padL}
+                  x2={W - padR}
+                  y1={y}
+                  y2={y}
+                  stroke={isDark ? 'rgba(148,163,184,0.12)' : 'rgba(120,113,108,0.10)'}
+                  strokeDasharray={ratio === 0 ? undefined : '4 4'}
+                />
+                <text x={padL - 8} y={y + 3} textAnchor="end" fontSize="9.5" fill={isDark ? '#64748B' : '#A8A29E'} fontFamily="monospace">
+                  {Math.round(maxStu * ratio)}
+                </text>
+                <text x={W - padR + 8} y={y + 3} textAnchor="start" fontSize="9.5" fill={isDark ? '#64748B' : '#A8A29E'} fontFamily="monospace">
+                  {fmtMan(maxOff * ratio)}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* 활성 월 수직 가이드라인 */}
+          {activePt && (
+            <line
+              x1={activePt.cx}
+              x2={activePt.cx}
+              y1={padT - 6}
+              y2={padT + plotH}
+              stroke={isDark ? 'rgba(242,158,133,0.45)' : 'rgba(224,115,91,0.32)'}
+              strokeWidth="1.5"
+              strokeDasharray="3 3"
+            />
+          )}
+
+          {/* 헌금 추이 파스텔 면적 */}
+          {areaPath && <path d={areaPath} fill="url(#hp4AreaGrad)" />}
+
+          {/* 월별 학생 출석 막대 (소프트 피치 파스텔) */}
+          {points.map((p) => {
+            const isAct = p.i === activeIdx;
+            return (
+              <g key={`bar_${p.i}`}>
+                <rect
+                  x={p.cx - barW / 2}
+                  y={p.barY}
+                  width={barW}
+                  height={Math.max(2, p.barH)}
+                  rx={7}
+                  fill={isAct ? 'url(#hp4BarActiveGrad)' : 'url(#hp4BarGrad)'}
+                  opacity={hoverIdx === null ? 0.88 : isAct ? 1 : 0.42}
+                  filter={backlightOn && isAct ? 'url(#hp4SoftGlow)' : undefined}
+                  className="transition-all duration-200"
+                />
+                <text
+                  x={p.cx}
+                  y={H - 10}
+                  textAnchor="middle"
+                  fontSize="10.5"
+                  fontWeight={isAct ? '800' : '600'}
+                  fill={isAct ? (isDark ? '#F5B5A1' : '#C8644B') : isDark ? '#64748B' : '#78716C'}
+                >
+                  {p.label}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* 헌금 추이 곡선 + 유려한 무빙 라이트닝 (pathLength=100 무끊김 루프 + 발광 오브) */}
+          {linePath && (
+            <>
+              <path
+                id="hp4OfferingCurve"
+                d={linePath}
+                pathLength="100"
+                fill="none"
+                stroke="url(#hp4LineStroke)"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              {backlightOn && (
+                <>
+                  <path
+                    d={linePath}
+                    pathLength="100"
+                    fill="none"
+                    stroke="url(#hp4BeamTrail)"
+                    strokeWidth="5.2"
+                    strokeLinecap="round"
+                    opacity="0.55"
+                    filter="url(#hp4SoftGlow)"
+                    className="hp4-fluid-trail"
+                  />
+                  <path
+                    d={linePath}
+                    pathLength="100"
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    opacity="0.92"
+                    className="hp4-fluid-core"
+                  />
+                  <circle r="4.2" fill="#FFFFFF" filter="url(#hp4SoftGlow)" opacity="0.95">
+                    <animateMotion dur="4.2s" repeatCount="indefinite" rotate="auto">
+                      <mpath href="#hp4OfferingCurve" />
+                    </animateMotion>
+                  </circle>
+                </>
+              )}
+            </>
+          )}
+
+          {/* 데이터 포인트 (마우스·터치 시 포인트 확장 + 펄스 링) */}
+          {linePts.map((p) => {
+            const isAct = p.i === activeIdx;
+            return (
+              <g key={`pt_${p.i}`}>
+                {isAct && backlightOn && (
+                  <circle
+                    cx={p.cx}
+                    cy={p.lineY}
+                    r={7}
+                    fill="none"
+                    stroke="#93C5FD"
+                    strokeWidth="2"
+                    className="hp4-pulse-dot"
+                  />
+                )}
+                <circle
+                  cx={p.cx}
+                  cy={p.lineY}
+                  r={isAct ? 6.5 : 3.6}
+                  fill={isAct ? '#7DAEF0' : isDark ? '#0F172A' : '#FFFFFF'}
+                  stroke={isAct ? '#FFFFFF' : '#7DAEF0'}
+                  strokeWidth={isAct ? 2.5 : 2}
+                  filter={backlightOn && isAct ? 'url(#hp4SoftGlow)' : undefined}
+                  className="transition-all duration-200"
+                />
+              </g>
+            );
+          })}
+
+          {/* 마우스·터치 히트존 */}
+          {points.map((p) => (
+            <rect
+              key={`hit_${p.i}`}
+              x={p.cx - stepX / 2}
+              y={padT - 8}
+              width={stepX}
+              height={plotH + 30}
+              fill="transparent"
+              className="cursor-pointer"
+              onMouseEnter={() => setHoverIdx(p.i)}
+              onTouchStart={() => setHoverIdx(p.i)}
+              onClick={() => setHoverIdx(p.i)}
+            />
+          ))}
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// 상용 SaaS급 인터랙티브 차트 2: 반별 출석률 · 누적 달란트 (파스텔 + 좌→우 라이트닝 웨이브)
+// =====================================================================
+const PASTEL_CLASS_DOTS = ['#F29E85', '#8BB8F1', '#EBB86B', '#B8A0EE', '#7CC9B0', '#F09BB2', '#A3C4E8'];
+
+function ProClassBreakdownChart({ classStats = [], studentRows = [], isDark = false, selectedClass = '전체', onSelectClass }) {
+  const [hoveredCls, setHoveredCls] = useState('');
+
+  // studentRows 기반 반별 실제 달란트 합계 보정 (0T 누락 완벽 방지)
+  const talentByClass = useMemo(() => {
+    const map = {};
+    (studentRows || []).forEach((s) => {
+      const k = s.className || '미배정';
+      map[k] = (map[k] || 0) + (Number(s.totalTalent) || 0);
+    });
+    return map;
+  }, [studentRows]);
+
+  const enriched = useMemo(
+    () =>
+      (classStats || []).map((c, idx) => {
+        const name = c.className || c.name || '미배정';
+        const directTalent = Number(c.totalTalent ?? c.talentPool ?? c.talentSum ?? c.sumTalent ?? c.talent ?? 0);
+        const talent = directTalent > 0 ? directTalent : talentByClass[name] || 0;
+        return {
+          name,
+          count: c.count ?? c.studentCount ?? 0,
+          teacher: c.teacherName || c.teacher || '',
+          rate: Math.max(0, Math.min(100, Number(c.rate ?? c.attendanceRate ?? 0))),
+          talent,
+          dotColor: PASTEL_CLASS_DOTS[idx % PASTEL_CLASS_DOTS.length],
+          idx
+        };
+      }),
+    [classStats, talentByClass]
+  );
+
+  const maxTalent = Math.max(100, ...enriched.map((c) => c.talent));
+
+  if (!enriched.length) {
+    return (
+      <div className={`p-6 rounded-xl border border-dashed text-center text-[12px] ${isDark ? 'border-slate-800 text-slate-500' : 'border-stone-200 text-stone-400'}`}>
+        반별 출석 데이터가 없습니다.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <style>{`
+        @keyframes hp4BarLightSweep {
+          0% { transform: translateX(-120%); opacity: 0; }
+          20% { opacity: 0.85; }
+          80% { opacity: 0.85; }
+          100% { transform: translateX(260%); opacity: 0; }
+        }
+        .hp4-bar-sweep {
+          animation: hp4BarLightSweep 3.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        }
+      `}</style>
+
+      {enriched.map((c) => {
+        const talentPct = c.talent > 0 ? Math.max(8, Math.round((c.talent / maxTalent) * 100)) : 0;
+        const isHot = hoveredCls === c.name || selectedClass === c.name;
+        const sweepDelay = `${(c.idx * 0.26).toFixed(2)}s`;
+
+        return (
+          <button
+            key={c.name}
+            type="button"
+            onMouseEnter={() => setHoveredCls(c.name)}
+            onMouseLeave={() => setHoveredCls('')}
+            onClick={() => onSelectClass && onSelectClass(c.name)}
+            className={`w-full p-3 rounded-xl border text-left transition-all duration-200 cursor-pointer relative overflow-hidden ${
+              isHot
+                ? isDark
+                  ? 'bg-[#1A202E] border-[#F2A68D]/50 shadow-[0_0_20px_rgba(242,166,141,0.14)] -translate-y-[1px]'
+                  : 'bg-white border-[#F2B5A0] shadow-[0_6px_18px_rgba(232,141,114,0.12)] -translate-y-[1px]'
+                : isDark
+                ? 'bg-[#161B26] border-slate-800/90 hover:border-slate-700'
+                : 'bg-[#FBF9F6] border-[#EDE7DF] hover:bg-white'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 transition-transform duration-200 ${isHot ? 'scale-125' : ''}`}
+                  style={{
+                    backgroundColor: c.dotColor,
+                    boxShadow: isHot ? `0 0 8px ${c.dotColor}` : 'none'
+                  }}
+                />
+                <span className="text-[13px] font-black truncate">{c.name}</span>
+                <span className={`text-[11px] truncate ${isDark ? 'text-slate-400' : 'text-[#78716C]'}`}>
+                  {c.count}명{c.teacher ? ` · ${c.teacher}` : ''}
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 text-[11.5px] font-mono font-black hp4-tabular shrink-0">
+                <span className={isDark ? 'text-[#F5B5A1]' : 'text-[#C8644B]'}>출석 {c.rate}%</span>
+                <span className={isDark ? 'text-[#93C5FD]' : 'text-[#4A7EC2]'}>{c.talent.toLocaleString()}T</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {/* 출석률 바: 소프트 피치 파스텔 + 좌→우 라이트닝 웨이브 */}
+              <div className={`h-2 rounded-full overflow-hidden relative ${isDark ? 'bg-slate-800' : 'bg-[#EFEAE4]'}`}>
+                <div
+                  className="h-full rounded-full relative overflow-hidden transition-all duration-500"
+                  style={{
+                    width: `${c.rate}%`,
+                    background: 'linear-gradient(90deg, #F7C3B0 0%, #EE9379 100%)',
+                    boxShadow: isHot ? '0 0 10px rgba(238,147,121,0.6)' : 'none'
+                  }}
+                >
+                  <span
+                    className="hp4-bar-sweep absolute inset-y-0 left-0 w-1/2 pointer-events-none"
+                    style={{
+                      animationDelay: sweepDelay,
+                      background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.85) 50%, transparent 100%)'
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* 누적 달란트 바: 소프트 스카이-라벤더 파스텔 + 좌→우 라이트닝 웨이브 */}
+              <div className={`h-2 rounded-full overflow-hidden relative ${isDark ? 'bg-slate-800' : 'bg-[#EFEAE4]'}`}>
+                <div
+                  className="h-full rounded-full relative overflow-hidden transition-all duration-500"
+                  style={{
+                    width: `${talentPct}%`,
+                    background: 'linear-gradient(90deg, #B5D2FA 0%, #83B1EE 100%)',
+                    boxShadow: isHot ? '0 0 10px rgba(131,177,238,0.55)' : 'none'
+                  }}
+                >
+                  <span
+                    className="hp4-bar-sweep absolute inset-y-0 left-0 w-1/2 pointer-events-none"
+                    style={{
+                      animationDelay: `${(c.idx * 0.26 + 0.5).toFixed(2)}s`,
+                      background: 'linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.85) 50%, transparent 100%)'
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function HaesungPlatform({
   initialModule = 'overview',
   isDarkMode,
@@ -254,6 +783,19 @@ export default function HaesungPlatform({
 
   const [toast, setToast] = useState('');
   const toastTimer = useRef(null);
+  const mainScrollRef = useRef(null);
+
+  // iOS Safari 탭 진입/전환 시 스크롤 잠김 방지
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const el = mainScrollRef.current;
+      if (el) {
+        el.scrollTop = 1;
+        el.scrollTop = 0;
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeTab]);
   const showToast = useCallback((msg) => {
     setToast(msg);
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -942,6 +1484,45 @@ export default function HaesungPlatform({
     showToast('실시간 출결·주보·공과 데이터로 교사 공지 자동 조합 완료');
   };
 
+  const applyTeacherNoticeTemplate = (type) => {
+    const careNames = telemetry.careStudents.length
+      ? telemetry.careStudents.map((s) => `${s.name}(${s.className})`).join(', ')
+      : '없음';
+    if (type === 'weekly') {
+      insertLiveDataTeacherNotice();
+      return;
+    }
+    let text = '';
+    if (type === 'care') {
+      text = `[해성유치부 긴급 심방 요청]
+기준일: ${telemetry.jubo.dateStr || nextSunday.label}
+
+최근 3주 연속 결석 어린이 안부 확인 및 심방 부탁드립니다.
+- 대상 어린이: ${careNames}
+- 확인 사항: 건강 상태 및 다음 주일 등원 여부
+
+연락 후 교사방에 간단히 공유 부탁드립니다.`;
+    } else if (type === 'event') {
+      const ev = telemetry.upcomingEvent;
+      text = `[해성유치부 행사 준비 최종 점검]
+행사명: ${ev ? `${ev.title} (${ev.date} · ${calcDDay(ev.date)})` : '예정 행사'}
+장소: ${ev?.location || '2층 유치부실'} / 총괄: ${ev?.owner || '미지정'}
+
+담당 선생님께서는 맡으신 준비물과 진행 순서를 오늘까지 최종 확인해 주세요.`;
+    } else if (type === 'prayer') {
+      text = `[해성유치부 주일 교사 기도회 안내]
+일시: ${nextSunday.label} 오전 10시 20분 (유치부실)
+
+1. 금주 말씀(${activeLesson?.title || telemetry.jubo.sermonTitle || '주일 말씀'})이 아이들 마음에 깊이 심기도록
+2. 아픈 친구들과 결석 어린이(${careNames})의 건강과 회복을 위해
+3. 섬기는 모든 선생님들의 영육 간 강건함을 위해
+
+정시에 모여 함께 기도해요!`;
+    }
+    setSttResult((prev) => ({ ...prev, kakaoNotice: text }));
+    showToast('교사 공지 템플릿이 자동 적용되었습니다.');
+  };
+
   // 부모안내 자동작성
   const [parentPreset, setParentPreset] = useState('weekly');
   const [parentExtraNote, setParentExtraNote] = useState('');
@@ -1268,6 +1849,7 @@ export default function HaesungPlatform({
   const [dragOverIssueId, setDragOverIssueId] = useState('');
   const [activeTeacherFilter, setActiveTeacherFilter] = useState('전체');
   const [showAlertInbox, setShowAlertInbox] = useState(false);
+  const [riskPanelOpen, setRiskPanelOpen] = useState(true);
   const [teacherAlerts, setTeacherAlerts] = useState(() => loadJsonSafe(TEACHER_ALERTS_KEY, []));
   const [collabAuthor, setCollabAuthor] = useState('');
   const [collabMention, setCollabMention] = useState('');
@@ -1716,23 +2298,23 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
   };
 
   // ===================================================================
-  // 에디토리얼 3-Tier 디자인 토큰 (다크/라이트/iOS 완벽 호환)
+  // 에디토리얼 소프트 파스텔 디자인 토큰 (유치부 화사·부드러운 톤 · 다크/라이트/iOS 호환)
   // ===================================================================
   const ui = {
-    canvas: isDark ? 'bg-[#0B0E14] text-[#F1F5F9]' : 'bg-[#F5F6F8] text-[#111827]',
-    header: isDark ? 'bg-[#11151E]/95 border-[#202736]' : 'bg-white/95 border-[#E2E6EC]',
-    card: isDark ? 'bg-[#131720] border-[#232A38] text-[#F1F5F9]' : 'bg-white border-[#E2E6EC] text-[#111827] shadow-[0_1px_2px_rgba(15,23,42,0.03)]',
-    inset: isDark ? 'bg-[#1A202D] border-[#2A3344]' : 'bg-[#F8F9FB] border-[#EAEEF3]',
-    border: isDark ? 'border-[#232A38]' : 'border-[#E2E6EC]',
-    textSub: isDark ? 'text-[#94A3B8]' : 'text-[#525E6E]',
-    textMuted: isDark ? 'text-[#64748B]' : 'text-[#8793A2]',
+    canvas: isDark ? 'bg-[#0C0F16] text-[#F1F5F9]' : 'bg-[#FAF8F5] text-[#1F1C1A]',
+    header: isDark ? 'bg-[#111520]/95 border-[#202736]' : 'bg-white/95 border-[#E6DFD6]',
+    card: isDark ? 'bg-[#141925] border-[#232A38] text-[#F1F5F9]' : 'bg-white border-[#E6DFD6] text-[#1F1C1A] shadow-[0_2px_8px_rgba(80,65,50,0.04)]',
+    inset: isDark ? 'bg-[#1A202E] border-[#2A3344]' : 'bg-[#F7F4EF] border-[#E8E1D8]',
+    border: isDark ? 'border-[#232A38]' : 'border-[#E6DFD6]',
+    textSub: isDark ? 'text-[#94A3B8]' : 'text-[#57514C]',
+    textMuted: isDark ? 'text-[#64748B]' : 'text-[#7A736D]',
     input: isDark
-      ? 'hp4-dark-field bg-[#0E121A] border-[#2D3648] text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#E2E8F0]'
-      : 'hp4-light-field bg-white border-[#D6DCE5] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#111827]',
-    primaryBtn: isDark ? 'bg-[#F8FAFC] hover:bg-white text-[#0B0E14]' : 'bg-[#111827] hover:bg-black text-white',
-    forestBtn: isDark ? 'bg-emerald-500 hover:bg-emerald-400 text-[#0B0E14]' : 'bg-[#1F5132] hover:bg-[#163C24] text-white',
-    softBtn: isDark ? 'bg-[#202736] hover:bg-[#2A3346] text-[#E2E8F0]' : 'bg-[#EEF1F5] hover:bg-[#E2E7EE] text-[#334155]',
-    ghostBtn: isDark ? 'bg-[#131720] hover:bg-[#1C2230] text-[#E2E8F0] border-[#2B3345]' : 'bg-white hover:bg-[#F8F9FB] text-[#334155] border-[#D6DCE5]'
+      ? 'hp4-dark-field bg-[#0E121A] border-[#2D3648] text-[#F1F5F9] placeholder:text-[#64748B] focus:border-[#F2A68D]'
+      : 'hp4-light-field bg-white border-[#DDD5CA] text-[#1F1C1A] placeholder:text-[#8C847D] focus:border-[#292524]',
+    primaryBtn: isDark ? 'bg-[#F8FAFC] hover:bg-white text-[#0B0E14]' : 'bg-[#292524] hover:bg-[#1C1917] text-white shadow-xs',
+    forestBtn: isDark ? 'bg-[#F29E85] hover:bg-[#F5B5A1] text-[#1C1412]' : 'bg-[#C95C42] hover:bg-[#B44D35] text-white shadow-[0_2px_6px_rgba(201,92,66,0.25)]',
+    softBtn: isDark ? 'bg-[#202736] hover:bg-[#2A3346] text-[#E2E8F0]' : 'bg-[#EFEAE3] hover:bg-[#E5DED4] text-[#3D3733]',
+    ghostBtn: isDark ? 'bg-[#141925] hover:bg-[#1C2230] text-[#E2E8F0] border-[#2B3345]' : 'bg-white hover:bg-[#F7F4EF] text-[#3D3733] border-[#DDD5CA]'
   };
 
   const pipelineSteps = [
@@ -1858,7 +2440,11 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
       </nav>
 
       {/* 3. 메인 스크롤 콘텐츠 */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-6 py-4 sm:py-5 pb-24 md:pb-10 overscroll-contain hp4-no-scroll">
+      <main
+        ref={mainScrollRef}
+        style={{ WebkitOverflowScrolling: 'touch' }}
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y px-3.5 sm:px-6 py-4 sm:py-5 pb-24 md:pb-10 overscroll-contain hp4-no-scroll"
+      >
         <div className="max-w-[1440px] mx-auto space-y-4 min-w-0">
           {/* ================================================================= */}
           {/* TAB 1: 통합 관제                                                    */}
@@ -1889,7 +2475,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                     <button key={st.step} type="button" onClick={st.onClick} className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer group hover:border-slate-400 min-w-0 ${ui.inset}`}>
                       <div className="flex items-center justify-between gap-1 mb-2">
                         <span className={`text-[10.5px] font-mono font-black ${ui.textMuted}`}>STEP {st.step}</span>
-                        <span className={`w-2 h-2 rounded-full ${st.ready ? 'bg-emerald-500' : isDark ? 'bg-slate-600' : 'bg-slate-300'}`} />
+                        <span className={`w-2 h-2 rounded-full ${st.ready ? 'bg-[#7CC9B0]' : isDark ? 'bg-slate-600' : 'bg-[#DDD6CC]'}`} />
                       </div>
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[13px] font-black truncate">{st.label}</span>
@@ -1901,52 +2487,79 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 </div>
               </section>
 
-              {/* 4대 실시간 KPI */}
+              {/* 4대 실시간 KPI (백라이트 글로우 · 호버 리프트 · 미니 프로그레스) */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 hp4-tabular">
-                <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
-                  <div className={`text-[11px] font-semibold truncate ${ui.textSub}`}>학생 출석률 ({telemetry.recordedWeeksCount}주 누적)</div>
-                  <div className="text-[24px] font-mono font-black mt-1">{telemetry.overallStudentRate}%</div>
-                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>주평균 {telemetry.avgStudentPresent}명 · 교사 {telemetry.overallTeacherRate}%</div>
-                </button>
-                <button type="button" onClick={() => { setPeopleSubTab('talent'); setActiveTab('people'); }} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
-                  <div className={`text-[11px] font-semibold truncate ${ui.textSub}`}>유치부 누적 달란트</div>
-                  <div className="text-[24px] font-mono font-black mt-1">{telemetry.totalTalentPool.toLocaleString()}T</div>
-                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>재적 {telemetry.regularCount}명 · 거래 {telemetry.talentLogs.length}건</div>
-                </button>
-                <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
-                  <div className={`text-[11px] font-semibold truncate ${ui.textSub}`}>{telemetry.targetYear}년 누적 헌금</div>
-                  <div className="text-[20px] sm:text-[22px] font-mono font-black mt-1 truncate">{formatKRW(telemetry.totalOfferingYear)}</div>
-                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>주평균 {formatKRW(telemetry.avgWeeklyOffering)}</div>
-                </button>
-                <button type="button" onClick={() => setActiveTab('events')} className={`p-4 rounded-2xl border text-left cursor-pointer hover:border-slate-400 min-w-0 ${ui.card}`}>
-                  <div className="flex items-center justify-between gap-1">
-                    <span className={`text-[11px] font-semibold truncate ${ui.textSub}`}>행사 능동 경보 · 심방</span>
-                    {globalEventRisks.length > 0 && <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-mono font-black">경보 {globalEventRisks.length}</span>}
+                <button
+                  type="button"
+                  onClick={() => goScreen('kindergartenAttendance')}
+                  className={`group relative overflow-hidden p-4 rounded-2xl border text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-[#F2B5A0] hover:shadow-[0_10px_28px_rgba(242,158,133,0.16)] min-w-0 ${ui.card}`}
+                >
+                  <div className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full bg-[#F29E85]/20 blur-2xl opacity-60 group-hover:opacity-100 transition-opacity" />
+                  <div className={`text-[11px] font-bold truncate ${ui.textSub}`}>학생 출석률 ({telemetry.recordedWeeksCount}주 누적)</div>
+                  <div className="text-[26px] font-mono font-black mt-1 tracking-tight">{telemetry.overallStudentRate}%</div>
+                  <div className={`mt-2 h-1.5 w-full rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-[#F3EEE7]'}`}>
+                    <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, telemetry.overallStudentRate)}%`, background: 'linear-gradient(90deg, #F7C3B0 0%, #EB8F75 100%)' }} />
                   </div>
-                  <div className="text-[24px] font-mono font-black mt-1">{telemetry.careStudents.length}명 <span className={`text-[12px] font-sans font-semibold ${ui.textMuted}`}>심방 필요</span></div>
-                  <div className={`text-[11px] mt-1 truncate ${ui.textMuted}`}>{telemetry.upcomingEvent ? `${telemetry.upcomingEvent.title} (${calcDDay(telemetry.upcomingEvent.date)})` : '예정 행사 없음'}</div>
+                  <div className={`text-[11px] mt-1.5 truncate ${ui.textMuted}`}>주평균 {telemetry.avgStudentPresent}명 · 교사 {telemetry.overallTeacherRate}%</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => { setPeopleSubTab('talent'); setActiveTab('people'); }}
+                  className={`group relative overflow-hidden p-4 rounded-2xl border text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-amber-500/50 hover:shadow-[0_10px_28px_rgba(245,158,11,0.12)] min-w-0 ${ui.card}`}
+                >
+                  <div className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full bg-amber-400/15 blur-2xl opacity-60 group-hover:opacity-100 transition-opacity" />
+                  <div className={`text-[11px] font-bold truncate ${ui.textSub}`}>유치부 누적 달란트</div>
+                  <div className="text-[26px] font-mono font-black mt-1 tracking-tight">{telemetry.totalTalentPool.toLocaleString()}T</div>
+                  <div className={`text-[11px] mt-3 truncate ${ui.textMuted}`}>재적 {telemetry.regularCount}명 · 거래 {telemetry.talentLogs.length}건</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => goScreen('kindergartenAttendance')}
+                  className={`group relative overflow-hidden p-4 rounded-2xl border text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-500/50 hover:shadow-[0_10px_28px_rgba(14,165,233,0.12)] min-w-0 ${ui.card}`}
+                >
+                  <div className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full bg-sky-500/12 blur-2xl opacity-60 group-hover:opacity-100 transition-opacity" />
+                  <div className={`text-[11px] font-bold truncate ${ui.textSub}`}>{telemetry.targetYear}년 누적 헌금</div>
+                  <div className="text-[21px] sm:text-[24px] font-mono font-black mt-1 tracking-tight truncate">{formatKRW(telemetry.totalOfferingYear)}</div>
+                  <div className={`text-[11px] mt-3 truncate ${ui.textMuted}`}>주평균 {formatKRW(telemetry.avgWeeklyOffering)}</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('events')}
+                  className={`group relative overflow-hidden p-4 rounded-2xl border text-left cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-500/50 hover:shadow-[0_10px_28px_rgba(244,63,94,0.12)] min-w-0 ${ui.card}`}
+                >
+                  <div className="pointer-events-none absolute -top-10 -right-10 w-28 h-28 rounded-full bg-rose-500/12 blur-2xl opacity-60 group-hover:opacity-100 transition-opacity" />
+                  <div className="flex items-center justify-between gap-1">
+                    <span className={`text-[11px] font-bold truncate ${ui.textSub}`}>행사 점검 · 심방</span>
+                    {globalEventRisks.length > 0 && <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-mono font-black">점검 {globalEventRisks.length}</span>}
+                  </div>
+                  <div className="text-[26px] font-mono font-black mt-1 tracking-tight">{telemetry.careStudents.length}명 <span className={`text-[12px] font-sans font-semibold ${ui.textMuted}`}>심방 필요</span></div>
+                  <div className={`text-[11px] mt-3 truncate ${ui.textMuted}`}>{telemetry.upcomingEvent ? `${telemetry.upcomingEvent.title} (${calcDDay(telemetry.upcomingEvent.date)})` : '예정 행사 없음'}</div>
                 </button>
               </div>
 
-              {/* 복합 SVG 차트 + 반별 차트 */}
+              {/* 복합 SVG 차트 (무빙 라이트 · 포인트 확장 · 증가분 HUD) + 반별 백라이트 차트 */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 <section className={`lg:col-span-7 p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-[14px] font-black">{telemetry.targetYear}년 월별 출결 · 헌금 추이</h3>
-                      <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>출석부 실제 기록 기반 실시간 도식화</p>
+                      <h3 className="text-[14.5px] font-black tracking-tight">{telemetry.targetYear}년 월별 출결 · 헌금 추이</h3>
+                      <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>월별 마우스·터치 시 포인트 확장 및 전월 대비 증가분(Δ) 즉시 표시</p>
                     </div>
                     <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>상세 분석</button>
                   </div>
-                  <AttendanceOfferingSvgChart monthlyStats={telemetry.monthlyStats} overallRate={telemetry.overallStudentRate} isDark={isDark} />
+                  <ProAttendanceOfferingChart monthlyStats={telemetry.monthlyStats} overallRate={telemetry.overallStudentRate} isDark={isDark} />
                 </section>
                 <section className={`lg:col-span-5 p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
                   <div>
-                    <h3 className="text-[14px] font-black">반별 출석률 · 누적 달란트</h3>
+                    <h3 className="text-[14.5px] font-black tracking-tight">반별 출석률 · 누적 달란트</h3>
                     <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>반 클릭 시 달란트 원장으로 즉시 필터링</p>
                   </div>
-                  <ClassBreakdownChart
+                  <ProClassBreakdownChart
                     classStats={telemetry.classStats}
+                    studentRows={telemetry.studentRows}
                     isDark={isDark}
                     selectedClass={selectedClassFilter}
                     onSelectClass={(cls) => { setSelectedClassFilter(cls); setPeopleSubTab('talent'); setActiveTab('people'); }}
@@ -1963,6 +2576,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
             <div className="-mx-3.5 sm:-mx-6 -mt-4 sm:-mt-5">
               <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">하나바이블 공과 불러오는 중...</div>}>
                 <HaesungCurriculum
+                  embedded={true}
                   isDarkMode={isDark}
                   setActiveScreen={setActiveScreen}
                   onToast={showToast}
@@ -1979,7 +2593,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
               <div className={`p-1 rounded-xl border grid grid-cols-3 gap-1 max-w-[520px] ${ui.card}`}>
                 {[
                   { id: 'teacherStt', label: '교사공지 (초정밀 STT)' },
-                  { id: 'parent', label: '부모안내 자동작성' },
+                  { id: 'parent', label: '학부모 알림장 카드' },
                   { id: 'qr', label: `QR 허브 (${allQrs.length})` }
                 ].map((st) => (
                   <button key={st.id} type="button" onClick={() => setCommTab(st.id)} className={`h-8 rounded-lg text-[12px] font-bold cursor-pointer whitespace-nowrap truncate px-2 ${commTab === st.id ? ui.primaryBtn : ui.textSub}`}>
@@ -2101,13 +2715,14 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                     </div>
                   </section>
 
-                  {/* 우측 6컬럼: 3단 포맷 요약 결과 (카톡 / 액션테이블 / 주보2줄) */}
+                  {/* 우측 6컬럼: 교사 공지 브리핑 스튜디오 (카드 프리뷰 / 카톡 / 액션테이블 / 주보2줄) */}
                   <section className={`lg:col-span-6 p-4 sm:p-5 rounded-2xl border space-y-3.5 min-w-0 ${ui.card}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className={`p-0.5 rounded-lg inline-flex gap-0.5 ${ui.inset}`}>
                         {[
                           { id: 'kakao', label: '카톡 공지' },
-                          { id: 'actions', label: `액션 테이블 (${sttResult.actionItems.length})` },
+                          { id: 'card', label: '브리핑 카드' },
+                          { id: 'actions', label: `액션 (${sttResult.actionItems.length})` },
                           { id: 'jubo', label: '주보 2줄' }
                         ].map((m) => (
                           <button key={m.id} type="button" onClick={() => setSummaryViewMode(m.id)} className={`h-7 px-2.5 rounded-md text-[11px] font-bold cursor-pointer ${summaryViewMode === m.id ? ui.primaryBtn : ui.textSub}`}>
@@ -2117,6 +2732,55 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                       </div>
                       <button type="button" onClick={insertLiveDataTeacherNotice} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>출결·주보 자동채움</button>
                     </div>
+
+                    {/* 원클릭 교사 공지 프리셋 칩 */}
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`text-[10.5px] font-bold ${ui.textMuted}`}>빠른 작성:</span>
+                      {[
+                        { id: 'weekly', label: '주일예배 브리핑' },
+                        { id: 'care', label: '긴급 심방 요청' },
+                        { id: 'event', label: '행사 준비 점검' },
+                        { id: 'prayer', label: '교사 기도회' }
+                      ].map((tp) => (
+                        <button
+                          key={tp.id}
+                          type="button"
+                          onClick={() => applyTeacherNoticeTemplate(tp.id)}
+                          className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${ui.ghostBtn}`}
+                        >
+                          + {tp.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {summaryViewMode === 'card' && (
+                      <div className={`rounded-2xl border overflow-hidden ${isDark ? 'bg-[#10141F] border-slate-700' : 'bg-[#FFFDF9] border-[#E6DCD0]'}`}>
+                        <div className="px-4 py-3.5 bg-gradient-to-r from-[#292524] to-[#44403C] text-white flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-mono tracking-wider text-[#F7C3B0] font-bold">HAESUNG TEACHER BRIEFING</div>
+                            <div className="text-[14.5px] font-black mt-0.5">해성유치부 주일 교사 브리핑</div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-lg bg-white/15 text-[11px] font-mono font-black shrink-0">
+                            {nextSunday.daysLeft === 0 ? '오늘 주일' : `주일 D-${nextSunday.daysLeft}`}
+                          </span>
+                        </div>
+                        <div className="p-4 space-y-3 text-[12px]">
+                          <div className="grid grid-cols-2 gap-2">
+                            <div className={`p-2.5 rounded-xl border ${ui.inset}`}>
+                              <div className={`text-[10px] font-bold ${ui.textMuted}`}>금주 공과 · 말씀</div>
+                              <div className="font-black mt-0.5 truncate">{activeLesson?.title || telemetry.jubo.sermonTitle || '미입력'}</div>
+                            </div>
+                            <div className={`p-2.5 rounded-xl border ${ui.inset}`}>
+                              <div className={`text-[10px] font-bold ${ui.textMuted}`}>심방 필요 · 생일</div>
+                              <div className="font-black mt-0.5">심방 {telemetry.careStudents.length}명 · 생일 {telemetry.monthBirthdays.length}명</div>
+                            </div>
+                          </div>
+                          <div className={`p-3 rounded-xl border whitespace-pre-line leading-relaxed max-h-[210px] overflow-y-auto ${ui.inset}`}>
+                            {sttResult.kakaoNotice.trim() || '상단 [빠른 작성] 칩을 누르거나 좌측에서 녹음·요약하면 교사 브리핑 카드가 자동 완성됩니다.'}
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {summaryViewMode === 'kakao' && (
                       <textarea
@@ -2186,17 +2850,30 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                       </div>
                     )}
 
-                    {/* 통합 연동 바 */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {/* 통합 발송·연동 바 */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                       <button
                         type="button"
                         disabled={!sttResult.kakaoNotice.trim()}
                         onClick={async () => {
                           try { await navigator.clipboard.writeText(sttResult.kakaoNotice); showToast('교사 공지문 복사 완료'); } catch (_) {}
                         }}
-                        className={`h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.primaryBtn}`}
+                        className="h-9 rounded-lg bg-[#FEE500] hover:bg-amber-300 text-[#191919] text-[11.5px] font-black inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
                       >
                         <Copy className="w-3.5 h-3.5" /> 카톡 복사
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!sttResult.kakaoNotice.trim()}
+                        onClick={async () => {
+                          if (navigator.share) {
+                            try { await navigator.share({ title: '해성유치부 교사 공지', text: sttResult.kakaoNotice }); return; } catch (_) {}
+                          }
+                          try { await navigator.clipboard.writeText(sttResult.kakaoNotice); showToast('공유할 공지문이 복사되었습니다.'); } catch (_) {}
+                        }}
+                        className={`h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.primaryBtn}`}
+                      >
+                        <Share2 className="w-3.5 h-3.5" /> 바로 공유
                       </button>
                       <button
                         type="button"
@@ -2204,15 +2881,15 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                         onClick={pushSttActionsToJiraEvent}
                         className={`h-9 rounded-lg text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.ghostBtn}`}
                       >
-                        <ListChecks className="w-3.5 h-3.5" /> 행사 Jira 전송
+                        <ListChecks className="w-3.5 h-3.5" /> 행사 Jira
                       </button>
                       <button
                         type="button"
                         disabled={!sttResult.kakaoNotice.trim()}
-                        onClick={() => { setParentExtraNote(sttResult.kakaoNotice); setCommTab('parent'); showToast('부모안내 추가 문구로 연결 완료'); }}
-                        className={`col-span-2 sm:col-span-1 h-9 rounded-lg text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.softBtn}`}
+                        onClick={() => { setParentExtraNote(sttResult.kakaoNotice); setCommTab('parent'); showToast('학부모 알림장으로 연결 완료'); }}
+                        className={`h-9 rounded-lg text-[11.5px] font-bold border inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 ${ui.ghostBtn}`}
                       >
-                        <Send className="w-3.5 h-3.5" /> 부모안내 연동
+                        <Send className="w-3.5 h-3.5" /> 알림장 연동
                       </button>
                     </div>
 
@@ -2243,45 +2920,11 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 </div>
               )}
 
-              {/* --- 3-B. 부모안내 자동작성 --- */}
+              {/* --- 3-B. 학부모 알림장 카드 스튜디오 Pro (고도화 개별 페이지 통합) --- */}
               {commTab === 'parent' && (
-                <section className={`p-4 sm:p-5 rounded-2xl border space-y-3.5 max-w-[840px] ${ui.card}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-[15px] font-black">부모안내 가정통신문 자동 작성</h2>
-                    <div className="flex items-center gap-1.5 overflow-x-auto hp4-no-scroll">
-                      {[
-                        { id: 'weekly', label: '주간 안내' },
-                        { id: 'birthday', label: '생일 축하' },
-                        { id: 'welcome', label: '새친구 환영' },
-                        { id: 'care', label: '결석 안부' }
-                      ].map((pr) => (
-                        <button key={pr.id} type="button" onClick={() => setParentPreset(pr.id)} className={`h-8 px-3 rounded-lg text-[11.5px] font-bold border whitespace-nowrap cursor-pointer ${parentPreset === pr.id ? ui.primaryBtn + ' border-transparent' : ui.ghostBtn}`}>
-                          {pr.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <input type="text" value={parentExtraNote} onChange={(e) => setParentExtraNote(e.target.value)} placeholder="추가 안내 문구 (선택)" className={`w-full h-9 px-3 rounded-xl text-[12px] border outline-none ${ui.input}`} />
-                  <textarea rows={12} value={parentNoticeText} onChange={(e) => setParentNoticeText(e.target.value)} className={`w-full p-3.5 rounded-xl text-[12.5px] leading-relaxed border outline-none resize-y ${ui.input}`} />
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={isPolishingParent}
-                      onClick={async () => {
-                        setIsPolishingParent(true);
-                        try { setParentNoticeText(await polishNoticeTextWithGemini(geminiApiKey, parentNoticeText, '따뜻하고 정중한 유치부 학부모 가정통신문')); showToast('AI 문장 다듬기 완료'); }
-                        catch (err) { showToast(err.message); }
-                        finally { setIsPolishingParent(false); }
-                      }}
-                      className={`h-9 px-3.5 rounded-xl text-[12px] font-bold border inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.ghostBtn}`}
-                    >
-                      {isPolishingParent ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5" />} AI 다듬기
-                    </button>
-                    <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(parentNoticeText); showToast('부모안내문 복사 완료'); } catch (_) {} }} className={`h-9 px-4 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.primaryBtn}`}>
-                      <Copy className="w-3.5 h-3.5" /> 카톡 복사
-                    </button>
-                  </div>
-                </section>
+                <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">학부모 알림장 카드 스튜디오 불러오는 중...</div>}>
+                  <HaesungParentReport embedded={true} isDarkMode={isDark} onToast={showToast} />
+                </Suspense>
               )}
 
               {/* --- 3-C. 정밀 ISO QR 허브 (중복 제거 · 임시링크 진단 · 인라인 수정 · 스캔 테스트) --- */}
@@ -2712,37 +3355,73 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
           {/* ================================================================= */}
           {activeTab === 'events' && (
             <div className="space-y-4 antialiased">
-              {/* 1. 상단 글로벌 능동 리스크 레이더 (고대비 선명도 업그레이드) */}
-              {globalEventRisks.length > 0 && (
-                <section className={`p-3 sm:p-4 rounded-2xl border space-y-2.5 ${isDark ? 'bg-rose-950/35 border-rose-500/40' : 'bg-rose-50 border-rose-200/90'}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className={`flex items-center gap-1.5 text-[13px] font-black tracking-tight ${isDark ? 'text-rose-300' : 'text-rose-700'}`}>
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                      <span>능동 대처 경보 레이더 ({globalEventRisks.length}건)</span>
-                    </div>
-                    <span className={`text-[11px] font-semibold ${isDark ? 'text-rose-200/80' : 'text-rose-700/80'}`}>항목 클릭 시 해당 행사 이슈로 바로 이동</span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {globalEventRisks.slice(0, 6).map((rk) => (
+              {/* 1. 상단 행사 점검 요약 (미니멀 SaaS 리스크 보드) */}
+              {globalEventRisks.length > 0 && (() => {
+                const critCount = globalEventRisks.filter((r) => r.level === 'critical').length;
+                const warnCount = globalEventRisks.length - critCount;
+                return (
+                  <section className={`rounded-2xl border overflow-hidden ${ui.card}`}>
+                    <div className="px-4 py-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-1.5 text-[12.5px] font-black tracking-tight">
+                          <ShieldAlert className={`w-4 h-4 shrink-0 ${critCount > 0 ? 'text-rose-500' : 'text-amber-500'}`} />
+                          <span>행사 점검 요약</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                          {critCount > 0 && (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${isDark ? 'bg-rose-500/15 text-rose-300' : 'bg-rose-50 text-rose-700'}`}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              긴급 {critCount}
+                            </span>
+                          )}
+                          {warnCount > 0 && (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${isDark ? 'bg-amber-500/15 text-amber-300' : 'bg-amber-50 text-amber-800'}`}>
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                              주의 {warnCount}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                       <button
-                        key={rk.id}
                         type="button"
-                        onClick={() => handleSelectEventCard(rk.eventId, 'issues')}
-                        className={`px-2.5 py-1.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                          rk.level === 'critical'
-                            ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-600 shadow-xs'
-                            : isDark
-                            ? 'bg-[#161B26] border-amber-400/50 text-amber-200 hover:bg-[#1E2534]'
-                            : 'bg-white border-amber-300 text-amber-900 hover:bg-amber-50 shadow-2xs'
-                        }`}
+                        onClick={() => setRiskPanelOpen((v) => !v)}
+                        className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer shrink-0 ${ui.softBtn}`}
                       >
-                        <span className="font-black">[{rk.eventTitle}]</span>
-                        <span>{rk.text}</span>
+                        {riskPanelOpen ? '접기' : `펼치기 (${globalEventRisks.length})`}
                       </button>
-                    ))}
-                  </div>
-                </section>
-              )}
+                    </div>
+
+                    {riskPanelOpen && (
+                      <div className={`border-t ${ui.border} grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px ${isDark ? 'divide-[#232A38] bg-[#232A38]' : 'divide-slate-100 bg-slate-100'}`}>
+                        {globalEventRisks.slice(0, 6).map((rk) => {
+                          const isCrit = rk.level === 'critical';
+                          return (
+                            <button
+                              key={rk.id}
+                              type="button"
+                              onClick={() => handleSelectEventCard(rk.eventId, 'issues')}
+                              className={`w-full px-4 py-2.5 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer group ${
+                                isDark ? 'bg-[#131720] hover:bg-[#19202E]' : 'bg-white hover:bg-[#F8FAFC]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isCrit ? 'bg-rose-500' : 'bg-amber-500'}`} />
+                                <div className="min-w-0 flex flex-col sm:flex-row sm:items-center sm:gap-2">
+                                  <span className="text-[12px] font-black truncate">{rk.eventTitle}</span>
+                                  <span className={`text-[11.5px] font-medium truncate ${isCrit ? (isDark ? 'text-rose-300' : 'text-rose-600') : ui.textSub}`}>
+                                    {rk.text}
+                                  </span>
+                                </div>
+                              </div>
+                              <ChevronRight className={`w-3.5 h-3.5 shrink-0 transition-transform group-hover:translate-x-0.5 ${ui.textMuted}`} />
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </section>
+                );
+              })()}
 
               {/* 2. 상단 컨트롤 바: 뷰 스위처 + 담당 교사 필터 + 선생님 알림함 + 자동 파싱 */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

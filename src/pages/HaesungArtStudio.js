@@ -10,6 +10,7 @@ import {
   Download,
   Image as ImageIcon,
   Loader2,
+  Monitor,
   Plus,
   Printer,
   Send,
@@ -38,6 +39,8 @@ import {
 
 const CURRICULUM_KEY = 'haesung_curriculum_lessons_v3';
 const STUDIO_GALLERY_KEY = 'haesung_art_studio_gallery_v1';
+const WORSHIP_CUES_KEY = 'haesung_worship_live_cues_v4';
+const WORSHIP_BC_NAME = 'haesung_worship_live_bc_v4';
 
 const TEMPLATES = [
   { id: 'ppt', label: '예배 PPT 타이틀', ratioLabel: '16:9', w: 1600, h: 900, juboSlot: 'hero_art' },
@@ -564,6 +567,34 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
     notify(slotKey === 'hero_art' ? '주보 표지 일러스트로 전송 완료' : '주보 색칠도안으로 전송 완료');
   };
 
+  const handleSendToWorshipLive = (overrideDataUrl = '', overrideTitle = '') => {
+    let dataUrl = overrideDataUrl;
+    if (!dataUrl) {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    }
+    const label = (overrideTitle || titleText.trim() || activeTemplate.label).slice(0, 28);
+    const ts = Date.now();
+    const newCue = {
+      id: `cue_art_${ts}`,
+      type: 'image',
+      title: `[작화] ${label}`,
+      slides: [{ id: `sart_${ts}`, header: '', text: '', sub: '', image: dataUrl }]
+    };
+    const existing = loadJsonSafe(WORSHIP_CUES_KEY, []);
+    const nextCues = Array.isArray(existing) ? [...existing, newCue] : [newCue];
+    saveJsonSafe(WORSHIP_CUES_KEY, nextCues);
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel(WORSHIP_BC_NAME);
+        bc.postMessage({ type: 'ADD_ART_CUE', cue: newCue });
+        bc.close();
+      }
+    } catch (_) {}
+    notify(`[${label}] 예배 자막·송출 큐시트로 전송 완료!`);
+  };
+
   const handlePrintCanvas = () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -891,6 +922,9 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
               <button type="button" onClick={() => handleSendToJubo(activeTemplate.juboSlot)} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnGhost}`}>
                 <Send className="w-3.5 h-3.5" /> 주보 전송
               </button>
+              <button type="button" onClick={() => handleSendToWorshipLive()} className="h-8 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black inline-flex items-center gap-1 cursor-pointer">
+                <Monitor className="w-3.5 h-3.5" /> 송출창 전송
+              </button>
               <button type="button" onClick={handleDownloadPng} className={`h-8 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnPrimary}`}>
                 <Download className="w-3.5 h-3.5" /> PNG 저장
               </button>
@@ -940,9 +974,19 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
                       <span className={`text-[10px] font-mono ${ui.muted}`}>{item.templateLabel}</span>
                       <div className="flex items-center gap-1">
                         {galleryThumbs[item.id] && (
-                          <a href={galleryThumbs[item.id]} download={`${item.title}.png`} className="p-1 opacity-70 hover:opacity-100">
-                            <Download className="w-3 h-3" />
-                          </a>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSendToWorshipLive(galleryThumbs[item.id], item.title)}
+                              title="예배 자막·송출로 전송"
+                              className="p-1 text-amber-600 dark:text-amber-400 hover:opacity-80 cursor-pointer"
+                            >
+                              <Monitor className="w-3 h-3" />
+                            </button>
+                            <a href={galleryThumbs[item.id]} download={`${item.title}.png`} className="p-1 opacity-70 hover:opacity-100">
+                              <Download className="w-3 h-3" />
+                            </a>
+                          </>
                         )}
                         <button
                           type="button"

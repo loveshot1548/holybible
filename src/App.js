@@ -100,6 +100,8 @@ const ChristmasMobileInvite = lazy(() => import('./pages/ChristmasMobileInvite')
 const HaesungAdminHub = lazy(() => import('./pages/HaesungAdminHub'));
 const HaesungLounge = lazy(() => import('./pages/HaesungLounge'));
 const HaesungCurriculum = lazy(() => import('./pages/HaesungCurriculum'));
+const HaesungWorshipLive = lazy(() => import('./pages/HaesungWorshipLive'));
+const HaesungParentReport = lazy(() => import('./pages/HaesungParentReport'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
   try {
@@ -3574,6 +3576,30 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             />
           </Suspense>
         );
+
+      case 'haesungWorshipLive':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">예배 자막·송출 스튜디오 로딩 중...</div>}>
+            <HaesungWorshipLive
+              viewMode="console"
+              isDarkMode={isDarkMode}
+              setIsSidebarOpen={setIsSidebarOpen}
+              onBack={() => setActiveScreen('haesungPlatform')}
+            />
+          </Suspense>
+        );
+
+      case 'haesungParentReport':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">학부모 알림장 카드 스튜디오 로딩 중...</div>}>
+            <HaesungParentReport
+              standalone={false}
+              isDarkMode={isDarkMode}
+              setIsSidebarOpen={setIsSidebarOpen}
+              onBack={() => setActiveScreen('haesungPlatform')}
+            />
+          </Suspense>
+        );
       
       
       case 'home':
@@ -4118,6 +4144,34 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     }
   };
 
+  // 방송실 듀얼 스크린(회중 프로젝터 · 무대 모니터 · 폰 리모컨) 단독 뷰
+  const worshipLiveMode =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('worship_live')
+      : null;
+
+  if (worshipLiveMode && ['audience', 'stage', 'remote'].includes(worshipLiveMode)) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-black text-white flex items-center justify-center text-sm">송출 화면 연결 중...</div>}>
+        <HaesungWorshipLive viewMode={worshipLiveMode} isDarkMode={true} />
+      </Suspense>
+    );
+  }
+
+  // 학부모용 단독 주간 알림장 카드 뷰 (예: https://도메인/?parent_card=pcard_...)
+  const parentCardSlug =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('parent_card')
+      : null;
+
+  if (parentCardSlug) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#FFFDF5] flex items-center justify-center text-amber-800 text-sm font-bold">해성유치부 알림장 카드를 여는 중...</div>}>
+        <HaesungParentReport standalone cardSlug={parentCardSlug} />
+      </Suspense>
+    );
+  }
+
   // 학부모·초청 가정용 단독 초대장 뷰 (예: https://도메인/?invite=christmas)
   const inviteSlug =
     typeof window !== 'undefined'
@@ -4221,6 +4275,8 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'christmasInvite',
               'haesungAdminHub',
               'haesungLounge',
+              'haesungWorshipLive',
+              'haesungParentReport',
               'reelsStudio',
               'interlinear',
               'mcheyne'

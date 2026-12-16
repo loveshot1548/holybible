@@ -253,7 +253,7 @@ async function copyTextSafe(text) {
   }
 }
 
-export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen, onToast }) {
+export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen, onToast, embedded = false }) {
   const [sysDark, setSysDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -317,6 +317,19 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
 
   const teachers = useMemo(() => loadTeachersFromAttendance(), []);
   const saveTimerRef = useRef(null);
+  const rootRef = useRef(null);
+
+  // iOS Safari 첫 진입 시 스크롤 잠김 방지 (마운트 직후 1px 리플로우)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const target = embedded ? rootRef.current?.closest('main') : rootRef.current;
+      if (target) {
+        target.scrollTop = 1;
+        target.scrollTop = 0;
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [embedded]);
 
   const notify = useCallback(
     (msg) => {
@@ -749,8 +762,13 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
 
   return (
     <div
-      style={{ colorScheme: isDark ? 'dark' : 'light' }}
-      className={`min-h-[100dvh] w-full max-w-full overflow-x-hidden pb-24 ${t.page} font-sans antialiased`}
+      ref={rootRef}
+      style={{ colorScheme: isDark ? 'dark' : 'light', WebkitOverflowScrolling: 'touch' }}
+      className={
+        embedded
+          ? `w-full max-w-full pb-20 touch-pan-y ${t.page} font-sans antialiased`
+          : `h-full min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y pb-24 ${t.page} font-sans antialiased`
+      }
     >
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -770,8 +788,8 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
         }
       `}</style>
 
-      {/* 1. 초슬림 1줄 헤더 */}
-      <header className={`no-print sticky top-0 z-30 h-12 border-b backdrop-blur-md px-3 sm:px-5 ${t.header}`}>
+      {/* 1. 초슬림 1줄 헤더 (포탈 내장 시 중복 고정 헤더 방지) */}
+      <header className={`no-print ${embedded ? 'relative' : 'sticky top-0 z-30'} h-12 border-b backdrop-blur-md px-3 sm:px-5 ${t.header}`}>
         <div className="max-w-[1200px] h-full mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {onBack && (
@@ -800,7 +818,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
             <button type="button" onClick={() => fetchFromCloud(false)} className={`w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer shrink-0 ${t.btnGhost}`} title="새로고침">
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
-            {typeof setActiveScreen === 'function' && (
+            {!embedded && typeof setActiveScreen === 'function' && (
               <>
                 <button type="button" onClick={() => setActiveScreen('juboStudio')} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0 ${t.btnGhost}`}>
                   <BookOpen className="w-3.5 h-3.5" />
