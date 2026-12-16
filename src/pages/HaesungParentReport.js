@@ -41,6 +41,12 @@ const LOCAL_CARD_PREFIX = 'haesung_parent_card_pub_v1_';
 const ATT_KEY = 'haesung_kindergarten_attendance_v2';
 const JUBO_KEY = 'haesung_jubo_studio_v1';
 const CURRICULUM_KEY = 'haesung_curriculum_lessons_v3';
+const REPLIES_LOCAL_KEY = 'haesung_parent_replies_v1';
+const SYNC_EVENT = 'haesung:attendance-updated';
+
+function stripJuboHighlightTags(str) {
+  return String(str || '').replace(/\[[rbopgy]:([^\]]+)\]/g, '$1').trim();
+}
 
 const CARD_THEMES = [
   {
@@ -360,14 +366,14 @@ function ParentPhotoCollage({ photos, layout, theme, onOpenLightbox }) {
               className={`relative p-1.5 pt-3 pb-2 bg-white shadow-sm border border-black/10 rounded-lg text-left cursor-pointer transition-transform active:scale-[0.98] overflow-hidden ${spanCls}`}
             >
               <span
-                className="absolute top-1 left-1/2 -translate-x-1/2 w-9 h-2 rounded-xs opacity-90 pointer-events-none"
+                className="absolute top-1 left-1/2 -translate-x-1/2 w-9 h-2 rounded-[2px] opacity-90 pointer-events-none"
                 style={{ background: tapes[idx % tapes.length] }}
               />
               <div className="w-full aspect-[4/3] overflow-hidden bg-slate-100 rounded-md">
                 <img src={p.url} alt={p.caption || ''} className="w-full h-full object-cover block" />
               </div>
               <div
-                className="mt-1.5 px-1.5 py-0.5 text-[10px] font-bold text-[#292524] truncate rounded-xs"
+                className="mt-1.5 px-1.5 py-0.5 text-[10px] font-bold text-[#292524] truncate rounded-[2px]"
                 style={{ background: p.caption ? notes[idx % notes.length] : 'transparent' }}
               >
                 {p.caption || (p.isPersonal ? '우리 아이 활동' : `예배 순간 #${idx + 1}`)}
@@ -1005,6 +1011,8 @@ export default function HaesungParentReport({
   const [newStudentPhone, setNewStudentPhone] = useState('');
   const [publishingId, setPublishingId] = useState('');
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [parentReplies, setParentReplies] = useState(() => loadJson(REPLIES_LOCAL_KEY, []));
+  const [showRepliesInbox, setShowRepliesInbox] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
   const commonPhotoRef = useRef(null);
@@ -1021,12 +1029,50 @@ export default function HaesungParentReport({
   );
 
   // 스튜디오 진입 시 만료된(다음 주일 오전 7시 경과) 이전 알림장 자동 파기
+  const fetchParentReplies = useCallback(async () => {
+    const localList = loadJson(REPLIES_LOCAL_KEY, []);
+    let merged = Array.isArray(localList) ? [...localList] : [];
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('haesung_invite_rsvps')
+          .select('id, invite_slug, child_name, message, created_at')
+          .like('invite_slug', 'pcard_%')
+          .order('created_at', { ascending: false })
+          .limit(40);
+        if (Array.isArray(data) && data.length > 0) {
+          const seen = new Set(data.map((r) => `${r.child_name}_${r.message}`));
+          merged = [...data, ...merged.filter((l) => !seen.has(`${l.child_name}_${l.message}`))];
+        }
+      } catch (_) {}
+    }
+    setParentReplies(merged);
+  }, []);
+
   useEffect(() => {
     if (standalone) return;
     cleanupExpiredParentCards().then((cnt) => {
       if (cnt > 0) notify(`보관 기간이 지난 이전 알림장 ${cnt}건 자동 정리 완료`);
     });
-  }, [standalone, notify]);
+    fetchParentReplies();
+    const onAttSync = () => {
+      const att = loadJson(ATT_KEY, null);
+      if (Array.isArray(att?.students) && att.students.length > 0) {
+        setStudents(
+          att.students
+            .filter((s) => !s.isGuest)
+            .map((s) => ({ id: s.id, name: s.name, className: s.className || '유치부', parentPhone: s.parentPhone || s.phone || '' }))
+        );
+      }
+      fetchParentReplies();
+    };
+    window.addEventListener(SYNC_EVENT, onAttSync);
+    window.addEventListener('storage', onAttSync);
+    return () => {
+      window.removeEventListener(SYNC_EVENT, onAttSync);
+      window.removeEventListener('storage', onAttSync);
+    };
+  }, [standalone, notify, fetchParentReplies]);
 
   useEffect(() => {
     if (!standalone) {
@@ -1058,6 +1104,15 @@ export default function HaesungParentReport({
         cardData={standaloneCard}
         isPreview={false}
         onSubmitParentReply={async (msg) => {
+          const entry = {
+            id: `rep_${Date.now()}`,
+            invite_slug: cardSlug,
+            child_name: standaloneCard.studentName || '학부모',
+            message: msg,
+            created_at: new Date().toISOString()
+          };
+          const prevLocal = loadJson(REPLIES_LOCAL_KEY, []);
+          saveJson(REPLIES_LOCAL_KEY, [entry, ...(Array.isArray(prevLocal) ? prevLocal : [])].slice(0, 60));
           if (supabase) {
             try {
               await supabase.from('haesung_invite_rsvps').insert([
@@ -1116,12 +1171,23 @@ export default function HaesungParentReport({
       nextPatch.memoryVerse = jubo.verseText || studio.memoryVerse;
     }
 
-    if (jubo?.newsText) {
-      const parsedNotices = String(jubo.newsText)
-        .split('\n')
-        .map((s) => s.replace(/^[-•*]\s*/, '').trim())
+    if (Array.isArray(jubo?.news) && jubo.news.length > 0) {
+      const parsedNotices = jubo.news
+        .map((s) => stripJuboHighlightTags(s).replace(/^[-•*]\s*/, '').replace(/\n+/g, ' ').trim())
         .filter(Boolean);
       if (parsedNotices.length > 0) nextPatch.notices = parsedNotices;
+    } else if (jubo?.newsText) {
+      const parsedNotices = String(jubo.newsText)
+        .split('\n')
+        .map((s) => stripJuboHighlightTags(s).replace(/^[-•*]\s*/, '').trim())
+        .filter(Boolean);
+      if (parsedNotices.length > 0) nextPatch.notices = parsedNotices;
+    }
+    if (!nextPatch.videos && (jubo?.songQrUrl || jubo?.verseQrUrl)) {
+      const jVids = [];
+      if (jubo.verseQrUrl && parseYoutubeId(jubo.verseQrUrl)) jVids.push({ id: `jv_c_${Date.now()}`, label: '이달의 암송 챈트', type: 'youtube', url: jubo.verseQrUrl });
+      if (jubo.songQrUrl && parseYoutubeId(jubo.songQrUrl)) jVids.push({ id: `jv_s_${Date.now()}`, label: jubo.themeSongTitle || '이달의 찬양·율동', type: 'youtube', url: jubo.songQrUrl });
+      if (jVids.length > 0) nextPatch.videos = jVids;
     }
 
     if (Array.isArray(att?.students) && att.students.length > 0) {
@@ -1265,7 +1331,7 @@ export default function HaesungParentReport({
         await navigator.share({ title: `해성유치부 ${student.name} 알림장`, text: shareMsg, url: cardUrl });
       } catch (_) {}
     } else if (mode === 'open') {
-      window.open(cardUrl, '_blank');
+      window.open(cardUrl, '_blank', 'noopener,noreferrer');
     } else {
       await copyText(shareMsg);
       notify(`${student.name} 학부모 카톡 안내 문구+링크 복사 완료!`);
@@ -1364,7 +1430,7 @@ export default function HaesungParentReport({
 
     setPublishingId('');
     if (mode === 'open') {
-      window.open(cardUrl, '_blank');
+      window.open(cardUrl, '_blank', 'noopener,noreferrer');
     } else if (mode === 'share' && navigator.share) {
       try { await navigator.share({ title: '해성유치부 주간 알림장', text: shareMsg, url: cardUrl }); } catch (_) {}
     } else {
@@ -1720,10 +1786,45 @@ export default function HaesungParentReport({
             <span className="text-[12.5px] font-black inline-flex items-center gap-1.5">
               <Users className="w-4 h-4 text-sky-500 shrink-0" /> 2단계 · 아이별 개별 사진·문구 & 발송
             </span>
-            <span className="text-[11px] font-mono font-bold text-[#1E4D32] dark:text-emerald-400 shrink-0">
-              {sentCount}/{students.length} 완료
-            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => { setShowRepliesInbox((v) => !v); fetchParentReplies(); }}
+                className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                  showRepliesInbox ? ui.btnDark : ui.btnGhost
+                }`}
+              >
+                <MessageCircle className="w-3 h-3" /> 답장 {parentReplies.length}
+              </button>
+              <span className="text-[11px] font-mono font-bold text-[#1E4D32] dark:text-emerald-400">
+                {sentCount}/{students.length}
+              </span>
+            </div>
           </div>
+
+          {showRepliesInbox && (
+            <div className={`p-3 rounded-2xl border space-y-2 ${ui.card}`}>
+              <div className="flex items-center justify-between text-[11.5px] font-black">
+                <span className="inline-flex items-center gap-1.5"><MessageCircle className="w-3.5 h-3.5 text-emerald-500" /> 학부모님 답장 · 기도제목 ({parentReplies.length})</span>
+                <button type="button" onClick={fetchParentReplies} className={`text-[10.5px] font-bold cursor-pointer ${ui.muted}`}>새로고침</button>
+              </div>
+              {parentReplies.length > 0 ? (
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {parentReplies.map((r, i) => (
+                    <div key={r.id || i} className={`p-2.5 rounded-xl border text-[11.5px] space-y-0.5 ${ui.inset}`}>
+                      <div className="flex items-center justify-between text-[10.5px]">
+                        <span className="font-black">{r.child_name || '학부모'} 가정</span>
+                        <span className={`font-mono ${ui.muted}`}>{r.created_at ? String(r.created_at).slice(5, 10) : ''}</span>
+                      </div>
+                      <p className="leading-snug break-keep">{r.message}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className={`py-4 text-center text-[11px] ${ui.muted}`}>아직 도착한 학부모 답장이 없습니다.</div>
+              )}
+            </div>
+          )}
 
           {/* 반별 필터 + 원아 선택 그리드 */}
           <div className={`p-3 rounded-2xl border space-y-2.5 overflow-hidden ${ui.card}`}>

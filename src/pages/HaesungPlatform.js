@@ -22,7 +22,6 @@ import {
   Printer,
   Download,
   Upload,
-  Plus,
   Trash2,
   ExternalLink,
   RefreshCw,
@@ -34,14 +33,10 @@ import {
   Square,
   Play,
   Pause,
-  Video,
   FileText,
-  Paperclip,
-  Eye,
   Clock,
   Check,
   ChevronRight,
-  Link2,
   ListChecks,
   Volume2,
   Settings,
@@ -334,7 +329,7 @@ function ProAttendanceOfferingChart({ monthlyStats = [], overallRate = 0, isDark
             <span className={isDark ? 'text-slate-400' : 'text-[#78716C]'}>출석</span>
             <span className="font-mono font-black hp4-tabular">{activeRow?.avgStudent ?? 0}명</span>
             {prevRow && studentDelta !== 0 && (
-              <span className={`text-[10.5px] font-mono font-bold px-1.5 py-0.2 rounded-md ${studentDelta > 0 ? 'bg-[#ECFDF5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-[#FFF1F2] text-[#E11D48] dark:bg-rose-500/15 dark:text-rose-300'}`}>
+              <span className={`text-[10.5px] font-mono font-bold px-1.5 py-[1px] rounded-md ${studentDelta > 0 ? 'bg-[#ECFDF5] text-[#059669] dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-[#FFF1F2] text-[#E11D48] dark:bg-rose-500/15 dark:text-rose-300'}`}>
                 {studentDelta > 0 ? `▲ +${studentDelta}` : `▼ ${studentDelta}`}
               </span>
             )}
@@ -345,7 +340,7 @@ function ProAttendanceOfferingChart({ monthlyStats = [], overallRate = 0, isDark
             <span className={isDark ? 'text-slate-400' : 'text-[#78716C]'}>헌금</span>
             <span className="font-mono font-black hp4-tabular">{formatKRW(activeRow?.offering || 0)}</span>
             {prevRow && offeringDelta !== 0 && (
-              <span className={`text-[10.5px] font-mono font-bold px-1.5 py-0.2 rounded-md ${offeringDelta > 0 ? 'bg-[#EFF6FF] text-[#3B82F6] dark:bg-sky-500/15 dark:text-sky-300' : 'bg-[#FEF7E6] text-[#B47B2B] dark:bg-amber-500/15 dark:text-amber-300'}`}>
+              <span className={`text-[10.5px] font-mono font-bold px-1.5 py-[1px] rounded-md ${offeringDelta > 0 ? 'bg-[#EFF6FF] text-[#3B82F6] dark:bg-sky-500/15 dark:text-sky-300' : 'bg-[#FEF7E6] text-[#B47B2B] dark:bg-amber-500/15 dark:text-amber-300'}`}>
                 {offeringDelta > 0 ? `▲ +${formatKRW(offeringDelta)}` : `▼ ${formatKRW(offeringDelta)}`}
               </span>
             )}
@@ -772,6 +767,8 @@ export default function HaesungPlatform({
   const [juboData, setJuboData] = useState(() => loadJsonSafe(JUBO_KEY, null));
   const [juboModular, setJuboModular] = useState(() => loadJsonSafe(JUBO_MODULAR_KEY, null));
   const [sharedBirthdays, setSharedBirthdays] = useState(() => loadJsonSafe(SHARED_BIRTHDAYS_KEY, []));
+  const [liveLessonsV3, setLiveLessonsV3] = useState(() => loadJsonSafe('haesung_curriculum_lessons_v3', []));
+  const [liveArtGallery, setLiveArtGallery] = useState(() => loadJsonSafe('haesung_art_studio_gallery_v1', []));
   const [portal, setPortal] = useState(loadPortalState);
   const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '');
 
@@ -811,6 +808,8 @@ export default function HaesungPlatform({
     setJuboData(loadJsonSafe(JUBO_KEY, null));
     setJuboModular(loadJsonSafe(JUBO_MODULAR_KEY, null));
     setSharedBirthdays(loadJsonSafe(SHARED_BIRTHDAYS_KEY, []));
+    setLiveLessonsV3(loadJsonSafe('haesung_curriculum_lessons_v3', []));
+    setLiveArtGallery(loadJsonSafe('haesung_art_studio_gallery_v1', []));
   }, []);
 
   useEffect(() => {
@@ -2236,11 +2235,14 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
         });
       }
     });
-    portal.curriculum.forEach((c) => {
-      if (c.title.toLowerCase().includes(q) || c.verse.toLowerCase().includes(q) || c.lesson.toLowerCase().includes(q)) {
+    const searchableLessons = Array.isArray(liveLessonsV3) && liveLessonsV3.length > 0
+      ? liveLessonsV3.map((l) => ({ id: l.id, unit: l.unit_label || '', lesson: l.curriculum_term || '', title: l.title || '', verse: l.scripture_ref || '' }))
+      : portal.curriculum;
+    searchableLessons.forEach((c) => {
+      if (String(c.title).toLowerCase().includes(q) || String(c.verse).toLowerCase().includes(q) || String(c.unit).toLowerCase().includes(q)) {
         list.push({
           type: '공과',
-          title: `${c.unit} ${c.lesson} · ${c.title}`,
+          title: `${c.unit} · ${c.title}`.replace(/^ · /, ''),
           sub: c.verse,
           action: () => { setSelectedLessonId(c.id); setActiveTab('curriculum'); }
         });
@@ -2257,7 +2259,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
       }
     });
     return list.slice(0, 12);
-  }, [globalSearch, telemetry.studentRows, telemetry.teacherRows, portal.curriculum, portal.events]);
+  }, [globalSearch, telemetry.studentRows, telemetry.teacherRows, liveLessonsV3, portal.curriculum, portal.events]);
 
   const handleExportPortalBackup = () => {
     const blob = new Blob([JSON.stringify({ version: 4, exportedAt: new Date().toISOString(), portal }, null, 2)], { type: 'application/json;charset=utf-8;' });
@@ -2317,9 +2319,12 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
     ghostBtn: isDark ? 'bg-[#141925] hover:bg-[#1C2230] text-[#E2E8F0] border-[#2B3345]' : 'bg-white hover:bg-[#F7F4EF] text-[#3D3733] border-[#DDD5CA]'
   };
 
+  const latestLiveLesson = Array.isArray(liveLessonsV3) && liveLessonsV3.length > 0 ? liveLessonsV3[0] : null;
+  const totalLiveArtCount = (Array.isArray(liveArtGallery) ? liveArtGallery.length : 0) + portal.gallery.length;
+  const liveLessonVidCount = latestLiveLesson ? (latestLiveLesson.videos || []).filter((v) => v?.url).length : activeLesson?.videos?.length || 0;
   const pipelineSteps = [
-    { step: '01', label: '공과 · 영상', status: activeLesson ? `${activeLesson.lesson || '등록'} · 영상 ${activeLesson.videos.length}` : '공과 미등록', ready: Boolean(activeLesson?.videos?.length), onClick: () => setActiveTab('curriculum') },
-    { step: '02', label: '시각자료 · 작화', status: portal.gallery.length ? `갤러리 ${portal.gallery.length}장` : '작화 생성', ready: portal.gallery.length > 0, onClick: () => setActiveTab('art') },
+    { step: '01', label: '공과 · 영상', status: latestLiveLesson ? `${latestLiveLesson.unit_label || '등록'} · 영상 ${liveLessonVidCount}` : activeLesson ? `${activeLesson.lesson || '등록'} · 영상 ${liveLessonVidCount}` : '공과 미등록', ready: Boolean(latestLiveLesson || activeLesson?.videos?.length), onClick: () => setActiveTab('curriculum') },
+    { step: '02', label: '시각자료 · 작화', status: totalLiveArtCount > 0 ? `갤러리 ${totalLiveArtCount}장` : '작화 생성', ready: totalLiveArtCount > 0, onClick: () => setActiveTab('art') },
     { step: '03', label: '주보 스튜디오', status: telemetry.jubo.sermonTitle ? '설교 연동됨' : '미연동', ready: Boolean(telemetry.jubo.sermonTitle), onClick: () => goScreen('juboStudio') },
     { step: '04', label: '교사STT · QR', status: warnQrCount > 0 ? `QR 점검 ${warnQrCount}건` : `STT ${portal.sttHistory.length}건`, ready: warnQrCount === 0 && portal.sttHistory.length > 0, onClick: () => { setCommTab(warnQrCount > 0 ? 'qr' : 'teacherStt'); setActiveTab('comms'); } },
     { step: '05', label: '출결 · 달란트', status: telemetry.latestWeek ? `최근 ${telemetry.latestWeek.sP}명 (${telemetry.latestWeek.sRate}%)` : '출석부 열기', ready: Boolean(telemetry.latestWeek), onClick: () => goScreen('kindergartenAttendance') }

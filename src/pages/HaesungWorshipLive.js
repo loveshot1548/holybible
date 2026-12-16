@@ -46,6 +46,12 @@ const HAESUNG_WORDMARK_KO_HD = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAC/
 
 const LIVE_STATE_KEY = 'haesung_worship_live_state_v4';
 const CUES_STORAGE_KEY = 'haesung_worship_live_cues_v4';
+const ALERT_PRESETS_KEY = 'haesung_worship_live_alert_presets_v1';
+const DEFAULT_ALERT_PRESETS = [
+  '차량 이동 부탁드립니다 (차량번호)',
+  '보호자님 유아실로 잠시 와주세요',
+  '예배 시작 1분 전입니다'
+];
 const BROADCAST_NAME = 'haesung_worship_live_bc_v4';
 const REALTIME_CHANNEL = 'haesung_worship_live_rt_v4';
 
@@ -819,7 +825,7 @@ function AuxPaneContent({ source, juboData, inviteData, waiting, activeNoticeIdx
         )}
         <div className={`flex items-center justify-between pt-2 border-t ${isLight ? 'border-amber-200/70' : 'border-white/10'}`}>
           <img src={HAESUNG_WORDMARK_KO_HD} alt="해성교회" className={`${isMini ? 'h-3' : 'h-6'} object-contain ${isLight ? '' : 'brightness-0 invert opacity-80'}`} />
-          <span className={`${isMini ? 'text-[8px]' : 'text-[12px]'} opacity-60`}>{juboData?.songTitle || '해성교회 주보'}</span>
+          <span className={`${isMini ? 'text-[8px]' : 'text-[12px]'} opacity-60`}>{juboData?.themeSongTitle || juboData?.songFooter || juboData?.songTitle || '해성교회 주보'}</span>
         </div>
       </div>
     );
@@ -960,45 +966,91 @@ function ProjectionCanvas({
     return <div className="w-full h-full bg-black" />;
   }
 
-  if (liveState.mode === 'logo') {
-    return (
-      <div style={computeBgCss(st)} className="w-full h-full relative flex flex-col items-center justify-center p-6 overflow-hidden select-none">
-        <SparkleEffectOverlay effect={st.bgEffect} color={st.bgEffectColor} intensity={st.bgEffectIntensity} />
-        {st.kidsFrame && <KidsFairyFrame accentColor={st.accentColor} isLight={isLightTheme} isMini={isMini} />}
-        {!isLightTheme && <div className="absolute inset-0 bg-black/40" />}
-        <img
-          src={HAESUNG_WORDMARK_KO_HD}
-          alt="해성교회 공식 로고"
-          className={`relative z-10 ${isMini ? 'max-h-10' : 'max-h-28 sm:max-h-36'} max-w-[75%] object-contain ${isLightTheme ? 'drop-shadow-sm' : 'brightness-0 invert drop-shadow-2xl'}`}
-        />
-      </div>
-    );
-  }
-
-  if (liveState.mode === 'waiting') {
-    if (wt.mode === 'alternate') {
-      const showPromo = waitingPhase === 'promo' && Boolean(wt.promoVideoUrl);
+  const renderModeOrSplitStage = () => {
+    if (liveState.mode === 'logo') {
       return (
-        <div className="w-full h-full bg-black overflow-hidden">
-          {showPromo ? (
-            <video src={wt.promoVideoUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
-          ) : (
-            <AuxPaneContent source="notice" juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
-          )}
+        <div style={computeBgCss(st)} className="w-full h-full relative flex flex-col items-center justify-center p-6 overflow-hidden select-none">
+          <SparkleEffectOverlay effect={st.bgEffect} color={st.bgEffectColor} intensity={st.bgEffectIntensity} />
+          {st.kidsFrame && <KidsFairyFrame accentColor={st.accentColor} isLight={isLightTheme} isMini={isMini} />}
+          {!isLightTheme && <div className="absolute inset-0 bg-black/40" />}
+          <img
+            src={HAESUNG_WORDMARK_KO_HD}
+            alt="해성교회 공식 로고"
+            className={`relative z-10 ${isMini ? 'max-h-10' : 'max-h-28 sm:max-h-36'} max-w-[75%] object-contain ${isLightTheme ? 'drop-shadow-sm' : 'brightness-0 invert drop-shadow-2xl'}`}
+          />
         </div>
       );
     }
-    return (
-      <div className="w-full h-full grid grid-cols-12 bg-black overflow-hidden">
-        <div className="col-span-7 h-full overflow-hidden border-r border-white/10">
-          <AuxPaneContent source={wt.promoVideoUrl ? 'promo' : 'logo'} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+
+    if (liveState.mode === 'waiting') {
+      if (wt.mode === 'alternate') {
+        const showPromo = waitingPhase === 'promo' && Boolean(wt.promoVideoUrl);
+        return (
+          <div className="w-full h-full bg-black overflow-hidden">
+            {showPromo ? (
+              <video src={wt.promoVideoUrl} autoPlay loop muted playsInline className="w-full h-full object-cover" />
+            ) : (
+              <AuxPaneContent source="notice" juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+            )}
+          </div>
+        );
+      }
+      return (
+        <div className="w-full h-full grid grid-cols-12 bg-black overflow-hidden">
+          <div className="col-span-7 h-full overflow-hidden border-r border-white/10">
+            <AuxPaneContent source={wt.promoVideoUrl ? 'promo' : 'logo'} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
+          <div className="col-span-5 h-full overflow-hidden">
+            <AuxPaneContent source="notice" juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
         </div>
-        <div className="col-span-5 h-full overflow-hidden">
-          <AuxPaneContent source="notice" juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+      );
+    }
+
+    if (ly.splitMode === 'lr') {
+      const r = Math.max(25, Math.min(75, Number(ly.splitRatio) || 50));
+      return (
+        <div className="w-full h-full flex overflow-hidden bg-black">
+          <div style={{ width: `${r}%` }} className="h-full overflow-hidden border-r border-white/10">{renderMainPane()}</div>
+          <div style={{ width: `${100 - r}%` }} className="h-full overflow-hidden">
+            <AuxPaneContent source={ly.auxSource} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
         </div>
-      </div>
-    );
-  }
+      );
+    }
+
+    if (ly.splitMode === 'tb') {
+      const r = Math.max(25, Math.min(75, Number(ly.splitRatio) || 50));
+      return (
+        <div className="w-full h-full flex flex-col overflow-hidden bg-black">
+          <div style={{ height: `${r}%` }} className="w-full overflow-hidden border-b border-white/10">{renderMainPane()}</div>
+          <div style={{ height: `${100 - r}%` }} className="w-full overflow-hidden">
+            <AuxPaneContent source={ly.auxSource} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
+        </div>
+      );
+    }
+
+    if (ly.splitMode === 'cross') {
+      const r = Math.max(30, Math.min(70, Number(ly.splitRatio) || 50));
+      return (
+        <div className="w-full h-full grid overflow-hidden bg-black" style={{ gridTemplateColumns: `${r}% ${100 - r}%`, gridTemplateRows: `${r}% ${100 - r}%` }}>
+          <div className="overflow-hidden border-r border-b border-white/10">{renderMainPane()}</div>
+          <div className="overflow-hidden border-b border-white/10">
+            <AuxPaneContent source={ly.auxSource} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
+          <div className="overflow-hidden border-r border-white/10">
+            <AuxPaneContent source={ly.crossBottomLeft || 'notice'} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
+          <div className="overflow-hidden">
+            <AuxPaneContent source={ly.crossBottomRight || 'logo'} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
+          </div>
+        </div>
+      );
+    }
+
+    return renderMainPane();
+  };
 
   const renderMainPane = () => {
     // [1] 소리 포함 본편 영상 슬라이드
@@ -1195,67 +1247,80 @@ function ProjectionCanvas({
     );
   };
 
-  if (ly.splitMode === 'lr') {
-    const r = Math.max(25, Math.min(75, Number(ly.splitRatio) || 50));
-    return (
-      <div className="w-full h-full flex overflow-hidden bg-black">
-        <div style={{ width: `${r}%` }} className="h-full overflow-hidden border-r border-white/10">{renderMainPane()}</div>
-        <div style={{ width: `${100 - r}%` }} className="h-full overflow-hidden">
-          <AuxPaneContent source={ly.auxSource} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
-        </div>
-      </div>
-    );
-  }
-
-  if (ly.splitMode === 'tb') {
-    const r = Math.max(25, Math.min(75, Number(ly.splitRatio) || 50));
-    return (
-      <div className="w-full h-full flex flex-col overflow-hidden bg-black">
-        <div style={{ height: `${r}%` }} className="w-full overflow-hidden border-b border-white/10">{renderMainPane()}</div>
-        <div style={{ height: `${100 - r}%` }} className="w-full overflow-hidden">
-          <AuxPaneContent source={ly.auxSource} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
-        </div>
-      </div>
-    );
-  }
-
-  if (ly.splitMode === 'cross') {
-    const r = Math.max(30, Math.min(70, Number(ly.splitRatio) || 50));
-    return (
-      <div className="w-full h-full grid overflow-hidden bg-black" style={{ gridTemplateColumns: `${r}% ${100 - r}%`, gridTemplateRows: `${r}% ${100 - r}%` }}>
-        <div className="overflow-hidden border-r border-b border-white/10">{renderMainPane()}</div>
-        <div className="overflow-hidden border-b border-white/10">
-          <AuxPaneContent source={ly.auxSource} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
-        </div>
-        <div className="overflow-hidden border-r border-white/10">
-          <AuxPaneContent source={ly.crossBottomLeft || 'notice'} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
-        </div>
-        <div className="overflow-hidden">
-          <AuxPaneContent source={ly.crossBottomRight || 'logo'} juboData={juboData} inviteData={inviteData} waiting={wt} activeNoticeIdx={activeNoticeIdx} countdownRemain={countdownRemain} isMini={isMini} isLight={isLightTheme} />
-        </div>
-      </div>
-    );
-  }
-
   const alertObj = liveState.alert;
-  const showAlert = Boolean(alertObj?.active && String(alertObj?.text || '').trim());
+  const alertMsg = String(alertObj?.text || '').trim();
+  const showAlert = Boolean(alertObj?.active && alertMsg);
+  const tickerSpeed = Math.max(8, Math.min(30, Number(alertObj?.speed) || 14));
 
   return (
     <div className="w-full h-full relative overflow-hidden">
-      {renderMainPane()}
+      {renderModeOrSplitStage()}
       {showAlert && (
         <div
-          className={`absolute inset-x-0 bottom-0 z-40 px-8 py-5 bg-[#0F172A]/92 border-t-4 border-amber-400 text-white flex items-center justify-between gap-6 shadow-2xl backdrop-blur-md`}
+          style={{
+            backgroundColor: isLightTheme ? 'rgba(255, 255, 255, 0.95)' : 'rgba(10, 14, 24, 0.94)',
+            color: isLightTheme ? '#18181B' : '#FFFFFF',
+            borderTop: `5px solid ${isLightTheme ? '#E11D48' : '#FBBF24'}`
+          }}
+          className="absolute inset-x-0 bottom-0 z-40 h-[92px] flex items-center shadow-2xl backdrop-blur-md overflow-hidden"
         >
-          <div className="flex items-center gap-4 min-w-0">
-            <span className="px-3.5 py-1.5 rounded-lg bg-amber-400 text-black text-[22px] font-black tracking-wide shrink-0">
-              안내
-            </span>
-            <span className="text-[34px] font-black tracking-tight truncate">
-              {alertObj.text}
-            </span>
+          <style>{`
+            @keyframes hwlBreakingTicker {
+              0% { transform: translateX(0%); }
+              100% { transform: translateX(-50%); }
+            }
+            .hwl-ticker-track {
+              display: inline-flex;
+              align-items: center;
+              white-space: nowrap;
+              will-change: transform;
+              animation: hwlBreakingTicker ${tickerSpeed}s linear infinite;
+            }
+          `}</style>
+
+          {/* 좌측 고정 긴급속보 배지 (배경 테마 능동 대응) */}
+          <div
+            style={{
+              backgroundColor: isLightTheme ? '#E11D48' : '#FBBF24',
+              color: isLightTheme ? '#FFFFFF' : '#111827'
+            }}
+            className="h-full px-7 flex items-center gap-2.5 shrink-0 z-10 shadow-lg"
+          >
+            <span
+              className="w-3.5 h-3.5 rounded-full animate-pulse"
+              style={{ backgroundColor: isLightTheme ? '#FEF08A' : '#DC2626' }}
+            />
+            <span className="text-[26px] font-black tracking-wider">긴급안내</span>
           </div>
-          <span className="text-[18px] font-mono text-amber-300/80 shrink-0">HAESUNG LIVE</span>
+
+          {/* 뉴스 속보형 무한 마키 스크롤 영역 */}
+          <div className="flex-1 min-w-0 overflow-hidden relative flex items-center h-full">
+            <div className="hwl-ticker-track">
+              {[0, 1, 2, 3].map((dup) => (
+                <span key={dup} className="inline-flex items-center text-[36px] font-black tracking-tight px-12">
+                  <span>{alertMsg}</span>
+                  <span
+                    className="mx-10 text-[24px] opacity-40"
+                    style={{ color: isLightTheme ? '#E11D48' : '#FBBF24' }}
+                  >
+                    ●
+                  </span>
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {/* 우측 고정 로고 뱃지 */}
+          <div
+            style={{
+              backgroundColor: isLightTheme ? 'rgba(248, 250, 252, 0.96)' : 'rgba(15, 23, 42, 0.96)',
+              color: isLightTheme ? '#64748B' : '#FCD34D',
+              borderLeft: `1px solid ${isLightTheme ? 'rgba(15,23,42,0.1)' : 'rgba(255,255,255,0.12)'}`
+            }}
+            className="h-full px-6 flex items-center text-[18px] font-mono font-black tracking-widest shrink-0 z-10"
+          >
+            HAESUNG LIVE
+          </div>
         </div>
       )}
     </div>
@@ -1346,6 +1411,9 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   const [karaokeSec, setKaraokeSec] = useState(4);
   const [pdfProgress, setPdfProgress] = useState(null); // { cur, total, name }
   const [alertText, setAlertText] = useState('');
+  const [alertSpeed, setAlertSpeed] = useState(14);
+  const [alertPresets, setAlertPresets] = useState(() => loadJson(ALERT_PRESETS_KEY, DEFAULT_ALERT_PRESETS));
+  const [newPresetInput, setNewPresetInput] = useState('');
   const [showAlertBar, setShowAlertBar] = useState(false);
   const [dragCueIdx, setDragCueIdx] = useState(-1);
   const [toast, setToast] = useState('');
@@ -1374,6 +1442,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   }, []);
 
   useEffect(() => { saveJson(CUES_STORAGE_KEY, cues); }, [cues]);
+  useEffect(() => { saveJson(ALERT_PRESETS_KEY, alertPresets); }, [alertPresets]);
 
   useEffect(() => {
     const syncClock = setInterval(() => setClockStr(new Date().toLocaleTimeString('ko-KR', { hour12: false })), 1000);
@@ -1588,7 +1657,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       if (nextActive && !txt.trim()) return notify('송출할 긴급 안내 문구를 먼저 입력해 주세요.');
       broadcastLiveState({
         ...liveState,
-        alert: { active: nextActive, text: txt.trim() }
+        alert: { active: nextActive, text: txt.trim(), speed: alertSpeed }
       });
       notify(nextActive ? '하단 긴급 안내 자막 송출 ON' : '긴급 안내 자막 해제');
     },
@@ -1697,9 +1766,15 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       } else if (cmd === 'jump_creed') jumpToCueByKeyword('사도신경');
       else if (cmd === 'jump_lords') jumpToCueByKeyword('주기도문');
       else if (cmd.startsWith('video_')) broadcastVideoCommand(cmd);
+      else if (cmd === 'remote_alert') {
+        const nextAct = Boolean(data.active);
+        const nextTxt = String(data.text || alertText || '').trim();
+        if (nextTxt) setAlertText(nextTxt);
+        toggleUrgentAlert(nextAct, nextTxt);
+      }
       else if (['black', 'clear', 'logo', 'waiting', 'live'].includes(cmd)) toggleLiveMode(cmd);
     },
-    [stepLiveSlide, stepKaraokeLine, goLiveByCueSlide, jumpToCueByKeyword, broadcastVideoCommand, toggleLiveMode]
+    [stepLiveSlide, stepKaraokeLine, goLiveByCueSlide, jumpToCueByKeyword, broadcastVideoCommand, toggleLiveMode, alertText, toggleUrgentAlert]
   );
 
   useEffect(() => {
@@ -1718,6 +1793,11 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       bcRef.current = bc;
     }
 
+    const refreshExternalRefs = () => {
+      setJuboData(loadJson(JUBO_DATA_KEY, null));
+      setInviteData(loadJson(INVITE_DATA_KEY, null));
+      setHanaLessons(loadJson(CURRICULUM_KEY, []));
+    };
     const onStorage = (e) => {
       if (e.key === LIVE_STATE_KEY && e.newValue) {
         try { setLiveState(JSON.parse(e.newValue)); } catch (_) {}
@@ -1726,9 +1806,12 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) setCues(parsed);
         } catch (_) {}
+      } else if (e.key === JUBO_DATA_KEY || e.key === INVITE_DATA_KEY || e.key === CURRICULUM_KEY) {
+        refreshExternalRefs();
       }
     };
     window.addEventListener('storage', onStorage);
+    window.addEventListener('haesung:attendance-updated', refreshExternalRefs);
 
     let ch = null;
     if (supabase) {
@@ -1743,6 +1826,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
 
     return () => {
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('haesung:attendance-updated', refreshExternalRefs);
       try { bcRef.current?.close(); } catch (_) {}
       if (ch && supabase) supabase.removeChannel(ch);
     };
@@ -1774,7 +1858,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       <div
         onClick={() => setAudioUnlocked(true)}
         onDoubleClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}
-        className="w-screen h-screen bg-black overflow-hidden relative"
+        className="w-screen h-[100dvh] bg-black overflow-hidden relative"
       >
         <style>{`@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gaegu:wght@700&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Jua&display=swap');`}</style>
         <ScaledProjectionStage aspect={liveState.style?.screenAspect || '16:9'}>
@@ -1812,7 +1896,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   if (viewMode === 'stage') {
     if (stageShowAudience) {
       return (
-        <div className="w-screen h-screen bg-black overflow-hidden relative">
+        <div className="w-screen h-[100dvh] bg-black overflow-hidden relative">
           <style>{`@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gaegu:wght@700&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Jua&display=swap');`}</style>
           <ScaledProjectionStage aspect={liveState.style?.screenAspect || '16:9'}>
             <ProjectionCanvas
@@ -1835,7 +1919,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       );
     }
     return (
-      <div className="w-screen h-screen bg-[#06070A] text-white flex flex-col p-6 sm:p-8 select-none overflow-hidden">
+      <div className="w-screen h-[100dvh] bg-[#06070A] text-white flex flex-col p-6 sm:p-8 select-none overflow-hidden">
         <div className="flex items-center justify-between pb-4 border-b border-white/10 gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="px-2.5 py-1 rounded bg-red-600 text-[11px] font-black tracking-widest shrink-0">STAGE</span>
@@ -1881,7 +1965,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
 
     return (
       <div className="h-[100dvh] w-full max-w-full bg-[#0A0C11] text-white flex flex-col overflow-hidden select-none">
-        <style>{`@import url('https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=Jua&display=swap'); .no-sb::-webkit-scrollbar{display:none;} .no-sb{-ms-overflow-style:none;scrollbar-width:none;}`}</style>
+        <style>{`@import url('https://fonts.googleapis.com/css2?family=Gaegu:wght@700&family=Jua&display=swap'); .no-sb::-webkit-scrollbar{display:none;} .no-sb{-ms-overflow-style:none;scrollbar-width:none;} @media (max-width: 767px) { input, select, textarea { font-size: 16px; } }`}</style>
 
         {/* 상단 미니 상태 바 */}
         <header className="shrink-0 h-11 px-3.5 border-b border-white/10 bg-[#111520] flex items-center justify-between gap-2">
@@ -1918,6 +2002,26 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               <button type="button" onClick={() => broadcastRemoteCommand('video_restart')} className="h-10 rounded-xl bg-white/15 active:scale-95 text-white text-[12px] font-bold cursor-pointer">처음부터</button>
             </div>
           )}
+
+          {/* 폰 리모컨 긴급 하단 속보 자막 즉시 송출/해제 */}
+          <div className="p-2 rounded-xl bg-white/[0.04] border border-amber-400/35 flex items-center gap-1.5">
+            <input
+              type="text"
+              value={alertText}
+              onChange={(e) => setAlertText(e.target.value)}
+              placeholder="긴급 속보 입력 (예: 차량 이동)"
+              className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-black/50 border border-white/15 text-[16px] sm:text-[12px] text-white outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => broadcastRemoteCommand('remote_alert', { active: !liveState.alert?.active, text: alertText.trim() || alertPresets[0] || '' })}
+              className={`h-8 px-3 rounded-lg text-[11.5px] font-black shrink-0 cursor-pointer ${
+                liveState.alert?.active ? 'bg-red-600 text-white' : 'bg-amber-400 text-black'
+              }`}
+            >
+              {liveState.alert?.active ? '속보 해제' : '속보 송출'}
+            </button>
+          </div>
 
           {/* 원탭 긴급·필수 대응 바 (사도신경 · 주기도문 · 멘트덕킹) */}
           <div className="grid grid-cols-3 gap-1.5">
@@ -2285,7 +2389,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
 
   return (
     <div className="h-full w-full max-w-full flex flex-col overflow-hidden bg-[#0A0C10] text-[#E5E7EB] font-sans antialiased">
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gaegu:wght@700&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Jua&display=swap'); .no-sb::-webkit-scrollbar{display:none;} .no-sb{-ms-overflow-style:none;scrollbar-width:none;}`}</style>
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gaegu:wght@700&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Jua&display=swap'); .no-sb::-webkit-scrollbar{display:none;} .no-sb{-ms-overflow-style:none;scrollbar-width:none;} @media (max-width: 767px) { input, select, textarea { font-size: 16px; } }`}</style>
 
       <audio
         ref={audioElRef}
@@ -2583,7 +2687,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="truncate">• {cue.title}</span>
                     {cueCustomized && (
-                      <span className="px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 text-[9.5px] font-black shrink-0">개별테마</span>
+                      <span className="px-1.5 py-[1px] rounded bg-amber-400/20 text-amber-300 text-[9.5px] font-black shrink-0">개별테마</span>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -2622,8 +2726,8 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                               disableMediaAutoplay
                             />
                           </ScaledProjectionStage>
-                          <span className="absolute top-1 left-1 px-1 py-0.2 rounded bg-black/75 text-[9px] font-mono font-bold text-white">{idx + 1}</span>
-                          {isLive && <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded bg-red-600 text-[8.5px] font-black text-white">ON AIR</span>}
+                          <span className="absolute top-1 left-1 px-1 py-[1px] rounded bg-black/75 text-[9px] font-mono font-bold text-white">{idx + 1}</span>
+                          {isLive && <span className="absolute top-1 right-1 px-1.5 py-[1px] rounded bg-red-600 text-[8.5px] font-black text-white">ON AIR</span>}
                           <div className="absolute bottom-1 right-1 flex gap-1 opacity-90 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
                             {!sl.image && !sl.videoType && (
                               <button type="button" onClick={() => setEditingSlide({ cueId: cue.id, slideIdx: idx, header: sl.header || '', text: sl.text || '', sub: sl.sub || '' })} className="p-1 rounded bg-black/80 text-amber-300 cursor-pointer"><Edit3 className="w-3 h-3" /></button>
@@ -2695,7 +2799,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               </button>
             </div>
 
-            {/* 긴급 하단 자막(차량 이동 · 보호자 호출) 컨트롤 바 */}
+            {/* 긴급 하단 속보 자막(차량 이동 · 보호자 호출 · 커스텀 멘트 추가) 컨트롤 바 */}
             {(showAlertBar || liveState.alert?.active) && (
               <div className="p-2.5 rounded-lg bg-[#181C26] border border-amber-400/50 space-y-2">
                 <div className="flex gap-1.5">
@@ -2704,7 +2808,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                     value={alertText}
                     onChange={(e) => setAlertText(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && toggleUrgentAlert(true)}
-                    placeholder="예: 차량 이동 부탁드립니다 (12가 3456) / 김하율 보호자님"
+                    placeholder="긴급 속보 문구 입력 (Enter로 즉시 송출)"
                     className="flex-1 min-w-0 h-8 px-2.5 rounded bg-[#080A0F] border border-[#2B3140] text-[11.5px] text-white outline-none focus:border-amber-400"
                   />
                   <button
@@ -2717,17 +2821,78 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                     {liveState.alert?.active ? '해제' : '송출'}
                   </button>
                 </div>
+
+                {/* 자주 쓰는 멘트 칩 (클릭 시 입력 · X로 삭제) */}
                 <div className="flex flex-wrap gap-1">
-                  {['차량 이동 부탁드립니다 (차량번호)', '보호자님 유아실로 잠시 와주세요', '예배 시작 1분 전입니다'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setAlertText(preset)}
-                      className="px-2 py-0.5 rounded bg-[#0E1117] border border-[#2B3140] text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                  {alertPresets.map((preset, pIdx) => (
+                    <span
+                      key={`${preset}_${pIdx}`}
+                      className="inline-flex items-center rounded bg-[#0E1117] border border-[#2B3140] text-[10px] text-slate-200 overflow-hidden"
                     >
-                      + {preset}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => setAlertText((prev) => (prev.trim() && prev !== preset ? `${prev.trim()}  ·  ${preset}` : preset))}
+                        className="px-2 py-0.5 hover:bg-white/10 cursor-pointer"
+                        title="클릭하여 문구 추가"
+                      >
+                        + {preset}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAlertPresets((prev) => prev.filter((_, i) => i !== pIdx))}
+                        className="px-1 py-0.5 text-slate-500 hover:text-red-400 cursor-pointer"
+                        title="프리셋 삭제"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </span>
                   ))}
+                </div>
+
+                {/* 새 긴급 멘트 프리셋 추가 + 속보 흐름 속도 조절 */}
+                <div className="flex items-center gap-1.5 pt-1 border-t border-[#262C3B]">
+                  <input
+                    type="text"
+                    value={newPresetInput}
+                    onChange={(e) => setNewPresetInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newPresetInput.trim()) {
+                        setAlertPresets((prev) => [...prev, newPresetInput.trim()]);
+                        setNewPresetInput('');
+                      }
+                    }}
+                    placeholder="자주 쓰는 멘트 추가 저장..."
+                    className="flex-1 min-w-0 h-7 px-2 rounded bg-[#080A0F] border border-[#2B3140] text-[10.5px] text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = newPresetInput.trim();
+                      if (!v) return;
+                      setAlertPresets((prev) => [...prev, v]);
+                      setNewPresetInput('');
+                      notify('긴급 멘트 프리셋 추가 완료');
+                    }}
+                    className="h-7 px-2 rounded bg-[#242B3B] hover:bg-[#313A4F] text-[10.5px] font-bold text-amber-300 shrink-0 cursor-pointer"
+                  >
+                    + 저장
+                  </button>
+                  <select
+                    value={alertSpeed}
+                    onChange={(e) => {
+                      const spd = Number(e.target.value);
+                      setAlertSpeed(spd);
+                      if (liveState.alert?.active) {
+                        broadcastLiveState({ ...liveState, alert: { ...liveState.alert, speed: spd } });
+                      }
+                    }}
+                    className="h-7 px-1.5 rounded bg-[#080A0F] border border-[#2B3140] text-[10px] text-slate-300 outline-none shrink-0"
+                    title="속보 흐름 속도"
+                  >
+                    <option value={10}>빠르게</option>
+                    <option value={14}>보통</option>
+                    <option value={22}>천천히</option>
+                  </select>
                 </div>
               </div>
             )}

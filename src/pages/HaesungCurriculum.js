@@ -15,6 +15,7 @@ import {
   Gamepad2,
   Heart,
   Loader2,
+  Monitor,
   Music,
   Pause,
   Pencil,
@@ -40,6 +41,8 @@ const JUBO_DATA_KEY = 'haesung_jubo_studio_v1';
 const ATT_KEY = 'haesung_kindergarten_attendance_v2';
 const SYNC_TABLE = 'haesung_curriculum_lessons';
 const SYNC_EVENT = 'haesung:attendance-updated';
+const WORSHIP_CUES_KEY = 'haesung_worship_live_cues_v4';
+const WORSHIP_BC_NAME = 'haesung_worship_live_bc_v4';
 
 const MATERIAL_CATEGORIES = [
   { id: 'common', label: '공통' },
@@ -514,20 +517,81 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
       const songVid =
         (activeLesson.videos || []).find((v) => v.type === 'song' && v.url) ||
         (activeLesson.videos || []).find((v) => v.url);
+      const chantVid = (activeLesson.videos || []).find((v) => v.type === 'story' && v.url);
+      const formattedDate = activeLesson.lesson_date ? `${activeLesson.lesson_date.replace(/-/g, '.')}.` : prev.dateStr;
+      const lessonMonth = activeLesson.lesson_date ? String(Number(activeLesson.lesson_date.slice(5, 7))) : prev.month;
       const merged = {
         ...prev,
+        dateStr: formattedDate,
+        month: lessonMonth || prev.month,
         sermonTitle: activeLesson.title,
         sermonVerse: activeLesson.scripture_ref,
+        chantVerse: activeLesson.scripture_ref || prev.chantVerse || '',
+        verseRef: activeLesson.scripture_ref || prev.verseRef || '',
         verseText: activeLesson.memory_verse || prev.verseText || '',
-        songTitle: activeLesson.theme_song || prev.songTitle || '',
+        themeSongTitle: activeLesson.theme_song ? `주제곡: ${activeLesson.theme_song}` : prev.themeSongTitle || '',
+        songFooter: activeLesson.theme_song ? `"${activeLesson.theme_song}"` : prev.songFooter || '',
         songQrUrl: songVid?.url || prev.songQrUrl || '',
-        dateStr: activeLesson.lesson_date ? activeLesson.lesson_date.replace(/-/g, '.') : prev.dateStr
+        verseQrUrl: chantVid?.url || prev.verseQrUrl || ''
       };
       localStorage.setItem(JUBO_DATA_KEY, JSON.stringify(merged));
       window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { source: 'curriculum-to-jubo' } }));
-      notify('주보 스튜디오에 반영되었습니다.');
+      notify('주보 스튜디오(설교·암송·주제곡·QR)에 반영되었습니다.');
     } catch (_) {
       notify('주보 전송 실패');
+    }
+  };
+
+  const handleSendToWorshipLive = () => {
+    if (!activeLesson) return;
+    try {
+      const ts = Date.now();
+      const slides = [
+        {
+          id: `hc_intro_${ts}`,
+          header: `${activeLesson.unit_label || '하나바이블 공과'} · ${activeLesson.scripture_ref || ''}`,
+          text: activeLesson.title,
+          sub: activeLesson.big_idea || ''
+        }
+      ];
+      (activeLesson.videos || [])
+        .filter((v) => v?.url && parseYoutubeId(v.url))
+        .forEach((v, idx) => {
+          slides.push({
+            id: `hc_vid_${ts}_${idx}`,
+            header: `${v.label || '공과 영상'} · ${activeLesson.title}`,
+            text: '',
+            sub: '',
+            videoType: 'youtube',
+            videoUrl: v.url
+          });
+        });
+      const matNames = (activeLesson.materials || []).map((m) => m?.name).filter(Boolean);
+      if (matNames.length > 0 || activeLesson.memory_verse) {
+        slides.push({
+          id: `hc_mat_${ts}`,
+          header: '오늘의 공과 준비물 · 암송 말씀',
+          text: activeLesson.memory_verse || '선생님과 함께 공과 활동을 시작해요!',
+          sub: activeLesson.scripture_ref || '',
+          materials: matNames
+        });
+      }
+      const newCue = {
+        id: `cue_hc_${ts}`,
+        type: 'title',
+        title: `[공과] ${activeLesson.unit_label || ''} ${activeLesson.title}`.trim().slice(0, 34),
+        slides
+      };
+      const existing = JSON.parse(localStorage.getItem(WORSHIP_CUES_KEY) || '[]');
+      localStorage.setItem(WORSHIP_CUES_KEY, JSON.stringify(Array.isArray(existing) ? [...existing, newCue] : [newCue]));
+      if (typeof BroadcastChannel !== 'undefined') {
+        const bc = new BroadcastChannel(WORSHIP_BC_NAME);
+        bc.postMessage({ type: 'ADD_ART_CUE', cue: newCue });
+        bc.close();
+      }
+      notify(`[${activeLesson.title}] 예배 송출창에 ${slides.length}장 전송 완료!`);
+    } catch (_) {
+      notify('송출창 전송 실패');
     }
   };
 
@@ -773,6 +837,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
       <style>{`
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        @media (max-width: 767px) { input, select, textarea { font-size: 16px; } }
         @media print {
           body { background: #ffffff !important; color: #111827 !important; }
           .no-print { display: none !important; }
@@ -837,7 +902,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
       {/* 2. 메인 반응형 컨테이너 */}
       <main className="max-w-[1200px] mx-auto px-3 sm:px-5 pt-3 grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-start">
         {/* 좌측(PC) / 상단(모바일): 공과 목록 */}
-        <aside className="no-print lg:col-span-4 lg:sticky lg:top-15 space-y-2.5 min-w-0">
+        <aside className="no-print lg:col-span-4 lg:sticky lg:top-[60px] space-y-2.5 min-w-0">
           <div className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar ${t.card}`}>
             <a href={HANABIBLE_CHANNEL_URL} target="_blank" rel="noreferrer" className="text-[11px] font-bold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:underline">
               <Play className="w-3.5 h-3.5" /> @hanabible
@@ -940,6 +1005,9 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
                   </button>
                   <button type="button" onClick={() => window.print()} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0 ${t.btnGhost}`}>
                     <Printer className="w-3 h-3" /> 출력
+                  </button>
+                  <button type="button" onClick={handleSendToWorshipLive} className="h-7 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0">
+                    <Monitor className="w-3 h-3" /> 송출창
                   </button>
                   <button type="button" onClick={handleSendToJubo} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0 ${t.btnPrimary}`}>
                     <Send className="w-3 h-3" /> 주보
@@ -1109,7 +1177,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
                           </span>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-bold border whitespace-nowrap ${t.catBadge(cat.id)}`}>{cat.label}</span>
+                              <span className={`px-1.5 py-[1px] rounded text-[9.5px] font-bold border whitespace-nowrap ${t.catBadge(cat.id)}`}>{cat.label}</span>
                               <span className={`text-[12px] font-semibold break-keep ${mat.done ? 'line-through opacity-50' : ''}`}>{mat.name}</span>
                             </div>
                             {(mat.qty || mat.assignee) && (
@@ -1228,7 +1296,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
                             onClick={() => updateActiveLesson((cur) => ({ ...cur, timeline: (cur.timeline || []).map((x) => (x.id === step.id ? { ...x, done: !x.done } : x)) }), true)}
                             className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
                           >
-                            <span className={`w-4.5 h-4.5 rounded-full text-[10px] font-mono font-bold flex items-center justify-center shrink-0 ${step.done ? t.btnPrimary : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700'}`}>
+                            <span className={`w-[18px] h-[18px] rounded-full text-[10px] font-mono font-bold flex items-center justify-center shrink-0 ${step.done ? t.btnPrimary : isDark ? 'bg-zinc-800 text-zinc-300' : 'bg-zinc-100 text-zinc-700'}`}>
                               {step.done ? <Check className="w-2.5 h-2.5" /> : idx + 1}
                             </span>
                             <span className={`text-[10.5px] font-mono font-bold whitespace-nowrap shrink-0 ${isDark ? 'text-emerald-400' : 'text-[#1E4D32]'}`}>{step.minutes}</span>
@@ -1250,7 +1318,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
                             <textarea rows={2} value={step.guide} onChange={(e) => updateActiveLesson((cur) => ({ ...cur, timeline: (cur.timeline || []).map((x) => (x.id === step.id ? { ...x, guide: e.target.value } : x)) }))} className={t.textarea} />
                           </div>
                         ) : (
-                          step.guide && <p className={`text-[11.5px] leading-relaxed pl-6.5 break-keep ${t.muted}`}>{step.guide}</p>
+                          step.guide && <p className={`text-[11.5px] leading-relaxed pl-[26px] break-keep ${t.muted}`}>{step.guide}</p>
                         )}
                       </div>
                     ))}
@@ -1406,7 +1474,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
 
       {/* 4. 신규 공과 등록 모달 */}
       {showNewModal && (
-        <div onClick={() => setShowNewModal(false)} className="no-print fixed inset-0 z-[260] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3">
+        <div onClick={() => setShowNewModal(false)} className="no-print fixed inset-0 z-[260] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-3">
           <form onClick={(e) => e.stopPropagation()} onSubmit={handleCreateLesson} className={`w-full max-w-[460px] max-h-[88dvh] overflow-y-auto rounded-xl border shadow-2xl p-4 space-y-2.5 ${t.card}`}>
             <div className={`flex items-center justify-between pb-2 border-b ${t.border}`}>
               <h3 className="text-[14px] font-black">공과 등록</h3>

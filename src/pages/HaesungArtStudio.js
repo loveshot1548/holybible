@@ -29,6 +29,7 @@ import {
   DB_STORES,
   loadJsonSafe,
   saveJsonSafe,
+  broadcastHaesungSync,
   savePortalBlob,
   loadPortalBlob,
   deletePortalBlob,
@@ -290,6 +291,7 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
 
   useEffect(() => {
     saveJsonSafe(STUDIO_GALLERY_KEY, gallery);
+    broadcastHaesungSync('art-studio-gallery');
   }, [gallery]);
 
   useEffect(() => {
@@ -601,8 +603,19 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
     const dataUrl = canvas.toDataURL('image/png');
     const win = window.open('', '_blank', 'width=900,height=1100');
     if (!win) return notify('팝업 차단을 해제해 주세요.');
-    win.document.write(`<!doctype html><html><head><title>${titleText}</title><style>@page{margin:0;}body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff;}img{max-width:100%;max-height:100vh;object-fit:contain;}</style></head><body><img src="${dataUrl}" onload="window.print();window.close();" /></body></html>`);
-    win.document.close();
+    try { win.opener = null; } catch (_) {}
+    const doc = win.document;
+    doc.open();
+    doc.close();
+    doc.title = String(titleText || '해성유치부 시각자료');
+    const styleEl = doc.createElement('style');
+    styleEl.textContent = '@page{margin:0;}body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff;}img{max-width:100%;max-height:100vh;object-fit:contain;}';
+    doc.head.appendChild(styleEl);
+    const imgEl = doc.createElement('img');
+    imgEl.alt = doc.title;
+    imgEl.onload = () => { win.focus(); win.print(); win.close(); };
+    imgEl.src = dataUrl;
+    doc.body.appendChild(imgEl);
   };
 
   const fillFromLesson = () => {
@@ -652,6 +665,7 @@ export default function HaesungArtStudio({ isDarkMode, onBack, onToast }) {
     <div className="space-y-4">
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Dongle:wght@700&family=Gaegu:wght@700&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Jua&display=swap');
+        @media (max-width: 767px) { input, select, textarea { font-size: 16px; } }
       `}</style>
 
       {onBack && (

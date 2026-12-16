@@ -1176,21 +1176,28 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
     notify('투표 등록 완료');
   };
 
-  // ★ 공용 카드 배경 렌더러 (색상 / 사진·그림 / MP4 영상 / 유튜브 배경)
+  const isSafeMediaUrl = (url) => {
+    const u = String(url || '').trim();
+    if (!u) return false;
+    return /^(https?:\/\/|data:(?:image|video)\/|blob:)/i.test(u);
+  };
+
+  // ★ 공용 카드 배경 렌더러 (색상 / 사진·그림 / MP4 영상 / 유튜브 배경 · 안전 URL 검증)
   const renderCardBackground = (bgType, bgUrl, themeId, bgDim = 45) => {
     const th = getThemeById(themeId);
-    if (bgType === 'image' && bgUrl) {
+    const safeUrl = isSafeMediaUrl(bgUrl) ? bgUrl : '';
+    if (bgType === 'image' && safeUrl) {
       return (
         <>
-          <img src={bgUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
+          <img src={safeUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ backgroundColor: `rgba(8, 10, 16, ${bgDim / 100})` }} />
         </>
       );
     }
-    if (bgType === 'video' && bgUrl) {
+    if (bgType === 'video' && safeUrl) {
       return (
         <>
-          <video src={bgUrl} autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover" />
+          <video src={safeUrl} autoPlay loop muted playsInline className="absolute inset-0 w-full h-full object-cover" />
           <div className="absolute inset-0" style={{ backgroundColor: `rgba(8, 10, 16, ${bgDim / 100})` }} />
         </>
       );
@@ -1225,7 +1232,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
       ? 'bg-[#F3F5FB] text-zinc-900'
       : 'bg-[#F6F4EF] text-stone-900',
     header: isDark ? 'bg-[#0D1018]/92 border-zinc-800/80' : 'bg-white/92 border-zinc-200/85',
-    surface: isDark ? 'bg-[#121622] border-zinc-800/90 text-zinc-100' : 'bg-white border-zinc-200/85 text-zinc-900 shadow-2xs',
+    surface: isDark ? 'bg-[#121622] border-zinc-800/90 text-zinc-100' : 'bg-white border-zinc-200/85 text-zinc-900 shadow-sm',
     subtle: isDark ? 'bg-[#181D2B] border-zinc-800 text-zinc-200' : 'bg-zinc-100/90 border-zinc-200/80 text-zinc-800',
     divider: isDark ? 'border-zinc-800/90' : 'border-zinc-200/80',
     muted: isDark ? 'text-zinc-400' : 'text-zinc-500',
@@ -1342,6 +1349,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
         .no-scrollbar::-webkit-scrollbar { display: none; }
         .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
         .lounge-scroll { -webkit-overflow-scrolling: touch; }
+        @media (max-width: 767px) { input, select, textarea { font-size: 16px; } }
       `}</style>
 
       {/* 1. 상단 고정 헤더 (모바일 겹침 방지 2단 분리) */}
@@ -1839,7 +1847,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
                               onClick={() => {
                                 try {
                                   const prev = loadJson(JUBO_DATA_KEY, {});
-                                  saveJson(JUBO_DATA_KEY, { ...prev, sermonVerse: q.payload?.scripture || prev.sermonVerse, verseText: q.payload?.quote || prev.verseText });
+                                  saveJson(JUBO_DATA_KEY, { ...prev, sermonVerse: q.payload?.scripture || prev.sermonVerse, chantVerse: q.payload?.scripture || prev.chantVerse, verseRef: q.payload?.scripture || prev.verseRef, verseText: q.payload?.quote || prev.verseText });
                                   window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: { source: 'lounge-to-jubo' } }));
                                   notify('주보에 반영되었습니다.');
                                 } catch (_) {}
@@ -1973,7 +1981,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
       {/* ★ 크리에이터 스튜디오 모달 (사진 · 그림 · 영상 · 유튜브 배경 자유 업로드) */}
       {/* ================================================================= */}
       {creatorOpen && (
-        <div onClick={() => setCreatorOpen(false)} className="fixed inset-0 z-[275] bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+        <div onClick={() => setCreatorOpen(false)} className="fixed inset-0 z-[275] bg-black/70 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4">
           <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-[780px] rounded-t-3xl sm:rounded-2xl border overflow-hidden shadow-2xl flex flex-col max-h-[92dvh] ${t.surface}`}>
             <div className={`px-4 py-3 border-b flex items-center justify-between ${t.divider}`}>
               <button type="button" onClick={() => setCreatorOpen(false)} className={`text-[13px] font-bold cursor-pointer ${t.muted}`}>취소</button>
@@ -2095,7 +2103,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
                           style={{ backgroundColor: th.swatch }}
                           title={th.label}
                           className={`w-6 h-6 rounded-full cursor-pointer border-2 transition-transform ${
-                            creatorThemeId === th.id ? 'border-[#3B82F6] scale-115' : 'border-white/30'
+                            creatorThemeId === th.id ? 'border-[#3B82F6] scale-110' : 'border-white/30'
                           }`}
                         />
                       ))}
@@ -2131,7 +2139,7 @@ export default function HaesungLounge({ isDarkMode, onBack, onToast }) {
 
       {/* 오퍼레이터 권한 관리 모달 */}
       {isOperator && showPermModal && (
-        <div onClick={() => setShowPermModal(false)} className="fixed inset-0 z-[270] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div onClick={() => setShowPermModal(false)} className="fixed inset-0 z-[270] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-3">
           <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[500px] max-h-[86dvh] overflow-y-auto rounded-2xl border shadow-2xl p-4 sm:p-5 space-y-4 ${t.surface}`}>
             <div className={`flex items-center justify-between pb-2.5 border-b ${t.divider}`}>
               <div className="flex items-center gap-2">

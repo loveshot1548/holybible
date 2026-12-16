@@ -10,7 +10,6 @@ import {
   Check,
   ChevronRight,
   Compass,
-  Copy,
   FileText,
   Film,
   FolderUp,
@@ -25,6 +24,7 @@ import {
   Menu,
   MessageSquare,
   Mic,
+  Monitor,
   Network,
   NotebookPen,
   Printer,
@@ -40,7 +40,6 @@ import {
   X,
   KeyRound,
   Database,
-  Cloud,
   CheckCircle2,
   AlertCircle,
   ExternalLink,
@@ -59,9 +58,17 @@ import {
 const GUIDE_GROUPS = [
   {
     id: 'haesung',
-    title: '해성교회  · 자동화',
-    subtitle: '9대 페이지 · 주보 · 모바일 초청장',
-    tabIds: ['haesungEcosystemGuide', 'juboStudioGuide', 'christmasInviteGuide']
+    title: '해성교회 · 포탈 · 송출',
+    subtitle: '포탈 · 알림장 · 초청장 · 송출 · 라운지',
+    tabIds: [
+      'haesungPortalGuide',
+      'parentReportGuide',
+      'christmasInviteGuide',
+      'worshipLiveGuide',
+      'haesungLoungeGuide',
+      'juboStudioGuide',
+      'haesungEcosystemGuide'
+    ]
   },
   {
     id: 'featured',
@@ -84,6 +91,82 @@ const GUIDE_GROUPS = [
 ];
 
 const GUIDE_TABS = [
+  {
+    id: 'haesungPortalGuide',
+    groupId: 'haesung',
+    shortLabel: '해성유치부 포탈',
+    label: '해성유치부 통합 운영 포탈 — 6대 통합 메뉴 · 실시간 관제 · 행사 칸반 완벽 매뉴얼',
+    badge: 'PORTAL · 6-IN-1',
+    icon: Cpu,
+    isFeatured: true,
+    targetScreen: 'haesungPlatform',
+    targetBtnLabel: '해성유치부 포탈 열기',
+    keywords: ['포탈', '해성유치부 포탈', '통합 관제', '하나바이블 공과', '교사STT', '알림장', 'QR 허브', '시각자료', '작화', '교사', '직분', '달란트', '연간 행사', '칸반', 'Ctrl+K', '백업'],
+    easySummary: '흩어져 있던 공과·교사STT·학부모 알림장·QR 허브·시각자료 작화·교사/달란트·연간 행사 관리를 단 하나의 통합 화면에 모은 부서 운영 컨트롤타워입니다. 각 탭의 역할과 처음 맡은 선생님도 바로 따라 할 수 있는 실전 조작 순서를 안내합니다.',
+    ttsScript: '해성유치부 통합 운영 포탈 가이드입니다. 통합 관제 화면에서 출석률과 달란트, 헌금 추이를 한눈에 보고, 하나바이블 공과와 시각자료 작화를 주보와 송출창으로 바로 보낼 수 있습니다. 교사 음성 요약과 학부모 알림장 카드, 연간 행사 칸반 보드까지 포탈 한 곳에서 모두 처리하세요.',
+    missions: [
+      { id: 'm_pt_1', text: '해성유치부 포탈 [통합 관제]에서 월별 출결·헌금 그래프를 터치해 전월 대비 증가분 확인하기', screen: 'haesungPlatform' },
+      { id: 'm_pt_2', text: '[교사STT·알림장·QR] 탭에서 [빠른 작성] 칩을 눌러 주일예배 교사 브리핑 자동 생성해 보기', screen: 'haesungPlatform' },
+      { id: 'm_pt_3', text: '[연간 행사] 칸반 보드에서 행사 카드를 옮기고 담당 선생님 알림 버튼 눌러보기', screen: 'haesungPlatform' }
+    ]
+  },
+  {
+    id: 'parentReportGuide',
+    groupId: 'haesung',
+    shortLabel: '학부모 알림장 카드',
+    label: '학부모 알림장 카드 스튜디오 Pro — 1클릭 자동 채움 · 포토 콜라주 · 카톡/문자 발송',
+    badge: 'KIDS NOTE PRO',
+    icon: Heart,
+    isFeatured: true,
+    targetScreen: 'haesungPlatform',
+    targetBtnLabel: '포탈에서 알림장 열기',
+    keywords: ['부모알림장', '학부모 알림장', '키즈노트', '알림장 카드', '콜라주', '챈트', '찬양 영상', '단체 일괄', '개별 사진', '칭찬 칩', '자동 파기', '카톡 복사', '문자 발송'],
+    easySummary: '주일예배 후 학부모님께 우리 아이의 예배 사진, 선생님 칭찬 한마디, 이달의 챈트·찬양 영상을 모바일 카드 형태로 보내주는 전용 스튜디오입니다. [주보·공과·출석부 자동 채움] 버튼 1번으로 공통 내용을 채우고, 아이별 칭찬 칩만 눌러 카톡·문자로 즉시 발송할 수 있습니다.',
+    ttsScript: '학부모 알림장 카드 스튜디오 가이드입니다. 상단 자동 채움 버튼을 누르면 이번 주 말씀과 찬양 영상, 출결 상태가 자동으로 들어옵니다. 단체 사진만 일괄로 보내거나 아이별 개별 사진과 칭찬 문구를 더해 카카오톡과 문자로 바로 발송할 수 있으며, 개인정보 보호를 위해 다음 주일 오전 7시에 자동 정리됩니다.',
+    missions: [
+      { id: 'm_pr_1', text: '포탈 [교사STT·알림장·QR] → [학부모 알림장 카드]에서 [주보·공과·출석부 자동 채움] 누르기', screen: 'haesungPlatform' },
+      { id: 'm_pr_2', text: '1단계에서 카드 테마(햇살 크림 등)와 사진 콜라주 스타일 6종 중 원하는 디자인 고르기', screen: 'haesungPlatform' },
+      { id: 'm_pr_3', text: '2단계에서 원아를 선택해 칭찬 칩을 추가하고 [카톡 문구+링크] 또는 [새 창에서 열기] 확인하기', screen: 'haesungPlatform' }
+    ]
+  },
+  {
+    id: 'worshipLiveGuide',
+    groupId: 'haesung',
+    shortLabel: '예배 자막·송출',
+    label: '예배 자막·송출 스튜디오 Pro v5 — 4화면 듀얼 송출 · 폰 리모컨 · 긴급 속보 자막',
+    badge: 'LIVE · 4-SCREEN',
+    icon: Monitor,
+    isFeatured: true,
+    targetScreen: 'haesungWorshipLive',
+    targetBtnLabel: '예배 자막·송출 열기',
+    keywords: ['예배 송출', '자막', '송출페이지', '회중 송출창', '무대 모니터', '폰 리모컨', '사도신경', '주기도문', '노래방', 'PDF', 'PPT', '긴급자막', '속보', '덕킹', '단축키'],
+    easySummary: '방송실 PC와 회중 87인치 TV·프로젝터, 인도자 무대 모니터, 담당자 스마트폰 리모컨까지 4개 화면이 실시간 동기화되는 교회 전용 예배 송출 콘솔입니다. 성경 장·절 즉시 자막, 찬양 노래방 하이라이트, PPT(PDF) 자동 분할, 하단 긴급 속보 자막까지 누구나 쉽게 조종할 수 있습니다.',
+    ttsScript: '예배 자막 송출 스튜디오 가이드입니다. 상단 회중 송출창 버튼으로 예배당 티비 화면을 띄우고, 폰 리모컨 링크를 열면 스마트폰으로 사도신경과 주기도문, 찬양 가사를 원탭으로 넘길 수 있습니다. 예배 중 차량 이동이나 보호자 호출이 필요할 때는 하단 긴급자막 기능으로 뉴스 속보처럼 흘려보낼 수 있습니다.',
+    missions: [
+      { id: 'm_wl_1', text: '예배 자막·송출 좌측 [성경 장·절 즉시 자막]에 창 1:27 입력 후 [생성] 버튼 눌러보기', screen: 'haesungWorshipLive' },
+      { id: 'm_wl_2', text: '우측 송출창 아래 [긴급자막] 버튼을 눌러 안내 문구를 입력하고 속보 티커 송출 확인하기', screen: 'haesungWorshipLive' },
+      { id: 'm_wl_3', text: '상단 [폰 리모컨] 링크를 복사해 스마트폰 화면에서 1탭 이동 및 멘트 덕킹 확인하기', screen: 'haesungWorshipLive' }
+    ]
+  },
+  {
+    id: 'haesungLoungeGuide',
+    groupId: 'haesung',
+    shortLabel: '청년 대화장 · 라운지',
+    label: '학생·청년 라운지 (청년 대화장) — 소그룹 소통 · 기도 나눔 · 모임 공지 가이드',
+    badge: 'YOUTH LOUNGE',
+    icon: MessageSquare,
+    isFeatured: true,
+    targetScreen: 'haesungLounge',
+    targetBtnLabel: '학생·청년 라운지 열기',
+    keywords: ['청년 대화장', '학생 청년 라운지', '청년부', '학생부', '라운지', '대화장', '소그룹', '기도 나눔', '수련회', '공지', '댓글', '질문'],
+    easySummary: '해성교회 학생부와 청년부 지체들이 주중에도 말씀 묵상, 일상 고민, 중보기도 제목, 수련회·소모임 일정을 자유롭고 따뜻하게 나누는 전용 대화 광장입니다. 임원단 공지 고정부터 소그룹별 대화 스레드, 기도 응답 체크까지 한눈에 익혀보세요.',
+    ttsScript: '학생 청년 라운지, 청년 대화장 가이드입니다. 주일 예배 후 흩어지는 청년들과 학생들이 주중에도 서로의 기도제목과 은혜를 나누고, 수련회와 소모임 공지를 놓치지 않도록 돕는 전용 소통 공간입니다. 대화방 글쓰기와 공지 확인, 중보기도 참여 방법을 안내합니다.',
+    missions: [
+      { id: 'm_lg_1', text: '학생·청년 라운지에 입장해 상단 고정 공지와 최신 청년 대화 스레드 읽어보기', screen: 'haesungLounge' },
+      { id: 'm_lg_2', text: '지체의 나눔이나 기도제목 글에 격려 댓글과 공감 반응 남기기', screen: 'haesungLounge' },
+      { id: 'm_lg_3', text: '이번 주 내 삶에서 감사한 일이나 함께 기도할 제목 1건 대화장에 올려보기', screen: 'haesungLounge' }
+    ]
+  },
   {
     id: 'haesungEcosystemGuide',
     groupId: 'haesung',
@@ -418,14 +501,12 @@ const GUIDE_TABS = [
 
 // 전체 앱 바로가기 디렉토리 (바로가기 찾기 모달 & 검색 결과 직행용)
 const QUICK_LAUNCH_DIRECTORY = [
-  { screen: 'haesungPlatform', label: '해성유치부 포탈', cat: '해성교회', desc: '7대 운영 모듈 통합 관제 · 실시간 출결/헌금/공과 대시보드', icon: Cpu, guideId: 'haesungEcosystemGuide' },
-  { screen: 'juboStudio', label: '주보 스튜디오', cat: '해성교회', desc: '4계층 주보 완전 자동화 · 6종 스킨 · 30초 STT · 15종 활동지', icon: Printer, guideId: 'juboStudioGuide' },
-  { screen: 'kindergartenAttendance', label: '유치부 출석부', cat: '해성교회', desc: '1-Tap 출결 · 모바일 현장뷰 · 생일 주보 자동 연동 · 달란트 은행', icon: ClipboardList, guideId: 'haesungEcosystemGuide' },
-  { screen: 'haesungCurriculum', label: '하나바이블 공과', cat: '해성교회', desc: '공식 유튜브 자동 매핑 · URL 파싱 · 설교/QR 주보 직결 전송', icon: BookOpen, guideId: 'haesungEcosystemGuide' },
-  { screen: 'haesungComms', label: '교사 음성·부모·큐알', cat: '해성교회', desc: '교사 회의 STT 3단 요약 · 학부모 안내문 · 정식 ISO QR 허브', icon: Mic, guideId: 'haesungEcosystemGuide' },
-  { screen: 'haesungArt', label: '시각자료·작화', cat: '해성교회', desc: '나노바나나 AI 동화/클레이 작화 생성 · 주보 표지/색칠 즉시 연결', icon: Wand2, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungPlatform', label: '해성유치부 포탈', cat: '해성교회', desc: '통합 관제 · 공과 · 교사STT · 학부모 알림장 · 작화 · 행사 칸반 통합', icon: Cpu, guideId: 'haesungPortalGuide' },
+  { screen: 'haesungWorshipLive', label: '예배 자막·송출', cat: '해성교회', desc: '회중 송출창 · 무대 모니터 · 폰 리모컨 · PPT(PDF) · 긴급 속보 자막', icon: Monitor, guideId: 'worshipLiveGuide' },
   { screen: 'christmasInvite', label: '모바일 초청장 OS', cat: '해성교회', desc: '원클릭 6종 · 원-비디오 · 포토 6종 · 커스텀 PNG 프레임 · 카톡/QR 공유', icon: Sparkles, guideId: 'christmasInviteGuide' },
-  { screen: 'haesungOps', label: '교사·달란트·행사', cat: '해성교회', desc: '드래그앤드롭 행사 칸반 · 교사 협업 알림함 · 달란트/교사 관리', icon: Calendar, guideId: 'haesungEcosystemGuide' },
+  { screen: 'haesungLounge', label: '청년 대화장 · 라운지', cat: '해성교회', desc: '학생·청년부 소통 광장 · 기도 나눔 · 소그룹 대화 · 수련회 공지', icon: MessageSquare, guideId: 'haesungLoungeGuide' },
+  { screen: 'juboStudio', label: '주보 스튜디오', cat: '해성교회', desc: '4계층 주보 완전 자동화 · 6종 스킨 · 30초 STT · 15종 활동지', icon: Printer, guideId: 'juboStudioGuide' },
+  { screen: 'kindergartenAttendance', label: '유치부 출석부', cat: '해성교회', desc: '1-Tap 출결 · 모바일 현장뷰 · 생일 주보/알림장 자동 연동 · 달란트 은행', icon: ClipboardList, guideId: 'haesungPortalGuide' },
   { screen: 'haesungAdminHub', label: '회의·보고·일정 허브', cat: '해성교회', desc: '회의록 STT · 통합 사역 일정표 · 공식 결재 보고선 · 딥리서치 v2', icon: FileText, guideId: 'haesungEcosystemGuide' },
   { screen: 'diary', label: '감사 다이어리 Pro', cat: '주보·다이어리', desc: '5년 기록 · 커스텀 분류 · 스티커북 다꾸 · 3D 그림일기', icon: NotebookPen, guideId: 'thanksDiaryGuide' },
   { screen: 'sermon', label: '예배노트 Pro', cat: '예배·묵상', desc: '설교 필기 · 마인드맵 자동 구조화 · 원클릭 PNG 캡쳐', icon: Network, guideId: 'sermonNotePro' },
@@ -1374,7 +1455,11 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
 
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : systemDark;
 
-  const [activeTab, setActiveTab] = useState('juboStudioGuide');
+  const [activeTab, setActiveTab] = useState('haesungPortalGuide');
+  const [demoPortalTab, setDemoPortalTab] = useState('overview');
+  const [demoParentStep, setDemoParentStep] = useState('auto');
+  const [demoLiveTab, setDemoLiveTab] = useState('screens');
+  const [demoLoungeTab, setDemoLoungeTab] = useState('chat');
   const [expandedGroups, setExpandedGroups] = useState({ haesung: true, featured: true, study: true, community: true });
   const [apiBadgeTick, setApiBadgeTick] = useState(0);
   const apiStatusSummary = useMemo(() => readLiveHaesungStatus(), [apiBadgeTick, activeTab]);
@@ -1808,11 +1893,11 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   가이드북
                 </h1>
                 <span className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${ui.pillActive}`}>
-                  18 Chapters · {missionStats.rate}%
+                  {GUIDE_TABS.length} Chapters · {missionStats.rate}%
                 </span>
               </div>
               <p className={`hidden md:block text-[11px] truncate ${ui.textSub}`}>
-                해성교회 9대 페이지  · 주보 · 모바일 초청장 · 감사 다이어리 통합 매뉴얼
+                해성유치부 포탈 · 학부모 알림장 · 모바일 초청장 · 예배 송출 · 청년 대화장 통합 매뉴얼
               </p>
             </div>
           </div>
@@ -2165,12 +2250,13 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 {/* ================================================================= */}
                 {/* [핵심 바로가기 4대 카드] 주보 스튜디오 · 감사 다이어리 · 예배노트 · GTC GRAM */}
                 {/* ================================================================= */}
-                <section className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
                   {[
-                    { tabId: 'haesungEcosystemGuide', tag: ' · 9대 페이지', title: '해성교회 전체 지도', desc: '요일별 루틴 · 출석부 · 회의/보고', icon: Cpu },
-                    { tabId: 'juboStudioGuide', tag: '주보 5분 완성', title: '주보 완전 자동화', desc: '4계층 · 6종 스킨 · 30초 STT · API', icon: Printer },
-                    { tabId: 'christmasInviteGuide', tag: '초청장 OS v7', title: '모바일 초청장', desc: '원클릭 6종 · 원-비디오 · 포토 6종', icon: Sparkles },
-                    { tabId: 'thanksDiaryGuide', tag: '기록 · 다꾸', title: '감사 다이어리 Pro', desc: '5년 기록·분류·3D 그림일기', icon: NotebookPen }
+                    { tabId: 'haesungPortalGuide', tag: '통합 컨트롤타워', title: '해성유치부 포탈', desc: '관제 · 공과 · 교사STT · 행사', icon: Cpu },
+                    { tabId: 'parentReportGuide', tag: '키즈노트 Pro', title: '학부모 알림장', desc: '1클릭 자동채움 · 카톡/문자', icon: Heart },
+                    { tabId: 'christmasInviteGuide', tag: '초청장 OS v7', title: '모바일 초청장', desc: '원클릭 6종 · 원-비디오 · QR', icon: Sparkles },
+                    { tabId: 'worshipLiveGuide', tag: '4화면 실시간 송출', title: '예배 자막·송출', desc: '폰 리모컨 · PDF · 긴급속보', icon: Monitor },
+                    { tabId: 'haesungLoungeGuide', tag: '청년·학생 광장', title: '청년 대화장', desc: '기도 나눔 · 소그룹 · 모임공지', icon: MessageSquare }
                   ].map((item) => {
                     const Icon = item.icon;
                     const isSel = activeTab === item.tabId;
@@ -2308,6 +2394,365 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                     </div>
                   )}
                 </section>
+
+                {/* ================================================================= */}
+                {/* [신규 챕터 A] 해성유치부 통합 운영 포탈 완벽 매뉴얼                 */}
+                {/* ================================================================= */}
+                {activeTab === 'haesungPortalGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            ALL-IN-ONE MINISTRY PORTAL · 6 INTEGRATED TABS
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+                            해성유치부 포탈 6대 통합 메뉴 — 클릭해서 사용법 확인하기
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'overview', label: '1. 통합 관제' },
+                            { id: 'curriculum', label: '2. 하나바이블 공과' },
+                            { id: 'comms', label: '3. 교사STT·알림·QR' },
+                            { id: 'art', label: '4. 시각자료·작화' },
+                            { id: 'people', label: '5. 교사·달란트' },
+                            { id: 'events', label: '6. 연간 행사' }
+                          ].map((pt) => (
+                            <button
+                              key={pt.id}
+                              type="button"
+                              onClick={() => setDemoPortalTab(pt.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                                demoPortalTab === pt.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {pt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
+                        {demoPortalTab === 'overview' && (
+                          <>
+                            <div className="text-[13.5px] font-black">1. 통합 관제 — 주일 준비 5단계 파이프라인 &amp; 인터랙티브 추이 그래프</div>
+                            <p className={ui.subSize}>
+                              포탈 첫 화면에서는 <b>주간 사역 워크플로우 5단계</b>(공과·영상 → 시각자료·작화 → 주보 스튜디오 → 교사STT·QR → 출결·달란트)의 준비 상태를 신호등 점으로 한눈에 점검하고 클릭 한 번으로 해당 작업 화면으로 이동합니다.
+                              하단 <b>월별 출결·헌금 추이 그래프</b>에 마우스를 올리거나 손가락으로 터치하면 해당 월 포인트가 확장되며 <b>전월 대비 증가분(▲/▼)</b>이 즉시 계산됩니다. 우측 <b>반별 출석률·누적 달란트</b> 바를 누르면 해당 반의 달란트 원장으로 바로 필터링됩니다.
+                            </p>
+                          </>
+                        )}
+                        {demoPortalTab === 'curriculum' && (
+                          <>
+                            <div className="text-[13.5px] font-black">2. 하나바이블 공과 — 공식 유튜브 자동 매핑 &amp; 주보 직결 전송</div>
+                            <p className={ui.subSize}>
+                              이번 주 공과를 선택하거나 유튜브 찬양·스토리 링크를 붙여넣으면 <b>단원·성경 본문·암송 말씀·주제곡·준비물·4단계 지도안</b>이 자동으로 정리됩니다.
+                              설정이 끝나면 <b>[주보로 전송]</b> 버튼 한 번으로 주보 스튜디오의 설교 제목·암송 구절·찬양 QR코드까지 한 번에 꽂아 넣을 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoPortalTab === 'comms' && (
+                          <>
+                            <div className="text-[13.5px] font-black">3. 교사STT · 학부모 알림장 · ISO QR 허브</div>
+                            <p className={ui.subSize}>
+                              <b>교사공지 (초정밀 STT)</b>: 회의 중 녹음을 누르거나 <b>[빠른 작성]</b> 칩(주일예배 브리핑·긴급 심방 요청·행사 준비 점검·교사 기도회)을 누르면 실시간 출결·심방·생일 데이터가 반영된 교사 공지문과 <b>브리핑 카드</b>가 완성됩니다.
+                              <br /><b>학부모 알림장 카드</b>: 고도화된 키즈노트 스튜디오가 내장되어 주일 활동 사진과 칭찬 카드를 학부모님께 바로 보냅니다.
+                              <br /><b>QR 허브</b>: 주보에 들어가는 QR코드의 유효성을 자동 검사하고, 확대 스캔 테스트 및 라벨 카드형 PNG 다운로드·A4 시트 인쇄를 지원합니다.
+                            </p>
+                          </>
+                        )}
+                        {demoPortalTab === 'art' && (
+                          <>
+                            <div className="text-[13.5px] font-black">4. 시각자료·작화 스튜디오 — AI 배경 생성 · 색칠 도안 · 주보/송출창 1클릭 전송</div>
+                            <p className={ui.subSize}>
+                              <b>16:9 예배 PPT 타이틀 · A4 색칠 활동지 · 1:1 카톡 말씀카드 · 4:5 생일·환영 카드</b> 4종 템플릿을 실시간 캔버스로 제작합니다.
+                              <b>[AI 배경 생성]</b>으로 동화풍 일러스트를 만들거나 사진을 올려 <b>흑백 색칠 도안(선화)</b>으로 자동 변환한 뒤, 우측 상단의 <b>[주보 전송]</b> 또는 <b>[송출창 전송]</b>을 누르면 주보와 예배 자막·송출 큐시트로 즉시 전송됩니다.
+                            </p>
+                          </>
+                        )}
+                        {demoPortalTab === 'people' && (
+                          <>
+                            <div className="text-[13.5px] font-black">5. 교사·출결·달란트 — 직분/직책 마스터 · 실시간 달란트 은행 · 3주 결석 심방</div>
+                            <p className={ui.subSize}>
+                              교사의 <b>교회 직분(전도사·집사·권사 등)</b>과 <b>부서 직책(부장·총무·서기·담임교사 등)</b>, 담당반을 수정하면 유치부 출석부에 실시간 반영됩니다.
+                              <b>달란트 원장</b>에서는 암송(+T)·보너스(+10T)·달란트 사용(-10T)을 1탭으로 기록하며, <b>심방·생일 탭</b>에서는 3주 연속 결석 어린이 안부 문자와 이달 생일 달란트를 즉시 처리합니다.
+                            </p>
+                          </>
+                        )}
+                        {demoPortalTab === 'events' && (
+                          <>
+                            <div className="text-[13.5px] font-black">6. 연간 행사 — Notion · Confluence · Jira 하이브리드 행사 보드</div>
+                            <p className={ui.subSize}>
+                              상단 <b>행사 점검 요약</b>에서 일정 임박·담당자 미지정 등 긴급/주의 항목을 한눈에 확인하고, <b>칸반 보드(드래그앤드롭 / 모바일 좌우 스와이프)</b>로 행사 단계를 관리합니다.
+                              <b>[공지·계획서 파싱]</b>에 카톡 행사 안내문을 붙여넣으면 일정·장소·예산·준비 태스크가 자동 생성되며, 담당 선생님 배정 시 <b>교사 알림함 &amp; 카톡 공유</b>로 즉시 협업할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11.5px]">
+                        <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                          <b className="block mb-1">통합 검색 단축키 (Ctrl + K)</b>
+                          <p className={ui.textSub}>상단 [통합 검색]을 누르면 원아 이름, 반, 교사 직분, 공과, 행사를 0.1초 만에 찾아 해당 탭으로 점프합니다.</p>
+                        </div>
+                        <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                          <b className="block mb-1">사이드바 핵심 7대 허브 정리</b>
+                          <p className={ui.textSub}>중복 메뉴를 포탈 내부로 통합하여 사이드바에서는 포탈·주보·출석부·초청장·송출·회의·청년라운지 7개만 깔끔하게 사용합니다.</p>
+                        </div>
+                        <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                          <b className="block mb-1">JSON 전체 백업 및 복원</b>
+                          <p className={ui.textSub}>우측 상단 톱니바퀴(설정)에서 API 키 등록은 물론 포탈 전체 데이터를 JSON 파일로 백업·복원할 수 있습니다.</p>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [신규 챕터 B] 학부모 알림장 카드 스튜디오 Pro 실무 가이드            */}
+                {/* ================================================================= */}
+                {activeTab === 'parentReportGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            HAESUNG KIDS NOTE STUDIO PRO · 3-STEP WORKFLOW
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+                            학부모 알림장 카드 — 누구나 3분 만에 보내는 3단계 사용법
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'auto', label: '1단계. 공통 자동채움' },
+                            { id: 'kids', label: '2단계. 아이별 커스텀' },
+                            { id: 'send', label: '3단계. 발송·자동파기' }
+                          ].map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setDemoParentStep(st.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold border cursor-pointer transition-colors ${
+                                demoParentStep === st.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
+                        {demoParentStep === 'auto' && (
+                          <>
+                            <div className="text-[13.5px] font-black">1단계. [주보·공과·출석부 자동 채움] &amp; 공통 사진·챈트 영상 세팅</div>
+                            <p className={ui.subSize}>
+                              우측 상단 <b>[주보·공과·출석부 자동 채움]</b> 버튼을 누르면 이번 주 설교 제목, 성경 본문, 암송 구절, 주간 광고, 원아별 출석/결석 상태가 한 번에 들어옵니다.
+                              <br />• <b>카드 테마 6종</b>: 햇살 크림 · 하늘 솜사탕 · 새싹 초원 · 딸기 우유 · 포레스트 · 별빛 다크 중 선택합니다.
+                              <br />• <b>사진 콜라주 6종</b>: 스크랩북 · 3분할 화보 · 35mm 필름 · 스와이프 카드 · 폴라로이드 · 매거진 콜라주로 예배 사진을 잡지처럼 예쁘게 배치합니다.
+                              <br />• <b>챈트·찬양 영상 수록</b>: 유튜브 링크, 구글 드라이브 영상 링크, 또는 휴대폰의 MP4/MOV 파일을 올리면 학부모 카드 안에서 바로 재생됩니다.
+                            </p>
+                          </>
+                        )}
+                        {demoParentStep === 'kids' && (
+                          <>
+                            <div className="text-[13.5px] font-black">2단계. 사진 구성 모드 선택 &amp; 아이별 개별 사진·칭찬 칩 입력</div>
+                            <p className={ui.subSize}>
+                              상황에 맞게 사진 구성 방식을 3가지 중 하나로 고르세요:
+                              <br />• <b>단체 일괄</b>: 1:1 매핑 없이 반 단체 사진만으로 빠르게 보낼 때 (단톡방용 <b>[단체 카톡 복사]</b>도 지원)
+                              <br />• <b>단체+1:1 혼합</b>: 반 전체 활동 사진과 우리 아이 단독 사진을 함께 보여줄 때
+                              <br />• <b>1:1 개별 전용</b>: 각 아이의 단독 사진만 프라이빗하게 보낼 때
+                              <br />2단계 패널에서 아이 이름을 누르고 <b>출결 배지(출석 완료/결석 안부/생일 축하/새친구 환영)</b>와 아래 <b>칭찬 칩</b>을 클릭하면 따뜻한 선생님 편지가 자동 완성됩니다. 같은 문구를 전체 반에 보내려면 <b>[전체 일괄 적용]</b>을 누르세요.
+                            </p>
+                          </>
+                        )}
+                        {demoParentStep === 'send' && (
+                          <>
+                            <div className="text-[13.5px] font-black">3단계. 카톡·문자 1클릭 발송 &amp; 학부모 답장 · 자동 파기 보호</div>
+                            <p className={ui.subSize}>
+                              각 아이 카드 하단의 <b>[카톡 문구+링크]</b>를 누르면 학부모님 성함이 들어간 안내 문구와 전용 카드 URL이 복사되어 카카오톡에 바로 붙여넣을 수 있습니다. <b>[문자 바로 열기]</b>를 누르면 등록된 보호자 연락처로 문자 앱이 즉시 열립니다.
+                              <br />• <b>학부모 화면 편의 기능</b>: 학부모님은 별도 앱 설치 없이 링크만 눌러 사진 <b>[전체 저장]</b>, 챈트 영상 재생, 하단 <b>[선생님께 한마디 · 기도제목]</b> 답장 전달이 가능합니다.
+                              <br />• <b>개인정보 자동 보호</b>: 아이들 사진 보호와 용량 관리를 위해 발행된 카드는 <b>돌아오는 다음 주일 오전 7시(KST)에 자동 파기</b>됩니다.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [신규 챕터 C] 예배 자막·송출 스튜디오 Pro v5 방송실 매뉴얼         */}
+                {/* ================================================================= */}
+                {activeTab === 'worshipLiveGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            HAESUNG WORSHIP BROADCAST CONSOLE v5 · ZERO-INSTALL
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+                            예배 자막·송출 스튜디오 — 방송실 운영자 완벽 가이드
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'screens', label: '1. 4화면 듀얼·폰리모컨' },
+                            { id: 'queue', label: '2. 큐시트·PDF·공과' },
+                            { id: 'ticker', label: '3. 긴급속보·노래방' },
+                            { id: 'keys', label: '4. 단축키·현장팁' }
+                          ].map((lt) => (
+                            <button
+                              key={lt.id}
+                              type="button"
+                              onClick={() => setDemoLiveTab(lt.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                                demoLiveTab === lt.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {lt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
+                        {demoLiveTab === 'screens' && (
+                          <>
+                            <div className="text-[13.5px] font-black">1. 4화면 실시간 동기화 구조 (방송실 PC · 회중 TV · 무대 모니터 · 폰 리모컨)</div>
+                            <p className={ui.subSize}>
+                              상단 헤더 버튼 하나로 예배당의 모든 디스플레이를 동시에 연결할 수 있습니다:
+                              <br />• <b>회중 송출창</b>: 예배당 87인치 TV나 프로젝터 보조 모니터로 드래그한 뒤 화면을 <b>더블클릭</b>하면 전체화면으로 꽉 찹니다. (예배 전 화면을 1회 클릭해 오디오 잠금을 해제해 주세요.)
+                              <br />• <b>무대 모니터</b>: 강대상이나 인도자 앞 태블릿에 띄워두면 <b>현재 송출 자막 + 다음 슬라이드(NEXT) + 실시간 시계</b>가 크게 표시됩니다.
+                              <br />• <b>폰 리모컨</b>: <b>[폰 리모컨]</b> 버튼으로 복사한 주소를 스마트폰에 열면, 인도자나 교사가 강대상에서 <b>사도신경 바로가기 · 주기도문 바로가기 · 가사 다음줄 · 멘트 덕킹</b>을 직접 터치로 제어할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoLiveTab === 'queue' && (
+                          <>
+                            <div className="text-[13.5px] font-black">2. 1분 만에 예배 큐시트(WORSHIP ORDER) 완성하기</div>
+                            <p className={ui.subSize}>
+                              • <b>성경 장·절 즉시 자막</b>: 좌측 상단 입력창에 <code>창 1:27</code> 또는 <code>시 23:1-6</code>처럼 입력하고 [생성]을 누르면 절별 슬라이드가 자동 생성됩니다.
+                              <br />• <b>+ PDF · PPT 자동 분할</b>: 파워포인트에서 <code>PDF로 저장</code>한 파일을 올리면 브라우저가 한글 폰트 깨짐 없이 고화질 슬라이드(최대 1600px)로 자동 분할해 순서에 추가합니다.
+                              <br />• <b>하나바이블 1클릭 불러오기</b>: 상단 <b>[하나바이블]</b> 버튼을 누르면 이번 주 공과 제목·영상·성경 본문·활동 준비물 카드가 한꺼번에 세팅됩니다.
+                              <br />• <b>드래그 앤 드롭 순서 변경</b>: 좌측 순서 카드를 마우스로 끌어다 놓으면 순서가 즉시 재배치되며, 중앙 썸네일 하단 캡션으로 글자를 한눈에 확인할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoLiveTab === 'ticker' && (
+                          <>
+                            <div className="text-[13.5px] font-black">3. 뉴스 속보형 긴급 하단 자막 &amp; 찬양 노래방 하이라이트</div>
+                            <p className={ui.subSize}>
+                              • <b>긴급 하단 속보 자막</b>: 우측 <code>PROGRAM OUTPUT</code> 아래 <b>[긴급자막]</b> 버튼을 누르고 문구를 입력하면 예배 화면 맨 아래에 <b>뉴스 긴급 속보처럼 흐르는 티커</b>가 송출됩니다. 밝은 파스텔 배경에서는 진한 검정 글씨로, 어두운 배경에서는 흰 글씨로 자동 대비 전환되며 자주 쓰는 멘트를 저장할 수 있습니다.
+                              <br />• <b>찬양 노래방 가사</b>: 찬양 슬라이드에서는 <code>Space</code> 키나 <b>[가사 다음줄]</b> 버튼으로 현재 부르는 소절만 크게 강조할 수 있습니다.
+                              <br />• <b>개별 테마 vs 전체 일괄</b>: <b>[선택 순서만 개별 변경]</b>을 켜면 사도신경은 하늘 솜사탕, 찬양은 딸기 우유, 말씀은 새싹 초원처럼 순서마다 다른 배경과 분할화면을 지정할 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoLiveTab === 'keys' && (
+                          <>
+                            <div className="text-[13.5px] font-black">4. 방송실 필수 단축키 &amp; 음향 덕킹(Ducking)</div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11.5px]">
+                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">→ / ← 방향키</b>다음 / 이전 슬라이드</div>
+                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">Space 바</b>노래방 가사 다음 줄</div>
+                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">B / C 키</b>검은화면 / 글자만 숨김</div>
+                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">L / W 키</b>교회 로고 / 대기 공지화면</div>
+                            </div>
+                            <p className={`${ui.subSize} pt-1`}>
+                              <b>[음향·영상]</b> 탭에서 배경음악(MP3)을 재생하던 중 목사님·선생님 기도나 멘트가 시작되면 <b>[멘트 시 볼륨 자동 낮추기(덕킹)]</b> 버튼 1번으로 배경음만 부드럽게 16% 수준으로 줄일 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [신규 챕터 D] 학생·청년 라운지 (청년 대화장) 소통 가이드            */}
+                {/* ================================================================= */}
+                {activeTab === 'haesungLoungeGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            HAESUNG YOUTH &amp; STUDENT FELLOWSHIP LOUNGE
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+                            학생·청년 라운지 (청년 대화장) — 주중 은혜·기도·소모임 소통 가이드
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'chat', label: '1. 자유 대화장 · 피드' },
+                            { id: 'prayer', label: '2. 기도 나눔 · 말씀 질문' },
+                            { id: 'notice', label: '3. 수련회 · 소그룹 공지' }
+                          ].map((lt) => (
+                            <button
+                              key={lt.id}
+                              type="button"
+                              onClick={() => setDemoLoungeTab(lt.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold border cursor-pointer transition-colors ${
+                                demoLoungeTab === lt.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {lt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
+                        {demoLoungeTab === 'chat' && (
+                          <>
+                            <div className="text-[13.5px] font-black">1. 주일 이후에도 이어지는 우리만의 따뜻한 청년 대화장</div>
+                            <p className={ui.subSize}>
+                              주일 예배와 소그룹 모임이 끝난 뒤에도 평일 학교·직장 생활 속 감사한 순간, 함께 나누고 싶은 찬양, 소소한 일상을 편하게 올리고 댓글로 안부를 주고받습니다.
+                              외부 SNS와 달리 <b>해성교회 공동체 지체들만 참여하는 안전한 공간</b>이므로 학업·진로·신앙 고민을 진솔하게 나눌 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoLoungeTab === 'prayer' && (
+                          <>
+                            <div className="text-[13.5px] font-black">2. 중보기도 요청 &amp; 주일 설교·성경 질문 스레드</div>
+                            <p className={ui.subSize}>
+                              시험·취업·건강·가정 등 함께 기도가 필요한 제목을 올리면 지체들과 담당 교역자·리더들이 댓글과 공감으로 함께 중보합니다.
+                              주일 설교나 성경을 읽다 궁금한 점이 생겼을 때도 대화장에 질문을 남기면 서로의 묵상과 목사님의 권면을 함께 나눌 수 있습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoLoungeTab === 'notice' && (
+                          <>
+                            <div className="text-[13.5px] font-black">3. 수련회 · 특송 · 소그룹 번개 모임 공지 &amp; 초청장 연동</div>
+                            <p className={ui.subSize}>
+                              청년부·학생부 임원단은 수련회 안내, 토요 기도회, 연합 모임 일정을 라운지 상단에 공지해 모든 부원이 놓치지 않게 공유할 수 있습니다.
+                              새친구 초청 주일이나 수련회 홍보 시에는 <b>[모바일 초청장 OS]</b>에서 만든 릴스형 초청장 링크를 라운지에 올려 지체들이 각자 친구들에게 바로 전달하도록 연계하세요.
+                            </p>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11.5px]">
+                        <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                          <b className="block mb-1">1. 대화장 첫 글 작성하기</b>
+                          <p className={ui.textSub}>말머리를 고르고 오늘 감사한 일이나 기도제목을 2~3줄로 가볍게 남겨 대화를 시작해 보세요.</p>
+                        </div>
+                        <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                          <b className="block mb-1">2. 아멘 · 공감 댓글 달기</b>
+                          <p className={ui.textSub}>먼저 글을 올린 지체들에게 짧은 격려 댓글을 달아주면 공동체 연결감이 빠르게 살아납니다.</p>
+                        </div>
+                        <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                          <b className="block mb-1">3. 개인 QT · 예배노트와 함께 쓰기</b>
+                          <p className={ui.textSub}>[예배노트 Pro]에서 캡쳐한 설교 마인드맵이나 [매일 QT] 깨달음을 대화장에 공유해 은혜를 넓혀보세요.</p>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                )}
 
                 {/* ================================================================= */}
                 {/* [챕터 0 · 신규] 해성교회 7대 페이지 전체 로직 & 무료 API 연동 센터  */}
@@ -3682,7 +4127,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             className={`w-[280px] max-w-[84vw] h-full border-r flex flex-col overflow-hidden ${ui.sidebar}`}
           >
             <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between`}>
-              <span className="text-[13.5px] font-black">가이드북 전체 목차 (18)</span>
+              <span className="text-[13.5px] font-black">가이드북 전체 목차 ({GUIDE_TABS.length})</span>
               <button type="button" onClick={() => setMobileTocOpen(false)} className={`p-1 rounded-lg ${ui.textSub}`}>
                 <X className="w-4 h-4" />
               </button>
