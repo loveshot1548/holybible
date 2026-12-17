@@ -2471,7 +2471,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="text-[14px] font-black">주간 사역 워크플로우</h2>
-                    <p className={`text-[11.5px] mt-0.5 ${ui.textSub}`}>공과 준비부터 작화·주보·STT 공지·주일 출결까지 1클릭 이동</p>
+                   
                   </div>
                   <span className={`text-[11px] font-mono font-bold ${ui.textSub}`}>{nextSunday.label}</span>
                 </div>
@@ -2551,7 +2551,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <h3 className="text-[14.5px] font-black tracking-tight">{telemetry.targetYear}년 월별 출결 · 헌금 추이</h3>
-                      <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>월별 마우스·터치 시 포인트 확장 및 전월 대비 증가분(Δ) 즉시 표시</p>
+                      
                     </div>
                     <button type="button" onClick={() => goScreen('kindergartenAttendance')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold border cursor-pointer ${ui.ghostBtn}`}>상세 분석</button>
                   </div>
@@ -2560,7 +2560,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                 <section className={`lg:col-span-5 p-4 sm:p-5 rounded-2xl border space-y-3 min-w-0 ${ui.card}`}>
                   <div>
                     <h3 className="text-[14.5px] font-black tracking-tight">반별 출석률 · 누적 달란트</h3>
-                    <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>반 클릭 시 달란트 원장으로 즉시 필터링</p>
+                    
                   </div>
                   <ProClassBreakdownChart
                     classStats={telemetry.classStats}

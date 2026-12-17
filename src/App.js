@@ -2583,7 +2583,14 @@ export default function CompleteQtApp() {
     generalNotes,
     setGeneralNotes
   } = store;
-
+  
+  // 앱 다크모드 상태를 <html> 태그와 동기화 (모바일 OS 다크모드 강제 덮어쓰기 방지)
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', Boolean(isDarkMode));
+    root.style.colorScheme = isDarkMode ? 'dark' : 'light';
+  }, [isDarkMode]);
+  
   // 사용자가 메뉴를 직접 클릭했을 때만 오늘의 묵상 여정 진입 허용 (홈 진입 시 자동 노출 차단)
   const allowPilgrimageRef = useRef(false);
 

@@ -2,6 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
+
 /* =====================================================================
    1. 모바일 · 데스크톱 · 인쇄 통합 뷰포트 표준 (전용뷰 스크롤 & 입력 보장)
    ===================================================================== */
@@ -207,4 +208,40 @@ input, textarea, select, [contenteditable="true"] {
 .dark .kids-sketchbook {
   background-color: #0F172A !important;
   background-image: none;
+}
+
+/* =====================================================================
+   4. 모바일 라이트 모드 노랑·초록 고대비 가독성 보정 & OS 다크모드 누수 방어
+   - 다크 전용 콘솔(text-amber-300/400 단독 사용)에는 영향 없음
+   ===================================================================== */
+html:not(.dark) .text-amber-500,
+html:not(.dark) .text-amber-600,
+html:not(.dark) .text-amber-700,
+html:not(.dark) .text-yellow-500,
+html:not(.dark) .text-yellow-600,
+html:not(.dark) .text-yellow-700 {
+  color: #92400E; /* 딥 앰버 (amber-800, 명도대비 7.5:1+) */
+}
+
+html:not(.dark) .text-emerald-500,
+html:not(.dark) .text-emerald-600,
+html:not(.dark) .text-emerald-700,
+html:not(.dark) .text-green-500,
+html:not(.dark) .text-green-600,
+html:not(.dark) .text-green-700 {
+  color: #065F46; /* 딥 에메랄드 (emerald-800, 명도대비 7.8:1+) */
+}
+
+/* iOS/Android OS 다크모드에서 dark:text-*가 라이트 화면으로 새어 나오는 현상 이중 차단 */
+@media (prefers-color-scheme: dark) {
+  html:not(.dark) [class*="dark:text-amber-"],
+  html:not(.dark) [class*="dark:text-yellow-"] {
+    color: #92400E !important;
+  }
+
+  html:not(.dark) [class*="dark:text-emerald-"],
+  html:not(.dark) [class*="dark:text-green-"],
+  html:not(.dark) [class*="dark:text-teal-"] {
+    color: #065F46 !important;
+  }
 }
