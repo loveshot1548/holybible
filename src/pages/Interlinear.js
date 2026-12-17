@@ -22,7 +22,12 @@ import {
   POS_STYLE_MAP,
   parseAcademicMorphology,
   buildVerseMorphoProfile,
-  exportAcademicMarkdownTable
+  exportAcademicMarkdownTable,
+  resolveBiblicalMeaning,
+  getInflectedPronunciation,
+  analyzeGreekSyntaxFromWords,
+  cleanEngGlossText,
+  cleanKoreanText
 } from '../lib/academicMorphologyEngine';
 import { supabase } from '../lib/supabase';
 import { ensureKrv4TxtLoaded, splitPericopeAndVerse } from '../pages/Bible';
@@ -369,7 +374,7 @@ export const getTheologicalGrammarInsight = (grammarRaw, isOT) => {
   if (!isOT && (raw.includes('-') || raw.startsWith('V'))) {
     const parts = raw.split('-');
     if (parts[0] === 'V' && parts[1]) {
-      const details = parts[1];
+      const details = parts[1].startsWith('2') ? parts[1].slice(1) : parts[1];
       const tenseChar = details[0];
       const voiceChar = details[1];
 
@@ -396,29 +401,37 @@ export const getTheologicalGrammarInsight = (grammarRaw, isOT) => {
   return null;
 };
 
-// ★ 조사 중복(예: 우리, 우리의에게) 완벽 방지
-export const applyContextualCaseEnding = (baseKor, caseType, isOT) => {
+// ★ 조사 중복 방지 + 히브리어 접미대명사(-누: 우리를/우리에게 등) 문맥 반영
+export const applyContextualCaseEnding = (baseKor, caseType, isOT, suffixKo = '') => {
   if (!baseKor || !/[가-힣]/.test(baseKor) || baseKor === '번역 중...') return baseKor;
-  const word = baseKor.trim();
-  if (word.includes(',') || word.includes('(') || word.endsWith('다') || word.endsWith('의') || word.endsWith('에게') || word.endsWith('에서')) {
-    return word;
+  const raw = baseKor.trim();
+  const primary = raw.split(',')[0].trim();
+
+  if (isOT && suffixKo) {
+    if (primary.endsWith('다')) return `${suffixKo} ${primary}`;
+    if (primary.startsWith('~')) return `${suffixKo.replace(/에게$/, '')} ${primary.replace(/^~/, '')}`;
+    return `${suffixKo} ${primary}`;
+  }
+
+  if (raw.includes(',') || raw.includes('(') || raw.endsWith('다') || raw.endsWith('의') || raw.endsWith('에게') || raw.endsWith('에서') || raw.startsWith('[') || raw.startsWith('~')) {
+    return raw;
   }
 
   if (!isOT) {
-    if (caseType === 'G') return `${word}의`;
-    if (caseType === 'D') return `${word}에게`;
+    if (caseType === 'G') return `${raw}의`;
+    if (caseType === 'D') return `${raw}에게`;
     if (caseType === 'A') {
-      const lastChar = word.charCodeAt(word.length - 1);
+      const lastChar = raw.charCodeAt(raw.length - 1);
       if (lastChar >= 0xac00 && lastChar <= 0xd7a3) {
         const hasBatchim = (lastChar - 0xac00) % 28 > 0;
-        if (!word.endsWith('을') && !word.endsWith('를')) return `${word}${hasBatchim ? '을' : '를'}`;
+        if (!raw.endsWith('을') && !raw.endsWith('를')) return `${raw}${hasBatchim ? '을' : '를'}`;
       }
     }
   }
   if (isOT && caseType === 'CONSTRUCT') {
-    return `${word}의`;
+    return `${raw}의`;
   }
-  return word;
+  return raw;
 };
 
 export const parseUnabridgedAcademicLexicon = (rawDesc, masterEntry, isOT) => {
@@ -801,20 +814,38 @@ export default function Interlinear({
   );
 
   const findMatchingWordOrderForKoreanToken = useCallback(
-    (korToken) => {
+    (korToken, tokenRatio = 0.5) => {
       const clean = (korToken || '').replace(/[^가-힣]/g, '');
-      if (!clean || clean.length < 1) return null;
-      for (const w of words) {
-        const roots = `${w.korContextual || ''} ${w.korLemma || ''}`
-          .split(/[,/()\s~]+/)
-          .map((r) => r.replace(/(하다|되다|이다|으로|에게|에서|을|를|이|가|은|는|의)$/g, '').trim())
-          .filter((r) => r.length >= 1);
-        for (const rt of roots) {
-          if (rt.length >= 2 && clean.includes(rt)) return w.word_order;
-          if (rt.length === 1 && clean.startsWith(rt)) return w.word_order;
+      if (!clean || clean.length < 2) return null;
+      const KOR_STOP = new Set(['그리고', '그러나', '그러므로', '또한', '또는', '만일', '왜냐하면', '때문에', '그가', '그의', '그를', '우리', '우리를', '우리에게', '주께서']);
+      const candidates = [];
+      const total = Math.max(1, words.length);
+
+      words.forEach((w, idx) => {
+        // 관사·단순접속사는 오매칭이 잦으므로 2글자 이상 실사 위주 매칭
+        if (w.academicMorph?.posGroup === 'article') return;
+        const primaryStr = (w.korContextual || w.korLemma || '').split(',')[0] || '';
+        const secondaryStr = w.korLemma || '';
+        const makeRoots = (str) =>
+          str
+            .split(/[,/()\s~\[\]]+/)
+            .map((r) => r.replace(/(하시다|하다|되다|이다|으로|에게|에서|을|를|이|가|은|는|의)$/g, '').trim())
+            .filter((r) => r.length >= 2 && !KOR_STOP.has(r));
+
+        const primaryRoots = makeRoots(primaryStr);
+        const secondaryRoots = makeRoots(secondaryStr);
+        const posDist = Math.abs((idx + 0.5) / total - tokenRatio);
+
+        if (primaryRoots.some((rt) => clean.includes(rt))) {
+          candidates.push({ order: w.word_order, score: 10 - posDist * 4 });
+        } else if (w.academicMorph?.posGroup !== 'particle' && secondaryRoots.some((rt) => clean.includes(rt))) {
+          candidates.push({ order: w.word_order, score: 6 - posDist * 4 });
         }
-      }
-      return null;
+      });
+
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => b.score - a.score);
+      return candidates[0].order;
     },
     [words]
   );
@@ -865,9 +896,11 @@ export default function Interlinear({
 
   const renderInteractiveKoreanText = (text) => {
     if (!text) return null;
-    return text.split(/(\s+)/).map((token, idx) => {
+    const parts = text.split(/(\s+)/);
+    const totalParts = Math.max(1, parts.length);
+    return parts.map((token, idx) => {
       if (/^\s+$/.test(token)) return <span key={idx}>{token}</span>;
-      const matchedOrder = findMatchingWordOrderForKoreanToken(token);
+      const matchedOrder = findMatchingWordOrderForKoreanToken(token, idx / totalParts);
       const matchedWord = matchedOrder !== null ? words.find((w) => w.word_order === matchedOrder) : null;
       const isActive = matchedOrder !== null && activeWordOrder === matchedOrder;
       const isPosSpot = posFilter !== 'all' && matchedWord?.academicMorph?.posGroup === posFilter;
@@ -999,8 +1032,11 @@ export default function Interlinear({
   }, [currentBookMeta.ko, chapter, verse, lxxDatabase, josephusDb, geoDb, commentaryDb, matthewHenryDb, netNotesDb, eastonDb, targumPeshittaDb, koVerseText, enVerseText, webVerseText]);
 
   useEffect(() => {
-    if (isOT && words && words.length > 0) setCurrentHebrewSyntax(analyzeHebrewSyntaxFromWords(words));
-    else setCurrentHebrewSyntax(null);
+    if (words && words.length > 0) {
+      setCurrentHebrewSyntax(isOT ? analyzeHebrewSyntaxFromWords(words) : analyzeGreekSyntaxFromWords(words));
+    } else {
+      setCurrentHebrewSyntax(null);
+    }
   }, [isOT, words]);
 
   useEffect(() => {
@@ -1083,20 +1119,33 @@ export default function Interlinear({
           const lemmaWord = (masterEntry.original || dbDict.original_word || inflectedWord).trim();
           const isInflectedDifferent = Boolean(lemmaWord && inflectedWord && lemmaWord !== inflectedWord);
 
-          const cleanEng = sanitizeEngGloss(masterEntry.eng || w.gloss, masterEntry.usage || w.korean_trans);
+          const resolved = resolveBiblicalMeaning({
+            strongsId: sId,
+            masterEntry,
+            dbDict,
+            dbRow: w,
+            autoKoCache
+          });
 
-          let lemmaMeaning =
-            sanitizeKoreanMeaning(masterEntry.korean) ||
-            sanitizeKoreanMeaning(dbDict.meaning) ||
-            sanitizeKoreanMeaning(w.korean_trans) ||
-            sanitizeKoreanMeaning(autoKoCache[sId]) ||
-            '';
+          const cleanEng = resolved.eng || cleanEngGlossText(masterEntry.eng || w.gloss, masterEntry.usage);
+          const displayLemma = resolved.korean;
+          const needsAutoTranslate = resolved.needsAutoTranslate;
 
-          const needsAutoTranslate = !lemmaMeaning && cleanEng && cleanEng !== 'n/a';
-          const displayLemma = lemmaMeaning || cleanEng || '원어';
+          const contextualKorean = applyContextualCaseEnding(
+            displayLemma,
+            academicMorph.caseCode,
+            isOT,
+            academicMorph.suffixKo
+          );
 
-          const contextualKorean = applyContextualCaseEnding(displayLemma, academicMorph.caseCode, isOT);
-          const finalPron = masterEntry.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
+          // ★ 본문 활용형 독음 우선 표시 (단, 원형과 같으면 사전 발음 활용)
+          const lemmaPron = resolved.overridePron || masterEntry.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
+          const finalPron = resolved.overridePron
+            ? resolved.overridePron
+            : isInflectedDifferent
+            ? getInflectedPronunciation(inflectedWord, isOT, lemmaPron)
+            : lemmaPron || getInflectedPronunciation(inflectedWord, isOT, '');
+
           const rawDescriptionText = dbDict.description || masterEntry.desc || w.dictionary_info || '';
           const unabridgedLexicon = parseUnabridgedAcademicLexicon(rawDescriptionText, masterEntry, isOT);
           const userCustomNote = savedCustomNotes[sId] || null;
@@ -1111,6 +1160,7 @@ export default function Interlinear({
             korLemma: decodeHtmlEntities(displayLemma),
             needsAutoTranslate,
             pron: finalPron,
+            pronLemma: lemmaPron,
             eng: decodeHtmlEntities(cleanEng),
             grammarRaw: w.grammar || '',
             grammarPos: academicMorph.posKo,
@@ -1120,7 +1170,7 @@ export default function Interlinear({
             academicMorph,
             theologyInsight,
             strongs: sId || (isOT ? 'H0000' : 'G0000'),
-            note: decodeHtmlEntities(masterEntry.note || ''),
+            note: decodeHtmlEntities(resolved.overrideNote || masterEntry.note || ''),
             lexicon: unabridgedLexicon,
             userCustomNote
           };
@@ -1141,7 +1191,7 @@ export default function Interlinear({
           const translatedEntries = await Promise.all(
             missingList.map(async (w) => {
               const ko = await fetchKoreanTranslation(w.eng, 'ko');
-              return { sId: w.strongs, wordOrder: w.word_order, ko: sanitizeKoreanMeaning(ko) || w.eng };
+              return { sId: w.strongs, wordOrder: w.word_order, ko: cleanKoreanText(ko) || w.eng };
             })
           );
           if (!isMounted) return;
@@ -1161,7 +1211,7 @@ export default function Interlinear({
               return {
                 ...w,
                 korLemma: autoKo,
-                korContextual: applyContextualCaseEnding(autoKo, w.academicMorph?.caseCode, isOT),
+                korContextual: applyContextualCaseEnding(autoKo, w.academicMorph?.caseCode, isOT, w.academicMorph?.suffixKo),
                 needsAutoTranslate: false
               };
             })
@@ -1608,7 +1658,7 @@ export default function Interlinear({
                 >
                   전체 ({morphoProfile.totalWords})
                 </button>
-                {['verb', 'noun', 'adjective', 'pronoun', 'particle'].map((gKey) => {
+                {['verb', 'noun', 'adjective', 'pronoun', 'particle', 'article', 'other'].map((gKey) => {
                   const st = POS_STYLE_MAP[gKey];
                   const cnt = morphoProfile.posCounts[gKey] || 0;
                   if (cnt === 0) return null;
@@ -1643,6 +1693,11 @@ export default function Interlinear({
                       <span className="font-bold text-[#0D9488] text-[11px]">
                         {activeWordObj.academicMorph?.syntacticRole}
                       </span>
+                      {activeWordObj.academicMorph?.implicitSubject && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                          어미 내포 주어: {activeWordObj.academicMorph.implicitSubject}
+                        </span>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -1991,9 +2046,9 @@ export default function Interlinear({
                         } ${isDim ? 'opacity-30' : 'opacity-100'}`}
                       >
                         <div className={isOT ? 'text-right' : 'text-left'}>
-                          <div className={`flex items-center justify-between gap-1 ${isOT ? 'flex-row-reverse' : ''}`}>
-                            <span style={originalFontStyle} className="text-[20px] font-bold truncate">
-                              {cleanTypography(word.inflected, isOT, typographyMode)}
+                          <div className="flex items-center justify-between gap-1 mb-0.5" dir="ltr">
+                            <span className={`text-[9.5px] font-mono font-bold px-1.5 py-0.5 rounded ${subBg} ${textSub}`}>
+                              #{word.word_order} · {word.strongs}
                             </span>
                             <button
                               type="button"
@@ -2001,10 +2056,15 @@ export default function Interlinear({
                                 e.stopPropagation();
                                 speakAudio(word.inflected, isOT ? 'he-IL' : 'el-GR');
                               }}
-                              className={`p-1 ${textSub} hover:text-[#2563EB] cursor-pointer shrink-0`}
+                              className={`p-0.5 ${textSub} hover:text-[#2563EB] cursor-pointer shrink-0`}
                             >
                               <Volume2 className="w-3.5 h-3.5" />
                             </button>
+                          </div>
+                          <div className={`flex items-center justify-between gap-1 ${isOT ? 'flex-row-reverse' : ''}`}>
+                            <span style={originalFontStyle} className="text-[21px] font-bold truncate">
+                              {cleanTypography(word.inflected, isOT, typographyMode)}
+                            </span>
                           </div>
                           <span className={`text-[10.5px] font-mono ${textSub} block truncate`} dir="ltr">
                             {word.pron}
@@ -2027,6 +2087,11 @@ export default function Interlinear({
                           </div>
                           <span className="text-[11px] font-mono text-[#2563EB] block truncate">{word.eng}</span>
                           <span className={`text-[10px] ${textSub} block truncate`}>{word.academicMorph?.syntacticRole}</span>
+                          {word.academicMorph?.implicitSubject && (
+                            <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 block truncate">
+                              주어 내포: {word.academicMorph.implicitSubject}
+                            </span>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap gap-1" dir="ltr">
@@ -2084,7 +2149,7 @@ export default function Interlinear({
             <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
               {[
                 { key: 'tsk', label: `TSK (${crossRefs.length})`, show: crossRefs.length > 0 },
-                { key: 'hebrewSyntax', label: 'BHS 구문', show: Boolean(currentHebrewSyntax) },
+                { key: 'hebrewSyntax', label: isOT ? 'BHS 구문' : 'NA28 구문', show: Boolean(currentHebrewSyntax) },
                 { key: 'commentary', label: '학술주석', show: Boolean(currentCommentary) },
                 { key: 'matthewHenry', label: '매튜헨리', show: Boolean(currentMatthewHenry) },
                 { key: 'lxx', label: '70인역', show: Boolean(currentLxxParallel) },
@@ -2146,14 +2211,14 @@ export default function Interlinear({
                     onClick={() => togglePanel('hebrewSyntax')}
                     className={`w-full px-3 py-2 flex items-center justify-between text-[12.5px] font-bold ${subBg} cursor-pointer`}
                   >
-                    <span>2. BHS 히브리어 구문론</span>
+                    <span>{isOT ? '2. BHS 히브리어 구문론' : '2. NA28 헬라어 구문론'}</span>
                     {openPanels.hebrewSyntax ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
                   {openPanels.hebrewSyntax && (
                     <div className="p-2.5 space-y-2">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         {currentHebrewSyntax.clauseHierarchy.map((c, idx) => (
-                          <div key={idx} className={`p-2 rounded-lg border ${borderClass}`} dir="rtl">
+                          <div key={idx} className={`p-2 rounded-lg border ${borderClass}`} dir={isOT ? 'rtl' : 'ltr'}>
                             <div className="flex justify-between items-center gap-1">
                               <span style={originalFontStyle} className="font-bold text-[15px]">{c.unit}</span>
                               <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${subBg} ${textSub}`} dir="ltr">{c.pauseType}</span>
@@ -2285,17 +2350,32 @@ export default function Interlinear({
                       {openPanels.commentary ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </button>
                   </div>
-                  {openPanels.commentary && (
-                    <div className="p-3 space-y-2">
-                      {renderParagraphBlocks(translatedMap[`comm_${chapter}_${verse}`] || currentCommentary.exegesis, textMain)}
-                      {currentCommentary.theologicalNote && (
-                        <div className={`pt-2 border-t ${borderClass}`}>
-                          <span className="text-[11px] font-bold text-[#2563EB] block mb-1">교리 및 구속사적 의미</span>
-                          {renderParagraphBlocks(currentCommentary.theologicalNote, textSub)}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  {openPanels.commentary && (() => {
+                    const normTxt = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+                    const exegText = normTxt(currentCommentary.exegesis);
+                    const theoText = normTxt(currentCommentary.theologicalNote);
+                    const showTheo = Boolean(theoText && theoText !== exegText);
+                    const vLeadMatch = exegText.match(/^(\d+)\s*\./);
+                    const mergedVerseNum = vLeadMatch ? Number(vLeadMatch[1]) : null;
+                    const isAdjacentMerged = mergedVerseNum !== null && mergedVerseNum !== Number(verse);
+
+                    return (
+                      <div className="p-3 space-y-2">
+                        {isAdjacentMerged && (
+                          <div className={`px-2.5 py-1 rounded-lg ${subBg} text-[11px] font-bold text-amber-700 dark:text-amber-300`}>
+                            참고: 원전 주석({currentCommentary.commentator})은 {mergedVerseNum}절과 {verse}절을 한 문단으로 묶어 해설합니다.
+                          </div>
+                        )}
+                        {renderParagraphBlocks(translatedMap[`comm_${chapter}_${verse}`] || currentCommentary.exegesis, textMain)}
+                        {showTheo && (
+                          <div className={`pt-2 border-t ${borderClass}`}>
+                            <span className="text-[11px] font-bold text-[#2563EB] block mb-1">교리 및 구속사적 의미</span>
+                            {renderParagraphBlocks(currentCommentary.theologicalNote, textSub)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2508,6 +2588,11 @@ export default function Interlinear({
                     <span className={`text-[11px] font-bold ${textSub} block`}>품사 · 형태론 · 구문 역할</span>
                     <p className="font-bold text-[14px]">{selectedWordDetail.grammarDecoded}</p>
                     <p className="text-[12px] font-bold text-[#0D9488]">구문 역할: {selectedWordDetail.academicMorph?.syntacticRole}</p>
+                    {selectedWordDetail.academicMorph?.implicitSubject && (
+                      <p className="text-[12px] font-bold text-amber-600 dark:text-amber-300">
+                        동사 어미 내포 주어: {selectedWordDetail.academicMorph.implicitSubject} (별도 주어 단어 없이 동사 자체에 포함)
+                      </p>
+                    )}
                     <p className={`text-[11.5px] font-mono ${textSub}`}>코드: {selectedWordDetail.grammarRaw || 'N/A'}</p>
                   </div>
                   {selectedWordDetail.theologyInsight && (

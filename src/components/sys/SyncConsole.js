@@ -12,7 +12,25 @@ import {
   setEncLocal,
   getEncLocal,
   verifyOrUpdatePrivatePin,
-  fetchEncryptedPreset
+  fetchEncryptedPreset,
+  getPinGuardState,
+  syncPinGuardFromCloud,
+  resetPinGuard,
+  fetchVaultAuditLogs,
+  appendVaultAuditLog,
+  clearVaultAuditLogs,
+  getVaultSecurityPolicy,
+  saveVaultSecurityPolicy,
+  runVaultSecurityScan,
+  shredLocalVaultTraces,
+  triggerRemoteKillSwitch,
+  subscribeRemoteKillSwitch,
+  exportEncryptedVaultBackup,
+  importEncryptedVaultBackup,
+  saveDuressPin,
+  clearDuressPin,
+  hasDuressPinConfigured,
+  checkDuressPin
 } from '../../lib/privateVault';
 
 const IconPhone = ({ className }) => (
@@ -52,6 +70,7 @@ export default function SyncConsole({
   const manifest = vault.manifest;
   const tbl = manifest?.tables || {};
   const sk = manifest?.syncKeys || {};
+  const bkt = manifest?.buckets || {};
   const lk = manifest?.leaderKeys || {};
   const flagCols = manifest?.cols || {};
   const textCols = manifest?.textCols || {};
@@ -78,11 +97,28 @@ export default function SyncConsole({
 
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [pinInput, setPinInput] = useState('');
+  const [pinErrorMsg, setPinErrorMsg] = useState('');
+  const [pinVerifying, setPinVerifying] = useState(false);
+  const [pinGuard, setPinGuard] = useState(() => getPinGuardState());
 
   const [showChangePinSection, setShowChangePinSection] = useState(false);
   const [currentPinAttempt, setCurrentPinAttempt] = useState('');
   const [newPinCandidate, setNewPinCandidate] = useState('');
   const [confirmPinCandidate, setConfirmPinCandidate] = useState('');
+  const [pinChangeMsg, setPinChangeMsg] = useState('');
+
+  // 보안 정책 · 자가 진단 · 감사 로그 · 백업 복원 상태
+  const [secPolicy, setSecPolicy] = useState(() => getVaultSecurityPolicy());
+  const [secScan, setSecScan] = useState(() => runVaultSecurityScan());
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [auditFilter, setAuditFilter] = useState('ALL');
+  const [secNotice, setSecNotice] = useState('');
+  const [showDuressDecoy, setShowDuressDecoy] = useState(false);
+  const [duressConfigured, setDuressConfigured] = useState(false);
+  const [duressPinDraft, setDuressPinDraft] = useState('');
+  const [purgingChat, setPurgingChat] = useState(false);
+  const backupFileInputRef = useRef(null);
+  const idleLockTimerRef = useRef(null);
 
   const [partnerActivity, setPartnerActivity] = useState(null);
   const [watchActivity, setWatchActivity] = useState(null);
@@ -172,6 +208,7 @@ export default function SyncConsole({
       }], { onConflict: 'id' });
 
       setIsMissionActive(true);
+      appendVaultAuditLog({ type: 'preset_dispatch', severity: 'info', detail: `프리셋 발동: ${selectedPreset?.title || ''}` }).catch(() => {});
       sendSyncSignal(`🔞 [프리셋 알림 발동] "${selectedPreset?.title || '프리셋 알림'}" 프리셋이 활성화되었습니다.`);
       alert(`${TARGET_NAME} 화면에 [${selectedPreset?.title || '프리셋 알림'}] 프리셋 알림 팝업과 진동이 즉시 발동되었습니다!`);
     } catch (e) {
@@ -193,6 +230,7 @@ export default function SyncConsole({
         updated_at: new Date().toISOString()
       }], { onConflict: 'id' });
       setIsMissionActive(false);
+      appendVaultAuditLog({ type: 'preset_revoke', severity: 'info', detail: '프리셋 알림 회수' }).catch(() => {});
       alert(`⏹️ ${TARGET_NAME} 화면에 발동 중이던 프리셋 알림을 즉시 회수했습니다.`);
     } catch (e) {
       alert('항목 회수 중 오류: ' + e.message);
@@ -225,18 +263,23 @@ export default function SyncConsole({
   const [activeTest, setActiveTest] = useState(null);
 
   const [isEventOpen, setIsEventOpen] = useState(() => {
-    return isPrivileged && localStorage.getItem('gtc_cfg_ev_open') === 'true';
+    if (!isPrivileged) return false;
+    const encVal = getEncLocal('gtc_cfg_ev_open_e', null);
+    if (encVal !== null) return encVal === 'true';
+    return localStorage.getItem('gtc_cfg_ev_open') === 'true';
   });
 
   const [auroraPreset, setAuroraPreset] = useState(() => {
-    return localStorage.getItem('gtc_cfg_bg_preset') || 'eros';
+    const encVal = getEncLocal('gtc_cfg_bg_preset_e', '');
+    return encVal || localStorage.getItem('gtc_cfg_bg_preset') || 'eros';
   });
 
   const [featureFlags, setFeatureFlags] = useState(() => {
     try {
-      const saved = localStorage.getItem('gtc_cfg_flags');
-      const parsed = saved ? JSON.parse(saved) : {};
-      const permAurora = localStorage.getItem('gtc_cfg_theme_bg');
+      const encParsed = getEncLocal('gtc_cfg_flags_e', null, true);
+      const legacyRaw = !encParsed ? localStorage.getItem('gtc_cfg_flags') : null;
+      const parsed = encParsed || (legacyRaw ? JSON.parse(legacyRaw) : {});
+      const permAurora = !encParsed ? localStorage.getItem('gtc_cfg_theme_bg') : null;
       return {
         aurora: permAurora !== null ? permAurora === 'true' : !!parsed.aurora,
         acoustic: !!parsed.acoustic,
@@ -255,9 +298,8 @@ export default function SyncConsole({
         love_temp: !!parsed.love_temp
       };
     } catch {
-      const permAurora = localStorage.getItem('gtc_cfg_theme_bg');
       return {
-        aurora: permAurora === 'true',
+        aurora: false,
         acoustic: false, comfort: false, idle: false, garden: false, empty: false,
         ambient_glow: false, haptic_heartbeat: false, sleep_mode: false, shelter_trigger: false,
         next_action_chat: false, heart_shower: false, voice_msg: false, time_capsule: false, love_temp: false
@@ -410,7 +452,7 @@ export default function SyncConsole({
       clearInterval(poll);
       supabase.removeChannel(ch);
     };
-  }, [isPrivileged, isUxReceiver]);
+  }, [isPrivileged, isUxReceiver, sk.stealthPayload]);
 
   const saveUxConfig = async (nextPatch, alertMsg = '') => {
     const next = { ...uxConfig, ...nextPatch };
@@ -538,6 +580,8 @@ export default function SyncConsole({
     if (acousticRef.current) acousticRef.current.pause();
     if (voiceRef.current) voiceRef.current.pause();
     setShowAdminModal(false);
+    setShowPinPrompt(false);
+    setPinInput('');
     setShowStepModal(false);
     setShowLetterEnvelope(false);
     setShowCapsuleModal(false);
@@ -551,6 +595,136 @@ export default function SyncConsole({
     });
     setActiveScreen('bible');
   }, [setActiveScreen]);
+
+  // 🛡️ [보안 1] 기존 평문 localStorage 잔여 키 자동 암호화 이관 및 소거
+  useEffect(() => {
+    if (!isPrivileged) return;
+    try {
+      const legacyFlags = localStorage.getItem('gtc_cfg_flags');
+      const legacyEvOpen = localStorage.getItem('gtc_cfg_ev_open');
+      const legacyBgPreset = localStorage.getItem('gtc_cfg_bg_preset');
+      const legacyThemeBg = localStorage.getItem('gtc_cfg_theme_bg');
+
+      if (legacyFlags !== null) {
+        try { setEncLocal('gtc_cfg_flags_e', JSON.parse(legacyFlags)); } catch (_) {}
+        localStorage.removeItem('gtc_cfg_flags');
+      }
+      if (legacyEvOpen !== null) {
+        setEncLocal('gtc_cfg_ev_open_e', legacyEvOpen);
+        localStorage.removeItem('gtc_cfg_ev_open');
+      }
+      if (legacyBgPreset !== null) {
+        setEncLocal('gtc_cfg_bg_preset_e', legacyBgPreset);
+        localStorage.removeItem('gtc_cfg_bg_preset');
+      }
+      if (legacyThemeBg !== null) {
+        localStorage.removeItem('gtc_cfg_theme_bg');
+      }
+      setSecScan(runVaultSecurityScan());
+    } catch (_) {}
+  }, [isPrivileged]);
+
+  // 🛡️ [보안 2] 원격 긴급 잠금 (Kill-Switch) 구독 — 전 기기/탭 즉시 위장 잠금
+  useEffect(() => {
+    if (!isPrivileged) return undefined;
+    return subscribeRemoteKillSwitch(() => {
+      activateQuickHide();
+    });
+  }, [isPrivileged, activateQuickHide]);
+
+  // 🛡️ [보안 3] 탭 이탈 · 화면 잠금 시 제어센터 자동 재잠금 (Sidebar 이벤트 + visibilitychange)
+  useEffect(() => {
+    if (!isOwner) return undefined;
+    const handleHideLock = () => {
+      const policy = getVaultSecurityPolicy();
+      if (!policy.autoLockOnHide) return;
+      if (showAdminModal || showPinPrompt) {
+        setShowAdminModal(false);
+        setShowPinPrompt(false);
+        setPinInput('');
+        setPinErrorMsg('');
+        setShowChangePinSection(false);
+        appendVaultAuditLog({
+          type: 'auto_lock_hide',
+          severity: 'info',
+          detail: '탭 이탈/화면 잠금 감지로 제어센터 자동 재잠금'
+        }).catch(() => {});
+      }
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') handleHideLock();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('vault:visibility-hidden', handleHideLock);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('vault:visibility-hidden', handleHideLock);
+    };
+  }, [isOwner, showAdminModal, showPinPrompt]);
+
+  // 🛡️ [보안 4] 제어센터 무입력 자동 잠금 타이머
+  useEffect(() => {
+    if (!isOwner || !showAdminModal) return undefined;
+    const mins = Number(secPolicy.idleLockMinutes) || 0;
+    if (mins <= 0) return undefined;
+
+    const resetIdleTimer = () => {
+      if (idleLockTimerRef.current) clearTimeout(idleLockTimerRef.current);
+      idleLockTimerRef.current = setTimeout(() => {
+        setShowAdminModal(false);
+        setShowChangePinSection(false);
+        appendVaultAuditLog({
+          type: 'auto_lock_idle',
+          severity: 'info',
+          detail: `무입력 ${mins}분 경과로 제어센터 자동 잠금`
+        }).catch(() => {});
+      }, mins * 60 * 1000);
+    };
+
+    resetIdleTimer();
+    const events = ['pointerdown', 'keydown', 'touchstart'];
+    events.forEach((ev) => window.addEventListener(ev, resetIdleTimer, { passive: true }));
+    return () => {
+      if (idleLockTimerRef.current) clearTimeout(idleLockTimerRef.current);
+      events.forEach((ev) => window.removeEventListener(ev, resetIdleTimer));
+    };
+  }, [isOwner, showAdminModal, secPolicy.idleLockMinutes]);
+
+  // 🛡️ [보안 5] PIN 잠금 실시간 카운트다운 및 클라우드 동기화
+  useEffect(() => {
+    if (!showPinPrompt && adminTab !== 'security') return undefined;
+    let alive = true;
+    syncPinGuardFromCloud().then((g) => {
+      if (alive) setPinGuard(g);
+    });
+    const t = setInterval(() => {
+      const next = getPinGuardState();
+      if (alive) setPinGuard(next);
+    }, 1000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [showPinPrompt, adminTab]);
+
+  // 🛡️ [보안 6] 보안·감사 탭 열람 시 진단 스캔 & 암호화 감사 로그 자동 갱신
+  const refreshSecurityPanel = useCallback(async () => {
+    setSecScan(runVaultSecurityScan());
+    const [logs, g, hasDuress] = await Promise.all([
+      fetchVaultAuditLogs(),
+      syncPinGuardFromCloud(),
+      hasDuressPinConfigured()
+    ]);
+    setAuditLogs(logs);
+    setPinGuard(g);
+    setDuressConfigured(Boolean(hasDuress));
+  }, []);
+
+  useEffect(() => {
+    if (isOwner && showAdminModal && adminTab === 'security') {
+      refreshSecurityPanel();
+    }
+  }, [isOwner, showAdminModal, adminTab, refreshSecurityPanel]);
 
   useEffect(() => {
     if ((isPartner && featureFlags.aurora) || (isTestMode && isOwner)) {
@@ -579,7 +753,7 @@ export default function SyncConsole({
         if (payload.new) setIsMissionActive(!!payload.new.is_active);
       }).subscribe();
     return () => supabase.removeChannel(channel);
-  }, [isPrivileged]);
+  }, [isPrivileged, tbl.missionSession]);
 
   const playAudioSafe = useCallback(() => {
     if (!isPrivileged) return;
@@ -646,7 +820,7 @@ export default function SyncConsole({
       }).subscribe();
 
     return () => supabase.removeChannel(pulseChan);
-  }, [isPrivileged, currentUserName]);
+  }, [isPrivileged, currentUserName, sk.pulse]);
 
   useEffect(() => {
     if (!supabase || !isPrivileged) return;
@@ -671,7 +845,7 @@ export default function SyncConsole({
       }).subscribe();
 
     return () => supabase.removeChannel(dlgChan);
-  }, [isPrivileged]);
+  }, [isPrivileged, sk.dialogsData]);
 
   useEffect(() => {
     if (!isPrivileged || !featureFlags.time_capsule) {
@@ -680,8 +854,8 @@ export default function SyncConsole({
     }
     const checkCapsuleSchedule = () => {
       const targetTimeStr = customTexts.capsule_time;
-      const openedKey = `gtc_sched_done_${targetTimeStr || 'instant'}`;
-      if (localStorage.getItem(openedKey) === 'true') return;
+      const doneMap = getEncLocal('gtc_cfg_sched_done_e', {}, true) || {};
+      if (doneMap[targetTimeStr || 'instant']) return;
 
       if (!targetTimeStr) {
         if (isPartner) setShowCapsuleModal(true);
@@ -789,7 +963,7 @@ export default function SyncConsole({
       clearInterval(pollTimer);
       supabase.removeChannel(mailboxChan);
     };
-  }, [isPrivileged, isPartner, fetchMailList]);
+  }, [isPrivileged, isPartner, fetchMailList, tbl.letters, sk.letterRevoke]);
 
   const handleSendMail = async () => {
     if (!mailTitle.trim() || !mailContent.trim()) {
@@ -990,7 +1164,7 @@ export default function SyncConsole({
           if (data.is_open !== undefined && data.is_open !== null) {
             const isOpen = !!data.is_open;
             setIsEventOpen(isOpen);
-            localStorage.setItem('gtc_cfg_ev_open', String(isOpen));
+            setEncLocal('gtc_cfg_ev_open_e', String(isOpen));
 
             const isDismissed = sessionStorage.getItem('gtc_ev_seen') === 'true';
             if ((isPartner || isTestMode) && isOpen && !isDismissed) {
@@ -1017,7 +1191,7 @@ export default function SyncConsole({
           if (payload.new.is_open !== undefined && payload.new.is_open !== null) {
             const newStatus = !!payload.new.is_open;
             setIsEventOpen(newStatus);
-            localStorage.setItem('gtc_cfg_ev_open', String(newStatus));
+            setEncLocal('gtc_cfg_ev_open_e', String(newStatus));
 
             if (newStatus && (isPartner || isTestMode)) {
               sessionStorage.removeItem('gtc_ev_seen');
@@ -1037,7 +1211,7 @@ export default function SyncConsole({
       clearInterval(pollTimer);
       supabase.removeChannel(eventChannel);
     };
-  }, [isPrivileged, isPartner, isTestMode]);
+  }, [isPrivileged, isPartner, isTestMode, tbl.config]);
 
   useEffect(() => {
     if (!supabase || !isPrivileged) return;
@@ -1056,7 +1230,7 @@ export default function SyncConsole({
 
       setFeatureFlags(prev => {
         const finalAurora = pickBool('aurora', prev.aurora);
-        localStorage.setItem('gtc_cfg_theme_bg', String(finalAurora));
+        
 
         const updated = {
           aurora: finalAurora,
@@ -1075,7 +1249,7 @@ export default function SyncConsole({
           time_capsule: pickBool('time_capsule', prev.time_capsule),
           love_temp: pickBool('love_temp', prev.love_temp)
         };
-        localStorage.setItem('gtc_cfg_flags', JSON.stringify(updated));
+        setEncLocal('gtc_cfg_flags_e', updated);
         return updated;
       });
 
@@ -1083,7 +1257,7 @@ export default function SyncConsole({
 
       if (d.aurora_preset) {
         setAuroraPreset(d.aurora_preset);
-        localStorage.setItem('gtc_cfg_bg_preset', d.aurora_preset);
+        setEncLocal('gtc_cfg_bg_preset_e', d.aurora_preset);
       }
 
       setCustomTexts(prev => ({
@@ -1125,7 +1299,7 @@ export default function SyncConsole({
       clearInterval(flagPoll);
       supabase.removeChannel(sub);
     };
-  }, [isPrivileged, isPartner, playAudioSafe, activeTest]);
+  }, [isPrivileged, isPartner, playAudioSafe, activeTest, tbl.config]);
 
   const toggleFeature = async (key) => {
     const nextVal = !featureFlags[key];
@@ -1133,10 +1307,10 @@ export default function SyncConsole({
 
     setFeatureFlags(nextFlags);
     setDismissedOverlays(prev => ({ ...prev, [key]: false }));
-    localStorage.setItem('gtc_cfg_flags', JSON.stringify(nextFlags));
+    setEncLocal('gtc_cfg_flags_e', nextFlags);
 
     if (key === 'aurora') {
-      localStorage.setItem('gtc_cfg_theme_bg', String(nextVal));
+      
     }
 
     if (supabase && tbl.config && flagCols[key]) {
@@ -1157,7 +1331,7 @@ export default function SyncConsole({
 
   const handleSelectAuroraPreset = async (presetKey) => {
     setAuroraPreset(presetKey);
-    localStorage.setItem('gtc_cfg_bg_preset', presetKey);
+    setEncLocal('gtc_cfg_bg_preset_e', presetKey);
 
     if (supabase) {
       try {
@@ -1179,7 +1353,7 @@ export default function SyncConsole({
     }
 
     setFeatureFlags(prev => ({ ...prev, aurora: true }));
-    localStorage.setItem('gtc_cfg_theme_bg', 'true');
+    
   };
 
   const handleTestFeature = (key) => {
@@ -1258,10 +1432,10 @@ export default function SyncConsole({
     };
     setFeatureFlags(updated);
     setDismissedOverlays({});
-    localStorage.setItem('gtc_cfg_flags', JSON.stringify(updated));
-    localStorage.setItem('gtc_cfg_theme_bg', 'true');
+    setEncLocal('gtc_cfg_flags_e', updated);
+    
     setAuroraPreset('eros');
-    localStorage.setItem('gtc_cfg_bg_preset', 'eros');
+    setEncLocal('gtc_cfg_bg_preset_e', 'eros');
 
     if (supabase) {
       try {
@@ -1273,6 +1447,7 @@ export default function SyncConsole({
       } catch (e) {}
     }
     playAudioSafe();
+    appendVaultAuditLog({ type: 'night_preset', severity: 'info', detail: '통합 테마 프리셋 활성화' }).catch(() => {});
     alert("🔥 통합 테마 프리셋이 활성화되었습니다.");
   };
 
@@ -1396,41 +1571,256 @@ export default function SyncConsole({
   }, [isEventSparkle, isBothOnline, isPartnerOnline, isWatchOnline, onStatusChange]);
 
   const verifyPin = async () => {
-    const res = await verifyOrUpdatePrivatePin(pinInput);
-    if (res && res.ok) {
-      setShowPinPrompt(false);
-      setPinInput('');
-      setShowAdminModal(true);
-    } else {
-      alert('비밀번호가 일치하지 않습니다.');
-      setPinInput('');
+    if (pinVerifying) return;
+    const latestGuard = getPinGuardState();
+    if (latestGuard.isLocked) {
+      setPinGuard(latestGuard);
+      setPinErrorMsg(`연속 오입력으로 잠금 중입니다 (${latestGuard.remainSec}초 남음).`);
+      return;
+    }
+    if (!pinInput.trim()) {
+      setPinErrorMsg('PIN을 입력해주세요.');
+      return;
+    }
+    setPinVerifying(true);
+    setPinErrorMsg('');
+    try {
+      const isDuress = await checkDuressPin(pinInput);
+      if (isDuress) {
+        setShowPinPrompt(false);
+        setPinInput('');
+        setPinErrorMsg('');
+        setShowDuressDecoy(true);
+        return;
+      }
+      const res = await verifyOrUpdatePrivatePin(pinInput);
+      if (res && res.ok) {
+        setShowPinPrompt(false);
+        setPinInput('');
+        setPinErrorMsg('');
+        setPinGuard(getPinGuardState());
+        setSecScan(runVaultSecurityScan());
+        setShowAdminModal(true);
+      } else if (res?.reason === 'locked') {
+        const g = getPinGuardState();
+        setPinGuard(g);
+        setPinErrorMsg(`보안 잠금 발동 (${res.remainSec || g.remainSec}초 후 재시도 가능)`);
+        setPinInput('');
+        if (navigator.vibrate) navigator.vibrate([120, 60, 180]);
+      } else {
+        const g = getPinGuardState();
+        setPinGuard(g);
+        const untilLock = Math.max(0, 3 - (res?.fails || g.fails));
+        setPinErrorMsg(
+          untilLock > 0
+            ? `PIN이 일치하지 않습니다 (${res?.fails || g.fails}회 실패 · ${untilLock}회 후 잠금)`
+            : 'PIN이 일치하지 않습니다.'
+        );
+        setPinInput('');
+        if (navigator.vibrate) navigator.vibrate([80, 50, 80]);
+      }
+    } finally {
+      setPinVerifying(false);
     }
   };
 
   const handleChangePin = async () => {
+    setPinChangeMsg('');
     if (!currentPinAttempt || !newPinCandidate || !confirmPinCandidate) {
-      return alert('모든 비밀번호 항목을 입력해주세요.');
+      setPinChangeMsg('모든 비밀번호 항목을 입력해주세요.');
+      return;
     }
-    if (newPinCandidate.length < 4) return alert('새 비밀번호는 4자리 이상이어야 합니다.');
-    if (newPinCandidate !== confirmPinCandidate) return alert('새 비밀번호와 확인 입력이 일치하지 않습니다.');
+    if (newPinCandidate.length < 4) {
+      setPinChangeMsg('새 비밀번호는 4자리 이상이어야 합니다.');
+      return;
+    }
+    if (newPinCandidate !== confirmPinCandidate) {
+      setPinChangeMsg('새 비밀번호와 확인 입력이 일치하지 않습니다.');
+      return;
+    }
 
     const res = await verifyOrUpdatePrivatePin(currentPinAttempt, newPinCandidate);
     if (!res || !res.ok) {
-      return alert('현재 비밀번호가 일치하지 않습니다.');
+      setPinGuard(getPinGuardState());
+      setPinChangeMsg(
+        res?.reason === 'locked'
+          ? `보안 잠금 중입니다 (${res.remainSec}초 후 재시도).`
+          : `현재 비밀번호가 일치하지 않습니다 (${res?.fails || 1}회 실패).`
+      );
+      return;
     }
 
-    alert('🎉 제어센터 접근 비밀번호가 서버에 안전하게 변경되었습니다.');
+    setPinChangeMsg('');
     setCurrentPinAttempt('');
     setNewPinCandidate('');
     setConfirmPinCandidate('');
     setShowChangePinSection(false);
+    setSecNotice('제어센터 PIN이 서버에 안전하게 변경되었습니다.');
+    setTimeout(() => setSecNotice(''), 3000);
+    alert('🎉 제어센터 접근 비밀번호가 서버에 안전하게 변경되었습니다.');
+  };
+
+  // 🛡️ 보안·감사 전용 핸들러 (정책 변경 · 로컬 흔적 소거 · 암호화 백업/복원 · 원격 Kill-Switch)
+  const handleUpdateSecPolicy = (patch) => {
+    const next = saveVaultSecurityPolicy(patch);
+    setSecPolicy(next);
+    setSecScan(runVaultSecurityScan());
+    appendVaultAuditLog({
+      type: 'policy_update',
+      severity: 'info',
+      detail: `보안 정책 변경 (이탈잠금:${next.autoLockOnHide ? 'ON' : 'OFF'}, 무입력:${next.idleLockMinutes}분)`
+    }).then((logs) => setAuditLogs(logs));
+  };
+
+  const handleExportVaultBackup = () => {
+    const bundle = {
+      eventDialogs,
+      customLetterTitle,
+      customLetterBody,
+      customTexts,
+      uxConfig,
+      featureFlags,
+      auroraPreset
+    };
+    const encText = exportEncryptedVaultBackup(bundle);
+    if (!encText) return alert('암호화 백업 생성에 실패했습니다.');
+    const blob = new Blob([encText], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vault_backup_${new Date().toISOString().slice(0, 10)}.enc.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    appendVaultAuditLog({
+      type: 'backup_export',
+      severity: 'info',
+      detail: '암호화 설정 백업 파일(.enc.json) 내보내기 완료'
+    }).then((logs) => setAuditLogs(logs));
+    setSecNotice('AES-256 암호화 백업 파일이 다운로드되었습니다.');
+    setTimeout(() => setSecNotice(''), 3000);
+  };
+
+  const handleImportVaultBackup = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (ev) => {
+      const parsed = importEncryptedVaultBackup(ev.target?.result);
+      if (!parsed) {
+        alert('복호화에 실패했습니다. 동일한 세션 키로 백업된 .enc.json 파일인지 확인해주세요.');
+        return;
+      }
+      if (Array.isArray(parsed.eventDialogs)) {
+        setEventDialogs(parsed.eventDialogs);
+        setEncLocal('gtc_cfg_steps', parsed.eventDialogs);
+      }
+      if (typeof parsed.customLetterTitle === 'string') {
+        setCustomLetterTitle(parsed.customLetterTitle);
+        setEncLocal('gtc_cfg_msg_t', parsed.customLetterTitle);
+      }
+      if (typeof parsed.customLetterBody === 'string') {
+        setCustomLetterBody(parsed.customLetterBody);
+        setEncLocal('gtc_cfg_msg_b', parsed.customLetterBody);
+      }
+      if (parsed.customTexts && typeof parsed.customTexts === 'object') {
+        setCustomTexts(parsed.customTexts);
+        setEncLocal('gtc_cfg_texts', parsed.customTexts);
+      }
+      if (parsed.uxConfig && typeof parsed.uxConfig === 'object') {
+        setUxConfig(parsed.uxConfig);
+        setEncLocal('gtc_cfg_ux_v1', parsed.uxConfig);
+      }
+      if (parsed.featureFlags && typeof parsed.featureFlags === 'object') {
+        setFeatureFlags(parsed.featureFlags);
+        setEncLocal('gtc_cfg_flags_e', parsed.featureFlags);
+      }
+      if (typeof parsed.auroraPreset === 'string') {
+        setAuroraPreset(parsed.auroraPreset);
+        setEncLocal('gtc_cfg_bg_preset_e', parsed.auroraPreset);
+      }
+      const logs = await appendVaultAuditLog({
+        type: 'backup_import',
+        severity: 'warn',
+        detail: `암호화 백업 복원 완료 (${file.name})`
+      });
+      setAuditLogs(logs);
+      setSecNotice('암호화 백업 설정이 복원되었습니다.');
+      setTimeout(() => setSecNotice(''), 3200);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleShredLocalTraces = async () => {
+    if (!window.confirm('이 기기의 로컬 캐시·평문 흔적·임시 설정을 즉시 소거하시겠습니까? (서버 데이터와 로그인 세션은 유지됩니다)')) return;
+    const removed = await shredLocalVaultTraces({ includeSessionToken: false });
+    await refreshSecurityPanel();
+    setSecNotice(`로컬 캐시 흔적 ${removed.length}건을 안전하게 소거했습니다.`);
+    setTimeout(() => setSecNotice(''), 3000);
+  };
+
+  const handleTriggerKillSwitch = async () => {
+    if (!window.confirm('현재 열려 있는 모든 기기·탭의 제어센터, 1:1 채널, 오버레이를 원격으로 즉시 위장 잠금하시겠습니까?')) return;
+    await triggerRemoteKillSwitch('제어센터에서 원격 긴급 잠금(Kill-Switch) 실행');
+  };
+
+  const handleSaveDuressPin = async () => {
+    if (duressPinDraft.trim().length < 4) return alert('듀레스(위장) PIN은 4자리 이상 입력해주세요.');
+    const res = await saveDuressPin(duressPinDraft.trim());
+    if (res?.ok) {
+      setDuressConfigured(true);
+      setDuressPinDraft('');
+      await refreshSecurityPanel();
+      setSecNotice('듀레스(가짜 위장) PIN이 등록되었습니다. 이 PIN 입력 시 유지보수 위장 화면이 열립니다.');
+      setTimeout(() => setSecNotice(''), 3500);
+    }
+  };
+
+  const handleClearDuressPin = async () => {
+    if (!window.confirm('등록된 듀레스(위장) PIN을 해제하시겠습니까?')) return;
+    await clearDuressPin();
+    setDuressConfigured(false);
+    await refreshSecurityPanel();
+    setSecNotice('듀레스(위장) PIN이 해제되었습니다.');
+    setTimeout(() => setSecNotice(''), 2600);
+  };
+
+  const handlePurgeDirectChat = async (mode = 'recent10') => {
+    if (!supabase || !tbl.chat || purgingChat) return;
+    const isAll = mode === 'all';
+    if (!window.confirm(isAll ? '1:1 다이렉트 채널의 전체 대화와 첨부 파일을 영구 삭제하시겠습니까?' : '1:1 다이렉트 채널의 최근 10건 대화를 영구 삭제하시겠습니까?')) return;
+    setPurgingChat(true);
+    try {
+      const q = supabase.from(tbl.chat).select('id, content').order('created_at', { ascending: false });
+      const { data: rows } = isAll ? await q : await q.limit(10);
+      const list = Array.isArray(rows) ? rows : [];
+      const ids = list.map((r) => r.id).filter(Boolean);
+      if (ids.length > 0) {
+        await supabase.from(tbl.chat).delete().in('id', ids);
+      }
+      await appendVaultAuditLog({
+        type: 'console_chat_purge',
+        severity: 'critical',
+        detail: `제어센터에서 1:1 채널 ${isAll ? '전체' : '최근 10건'} (${ids.length}건) 영구 소거`
+      });
+      await refreshSecurityPanel();
+      setSecNotice(`1:1 다이렉트 채널 메시지 ${ids.length}건을 영구 소거했습니다.`);
+      setTimeout(() => setSecNotice(''), 3200);
+    } catch (e) {
+      alert('일괄 소거 오류: ' + e.message);
+    } finally {
+      setPurgingChat(false);
+    }
   };
 
   const toggleEventStatus = async () => {
     try {
       const newStatus = !isEventOpen;
       setIsEventOpen(newStatus);
-      localStorage.setItem('gtc_cfg_ev_open', String(newStatus));
+      appendVaultAuditLog({ type: 'event_toggle', severity: 'info', detail: `5단계 카드 이벤트 ${newStatus ? 'ON' : 'OFF'}` }).catch(() => {});
+      setEncLocal('gtc_cfg_ev_open_e', String(newStatus));
       lastAdminActionTime.current = Date.now();
 
       if (supabase) {
@@ -1451,16 +1841,16 @@ export default function SyncConsole({
 
         const updated = { ...featureFlags, aurora: true, acoustic: true, ambient_glow: true, next_action_chat: true };
         setFeatureFlags(updated);
-        localStorage.setItem('gtc_cfg_flags', JSON.stringify(updated));
-        localStorage.setItem('gtc_cfg_theme_bg', 'true');
+        setEncLocal('gtc_cfg_flags_e', updated);
+        
         playAudioSafe();
       } else {
         if (flagCols.acoustic) updatePayload[flagCols.acoustic] = false;
         if (flagCols.aurora) updatePayload[flagCols.aurora] = false;
         const stopped = { ...featureFlags, acoustic: false, aurora: false };
         setFeatureFlags(stopped);
-        localStorage.setItem('gtc_cfg_flags', JSON.stringify(stopped));
-        localStorage.setItem('gtc_cfg_theme_bg', 'false');
+        setEncLocal('gtc_cfg_flags_e', stopped);
+        
         if (acousticRef.current) {
           acousticRef.current.pause();
           acousticRef.current.currentTime = 0;
@@ -1497,9 +1887,9 @@ export default function SyncConsole({
     if (acousticRef.current) { acousticRef.current.pause(); acousticRef.current.currentTime = 0; }
     if (voiceRef.current) { voiceRef.current.pause(); voiceRef.current.currentTime = 0; }
 
-    localStorage.setItem('gtc_cfg_flags', JSON.stringify(allOffFlags));
-    localStorage.setItem('gtc_cfg_ev_open', 'false');
-    localStorage.setItem('gtc_cfg_theme_bg', 'false');
+    setEncLocal('gtc_cfg_flags_e', allOffFlags);
+    setEncLocal('gtc_cfg_ev_open_e', 'false');
+    
 
     const offStealth = { ...uxConfig, countdownEnabled: false, hijackEnabled: false, keywordEnabled: false, signalTs: 0 };
     setUxConfig(offStealth);
@@ -1532,6 +1922,7 @@ export default function SyncConsole({
         fetchMailList();
       } catch (e) {}
     }
+    appendVaultAuditLog({ type: 'master_revoke', severity: 'critical', detail: '마스터 전체 즉시 회수 실행' }).catch(() => {});
     alert('🚨 활성화된 모든 항목이 즉시 회수 완료되었습니다!');
   };
 
@@ -1650,6 +2041,31 @@ export default function SyncConsole({
   };
 
 
+
+  const scopedUserLogs = activityLogs.filter((log) => logUserFilter === 'ALL' || log.user_name === logUserFilter);
+
+  const monitoringSummary = (() => {
+    const pageCounts = {};
+    const slotCounts = { dawn: 0, morning: 0, afternoon: 0, night: 0 };
+    let writeCnt = 0;
+    scopedUserLogs.forEach((lg) => {
+      const pg = lg.page_visited || 'home';
+      pageCounts[pg] = (pageCounts[pg] || 0) + 1;
+      if (lg.action_type === 'write') writeCnt += 1;
+      if (lg.created_at) {
+        const h = new Date(lg.created_at).getHours();
+        if (h >= 0 && h < 6) slotCounts.dawn += 1;
+        else if (h >= 6 && h < 12) slotCounts.morning += 1;
+        else if (h >= 12 && h < 19) slotCounts.afternoon += 1;
+        else slotCounts.night += 1;
+      }
+    });
+    const topPages = Object.entries(pageCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3);
+    const total = scopedUserLogs.length || 1;
+    return { topPages, slotCounts, writeCnt, totalRaw: scopedUserLogs.length, total };
+  })();
 
   const filteredLogs = activityLogs.filter(log => {
     if (logUserFilter !== 'ALL' && log.user_name !== logUserFilter) return false;
@@ -1993,7 +2409,7 @@ export default function SyncConsole({
             <button
               onClick={() => {
                 setShowCapsuleModal(false);
-                localStorage.setItem(`gtc_sched_done_${customTexts.capsule_time || 'instant'}`, 'true');
+                const doneMap = getEncLocal('gtc_cfg_sched_done_e', {}, true) || {}; setEncLocal('gtc_cfg_sched_done_e', { ...doneMap, [customTexts.capsule_time || 'instant']: true });
                 sendSyncSignal(`💌 ${TARGET_NAME}가 당신이 예약 메시지를 확인했습니다!`);
               }}
               className="w-full py-3 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 text-white font-black text-[13px] shadow-[0_0_20px_rgba(244,63,94,0.4)] active:scale-95 transition-all cursor-pointer text-center"
@@ -2141,15 +2557,124 @@ export default function SyncConsole({
       )}
 
       {showPinPrompt && isOwner && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[250] flex items-center justify-center p-4 w-full h-full">
-          <div className={`w-full max-w-[340px] rounded-[24px] p-6 shadow-2xl backdrop-blur-2xl border ${isDark ? 'bg-[#1C1C1E]/95 border-white/10' : 'bg-white/95 border-white/60'}`}>
-            <h3 className={`text-[16px] font-black mb-1.5 text-center ${ui.textPrimary}`}>시스템 유지보수 인증</h3>
-            <p className={`text-[12px] text-center mb-5 font-medium ${ui.textSecondary}`}>유지보수 분석 PIN을 입력해주세요.</p>
-            <input type="password" value={pinInput} onChange={e => setPinInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && verifyPin()} className={`w-full text-center tracking-[0.4em] text-lg py-3 rounded-xl mb-5 outline-none border transition-all ${isDark ? 'bg-black/30 border-white/10 text-white' : 'bg-slate-50 border-slate-200 text-slate-900'}`} autoFocus />
-            <div className="flex gap-2 w-full">
-              <button onClick={() => { setShowPinPrompt(false); setPinInput(''); }} className={`flex-1 py-3 rounded-xl font-bold text-[13px] transition-colors border cursor-pointer ${isDark ? 'border-white/10 bg-white/5 text-white hover:bg-white/10' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>취소</button>
-              <button onClick={verifyPin} className="flex-1 py-3 rounded-xl bg-slate-800 dark:bg-white text-white dark:text-slate-900 font-black text-[13px] shadow-sm transition-colors cursor-pointer">확인</button>
+        <div className="fixed inset-0 bg-black/65 backdrop-blur-sm z-[250] flex items-center justify-center p-4 w-full h-full">
+          <div className={`w-full max-w-[348px] rounded-[24px] p-6 shadow-2xl backdrop-blur-2xl border ${isDark ? 'bg-[#1C1C1E]/95 border-white/10' : 'bg-white/95 border-white/60'}`}>
+            <div className="flex items-center justify-center gap-1.5 mb-1.5">
+              <span className={`w-2 h-2 rounded-full ${pinGuard.isLocked ? 'bg-rose-500 animate-ping' : 'bg-emerald-500'}`} />
+              <h3 className={`text-[16px] font-black text-center ${ui.textPrimary}`}>시스템 유지보수 인증</h3>
             </div>
+            <p className={`text-[12px] text-center mb-4 font-medium ${ui.textSecondary}`}>
+              {pinGuard.isLocked
+                ? `보안 잠금 활성화됨 · ${pinGuard.remainSec}초 후 재시도`
+                : '서버 검증 PIN을 입력해주세요 (3회 오류 시 자동 잠금)'}
+            </p>
+
+            {pinGuard.isLocked ? (
+              <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-center space-y-1">
+                <div className="text-[12px] font-black text-rose-400">🔒 브루트포스 차단 잠금</div>
+                <div className="text-[22px] font-mono font-black text-rose-300 tabular-nums">
+                  {Math.floor(pinGuard.remainSec / 60)}:{String(pinGuard.remainSec % 60).padStart(2, '0')}
+                </div>
+                <div className="text-[10.5px] text-rose-200/80">누적 실패 {pinGuard.fails}회 · 감사 로그에 기록되었습니다</div>
+              </div>
+            ) : (
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pinInput}
+                disabled={pinVerifying}
+                onChange={e => {
+                  setPinInput(e.target.value);
+                  if (pinErrorMsg) setPinErrorMsg('');
+                }}
+                onKeyDown={e => e.key === 'Enter' && verifyPin()}
+                className={`w-full text-center tracking-[0.4em] text-lg py-3 rounded-xl mb-3 outline-none border transition-all ${
+                  pinErrorMsg
+                    ? 'border-rose-500 bg-rose-500/10 text-rose-400'
+                    : isDark
+                    ? 'bg-black/30 border-white/10 text-white'
+                    : 'bg-slate-50 border-slate-200 text-slate-900'
+                }`}
+                autoFocus
+              />
+            )}
+
+            {pinErrorMsg && !pinGuard.isLocked && (
+              <p className="text-[11.5px] font-bold text-rose-400 text-center mb-3">{pinErrorMsg}</p>
+            )}
+
+            <div className="flex gap-2 w-full">
+              <button
+                onClick={() => { setShowPinPrompt(false); setPinInput(''); setPinErrorMsg(''); }}
+                className={`flex-1 py-3 rounded-xl font-bold text-[13px] transition-colors border cursor-pointer ${isDark ? 'border-white/10 bg-white/5 text-white hover:bg-white/10' : 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
+              >
+                취소
+              </button>
+              <button
+                disabled={pinGuard.isLocked || pinVerifying}
+                onClick={verifyPin}
+                className="flex-1 py-3 rounded-xl bg-slate-800 dark:bg-white text-white dark:text-slate-900 font-black text-[13px] shadow-sm transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {pinVerifying ? '검증 중...' : pinGuard.isLocked ? '잠금됨' : '확인'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🎭 듀레스(가짜 위장) PIN 전용 유지보수/성경 통독 통계 위장 모달 */}
+      {showDuressDecoy && isOwner && (
+        <div
+          style={{ colorScheme: 'light' }}
+          className="fixed inset-0 z-[260] bg-slate-100/95 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5 text-slate-800 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                <h3 className="text-[15px] font-black text-slate-900">시스템 유지보수 · 성경 통독 통계</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDuressDecoy(false)}
+                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-[10.5px] text-slate-500 font-bold">DB 연결</div>
+                <div className="text-[14px] font-mono font-black text-emerald-600 mt-0.5">NORMAL</div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-[10.5px] text-slate-500 font-bold">캐시 용량</div>
+                <div className="text-[14px] font-mono font-black text-slate-800 mt-0.5">1.4 MB</div>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-[10.5px] text-slate-500 font-bold">통독 진도</div>
+                <div className="text-[14px] font-mono font-black text-indigo-600 mt-0.5">94.2%</div>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-100 space-y-1 text-[12px]">
+              <div className="font-black text-emerald-800">📖 오늘의 맥체인 통독 안내</div>
+              <p className="text-slate-600 leading-relaxed">
+                구약 · 신약 본문 동기화 및 로컬 폰트 캐시 무결성 점검이 정상 완료되었습니다. 이상 항목 0건.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowDuressDecoy(false);
+                setActiveScreen('bible');
+              }}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-[12.5px] cursor-pointer"
+            >
+              확인 및 성경 본문으로 이동
+            </button>
           </div>
         </div>
       )}
@@ -2224,6 +2749,7 @@ export default function SyncConsole({
                     <IconKey /> 제어 센터 PIN 재설정
                   </span>
                   <span className="text-[11px] text-slate-300">현재 PIN 검증 후 새로운 4자리 이상 PIN을 설정합니다.</span>
+                  {pinChangeMsg && <span className="text-[11px] font-bold text-amber-300">{pinChangeMsg}</span>}
                 </div>
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                   <input
@@ -2263,7 +2789,8 @@ export default function SyncConsole({
                 { id: 'mailbox', label: '💌 1:1 메시지 보관함' },
                 { id: 'event', label: '💍 5단계 카드 이벤트' },
                 { id: 'monitoring', label: '📡 실시간 접속 현황' },
-                { id: 'presetStudio', label: '🔥 프리셋 스튜디오' }
+                { id: 'presetStudio', label: '🔥 프리셋 스튜디오' },
+                { id: 'security', label: `🛡️ 보안·감사 (${secScan.score}점)` }
               ].map(tab => (
                 <button
                   key={tab.id}
@@ -2855,6 +3382,54 @@ export default function SyncConsole({
                     )}
                   </div>
 
+                  {/* 📊 접속 패턴 요약 카드 (자주 머문 메뉴 Top 3 · 시간대 분포) */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-black text-white">📊 최근 접속 패턴 요약 ({monitoringSummary.totalRaw}건 기준)</span>
+                      <span className="text-[10.5px] font-mono text-rose-300">작성/응답 {monitoringSummary.writeCnt}건</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1.5">
+                        <span className="text-[10.5px] font-bold text-slate-400 block">자주 머문 메뉴 TOP 3</span>
+                        {monitoringSummary.topPages.length === 0 ? (
+                          <span className="text-[11px] text-slate-500">데이터 없음</span>
+                        ) : (
+                          monitoringSummary.topPages.map(([pg, cnt], idx) => (
+                            <div key={pg} className="flex items-center justify-between text-[11.5px] gap-2">
+                              <span className="font-bold text-slate-200 truncate">
+                                <span className="text-rose-400 font-mono mr-1.5">#{idx + 1}</span>
+                                {getPageName(pg)}
+                              </span>
+                              <span className="font-mono text-[10.5px] text-slate-400 shrink-0">{cnt}회</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1.5">
+                        <span className="text-[10.5px] font-bold text-slate-400 block">접속 시간대 분포</span>
+                        <div className="grid grid-cols-4 gap-1.5 text-center">
+                          {[
+                            { label: '새벽', sub: '0-6시', val: monitoringSummary.slotCounts.dawn },
+                            { label: '오전', sub: '6-12시', val: monitoringSummary.slotCounts.morning },
+                            { label: '오후', sub: '12-19시', val: monitoringSummary.slotCounts.afternoon },
+                            { label: '심야', sub: '19-24시', val: monitoringSummary.slotCounts.night }
+                          ].map((sl) => {
+                            const pct = monitoringSummary.totalRaw ? Math.round((sl.val / monitoringSummary.totalRaw) * 100) : 0;
+                            return (
+                              <div key={sl.label} className="p-1.5 rounded-lg bg-white/5 border border-white/5">
+                                <div className="text-[10px] font-bold text-slate-300">{sl.label}</div>
+                                <div className="text-[13px] font-mono font-black text-rose-300 mt-0.5">{pct}%</div>
+                                <div className="text-[9px] font-mono text-slate-500">{sl.val}건</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="flex flex-col gap-3">
                     {/* 대상자 필터 */}
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -3054,6 +3629,376 @@ export default function SyncConsole({
                   </div>
 
                   <PresetManager />
+                </div>
+              )}
+
+              {/* [TAB 6] 🛡️ 보안 점검 · 노출 진단 · 자동 잠금 · 접근 감사 로그 · 암호화 백업 */}
+              {adminTab === 'security' && (
+                <div className="space-y-5 w-full animate-fade-in-up">
+                  {secNotice && (
+                    <div className="px-4 py-2.5 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[12px] font-bold">
+                      ✓ {secNotice}
+                    </div>
+                  )}
+
+                  {/* 1) 실시간 보안 점수 & 노출 위험도 자가 진단 */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/80 border border-white/10 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center font-mono font-black border shrink-0 ${
+                            secScan.grade === 'SAFE'
+                              ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                              : secScan.grade === 'WARN'
+                              ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                              : 'bg-rose-500/15 border-rose-500/60 text-rose-300'
+                          }`}
+                        >
+                          <span className="text-[19px] leading-none">{secScan.score}</span>
+                          <span className="text-[9px] tracking-widest mt-0.5">{secScan.grade}</span>
+                        </div>
+                        <div>
+                          <h3 className="text-[15px] font-black text-white">실시간 보안 · 노출 위험도 진단</h3>
+                          <p className="text-[11.5px] text-slate-400 mt-0.5">
+                            통신 암호화 · 메모리 키 격리 · 로컬 평문 잔여물 · PIN 잠금 상태를 점검합니다.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={refreshSecurityPanel}
+                          className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11.5px] font-bold cursor-pointer"
+                        >
+                          재점검 ⟳
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleShredLocalTraces}
+                          className="px-3 py-1.5 rounded-xl bg-amber-600/85 hover:bg-amber-500 text-white text-[11.5px] font-black cursor-pointer"
+                        >
+                          로컬 흔적 소거
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(secScan.checks || []).map((chk) => (
+                        <div
+                          key={chk.id}
+                          className={`p-3 rounded-xl border flex items-start justify-between gap-2 ${
+                            chk.level === 'safe'
+                              ? 'bg-emerald-950/20 border-emerald-500/25'
+                              : chk.level === 'warn'
+                              ? 'bg-amber-950/25 border-amber-500/35'
+                              : 'bg-rose-950/30 border-rose-500/45'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[12.5px] font-black text-white">{chk.label}</div>
+                            <div className="text-[11px] text-slate-300 mt-0.5 leading-snug break-keep">{chk.detail}</div>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-black shrink-0 ${
+                              chk.level === 'safe'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : chk.level === 'warn'
+                                ? 'bg-amber-500/20 text-amber-300'
+                                : 'bg-rose-500/25 text-rose-300'
+                            }`}
+                          >
+                            {chk.level === 'safe' ? '안전' : chk.level === 'warn' ? '주의' : '위험'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 2) 자동 잠금 · 프라이버시 위장 정책 + 원격 Kill-Switch */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-3">
+                      <h4 className="text-[14px] font-black text-white">자동 잠금 · 프라이버시 정책</h4>
+
+                      <div className="flex items-center justify-between gap-2 py-1.5 border-b border-white/5">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold text-slate-100">탭 이탈 · 화면 잠금 시 즉시 재잠금</div>
+                          <div className="text-[10.5px] text-slate-400">폰을 끄거나 다른 앱으로 전환하면 제어센터 즉시 닫힘</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateSecPolicy({ autoLockOnHide: !secPolicy.autoLockOnHide })}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
+                            secPolicy.autoLockOnHide ? 'bg-emerald-600 text-white' : 'bg-white/10 text-slate-400'
+                          }`}
+                        >
+                          {secPolicy.autoLockOnHide ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 py-1.5 border-b border-white/5">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold text-slate-100">무입력 자동 잠금 시간</div>
+                          <div className="text-[10.5px] text-slate-400">제어센터를 열어둔 채 조작이 없으면 자동 잠금</div>
+                        </div>
+                        <select
+                          value={secPolicy.idleLockMinutes}
+                          onChange={(e) => handleUpdateSecPolicy({ idleLockMinutes: Number(e.target.value) })}
+                          className="px-2.5 py-1 rounded-lg bg-black/60 border border-white/15 text-[11.5px] font-bold text-white outline-none cursor-pointer"
+                        >
+                          <option value={1}>1분</option>
+                          <option value={3}>3분 (권장)</option>
+                          <option value={5}>5분</option>
+                          <option value={10}>10분</option>
+                          <option value={0}>끄기</option>
+                        </select>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 py-1.5 border-b border-white/5">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold text-slate-100">1:1 채널 · 오버레이 이탈 시 자동 위장</div>
+                          <div className="text-[10.5px] text-slate-400">백그라운드 전환 시 성경 묵상 화면으로 자동 전환</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateSecPolicy({ autoDisguiseChatOnHide: !secPolicy.autoDisguiseChatOnHide })}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
+                            secPolicy.autoDisguiseChatOnHide ? 'bg-emerald-600 text-white' : 'bg-white/10 text-slate-400'
+                          }`}
+                        >
+                          {secPolicy.autoDisguiseChatOnHide ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 py-1.5">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-bold text-slate-100">창 포커스 이탈 시 대화 블러 가림막</div>
+                          <div className="text-[10.5px] text-slate-400">멀티태스킹 미리보기·옆자리 엿보기 방지</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateSecPolicy({ blurChatOnWindowBlur: !secPolicy.blurChatOnWindowBlur })}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer shrink-0 ${
+                            secPolicy.blurChatOnWindowBlur ? 'bg-emerald-600 text-white' : 'bg-white/10 text-slate-400'
+                          }`}
+                        >
+                          {secPolicy.blurChatOnWindowBlur ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-white/10 flex flex-col justify-between gap-3">
+                      <div className="space-y-2.5">
+                        <h4 className="text-[14px] font-black text-white">원격 긴급 잠금 &amp; 암호화 백업</h4>
+                        <p className="text-[11px] text-slate-400 leading-relaxed break-keep">
+                          다른 기기나 탭에 제어센터·1:1 채널이 열려 있을 때 원격 Kill-Switch로 즉시 위장 잠금하거나, 커스텀 설정을 AES-256 암호화 파일로 백업·복원합니다.
+                        </p>
+
+                        <button
+                          type="button"
+                          onClick={handleTriggerKillSwitch}
+                          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-700 to-red-600 hover:from-rose-600 hover:to-red-500 text-white font-black text-[12px] shadow-md cursor-pointer active:scale-95 transition-all"
+                        >
+                          🚨 전 기기 원격 긴급 잠금 (Kill-Switch)
+                        </button>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={purgingChat}
+                            onClick={() => handlePurgeDirectChat('recent10')}
+                            className="py-2 px-2.5 rounded-xl bg-amber-950/60 hover:bg-amber-900/70 border border-amber-500/40 text-amber-200 text-[11px] font-black cursor-pointer disabled:opacity-45"
+                          >
+                            🧹 1:1 최근 10건 소거
+                          </button>
+                          <button
+                            type="button"
+                            disabled={purgingChat}
+                            onClick={() => handlePurgeDirectChat('all')}
+                            className="py-2 px-2.5 rounded-xl bg-red-950/70 hover:bg-red-900/80 border border-red-500/50 text-rose-200 text-[11px] font-black cursor-pointer disabled:opacity-45"
+                          >
+                            🧹 1:1 전체 대화 소거
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={handleExportVaultBackup}
+                            className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11.5px] font-bold cursor-pointer"
+                          >
+                            암호화 백업 (.enc)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => backupFileInputRef.current?.click()}
+                            className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-rose-200 text-[11.5px] font-bold cursor-pointer"
+                          >
+                            백업 복원 불러오기
+                          </button>
+                          <input
+                            ref={backupFileInputRef}
+                            type="file"
+                            accept=".json,.enc.json,application/json"
+                            onChange={handleImportVaultBackup}
+                            className="hidden"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between gap-2">
+                        <div className="text-[11px] text-slate-300">
+                          PIN 가드 상태:{' '}
+                          <b className={pinGuard.fails > 0 ? 'text-amber-300' : 'text-emerald-300'}>
+                            {pinGuard.isLocked ? `잠금(${pinGuard.remainSec}초)` : `실패 ${pinGuard.fails}회`}
+                          </b>
+                        </div>
+                        {pinGuard.fails > 0 && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const clean = await resetPinGuard();
+                              setPinGuard(clean);
+                              setSecScan(runVaultSecurityScan());
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-bold text-slate-200 cursor-pointer"
+                          >
+                            카운트 초기화
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2-B) 듀레스 PIN (가짜 위장 PIN) 설정 */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-emerald-500/25 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-[13.5px] font-black text-emerald-300">🎭 듀레스 PIN (가짜 위장 PIN)</h4>
+                        <p className="text-[11px] text-slate-400 mt-0.5 break-keep">
+                          누군가 앞에서 PIN 입력을 요구할 때 이 번호를 넣으면 오류 대신 평범한 &lsquo;성경 통독 유지보수 통계&rsquo; 화면이 열리고 감사 로그에 경고가 기록됩니다.
+                        </p>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-black border ${duressConfigured ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300' : 'bg-white/5 border-white/10 text-slate-400'}`}>
+                        {duressConfigured ? 'ACTIVE' : '미설정'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        value={duressPinDraft}
+                        onChange={(e) => setDuressPinDraft(e.target.value)}
+                        placeholder="가짜 위장 PIN (4자리 이상, 진짜 PIN과 다르게)"
+                        className="flex-1 min-w-[180px] px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-white text-[12px] font-mono outline-none focus:border-emerald-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveDuressPin}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11.5px] cursor-pointer shrink-0"
+                      >
+                        위장 PIN 저장
+                      </button>
+                      {duressConfigured && (
+                        <button
+                          type="button"
+                          onClick={handleClearDuressPin}
+                          className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 font-bold text-[11.5px] cursor-pointer shrink-0"
+                        >
+                          해제
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 3) 암호화 접근 감사 로그 (Audit Trail) */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+                      <div>
+                        <h4 className="text-[14px] font-black text-white">접근 감사 로그 (AES-256 암호화 저장)</h4>
+                        <p className="text-[11px] text-slate-400">PIN 성공/실패 · 잠금 발동 · 원격 제어 · 백업 이력이 최대 80건 보관됩니다.</p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={refreshSecurityPanel}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 cursor-pointer"
+                        >
+                          새로고침
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm('암호화 감사 로그를 초기화하시겠습니까?')) return;
+                            const next = await clearVaultAuditLogs();
+                            setAuditLogs(next);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-700/50 text-[11px] font-bold text-rose-300 cursor-pointer"
+                        >
+                          로그 초기화
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: 'ALL', label: `전체 (${auditLogs.length})` },
+                        { id: 'AUTH', label: '인증·잠금' },
+                        { id: 'ALERT', label: '경고·위험만' },
+                        { id: 'CTRL', label: '제어·백업' }
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setAuditFilter(f.id)}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            auditFilter === f.id ? 'bg-white text-slate-950' : 'bg-white/5 text-slate-400 border border-white/10'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="rounded-xl border border-white/10 bg-black/40 max-h-[280px] overflow-y-auto divide-y divide-white/5 hide-scrollbar">
+                      {auditLogs
+                        .filter((lg) => {
+                          if (auditFilter === 'ALL') return true;
+                          if (auditFilter === 'ALERT') return lg.severity === 'warn' || lg.severity === 'critical';
+                          if (auditFilter === 'AUTH') return String(lg.type || '').includes('pin') || String(lg.type || '').includes('lock') || String(lg.type || '').includes('session');
+                          return !String(lg.type || '').includes('pin') && !String(lg.type || '').includes('session');
+                        })
+                        .map((lg) => (
+                          <div key={lg.id} className="p-3 flex items-start justify-between gap-3 text-[11.5px]">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono font-black uppercase ${
+                                    lg.severity === 'critical'
+                                      ? 'bg-rose-500/25 text-rose-300'
+                                      : lg.severity === 'warn'
+                                      ? 'bg-amber-500/25 text-amber-300'
+                                      : 'bg-sky-500/20 text-sky-300'
+                                  }`}
+                                >
+                                  {lg.severity === 'critical' ? 'CRIT' : lg.severity === 'warn' ? 'WARN' : 'INFO'}
+                                </span>
+                                <span className="font-bold text-slate-100 break-keep">{lg.detail}</span>
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-500">
+                                {lg.device || 'Unknown'} · {lg.actor} · {lg.type}
+                              </div>
+                            </div>
+                            <span className="text-[10px] font-mono text-slate-500 shrink-0">
+                              {lg.ts ? new Date(lg.ts).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''}
+                            </span>
+                          </div>
+                        ))}
+                      {auditLogs.length === 0 && (
+                        <div className="py-8 text-center text-[12px] text-slate-500">기록된 감사 로그가 없습니다.</div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

@@ -1,6 +1,7 @@
 // src/pages/InterlinearKids.js (PART 1 — Commercial Kids SaaS Edition · Cute Vector Icons · Responsive)
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { BIBLE_66_BOOKS, cleanTypography } from './Interlinear';
+import { resolveBiblicalMeaning, getInflectedPronunciation } from '../lib/academicMorphologyEngine';
 import { CuteIcon, drawVectorStampOnCanvas } from '../components/KidsCuteIcons';
 import { supabase } from '../lib/supabase';
 
@@ -226,11 +227,14 @@ const BIBLE_HERO_CARDS = [
 const GRAMMAR_OVERRIDES = {
   'H853': { kor: '~을 / ~를', sound: '에트', icon: 'star', story: '하나님께서 콕 짚어 사랑하시는 대상을 가리키는 표시예요! 처음 글자 알레프와 마지막 글자 타우가 만나 예수님을 보여주기도 해요.' },
   'H854': { kor: '~와 함께', sound: '에트', icon: 'heart', story: '혼자가 아니라 하나님과 두 손을 꼭 잡고 함께 걸어간다는 따뜻한 약속이에요!' },
+  'H9000': { kor: '그리고 / 와', sound: '웨', icon: 'heart', story: '단단한 연결 고리처럼 앞의 이야기와 뒤의 이야기를 착착 이어줘요!' },
   'H9001': { kor: '~에게 / ~로', sound: '레', icon: 'lulu', story: '목자님의 지팡이를 따라 한 걸음씩 나아가는 방향을 뜻해요.' },
-  'H9002': { kor: '~안에 / ~로', sound: '베', icon: 'tent', story: '아늑한 텐트 집 속에 쏙 들어가 안전하게 머무는 모습을 뜻해요.' },
-  'H9003': { kor: '~처럼 / 같이', sound: '카', icon: 'heart', story: '예수님의 따뜻한 사랑의 손길을 꼭 닮았다는 뜻이에요.' },
-  'H9005': { kor: '그리고 / 와', sound: '베', icon: 'heart', story: '단단한 고리처럼 앞의 이야기와 뒤의 이야기를 착착 이어줘요!' },
-  'H9008': { kor: '바로 그', sound: '하', icon: 'pray', story: '두 손을 번쩍 들고 "주목하세요! 바로 그거예요!" 하고 가리키는 글자예요.' }
+  'H9002': { kor: '~처럼 / 같이', sound: '케', icon: 'heart', story: '예수님의 따뜻한 사랑의 손길을 꼭 닮았다는 뜻이에요.' },
+  'H9003': { kor: '~안에 / ~에', sound: '베', icon: 'tent', story: '아늑한 텐트 집 속에 쏙 들어가 안전하게 머무는 모습을 뜻해요.' },
+  'H9005': { kor: '그리고 / 와', sound: '웨', icon: 'heart', story: '단단한 고리처럼 앞의 이야기와 뒤의 이야기를 착착 이어줘요!' },
+  'H9006': { kor: '~로부터', sound: '미', icon: 'wave', story: '하나님께로부터 흘러나오는 은혜의 시작을 알려줘요.' },
+  'H9008': { kor: '바로 그', sound: '하', icon: 'pray', story: '두 손을 번쩍 들고 "주목하세요! 바로 그거예요!" 하고 가리키는 글자예요.' },
+  'H9009': { kor: '바로 그', sound: '하', icon: 'pray', story: '두 손을 번쩍 들고 "주목하세요! 바로 그거예요!" 하고 가리키는 정관사 글자예요.' }
 };
 
 const getKidFriendlyIconName = (korText = '') => {
@@ -420,27 +424,23 @@ export default function InterlinearKids({ isDarkMode, setActiveScreen }) {
 
   const enrichedKidsWords = useMemo(() => {
     return (words || []).map((w, idx) => {
-      const sId = (w.strongs_id || '').trim();
+      const sId = (w.strongs_id || '').trim().toUpperCase();
       const origClean = w.original_word?.replace(/[\u0591-\u05C7]/g, '') || '';
       const gOverride = GRAMMAR_OVERRIDES[sId] || GRAMMAR_OVERRIDES[origClean];
       const mEntry = masterDict[sId] || {};
+      const resolved = resolveBiblicalMeaning({ strongsId: sId, masterEntry: mEntry, dbRow: w });
 
-      let displayKor = gOverride?.kor || mEntry.korean || w.korean_trans;
-      if (!displayKor || /^[a-zA-Z\s[\]/,-]+$/.test(displayKor) || displayKor === '말씀') {
-        if (w.korean_trans && /[가-힣]/.test(w.korean_trans)) displayKor = w.korean_trans;
-        else if (origClean === 'את' || origClean === 'אֵת') displayKor = '~을 / ~를';
-        else if (origClean.startsWith('ו')) displayKor = '그리고';
-        else if (origClean.startsWith('ה')) displayKor = '바로 그';
+      let displayKor = gOverride?.kor || resolved.korean;
+      if (!displayKor || !/[가-힣]/.test(displayKor)) {
+        if (origClean === 'את' || origClean === 'אֵת') displayKor = '~을 / ~를';
+        else if (origClean === 'ו') displayKor = '그리고';
+        else if (origClean === 'ה') displayKor = '바로 그';
         else displayKor = '보물 말씀';
       }
       displayKor = displayKor.split(',')[0].trim();
 
-      let displaySound = gOverride?.sound;
-      if (!displaySound) {
-        if (mEntry.pron && /[가-힣]/.test(mEntry.pron)) displaySound = mEntry.pron.replace(/[[\]]/g, '');
-        else if (w.pronunciation && /[가-힣]/.test(w.pronunciation)) displaySound = w.pronunciation.replace(/[[\]]/g, '');
-        else displaySound = origClean.slice(0, 6);
-      }
+      const autoSound = getInflectedPronunciation(w.original_word, isOT, mEntry.pron || w.pronunciation || '').replace(/[[\]]/g, '');
+      const displaySound = gOverride?.sound || autoSound || origClean.slice(0, 6);
 
       const iconName = gOverride?.icon || getKidFriendlyIconName(displayKor);
 

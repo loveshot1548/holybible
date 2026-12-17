@@ -4150,7 +4150,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       ? new URLSearchParams(window.location.search).get('worship_live')
       : null;
 
-  if (worshipLiveMode && ['audience', 'stage', 'remote'].includes(worshipLiveMode)) {
+  if (worshipLiveMode && ['audience', 'stage', 'obs_lower', 'remote'].includes(worshipLiveMode)) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-black text-white flex items-center justify-center text-sm">송출 화면 연결 중...</div>}>
         <HaesungWorshipLive viewMode={worshipLiveMode} isDarkMode={true} />

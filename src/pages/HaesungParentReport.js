@@ -28,6 +28,10 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  CheckSquare,
+  ChevronRight,
+  Layers,
+  UserPlus,
   Users,
   Video,
   X
@@ -1003,6 +1007,14 @@ export default function HaesungParentReport({
   const [selectedStudentId, setSelectedStudentId] = useState(() => students[0]?.id || '');
   const [classFilter, setClassFilter] = useState('전체');
   const [studioTab, setStudioTab] = useState('common'); // 'common' | 'kids' | 'preview'
+  const [sendMode, setSendMode] = useState('individual'); // 'individual' (1:1 개별) | 'bulk' (전체·반별 일괄)
+  const [previewCardMode, setPreviewCardMode] = useState('individual'); // 'individual' | 'group'
+  const [showAddStudent, setShowAddStudent] = useState(false);
+  const [bulkOnlyUnsent, setBulkOnlyUnsent] = useState(false);
+  const [bulkExcludedIds, setBulkExcludedIds] = useState({});
+  const [bulkPublishing, setBulkPublishing] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({ cur: 0, total: 0 });
+  const [bulkPublishedLinks, setBulkPublishedLinks] = useState([]);
   const [newNoticeInput, setNewNoticeInput] = useState('');
   const [newVidLabel, setNewVidLabel] = useState('');
   const [newVidUrl, setNewVidUrl] = useState('');
@@ -1281,7 +1293,134 @@ export default function HaesungParentReport({
     [studio]
   );
 
-  const previewCardPayload = useMemo(() => buildCardPayload(activeStudent), [buildCardPayload, activeStudent]);
+  const buildGroupCardPayload = useCallback(
+    () => ({
+      date: studio.date,
+      expiresAt: getNextSundayMorningIso(studio.date),
+      teacherName: studio.teacherName,
+      themeId: studio.themeId,
+      collageLayout: studio.collageLayout,
+      photoMode: 'group',
+      sermonTitle: studio.sermonTitle,
+      scriptureRef: studio.scriptureRef,
+      memoryVerse: studio.memoryVerse,
+      commonGreeting: studio.commonGreeting,
+      notices: studio.notices,
+      videos: studio.videos,
+      commonPhotos: studio.commonPhotos,
+      studentId: 'group',
+      studentName: '',
+      className: classFilter === '전체' ? '유치부 전체' : classFilter,
+      attendanceBadge: `이번 주 ${classFilter === '전체' ? '유치부' : classFilter} 주간 알림장`,
+      personalNote: studio.commonGreeting,
+      personalPhotos: [],
+      includeCommonPhotos: true
+    }),
+    [studio, classFilter]
+  );
+
+  const previewCardPayload = useMemo(
+    () => (previewCardMode === 'group' ? buildGroupCardPayload() : buildCardPayload(activeStudent)),
+    [previewCardMode, buildGroupCardPayload, buildCardPayload, activeStudent]
+  );
+
+  const bulkCandidateStudents = useMemo(
+    () =>
+      filteredStudents.filter((s) => {
+        if (bulkOnlyUnsent && studio.perChild?.[s.id]?.sentAt) return false;
+        return !bulkExcludedIds[s.id];
+      }),
+    [filteredStudents, bulkOnlyUnsent, studio.perChild, bulkExcludedIds]
+  );
+
+  const bulkPhoneList = useMemo(
+    () =>
+      bulkCandidateStudents
+        .map((s) => String(s.parentPhone || '').replace(/[^0-9]/g, ''))
+        .filter((p) => p.length >= 9),
+    [bulkCandidateStudents]
+  );
+
+  const goToNextUnsentStudent = () => {
+    const unsent = filteredStudents.find((s) => s.id !== activeStudent?.id && !studio.perChild?.[s.id]?.sentAt);
+    if (!unsent) return notify('현재 반의 모든 원아 발송이 완료되었습니다!');
+    setSelectedStudentId(unsent.id);
+    notify(`다음 미발송 원아 [${unsent.name}] 선택됨`);
+  };
+
+  // [일괄 발행 엔진] 선택된 전체/반별 원아 개인 카드 한 번에 클라우드 배치 발행
+  const handleBatchPublishIndividualCards = async () => {
+    const targets = bulkCandidateStudents;
+    if (targets.length === 0) return notify('일괄 발행할 원아를 1명 이상 선택해 주세요.');
+    setBulkPublishing(true);
+    setBulkProgress({ cur: 0, total: targets.length });
+
+    const rowsForCloud = [];
+    const generatedLinks = [];
+    const nowLabel = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    const nextPerChild = { ...(studio.perChild || {}) };
+
+    for (let i = 0; i < targets.length; i++) {
+      const st = targets[i];
+      const payload = buildCardPayload(st);
+      const slug = `pcard_${studio.date.replace(/-/g, '')}_${st.id.replace(/[^a-zA-Z0-9]/g, '').slice(-8)}`;
+      saveJson(`${LOCAL_CARD_PREFIX}${slug}`, payload);
+      const url = `${window.location.origin}${window.location.pathname}?parent_card=${encodeURIComponent(slug)}`;
+      rowsForCloud.push({
+        slug,
+        title: `해성유치부 알림장 - ${st.name}`,
+        config_json: payload,
+        published: true,
+        updated_at: new Date().toISOString()
+      });
+      generatedLinks.push({
+        id: st.id,
+        name: st.name,
+        className: st.className || '유치부',
+        parentPhone: st.parentPhone || '',
+        slug,
+        url
+      });
+      nextPerChild[st.id] = { ...(nextPerChild[st.id] || {}), publishedSlug: slug };
+      setBulkProgress({ cur: i + 1, total: targets.length });
+    }
+
+    if (supabase && rowsForCloud.length > 0) {
+      try {
+        for (let i = 0; i < rowsForCloud.length; i += 10) {
+          await supabase.from('haesung_mobile_invites').upsert(rowsForCloud.slice(i, i + 10), { onConflict: 'slug' });
+        }
+      } catch (_) {}
+    }
+
+    updateStudio({ perChild: nextPerChild });
+    setBulkPublishedLinks(generatedLinks);
+    setBulkPublishing(false);
+    notify(`${generatedLinks.length}명 개인 알림장 카드 일괄 발행 완료! (${nowLabel})`);
+  };
+
+  const handleCopyAllBulkLinks = async () => {
+    if (bulkPublishedLinks.length === 0) return notify('먼저 [개별 카드 일괄 발행]을 실행해 주세요.');
+    const scopeLabel = classFilter === '전체' ? '유치부 전체' : classFilter;
+    const text = [
+      `[해성교회 유치부 ${scopeLabel} 개인 알림장 링크 모음 (${studio.date})]`,
+      `총 ${bulkPublishedLinks.length}명 · 말씀: ${studio.sermonTitle}`,
+      ``,
+      ...bulkPublishedLinks.map((item, idx) => `${idx + 1}. ${item.name}(${item.className}): ${item.url}`)
+    ].join('\n');
+    await copyText(text);
+    notify(`${bulkPublishedLinks.length}명 개인 링크 전체 복사 완료!`);
+  };
+
+  const markFilteredSentStatus = (markSent = true) => {
+    const nowStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+    const nextPerChild = { ...(studio.perChild || {}) };
+    bulkCandidateStudents.forEach((s) => {
+      nextPerChild[s.id] = { ...(nextPerChild[s.id] || {}), sentAt: markSent ? nowStr : '' };
+    });
+    updateStudio({ perChild: nextPerChild });
+    notify(markSent ? `${bulkCandidateStudents.length}명 발송 완료 일괄 체크됨` : `${bulkCandidateStudents.length}명 발송 체크 초기화됨`);
+  };
 
   // [발송 엔진] 개별 아이 전용 카드 클라우드 발행 + 카톡/문자/공유
   const publishAndSendForChild = async (student, mode = 'copy') => {
@@ -1373,32 +1512,12 @@ export default function HaesungParentReport({
     notify(isCloud ? `[${label}] 챈트 영상 클라우드 수록 완료!` : `[${label}] 영상 추가됨 (공유 링크용은 유튜브/드라이브 링크 권장)`);
   };
 
-  // [단체 발송] 1:1 매핑 없이 반/부서 단톡방에 바로 뿌리는 전체 공통 카드 발행
-  const publishAndSendGroupCard = async (mode = 'copy') => {
+  // [단체 일괄 발송] 전체/선택 반 공통 알림장 1회 발행 + 단톡방 복사 / 단체 문자(SMS) / 모바일 공유
+  const publishAndSendGroupCard = async (mode = 'copy', markAllSent = false) => {
     setPublishingId('__group__');
-    const payload = {
-      date: studio.date,
-      expiresAt: getNextSundayMorningIso(studio.date),
-      teacherName: studio.teacherName,
-      themeId: studio.themeId,
-      collageLayout: studio.collageLayout,
-      photoMode: 'group',
-      sermonTitle: studio.sermonTitle,
-      scriptureRef: studio.scriptureRef,
-      memoryVerse: studio.memoryVerse,
-      commonGreeting: studio.commonGreeting,
-      notices: studio.notices,
-      videos: studio.videos,
-      commonPhotos: studio.commonPhotos,
-      studentId: 'group',
-      studentName: '',
-      className: classFilter === '전체' ? '유치부 전체' : classFilter,
-      attendanceBadge: '이번 주 유치부 주간 알림장',
-      personalNote: studio.commonGreeting,
-      personalPhotos: [],
-      includeCommonPhotos: true
-    };
-    const slug = `pcard_group_${studio.date.replace(/-/g, '')}`;
+    const payload = buildGroupCardPayload();
+    const classTag = classFilter === '전체' ? 'all' : encodeURIComponent(classFilter).replace(/%/g, '').slice(0, 12);
+    const slug = `pcard_group_${studio.date.replace(/-/g, '')}_${classTag}`;
     saveJson(`${LOCAL_CARD_PREFIX}${slug}`, payload);
 
     if (supabase) {
@@ -1406,7 +1525,7 @@ export default function HaesungParentReport({
         await supabase.from('haesung_mobile_invites').upsert(
           {
             slug,
-            title: `해성유치부 주간 알림장 (${studio.date})`,
+            title: `해성유치부 ${classFilter === '전체' ? '전체' : classFilter} 주간 알림장 (${studio.date})`,
             config_json: payload,
             published: true,
             updated_at: new Date().toISOString()
@@ -1416,11 +1535,12 @@ export default function HaesungParentReport({
       } catch (_) {}
     }
 
+    const scopeLabel = classFilter === '전체' ? '유치부' : `유치부 ${classFilter}`;
     const cardUrl = `${window.location.origin}${window.location.pathname}?parent_card=${encodeURIComponent(slug)}`;
     const shareMsg = [
-      `[해성교회 유치부 주간 알림장]`,
+      `[해성교회 ${scopeLabel} 주간 알림장]`,
       `학부모님, 안녕하세요!`,
-      `이번 주(${studio.date}) 유치부 예배 활동 사진과 챈트·찬양 영상을 카드로 보내드립니다.`,
+      `이번 주(${studio.date}) ${scopeLabel} 예배 활동 사진과 챈트·찬양 영상을 카드로 보내드립니다.`,
       ``,
       `말씀: ${studio.sermonTitle} (${studio.scriptureRef})`,
       ``,
@@ -1428,14 +1548,36 @@ export default function HaesungParentReport({
       cardUrl
     ].join('\n');
 
+    if (markAllSent) {
+      const nowStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      const nextPerChild = { ...(studio.perChild || {}) };
+      bulkCandidateStudents.forEach((s) => {
+        nextPerChild[s.id] = { ...(nextPerChild[s.id] || {}), sentAt: nowStr, publishedSlug: slug };
+      });
+      updateStudio({ perChild: nextPerChild });
+    }
+
     setPublishingId('');
-    if (mode === 'open') {
+    if (mode === 'sms') {
+      const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (bulkPhoneList.length === 0) {
+        await copyText(shareMsg);
+        notify('등록된 부모 연락처가 없어 문구+링크를 복사했습니다. (출석부/원아목록에 연락처 등록 시 단체 문자 즉시 연결)');
+        return;
+      }
+      const recip = bulkPhoneList.join(',');
+      const smsUri = isIos
+        ? `sms://open?addresses=${encodeURIComponent(recip)}&body=${encodeURIComponent(shareMsg)}`
+        : `sms:${recip}?body=${encodeURIComponent(shareMsg)}`;
+      window.location.href = smsUri;
+      notify(`${bulkPhoneList.length}명 학부모 단체 문자 앱 연결됨!`);
+    } else if (mode === 'open') {
       window.open(cardUrl, '_blank', 'noopener,noreferrer');
     } else if (mode === 'share' && navigator.share) {
-      try { await navigator.share({ title: '해성유치부 주간 알림장', text: shareMsg, url: cardUrl }); } catch (_) {}
+      try { await navigator.share({ title: `해성교회 ${scopeLabel} 주간 알림장`, text: shareMsg, url: cardUrl }); } catch (_) {}
     } else {
       await copyText(shareMsg);
-      notify('단체(공통) 알림장 카톡 문구+링크 복사 완료!');
+      notify(`${scopeLabel} 전체 일괄 알림장 카톡 문구+링크 복사 완료!`);
     }
   };
 
@@ -1516,17 +1658,19 @@ export default function HaesungParentReport({
               <span className="hidden sm:inline">주보·공과·출석부 자동 채움</span>
               <span className="sm:hidden">자동채움</span>
             </button>
-            {activeStudent && (
-              <button
-                type="button"
-                disabled={publishingId === activeStudent.id}
-                onClick={() => publishAndSendForChild(activeStudent, 'copy')}
-                className={`hidden sm:inline-flex h-8 px-3 rounded-xl text-[11.5px] font-black items-center gap-1 cursor-pointer ${ui.btnPrimary}`}
-              >
-                {publishingId === activeStudent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                {activeStudent.name} 발송
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={publishingId === '__group__' || (sendMode === 'individual' && activeStudent && publishingId === activeStudent.id)}
+              onClick={() => (sendMode === 'bulk' ? publishAndSendGroupCard('copy', true) : activeStudent && publishAndSendForChild(activeStudent, 'copy'))}
+              className={`hidden sm:inline-flex h-8 px-3 rounded-xl text-[11.5px] font-black items-center gap-1 cursor-pointer ${ui.btnPrimary}`}
+            >
+              {publishingId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {sendMode === 'bulk'
+                ? `${classFilter === '전체' ? '전체' : classFilter} 일괄 복사`
+                : activeStudent
+                ? `${activeStudent.name} 발송`
+                : '발송'}
+            </button>
           </div>
         </div>
 
@@ -1534,7 +1678,7 @@ export default function HaesungParentReport({
         <div className="lg:hidden max-w-[1320px] mx-auto grid grid-cols-3 gap-1.5 pb-2.5 text-[11.5px] font-bold">
           {[
             { id: 'common', label: '1. 공통(자동)' },
-            { id: 'kids', label: `2. 개별(${sentCount}/${students.length})` },
+            { id: 'kids', label: `2. 개별·일괄(${sentCount}/${students.length})` },
             { id: 'preview', label: '3. 미리보기' }
           ].map((tb) => (
             <button
@@ -1780,11 +1924,11 @@ export default function HaesungParentReport({
           </div>
         </section>
 
-        {/* [중앙 4열] STEP 2: 아이별 개별 커스텀(수동) & 1클릭 발송 보드 */}
-        <section className={`${studioTab === 'kids' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3.5 lg:border-r ${ui.divider} pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
+        {/* [중앙 4열] STEP 2: 개별 맞춤 발송 + 전체·반별 일괄 전송 통합 보드 */}
+        <section className={`${studioTab === 'kids' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3 lg:border-r ${ui.divider} pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-8`}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] font-black inline-flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-sky-500 shrink-0" /> 2단계 · 아이별 개별 사진·문구 & 발송
+              <Users className="w-4 h-4 text-sky-500 shrink-0" /> 2단계 · 개별 &amp; 전체 일괄 전송
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
@@ -1800,6 +1944,28 @@ export default function HaesungParentReport({
                 {sentCount}/{students.length}
               </span>
             </div>
+          </div>
+
+          {/* 핵심 2트랙 발송 모드 스위치: [개별 발송] vs [전체 일괄 전송] */}
+          <div className={`p-1 rounded-xl border grid grid-cols-2 gap-1 ${ui.card}`}>
+            <button
+              type="button"
+              onClick={() => { setSendMode('individual'); setPreviewCardMode('individual'); }}
+              className={`h-9 rounded-lg text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                sendMode === 'individual' ? ui.btnDark : ui.muted
+              }`}
+            >
+              <Users className="w-3.5 h-3.5 shrink-0" /> 개별 발송 (1:1)
+            </button>
+            <button
+              type="button"
+              onClick={() => { setSendMode('bulk'); setPreviewCardMode('group'); }}
+              className={`h-9 rounded-lg text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                sendMode === 'bulk' ? ui.btnDark : ui.muted
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" /> 전체 일괄 전송
+            </button>
           </div>
 
           {showRepliesInbox && (
@@ -1826,88 +1992,157 @@ export default function HaesungParentReport({
             </div>
           )}
 
-          {/* 반별 필터 + 원아 선택 그리드 */}
+          {/* 공용 반별 필터 바 (개별/전체 일괄 모두 적용) */}
           <div className={`p-3 rounded-2xl border space-y-2.5 overflow-hidden ${ui.card}`}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {classList.map((cl) => (
-                <button key={cl} type="button" onClick={() => setClassFilter(cl)} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer border transition-colors ${classFilter === cl ? ui.btnDark : ui.btnGhost}`}>
-                  {cl}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 max-h-[224px] overflow-y-auto p-0.5">
-              {filteredStudents.map((st) => {
-                const ch = studio.perChild?.[st.id] || {};
-                const selected = activeStudent?.id === st.id;
-                const personalCnt = (ch.personalPhotos || []).length;
-                return (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() => setSelectedStudentId(st.id)}
-                    className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer min-w-0 ${
-                      selected ? ui.btnActiveSoft : ui.inset
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-[13px] font-black truncate">{st.name}</span>
-                      {ch.sentAt ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      ) : (
-                        <span className={`text-[10px] shrink-0 ${ui.muted}`}>{st.className}</span>
-                      )}
-                    </div>
-                    <div className={`text-[10.5px] mt-0.5 truncate ${ui.muted}`}>
-                      {personalCnt > 0 ? `개별 ${personalCnt}장` : '공통사진'} · {ch.sentAt ? `발송됨` : '미발송'}
-                    </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {classList.map((cl) => (
+                  <button key={cl} type="button" onClick={() => setClassFilter(cl)} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer border transition-colors ${classFilter === cl ? ui.btnDark : ui.btnGhost}`}>
+                    {cl}
                   </button>
-                );
-              })}
-            </div>
-
-            {/* 원아 직접 추가 (모바일 2×2 겹침 없음) */}
-            <div className={`grid grid-cols-2 gap-1.5 pt-2 border-t ${ui.divider}`}>
-              <input type="text" value={newStudentName} onChange={(e) => setNewStudentName(e.target.value)} placeholder="아이 이름" className={ui.input} />
-              <input type="text" value={newStudentClass} onChange={(e) => setNewStudentClass(e.target.value)} placeholder="반 (예: 믿음반)" className={ui.input} />
-              <input type="tel" value={newStudentPhone} onChange={(e) => setNewStudentPhone(e.target.value)} placeholder="부모 연락처 (선택)" className={ui.input} />
+                ))}
+              </div>
               <button
                 type="button"
-                onClick={() => {
-                  if (!newStudentName.trim()) return;
-                  const entry = { id: `stu_${Date.now()}`, name: newStudentName.trim(), className: newStudentClass.trim() || '유치부', parentPhone: newStudentPhone.trim() };
-                  setStudents((prev) => [...prev, entry]);
-                  setSelectedStudentId(entry.id);
-                  setNewStudentName(''); setNewStudentPhone('');
-                }}
-                className={`h-10 sm:h-9 rounded-xl text-[12px] font-black cursor-pointer ${ui.btnPrimary}`}
+                onClick={() => setShowAddStudent((v) => !v)}
+                className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${showAddStudent ? ui.btnDark : ui.btnGhost}`}
+                title="원아 추가"
               >
-                + 원아 추가
+                <UserPlus className="w-3 h-3" /> 추가
               </button>
             </div>
+
+            {showAddStudent && (
+              <div className={`grid grid-cols-2 gap-1.5 pt-2 border-t ${ui.divider}`}>
+                <input type="text" value={newStudentName} onChange={(e) => setNewStudentName(e.target.value)} placeholder="아이 이름" className={ui.input} />
+                <input type="text" value={newStudentClass} onChange={(e) => setNewStudentClass(e.target.value)} placeholder="반 (예: 믿음반)" className={ui.input} />
+                <input type="tel" value={newStudentPhone} onChange={(e) => setNewStudentPhone(e.target.value)} placeholder="부모 연락처 (선택)" className={ui.input} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newStudentName.trim()) return;
+                    const entry = { id: `stu_${Date.now()}`, name: newStudentName.trim(), className: newStudentClass.trim() || '유치부', parentPhone: newStudentPhone.trim() };
+                    setStudents((prev) => [...prev, entry]);
+                    setSelectedStudentId(entry.id);
+                    setNewStudentName(''); setNewStudentPhone('');
+                    setShowAddStudent(false);
+                    notify(`${entry.name} 원아 추가 완료`);
+                  }}
+                  className={`h-10 sm:h-9 rounded-xl text-[12px] font-black cursor-pointer ${ui.btnPrimary}`}
+                >
+                  + 원아 저장
+                </button>
+              </div>
+            )}
+
+            {/* === [트랙 A: 개별 발송 (1:1)] 원아 선택 그리드 === */}
+            {sendMode === 'individual' ? (
+              <div className="grid grid-cols-2 gap-2 max-h-[208px] overflow-y-auto p-0.5">
+                {filteredStudents.map((st) => {
+                  const ch = studio.perChild?.[st.id] || {};
+                  const selected = activeStudent?.id === st.id;
+                  const personalCnt = (ch.personalPhotos || []).length;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => { setSelectedStudentId(st.id); setPreviewCardMode('individual'); }}
+                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer min-w-0 ${
+                        selected ? ui.btnActiveSoft : ui.inset
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[13px] font-black truncate">{st.name}</span>
+                        {ch.sentAt ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        ) : (
+                          <span className={`text-[10px] shrink-0 ${ui.muted}`}>{st.className}</span>
+                        )}
+                      </div>
+                      <div className={`text-[10.5px] mt-0.5 truncate ${ui.muted}`}>
+                        {personalCnt > 0 ? `개별 ${personalCnt}장` : '공통사진'} · {ch.sentAt ? '발송됨' : '미발송'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              /* === [트랙 B: 전체 일괄 전송] 대상 원아 체크 선택 === */
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <label className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bulkOnlyUnsent}
+                      onChange={(e) => setBulkOnlyUnsent(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-emerald-600"
+                    />
+                    <span>미발송 원아만 선택</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-black text-[#1E4D32] dark:text-emerald-400">
+                      대상 {bulkCandidateStudents.length}/{filteredStudents.length}명
+                    </span>
+                    {Object.values(bulkExcludedIds).some(Boolean) && (
+                      <button type="button" onClick={() => setBulkExcludedIds({})} className={`text-[10.5px] font-bold underline cursor-pointer ${ui.muted}`}>전체선택</button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-[120px] overflow-y-auto p-0.5">
+                  {filteredStudents.map((st) => {
+                    const isSent = Boolean(studio.perChild?.[st.id]?.sentAt);
+                    const included = (!bulkOnlyUnsent || !isSent) && !bulkExcludedIds[st.id];
+                    return (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setBulkExcludedIds((prev) => ({ ...prev, [st.id]: !prev[st.id] }))}
+                        className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                          included ? ui.btnActiveSoft : ui.inset + ' opacity-50'
+                        }`}
+                      >
+                        <CheckSquare className="w-3 h-3 shrink-0" />
+                        <span>{st.name}</span>
+                        {isSent && <span className="text-[9.5px] text-emerald-500">완료</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* 선택된 아이 개별 커스텀 편집기 */}
-          {activeStudent && (
+          {/* === [트랙 A 상세] 선택된 아이 개별 커스텀 편집기 & 1:1 발송 === */}
+          {sendMode === 'individual' && activeStudent && (
             <div className={`p-3.5 rounded-2xl border space-y-3 overflow-hidden ${ui.card}`}>
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0 truncate">
                   <span className="text-[15px] font-black">{activeStudent.name}</span>
                   <span className={`text-[11.5px] ml-1.5 ${ui.muted}`}>{activeStudent.className}</span>
                 </div>
-                <select
-                  value={activeChildData.attendanceBadge || '오늘 예배 출석 완료'}
-                  onChange={(e) => updateChild(activeStudent.id, { attendanceBadge: e.target.value })}
-                  className={`hpr-select h-8 px-2.5 rounded-lg border text-[11.5px] font-bold outline-none shrink-0 cursor-pointer ${ui.btnGhost}`}
-                >
-                  <option value="오늘 예배 출석 완료">출석 완료</option>
-                  <option value="보고 싶어요 · 결석 안부">결석 안부</option>
-                  <option value="생일을 축복해요!">생일 축하</option>
-                  <option value="처음 온 새친구 환영해요!">새친구 환영</option>
-                </select>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    value={activeChildData.attendanceBadge || '오늘 예배 출석 완료'}
+                    onChange={(e) => updateChild(activeStudent.id, { attendanceBadge: e.target.value })}
+                    className={`hpr-select h-8 px-2 rounded-lg border text-[11px] font-bold outline-none cursor-pointer ${ui.btnGhost}`}
+                  >
+                    <option value="오늘 예배 출석 완료">출석 완료</option>
+                    <option value="보고 싶어요 · 결석 안부">결석 안부</option>
+                    <option value="생일을 축복해요!">생일 축하</option>
+                    <option value="처음 온 새친구 환영해요!">새친구 환영</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={goToNextUnsentStudent}
+                    className={`h-8 px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer ${ui.btnGhost}`}
+                    title="다음 미발송 아이 선택"
+                  >
+                    다음 <ChevronRight className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
 
-              {/* 개별 사진 업로드 (단체 일괄 모드일 때는 안내 + 1클릭 전환) */}
+              {/* 개별 사진 업로드 */}
               {(studio.photoMode || 'group') === 'group' ? (
                 <div className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${ui.inset}`}>
                   <div className="min-w-0">
@@ -1923,29 +2158,29 @@ export default function HaesungParentReport({
                   </button>
                 </div>
               ) : (
-              <div className={`p-3 rounded-xl border space-y-2.5 ${ui.inset}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-black truncate">{activeStudent.name} 전용 개별 사진 ({(activeChildData.personalPhotos || []).length}장)</span>
-                  <input ref={childPhotoRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { handleUploadPhotos(e.target.files, activeStudent.id); e.target.value = ''; }} />
-                  <button type="button" onClick={() => childPhotoRef.current?.click()} className={`h-8 px-3 rounded-xl text-[11px] font-black shrink-0 cursor-pointer ${ui.btnPrimary}`}>+ 개별 사진</button>
-                </div>
-                {(activeChildData.personalPhotos || []).length > 0 && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {activeChildData.personalPhotos.map((p, idx) => (
-                      <div key={p.id} className="relative rounded-xl overflow-hidden aspect-square border border-black/10">
-                        <img src={p.url} alt="" className="w-full h-full object-cover block" />
-                        <button type="button" onClick={() => updateChild(activeStudent.id, { personalPhotos: activeChildData.personalPhotos.filter((_, i) => i !== idx) })} className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"><X className="w-3.5 h-3.5" /></button>
-                      </div>
-                    ))}
+                <div className={`p-3 rounded-xl border space-y-2.5 ${ui.inset}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-black truncate">{activeStudent.name} 전용 개별 사진 ({(activeChildData.personalPhotos || []).length}장)</span>
+                    <input ref={childPhotoRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { handleUploadPhotos(e.target.files, activeStudent.id); e.target.value = ''; }} />
+                    <button type="button" onClick={() => childPhotoRef.current?.click()} className={`h-8 px-3 rounded-xl text-[11px] font-black shrink-0 cursor-pointer ${ui.btnPrimary}`}>+ 개별 사진</button>
                   </div>
-                )}
-                {(studio.photoMode || 'group') === 'hybrid' && (
-                  <label className="inline-flex items-center gap-2 text-[11.5px] font-bold cursor-pointer">
-                    <input type="checkbox" checked={activeChildData.includeCommonPhotos !== false} onChange={(e) => updateChild(activeStudent.id, { includeCommonPhotos: e.target.checked })} className="w-4 h-4 accent-emerald-500" />
-                    <span>단체 활동 사진 함께 표시</span>
-                  </label>
-                )}
-              </div>
+                  {(activeChildData.personalPhotos || []).length > 0 && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {activeChildData.personalPhotos.map((p, idx) => (
+                        <div key={p.id} className="relative rounded-xl overflow-hidden aspect-square border border-black/10">
+                          <img src={p.url} alt="" className="w-full h-full object-cover block" />
+                          <button type="button" onClick={() => updateChild(activeStudent.id, { personalPhotos: activeChildData.personalPhotos.filter((_, i) => i !== idx) })} className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(studio.photoMode || 'group') === 'hybrid' && (
+                    <label className="inline-flex items-center gap-2 text-[11.5px] font-bold cursor-pointer">
+                      <input type="checkbox" checked={activeChildData.includeCommonPhotos !== false} onChange={(e) => updateChild(activeStudent.id, { includeCommonPhotos: e.target.checked })} className="w-4 h-4 accent-emerald-500" />
+                      <span>단체 활동 사진 함께 표시</span>
+                    </label>
+                  )}
+                </div>
               )}
 
               {/* 개별 문구 + 칭찬 칩 */}
@@ -2012,15 +2247,171 @@ export default function HaesungParentReport({
               </div>
             </div>
           )}
+
+          {/* === [트랙 B 상세] 전체 · 반별 일괄 전송 워크스페이스 === */}
+          {sendMode === 'bulk' && (
+            <div className="space-y-3">
+              {/* 일괄 방식 1: 단톡방 · 전체 공통 알림장 1회 일괄 전송 */}
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 overflow-hidden ${ui.card}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13px] font-black">① 전체 공통 알림장 1회 일괄 발송</div>
+                    <p className={`text-[11px] mt-0.5 ${ui.muted}`}>
+                      {classFilter === '전체' ? '유치부 전체' : classFilter} ({bulkCandidateStudents.length}명) 공통 링크 1개로 단톡방·단체문자 즉시 발송
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={publishingId === '__group__'}
+                    onClick={() => publishAndSendGroupCard('copy', true)}
+                    className="h-11 rounded-xl bg-[#FEE500] text-[#191919] text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {publishingId === '__group__' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+                    단톡 카톡 복사
+                  </button>
+                  <button
+                    type="button"
+                    disabled={publishingId === '__group__'}
+                    onClick={() => publishAndSendGroupCard('sms', true)}
+                    className={`h-11 rounded-xl text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnPrimary}`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5 shrink-0" /> 단체 문자 ({bulkPhoneList.length}명)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={publishingId === '__group__'}
+                    onClick={() => publishAndSendGroupCard('share', true)}
+                    className={`h-9 rounded-xl border text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btnGhost}`}
+                  >
+                    <Share2 className="w-3.5 h-3.5 shrink-0" /> 모바일 공유
+                  </button>
+                  <button
+                    type="button"
+                    disabled={publishingId === '__group__'}
+                    onClick={() => publishAndSendGroupCard('open', false)}
+                    className={`h-9 rounded-xl border text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btnGhost}`}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 shrink-0" /> 공통 카드 열기
+                  </button>
+                </div>
+
+                <div className={`pt-2 border-t flex items-center justify-between gap-2 text-[11px] ${ui.divider}`}>
+                  <button type="button" onClick={() => markFilteredSentStatus(true)} className="font-bold text-[#1E4D32] dark:text-emerald-400 hover:underline cursor-pointer">
+                    대상 {bulkCandidateStudents.length}명 발송 완료 체크
+                  </button>
+                  <button type="button" onClick={() => markFilteredSentStatus(false)} className={`font-semibold hover:underline cursor-pointer ${ui.muted}`}>
+                    체크 초기화
+                  </button>
+                </div>
+              </div>
+
+              {/* 일괄 방식 2: 아이별 1:1 개인 카드 전체 일괄 발행 + 릴레이 발송 */}
+              <div className={`p-3.5 rounded-2xl border space-y-2.5 overflow-hidden ${ui.card}`}>
+                <div>
+                  <div className="text-[13px] font-black">② 아이별 개인 카드 전체 일괄 발행 &amp; 릴레이 발송</div>
+                  <p className={`text-[11px] mt-0.5 ${ui.muted}`}>
+                    각 아이 이름·개별 사진·개별 문구가 담긴 고유 링크 {bulkCandidateStudents.length}개를 한 번에 클라우드 발행합니다.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={bulkPublishing || bulkCandidateStudents.length === 0}
+                  onClick={handleBatchPublishIndividualCards}
+                  className={`w-full h-11 rounded-xl text-[12.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.btnPrimary}`}
+                >
+                  {bulkPublishing ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      일괄 발행 중... ({bulkProgress.cur}/{bulkProgress.total})
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-3.5 h-3.5" />
+                      대상 {bulkCandidateStudents.length}명 개별 카드 일괄 발행
+                    </>
+                  )}
+                </button>
+
+                {bulkPublishedLinks.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleCopyAllBulkLinks}
+                      className="w-full h-9 rounded-xl bg-[#FEE500] text-[#191919] text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> 발행된 {bulkPublishedLinks.length}명 개인 링크 목록 일괄 복사
+                    </button>
+
+                    <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-0.5">
+                      {bulkPublishedLinks.map((item) => {
+                        const stObj = students.find((s) => s.id === item.id) || item;
+                        const sentAt = studio.perChild?.[item.id]?.sentAt;
+                        return (
+                          <div key={item.id} className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 ${ui.inset}`}>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[12px] font-black truncate">{item.name}</span>
+                                <span className={`text-[10px] ${ui.muted}`}>{item.className}</span>
+                                {sentAt && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => publishAndSendForChild(stObj, 'copy')}
+                                className="h-7 px-2 rounded-lg bg-[#FEE500] text-[#191919] text-[10.5px] font-black cursor-pointer"
+                              >
+                                카톡
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => publishAndSendForChild(stObj, 'sms')}
+                                className={`h-7 px-2 rounded-lg text-[10.5px] font-black cursor-pointer ${ui.btnPrimary}`}
+                              >
+                                문자
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* [우측 4열] STEP 3: 능동형 미리보기 (모바일: 풀폭 자연 스크롤 / PC: 스마트폰 프레임) */}
         <section className={`${studioTab === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-4 h-full min-h-0 flex-col items-center overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
-          <div className="w-full max-w-[380px] flex items-center justify-between mb-2">
+          <div className="w-full max-w-[380px] flex items-center justify-between gap-2 mb-2.5">
             <span className="text-[12px] font-black truncate">
-              {activeStudent ? `${activeStudent.name} 학부모 카드 미리보기` : '실시간 미리보기'}
+              {previewCardMode === 'group'
+                ? `${classFilter === '전체' ? '유치부 전체' : classFilter} 공통 카드 미리보기`
+                : activeStudent
+                ? `${activeStudent.name} 학부모 카드 미리보기`
+                : '실시간 미리보기'}
             </span>
-            <span className={`text-[10.5px] font-mono shrink-0 ${ui.muted}`}>실사 미리보기</span>
+            <div className={`p-0.5 rounded-lg border inline-flex gap-0.5 shrink-0 ${ui.card}`}>
+              <button
+                type="button"
+                onClick={() => setPreviewCardMode('individual')}
+                className={`h-6 px-2 rounded-md text-[10px] font-bold cursor-pointer ${previewCardMode === 'individual' ? ui.btnDark : ui.muted}`}
+              >
+                개별
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewCardMode('group')}
+                className={`h-6 px-2 rounded-md text-[10px] font-bold cursor-pointer ${previewCardMode === 'group' ? ui.btnDark : ui.muted}`}
+              >
+                전체공통
+              </button>
+            </div>
           </div>
 
           {/* 모바일에서는 이중 스크롤 없이 카드 그대로 노출, PC에서는 폰 베젤 안에 노출 */}
@@ -2032,31 +2423,62 @@ export default function HaesungParentReport({
         </section>
       </main>
 
-      {/* 모바일 전용 하단 엄지존 빠른 발송 바 (Safe Area 대응 · 본문과 겹침 없음) */}
-      {activeStudent && (
-        <div className={`lg:hidden shrink-0 border-t px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-between gap-2 ${ui.header}`}>
-          <div className="min-w-0">
-            <div className="text-[12px] font-black truncate">{activeStudent.name} · {activeStudent.className}</div>
-            <div className={`text-[10px] truncate ${ui.muted}`}>{activeChildData.sentAt ? `발송 완료 (${activeChildData.sentAt})` : '미발송 상태'}</div>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              disabled={publishingId === activeStudent.id}
-              onClick={() => publishAndSendForChild(activeStudent, 'copy')}
-              className="h-9 px-3 rounded-xl bg-[#FEE500] text-[#191919] text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Copy className="w-3.5 h-3.5" /> 카톡 복사
-            </button>
-            <button
-              type="button"
-              disabled={publishingId === activeStudent.id}
-              onClick={() => publishAndSendForChild(activeStudent, 'sms')}
-              className={`h-9 px-3 rounded-xl text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnPrimary}`}
-            >
-              <Send className="w-3.5 h-3.5" /> 문자
-            </button>
-          </div>
+      {/* 모바일 전용 하단 엄지존 빠른 발송 바 (개별 / 전체 일괄 모드 자동 전환) */}
+      {(sendMode === 'bulk' || activeStudent) && (
+        <div className={`lg:hidden shrink-0 border-t px-3 py-2 ${embedded ? '' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'} flex items-center justify-between gap-2 ${ui.header}`}>
+          {sendMode === 'bulk' ? (
+            <>
+              <div className="min-w-0">
+                <div className="text-[12px] font-black truncate">
+                  {classFilter === '전체' ? '유치부 전체' : classFilter} 일괄 ({bulkCandidateStudents.length}명)
+                </div>
+                <div className={`text-[10px] truncate ${ui.muted}`}>공통 단톡 복사 · 단체 문자 즉시 전송</div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={publishingId === '__group__'}
+                  onClick={() => publishAndSendGroupCard('copy', true)}
+                  className="h-9 px-3 rounded-xl bg-[#FEE500] text-[#191919] text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" /> 전체 복사
+                </button>
+                <button
+                  type="button"
+                  disabled={publishingId === '__group__'}
+                  onClick={() => publishAndSendGroupCard('sms', true)}
+                  className={`h-9 px-3 rounded-xl text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnPrimary}`}
+                >
+                  <Send className="w-3.5 h-3.5" /> 단체 문자
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="min-w-0">
+                <div className="text-[12px] font-black truncate">{activeStudent.name} · {activeStudent.className}</div>
+                <div className={`text-[10px] truncate ${ui.muted}`}>{activeChildData.sentAt ? `발송 완료 (${activeChildData.sentAt})` : '미발송 상태'}</div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={publishingId === activeStudent.id}
+                  onClick={() => publishAndSendForChild(activeStudent, 'copy')}
+                  className="h-9 px-3 rounded-xl bg-[#FEE500] text-[#191919] text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" /> 카톡 복사
+                </button>
+                <button
+                  type="button"
+                  disabled={publishingId === activeStudent.id}
+                  onClick={() => publishAndSendForChild(activeStudent, 'sms')}
+                  className={`h-9 px-3 rounded-xl text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnPrimary}`}
+                >
+                  <Send className="w-3.5 h-3.5" /> 문자
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

@@ -91,9 +91,45 @@ const DEFAULT_TEACHERS = [
   '박선미', '김혜영', '양세은', '박지영', '이승희', '양윤서', '신지은', '이예은'
 ];
 
+const RESEARCH_HIDDEN_KEYS = new Set(['themeKey', 'engine', 'id', 'createdAt', 'updatedAt']);
+
+const RESEARCH_KEY_ORDER = [
+  'themeName',
+  'summary',
+  'coreMessage',
+  'coreTheme',
+  'bigIdea',
+  'background',
+  'historicalContext',
+  'context',
+  'matchedOriginalWords',
+  'wordStudy',
+  'keywords',
+  'lessonScript',
+  'kidsStory',
+  'storytelling',
+  'illustration',
+  'kidsQuestions',
+  'questions',
+  'discussionQuestions',
+  'activities',
+  'activityIdeas',
+  'materials',
+  'parentLetter',
+  'parentTip',
+  'familyQuestion',
+  'homeMission',
+  'familyMission',
+  'homePrayer',
+  'prayer',
+  'closingPrayer',
+  'artPrompts'
+];
+
 const RESEARCH_KEY_LABELS = {
   title: '설교 · 공과 주제',
   verse: '핵심 성경 본문',
+  themeName: '핵심 말씀 테마',
   summary: '전체 핵심 요약',
   coreMessage: '핵심 신학 메시지 (Big Idea)',
   coreTheme: '핵심 신학 메시지',
@@ -101,25 +137,96 @@ const RESEARCH_KEY_LABELS = {
   background: '성경 역사 · 문화적 배경',
   historicalContext: '성경 역사 · 문화적 배경',
   context: '본문 문맥 해석',
+  matchedOriginalWords: '성경 원어 보물 단어',
   keywords: '핵심 단어 · 원어 포인트',
   wordStudy: '원어 · 핵심어 풀이',
+  lessonScript: '유치부 설교 · 공과 진행 흐름',
   kidsStory: '유치부 눈높이 설교 스토리',
   storytelling: '유치부 스토리텔링 흐름',
   illustration: '어린이 비유 · 예화',
+  kidsQuestions: '어린이 눈높이 3단계 질문',
   questions: '분반 나눔 질문',
   discussionQuestions: '소그룹 · 분반 질문',
   activities: '2부 공과 · 놀이 활동 아이디어',
   activityIdeas: '2부 공과 · 놀이 활동',
   materials: '추천 준비물',
+  parentLetter: '학부모 가정 안내 편지',
+  familyQuestion: '가정 나눔 질문',
   homeMission: '주간 가정 연계 미션',
   familyMission: '가정 연계 신앙 미션',
   parentTip: '학부모 안내 한마디',
+  homePrayer: '가정 축복 기도문',
   prayer: '마무리 축복 기도문',
-  closingPrayer: '마무리 기도문'
+  closingPrayer: '마무리 기도문',
+  artPrompts: 'AI 일러스트 · 색칠공부 프롬프트'
+};
+
+const ART_PROMPT_LABELS = {
+  storybook: { title: '동화책 수채화', badge: '주보 · 표지용' },
+  magazine: { title: '3D 클레이 매거진', badge: '세로 카드 · 포스터용' },
+  coloring: { title: '어린이 색칠공부 도안', badge: '2부 공과 활동지용' }
 };
 
 function labelResearchKey(k) {
   return RESEARCH_KEY_LABELS[k] || String(k).replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').trim();
+}
+
+function getOrderedResearchEntries(data) {
+  if (!data || typeof data !== 'object') return [];
+  return Object.entries(data)
+    .filter(([k, v]) => {
+      if (RESEARCH_HIDDEN_KEYS.has(k)) return false;
+      if (v === null || v === undefined || v === '') return false;
+      if (Array.isArray(v) && v.length === 0) return false;
+      if (typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0) return false;
+      return true;
+    })
+    .sort(([a], [b]) => {
+      const ia = RESEARCH_KEY_ORDER.indexOf(a);
+      const ib = RESEARCH_KEY_ORDER.indexOf(b);
+      if (ia === -1 && ib === -1) return 0;
+      if (ia === -1) return 1;
+      if (ib === -1) return -1;
+      return ia - ib;
+    });
+}
+
+function formatOriginalWordText(item) {
+  if (!item || typeof item !== 'object') return String(item || '');
+  const lang = item.lang ? `[${item.lang}] ` : '';
+  const orig = item.orig || item.word || '';
+  const sound = item.sound ? ` (${item.sound})` : '';
+  const kor = item.kor || item.meaning || '';
+  return `${lang}${orig}${sound}${kor ? ` — ${kor}` : ''}`.trim();
+}
+
+function formatResearchValuePlain(k, v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) {
+    return v
+      .map((item) => {
+        if (typeof item === 'string') return `• ${item}`;
+        if (k === 'matchedOriginalWords' || (item && (item.orig || item.sound || item.kor))) {
+          return `• ${formatOriginalWordText(item)}`;
+        }
+        return `• ${Object.entries(item || {}).map(([sk, sv]) => `${labelResearchKey(sk)}: ${sv}`).join(' / ')}`;
+      })
+      .join('\n');
+  }
+  if (typeof v === 'object') {
+    if (k === 'artPrompts') {
+      return Object.entries(v)
+        .filter(([, pv]) => Boolean(pv))
+        .map(([pk, pv]) => `[${ART_PROMPT_LABELS[pk]?.title || pk}]\n${pv}`)
+        .join('\n\n');
+    }
+    return Object.entries(v)
+      .filter(([, sv]) => Boolean(sv))
+      .map(([sk, sv]) => `${labelResearchKey(sk)}: ${Array.isArray(sv) ? sv.join(', ') : String(sv)}`)
+      .join('\n');
+  }
+  return String(v);
 }
 
 function parseMeetingSmart(rawText, teachers) {
@@ -828,12 +935,27 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
   const [resFocus, setResFocus] = useState('유치부 눈높이 설교·활동');
   const [researchData, setResearchData] = useState(null);
   const [isResearching, setIsResearching] = useState(false);
+  const [showApiKeyBox, setShowApiKeyBox] = useState(false);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || '');
+  const hasGeminiKey = Boolean((localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '').trim());
+
+  const handleSaveGeminiKey = () => {
+    const clean = geminiKeyDraft.trim();
+    if (clean) {
+      localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+      notify('Gemini AI 키 저장 완료! 이제 정밀 AI 딥리서치·회의록 분석이 활성화됩니다.');
+    } else {
+      localStorage.removeItem(GEMINI_KEY_STORAGE);
+      notify('저장된 API 키를 해제하고 로컬 분석 모드로 전환했습니다.');
+    }
+    setShowApiKeyBox(false);
+  };
 
   const handleRunResearch = async () => {
     if (!resTitle.trim()) return notify('설교 제목을 입력해 주세요.');
     setIsResearching(true);
     try {
-      const apiKey = localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '';
+      const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '').trim();
       const focusPrompt = `${resMemory ? `${resMemory} ` : ''}[초점: ${resFocus}]`;
       const out = apiKey
         ? await runDeepSermonResearchWithAI(apiKey, resTitle, resVerse, focusPrompt)
@@ -847,8 +969,11 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
         data: out,
         createdAt: new Date().toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' })
       };
-      setResearchArchive((prev) => [savedItem, ...prev.slice(0, 14)]);
-      notify('말씀·공과 딥리서치 완료 및 아카이브 자동 저장!');
+      setResearchArchive((prev) => {
+        const deduped = prev.filter((x) => !(x.title === savedItem.title && x.focus === savedItem.focus));
+        return [savedItem, ...deduped].slice(0, 15);
+      });
+      notify(out?.engine === 'local' ? '로컬 말씀·공과 리서치 완료 및 보관함 저장!' : 'AI 말씀·공과 딥리서치 완료 및 보관함 저장!');
     } catch (_) {
       const out = runDeepSermonResearch(resTitle, resVerse, resMemory);
       setResearchData(out);
@@ -864,12 +989,12 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
     const entries =
       typeof researchData === 'string'
         ? [{ header: resTitle, text: researchData.slice(0, 160), sub: resVerse }]
-        : Object.entries(researchData)
-            .filter(([, v]) => Boolean(v))
-            .slice(0, 4)
+        : getOrderedResearchEntries(researchData)
+            .filter(([k]) => k !== 'artPrompts')
+            .slice(0, 5)
             .map(([k, v]) => ({
               header: `${resTitle} · ${labelResearchKey(k)}`,
-              text: Array.isArray(v) ? v.slice(0, 3).join('\n') : String(v).slice(0, 140),
+              text: formatResearchValuePlain(k, v).slice(0, 160),
               sub: resVerse
             }));
     const newCue = {
@@ -1198,6 +1323,15 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
                           + [{tg}]
                         </button>
                       ))}
+                      {!rawMemo.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setRawMemo('[결정] 12월 20일 성탄 발표회 리허설을 12시 30분에 진행하기로 확정했습니다.\n[할일] 김혜영 선생님이 간식과 성탄 선물 포장을 맡아주시기로 했습니다.\n[주보공지] 다음 주보 공지에 발표회 의상(흰 상의) 안내를 넣어주세요.')}
+                          className="ml-auto h-6 px-2 rounded-md text-[10.5px] font-bold text-[#C95C42] dark:text-[#F29E85] hover:underline cursor-pointer"
+                        >
+                          예시 메모 채우기
+                        </button>
+                      )}
                     </div>
 
                     <textarea
@@ -1800,6 +1934,36 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
                     {isResearching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                     {isResearching ? '딥리서치 분석 중...' : 'AI 말씀 · 공과 딥리서치 실행'}
                   </button>
+
+                  {/* 분석 엔진 상태 & Gemini API 키 간편 설정 */}
+                  <div className={`pt-2 border-t flex items-center justify-between gap-2 text-[11px] ${ui.border}`}>
+                    <span className="inline-flex items-center gap-1.5 font-bold">
+                      <span className={`w-2 h-2 rounded-full ${hasGeminiKey ? 'bg-emerald-500' : 'bg-amber-400'}`} />
+                      <span className={ui.muted}>{hasGeminiKey ? 'Gemini AI 정밀 엔진 연결됨' : '로컬 기본 엔진 (API 키 미설정)'}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowApiKeyBox((v) => !v)}
+                      className="text-[11px] font-black text-[#C95C42] dark:text-[#F29E85] hover:underline cursor-pointer shrink-0"
+                    >
+                      {showApiKeyBox ? '닫기' : hasGeminiKey ? '키 변경' : 'AI 키 연결'}
+                    </button>
+                  </div>
+
+                  {showApiKeyBox && (
+                    <div className={`p-2.5 rounded-xl border space-y-2 ${ui.inset}`}>
+                      <input
+                        type="password"
+                        value={geminiKeyDraft}
+                        onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                        placeholder="Gemini API Key (AIza...)"
+                        className={ui.input}
+                      />
+                      <button type="button" onClick={handleSaveGeminiKey} className={`w-full h-8 rounded-lg text-[11.5px] font-black cursor-pointer ${ui.btnDark}`}>
+                        API 키 저장 (회의록 · 딥리서치 공용)
+                      </button>
+                    </div>
+                  )}
                 </section>
 
                 {/* 최근 리서치 보관함 */}
@@ -1811,13 +1975,16 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
                         <div key={item.id} className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11.5px] ${ui.inset}`}>
                           <button
                             type="button"
-                            onClick={() => { setResTitle(item.title); setResVerse(item.verse); setResearchData(item.data); }}
-                            className="min-w-0 flex-1 text-left truncate cursor-pointer hover:underline"
+                            onClick={() => { setResTitle(item.title); setResVerse(item.verse); if (item.focus) setResFocus(item.focus); setResearchData(item.data); }}
+                            className="min-w-0 flex-1 text-left cursor-pointer hover:underline"
                           >
-                            <span className={`font-mono text-[10px] mr-1.5 ${ui.muted}`}>{item.createdAt}</span>
-                            <span className="font-bold">{item.title}</span>
+                            <div className="truncate">
+                              <span className={`font-mono text-[10px] mr-1.5 ${ui.muted}`}>{item.createdAt}</span>
+                              <span className="font-bold">{item.title}</span>
+                            </div>
+                            {item.focus && <div className={`text-[10px] truncate mt-0.5 ${ui.muted}`}>{item.focus}</div>}
                           </button>
-                          <button type="button" onClick={() => setResearchArchive((prev) => prev.filter((x) => x.id !== item.id))} className="text-slate-400 hover:text-rose-500 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                          <button type="button" onClick={() => setResearchArchive((prev) => prev.filter((x) => x.id !== item.id))} className="text-slate-400 hover:text-rose-500 cursor-pointer shrink-0"><X className="w-3.5 h-3.5" /></button>
                         </div>
                       ))}
                     </div>
@@ -1830,14 +1997,31 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
                   <>
                     <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
                       <div className="min-w-0">
-                        <div className="text-[10.5px] font-mono font-bold text-[#C95C42] dark:text-[#F29E85]">{resFocus}</div>
-                        <h3 className="text-[15.5px] font-black truncate">{resTitle}</h3>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10.5px] font-mono font-bold text-[#C95C42] dark:text-[#F29E85]">{resFocus}</span>
+                          {typeof researchData === 'object' && researchData?.engine && (
+                            <span className={`px-1.5 py-[1px] rounded text-[9.5px] font-bold ${researchData.engine === 'local' ? ui.btnSoft : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'}`}>
+                              {researchData.engine === 'local' ? '로컬 기본 분석' : 'Gemini AI 정밀 분석'}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="text-[15.5px] font-black truncate mt-0.5">{resTitle}</h3>
                       </div>
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <button type="button" onClick={pushResearchToWorshipLive} className="h-8 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black inline-flex items-center gap-1 cursor-pointer">
                           <Monitor className="w-3.5 h-3.5" /> 송출창 전송
                         </button>
-                        <button type="button" onClick={() => pushNoticeToJubo(`${resTitle} (${resVerse})`)} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnGhost}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const juboLine =
+                              typeof researchData === 'object' && researchData?.familyQuestion
+                                ? `${resTitle} (${resVerse}) · 가정 나눔: ${researchData.familyQuestion}`
+                                : `${resTitle} (${resVerse})`;
+                            pushNoticeToJubo(juboLine);
+                          }}
+                          className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnGhost}`}
+                        >
                           <Send className="w-3.5 h-3.5" /> 주보 반영
                         </button>
                         <button
@@ -1846,9 +2030,8 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
                             const txt =
                               typeof researchData === 'string'
                                 ? researchData
-                                : Object.entries(researchData)
-                                    .filter(([, v]) => Boolean(v))
-                                    .map(([k, v]) => `[${labelResearchKey(k)}]\n${Array.isArray(v) ? v.map((x) => `- ${x}`).join('\n') : String(v)}`)
+                                : getOrderedResearchEntries(researchData)
+                                    .map(([k, v]) => `[${labelResearchKey(k)}]\n${formatResearchValuePlain(k, v)}`)
                                     .join('\n\n');
                             if (navigator.share) {
                               try { await navigator.share({ title: resTitle, text: txt }); return; } catch (_) {}
@@ -1863,21 +2046,104 @@ export default function HaesungAdminHub({ isDarkMode, setActiveScreen, setIsSide
                       </div>
                     </div>
 
-                    <div className="space-y-2.5 text-[12.5px] leading-relaxed">
+                    <div className="space-y-3 text-[12.5px] leading-relaxed">
                       {typeof researchData === 'string' ? (
                         <p className="whitespace-pre-line">{researchData}</p>
                       ) : (
-                        Object.entries(researchData).map(([k, v]) => {
-                          if (!v) return null;
-                          const textVal = Array.isArray(v)
-                            ? v.map((item) => (typeof item === 'string' ? `• ${item}` : `• ${JSON.stringify(item)}`)).join('\n')
-                            : typeof v === 'object'
-                            ? JSON.stringify(v, null, 2)
-                            : String(v);
+                        getOrderedResearchEntries(researchData).map(([k, v]) => {
+                          // [전용 카드 1] 성경 원어 보물 단어 (객체 배열 -> 시각적 단어 칩 카드)
+                          if (k === 'matchedOriginalWords' && Array.isArray(v)) {
+                            return (
+                              <div key={k} className={`p-3.5 rounded-xl border space-y-2.5 ${ui.inset}`}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11.5px] font-black text-[#C95C42] dark:text-[#F29E85]">{labelResearchKey(k)}</span>
+                                  <span className={`text-[10px] font-mono ${ui.muted}`}>{v.length}개 원어</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  {v.map((w, idx) => (
+                                    <div key={idx} className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 ${ui.card}`}>
+                                      <div className="min-w-0 space-y-0.5">
+                                        <div className="flex items-center gap-1.5">
+                                          {w?.lang && (
+                                            <span className="px-1.5 py-[1px] rounded bg-[#C95C42]/12 text-[#C95C42] dark:bg-[#F29E85]/15 dark:text-[#F29E85] text-[9.5px] font-black shrink-0">
+                                              {w.lang}
+                                            </span>
+                                          )}
+                                          <span className="text-[13px] font-black truncate">{w?.sound || formatOriginalWordText(w)}</span>
+                                        </div>
+                                        {w?.kor && <div className={`text-[11.5px] font-medium truncate ${ui.muted}`}>{w.kor}</div>}
+                                      </div>
+                                      {w?.orig && (
+                                        <span className="text-[18px] font-serif font-black tracking-wide shrink-0 text-[#292524] dark:text-[#F8FAFC]">
+                                          {w.orig}
+                                        </span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          // [전용 카드 2] AI 일러스트 · 색칠공부 프롬프트 (객체 -> 3종 개별 복사 카드)
+                          if (k === 'artPrompts' && typeof v === 'object' && !Array.isArray(v)) {
+                            return (
+                              <div key={k} className={`p-3.5 rounded-xl border space-y-2.5 ${ui.inset}`}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-[11.5px] font-black text-[#C95C42] dark:text-[#F29E85]">{labelResearchKey(k)}</span>
+                                  <span className={`text-[10px] ${ui.muted}`}>이미지 생성 도구에 바로 붙여넣기</span>
+                                </div>
+                                <div className="space-y-2">
+                                  {Object.entries(v).map(([pk, pv]) => {
+                                    if (!pv) return null;
+                                    const meta = ART_PROMPT_LABELS[pk] || { title: pk, badge: '프롬프트' };
+                                    return (
+                                      <div key={pk} className={`p-3 rounded-xl border space-y-1.5 ${ui.card}`}>
+                                        <div className="flex items-center justify-between gap-2">
+                                          <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="text-[12px] font-black truncate">{meta.title}</span>
+                                            <span className={`px-1.5 py-[1px] rounded text-[9.5px] font-bold shrink-0 ${ui.btnSoft}`}>{meta.badge}</span>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={async () => {
+                                              await navigator.clipboard?.writeText(String(pv));
+                                              notify(`[${meta.title}] 프롬프트 복사 완료!`);
+                                            }}
+                                            className={`h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 ${ui.btnGhost}`}
+                                          >
+                                            <Copy className="w-3 h-3" /> 복사
+                                          </button>
+                                        </div>
+                                        <p className={`text-[11.5px] font-mono leading-relaxed break-words ${ui.muted}`}>{String(pv)}</p>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          // [전용 카드 3] 일반 텍스트 / 리스트 항목 (깔끔한 한글 카드 + 개별 복사)
+                          const formatted = formatResearchValuePlain(k, v);
+                          if (!formatted) return null;
                           return (
-                            <div key={k} className={`p-3.5 rounded-xl border space-y-1 ${ui.inset}`}>
-                              <div className="text-[11.5px] font-black text-[#C95C42] dark:text-[#F29E85]">{labelResearchKey(k)}</div>
-                              <p className="whitespace-pre-line break-keep">{textVal}</p>
+                            <div key={k} className={`p-3.5 rounded-xl border space-y-1.5 ${ui.inset}`}>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11.5px] font-black text-[#C95C42] dark:text-[#F29E85]">{labelResearchKey(k)}</span>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await navigator.clipboard?.writeText(formatted);
+                                    notify(`[${labelResearchKey(k)}] 복사 완료!`);
+                                  }}
+                                  className={`h-6 px-2 rounded-md text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.muted} hover:text-current`}
+                                  title="이 항목만 복사"
+                                >
+                                  <Copy className="w-3 h-3" /> 복사
+                                </button>
+                              </div>
+                              <p className="whitespace-pre-line break-keep leading-relaxed">{formatted}</p>
                             </div>
                           );
                         })

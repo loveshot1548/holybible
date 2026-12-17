@@ -774,6 +774,63 @@ export const GRAMMAR_ENCYCLOPEDIA = {
       { ref: "갈라디아서 2:20", text: "투 아가페산토스 메 (나를 사랑하사)", note: "십자가 사랑이 신자의 전 생애를 지탱함을 규정하는 분사" }
     ]
   }
+,
+  "hebrew_pos_adv": {
+    id: "hebrew_pos_adv",
+    token: "부사 (Adverb)",
+    originalTerm: "Adverb (부사, 태그: advb / ADV)",
+    lang: "공통",
+    category: "원어 품사론 / 수식어",
+    summary: "동사, 형용사, 혹은 문장 전체의 정도·방식·시간·확실성을 정밀하게 한정하는 수식 품사",
+    mechanics: "성·수의 굴절을 겪지 않는 불변사이며, 히브리어 '메오드(מְאֹד, 심히)'처럼 명사 어원에서 부사적으로 굳어진 어휘도 포함합니다.",
+    syntax: "서술어의 강도나 시공간적 배경을 강조하여 문장의 어조를 결정짓습니다.",
+    theology: "하나님의 진노나 긍휼의 극대성('심히', '영원히')을 표현하여 구속사적 긴박함과 은혜의 깊이를 드러냅니다.",
+    canonicalCases: [
+      { ref: "창세기 1:31", text: "토브 메오드 (보시기에 심히 좋았더라)", note: "창조의 완전한 선함을 극대화하는 부사적 강조" }
+    ]
+  },
+  "hebrew_pos_nega": {
+    id: "hebrew_pos_nega",
+    token: "부정어 (Negative Particle)",
+    originalTerm: "Negative Particle (부정어, 태그: nega / PRT-N)",
+    lang: "공통",
+    category: "원어 통사론 / 부정 체계",
+    summary: "동사나 명사구 앞에서 사실의 부정, 금지 명령, 혹은 존재의 부재를 명확히 규정하는 불변사",
+    mechanics: "히브리어 '로(לֹא, 영구·절대 금지)'와 '알(אַל, 즉각적 금지)', 헬라어 '우(οὐ, 객관 사실 부정)'와 '메(μή, 주관적·조건·명령 부정)'로 구분됩니다.",
+    syntax: "직설법·미완료형·명령법과 결합하여 율법의 금지 조항과 복음의 단호한 보증을 형성합니다.",
+    theology: "십계명의 '로(לֹא)'는 영구불변의 절대 도덕법을, 로마서 8:1의 '우덴(결코 없음)'은 정죄함에서의 완전한 해방을 선포합니다.",
+    canonicalCases: [
+      { ref: "로마서 8:1", text: "우덴 카타크리마 (결코 정죄함이 없나니)", note: "그리스도 안에서의 절대적 무죄 선언" }
+    ]
+  },
+  "hebrew_aspect_impv": {
+    id: "hebrew_aspect_impv",
+    token: "명령형 (Imperative)",
+    originalTerm: "Imperative (명령형, 태그: impv)",
+    lang: "히브리어",
+    category: "히브리어 동사 시상론",
+    summary: "2인칭 청자에게 즉각적인 순종, 회개, 경배, 혹은 간절한 탄원을 직접 요구하는 의지적 형태",
+    mechanics: "미완료형(Yiqtol)에서 2인칭 접두사를 탈락시켜 간결하고 힘 있는 어형으로 구성합니다.",
+    syntax: "부정 명령에는 쓰이지 않고 긍정 명령과 기도의 탄원('들으소서', '구원하소서')에 집중 사용됩니다.",
+    theology: "쉐마('들으라 이스라엘아')처럼 하나님의 말씀은 단순한 정보가 아니라 즉각적 순종을 부르는 왕의 명령입니다.",
+    canonicalCases: [
+      { ref: "신명기 6:4", text: "쉐마 이스라엘 (이스라엘아 들으라)", note: "언약 백성의 존재 이유를 규정하는 최우선 명령" }
+    ]
+  },
+  "greek_gender_neuter": {
+    id: "greek_gender_neuter",
+    token: "중성 (Neuter)",
+    originalTerm: "Neuter Gender (중성, 태그: N)",
+    lang: "헬라어",
+    category: "신약 헬라어 성 체계",
+    summary: "남성·여성이 아닌 추상 개념, 영적 실체(프뉴마·성령), 혹은 사물·사건 자체를 지칭하는 문법 성",
+    mechanics: "주격과 대격 형태가 항상 동일하며, 중성 복수 주어는 헬라어에서 단수 동사를 취하는 특유 규칙(Schema Atticum)이 자주 나타납니다.",
+    syntax: "추상명사나 성령(τὸ πνεῦμα), 복음(τὸ εὐαγγέλιον) 등의 격 일치 체계를 관장합니다.",
+    theology: "요한복음에서 성령(프뉴마)이 중성 명사임에도 남성 대명사 '에케이노스(그가)'로 지칭됨은 성령이 비인격적 힘이 아닌 참 하나님(인격체)이심을 입증합니다.",
+    canonicalCases: [
+      { ref: "요한복음 16:13", text: "에케이노스 토 프뉴마 (진리의 성령 그가)", note: "중성 명사 '성령'에 남성 대명사를 써서 성령의 인격성 증명" }
+    ]
+  }
 };
 
 // =====================================================================
@@ -785,9 +842,13 @@ export function tokenizeGrammarCode(rawGrammar, isOT) {
   const tokens = [];
 
   if (isOT) {
-    // 히브리어 ETCBC 포맷 분해: subs.f.sg.a / verb.qal.perf.3ms / prep 등
-    const parts = g.split('.');
-    parts.forEach(part => {
+    // 히브리어 ETCBC 포맷 (단독 코드 prep/conj/art/advb + 점 복합 코드)
+    const parts = g.toLowerCase().split('.');
+    const hasVerbStem = parts.some((x) => ['qal', 'nif', 'piel', 'pual', 'hif', 'hof', 'hit', 'infa', 'infc', 'perf', 'impf', 'wayq', 'ptca', 'ptcp', 'impv'].includes(x));
+    const isInfinitive = parts.includes('infa') || parts.includes('infc');
+    const isNounHead = ['subs', 'nmpr', 'adjv'].includes(parts[0]);
+
+    parts.forEach((part, idx) => {
       // 1. 품사 (POS)
       if (part === 'subs') tokens.push({ key: 'hebrew_pos_noun', label: '명사', raw: part });
       else if (part === 'nmpr') tokens.push({ key: 'hebrew_pos_proper_noun', label: '고유명사', raw: part });
@@ -796,25 +857,33 @@ export function tokenizeGrammarCode(rawGrammar, isOT) {
       else if (part === 'conj') tokens.push({ key: 'hebrew_pos_conj', label: '접속사', raw: part });
       else if (part === 'art') tokens.push({ key: 'hebrew_pos_art', label: '정관사', raw: part });
       else if (part === 'prps') tokens.push({ key: 'hebrew_pos_prps', label: '인칭대명사', raw: part });
-      else if (part === 'prde') tokens.push({ key: 'hebrew_pos_prde', label: '지시대명사', raw: part });
+      else if (part === 'prde' || part === 'prin') tokens.push({ key: 'hebrew_pos_prde', label: '지시/의문대명사', raw: part });
+      else if (part === 'advb' && !hasVerbStem) tokens.push({ key: 'hebrew_pos_adv', label: '부사', raw: part });
+      else if (part === 'nega') tokens.push({ key: 'hebrew_pos_nega', label: '부정어', raw: part });
+      else if (part === 'inrg' || part === 'intj') tokens.push({ key: 'hebrew_pos_adv', label: part === 'inrg' ? '의문사' : '감탄사', raw: part });
 
-      // 2. 성 (Gender)
+      // 2. 인칭 (p1, p2, p3)
+      else if (part === 'p1') tokens.push({ key: 'hebrew_pos_prps', label: '1인칭', raw: part });
+      else if (part === 'p2') tokens.push({ key: 'hebrew_pos_prps', label: '2인칭', raw: part });
+      else if (part === 'p3') tokens.push({ key: 'hebrew_pos_prps', label: '3인칭', raw: part });
+
+      // 3. 성 (Gender)
       else if (part === 'm') tokens.push({ key: 'hebrew_gender_m', label: '남성', raw: part });
       else if (part === 'f') tokens.push({ key: 'hebrew_gender_f', label: '여성', raw: part });
-      else if (part === 'c' && parts[0] !== 'subs') tokens.push({ key: 'hebrew_gender_c', label: '공성', raw: part });
+      else if ((part === 'u' && !isInfinitive) || (part === 'c' && !isNounHead && idx > 0)) tokens.push({ key: 'hebrew_gender_c', label: '공성', raw: part });
 
-      // 3. 수 (Number)
+      // 4. 수 (Number)
       else if (part === 'sg') tokens.push({ key: 'hebrew_number_sg', label: '단수', raw: part });
       else if (part === 'pl') tokens.push({ key: 'hebrew_number_pl', label: '복수', raw: part });
       else if (part === 'du') tokens.push({ key: 'hebrew_number_du', label: '쌍수', raw: part });
 
-      // 4. 상태 및 접사 (State & Suffix)
+      // 5. 상태 및 접사 (State & Suffix)
       else if (part === 'a') tokens.push({ key: 'hebrew_state_absolute', label: '절대형(독립)', raw: part });
-      else if (part === 'c' && parts[0] === 'subs') tokens.push({ key: 'hebrew_state_construct', label: '연계형(~의)', raw: part });
+      else if (part === 'c' && isNounHead) tokens.push({ key: 'hebrew_state_construct', label: '연계형(~의)', raw: part });
       else if (part === 'he') tokens.push({ key: 'hebrew_he_directive', label: '방향격(헤)', raw: part });
       else if (part === 'prs') tokens.push({ key: 'hebrew_pronominal_suffix', label: '접미대명사', raw: part });
 
-      // 5. 7대 어간 (Binyanim)
+      // 6. 7대 어간 (Binyanim)
       else if (part === 'qal') tokens.push({ key: 'hebrew_stem_qal', label: '칼(단순능동)', raw: part });
       else if (part === 'nif') tokens.push({ key: 'hebrew_stem_nif', label: '니팔(신적수동)', raw: part });
       else if (part === 'piel') tokens.push({ key: 'hebrew_stem_piel', label: '피엘(강조능동)', raw: part });
@@ -823,81 +892,106 @@ export function tokenizeGrammarCode(rawGrammar, isOT) {
       else if (part === 'hof') tokens.push({ key: 'hebrew_stem_hof', label: '호팔(사역수동)', raw: part });
       else if (part === 'hit') tokens.push({ key: 'hebrew_stem_hit', label: '히트파엘(재귀)', raw: part });
 
-      // 6. 시상 (TAM)
+      // 7. 시상 (TAM)
       else if (part === 'perf') tokens.push({ key: 'hebrew_aspect_perf', label: '완료(Qatal)', raw: part });
       else if (part === 'impf') tokens.push({ key: 'hebrew_aspect_impf', label: '미완료(Yiqtol)', raw: part });
       else if (part === 'wayq') tokens.push({ key: 'hebrew_aspect_wayq', label: '바이크톨(연속)', raw: part });
+      else if (part === 'impv') tokens.push({ key: 'hebrew_aspect_impv', label: '명령형', raw: part });
       else if (part === 'infc') tokens.push({ key: 'hebrew_aspect_infc', label: '연계부정사', raw: part });
       else if (part === 'infa') tokens.push({ key: 'hebrew_aspect_infa', label: '절대부정사', raw: part });
       else if (part === 'ptca') tokens.push({ key: 'hebrew_aspect_ptca', label: '능동분사', raw: part });
       else if (part === 'ptcp') tokens.push({ key: 'hebrew_aspect_ptcp', label: '수동분사', raw: part });
     });
   } else {
-    // 헬라어 Robinson 포맷 분해: V-AAI-3S, N-NSF, A-APM, PREP, CONJ 등
-    if (g === 'PREP') tokens.push({ key: 'hebrew_pos_prep', label: '전치사', raw: g });
-    else if (g === 'CONJ') tokens.push({ key: 'hebrew_pos_conj', label: '접속사', raw: g });
-    else if (g.includes('-')) {
-      const parts = g.split('-');
+    // 헬라어 Robinson 포맷 분해 (제2부정과거 V-2AAI-3S · PRT-N · ADV · 대명사 완벽 지원)
+    const up = g.toUpperCase();
+    const head = up.split('-')[0];
+    if (head === 'PREP') tokens.push({ key: 'hebrew_pos_prep', label: '전치사', raw: g });
+    else if (head === 'CONJ' || head === 'COND') tokens.push({ key: 'hebrew_pos_conj', label: '접속사', raw: g });
+    else if (head === 'ADV' || head === 'INJ') tokens.push({ key: 'hebrew_pos_adv', label: head === 'INJ' ? '감탄사' : '부사', raw: g });
+    else if (head === 'PRT') {
+      tokens.push({ key: up.includes('-N') ? 'hebrew_pos_nega' : 'hebrew_pos_adv', label: up.includes('-N') ? '부정어' : '불변사', raw: g });
+    } else if (up.includes('-')) {
+      const parts = up.split('-');
       const pos = parts[0];
-      const details = parts[1] || '';
+      const detailsRaw = parts[1] || '';
+      const extra = parts[2] || '';
 
       // 1. 명사 / 형용사 / 대명사 / 관사
-      if (['N', 'A', 'T', 'P', 'R', 'D', 'C', 'X', 'I'].includes(pos)) {
+      if (['N', 'A', 'T', 'P', 'R', 'D', 'F', 'C', 'X', 'I', 'S', 'K', 'Q'].includes(pos)) {
         if (pos === 'N') tokens.push({ key: 'hebrew_pos_noun', label: '명사', raw: pos });
         else if (pos === 'A') tokens.push({ key: 'hebrew_pos_adj', label: '형용사', raw: pos });
         else if (pos === 'T') tokens.push({ key: 'hebrew_pos_art', label: '정관사', raw: pos });
-        else if (pos === 'P') tokens.push({ key: 'hebrew_pos_prps', label: '인칭대명사', raw: pos });
-        else if (pos === 'D') tokens.push({ key: 'hebrew_pos_prde', label: '지시대명사', raw: pos });
+        else if (pos === 'P' || pos === 'F' || pos === 'S') tokens.push({ key: 'hebrew_pos_prps', label: pos === 'F' ? '재귀대명사' : pos === 'S' ? '소유대명사' : '인칭대명사', raw: pos });
+        else tokens.push({ key: 'hebrew_pos_prde', label: pos === 'R' ? '관계대명사' : '지시/부정대명사', raw: pos });
 
-        // 격 분석 (Case)
-        const caseChar = details[0];
+        const hasPerson = ['P', 'F', 'S'].includes(pos) && /[123]/.test(detailsRaw[0] || '');
+        const cOffset = hasPerson ? 1 : 0;
+        if (hasPerson) tokens.push({ key: 'hebrew_pos_prps', label: `${detailsRaw[0]}인칭`, raw: detailsRaw[0] });
+
+        const caseChar = detailsRaw[cOffset];
         if (caseChar === 'N') tokens.push({ key: 'greek_case_nominative', label: '주격', raw: 'N' });
         else if (caseChar === 'G') tokens.push({ key: 'greek_case_genitive', label: '속격/탈격', raw: 'G' });
         else if (caseChar === 'D') tokens.push({ key: 'greek_case_dative', label: '여격/처격', raw: 'D' });
         else if (caseChar === 'A') tokens.push({ key: 'greek_case_accusative', label: '대격', raw: 'A' });
         else if (caseChar === 'V') tokens.push({ key: 'greek_case_vocative', label: '호격', raw: 'V' });
 
-        // 수 (Number)
-        const numChar = details[1];
+        const numChar = detailsRaw[cOffset + 1];
         if (numChar === 'S') tokens.push({ key: 'hebrew_number_sg', label: '단수', raw: 'S' });
         else if (numChar === 'P') tokens.push({ key: 'hebrew_number_pl', label: '복수', raw: 'P' });
 
-        // 성 (Gender)
-        const genChar = details[2];
+        const genChar = detailsRaw[cOffset + 2];
         if (genChar === 'M') tokens.push({ key: 'hebrew_gender_m', label: '남성', raw: 'M' });
         else if (genChar === 'F') tokens.push({ key: 'hebrew_gender_f', label: '여성', raw: 'F' });
-        else if (genChar === 'N') tokens.push({ key: 'hebrew_gender_c', label: '중성', raw: 'N' });
+        else if (genChar === 'N') tokens.push({ key: 'greek_gender_neuter', label: '중성', raw: 'N' });
       }
 
-      // 2. 동사 (Verb)
-      if (pos === 'V' && details.length >= 3) {
+      // 2. 동사 (Verb — 제2부정과거 '2A', 제2완료 '2R' 보정!)
+      if (pos === 'V' && detailsRaw.length >= 3) {
+        const isSecond = detailsRaw.startsWith('2');
+        const details = isSecond ? detailsRaw.slice(1) : detailsRaw;
         const tChar = details[0];
         const vChar = details[1];
         const mChar = details[2];
 
-        // 시제 (Tense)
         if (tChar === 'P') tokens.push({ key: 'greek_tense_present', label: '현재(지속)', raw: 'P' });
         else if (tChar === 'I') tokens.push({ key: 'greek_tense_imperfect', label: '미완료(진행)', raw: 'I' });
-        else if (tChar === 'F') tokens.push({ key: 'greek_tense_future', label: '미래(확신)', raw: 'F' });
-        else if (tChar === 'A') tokens.push({ key: 'greek_tense_aorist', label: '부정과거(단회)', raw: 'A' });
-        else if (tChar === 'R') tokens.push({ key: 'greek_tense_perfect', label: '완료(영구유효)', raw: 'R' });
+        else if (tChar === 'F') tokens.push({ key: 'greek_tense_future', label: isSecond ? '제2미래' : '미래(확신)', raw: 'F' });
+        else if (tChar === 'A') tokens.push({ key: 'greek_tense_aorist', label: isSecond ? '제2부정과거' : '부정과거(단회)', raw: 'A' });
+        else if (tChar === 'R') tokens.push({ key: 'greek_tense_perfect', label: isSecond ? '제2완료' : '완료(영구유효)', raw: 'R' });
         else if (tChar === 'L') tokens.push({ key: 'greek_tense_pluperfect', label: '과거완료', raw: 'L' });
 
-        // 태 (Voice)
         if (vChar === 'A') tokens.push({ key: 'greek_voice_active', label: '능동태', raw: 'A' });
         else if (vChar === 'M') tokens.push({ key: 'greek_voice_middle', label: '중간태', raw: 'M' });
-        else if (vChar === 'P') tokens.push({ key: 'greek_voice_passive', label: '신적수동태', raw: 'P' });
-        else if (vChar === 'D') tokens.push({ key: 'greek_voice_deponent', label: '디포넌트', raw: 'D' });
+        else if (vChar === 'P') tokens.push({ key: 'greek_voice_passive', label: '수동태', raw: 'P' });
+        else if (vChar === 'D' || vChar === 'O' || vChar === 'N') tokens.push({ key: 'greek_voice_deponent', label: '디포넌트', raw: vChar });
+        else if (vChar === 'E') tokens.push({ key: 'greek_voice_middle', label: '중간/수동', raw: 'E' });
 
-        // 법 (Mood)
         if (mChar === 'I') tokens.push({ key: 'greek_mood_indicative', label: '직설법', raw: 'I' });
         else if (mChar === 'S') tokens.push({ key: 'greek_mood_subjunctive', label: '접속법', raw: 'S' });
         else if (mChar === 'M') tokens.push({ key: 'greek_mood_imperative', label: '명령법', raw: 'M' });
         else if (mChar === 'N') tokens.push({ key: 'greek_mood_infinitive', label: '부정사', raw: 'N' });
-        else if (mChar === 'P') tokens.push({ key: 'greek_mood_participle', label: '분사구문', raw: 'P' });
+        else if (mChar === 'P') {
+          tokens.push({ key: 'greek_mood_participle', label: '분사', raw: 'P' });
+          const cChar = extra[0];
+          if (cChar === 'N') tokens.push({ key: 'greek_case_nominative', label: '주격', raw: 'N' });
+          else if (cChar === 'G') tokens.push({ key: 'greek_case_genitive', label: '속격', raw: 'G' });
+          else if (cChar === 'D') tokens.push({ key: 'greek_case_dative', label: '여격', raw: 'D' });
+          else if (cChar === 'A') tokens.push({ key: 'greek_case_accusative', label: '대격', raw: 'A' });
+        }
       }
     }
   }
 
-  return tokens.length > 0 ? tokens : [{ key: 'hebrew_pos_noun', label: g, raw: g }];
+  // ETCBC 미지정 자리(u.u.u) 등으로 인한 동일 태그 중복 출력 원천 차단
+  const deduped = [];
+  const seen = new Set();
+  tokens.forEach((t) => {
+    const sig = `${t.key}::${t.label}`;
+    if (!seen.has(sig)) {
+      seen.add(sig);
+      deduped.push(t);
+    }
+  });
+  return deduped.length > 0 ? deduped : [{ key: 'hebrew_pos_noun', label: g, raw: g }];
 }

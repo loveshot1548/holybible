@@ -29,7 +29,11 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { getCrossReferences } from '../lib/tskHelper';
-import { analyzeHebrewSyntaxFromWords } from '../lib/hebrewSyntaxEngine';
+import {
+  parseAcademicMorphology,
+  resolveBiblicalMeaning,
+  getInflectedPronunciation
+} from '../lib/academicMorphologyEngine';
 import CryptoJS from 'crypto-js';
 
 // =====================================================================
@@ -1695,25 +1699,30 @@ export default function Bible({
           }
 
           const enriched = wordsData.map((w) => {
-            const sId = (w.strongs_id || '').trim();
+            const sId = (w.strongs_id || '').trim().toUpperCase();
             const master = lookupStrongsEntry(masterDict, sId);
             const dbDict = dictMap.get(sId) || {};
-            const morph = decodeExhaustiveMorphology(w.grammar);
+            const acMorph = parseAcademicMorphology(w.grammar, isOT);
+            const resolved = resolveBiblicalMeaning({ strongsId: sId, masterEntry: master, dbDict, dbRow: w });
 
             const inflectedWord = (w.original_word || '').trim();
             const lemmaWord = (master.original || dbDict.original_word || inflectedWord).trim();
-            const isInflectedDifferent = lemmaWord && inflectedWord && lemmaWord !== inflectedWord;
+            const isInflectedDifferent = Boolean(lemmaWord && inflectedWord && lemmaWord !== inflectedWord);
 
-            let lemmaMeaning = master.korean || dbDict.meaning || '';
-            if (!lemmaMeaning || !/[가-힣]/.test(lemmaMeaning)) {
-              if (w.korean_trans && /[가-힣]/.test(w.korean_trans)) lemmaMeaning = w.korean_trans;
-              else if (master.usage && /[가-힣]/.test(master.usage)) lemmaMeaning = master.usage.split(',')[0].trim();
-              else lemmaMeaning = '원어 어휘';
-            }
+            const lemmaMeaning = resolved.korean || '원어 어휘';
+            const baseContextual = applyContextualCaseEnding(lemmaMeaning, acMorph.caseCode, isOT);
+            const contextualKorean = isOT && acMorph.suffixKo && !baseContextual.includes(acMorph.suffixKo)
+              ? `${acMorph.suffixKo} ${baseContextual.split(',')[0].trim()}`
+              : baseContextual;
 
-            const contextualKorean = applyContextualCaseEnding(lemmaMeaning, morph.caseType, isOT);
-            const finalPron = master.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
-            const cleanEng = (master.eng || w.gloss || w.korean_trans || 'n/a').replace(/[[\]]/g, '').toLowerCase();
+            const lemmaPron = resolved.overridePron || master.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
+            const finalPron = resolved.overridePron
+              ? resolved.overridePron
+              : isInflectedDifferent
+              ? getInflectedPronunciation(inflectedWord, isOT, lemmaPron)
+              : lemmaPron || getInflectedPronunciation(inflectedWord, isOT, '');
+
+            const cleanEng = resolved.eng || 'n/a';
             const userCustom = customNotesMap[sId] || null;
 
             return {
@@ -1726,11 +1735,11 @@ export default function Bible({
               korContextual: decodeHtmlEntities(userCustom?.translation || contextualKorean),
               korLemma: decodeHtmlEntities(lemmaMeaning),
               eng: decodeHtmlEntities(cleanEng),
-              grammarDecoded: morph.label,
-              caseType: morph.caseType,
+              grammarDecoded: acMorph.summary || decodeExhaustiveMorphology(w.grammar).label,
+              caseType: acMorph.caseCode,
               isOT,
               strongs: sId || (isOT ? 'H0000' : 'G0000'),
-              note: decodeHtmlEntities(master.note || ''),
+              note: decodeHtmlEntities(resolved.overrideNote || master.note || ''),
               userCustomNote: userCustom
             };
           });

@@ -10,8 +10,53 @@ import {
   getEncChatLocal,
   encBroadcast,
   decBroadcast,
-  fetchEncryptedPreset
+  fetchEncryptedPreset,
+  getVaultSecurityPolicy,
+  subscribeRemoteKillSwitch,
+  appendVaultAuditLog,
+  CLOUD_DC_STUDIO_KEY,
+  fetchDirectStudioConfig,
+  saveDirectStudioConfig,
+  awardMissionPoints
 } from '../../lib/privateVault';
+
+const SPICY_CHOICE_TEMPLATES = [
+  { id: 'ch_1', title: '🔞 오늘 밤 주도권 스타일 블라인드 선택', description: '둘 다 고르기 전까지 비밀! 일치하면 +10% & +25P, 다르면 즉석 수치 미션!', requireType: 'choice', optionA: '거칠고 직설적인 명령 · 복종 코스', optionB: '천천히 묶고 애태우는 감각 집중 코스' },
+  { id: 'ch_2', title: '🔞 선호하는 수치 플레이 블라인드 투표', description: '오늘 밤 딱 하나를 선택한다면?', requireType: 'choice', optionA: '거울 앞 정면 노출 · 시선 고정', optionB: '안대 착용 · 무방비 완전 맡기기' },
+  { id: 'ch_3', title: '🔞 지금 당장 받고 싶은 10초 인증', description: '블라인드로 골라 동시 공개!', requireType: 'choice', optionA: '팬티 살짝 내린 10초 클로즈업', optionB: '노브라 상반신 거울 실루엣' },
+  { id: 'ch_4', title: '🔞 오늘 밤 첫 시작 포인트', description: '어디부터 시작할지 동시에 고르자', requireType: 'choice', optionA: '바닥 무릎 꿇고 적나라한 음성 고백', optionB: '침대 끝 엉덩이 들고 올포즈 대기' },
+  { id: 'ch_5', title: '🔞 바디 마킹 vs 노팬티 대기', description: '더 짜릿하고 부끄러운 쪽은?', requireType: 'choice', optionA: '허벅지 안쪽 소유 문구 직접 낙인', optionB: '지금부터 2시간 노팬티 강제 유지' },
+  { id: 'ch_6', title: '🔞 오늘 밤 주도자 결정전', description: '오늘 밤 누가 명령을 내릴까?', requireType: 'choice', optionA: '원래대로 강하게 리드받기', optionB: '오늘은 100% 역전해서 주인님 되기' }
+];
+
+const SPICY_DC_QUICK_CHIPS = [
+  '지금 당장 브라 풀고 10초 휘발 사진 보내',
+  '팬티 벗어서 손에 쥔 인증샷 바로 찍어',
+  '거울 앞에서 가리지 말고 30초 서 있어봐',
+  '지금 제일 만져지고 싶은 곳 돌려 말하지 말고 말해',
+  '침대 끝에 엉덩이 들고 올포즈로 1분 대기해',
+  '지금 숨소리 10초 음성으로 바로 녹음해 보내',
+  '허벅지 안쪽에 내 이름 적고 근접샷 보내',
+  '오늘 밤 집에서 속옷 입지 말고 기다려'
+];
+
+const SPICY_DC_OWNER_POOL = [
+  '🔞 지금 즉시 브라 풀고 상의 걷어 올린 10초 휘발 인증샷 전송!',
+  '🔞 팬티 벗어 손에 쥐고 현관문 앞에서 30초 대기 후 인증!',
+  '🔞 침대 끝에서 하의 탈의 후 엉덩이 높게 든 올포즈 90초 대기!',
+  '🔞 립스틱으로 허벅지 안쪽에 소유 문구 직접 적고 근접 인증샷!',
+  '🔞 바닥에 무릎 꿇고 "주인님, 오늘 밤 제일 원하는 건..." 15초 음성 녹음!',
+  '🔞 침대 헤드보드 기대어 M자 자세로 다리 벌리고 60초 정지!',
+  '🔞 60초 셀프 터치 후 절정 직전에 손 떼고 거친 숨소리 음성 전송!'
+];
+
+const SPICY_DC_PARTNER_POOL = [
+  '👑 역전! 지금 즉시 상의 완전 탈의하고 정면 근접 인증샷 보내!',
+  '👑 역전! 바닥에 무릎 꿇고 "주인님, 오늘 밤 시키는 대로 다 할게요" 음성 녹음!',
+  '👑 역전! 오늘 밤 내 몸 어디부터 어떻게 해주고 싶은지 30초 적나라하게 고백해!',
+  '👑 역전! 침대에 누워 양손 머리 위로 고정하고 2분간 무저항 대기 인증!',
+  '👑 역전! 지금 내가 묻는 가장 야한 질문 3가지에 변명 없이 100% 솔직 답변!'
+];
 
 const decodePayload = (content) => {
   const decrypted = decryptText(content);
@@ -99,20 +144,49 @@ function ReadingPlanView({ onUnlock }) {
 function ScreenLockOverlay({ lockData, isMeOwner, onUnlockByPassword, onForceUnlockByOwner }) {
   const [passInput, setPassInput] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [failCount, setFailCount] = useState(0);
+  const [lockCooldown, setLockCooldown] = useState(0);
 
   useEffect(() => {
     triggerHaptic([100, 80, 100, 200]);
   }, []);
 
+  useEffect(() => {
+    if (lockCooldown <= 0) return undefined;
+    const t = setTimeout(() => setLockCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [lockCooldown]);
+
   const handleTryUnlock = () => {
+    if (lockCooldown > 0) return;
     const targetPass = (lockData.password || '').trim();
     if (passInput.trim() === targetPass) {
       triggerHaptic([50, 100, 200]);
+      setFailCount(0);
+      setErrorMsg('');
+      appendVaultAuditLog({
+        type: 'screenlock_unlock',
+        severity: 'info',
+        detail: '화면 잠금 해제 암호 일치'
+      }).catch(() => {});
       onUnlockByPassword();
     } else {
       triggerHaptic([200, 100, 200]);
-      setErrorMsg('암호가 일치하지 않습니다.');
+      const nextFails = failCount + 1;
+      setFailCount(nextFails);
       setPassInput('');
+      if (nextFails >= 5) {
+        setLockCooldown(15);
+        setFailCount(0);
+        setErrorMsg('5회 오입력으로 15초간 입력이 제한됩니다.');
+        appendVaultAuditLog({
+          type: 'screenlock_lockout',
+          severity: 'warn',
+          detail: '화면 잠금 해제 5회 연속 실패 — 15초 대기 발동'
+        }).catch(() => {});
+      } else {
+        setErrorMsg(`암호가 일치하지 않습니다 (${nextFails}/5회).`);
+      }
     }
   };
 
@@ -143,22 +217,24 @@ function ScreenLockOverlay({ lockData, isMeOwner, onUnlockByPassword, onForceUnl
           <div className="space-y-2.5 pt-1">
             <input
               type="text"
+              disabled={lockCooldown > 0}
               value={passInput}
               onChange={(e) => {
                 setPassInput(e.target.value);
                 setErrorMsg('');
               }}
               onKeyDown={(e) => e.key === 'Enter' && handleTryUnlock()}
-              placeholder="해제 암호 입력..."
-              className="w-full px-4 py-3 rounded-xl bg-black border border-rose-500/60 text-center text-white font-bold text-[15px] outline-none focus:border-rose-400 select-text"
+              placeholder={lockCooldown > 0 ? `${lockCooldown}초 후 재시도 가능` : '해제 암호 입력...'}
+              className="w-full px-4 py-3 rounded-xl bg-black border border-rose-500/60 text-center text-white font-bold text-[15px] outline-none focus:border-rose-400 select-text disabled:opacity-45"
             />
             {errorMsg && <p className="text-[11px] font-bold text-amber-400">{errorMsg}</p>}
             <button
               type="button"
+              disabled={lockCooldown > 0}
               onClick={handleTryUnlock}
-              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 text-white font-black text-[13.5px] shadow-[0_0_20px_rgba(244,63,94,0.5)] cursor-pointer active:scale-95 transition-all"
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 text-white font-black text-[13.5px] shadow-[0_0_20px_rgba(244,63,94,0.5)] cursor-pointer active:scale-95 transition-all disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              잠금 해제하기 🔓
+              {lockCooldown > 0 ? `잠금 대기 (${lockCooldown}초)` : '잠금 해제하기 🔓'}
             </button>
           </div>
         ) : (
@@ -226,9 +302,115 @@ function HighlightAlertPopup({ data, onClose }) {
   );
 }
 
-// 양방향 퀴즈/카드 모달
-function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBucket, onSubmitAnswer, onClose }) {
+// 10초 휘발 손글씨·스케치 카드 모달
+function SketchPadModal({ onSendSketch, onClose }) {
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const [strokeColor, setStrokeColor] = useState('#FB7185');
+  const [hasStroke, setHasStroke] = useState(false);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0D0B10';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }, []);
+
+  const getCoords = (e) => {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height
+    };
+  };
+
+  const handleDown = (e) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    drawingRef.current = true;
+    setHasStroke(true);
+    const { x, y } = getCoords(e);
+    const ctx = canvas.getContext('2d');
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+
+  const handleMove = (e) => {
+    if (!drawingRef.current || !canvasRef.current) return;
+    const { x, y } = getCoords(e);
+    const ctx = canvasRef.current.getContext('2d');
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+
+  const handleClear = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#0D0B10';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    setHasStroke(false);
+  };
+
+  const handleExport = () => {
+    if (!canvasRef.current || !hasStroke) return alert('손글씨나 그림을 먼저 그려주세요.');
+    const dataUrl = canvasRef.current.toDataURL('image/jpeg', 0.8);
+    onSendSketch(dataUrl);
+  };
+
+  return (
+    <div style={{ colorScheme: 'dark' }} className="fixed inset-0 z-[370] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 select-none animate-fade-in">
+      <div className="w-full max-w-sm bg-[#111116] border-2 border-rose-500/70 rounded-2xl p-4 space-y-3 shadow-[0_0_40px_rgba(244,63,94,0.45)]">
+        <div className="flex items-center justify-between border-b border-white/10 pb-2">
+          <span className="text-[12.5px] font-black text-rose-300">✍️ 10초 휘발 손글씨 · 스케치</span>
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-white text-sm font-bold cursor-pointer">✕</button>
+        </div>
+        <canvas
+          ref={canvasRef}
+          width={340}
+          height={240}
+          onPointerDown={handleDown}
+          onPointerMove={handleMove}
+          onPointerUp={() => { drawingRef.current = false; }}
+          onPointerCancel={() => { drawingRef.current = false; }}
+          className="w-full aspect-[17/12] rounded-xl border border-rose-500/40 touch-none cursor-crosshair block"
+        />
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {['#FB7185', '#FFFFFF', '#FBBF24', '#F472B6'].map((col) => (
+              <button
+                key={col}
+                type="button"
+                onClick={() => setStrokeColor(col)}
+                className={`w-6 h-6 rounded-full border-2 cursor-pointer ${strokeColor === col ? 'border-white scale-110' : 'border-white/20'}`}
+                style={{ backgroundColor: col }}
+              />
+            ))}
+          </div>
+          <button type="button" onClick={handleClear} className="px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-bold text-slate-300 cursor-pointer">지우기</button>
+        </div>
+        <button
+          type="button"
+          onClick={handleExport}
+          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 text-white font-black text-[12.5px] cursor-pointer active:scale-95 transition-all"
+        >
+          🔥 10초 휘발 손글씨 전송
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// 양방향 퀴즈/카드/블라인드 투표 모달
+function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBucket, onSubmitAnswer, onTriggerRandomMismatch, onClose }) {
   const [textInput, setTextInput] = useState('');
+  const [choicePick, setChoicePick] = useState('');
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -240,8 +422,11 @@ function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBu
     };
   }, [photoPreview]);
 
-    const myDone = isMeOwner ? card.ownerDone : card.partnerDone;
+  const myDone = isMeOwner ? card.ownerDone : card.partnerDone;
   const peerDone = isMeOwner ? card.partnerDone : card.ownerDone;
+  const bothDone = Boolean(card.ownerDone && card.partnerDone);
+  const isChoice = card.requireType === 'choice';
+  const isChoiceMatched = isChoice && bothDone && card.ownerAnswer === card.partnerAnswer;
   const peerName = isMeOwner ? (targetName || '상대방') : (ownerName || '상대방');
 
   const handlePhotoSelect = (e) => {
@@ -252,7 +437,15 @@ function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBu
     setPhotoPreview(URL.createObjectURL(file));
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (directChoice = null) => {
+    if (isChoice) {
+      const picked = directChoice || choicePick;
+      if (!picked) return alert('A 또는 B 중 하나를 선택하세요!');
+      setIsSubmitting(true);
+      await onSubmitAnswer(picked);
+      setIsSubmitting(false);
+      return;
+    }
     if (card.requireType === 'text' && !textInput.trim()) {
       return alert('답변을 입력해주세요!');
     }
@@ -287,7 +480,7 @@ function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBu
       <div className="relative w-full max-w-sm bg-[#111116] border-2 border-amber-500/80 rounded-2xl p-5 text-center space-y-4 shadow-[0_0_40px_rgba(245,158,11,0.4)] max-h-[88dvh] overflow-y-auto hide-scrollbar">
         <div className="flex justify-between items-center border-b border-white/10 pb-2">
           <span className="text-[10.5px] font-mono font-black text-amber-300 bg-amber-950/80 border border-amber-500/50 px-2.5 py-0.5 rounded-full animate-pulse">
-            양방향 인터랙티브 카드
+            {isChoice ? '🔥 양자택일 블라인드 투표' : '양방향 인터랙티브 카드'}
           </span>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-white font-bold text-sm cursor-pointer p-1">
             ✕
@@ -305,16 +498,37 @@ function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBu
 
         <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-black/40 border border-white/10 text-[11px] font-mono">
           <div className={`p-1.5 rounded-lg border ${card.ownerDone ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300 font-bold' : 'bg-white/5 border-white/10 text-slate-400'}`}>
-            <span>{ownerName || 'OWNER'}: {card.ownerDone ? '완료 ✓' : '대기 중...'}</span>
+            <span>{ownerName || 'OWNER'}: {card.ownerDone ? '선택 완료 ✓' : '고르는 중...'}</span>
           </div>
           <div className={`p-1.5 rounded-lg border ${card.partnerDone ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300 font-bold' : 'bg-white/5 border-white/10 text-slate-400'}`}>
-            <span>{targetName || 'PARTNER'}: {card.partnerDone ? '완료 ✓' : '대기 중...'}</span>
+            <span>{targetName || 'PARTNER'}: {card.partnerDone ? '선택 완료 ✓' : '고르는 중...'}</span>
           </div>
         </div>
 
         {!myDone ? (
           <div className="space-y-3 pt-1">
-            {card.requireType === 'text' ? (
+            {isChoice ? (
+              <div className="space-y-2">
+                {[
+                  { key: 'A', label: card.optionA || '선택지 A' },
+                  { key: 'B', label: card.optionB || '선택지 B' }
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setChoicePick(opt.label);
+                      handleSubmit(opt.label);
+                    }}
+                    className="w-full p-3.5 rounded-xl bg-gradient-to-r from-rose-950/80 to-black hover:from-rose-700 hover:to-amber-700 border border-rose-500/60 text-left flex items-center gap-2.5 cursor-pointer active:scale-95 transition-all"
+                  >
+                    <span className="w-6 h-6 rounded-full bg-amber-500 text-black font-mono font-black text-xs flex items-center justify-center shrink-0">{opt.key}</span>
+                    <span className="text-[12.5px] font-black text-white break-keep">{opt.label}</span>
+                  </button>
+                ))}
+              </div>
+            ) : card.requireType === 'text' ? (
               <textarea
                 rows={3}
                 value={textInput}
@@ -338,20 +552,47 @@ function InteractiveCardModal({ card, isMeOwner, ownerName, targetName, uploadBu
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={isSubmitting}
-              className="w-full py-2.5 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-700 text-white font-bold rounded-xl text-[13px] shadow-[0_0_20px_rgba(245,158,11,0.6)] cursor-pointer active:scale-95 transition-all"
-            >
-              {isSubmitting ? '인증 업로드 중...' : '응답 제출하기'}
-            </button>
+            {!isChoice && (
+              <button
+                type="button"
+                onClick={() => handleSubmit()}
+                disabled={isSubmitting}
+                className="w-full py-2.5 bg-gradient-to-r from-amber-600 via-rose-600 to-amber-700 text-white font-bold rounded-xl text-[13px] shadow-[0_0_20px_rgba(245,158,11,0.6)] cursor-pointer active:scale-95 transition-all"
+              >
+                {isSubmitting ? '인증 업로드 중...' : '응답 제출하기'}
+              </button>
+            )}
+          </div>
+        ) : bothDone ? (
+          <div className="space-y-3">
+            <div className={`p-3.5 rounded-xl border text-left space-y-2 ${isChoiceMatched ? 'bg-emerald-950/50 border-emerald-500' : 'bg-rose-950/40 border-rose-500/70'}`}>
+              <div className="text-center font-black text-[13px] text-white">
+                {isChoice ? (isChoiceMatched ? '💘 완벽 일치! (+10% SYNC · +25P)' : '🔥 취향 불일치! 즉석 수치 미션 찬스') : '✓ 양측 응답 동시 공개'}
+              </div>
+              <div className="p-2 rounded-lg bg-black/50 text-[11.5px]">
+                <span className="text-amber-300 font-bold">{ownerName}: </span>
+                <span className="text-white break-keep">{card.ownerAnswer}</span>
+              </div>
+              <div className="p-2 rounded-lg bg-black/50 text-[11.5px]">
+                <span className="text-rose-300 font-bold">{targetName}: </span>
+                <span className="text-white break-keep">{card.partnerAnswer}</span>
+              </div>
+            </div>
+            {isChoice && !isChoiceMatched && typeof onTriggerRandomMismatch === 'function' && (
+              <button
+                type="button"
+                onClick={() => { onTriggerRandomMismatch(); onClose(); }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white font-black text-[12px] cursor-pointer"
+              >
+                🎲 불일치 기념 랜덤 수치 미션 즉시 투하!
+              </button>
+            )}
           </div>
         ) : (
           <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/50 text-emerald-200 text-[12px] font-bold space-y-1 animate-pulse">
-            <div>응답 제출 완료 ✓</div>
+            <div>블라인드 선택 완료 ✓</div>
             <div className="text-[10.5px] text-slate-400 font-normal break-keep">
-              {peerDone ? '양측 모두 완료하여 점수가 상승했습니다.' : `${peerName}의 응답을 기다리고 있습니다...`}
+              {peerName}이 선택을 마치면 결과가 동시에 공개됩니다...
             </div>
           </div>
         )}
@@ -370,6 +611,7 @@ function StudioConfigModal({
   onSave,
   onTriggerCard,
   onActivateScreenLock,
+  onPurgeMessages,
   defaultLockCommand = '',
   defaultLockPassword = '',
   ownerName = 'OWNER',
@@ -388,7 +630,9 @@ function StudioConfigModal({
 
   const [cardTitle, setCardTitle] = useState('');
   const [cardDesc, setCardDesc] = useState('');
-  const [cardType, setCardType] = useState('text');
+  const [cardType, setCardType] = useState('choice');
+  const [cardOptionA, setCardOptionA] = useState('');
+  const [cardOptionB, setCardOptionB] = useState('');
 
   const [lockCommand, setLockCommand] = useState(defaultLockCommand || '');
   const [lockPassword, setLockPassword] = useState(defaultLockPassword || '');
@@ -408,7 +652,7 @@ function StudioConfigModal({
       ownerPool: sArr.length ? sArr : ownerPool,
       partnerPool: hArr.length ? hArr : partnerPool,
       wordDict: wArr,
-      newCard: cardTitle ? { id: Date.now(), title: cardTitle, description: cardDesc, requireType: cardType } : null
+      newCard: cardTitle ? { id: Date.now(), title: cardTitle, description: cardDesc, requireType: cardType, optionA: cardOptionA || '선택 A', optionB: cardOptionB || '선택 B' } : null
     });
     onClose();
   };
@@ -435,7 +679,8 @@ function StudioConfigModal({
             { id: 'missions', label: '랜덤 항목', activeBg: 'bg-amber-600' },
             { id: 'words', label: '키워드 사전', activeBg: 'bg-amber-600' },
             { id: 'cards', label: '카드 관리', activeBg: 'bg-amber-600' },
-            { id: 'keywords', label: '강조 알림', activeBg: 'bg-amber-600' }
+            { id: 'keywords', label: '강조 알림', activeBg: 'bg-amber-600' },
+            { id: 'purge', label: '🧹 일괄 소거', activeBg: 'bg-red-700' }
           ].map((tab) => (
             <button
               key={tab.id}
@@ -492,6 +737,16 @@ function StudioConfigModal({
 
           {activeTab === 'missions' && (
             <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setSMissionsText(SPICY_DC_OWNER_POOL.join('\n'));
+                  setHMissionsText(SPICY_DC_PARTNER_POOL.join('\n'));
+                }}
+                className="w-full py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/50 text-rose-200 font-black text-[11px] cursor-pointer"
+              >
+                🔥 수치 · 고수위 직설 미션 풀로 자동 채우기
+              </button>
               <div>
                 <label className="block font-bold text-rose-300 mb-1">
                   1. {ownerName} → {targetName} 항목 (줄바꿈 구분)
@@ -556,10 +811,17 @@ function StudioConfigModal({
                     onChange={(e) => setCardType(e.target.value)}
                     className="bg-[#1c1c24] border border-white/20 px-2 py-1 rounded text-white font-bold"
                   >
+                    <option value="choice">🔥 양자택일 블라인드 투표 (A vs B)</option>
                     <option value="text">텍스트 답변 제출</option>
                     <option value="photo">이미지 첨부</option>
                   </select>
                 </div>
+                {cardType === 'choice' && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <input type="text" placeholder="선택지 A..." value={cardOptionA} onChange={(e) => setCardOptionA(e.target.value)} className="bg-[#1c1c24] border border-rose-500/40 p-2 rounded-lg text-white text-[11px] outline-none select-text" />
+                    <input type="text" placeholder="선택지 B..." value={cardOptionB} onChange={(e) => setCardOptionB(e.target.value)} className="bg-[#1c1c24] border border-amber-500/40 p-2 rounded-lg text-white text-[11px] outline-none select-text" />
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5 pt-1">
@@ -568,7 +830,7 @@ function StudioConfigModal({
                   <div key={c.id || i} className="p-2.5 rounded-lg bg-white/5 border border-white/10 flex justify-between items-center gap-2">
                     <div className="min-w-0">
                       <span className="font-bold text-amber-200 block truncate">{c.title}</span>
-                      <span className="text-[9.5px] text-slate-400">{c.requireType === 'photo' ? '📷 사진인증' : '✍️ 텍스트답변'}</span>
+                      <span className="text-[9.5px] text-slate-400">{c.requireType === 'choice' ? '🔥 A vs B 블라인드 투표' : c.requireType === 'photo' ? '📷 사진인증' : '✍️ 텍스트답변'}</span>
                     </div>
                     <button
                       type="button"
@@ -614,6 +876,31 @@ function StudioConfigModal({
               </div>
             </div>
           )}
+
+          {activeTab === 'purge' && (
+            <div className="space-y-3 p-3.5 rounded-xl bg-red-950/30 border border-red-500/40">
+              <span className="font-black text-rose-300 text-[13px] block">🧹 1:1 채널 대화 일괄 소거</span>
+              <p className="text-[11px] text-slate-300 leading-relaxed break-keep">
+                DB와 스토리지 첨부파일을 포함해 양측 화면에서 대화를 즉시 영구 삭제합니다. (삭제 이력은 감사 로그에 기록됩니다)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => { onPurgeMessages(10); onClose(); }}
+                  className="py-2.5 rounded-xl bg-amber-700 hover:bg-amber-600 text-white font-black text-[12px] cursor-pointer"
+                >
+                  최근 10건 일괄 소거
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { onPurgeMessages('all'); onClose(); }}
+                  className="py-2.5 rounded-xl bg-red-700 hover:bg-red-600 text-white font-black text-[12px] cursor-pointer"
+                >
+                  🚨 전체 대화 영구 소거
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 pt-2 border-t border-white/10 shrink-0">
@@ -641,8 +928,15 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
 
   const [syncScore, setSyncScore] = useState(() => {
     try {
-      const saved = localStorage.getItem('gtc_cfg_dc_score');
-      return saved ? Number(saved) : 69;
+      const encSaved = getEncChatLocal('gtc_cfg_dc_score_e', null);
+      if (encSaved !== null && !Number.isNaN(Number(encSaved))) return Number(encSaved);
+      const legacy = localStorage.getItem('gtc_cfg_dc_score');
+      if (legacy) {
+        setEncChatLocal('gtc_cfg_dc_score_e', Number(legacy));
+        localStorage.removeItem('gtc_cfg_dc_score');
+        return Number(legacy);
+      }
+      return 69;
     } catch {
       return 69;
     }
@@ -655,6 +949,8 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
   const [peerTouch, setPeerTouch] = useState(null);
   const [isHeartbeating, setIsHeartbeating] = useState(false);
   const [isReadingView, setIsReadingView] = useState(false);
+  const [isPrivacyBlurred, setIsPrivacyBlurred] = useState(false);
+  const [blurPrivacyEnabled, setBlurPrivacyEnabled] = useState(() => Boolean(getVaultSecurityPolicy().blurChatOnWindowBlur));
 
   const [veiledMessageIds, setVeiledMessageIds] = useState(new Set());
   const [hasVeilBanner, setHasVeilBanner] = useState(false);
@@ -678,10 +974,14 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
   const voiceStreamRef = useRef(null);
   const voiceChunksRef = useRef([]);
 
-  // 3. 퀵 메시지 바 상태
+  // 3. 퀵 메시지 · 리듬 햅틱 패드 · 10초 손글씨 스케치 상태
   const [showQuickChips, setShowQuickChips] = useState(false);
+  const [showRhythmPad, setShowRhythmPad] = useState(false);
+  const [showSketchModal, setShowSketchModal] = useState(false);
+  const [rhythmTaps, setRhythmTaps] = useState([]);
+  const [rhythmFlash, setRhythmFlash] = useState(false);
 
-  const [quickChips, setQuickChips] = useState([]);
+  const [quickChips, setQuickChips] = useState(SPICY_DC_QUICK_CHIPS);
   const [defaultLockMeta, setDefaultLockMeta] = useState({ command: '', password: '' });
 
   const [triggerConfig, setTriggerConfig] = useState(() => {
@@ -691,12 +991,12 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
 
   const [ownerPool, setOwnerPool] = useState(() => {
     const s = getEncChatLocal('gtc_cfg_dc_p1', null);
-    return Array.isArray(s) ? s : [];
+    return Array.isArray(s) && s.length ? s : SPICY_DC_OWNER_POOL;
   });
 
   const [partnerPool, setPartnerPool] = useState(() => {
     const s = getEncChatLocal('gtc_cfg_dc_p2', null);
-    return Array.isArray(s) ? s : [];
+    return Array.isArray(s) && s.length ? s : SPICY_DC_PARTNER_POOL;
   });
 
   const [wordDict, setWordDict] = useState(() => {
@@ -706,7 +1006,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
 
   const [cardTemplates, setCardTemplates] = useState(() => {
     const s = getEncChatLocal('gtc_cfg_dc_cards', null);
-    return Array.isArray(s) ? s : [];
+    return Array.isArray(s) && s.length ? s : SPICY_CHOICE_TEMPLATES;
   });
 
   const recentMsgTimesRef = useRef([]);
@@ -755,11 +1055,69 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         setWordDict((prev) => (prev.length ? prev : presets.wordDict));
       }
       if (Array.isArray(presets.cardTemplates)) {
-        setCardTemplates((prev) => (prev.length ? prev : presets.cardTemplates));
+        setCardTemplates((prev) => (prev.length > SPICY_CHOICE_TEMPLATES.length ? prev : [...SPICY_CHOICE_TEMPLATES, ...presets.cardTemplates]));
       }
+    });
+    fetchDirectStudioConfig(null).then((cloudCfg) => {
+      if (!alive || !cloudCfg) return;
+      if (cloudCfg.config) setTriggerConfig(cloudCfg.config);
+      if (Array.isArray(cloudCfg.ownerPool) && cloudCfg.ownerPool.length) setOwnerPool(cloudCfg.ownerPool);
+      if (Array.isArray(cloudCfg.partnerPool) && cloudCfg.partnerPool.length) setPartnerPool(cloudCfg.partnerPool);
+      if (Array.isArray(cloudCfg.wordDict)) setWordDict(cloudCfg.wordDict);
+      if (Array.isArray(cloudCfg.cardTemplates) && cloudCfg.cardTemplates.length) setCardTemplates(cloudCfg.cardTemplates);
     });
     return () => { alive = false; };
   }, [vault.authorized, sk.chatPresets]);
+
+  // 🛡️ 탭 이탈·화면 잠금 시 자동 성경 묵상표 위장 + 포커스 이탈 블러 가림막 + 원격 Kill-Switch
+  useEffect(() => {
+    if (!isPartner && !isOwner) return undefined;
+
+    const triggerInstantDisguise = () => {
+      if (voiceRecorderRef.current && voiceRecorderRef.current.state === 'recording') {
+        try { voiceRecorderRef.current.stop(); } catch (_) {}
+      }
+      setIsVoiceRecording(false);
+      setActiveAlertPopup(null);
+      setActiveCard(null);
+      setShowMasterConfig(false);
+      setIsReadingView(true);
+    };
+
+    const onVisChange = () => {
+      if (document.visibilityState === 'hidden') {
+        const policy = getVaultSecurityPolicy();
+        if (policy.autoDisguiseChatOnHide) {
+          triggerInstantDisguise();
+        } else if (blurPrivacyEnabled) {
+          setIsPrivacyBlurred(true);
+        }
+      }
+    };
+
+    const onVaultHidden = () => {
+      const policy = getVaultSecurityPolicy();
+      if (policy.autoDisguiseChatOnHide) triggerInstantDisguise();
+    };
+
+    const onWindowBlur = () => {
+      if (blurPrivacyEnabled) setIsPrivacyBlurred(true);
+    };
+
+    const unsubKill = subscribeRemoteKillSwitch(() => {
+      triggerInstantDisguise();
+    });
+
+    document.addEventListener('visibilitychange', onVisChange);
+    window.addEventListener('vault:visibility-hidden', onVaultHidden);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      unsubKill();
+      document.removeEventListener('visibilitychange', onVisChange);
+      window.removeEventListener('vault:visibility-hidden', onVaultHidden);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [isPartner, isOwner, blurPrivacyEnabled]);
 
   // 언마운트 시 마이크 스트림 및 모든 타이머 완전 정리
   useEffect(() => {
@@ -826,6 +1184,11 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
 
   const handleActivateScreenLock = useCallback((lockPayload) => {
     setScreenLockData(lockPayload);
+    appendVaultAuditLog({
+      type: 'screenlock_activate',
+      severity: 'warn',
+      detail: '1:1 채널 화면 잠금 실행'
+    }).catch(() => {});
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
@@ -837,6 +1200,11 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
 
   const handleReleaseScreenLock = useCallback(() => {
     setScreenLockData(null);
+    appendVaultAuditLog({
+      type: 'screenlock_release',
+      severity: 'info',
+      detail: '1:1 채널 화면 잠금 해제'
+    }).catch(() => {});
     if (broadcastChannelRef.current) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
@@ -891,13 +1259,18 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
     }
 
     if (updated.ownerDone && updated.partnerDone) {
-      const nextGauge = Math.min(100, syncScore + 7);
+      const matched = updated.requireType === 'choice' && updated.ownerAnswer === updated.partnerAnswer;
+      const deltaGauge = matched ? 10 : 7;
+      const nextGauge = Math.min(100, syncScore + deltaGauge);
       setSyncScore(nextGauge);
-      localStorage.setItem('gtc_cfg_dc_score', String(nextGauge));
+      setEncChatLocal('gtc_cfg_dc_score_e', nextGauge);
+      if (matched) awardMissionPoints(25, { won: true }).catch(() => {});
 
       triggerHighlightAlert({
-        title: '카드 완료 · 동기화 지수 상승',
-        subtitle: `양측 응답이 완료되었습니다.\n현재 지수: ${nextGauge}%`
+        title: matched ? '💘 블라인드 선택 완벽 일치! (+25P)' : '카드 완료 · 동기화 지수 상승',
+        subtitle: matched
+          ? `둘 다 [${updated.ownerAnswer}] 선택!\n동기화 지수: ${nextGauge}% · 보너스 +25P`
+          : `양측 응답이 공개되었습니다.\n현재 지수: ${nextGauge}%`
       });
 
       if (broadcastChannelRef.current) {
@@ -1028,6 +1401,29 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         setIsHeartbeating(true);
         if (heartbeatTimeoutRef.current) clearTimeout(heartbeatTimeoutRef.current);
         heartbeatTimeoutRef.current = setTimeout(() => setIsHeartbeating(false), 900);
+      })
+      .on('broadcast', { event: 'rhythm_haptic' }, (payload) => {
+        if (!isMounted || payload.payload.user === currentUserName) return;
+        const pattern = Array.isArray(payload.payload.pattern) ? payload.payload.pattern : [90, 90, 90];
+        triggerHaptic(pattern);
+        let acc = 0;
+        pattern.forEach((ms, i) => {
+          if (i % 2 === 0) {
+            setTimeout(() => setRhythmFlash(true), acc);
+            setTimeout(() => setRhythmFlash(false), acc + Math.max(120, ms));
+          }
+          acc += ms;
+        });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_DC_STUDIO_KEY}` }, () => {
+        fetchDirectStudioConfig(null).then((cloudCfg) => {
+          if (!isMounted || !cloudCfg) return;
+          if (cloudCfg.config) setTriggerConfig(cloudCfg.config);
+          if (Array.isArray(cloudCfg.ownerPool)) setOwnerPool(cloudCfg.ownerPool);
+          if (Array.isArray(cloudCfg.partnerPool)) setPartnerPool(cloudCfg.partnerPool);
+          if (Array.isArray(cloudCfg.wordDict)) setWordDict(cloudCfg.wordDict);
+          if (Array.isArray(cloudCfg.cardTemplates)) setCardTemplates(cloudCfg.cardTemplates);
+        });
       })
       .on('broadcast', { event: 'theme_level' }, (payload) => {
         if (!isMounted || payload.payload.user === currentUserName) return;
@@ -1432,6 +1828,68 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
     } catch (_) {}
   };
 
+  // 리듬 햅틱 패드 탭 기록 및 전송
+  const handleTapRhythmBeat = () => {
+    triggerHaptic(45);
+    setRhythmFlash(true);
+    setTimeout(() => setRhythmFlash(false), 110);
+    setRhythmTaps((prev) => [...prev, Date.now()].slice(-10));
+  };
+
+  const handleSendRhythmPattern = () => {
+    if (rhythmTaps.length < 2) return alert('패드를 2회 이상 원하는 박자로 두드린 뒤 전송하세요.');
+    const pattern = [];
+    for (let i = 0; i < rhythmTaps.length; i++) {
+      pattern.push(95);
+      if (i < rhythmTaps.length - 1) {
+        pattern.push(Math.min(700, Math.max(60, rhythmTaps[i + 1] - rhythmTaps[i])));
+      }
+    }
+    if (broadcastChannelRef.current) {
+      broadcastChannelRef.current.send({
+        type: 'broadcast',
+        event: 'rhythm_haptic',
+        payload: { user: currentUserName, pattern }
+      });
+    }
+    triggerHaptic(pattern);
+    setRhythmTaps([]);
+    setShowRhythmPad(false);
+  };
+
+  // 10초 휘발 손글씨 전송
+  const handleSendSketchDataUrl = async (dataUrl) => {
+    setShowSketchModal(false);
+    await sendMessage('image', dataUrl, { isSelfDestructMedia: true });
+  };
+
+  // 일괄 대화 소거 (최근 N건 또는 전체 영구 삭제)
+  const handlePurgeMessages = async (countOrAll) => {
+    const label = countOrAll === 'all' ? '전체 대화' : `최근 ${countOrAll}건`;
+    if (!window.confirm(`${label}를 양측 화면과 DB에서 즉시 영구 삭제하시겠습니까?`)) return;
+    try {
+      const targets = countOrAll === 'all' ? messages : messages.slice(-Number(countOrAll));
+      const ids = targets.map((m) => m.id).filter(Boolean);
+      const storageFiles = targets
+        .map((m) => decodePayload(m.content)?.storageFileName)
+        .filter(Boolean);
+
+      if (storageFiles.length > 0 && bkt.chat) {
+        await supabase.storage.from(bkt.chat).remove(storageFiles).catch(() => {});
+      }
+      if (ids.length > 0) {
+        await supabase.from(tbl.chat).delete().in('id', ids);
+      }
+      setMessages((prev) => prev.filter((m) => !ids.includes(m.id)));
+      appendVaultAuditLog({
+        type: 'chat_bulk_purge',
+        severity: 'critical',
+        detail: `1:1 다이렉트 채널 ${label} (${ids.length}건) 영구 소거 완료`
+      }).catch(() => {});
+      triggerHaptic([60, 60, 120]);
+    } catch (_) {}
+  };
+
   const handleRevealStart = (msgId, isWhisper, customBurnSec = 15) => {
     setActiveRevealId(msgId);
     triggerHaptic(20);
@@ -1483,6 +1941,31 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       onPointerUp={handlePointerEndRoom}
       onPointerCancel={handlePointerEndRoom}
     >
+      {/* 🛡️ 포커스 이탈 프라이버시 블러 가림막 */}
+      {isPrivacyBlurred && !screenLockData?.active && (
+        <div
+          onClick={() => setIsPrivacyBlurred(false)}
+          className="fixed inset-0 z-[340] bg-[#090A0F]/85 backdrop-blur-2xl flex flex-col items-center justify-center p-6 text-center cursor-pointer select-none animate-fade-in"
+        >
+          <div className="w-12 h-12 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center text-xl mb-3">
+            🛡️
+          </div>
+          <div className="text-[15px] font-black text-white">프라이버시 보호 가림막</div>
+          <p className="text-[11.5px] text-slate-400 mt-1">화면을 터치하면 대화를 이어서 볼 수 있습니다.</p>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsPrivacyBlurred(false);
+              setIsReadingView(true);
+            }}
+            className="mt-4 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11.5px] font-bold text-slate-200 cursor-pointer"
+          >
+            성경 통독표로 위장하기
+          </button>
+        </div>
+      )}
+
       {/* 화면 잠금(ScreenLock) 오버레이 */}
       {screenLockData?.active && (
         <ScreenLockOverlay
@@ -1497,6 +1980,13 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         <HighlightAlertPopup data={activeAlertPopup} onClose={() => setActiveAlertPopup(null)} />
       )}
 
+      {showSketchModal && (
+        <SketchPadModal
+          onSendSketch={handleSendSketchDataUrl}
+          onClose={() => setShowSketchModal(false)}
+        />
+      )}
+
       {activeCard && (
         <InteractiveCardModal
           card={activeCard}
@@ -1505,6 +1995,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
           targetName={targetName}
           uploadBucket={bkt.chat}
           onSubmitAnswer={handleAnswerCard}
+          onTriggerRandomMismatch={handlePickRandomPrompt}
           onClose={() => setActiveCard(null)}
         />
       )}
@@ -1517,19 +2008,18 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
           wordDict={wordDict}
           cardTemplates={cardTemplates}
           onSave={({ config, ownerPool: sm, partnerPool: hm, wordDict: wd, newCard }) => {
+            const nextCards = newCard ? [newCard, ...cardTemplates] : cardTemplates;
             setTriggerConfig(config);
             setOwnerPool(sm);
             setPartnerPool(hm);
             setWordDict(wd);
-            if (newCard) {
-              const updatedCards = [newCard, ...cardTemplates];
-              setCardTemplates(updatedCards);
-              setEncChatLocal('gtc_cfg_dc_cards', updatedCards);
-            }
+            setCardTemplates(nextCards);
+            setEncChatLocal('gtc_cfg_dc_cards', nextCards);
             setEncChatLocal('gtc_cfg_dc_trig', config);
             setEncChatLocal('gtc_cfg_dc_p1', sm);
             setEncChatLocal('gtc_cfg_dc_p2', hm);
             setEncChatLocal('gtc_cfg_dc_dict', wd);
+            saveDirectStudioConfig({ config, ownerPool: sm, partnerPool: hm, wordDict: wd, cardTemplates: nextCards }).catch(() => {});
             triggerHaptic([40, 60]);
           }}
           onTriggerCard={(card) => {
@@ -1537,6 +2027,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
             triggerCardSession(card);
           }}
           onActivateScreenLock={handleActivateScreenLock}
+          onPurgeMessages={handlePurgeMessages}
           defaultLockCommand={defaultLockMeta.command}
           defaultLockPassword={defaultLockMeta.password}
           ownerName={ownerName}
@@ -1555,8 +2046,8 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         </div>
       )}
 
-      {isHeartbeating && (
-        <div className="pointer-events-none fixed inset-0 z-[210] border-4 border-rose-600/70 shadow-[inset_0_0_60px_rgba(225,29,72,0.4)] animate-pulse" />
+      {(isHeartbeating || rhythmFlash) && (
+        <div className="pointer-events-none fixed inset-0 z-[210] border-4 border-rose-500/80 shadow-[inset_0_0_70px_rgba(244,63,94,0.65)] animate-pulse" />
       )}
 
       {isHoldingHand && isPeerHoldingHand && (
@@ -1634,6 +2125,23 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
               ⚙
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !blurPrivacyEnabled;
+              setBlurPrivacyEnabled(next);
+              if (!next) setIsPrivacyBlurred(false);
+            }}
+            className={`px-2 py-1.5 border text-[10px] font-bold rounded-xs cursor-pointer ${
+              blurPrivacyEnabled
+                ? 'bg-emerald-950/70 border-emerald-500/40 text-emerald-300'
+                : 'bg-white/5 border-white/10 text-slate-400'
+            }`}
+            title="창 포커스 이탈 시 자동 블러 가림막 ON/OFF"
+          >
+            {blurPrivacyEnabled ? '가림막 ON' : '가림막'}
+          </button>
 
           <button
             type="button"
@@ -1841,6 +2349,33 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         )}
       </main>
 
+      {/* 실시간 리듬 햅틱 패드 */}
+      {showRhythmPad && (
+        <div className="relative z-20 px-3 py-2.5 bg-rose-950/90 border-t border-rose-500/50 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onPointerDown={handleTapRhythmBeat}
+            className="flex-1 py-3 rounded-xl bg-gradient-to-r from-rose-600/60 to-amber-600/50 border border-rose-400/60 text-white font-black text-[12px] active:scale-95 transition-transform cursor-pointer touch-none"
+          >
+            💓 여기를 원하는 박자로 탭하세요 ({rhythmTaps.length}회)
+          </button>
+          <button
+            type="button"
+            onClick={handleSendRhythmPattern}
+            className="px-3 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[11.5px] cursor-pointer shrink-0"
+          >
+            진동 발사
+          </button>
+          <button
+            type="button"
+            onClick={() => { setRhythmTaps([]); setShowRhythmPad(false); }}
+            className="px-2 py-3 rounded-xl bg-white/10 text-slate-300 text-[11px] font-bold cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* 퀵 메시지 바 */}
       {showQuickChips && (
         <div className="relative z-20 px-3 py-2 bg-rose-950/85 border-t border-rose-500/40 flex gap-1.5 overflow-x-auto hide-scrollbar">
@@ -1900,6 +2435,24 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
               }`}
             >
               퀵문구
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRhythmPad((p) => !p)}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
+                showRhythmPad ? 'bg-amber-600 text-white border-amber-400' : 'bg-white/5 border-white/10 text-amber-300'
+              }`}
+            >
+              리듬
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSketchModal(true)}
+              className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/5 hover:bg-rose-700 border border-rose-500/40 text-rose-200 cursor-pointer whitespace-nowrap"
+            >
+              손글씨
             </button>
 
             <button

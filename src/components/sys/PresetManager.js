@@ -1,15 +1,384 @@
 // src/components/sys/PresetManager.js
-// 서버 검증 세션(owner) 전용 프리셋 관리 패널
+// 서버 검증 세션(owner) 전용 프리셋·수치/고수위 미션·스크래치·코스·쿠폰·기록장 통합 관리 패널
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import {
   usePrivateVault,
   encVault as encryptSecret,
   decVault as decryptSecret,
-  fetchEncryptedPreset
+  fetchEncryptedPreset,
+  CLOUD_WALLET_KEY,
+  CLOUD_NEGOTIATION_KEY,
+  CLOUD_SCRATCH_KEY,
+  fetchRewardWallet,
+  saveRewardWallet,
+  awardMissionPoints,
+  fetchMissionHistory,
+  appendMissionHistory,
+  fetchMissionNegotiation,
+  saveMissionNegotiation,
+  fetchScratchCard,
+  saveScratchCard,
+  fetchMissionCourse,
+  saveMissionCourse,
+  appendVaultAuditLog
 } from '../../lib/privateVault';
 
-const LOCAL_STORAGE_KEY = 'gtc_cfg_presets_v4';
+const LOCAL_STORAGE_KEY = 'gtc_cfg_presets_v5';
+
+const TAG_FILTERS = ['전체', '수치/고수위', '인증샷', '자세유지', '노출/거울', '목소리/고백', '역전'];
+
+// =====================================================================
+// 🔥 수치 · 고수위 확장 미션팩 (Primary 10종 + Secondary 역전 6종)
+// =====================================================================
+const buildSpicyExpansionPack = (primaryKey, secondaryKey, ownerName, targetName) => [
+  {
+    id: 201,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '노출/거울', '인증샷'],
+    points: 35,
+    title: '🔞 거울 앞 노브라·팬티 단독 자세 인증',
+    space: '침실 전신거울 앞',
+    leader_guide: `${targetName}에게 상의를 완전히 벗고 팬티만 남긴 채 전신거울 앞에 서도록 지시한다. 시선은 카메라 렌즈(거울 속 내 눈)를 피하지 못하게 하고, 양손은 머리 뒤로 깍지 껴 가슴 라인을 숨기지 못하게 고정시킨다.`,
+    partner_mission: `상의와 브라를 완전히 벗고 팬티만 입은 상태로 거울 앞에 선다. 양손은 머리 뒤로 올리고 60초간 내 몸을 정면으로 바라보며 버틴 뒤 인증샷을 찍어 보낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 150,
+    steps: [
+      { id: 2011, step_order: 1, instruction: '상의와 브라를 완전히 탈의하고 거울 앞에 정면으로 선다. 양손은 머리 뒤로 깍지 낀다.', requires_photo_auth: false },
+      { id: 2012, step_order: 2, instruction: '가리지 말고 거울 속 자신의 눈을 똑바로 본 상태로 상반신·허리 라인이 드러나게 인증샷 전송.', requires_photo_auth: true }
+    ],
+    penalty: { title: '수치심 배가 페널티', description: '시간 초과! 팬티까지 완전히 내린 상태로 60초 추가 대기 후, "지금 완전히 다 벗고 대기 중이야" 음성 메시지 전송.' }
+  },
+  {
+    id: 202,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '목소리/고백', '자세유지'],
+    points: 30,
+    title: '🔞 바닥에 무릎 꿇고 적나라한 수치 고백 음성',
+    space: '침대 옆 바닥',
+    leader_guide: `무릎을 꿇고 허리를 세운 채 두 손은 허벅지 위에 올리고 시선을 낮추게 한다. 부끄러워서 얼버무리지 못하도록 또박또박 큰 소리로 원하는 부위와 받고 싶은 자극을 직접 말하게 시킨다.`,
+    partner_mission: `침대 옆 바닥에 무릎 꿇고 앉아 두 손을 무릎 위에 모은다. 오늘 밤 ${ownerName}에게 가장 만져지고 싶은 곳과 해달라고 조르고 싶은 말을 꾸미지 말고 그대로 3문장 음성 녹음해 보낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 120,
+    steps: [
+      { id: 2021, step_order: 1, instruction: '바닥에 무릎 꿇고 앉아 30초간 자세를 고정하며 마음속 가장 부끄러운 욕구를 정리한다.', requires_photo_auth: false },
+      { id: 2022, step_order: 2, instruction: '무릎 꿇은 자세 인증샷을 보내고, 1:1 채널 음성으로 "주인님, 오늘 밤 내 [부위]를 [행동]해 주세요"를 또박또박 2회 녹음 전송.', requires_photo_auth: true }
+    ],
+    penalty: { title: '재녹음 복종 페널티', description: '목소리가 작거나 시간 초과 시, "지금 너무 흥분해서 젖어가고 있어요" 문장을 추가해 다시 녹음한다.' }
+  },
+  {
+    id: 203,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '자세유지', '인증샷'],
+    points: 40,
+    title: '🔞 침대 끝 올포즈(엉덩이 들고 대기) 2분',
+    space: '침대 끝 모서리',
+    leader_guide: `하의와 속옷을 완전히 벗고 침대 끝에서 엎드린 자세(가슴은 매트리스에 붙이고 엉덩이만 높게 치켜든 올포즈)를 취하게 한다. 뒤에서 언제든 만질 수 있는 무방비 상태로 2분간 유지시킨다.`,
+    partner_mission: `하의와 속옷을 모두 벗고 침대 위에 엎드려 가슴을 낮추고 엉덩이를 최대한 높게 들어 허리를 꺾는다. 부끄러워도 다리를 모으지 말고 어깨너비로 벌린 채 2분간 대기한다.`,
+    reference_image_url: '',
+    time_limit_sec: 180,
+    steps: [
+      { id: 2031, step_order: 1, instruction: '하의·팬티를 완전히 벗어 침대 옆에 던져두고, 침대 끝에서 엉덩이를 높게 치켜든 올포즈 자세를 잡는다.', requires_photo_auth: false },
+      { id: 2032, step_order: 2, instruction: '허리 꺾인 라인과 엉덩이 실루엣이 보이게 타이머 후면 인증샷을 찍어 즉시 전송한다.', requires_photo_auth: true }
+    ],
+    penalty: { title: '무방비 자세 연장', description: '시간 초과! 다음 명령이 떨어질 때까지 팬티를 입지 않고 3분간 같은 자세 유지 + 스팽킹 5대 적립.' }
+  },
+  {
+    id: 204,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '노출/거울', '인증샷'],
+    points: 35,
+    title: '🔞 팬티 벗어 손에 쥐고 현관문 앞 30초 스릴 대기',
+    space: '현관/거실 문 앞 (실내 잠금 확인)',
+    leader_guide: `문이 완전히 잠긴 실내에서 지금 입고 있던 팬티를 그 자리에서 벗어 한 손에 쥐게 한다. 혹시 누가 볼까 싶은 짜릿한 수치심 속에서 현관문 바로 앞에 30초간 서서 인증하게 한다.`,
+    partner_mission: `현관 잠금을 확인한 뒤 지금 입은 팬티를 벗어 손에 쥔다. 하의 아래 노팬티 상태로 현관문 바로 앞에 서서 30초간 심박수를 느끼며 벗은 팬티를 든 손과 발끝을 인증한다.`,
+    reference_image_url: '',
+    time_limit_sec: 120,
+    steps: [
+      { id: 2041, step_order: 1, instruction: '실내 잠금을 확인하고 지금 입은 팬티를 벗어 오른손에 쥔 채 현관문 바로 앞에 선다.', requires_photo_auth: false },
+      { id: 2042, step_order: 2, instruction: '벗은 팬티를 쥔 손과 현관문이 함께 나오게 30초 대기 후 인증샷 전송 (오늘 밤까지 노팬티 유지).', requires_photo_auth: true }
+    ],
+    penalty: { title: '노팬티 연장 페널티', description: '실패 시 지금부터 2시간 동안 집 안에서 속옷(브라·팬티 전부) 착용 금지.' }
+  },
+  {
+    id: 205,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '노출/거울', '인증샷'],
+    points: 45,
+    title: '🔞 바디 마킹 (허벅지 안쪽·아랫배 소유 낙인)',
+    space: '화장대 / 침실',
+    leader_guide: `립스틱이나 아이라이너로 허벅지 안쪽 또는 아랫배에 "${ownerName} 전용" 또는 원하는 수치 문구를 직접 적게 한다. 자기 손으로 몸에 소유 표식을 새기는 수치감을 극대화한다.`,
+    partner_mission: `립스틱이나 아이라이너를 꺼내 허벅지 안쪽이나 아랫배 맨살에 "${ownerName} 꺼 ♡"라고 또박또박 직접 적는다. 지우지 말고 오늘 밤 만날 때까지 유지하며 근접 인증샷을 보낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 180,
+    steps: [
+      { id: 2051, step_order: 1, instruction: '립스틱 또는 아이라이너를 준비해 하의를 내리고 허벅지 안쪽/아랫배 맨살을 드러낸다.', requires_photo_auth: false },
+      { id: 2052, step_order: 2, instruction: `맨살에 "${ownerName} 전용" 문구와 하트를 직접 적고 글씨가 선명하게 보이도록 근접 인증샷 전송.`, requires_photo_auth: true }
+    ],
+    penalty: { title: '이중 낙인 페널티', description: '시간 초과 시 쇄골 아래 가슴 위쪽에도 동일 문구를 추가로 적고 인증한다.' }
+  },
+  {
+    id: 206,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '자세유지', '인증샷'],
+    points: 40,
+    title: '🔞 침대 헤드보드 M자 다리 벌리고 2분 정지',
+    space: '침대 중앙',
+    leader_guide: `속옷을 벗거나 옆으로 젖힌 채 침대 헤드보드에 등을 기대고 두 다리를 M자로 활짝 벌리게 한다. 양손은 가리지 못하도록 머리 위나 침대 난간을 잡게 하고 2분간 시선을 정면에 고정시킨다.`,
+    partner_mission: `침대 등받이에 기대앉아 하의를 벗고 두 무릎을 바깥쪽으로 활짝 열어 M자 자세를 만든다. 양손은 머리 위로 올려 절대 가리지 말고 2분간 그대로 유지하며 인증한다.`,
+    reference_image_url: '',
+    time_limit_sec: 150,
+    steps: [
+      { id: 2061, step_order: 1, instruction: '하의를 탈의하고 침대에 기대어 M자 자세로 다리를 최대한 벌린 뒤 양손을 머리 위로 고정한다.', requires_photo_auth: false },
+      { id: 2062, step_order: 2, instruction: '허벅지 안쪽과 M자 자세가 드러나게 1인칭 시점 인증샷을 찍어 즉시 전송한다.', requires_photo_auth: true }
+    ],
+    penalty: { title: '시선 고정 벌칙', description: '움직이거나 가렸을 경우 다음 만남 시 침대에서 눈 마주친 채 M자 자세 5분 고정.' }
+  },
+  {
+    id: 207,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '노출/거울', '인증샷'],
+    points: 30,
+    title: '🔞 샤워 직후 물기 맨몸 타월 1장 아슬아슬 인증',
+    space: '욕실 거울 앞',
+    leader_guide: `샤워 직후 물기를 완전히 닦지 않은 상태에서 수건 한 장만 가슴 아래로 아슬아슬하게 걸치게 한다. 김 서린 거울을 손으로 닦고 젖은 쇄골과 맨살이 드러나게 인증샷을 받는다.`,
+    partner_mission: `물기가 남아있는 맨몸에 속옷 없이 타월 한 장만 느슨하게 두른다. 거울 앞에서 타월 끝을 한 손으로 살짝 내려 아슬아슬한 각도로 찍어 전송한다.`,
+    reference_image_url: '',
+    time_limit_sec: 150,
+    steps: [
+      { id: 2071, step_order: 1, instruction: '속옷을 입지 않은 맨몸 상태로 타월 1장만 느슨하게 두르고 욕실 거울 앞에 선다.', requires_photo_auth: false },
+      { id: 2072, step_order: 2, instruction: '타월이 흘러내릴 듯한 아슬아슬한 포즈로 거울 셀카를 찍어 즉시 전송한다.', requires_photo_auth: true }
+    ],
+    penalty: { title: '타월 제거 페널티', description: '시간 초과 시 타월을 바닥에 내려놓고 30초간 맨몸 뒷모습 실루엣 인증.' }
+  },
+  {
+    id: 208,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '자세유지'],
+    points: 35,
+    title: '🔞 눈 가리고 3분간 무방비 대기 (시각 차단)',
+    space: '침대 중앙',
+    leader_guide: `안대나 스카프로 눈을 완전히 가린 채 얇은 옷(또는 노브라)으로 침대에 눕게 한다. 언제 어디를 만질지 모르는 긴장감 속에서 3분간 손가락 하나 움직이지 않고 대기시킨다.`,
+    partner_mission: `안대나 옷가지로 눈을 완벽히 가리고 침대 위에 반듯하게 눕는다. 두 손은 머리 위로 쭉 뻗어 저항하지 않겠다는 자세로 3분간 숨소리에만 집중하며 대기한다.`,
+    reference_image_url: '',
+    time_limit_sec: 180,
+    steps: [
+      { id: 2081, step_order: 1, instruction: '눈을 완전히 가리고 침대 중앙에 누워 양손을 머리 위로 올린 무방비 자세를 취한다.', requires_photo_auth: false },
+      { id: 2082, step_order: 2, instruction: '눈 가린 상태 그대로 3분 타이머를 버틴 뒤, 완료 버튼을 누르고 지금 기분을 한 줄로 보고한다.', requires_photo_auth: false }
+    ],
+    penalty: { title: '감각 집중 연장', description: '중도 포기 시 실제 만남에서 10분간 안대 착용 & 거부 금지 코스 확정.' }
+  },
+  {
+    id: 209,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '인증샷', '노출/거울'],
+    points: 40,
+    title: '🔞 팬티 살짝 내린 10초 휘발 근접 클로즈업',
+    space: '침실 / 드레스룸',
+    leader_guide: `지금 입고 있는 팬티 한쪽 끝을 손가락으로 골반 아래까지 살짝 끌어내리게 한다. 1:1 채널 [10s임시] 기능 또는 여기서 바로 인증샷을 받아 10초만 감상 후 영구 파기한다.`,
+    partner_mission: `입고 있는 팬티의 양쪽 끈을 손가락에 걸어 골반 아래로 아슬아슬하게 끌어내린다. 부끄러워도 피하지 말고 근접 구도로 촬영해 즉시 전송한다.`,
+    reference_image_url: '',
+    time_limit_sec: 120,
+    steps: [
+      { id: 2091, step_order: 1, instruction: '조명을 은은하게 낮추고 팬티 한쪽 라인을 손가락으로 골반 아래까지 천천히 끌어내린다.', requires_photo_auth: false },
+      { id: 2092, step_order: 2, instruction: '손가락으로 팬티를 내리고 있는 순간을 근접 촬영해 승인 요청 전송 (승인 즉시 서버 영구 삭제).', requires_photo_auth: true }
+    ],
+    penalty: { title: '즉시 완전 탈의', description: '시간 초과 시 팬티를 무릎까지 완전히 내린 포즈로 재촬영.' }
+  },
+  {
+    id: 210,
+    leader_type: primaryKey,
+    tags: ['수치/고수위', '목소리/고백', '자세유지'],
+    points: 50,
+    title: '🔞 셀프 터치 60초 애태우기 & 멈춤 챌린지',
+    space: '침대 위',
+    leader_guide: `60초 동안 자신의 가장 민감한 부위(가슴/아래)를 천천히 스스로 자극하게 하되, 절대 끝까지 가지 말고 직전에서 멈추게 한다. 달아오른 숨소리와 멈춘 직후의 느낌을 바로 보고받는다.`,
+    partner_mission: `침대에 누워 60초 동안 스스로 가장 예민한 곳을 천천히 애무한다. 단, 절대 혼자 끝내면 안 되며 60초가 끝나면 즉시 손을 떼고 1:1 채널에 거친 숨소리 음성 또는 솔직한 상태 보고를 보낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 120,
+    steps: [
+      { id: 2101, step_order: 1, instruction: '침대에 누워 60초간 천천히 스스로 민감한 곳을 자극하며 열기를 끌어올린다 (절대 혼자 마무리 금지).', requires_photo_auth: false },
+      { id: 2102, step_order: 2, instruction: '손을 떼고 1:1 채널에 10초 숨소리 음성 + "지금 너무 뜨거워서 못 참겠어요" 메시지 전송 후 완료 터치.', requires_photo_auth: false }
+    ],
+    penalty: { title: '손 묶고 참기', description: '규칙 위반 시 다음 만남에서 내가 허락할 때까지 절대 먼저 만지기 금지.' }
+  },
+  // ========== Secondary (Target 주도 · 역전 수치/고수위 6종) ==========
+  {
+    id: 301,
+    leader_type: secondaryKey,
+    tags: ['수치/고수위', '역전', '자세유지'],
+    points: 40,
+    title: '👑 역전! 바닥 무릎 꿇고 시선 고정 복종 선언',
+    space: '침실 바닥',
+    leader_guide: `오늘은 ${targetName}이 완벽한 주인님이다. ${ownerName}을 바닥에 무릎 꿇리고 두 손을 등 뒤로 모으게 한 뒤, 아래에서 올려다보며 오늘 밤 요구사항 3가지를 무조건 수락하게 만든다.`,
+    partner_mission: `${ownerName}을 무릎 꿇린 상태로 눈을 내려다보며 "오늘 밤 내 말에 토 달지 말고 다 들어줘"라고 지시하고, 복종 선언 인증을 받아낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 150,
+    steps: [
+      { id: 3011, step_order: 1, instruction: `${ownerName}은 바닥에 무릎 꿇고 두 손을 등 뒤로 모은 채 올려다보는 자세를 취한다.`, requires_photo_auth: false },
+      { id: 3012, step_order: 2, instruction: `무릎 꿇은 자세 인증과 함께 "${targetName} 주인님, 오늘 밤 시키는 대로 다 하겠습니다" 선언.`, requires_photo_auth: true }
+    ],
+    penalty: { title: '복종 시간 연장', description: '늦거나 반항하면 소원권 1장 즉시 몰수 + 30분 추가 봉사.' }
+  },
+  {
+    id: 302,
+    leader_type: secondaryKey,
+    tags: ['수치/고수위', '역전', '노출/거울', '인증샷'],
+    points: 35,
+    title: '👑 역전! 상의 완전 탈의 & 신체 검사 인증',
+    space: '거울 앞 / 침실',
+    leader_guide: `${targetName}이 지정하는 각도 그대로 ${ownerName}에게 상의를 완전히 벗고 거울 앞에 서게 한다. 부끄러워도 피하지 못하게 정면·측면 인증을 받아낸다.`,
+    partner_mission: `${ownerName}에게 상의 탈의 지시를 내리고, 쇄골·가슴·복근 중 원하는 부위를 골라 근접 사진과 "내 몸 다 당신 거야" 고백을 받아낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 120,
+    steps: [
+      { id: 3021, step_order: 1, instruction: `${ownerName} 상의를 완전히 벗고 거울 앞에 정면으로 선다.`, requires_photo_auth: false },
+      { id: 3022, step_order: 2, instruction: `${targetName}이 원하는 부위를 근접 촬영해 즉시 승인 요청 전송.`, requires_photo_auth: true }
+    ],
+    penalty: { title: '전신 검사 추가', description: '시간 초과 시 하의까지 벗고 속옷 단독 전신 추가 인증.' }
+  },
+  {
+    id: 303,
+    leader_type: secondaryKey,
+    tags: ['수치/고수위', '역전', '목소리/고백'],
+    points: 35,
+    title: '👑 역전! 3분간 무조건 "네, 주인님" 솔직 질문 심문',
+    space: '1:1 다이렉트 채널',
+    leader_guide: `3분 동안 ${targetName}이 던지는 가장 적나라하고 부끄러운 질문 5가지에 ${ownerName}이 변명·회피 없이 끝말마다 "네, 주인님"을 붙여 대답하게 한다.`,
+    partner_mission: `평소 궁금했던 은밀한 판타지·가장 흥분되는 순간·선호 체위 5가지를 직설적으로 물어보고, 한 치의 거짓 없이 솔직한 답변을 받아낸다.`,
+    reference_image_url: '',
+    time_limit_sec: 180,
+    steps: [
+      { id: 3031, step_order: 1, instruction: `1:1 채널에서 ${targetName}의 직설 질문 5개를 대기하고 첫 답장에 "심문 준비됐습니다, 주인님" 전송.`, requires_photo_auth: false },
+      { id: 3032, step_order: 2, instruction: '5가지 질문 모두 회피 없이 구체적으로 답변 완료 후 터치.', requires_photo_auth: false }
+    ],
+    penalty: { title: '비밀 추가 폭로', description: '얼버무리면 가장 부끄러운 흑역사/판타지 1개 음성 녹음 추가.' }
+  },
+  {
+    id: 304,
+    leader_type: secondaryKey,
+    tags: ['수치/고수위', '역전', '자세유지'],
+    points: 45,
+    title: '👑 역전! 침대 위 손발 무저항 묶임 대기 (2분)',
+    space: '침대 위',
+    leader_guide: `${ownerName}을 침대 위에 반듯하게 눕히고 두 손을 머리 위로 고정(스카프나 넥타이로 살짝 묶거나 난간 잡기)한 채 ${targetName}이 위에서 원하는 대로 리드할 수 있게 완전히 맡기게 한다.`,
+    partner_mission: `완벽한 주도권을 쥐고 침대에 누워 무방비 상태인 ${ownerName}을 천천히 애태우며 먼저 손대지 못하게 통제한다.`,
+    reference_image_url: '',
+    time_limit_sec: 150,
+    steps: [
+      { id: 3041, step_order: 1, instruction: '침대에 누워 양손을 머리 위로 고정하고 2분간 절대 먼저 움직이지 않겠다고 선언한다.', requires_photo_auth: false },
+      { id: 3042, step_order: 2, instruction: '누워서 손 올린 무저항 자세 인증 후 주도권 완전 이양 완료.', requires_photo_auth: true }
+    ],
+    penalty: { title: '손대기 금지 연장', description: '먼저 손대면 10분간 터치 금지 & 받기만 하기.' }
+  },
+  {
+    id: 305,
+    leader_type: secondaryKey,
+    tags: ['수치/고수위', '역전', '목소리/고백'],
+    points: 40,
+    title: '👑 역전! 오늘 밤 적나라한 욕구 30초 음성 고백',
+    space: '조용한 방',
+    leader_guide: `${ownerName}에게 오늘 밤 ${targetName}의 몸 어디부터 어떻게 애무하고 싶은지, 얼마나 원하는지를 돌려 말하지 말고 30초 동안 생생하게 음성 녹음하게 시킨다.`,
+    partner_mission: `녹음된 음성을 들으며 가장 마음에 드는 문장을 골라 오늘 밤 1순위로 실행하게 확정 짓는다.`,
+    reference_image_url: '',
+    time_limit_sec: 120,
+    steps: [
+      { id: 3051, step_order: 1, instruction: '1:1 채널 음성 녹음 버튼을 누르고 30초 이상 멈추지 않고 오늘 밤 원하는 모든 것을 솔직하게 말한다.', requires_photo_auth: false },
+      { id: 3052, step_order: 2, instruction: '음성 전송 완료 후 승인 대기.', requires_photo_auth: false }
+    ],
+    penalty: { title: '귓속말 2배속 재녹음', description: '짧거나 쑥스러워 끊으면 1분짜리 풀버전으로 재녹음.' }
+  },
+  {
+    id: 306,
+    leader_type: secondaryKey,
+    tags: ['수치/고수위', '역전', '인증샷'],
+    points: 50,
+    title: '👑 역전! 전신 오일 마사지 & 1순위 코스 헌납',
+    space: '침실',
+    leader_guide: `${targetName}이 왕처럼 누워있고 ${ownerName}이 오일/로션을 준비해 목덜미부터 허리, 허벅지 안쪽까지 20분 풀코스 봉사 + 원하는 체위 1순위 예약을 확약하게 한다.`,
+    partner_mission: `오일·조명·음악 세팅 인증을 받고, 오늘 밤 완벽하게 대접받는 풀코스를 즐긴다.`,
+    reference_image_url: '',
+    time_limit_sec: 180,
+    steps: [
+      { id: 3061, step_order: 1, instruction: '마사지 오일/로션과 무드등을 침대 옆에 세팅한다.', requires_photo_auth: false },
+      { id: 3062, step_order: 2, instruction: '세팅 완료 사진과 함께 "주인님 모실 준비 완료" 인증 전송.', requires_photo_auth: true }
+    ],
+    penalty: { title: '마사지 20분 추가', description: '준비 미흡 시 주말에도 동일 풀코스 1회 추가 봉사.' }
+  }
+];
+
+const SPICY_ROULETTE_EXT = {
+  places: ['전신거울 앞', '침대 끝 모서리', '욕실 샤워부스', '드레스룸 안쪽', '현관문 앞(잠금)', '소파 등받이', '어두운 무드등 침대', '식탁 의자 위'],
+  primaryPoses: [
+    '상의 완전 탈의 후 양손 머리 뒤 고정',
+    '팬티만 내리고 침대 끝 올포즈(엉덩이 업)',
+    '무릎 꿇고 두 손 뒤로 모은 채 시선 고정',
+    '침대 헤드보드 기대어 M자 다리 벌리기',
+    '속옷 벗어 손에 쥐고 거울 앞 60초 정지',
+    '안대로 눈 가리고 양손 머리 위로 무방비 눕기',
+    '타월 1장만 느슨하게 걸치고 쇄골·가슴 아슬아슬 노출',
+    '립스틱으로 허벅지 안쪽에 소유 문구 직접 적기'
+  ],
+  secondaryPoses: [
+    '바닥에 무릎 꿇고 올려다보며 주인님 호칭 복종',
+    '상의 탈의 후 지정 부위 근접 신체 검사',
+    '침대에 손 위로 고정한 채 2분간 무저항 대기',
+    '전신 마사지 오일 세팅 & 1순위 코스 헌납 선언',
+    '30초간 숨김없는 적나라한 욕구 음성 고백'
+  ],
+  primaryRules: [
+    '절대 손으로 가리지 말고 정면 응시 유지',
+    '끝말마다 "네, 주인님" 붙여서 대답하기',
+    '승인 전까지 속옷 다시 입기 절대 금지',
+    '10초 휘발 근접 인증샷 1장 필수 첨부',
+    '60초 셀프 터치 후 직전에 멈추고 숨소리 보고',
+    '부끄러운 욕구 1문장 음성으로 또박또박 녹음'
+  ],
+  secondaryRules: [
+    '3분간 반항·변명 금지, 모든 질문에 100% 솔직 답변',
+    '허락 떨어질 때까지 먼저 손대기 절대 금지',
+    '원하는 체위·분위기 1순위 즉시 확정 약속',
+    '목소리 낮추지 말고 30초 풀버전 음성 고백'
+  ],
+  penalties: [
+    { title: '노팬티 2시간 강제 유지', desc: '지금 즉시 팬티를 벗어 서랍에 넣고 2시간 동안 착용 금지 + 확인 인증.' },
+    { title: '수치 고백 음성 3회 반복', desc: '"지금 너무 부끄럽고 뜨거워요, 빨리 안아주세요" 또박또박 3회 녹음 전송.' },
+    { title: '바디 마킹 낙인 추가', desc: '허벅지 안쪽에 소유 문구 직접 적고 근접 인증샷 전송.' },
+    { title: '무방비 안대 코스 확정', desc: '다음 만남 시작 10분간 눈 가리고 거부 금지 코스 확정.' },
+    { title: '소원권 50P 즉시 차감', desc: '지갑 포인트 50P 차감 또는 즉석 스팽킹 5대 적립.' }
+  ]
+};
+
+const SPICY_INSTANT_COMMANDS = {
+  primary: [
+    '지금 당장 브라 풀고 10초 인증해',
+    '팬티 벗어서 손에 쥔 사진 바로 보내',
+    '거울 앞에서 30초 동안 가리지 말고 서 있어',
+    '지금 제일 만져지고 싶은 곳 정확히 말해봐',
+    '침대 끝에 엉덩이 들고 1분 대기해',
+    '목소리 떨리는 숨소리 5초 음성으로 보내',
+    '오늘 밤 집에서 속옷 입지 말고 기다려',
+    '허벅지 안쪽에 내 이름 적고 찍어 보내'
+  ],
+  secondary: [
+    '지금 당장 상의 벗고 내 앞에 검사받아',
+    '오늘 밤 주도권 100% 내 거야, 네 주인님 해봐',
+    '지금 나한테 제일 하고 싶은 거 적나라하게 말해',
+    '3분간 변명 금지! 내 질문에 다 솔직히 답해',
+    '오늘 밤 전신 마사지 풀코스 지금 예약 확정해'
+  ]
+};
+
+const SCRATCH_CARD_PRESETS = [
+  { id: 'sc_1', badge: '🔞 고수위 수치', title: '즉시 노브라·노팬티 10분 챌린지', body: '지금 입고 있는 속옷(위·아래 전부)을 10분간 벗어두고, 손에 쥔 속옷 인증샷을 1:1 채널로 보내세요!', rewardPoints: 45 },
+  { id: 'sc_2', badge: '💋 직설 고백', title: '15초 적나라한 욕구 음성 녹음', body: '지금 당장 머릿속에 떠오르는 가장 야한 생각 1가지를 돌려 말하지 말고 15초 음성으로 녹음해 보내세요!', rewardPoints: 35 },
+  { id: 'sc_3', badge: '📸 10초 휘발', title: '팬티 살짝 내린 10초 클로즈업', body: '1:1 채널 [10s임시] 버튼으로 팬티 라인을 손가락으로 살짝 내린 근접샷 1장 전송! (10초 후 영구 소멸)', rewardPoints: 45 },
+  { id: 'sc_4', badge: '🔥 자세 대기', title: '침대 끝 올포즈 90초 대기', body: '하의 탈의 후 침대 끝에서 엉덩이를 높게 치켜들고 90초간 대기하세요. 인증 완료 시 40P 즉시 적립!', rewardPoints: 40 },
+  { id: 'sc_5', badge: '✍️ 바디 마킹', title: '허벅지 안쪽 소유 문구 낙인', body: '립스틱/펜으로 허벅지 안쪽에 상대방 이름 + 하트를 적고 오늘 밤까지 유지하세요!', rewardPoints: 50 },
+  { id: 'sc_6', badge: '👑 역전 찬스', title: '주도권 30분 역전 당첨!', body: '축하합니다! 오늘 밤 30분간 당신이 주인님입니다. 원하는 자세·명령 1가지를 지금 바로 지정하세요!', rewardPoints: 30 },
+  { id: 'sc_7', badge: '🎁 럭키 보너스', title: '보너스 +60P & 소원권 50% 할인', body: '행운 당첨! 지갑에 60P가 즉시 적립됩니다. 오늘 밤 받고 싶은 스킨십 1가지를 당당하게 요구하세요!', rewardPoints: 60 },
+  { id: 'sc_8', badge: '🔥 애태우기', title: '60초 셀프 터치 멈춤 챌린지', body: '60초간 가장 민감한 부위를 천천히 자극하다가 직전에서 멈추고 "못 참겠어요" 한 줄 보고하세요!', rewardPoints: 50 }
+];
 
 // Supabase UUID(RFC 4122) 100% 규격 자동 변환 헬퍼
 const toValidUUID = (rawId) => {
@@ -35,6 +404,8 @@ const mergeWithDefaults = (loadedList, baseDefaults = []) => {
         ...existing,
         ...item,
         uuid: item.uuid || existing.uuid || toValidUUID(item.id),
+        tags: Array.isArray(item.tags) && item.tags.length > 0 ? item.tags : existing.tags || [],
+        points: Number(item.points) || Number(existing.points) || 30,
         leader_guide: item.leader_guide || existing.leader_guide || '',
         partner_mission: item.partner_mission || existing.partner_mission || '',
         steps: (item.steps && item.steps.length > 0) ? item.steps : existing.steps || [],
@@ -58,14 +429,27 @@ export default function PresetManager() {
   const targetName = vault.targetName || 'USER';
   const currentUserName = vault.userName || ownerName;
 
+  const primaryKey = lk.primary || 'primary';
+  const secondaryKey = lk.secondary || 'secondary';
+
+  const spicyDefaults = useMemo(
+    () => buildSpicyExpansionPack(primaryKey, secondaryKey, ownerName, targetName),
+    [primaryKey, secondaryKey, ownerName, targetName]
+  );
+
+  // 서브 섹션 탭: editor | course | wallet | history
+  const [subSection, setSubSection] = useState('editor');
   const [activeLeaderTab, setActiveLeaderTab] = useState('primary');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTag, setSelectedTag] = useState('전체');
+
   const [defaultTemplates, setDefaultTemplates] = useState([]);
   const [roulettePools, setRoulettePools] = useState({});
   const [instantCmdPresets, setInstantCmdPresets] = useState({});
 
   const [missions, setMissions] = useState(() => {
     try {
-      const encryptedSaved = localStorage.getItem(LOCAL_STORAGE_KEY);
+      const encryptedSaved = localStorage.getItem(LOCAL_STORAGE_KEY) || localStorage.getItem('gtc_cfg_presets_v4');
       if (encryptedSaved) {
         const decryptedStr = decryptSecret(encryptedSaved);
         if (decryptedStr) {
@@ -79,31 +463,34 @@ export default function PresetManager() {
     }
   });
 
-  // 서버 검증 owner 세션에서만 암호화된 20종 기본 템플릿·룰렛·즉석명령 복호화 로드
+  // 서버 검증 owner 세션에서만 암호화된 기본 템플릿 + 수치/고수위 16종 확장팩 자동 병합 로드
   useEffect(() => {
     if (!isOwner) return;
     let alive = true;
     fetchEncryptedPreset(sk.positionPresets, null).then((presets) => {
-      if (!alive || !presets) return;
-      const baseList = Array.isArray(presets.templates) ? presets.templates : [];
-      setDefaultTemplates(baseList);
-      if (presets.roulettePools) setRoulettePools(presets.roulettePools);
-      if (presets.instantCommands) setInstantCmdPresets(presets.instantCommands);
-      setMissions((prev) => mergeWithDefaults(prev, baseList));
+      if (!alive) return;
+      const baseList = Array.isArray(presets?.templates) ? presets.templates : [];
+      const mergedDefaults = mergeWithDefaults(spicyDefaults, baseList);
+      setDefaultTemplates(mergedDefaults);
+      if (presets?.roulettePools) setRoulettePools(presets.roulettePools);
+      if (presets?.instantCommands) setInstantCmdPresets(presets.instantCommands);
+      setMissions((prev) => mergeWithDefaults(prev, mergedDefaults));
     });
     return () => { alive = false; };
-  }, [isOwner, sk.positionPresets]);
+  }, [isOwner, sk.positionPresets, spicyDefaults]);
 
-  const resolvedLeaderKey = activeLeaderTab === 'primary' ? (lk.primary || 'primary') : (lk.secondary || 'secondary');
-  const [selectedMissionId, setSelectedMissionId] = useState(1);
+  const resolvedLeaderKey = activeLeaderTab === 'primary' ? primaryKey : secondaryKey;
+  const [selectedMissionId, setSelectedMissionId] = useState(201);
 
-  // 폼 편집 상태 (모든 항목 실시간 수정 가능)
+  // 폼 편집 상태
   const [editTitle, setEditTitle] = useState('');
   const [editSpace, setEditSpace] = useState('');
   const [editLeaderGuide, setEditLeaderGuide] = useState('');
   const [editPartnerMission, setEditPartnerMission] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
   const [editTimeLimit, setEditTimeLimit] = useState(120);
+  const [editPoints, setEditPoints] = useState(35);
+  const [editTagsStr, setEditTagsStr] = useState('수치/고수위, 인증샷');
   const [editSteps, setEditSteps] = useState([{ id: Date.now(), step_order: 1, instruction: '', requires_photo_auth: false }]);
   const [editPenalty, setEditPenalty] = useState({ title: '', description: '' });
   const [customInstantCommand, setCustomInstantCommand] = useState('');
@@ -114,9 +501,29 @@ export default function PresetManager() {
   const [panicMode, setPanicMode] = useState(false);
   const [missionTtlHours, setMissionTtlHours] = useState(3);
   const [partnerStatus, setPartnerStatus] = useState('unread');
+  const [partnerQuickReply, setPartnerQuickReply] = useState('');
+  const [partnerQuickReplyAt, setPartnerQuickReplyAt] = useState('');
   const [partnerAuthPhoto, setPartnerAuthPhoto] = useState(null);
   const [inspectPhotoModal, setInspectPhotoModal] = useState(false);
   const [rouletteResultBanner, setRouletteResultBanner] = useState(null);
+
+  // 신규 확장 상태: 협상(연장/스킵) · 스크래치 · 코스/예약 · 포인트/쿠폰 지갑 · 미션 기록장
+  const [negotiation, setNegotiation] = useState(null);
+  const [activeScratch, setActiveScratch] = useState(null);
+  const [customScratchTitle, setCustomScratchTitle] = useState('');
+  const [customScratchBody, setCustomScratchBody] = useState('');
+  const [customScratchPts, setCustomScratchPts] = useState(40);
+
+  const [courseQueue, setCourseQueue] = useState([]); // [{ id, title }]
+  const [courseIntervalMin, setCourseIntervalMin] = useState(2);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [courseState, setCourseState] = useState(null);
+
+  const [wallet, setWallet] = useState({ points: 100, streak: 0, bestStreak: 0, totalCompleted: 0, totalFailed: 0, coupons: [], redemptions: [] });
+  const [newCouponTitle, setNewCouponTitle] = useState('');
+  const [newCouponDesc, setNewCouponDesc] = useState('');
+  const [newCouponCost, setNewCouponCost] = useState(80);
+  const [historyList, setHistoryList] = useState([]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -135,6 +542,8 @@ export default function PresetManager() {
       setEditPartnerMission(target.partner_mission || '');
       setEditImageUrl(target.reference_image_url || '');
       setEditTimeLimit(target.time_limit_sec || 120);
+      setEditPoints(Number(target.points) || 35);
+      setEditTagsStr(Array.isArray(target.tags) && target.tags.length > 0 ? target.tags.join(', ') : '');
       setEditSteps(
         target.steps && target.steps.length > 0
           ? target.steps.map((s, idx) => ({ ...s, step_order: idx + 1 }))
@@ -145,21 +554,50 @@ export default function PresetManager() {
   }, []);
 
   useEffect(() => {
-    syncFormToMission(selectedMissionId, missions);
-  }, [selectedMissionId, missions, syncFormToMission]);
+    if (missions.length > 0 && !missions.some((m) => m.id === selectedMissionId)) {
+      const first = missions.find((m) => m.leader_type === resolvedLeaderKey) || missions[0];
+      if (first) setSelectedMissionId(first.id);
+    } else {
+      syncFormToMission(selectedMissionId, missions);
+    }
+  }, [selectedMissionId, missions, resolvedLeaderKey, syncFormToMission]);
 
   const saveEncryptedLocal = (data) => {
     localStorage.setItem(LOCAL_STORAGE_KEY, encryptSecret(JSON.stringify(data)));
   };
 
+  // 지갑 · 기록 · 협상 · 스크래치 · 코스 초기 로드
+  const loadExtendedStores = useCallback(async () => {
+    if (!isOwner) return;
+    const [w, h, neg, sc, crs] = await Promise.all([
+      fetchRewardWallet(),
+      fetchMissionHistory(),
+      fetchMissionNegotiation(),
+      fetchScratchCard(),
+      fetchMissionCourse()
+    ]);
+    if (w) setWallet(w);
+    if (Array.isArray(h)) setHistoryList(h);
+    setNegotiation(neg && neg.status === 'pending' ? neg : null);
+    setActiveScratch(sc && sc.active ? sc : null);
+    if (crs) {
+      setCourseState(crs);
+      if (Array.isArray(crs.queue)) setCourseQueue(crs.queue);
+      if (crs.intervalMin !== undefined) setCourseIntervalMin(Number(crs.intervalMin) || 0);
+      if (crs.scheduledAt) setScheduledAt(crs.scheduledAt);
+    }
+  }, [isOwner]);
+
+  // 활성 세션 + partner_quick_reply(누락 연동 복구) 실시간 조회
   const fetchTemplates = useCallback(async () => {
     if (!supabase || !tbl.missionSession) return;
     try {
-      const { data: sessionData } = await supabase
-        .from(tbl.missionSession)
-        .select('*')
-        .eq('id', 1)
-        .maybeSingle();
+      const [{ data: sessionData }, { data: statusData }] = await Promise.all([
+        supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle(),
+        tbl.missionStatus
+          ? supabase.from(tbl.missionStatus).select('*').eq('id', 1).maybeSingle()
+          : Promise.resolve({ data: null })
+      ]);
 
       if (sessionData) {
         if (sessionData.expires_at && new Date(sessionData.expires_at) < new Date()) {
@@ -170,45 +608,165 @@ export default function PresetManager() {
           setPartnerAuthPhoto(sessionData.auth_photo_url ? decryptSecret(sessionData.auth_photo_url) : null);
         }
       }
+      if (statusData?.partner_quick_reply) {
+        const decReply = decryptSecret(statusData.partner_quick_reply);
+        if (decReply) {
+          setPartnerQuickReply(decReply);
+          setPartnerQuickReplyAt(statusData.updated_at || '');
+        }
+      } else {
+        setPartnerQuickReply('');
+      }
     } catch (e) {}
-  }, [tbl.missionSession]);
+  }, [tbl.missionSession, tbl.missionStatus]);
 
   useEffect(() => {
     fetchTemplates();
+    loadExtendedStores();
     if (!supabase || !tbl.missionSession) return;
 
-    const channel = supabase.channel('gtc_preset_stream')
+    const channel = supabase.channel('gtc_preset_stream_v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: tbl.missionSession }, (payload) => {
         if (payload.new) {
           setIsMissionActiveOnPartnerPhone(!!payload.new.is_active);
-          if (payload.new.step_status) {
-            setPartnerStatus(payload.new.step_status);
-          }
+          if (payload.new.step_status) setPartnerStatus(payload.new.step_status);
           setPartnerAuthPhoto(payload.new.auth_photo_url ? decryptSecret(payload.new.auth_photo_url) : null);
         }
       })
-      .subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store' }, (payload) => {
+        const k = payload.new?.key;
+        if (k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY || k === CLOUD_SCRATCH_KEY) {
+          loadExtendedStores();
+        }
+      });
+
+    if (tbl.missionStatus) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table: tbl.missionStatus }, (payload) => {
+        if (payload.new?.partner_quick_reply) {
+          const dec = decryptSecret(payload.new.partner_quick_reply);
+          if (dec) {
+            setPartnerQuickReply(dec);
+            setPartnerQuickReplyAt(payload.new.updated_at || new Date().toISOString());
+          }
+        }
+      });
+    }
+
+    channel.subscribe();
+    const poll = setInterval(() => {
+      fetchTemplates();
+      loadExtendedStores();
+    }, 6000);
 
     return () => {
+      clearInterval(poll);
       supabase.removeChannel(channel);
     };
-  }, [fetchTemplates, tbl.missionSession]);
+  }, [fetchTemplates, loadExtendedStores, tbl.missionSession, tbl.missionStatus]);
 
-  // 랜덤 조합 생성기 (DB 복호화 풀 기반)
+  // 특정 미션 객체 즉시 발령 공용 헬퍼 (일반 발령 · 코스 자동 연쇄 · 예약 발동 공용)
+  const dispatchMissionObject = useCallback(async (targetMission, silent = false) => {
+    if (!supabase || !targetMission) return false;
+    const validUUID = toValidUUID(targetMission.uuid || targetMission.id);
+    const expiresAt = missionTtlHours > 0
+      ? new Date(Date.now() + missionTtlHours * 60 * 60 * 1000).toISOString()
+      : null;
+
+    try {
+      await supabase.from(tbl.missionTemplates).upsert([{
+        id: targetMission.id,
+        leader_type: targetMission.leader_type || resolvedLeaderKey,
+        title: encryptSecret(targetMission.title),
+        space: encryptSecret(targetMission.space || '기본'),
+        leader_guide: encryptSecret(targetMission.leader_guide || ''),
+        partner_mission: encryptSecret(targetMission.partner_mission || ''),
+        reference_image_url: targetMission.reference_image_url || '',
+        time_limit_sec: targetMission.time_limit_sec || 120
+      }], { onConflict: 'id' });
+
+      if (targetMission.steps && targetMission.steps.length > 0) {
+        await supabase.from(tbl.missionSteps).delete().eq('mission_id', targetMission.id);
+        await supabase.from(tbl.missionSteps).insert(
+          targetMission.steps.map((s, i) => ({
+            mission_id: targetMission.id,
+            step_order: i + 1,
+            instruction: encryptSecret(s.instruction),
+            requires_photo_auth: !!s.requires_photo_auth
+          }))
+        );
+      }
+
+      if (targetMission.penalty && targetMission.penalty.title) {
+        await supabase.from(tbl.penalty).delete().eq('mission_id', targetMission.id);
+        await supabase.from(tbl.penalty).insert([{
+          mission_id: targetMission.id,
+          title: encryptSecret(targetMission.penalty.title),
+          description: encryptSecret(targetMission.penalty.description)
+        }]);
+      }
+
+      await saveMissionNegotiation(null);
+      setNegotiation(null);
+
+      const { error: sessionError } = await supabase.from(tbl.missionSession).upsert({
+        id: 1,
+        is_active: true,
+        current_mission_id: validUUID,
+        step_status: 'reading',
+        current_step_order: 1,
+        auth_photo_url: null,
+        expires_at: expiresAt,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'id' });
+
+      if (sessionError) throw sessionError;
+      setIsMissionActiveOnPartnerPhone(true);
+      setPartnerStatus('reading');
+      appendVaultAuditLog({
+        type: 'mission_dispatch',
+        severity: 'info',
+        detail: `미션 발동: ${targetMission.title}`
+      }).catch(() => {});
+      if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 발동되었습니다!`);
+      return true;
+    } catch (e) {
+      if (!silent) alert('미션 발령 오류: ' + e.message);
+      return false;
+    }
+  }, [missionTtlHours, resolvedLeaderKey, targetName, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, tbl.missionSession]);
+
+  // 예약 발동 스케줄러 (10초마다 체크)
+  useEffect(() => {
+    if (!isOwner || !courseState?.active || !courseState?.scheduledAt) return undefined;
+    const t = setInterval(async () => {
+      const targetMs = new Date(courseState.scheduledAt).getTime();
+      if (!isNaN(targetMs) && Date.now() >= targetMs && !courseState.dispatchedFirst) {
+        const firstId = courseState.queue?.[0]?.id;
+        const target = missions.find((m) => m.id === firstId);
+        if (target) {
+          const nextCrs = { ...courseState, dispatchedFirst: true, currentIndex: 0 };
+          setCourseState(nextCrs);
+          await saveMissionCourse(nextCrs);
+          await dispatchMissionObject(target, true);
+        }
+      }
+    }, 10000);
+    return () => clearInterval(t);
+  }, [isOwner, courseState, missions, dispatchMissionObject]);
+
+  // 랜덤 조합 생성기 (DB 풀 + 수치/고수위 확장 풀 통합)
   const handleSpinRandomPreset = () => {
     const isPrimary = activeLeaderTab === 'primary';
-    const prefix = isPrimary ? lk.primary : lk.secondary;
+    const prefix = isPrimary ? primaryKey : secondaryKey;
     const poolKeys = Object.keys(roulettePools || {});
-    const places = roulettePools.places || [];
+    const places = [...(roulettePools.places || []), ...SPICY_ROULETTE_EXT.places];
     const poseKey = poolKeys.find((k) => k.startsWith(prefix) && k.endsWith('Poses'));
     const ruleKey = poolKeys.find((k) => k.startsWith(prefix) && k.endsWith('es') && k !== poseKey && !k.endsWith('ties'));
     const extraKey = poolKeys.find((k) => k.startsWith(prefix) && k.endsWith('ties'));
-    const posePool = (poseKey && roulettePools[poseKey]) || [];
-    const rulePool = (ruleKey && roulettePools[ruleKey]) || [];
-    const extraPool = (extraKey && roulettePools[extraKey]) || [];
-    if (!places.length || !posePool.length || !rulePool.length || !extraPool.length) {
-      return alert('프리셋을 불러오는 중입니다. 잠시 후 다시 시도하세요.');
-    }
+
+    const posePool = [...((poseKey && roulettePools[poseKey]) || []), ...(isPrimary ? SPICY_ROULETTE_EXT.primaryPoses : SPICY_ROULETTE_EXT.secondaryPoses)];
+    const rulePool = [...((ruleKey && roulettePools[ruleKey]) || []), ...(isPrimary ? SPICY_ROULETTE_EXT.primaryRules : SPICY_ROULETTE_EXT.secondaryRules)];
+    const extraPool = [...((extraKey && roulettePools[extraKey]) || []), ...SPICY_ROULETTE_EXT.penalties];
 
     const randPlace = places[Math.floor(Math.random() * places.length)];
     const randPose = posePool[Math.floor(Math.random() * posePool.length)];
@@ -216,23 +774,23 @@ export default function PresetManager() {
     const randExtra = extraPool[Math.floor(Math.random() * extraPool.length)];
 
     const generatedTitle = isPrimary
-      ? `[${ownerName} 랜덤] ${randPlace}`
-      : `[${targetName} 랜덤] ${randPlace}`;
+      ? `🔞 [${ownerName} 랜덤수치] ${randPlace}`
+      : `👑 [${targetName} 랜덤역전] ${randPlace}`;
 
     setEditTitle(generatedTitle);
     setEditSpace(randPlace);
     setEditLeaderGuide(`[장소: ${randPlace}] ${randPose}`);
-    setEditPartnerMission(`[핵심 수칙] ${randRule}`);
+    setEditPartnerMission(`[필수 수치 수칙] ${randRule}`);
+    setEditTagsStr(isPrimary ? '수치/고수위, 자세유지, 인증샷' : '수치/고수위, 역전, 인증샷');
+    setEditPoints(45);
     setEditSteps([
-      { id: Date.now() + 1, step_order: 1, instruction: `${randPlace}에서 '${randPose}' 상태를 준비한다.`, requires_photo_auth: false },
-      { id: Date.now() + 2, step_order: 2, instruction: `수칙(${randRule})을 지키며 사진을 전송한다.`, requires_photo_auth: true }
+      { id: Date.now() + 1, step_order: 1, instruction: `${randPlace}에서 '${randPose}' 자세를 즉시 취하고 30초간 버틴다.`, requires_photo_auth: false },
+      { id: Date.now() + 2, step_order: 2, instruction: `수칙(${randRule})을 지키며 인증샷을 즉시 전송한다.`, requires_photo_auth: true }
     ]);
     setEditPenalty({ title: randExtra.title, description: randExtra.desc });
     setRouletteResultBanner({ place: randPlace, pose: randPose, rule: randRule });
 
-    if (navigator.vibrate) {
-      try { navigator.vibrate([80, 60, 140]); } catch (_) {}
-    }
+    if (navigator.vibrate) try { navigator.vibrate([80, 60, 140]); } catch (_) {}
   };
 
   // 실시간 퀵 메시지 발송기
@@ -245,14 +803,14 @@ export default function PresetManager() {
         key: sk.pulse,
         payload: encryptSecret(JSON.stringify({
           sender: currentUserName,
-          message: `[실시간 알림] ${trimmed}`,
+          message: `⚡ [즉석 명령] ${trimmed}`,
           temp: 40.5,
           timestamp: Date.now()
         }))
       }], { onConflict: 'key' });
       if (navigator.vibrate) try { navigator.vibrate([100, 80, 150]); } catch (_) {}
       setCustomInstantCommand('');
-      alert(`상대방 화면에 [${trimmed}] 알림이 전송되었습니다.`);
+      alert(`상대방 화면에 [${trimmed}] 즉석 명령이 전송되었습니다.`);
     } catch (_) {}
   };
 
@@ -271,8 +829,8 @@ export default function PresetManager() {
 
   const handleSaveMission = async () => {
     if (!editTitle.trim()) return alert('제목을 입력해주세요.');
-
     const targetUUID = toValidUUID(selectedMissionId);
+    const parsedTags = editTagsStr.split(',').map((t) => t.trim()).filter(Boolean);
 
     const updated = missions.map(m => {
       if (m.id === selectedMissionId) {
@@ -282,6 +840,8 @@ export default function PresetManager() {
           leader_type: resolvedLeaderKey,
           title: editTitle.trim(),
           space: editSpace.trim(),
+          tags: parsedTags,
+          points: Number(editPoints) || 35,
           leader_guide: editLeaderGuide.trim(),
           partner_mission: editPartnerMission.trim(),
           reference_image_url: editImageUrl,
@@ -298,7 +858,7 @@ export default function PresetManager() {
 
     if (supabase) {
       try {
-        const payload = {
+        await supabase.from(tbl.missionTemplates).upsert([{
           id: selectedMissionId,
           leader_type: resolvedLeaderKey,
           title: encryptSecret(editTitle.trim()),
@@ -307,18 +867,17 @@ export default function PresetManager() {
           partner_mission: encryptSecret(editPartnerMission.trim()),
           reference_image_url: editImageUrl,
           time_limit_sec: editTimeLimit
-        };
-
-        await supabase.from(tbl.missionTemplates).upsert([payload], { onConflict: 'id' });
+        }], { onConflict: 'id' });
 
         await supabase.from(tbl.missionSteps).delete().eq('mission_id', selectedMissionId);
-        const stepsPayload = editSteps.map((s, i) => ({
-          mission_id: selectedMissionId,
-          step_order: i + 1,
-          instruction: encryptSecret(s.instruction),
-          requires_photo_auth: !!s.requires_photo_auth
-        }));
-        await supabase.from(tbl.missionSteps).insert(stepsPayload);
+        await supabase.from(tbl.missionSteps).insert(
+          editSteps.map((s, i) => ({
+            mission_id: selectedMissionId,
+            step_order: i + 1,
+            instruction: encryptSecret(s.instruction),
+            requires_photo_auth: !!s.requires_photo_auth
+          }))
+        );
 
         if (editPenalty.title) {
           await supabase.from(tbl.penalty).delete().eq('mission_id', selectedMissionId);
@@ -342,14 +901,16 @@ export default function PresetManager() {
       id: newId,
       uuid: toValidUUID(newId),
       leader_type: resolvedLeaderKey,
-      title: isPrimaryLead ? `${ownerName} 신규 프리셋` : `${targetName} 신규 프리셋`,
-      space: '기본',
+      tags: isPrimaryLead ? ['수치/고수위', '인증샷'] : ['수치/고수위', '역전'],
+      points: 35,
+      title: isPrimaryLead ? `🔞 ${ownerName} 신규 수치 미션` : `👑 ${targetName} 신규 역전 미션`,
+      space: '침실',
       leader_guide: '',
       partner_mission: '',
       reference_image_url: '',
-      time_limit_sec: 120,
-      steps: [{ id: Date.now(), step_order: 1, instruction: '지정된 항목을 확인합니다.', requires_photo_auth: true }],
-      penalty: { title: '시간 초과 안내', description: '' }
+      time_limit_sec: 150,
+      steps: [{ id: Date.now(), step_order: 1, instruction: '지정된 자세와 미션을 수행하고 인증샷을 전송합니다.', requires_photo_auth: true }],
+      penalty: { title: '시간 초과 페널티', description: '' }
     };
 
     const nextMissions = [...missions, newMission];
@@ -366,7 +927,6 @@ export default function PresetManager() {
       uuid: toValidUUID(newId),
       title: `${sourceMission.title} (복제)`
     };
-
     const nextMissions = [...missions, duplicated];
     setMissions(nextMissions);
     setSelectedMissionId(newId);
@@ -374,12 +934,9 @@ export default function PresetManager() {
     alert('항목이 복제되었습니다.');
   };
 
-  // 현재 선택된 미션 1개만 기본값으로 되돌리기
   const handleResetSingleMission = () => {
     const defaultTarget = defaultTemplates.find(t => t.id === selectedMissionId);
-    if (!defaultTarget) {
-      return alert('사용자 추가 항목입니다. 기본 20종만 개별 복원이 가능합니다.');
-    }
+    if (!defaultTarget) return alert('사용자 추가 항목입니다. 기본/수치팩 항목만 개별 복원이 가능합니다.');
     if (!window.confirm(`[${defaultTarget.title}] 미션을 기본값으로 되돌리시겠습니까?`)) return;
     const updated = missions.map(m => (m.id === selectedMissionId ? { ...defaultTarget } : m));
     setMissions(updated);
@@ -388,53 +945,15 @@ export default function PresetManager() {
   };
 
   const handleResetToDefaultTemplates = async () => {
-    if (!window.confirm('20종 기본 템플릿 원문을 DB 및 로컬에 다시 동기화하시겠습니까?')) return;
+    if (!window.confirm(`기본 프리셋 + 수치/고수위 16종 확장팩(총 ${defaultTemplates.length}종)을 전체 복원·동기화하시겠습니까?`)) return;
     setMissions(defaultTemplates);
     saveEncryptedLocal(defaultTemplates);
-    const nextId = activeLeaderTab === 'primary' ? 1 : 101;
-    setSelectedMissionId(nextId);
-    syncFormToMission(nextId, defaultTemplates);
-
-    if (supabase) {
-      try {
-        for (const t of defaultTemplates) {
-          await supabase.from(tbl.missionTemplates).upsert([{
-            id: t.id,
-            leader_type: t.leader_type,
-            title: encryptSecret(t.title),
-            space: encryptSecret(t.space),
-            leader_guide: encryptSecret(t.leader_guide),
-            partner_mission: encryptSecret(t.partner_mission),
-            reference_image_url: t.reference_image_url || '',
-            time_limit_sec: t.time_limit_sec || 120
-          }], { onConflict: 'id' });
-
-          if (t.steps && t.steps.length > 0) {
-            await supabase.from(tbl.missionSteps).delete().eq('mission_id', t.id);
-            await supabase.from(tbl.missionSteps).insert(
-              t.steps.map((s, i) => ({
-                mission_id: t.id,
-                step_order: i + 1,
-                instruction: encryptSecret(s.instruction),
-                requires_photo_auth: !!s.requires_photo_auth
-              }))
-            );
-          }
-
-          if (t.penalty && t.penalty.title) {
-            await supabase.from(tbl.penalty).delete().eq('mission_id', t.id);
-            await supabase.from(tbl.penalty).insert([{
-              mission_id: t.id,
-              title: encryptSecret(t.penalty.title),
-              description: encryptSecret(t.penalty.description)
-            }]);
-          }
-        }
-      } catch (e) {
-        console.error('기본 템플릿 DB 복원 오류:', e);
-      }
+    const first = defaultTemplates.find((m) => m.leader_type === resolvedLeaderKey) || defaultTemplates[0];
+    if (first) {
+      setSelectedMissionId(first.id);
+      syncFormToMission(first.id, defaultTemplates);
     }
-    alert('기본 20종 프리셋이 DB와 로컬에 동기화되었습니다.');
+    alert(`총 ${defaultTemplates.length}종 미션팩이 복원되었습니다!`);
   };
 
   const handleDeleteMission = async (idToDelete) => {
@@ -443,28 +962,24 @@ export default function PresetManager() {
     const finalMissions = filtered.length > 0 ? filtered : defaultTemplates;
     setMissions(finalMissions);
     saveEncryptedLocal(finalMissions);
-
     const nextCandidates = finalMissions.filter(m => m.leader_type === resolvedLeaderKey);
-    if (nextCandidates.length > 0) {
-      setSelectedMissionId(nextCandidates[0].id);
-    }
+    if (nextCandidates.length > 0) setSelectedMissionId(nextCandidates[0].id);
   };
 
-  // 스텝 삭제 헬퍼
   const handleRemoveStep = (idxToRemove) => {
     if (editSteps.length <= 1) return alert('최소 1개의 수행 스텝이 필요합니다.');
-    const nextSteps = editSteps
-      .filter((_, idx) => idx !== idxToRemove)
-      .map((s, i) => ({ ...s, step_order: i + 1 }));
-    setEditSteps(nextSteps);
+    setEditSteps(editSteps.filter((_, idx) => idx !== idxToRemove).map((s, i) => ({ ...s, step_order: i + 1 })));
   };
 
   const handleToggleDispatch = async () => {
     const nextStatus = !isMissionActiveOnPartnerPhone;
+    const parsedTags = editTagsStr.split(',').map((t) => t.trim()).filter(Boolean);
     const targetMission = {
       id: selectedMissionId,
       uuid: toValidUUID(selectedMissionId),
       leader_type: resolvedLeaderKey,
+      tags: parsedTags,
+      points: Number(editPoints) || 35,
       title: editTitle.trim() || '프리셋 알림',
       space: editSpace.trim() || '기본',
       leader_guide: editLeaderGuide.trim(),
@@ -475,99 +990,121 @@ export default function PresetManager() {
       penalty: editPenalty
     };
 
-    // 발령 시 현재 폼에서 수정한 내용도 로컬에 자동 저장
     const updatedList = missions.map(m => (m.id === selectedMissionId ? targetMission : m));
     setMissions(updatedList);
     saveEncryptedLocal(updatedList);
 
-    setIsMissionActiveOnPartnerPhone(nextStatus);
+    if (navigator.vibrate) try { navigator.vibrate([100, 50, 150]); } catch (e) {}
 
-    const validUUID = toValidUUID(targetMission.uuid || targetMission.id);
-    const expiresAt = nextStatus && missionTtlHours > 0
-      ? new Date(Date.now() + missionTtlHours * 60 * 60 * 1000).toISOString()
-      : null;
-
-    if (navigator.vibrate) {
-      try { navigator.vibrate([100, 50, 150]); } catch (e) {}
-    }
-
-    if (supabase) {
+    if (nextStatus) {
+      await dispatchMissionObject(targetMission, false);
+    } else if (supabase) {
       try {
-        if (nextStatus && targetMission) {
-          await supabase.from(tbl.missionTemplates).upsert([{
-            id: targetMission.id,
-            leader_type: targetMission.leader_type || resolvedLeaderKey,
-            title: encryptSecret(targetMission.title),
-            space: encryptSecret(targetMission.space),
-            leader_guide: encryptSecret(targetMission.leader_guide),
-            partner_mission: encryptSecret(targetMission.partner_mission),
-            reference_image_url: targetMission.reference_image_url || '',
-            time_limit_sec: targetMission.time_limit_sec || 120
-          }], { onConflict: 'id' });
-
-          if (targetMission.steps && targetMission.steps.length > 0) {
-            await supabase.from(tbl.missionSteps).delete().eq('mission_id', targetMission.id);
-            const stepsPayload = targetMission.steps.map((s, i) => ({
-              mission_id: targetMission.id,
-              step_order: i + 1,
-              instruction: encryptSecret(s.instruction),
-              requires_photo_auth: !!s.requires_photo_auth
-            }));
-            await supabase.from(tbl.missionSteps).insert(stepsPayload);
-          }
-
-          if (targetMission.penalty && targetMission.penalty.title) {
-            await supabase.from(tbl.penalty).delete().eq('mission_id', targetMission.id);
-            await supabase.from(tbl.penalty).insert([{
-              mission_id: targetMission.id,
-              title: encryptSecret(targetMission.penalty.title),
-              description: encryptSecret(targetMission.penalty.description)
-            }]);
-          }
-        }
-
-        const sessionPayload = {
+        await supabase.from(tbl.missionSession).upsert({
           id: 1,
-          is_active: nextStatus,
-          current_mission_id: nextStatus ? validUUID : null,
-          step_status: nextStatus ? 'reading' : 'idle',
+          is_active: false,
+          current_mission_id: null,
+          step_status: 'idle',
           current_step_order: 1,
           auth_photo_url: null,
-          expires_at: expiresAt,
+          expires_at: null,
           updated_at: new Date().toISOString()
-        };
-
-        const { error: sessionError } = await supabase
-          .from(tbl.missionSession)
-          .upsert(sessionPayload, { onConflict: 'id' });
-
-        if (!nextStatus) {
-          if (tbl.missionStatus) {
-            try {
-              await supabase.from(tbl.missionStatus).upsert({
-                id: 1,
-                partner_status: 'idle',
-                partner_quick_reply: null,
-                updated_at: new Date().toISOString()
-              }, { onConflict: 'id' });
-            } catch (_) {}
-          }
-          setPartnerStatus('unread');
-          setPartnerAuthPhoto(null);
+        }, { onConflict: 'id' });
+        if (tbl.missionStatus) {
+          await supabase.from(tbl.missionStatus).upsert({
+            id: 1,
+            partner_status: 'idle',
+            partner_quick_reply: null,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' }).catch(() => {});
         }
-
-        if (sessionError) {
-          alert('발령 상태 저장 오류: ' + sessionError.message);
-          setIsMissionActiveOnPartnerPhone(!nextStatus);
-        } else {
-          alert(nextStatus ? `[${targetMission.title}] 프리셋이 활성화되었습니다.` : `프리셋이 회수되어 ${targetName} 화면에서도 닫혔습니다.`);
-        }
+        await saveMissionNegotiation(null);
+        setIsMissionActiveOnPartnerPhone(false);
+        setPartnerStatus('unread');
+        setPartnerQuickReply('');
+        setPartnerAuthPhoto(null);
+        setNegotiation(null);
+        alert(`미션이 회수되어 ${targetName} 화면에서도 닫혔습니다.`);
       } catch (e) {
-        alert('상태 반영 오류: ' + e.message);
+        alert('회수 오류: ' + e.message);
       }
     }
   };
 
+  // 현재 편집 중인 미션을 스크래치 복권 카드로 발사
+  const handleLaunchScratchFromMission = async () => {
+    const card = {
+      id: `sc_${Date.now()}`,
+      active: true,
+      badge: '🔞 시크릿 수치 스크래치',
+      title: editTitle.trim() || '시크릿 미션',
+      body: `${editPartnerMission.trim() || editLeaderGuide.trim()}\n\n📍 장소: ${editSpace || '침실'}\n⏱️ 제한시간: ${editTimeLimit}초`,
+      rewardPoints: Number(editPoints) || 40,
+      linkedMissionId: selectedMissionId,
+      createdAt: new Date().toISOString()
+    };
+    await saveScratchCard(card);
+    setActiveScratch(card);
+    alert(`🎟️ [${card.title}] 스크래치 복권 카드가 ${targetName} 화면에 발사되었습니다!`);
+  };
+
+  const handleLaunchScratchPreset = async (preset) => {
+    const card = {
+      ...preset,
+      id: `sc_${Date.now()}`,
+      active: true,
+      createdAt: new Date().toISOString()
+    };
+    await saveScratchCard(card);
+    setActiveScratch(card);
+    alert(`🎟️ [${card.title}] 스크래치 카드가 ${targetName}에게 발사되었습니다!`);
+  };
+
+  const handleClearScratch = async () => {
+    await saveScratchCard({ active: false, clearedAt: new Date().toISOString() });
+    setActiveScratch(null);
+    alert('발사 중이던 스크래치 카드를 회수했습니다.');
+  };
+
+  // 협상 요청(타이머 연장 +60초 / 면제권 스킵) 승인·거절 처리
+  const handleResolveNegotiation = async (approved) => {
+    if (!negotiation) return;
+    const isSkip = negotiation.type === 'skip_pass';
+    const nextNeg = {
+      ...negotiation,
+      status: approved ? 'approved' : 'rejected',
+      resolvedAt: Date.now()
+    };
+    await saveMissionNegotiation(nextNeg);
+    setNegotiation(null);
+
+    if (approved && isSkip) {
+      // 면제권 스킵 승인 -> 포인트 80P 차감 + 세션 완료 + 히스토리 기록
+      const nextW = await awardMissionPoints(-80, { won: false, skipped: true });
+      setWallet(nextW);
+      const nextH = await appendMissionHistory({
+        title: editTitle || '미션',
+        space: editSpace,
+        leader: activeLeaderTab,
+        status: 'skipped',
+        pointsDelta: -80
+      });
+      setHistoryList(nextH);
+      if (supabase && tbl.missionSession) {
+        await supabase.from(tbl.missionSession).update({
+          step_status: 'completed',
+          updated_at: new Date().toISOString()
+        }).eq('id', 1);
+      }
+      alert('🛡️ 면제권 스킵을 승인했습니다 (-80P 차감, 미션 완료 처리).');
+    } else if (approved && !isSkip) {
+      alert('⏱️ +60초 타이머 연장을 승인했습니다! 상대방 타이머에 즉시 추가됩니다.');
+    } else {
+      alert('요청을 거절했습니다. (상대방 화면에 거절 알림 전송됨)');
+    }
+  };
+
+  // 인증샷 승인/반려 + 포인트 자동 적립 + 기록장 자동 저장 + 연속 코스 다음 미션 예약
   const handleApprovePhoto = async (isApproved) => {
     if (!supabase) return;
     try {
@@ -581,6 +1118,7 @@ export default function PresetManager() {
 
       const activeMissionObj = missions.find(m => m.id === numericMissionId) || missions.find(m => m.id === selectedMissionId);
       const totalStepsCount = activeMissionObj?.steps?.length || 2;
+      const rewardPts = Number(activeMissionObj?.points) || 35;
 
       const nextStep = (session.current_step_order || 1) + 1;
       const isLast = nextStep > totalStepsCount;
@@ -605,18 +1143,135 @@ export default function PresetManager() {
 
       if (isApproved) {
         setPartnerAuthPhoto(null);
-        alert(isLast ? "모든 단계 확인이 완료되었습니다." : `Step ${session.current_step_order} 인증을 승인했습니다. 다음 단계(Step ${nextStep})로 넘어갑니다.`);
+        if (isLast) {
+          const nextW = await awardMissionPoints(rewardPts, { won: true });
+          setWallet(nextW);
+          const nextH = await appendMissionHistory({
+            title: activeMissionObj?.title || editTitle,
+            space: activeMissionObj?.space || editSpace,
+            leader: activeMissionObj?.leader_type === secondaryKey ? 'secondary' : 'primary',
+            status: 'completed',
+            durationSec: activeMissionObj?.time_limit_sec || 120,
+            pointsDelta: rewardPts
+          });
+          setHistoryList(nextH);
+
+          // 연속 코스 다음 미션 자동 예약 발동
+          if (courseState?.active && Array.isArray(courseState.queue)) {
+            const nextIdx = (Number(courseState.currentIndex) || 0) + 1;
+            if (nextIdx < courseState.queue.length) {
+              const nextItem = missions.find((m) => m.id === courseState.queue[nextIdx].id);
+              const delayMs = Math.max(0, (Number(courseState.intervalMin) || 0) * 60 * 1000);
+              const updatedCrs = { ...courseState, currentIndex: nextIdx };
+              setCourseState(updatedCrs);
+              await saveMissionCourse(updatedCrs);
+              if (nextItem) {
+                setTimeout(() => {
+                  dispatchMissionObject(nextItem, true);
+                }, Math.min(delayMs, 600000));
+                alert(`🎉 완료! +${rewardPts}P 적립 (${nextW.streak}연승). 코스 다음 미션 [${nextItem.title}]가 ${courseState.intervalMin}분 후 자동 발동됩니다!`);
+                return;
+              }
+            } else {
+              const finishedCrs = { ...courseState, active: false };
+              setCourseState(finishedCrs);
+              await saveMissionCourse(finishedCrs);
+            }
+          }
+
+          alert(`🎉 모든 단계 완료! +${rewardPts}P 적립 (현재 ${nextW.points}P · ${nextW.streak}연승)`);
+        } else {
+          alert(`Step ${session.current_step_order} 인증 승인! 다음 단계(Step ${nextStep})로 진행됩니다.`);
+        }
       } else {
-        alert("재확인(반려) 처리되었습니다.");
+        const nextW = await awardMissionPoints(0, { won: false });
+        setWallet(nextW);
+        const nextH = await appendMissionHistory({
+          title: activeMissionObj?.title || editTitle,
+          space: activeMissionObj?.space || editSpace,
+          leader: activeMissionObj?.leader_type === secondaryKey ? 'secondary' : 'primary',
+          status: 'failed',
+          pointsDelta: 0
+        });
+        setHistoryList(nextH);
+        alert("반려(재확인/페널티) 처리되었으며 기록장에 저장되었습니다.");
       }
     } catch (e) {
       alert("승인 처리 중 오류 발생: " + e.message);
     }
   };
 
+  // 코스 관리 핸들러
+  const handleStartCourse = async () => {
+    if (courseQueue.length === 0) return alert('코스에 최소 1개 이상의 미션을 추가하세요.');
+    const crs = {
+      active: true,
+      queue: courseQueue,
+      intervalMin: Number(courseIntervalMin) || 0,
+      scheduledAt: scheduledAt || '',
+      currentIndex: 0,
+      dispatchedFirst: !scheduledAt
+    };
+    setCourseState(crs);
+    await saveMissionCourse(crs);
+    if (!scheduledAt) {
+      const first = missions.find((m) => m.id === courseQueue[0].id);
+      if (first) await dispatchMissionObject(first, false);
+    } else {
+      alert(`⏰ [${new Date(scheduledAt).toLocaleString('ko-KR')}]에 코스 1번 미션이 자동 발동되도록 예약되었습니다!`);
+    }
+  };
+
+  const handleStopCourse = async () => {
+    const off = { active: false, queue: courseQueue, intervalMin: courseIntervalMin, scheduledAt: '' };
+    setCourseState(off);
+    setScheduledAt('');
+    await saveMissionCourse(off);
+    alert('연속 코스/예약 발동이 중지되었습니다.');
+  };
+
+  // 쿠폰 · 포인트 지갑 관리 핸들러
+  const handleAdjustPoints = async (delta) => {
+    const next = { ...wallet, points: Math.max(0, (Number(wallet.points) || 0) + delta) };
+    setWallet(next);
+    await saveRewardWallet(next);
+  };
+
+  const handleAddCoupon = async () => {
+    if (!newCouponTitle.trim()) return alert('쿠폰 이름을 입력하세요.');
+    const cp = {
+      id: `cp_${Date.now()}`,
+      title: newCouponTitle.trim(),
+      desc: newCouponDesc.trim() || '사용 요청 시 즉시 이행',
+      cost: Math.max(10, Number(newCouponCost) || 50),
+      badge: '🎟️ 커스텀'
+    };
+    const next = { ...wallet, coupons: [cp, ...(wallet.coupons || [])] };
+    setWallet(next);
+    await saveRewardWallet(next);
+    setNewCouponTitle('');
+    setNewCouponDesc('');
+  };
+
+  const handleDeleteCoupon = async (cpId) => {
+    const next = { ...wallet, coupons: (wallet.coupons || []).filter((c) => c.id !== cpId) };
+    setWallet(next);
+    await saveRewardWallet(next);
+  };
+
+  const handleResolveRedemption = async (redId, nextStatus) => {
+    const next = {
+      ...wallet,
+      redemptions: (wallet.redemptions || []).map((r) => (r.id === redId ? { ...r, status: nextStatus, resolvedAt: new Date().toISOString() } : r))
+    };
+    setWallet(next);
+    await saveRewardWallet(next);
+  };
+
   const handleTabSwitch = (newTab) => {
     setActiveLeaderTab(newTab);
-    const firstTarget = missions.find(m => m.leader_type === (newTab === 'primary' ? lk.primary : lk.secondary));
+    const targetKey = newTab === 'primary' ? primaryKey : secondaryKey;
+    const firstTarget = missions.find(m => m.leader_type === targetKey);
     if (firstTarget) {
       setSelectedMissionId(firstTarget.id);
       syncFormToMission(firstTarget.id, missions);
@@ -624,19 +1279,34 @@ export default function PresetManager() {
   };
 
   const filteredMissions = useMemo(() => {
-    return missions.filter(m => m.leader_type === resolvedLeaderKey);
-  }, [missions, resolvedLeaderKey]);
+    const q = searchQuery.trim().toLowerCase();
+    return missions.filter(m => {
+      if (m.leader_type !== resolvedLeaderKey) return false;
+      if (selectedTag !== '전체') {
+        const tags = Array.isArray(m.tags) ? m.tags : [];
+        if (!tags.includes(selectedTag)) return false;
+      }
+      if (q) {
+        const hay = `${m.title || ''} ${m.space || ''} ${m.leader_guide || ''} ${m.partner_mission || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [missions, resolvedLeaderKey, selectedTag, searchQuery]);
 
   const instantCommandsList = useMemo(() => {
-    return activeLeaderTab === 'primary'
-      ? (instantCmdPresets[lk.primary] || [])
-      : (instantCmdPresets[lk.secondary] || []);
-  }, [activeLeaderTab, instantCmdPresets, lk.primary, lk.secondary]);
+    const dbCmds = activeLeaderTab === 'primary'
+      ? (instantCmdPresets[primaryKey] || [])
+      : (instantCmdPresets[secondaryKey] || []);
+    const spicyCmds = activeLeaderTab === 'primary' ? SPICY_INSTANT_COMMANDS.primary : SPICY_INSTANT_COMMANDS.secondary;
+    return Array.from(new Set([...spicyCmds, ...dbCmds]));
+  }, [activeLeaderTab, instantCmdPresets, primaryKey, secondaryKey]);
 
-  // 서버 검증 owner 세션 전용 렌더링
-  if (!isOwner) {
-    return null;
-  }
+  const primaryCount = useMemo(() => missions.filter((m) => m.leader_type === primaryKey).length, [missions, primaryKey]);
+  const secondaryCount = useMemo(() => missions.filter((m) => m.leader_type === secondaryKey).length, [missions, secondaryKey]);
+  const pendingRedemptions = (wallet.redemptions || []).filter((r) => r.status === 'pending');
+
+  if (!isOwner) return null;
 
   if (panicMode) {
     return (
@@ -644,9 +1314,7 @@ export default function PresetManager() {
         <div className="flex justify-between items-center border-b border-zinc-200 dark:border-zinc-800 pb-3 mb-4">
           <div className="flex items-center gap-2">
             <span className="text-base">📖</span>
-            <h2 className="text-sm font-black text-zinc-900 dark:text-white">
-              매일 성경 묵상 및 기도 일지
-            </h2>
+            <h2 className="text-sm font-black text-zinc-900 dark:text-white">매일 성경 묵상 및 기도 일지</h2>
           </div>
           <button
             onClick={() => setPanicMode(false)}
@@ -655,16 +1323,9 @@ export default function PresetManager() {
             복귀 (ESC)
           </button>
         </div>
-
-        <div className="space-y-3">
-          <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-100 dark:border-emerald-800/40">
-            <span className="font-bold text-emerald-700 dark:text-emerald-400 block mb-1">
-              [오늘의 말씀] 시편 23편 1절
-            </span>
-            <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
-              "여호와는 나의 목자시니 내게 부족함이 없으리로다."
-            </p>
-          </div>
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-100 dark:border-emerald-800/40">
+          <span className="font-bold text-emerald-700 dark:text-emerald-400 block mb-1">[오늘의 말씀] 시편 23편 1절</span>
+          <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">"여호와는 나의 목자시니 내게 부족함이 없으리로다."</p>
         </div>
       </div>
     );
@@ -673,147 +1334,701 @@ export default function PresetManager() {
   return (
     <div className="w-full max-w-full bg-[#07080B] border border-rose-950/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 text-zinc-200 shadow-2xl select-none font-sans text-xs box-border overflow-x-hidden animate-fade-in">
 
-      {/* 상단 헤더 & 발령 스위치 */}
+      {/* 상단 헤더 & 4대 기능 서브 탭 */}
       <div className="flex flex-col gap-3 border-b border-rose-950/60 pb-3.5 mb-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e] shrink-0 animate-ping" />
               <span className="font-mono font-black text-xs sm:text-sm text-rose-500 tracking-wider truncate">
-                ENCRYPTED PRESET & SYNC MANAGER
+                SPICY MISSION &amp; REWARD STUDIO
               </span>
             </div>
             <span className="text-[10.5px] text-zinc-400 block mt-0.5">
-              {ownerName} 타입 10종 & {targetName} 타입 10종 · 실시간 커스텀 편집 지원
+              기본 + 수치·고수위 16종 확장팩 · 💎 {wallet.points}P · 🔥 {wallet.streak}연승
             </span>
           </div>
 
-          <button
-            onClick={handleSpinRandomPreset}
-            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-rose-600 to-amber-600 hover:from-fuchsia-500 hover:to-rose-500 text-white font-black text-[11.5px] shadow-[0_0_20px_rgba(225,29,72,0.5)] cursor-pointer active:scale-95 transition-all shrink-0"
-          >
-            🎲 {activeLeaderTab === 'primary' ? `${ownerName} 타입` : `${targetName} 타입`} 랜덤 조합 생성
-          </button>
-        </div>
-
-        {/* 랜덤 주사위 결과 배너 */}
-        {rouletteResultBanner && (
-          <div className="p-3 rounded-xl bg-gradient-to-r from-fuchsia-950/60 via-rose-950/60 to-black border border-fuchsia-500/50 flex flex-col gap-1 animate-fade-in">
-            <div className="flex items-center justify-between">
-              <span className="text-[10.5px] font-black text-fuchsia-300">랜덤 조합이 아래 편집창에 입력되었습니다.</span>
-              <button onClick={() => setRouletteResultBanner(null)} className="text-[10px] text-zinc-400 hover:text-white cursor-pointer">✕</button>
-            </div>
-            <p className="text-[11px] text-white font-bold">• 장소: <span className="text-amber-300">{rouletteResultBanner.place}</span> / 유형: <span className="text-rose-300">{rouletteResultBanner.pose}</span></p>
-            <p className="text-[10.5px] text-fuchsia-200">• 핵심 수칙: {rouletteResultBanner.rule}</p>
-          </div>
-        )}
-
-        {/* 실시간 퀵 메시지 발송 바 */}
-        <div className="flex flex-col gap-1.5 bg-black/50 p-2.5 rounded-xl border border-rose-950/60">
-          <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
-            <span className="text-[10px] font-mono font-black text-rose-400 shrink-0 mr-1">
-              ⚡ {activeLeaderTab === 'primary' ? `${ownerName}➔${targetName}` : `${targetName}➔${ownerName}`} 퀵 메시지:
-            </span>
-            {instantCommandsList.map((cmd, cIdx) => (
-              <button
-                key={cIdx}
-                onClick={() => handleSendQuickSignal(cmd)}
-                className="px-2.5 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-600 border border-rose-500/40 text-rose-200 hover:text-white text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
-              >
-                "{cmd}"
-              </button>
-            ))}
-          </div>
-          <div className="flex items-center gap-1.5 pt-1 border-t border-white/5">
-            <input
-              type="text"
-              value={customInstantCommand}
-              onChange={(e) => setCustomInstantCommand(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSendQuickSignal(customInstantCommand);
-              }}
-              placeholder="상대방 화면 상단에 보낼 퀵 메시지를 입력하세요..."
-              className="flex-1 bg-black border border-rose-900/60 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none focus:border-rose-500"
-            />
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
-              onClick={() => handleSendQuickSignal(customInstantCommand)}
-              className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] shrink-0 cursor-pointer"
+              onClick={handleSpinRandomPreset}
+              className="px-3 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 via-rose-600 to-amber-600 hover:brightness-110 text-white font-black text-[11px] shadow-[0_0_16px_rgba(225,29,72,0.45)] cursor-pointer active:scale-95 transition-all shrink-0"
             >
-              즉시 발송 ⚡
+              🎲 랜덤 수치 조합
+            </button>
+            <button
+              onClick={handleLaunchScratchFromMission}
+              className="px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-black text-[11px] cursor-pointer active:scale-95 transition-all shrink-0"
+              title="현재 편집 중인 미션을 긁어서 확인하는 스크래치 복권 카드로 발사"
+            >
+              🎟️ 스크래치 발사
             </button>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 w-full">
-          <button
-            onClick={() => setPanicMode(true)}
-            className="py-2 px-2.5 rounded-xl border border-emerald-900/60 bg-emerald-950/40 hover:bg-emerald-900/80 text-emerald-300 font-bold text-[11px] cursor-pointer text-center truncate"
-            title="묵상 화면으로 전환 (ESC)"
-          >
-            화면 전환 (ESC)
-          </button>
-
-          <button
-            onClick={() => setTestPreviewActive(!testPreviewActive)}
-            className="py-2 px-2.5 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-zinc-300 font-bold text-[11px] cursor-pointer text-center truncate"
-          >
-            {testPreviewActive ? '✕ 시뮬 닫기' : '📱 수신 화면 미리보기'}
-          </button>
-
-          <button
-            onClick={handleToggleDispatch}
-            className={`col-span-2 sm:col-auto flex-1 py-2.5 px-4 rounded-xl font-black text-[11.5px] transition-all cursor-pointer shadow-md flex items-center justify-center gap-1.5 ${
-              isMissionActiveOnPartnerPhone
-                ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.8)] animate-pulse'
-                : 'bg-gradient-to-r from-rose-700 to-red-700 hover:from-rose-600 text-white border border-rose-500/50'
-            }`}
-          >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${isMissionActiveOnPartnerPhone ? 'bg-white' : 'bg-rose-300'}`} />
-            {isMissionActiveOnPartnerPhone
-              ? '활성화 중 (클릭 시 즉시 회수)'
-              : `[${editTitle.slice(0, 18)}...] 활성화`}
-          </button>
+        {/* 4개 서브 섹션 네비게이션 */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          {[
+            { id: 'editor', label: `🔥 미션·수치팩 (${missions.length})` },
+            { id: 'course', label: `🎟️ 스크래치·코스${courseState?.active ? ' ●' : ''}` },
+            { id: 'wallet', label: `💎 지갑·쿠폰${pendingRedemptions.length ? ` (${pendingRedemptions.length})` : ''}` },
+            { id: 'history', label: `📊 기록장 (${historyList.length})` }
+          ].map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => setSubSection(tb.id)}
+              className={`py-2 px-2 rounded-xl text-[11px] font-black border cursor-pointer transition-all truncate ${
+                subSection === tb.id
+                  ? 'bg-rose-600/25 border-rose-500 text-white shadow-[0_0_12px_rgba(244,63,94,0.25)]'
+                  : 'bg-black/40 border-white/10 text-zinc-400 hover:text-white'
+              }`}
+            >
+              {tb.label}
+            </button>
+          ))}
         </div>
+
+        {/* 🚨 상대방 연장/스킵 협상 실시간 요청 배너 */}
+        {negotiation && negotiation.status === 'pending' && (
+          <div className="p-3 rounded-xl bg-amber-950/60 border-2 border-amber-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-pulse">
+            <div className="space-y-0.5">
+              <span className="text-[10.5px] font-mono font-black text-amber-300 uppercase block">
+                ⚡ {targetName} 실시간 협상 요청 도착!
+              </span>
+              <p className="text-[12px] font-black text-white">
+                {negotiation.type === 'skip_pass'
+                  ? '🛡️ 면제권(-80P)으로 이번 미션 스킵을 요청했습니다.'
+                  : '⏱️ 제한시간 +60초 연장을 요청했습니다.'}
+              </p>
+              {negotiation.note && <p className="text-[11px] text-amber-200">"{negotiation.note}"</p>}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleResolveNegotiation(true)}
+                className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] cursor-pointer"
+              >
+                ✓ 승인
+              </button>
+              <button
+                type="button"
+                onClick={() => handleResolveNegotiation(false)}
+                className="px-3.5 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-black text-[11px] cursor-pointer"
+              >
+                ✕ 거절
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 활성 미션 라이브 상태 + 상대방 빠른 응답(partner_quick_reply) 실시간 표시 */}
+        {isMissionActiveOnPartnerPhone && (
+          <div className="p-3.5 rounded-xl border border-rose-600 bg-rose-950/25 flex flex-col gap-2.5">
+            <div className="flex justify-between items-center gap-2">
+              <span className="font-black text-rose-400 uppercase text-[11px]">PARTNER LIVE STATUS</span>
+              <span className={`px-2 py-0.5 rounded font-bold text-[10.5px] ${partnerStatus === 'pending_approval' ? 'bg-amber-600 text-white animate-bounce' : 'bg-zinc-800 text-zinc-300'}`}>
+                {partnerStatus === 'pending_approval' ? '📸 인증샷 도착 (확인 필요)' : partnerStatus === 'completed' ? '완료됨' : partnerStatus === 'failed' ? '시간 초과 / 반려' : '수행 중'}
+              </span>
+            </div>
+
+            {partnerQuickReply && (
+              <div className="px-3 py-2 rounded-lg bg-black/60 border border-rose-500/40 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[9.5px] font-mono text-rose-400 block">💬 {targetName} 마지막 빠른 응답</span>
+                  <span className="text-[12px] font-black text-white break-keep">{partnerQuickReply}</span>
+                </div>
+                {partnerQuickReplyAt && (
+                  <span className="text-[9.5px] font-mono text-zinc-500 shrink-0">
+                    {new Date(partnerQuickReplyAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                )}
+              </div>
+            )}
+
+            {partnerAuthPhoto && partnerStatus === 'pending_approval' && (
+              <div className="flex flex-col gap-2">
+                <img
+                  src={partnerAuthPhoto}
+                  alt="첨부 사진"
+                  onClick={() => setInspectPhotoModal(true)}
+                  className="w-full h-48 object-cover rounded-lg border border-white/20 cursor-pointer hover:opacity-90"
+                  title="클릭하여 확대 확인"
+                />
+                <div className="flex gap-2">
+                  <button onClick={() => handleApprovePhoto(true)} className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg cursor-pointer">
+                    ✓ 승인 (+{editPoints}P &amp; 다음 단계)
+                  </button>
+                  <button onClick={() => handleApprovePhoto(false)} className="flex-1 py-2 bg-red-800 hover:bg-red-700 text-white font-bold rounded-lg border border-red-500 cursor-pointer">
+                    ✕ 반려 (페널티)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 text-[10px] border-t border-rose-900/40 pt-2">
+              <div className="flex items-center gap-2">
+                <span className="text-zinc-400 font-mono">자동 만료:</span>
+                <select
+                  value={missionTtlHours}
+                  onChange={e => setMissionTtlHours(Number(e.target.value))}
+                  className="bg-black border border-rose-900/60 rounded px-1.5 py-0.5 text-rose-300 font-mono outline-none cursor-pointer"
+                >
+                  <option value="1">1시간 후</option>
+                  <option value="3">3시간 후</option>
+                  <option value="6">6시간 후</option>
+                  <option value="0">무제한</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleDispatch}
+                className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-black cursor-pointer"
+              >
+                즉시 회수 ⏹
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {isMissionActiveOnPartnerPhone && (
-        <div className="mb-3.5 p-4 rounded-xl border border-rose-600 bg-rose-950/20 flex flex-col gap-3">
-          <div className="flex justify-between items-center">
-            <span className="font-black text-rose-400 uppercase">PARTNER LIVE STATUS</span>
-            <span className={`px-2 py-1 rounded font-bold ${partnerStatus === 'pending_approval' ? 'bg-amber-600 text-white animate-bounce' : 'bg-zinc-800 text-zinc-400'}`}>
-              {partnerStatus === 'pending_approval' ? '첨부 사진 도착 (확인 필요)' : partnerStatus === 'completed' ? '완료됨' : partnerStatus === 'failed' ? '시간 초과 / 재확인' : '진행 중'}
-            </span>
+      {/* ================================================================= */}
+      {/* SUB-TAB 1: 미션 편집 · 수치/고수위 팩 · 즉석 명령                  */}
+      {/* ================================================================= */}
+      {subSection === 'editor' && (
+        <div className="space-y-3">
+          {rouletteResultBanner && (
+            <div className="p-3 rounded-xl bg-gradient-to-r from-fuchsia-950/60 via-rose-950/60 to-black border border-fuchsia-500/50 flex flex-col gap-1 animate-fade-in">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-black text-fuchsia-300">🎲 랜덤 수치 조합이 아래 편집창에 입력되었습니다.</span>
+                <button onClick={() => setRouletteResultBanner(null)} className="text-[10px] text-zinc-400 hover:text-white cursor-pointer">✕</button>
+              </div>
+              <p className="text-[11px] text-white font-bold">• 장소: <span className="text-amber-300">{rouletteResultBanner.place}</span> / 자세: <span className="text-rose-300">{rouletteResultBanner.pose}</span></p>
+              <p className="text-[10.5px] text-fuchsia-200">• 수치 수칙: {rouletteResultBanner.rule}</p>
+            </div>
+          )}
+
+          {/* 실시간 즉석 명령 바 */}
+          <div className="flex flex-col gap-1.5 bg-black/50 p-2.5 rounded-xl border border-rose-950/60">
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar py-0.5">
+              <span className="text-[10px] font-mono font-black text-rose-400 shrink-0 mr-1">
+                ⚡ {activeLeaderTab === 'primary' ? `${ownerName}➔${targetName}` : `${targetName}➔${ownerName}`} 즉석 명령:
+              </span>
+              {instantCommandsList.map((cmd, cIdx) => (
+                <button
+                  key={cIdx}
+                  onClick={() => handleSendQuickSignal(cmd)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-600 border border-rose-500/40 text-rose-200 hover:text-white text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  "{cmd}"
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5 pt-1 border-t border-white/5">
+              <input
+                type="text"
+                value={customInstantCommand}
+                onChange={(e) => setCustomInstantCommand(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') handleSendQuickSignal(customInstantCommand); }}
+                placeholder="상대방 화면 상단에 보낼 직설적 즉석 명령을 입력하세요..."
+                className="flex-1 bg-black border border-rose-900/60 rounded-lg px-2.5 py-1 text-[11px] text-white outline-none focus:border-rose-500 select-text"
+              />
+              <button onClick={() => handleSendQuickSignal(customInstantCommand)} className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] shrink-0 cursor-pointer">
+                즉시 발송 ⚡
+              </button>
+            </div>
           </div>
 
-          {partnerAuthPhoto && partnerStatus === 'pending_approval' && (
-            <div className="flex flex-col gap-2">
-              <img
-                src={partnerAuthPhoto}
-                alt="첨부 사진"
-                onClick={() => setInspectPhotoModal(true)}
-                className="w-full h-48 object-cover rounded-lg border border-white/20 cursor-pointer hover:opacity-90"
-                title="클릭하여 확대 확인"
-              />
-              <span className="text-[10px] text-zinc-400 text-center">* 사진을 클릭하면 원본 크기로 확대 감상할 수 있습니다.</span>
-              <div className="flex gap-2">
-                <button onClick={() => handleApprovePhoto(true)} className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg shadow-[0_0_15px_rgba(5,150,105,0.5)] cursor-pointer">승인 (다음 단계)</button>
-                <button onClick={() => handleApprovePhoto(false)} className="flex-1 py-2 bg-red-800 hover:bg-red-700 text-white font-bold rounded-lg border border-red-500 cursor-pointer">재확인 요청</button>
+          {/* 제어 액션 3버튼 */}
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 w-full">
+            <button onClick={() => setPanicMode(true)} className="py-2 px-2.5 rounded-xl border border-emerald-900/60 bg-emerald-950/40 hover:bg-emerald-900/80 text-emerald-300 font-bold text-[11px] cursor-pointer text-center truncate">
+              화면 전환 (ESC)
+            </button>
+            <button onClick={() => setTestPreviewActive(!testPreviewActive)} className="py-2 px-2.5 rounded-xl border border-white/20 bg-white/5 hover:bg-white/10 text-zinc-300 font-bold text-[11px] cursor-pointer text-center truncate">
+              {testPreviewActive ? '✕ 시뮬 닫기' : '📱 수신 화면 미리보기'}
+            </button>
+            <button
+              onClick={handleToggleDispatch}
+              className={`col-span-2 sm:col-auto flex-1 py-2.5 px-4 rounded-xl font-black text-[11.5px] transition-all cursor-pointer shadow-md flex items-center justify-center gap-1.5 ${
+                isMissionActiveOnPartnerPhone
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.8)] animate-pulse'
+                  : 'bg-gradient-to-r from-rose-700 to-red-700 hover:from-rose-600 text-white border border-rose-500/50'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full shrink-0 ${isMissionActiveOnPartnerPhone ? 'bg-white' : 'bg-rose-300'}`} />
+              {isMissionActiveOnPartnerPhone ? '활성화 중 (클릭 시 즉시 회수)' : `[${editTitle.slice(0, 18)}...] 즉시 발동`}
+            </button>
+          </div>
+
+          {testPreviewActive && (
+            <div className="p-3.5 rounded-2xl bg-gradient-to-r from-rose-950/80 via-black to-slate-900 border border-rose-500/60 shadow-lg animate-fade-in">
+              <div className="flex items-center justify-between border-b border-rose-800/40 pb-1.5 mb-2">
+                <span className="text-[10.5px] font-black text-rose-300">수신 화면 시뮬레이션 (+{editPoints}P 보상)</span>
+                <span className="text-[9.5px] font-mono text-zinc-400">PREVIEW</span>
+              </div>
+              <h4 className="text-xs font-black text-white">{editTitle || '제목 없음'}</h4>
+              <span className="text-[10px] font-mono text-rose-400 block mb-2">📍 {editSpace || '장소 미지정'} · ⏳ {editTimeLimit}초</span>
+              <div className="p-2.5 bg-black/60 rounded-xl border border-white/10 space-y-1.5">
+                <p className="text-[11px] text-rose-100 leading-relaxed whitespace-pre-wrap">{editPartnerMission || '내용 없음'}</p>
+                <p className="text-[10.5px] text-zinc-400 leading-relaxed whitespace-pre-wrap border-t border-white/5 pt-1.5">{editLeaderGuide || ''}</p>
               </div>
             </div>
           )}
 
-          <div className="flex items-center gap-2 text-[10px] mt-1 border-t border-rose-900/40 pt-2">
-            <span className="text-zinc-400 font-mono">자동 만료 시간:</span>
-            <select
-              value={missionTtlHours}
-              onChange={e => setMissionTtlHours(Number(e.target.value))}
-              className="bg-black border border-rose-900/60 rounded px-1.5 py-0.5 text-rose-300 font-mono outline-none cursor-pointer"
+          {/* 주도권 탭 스위치 */}
+          <div className="grid grid-cols-2 gap-1.5 w-full">
+            <button
+              onClick={() => handleTabSwitch('primary')}
+              className={`py-2.5 px-2 rounded-xl font-black text-[11px] sm:text-xs transition-all cursor-pointer border text-center truncate ${
+                activeLeaderTab === 'primary'
+                  ? 'bg-rose-950 text-white border-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.35)]'
+                  : 'bg-[#101217] text-zinc-500 border-zinc-900 hover:text-zinc-300'
+              }`}
             >
-              <option value="1">1시간 후</option>
-              <option value="3">3시간 후</option>
-              <option value="6">6시간 후</option>
-              <option value="0">무제한</option>
-            </select>
+              🔥 {ownerName} 주도 · 수치팩 ({primaryCount}종)
+            </button>
+            <button
+              onClick={() => handleTabSwitch('secondary')}
+              className={`py-2.5 px-2 rounded-xl font-black text-[11px] sm:text-xs transition-all cursor-pointer border text-center truncate ${
+                activeLeaderTab === 'secondary'
+                  ? 'bg-fuchsia-950 text-white border-fuchsia-500 shadow-[0_0_15px_rgba(217,70,239,0.35)]'
+                  : 'bg-[#101217] text-zinc-500 border-zinc-900 hover:text-zinc-300'
+              }`}
+            >
+              👑 {targetName} 역전 · 주도팩 ({secondaryCount}종)
+            </button>
+          </div>
+
+          {/* 검색 + 태그 필터 바 */}
+          <div className="flex flex-col sm:flex-row gap-2 bg-[#0D1017] p-2.5 rounded-xl border border-white/5">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="🔍 미션 제목 · 장소 · 키워드 검색..."
+              className="sm:w-52 px-2.5 py-1.5 rounded-lg bg-black border border-white/10 text-[11px] text-white outline-none focus:border-rose-500 select-text"
+            />
+            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar flex-1">
+              {TAG_FILTERS.map((tg) => (
+                <button
+                  key={tg}
+                  type="button"
+                  onClick={() => setSelectedTag(tg)}
+                  className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer border ${
+                    selectedTag === tg
+                      ? 'bg-rose-600 border-rose-400 text-white'
+                      : 'bg-black/50 border-white/10 text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  #{tg}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 w-full box-border">
+            {/* 좌측: 미션 목록 */}
+            <div className="space-y-2 w-full min-w-0">
+              <div className="flex justify-between items-center px-1">
+                <span className="text-[10px] font-mono text-zinc-400 font-bold uppercase">
+                  목록 ({filteredMissions.length}개)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button onClick={handleResetToDefaultTemplates} className="text-[10px] text-amber-400 hover:text-white cursor-pointer underline font-bold">
+                    전체 복원
+                  </button>
+                  <button onClick={handleCreateNewMission} className="text-[10px] text-rose-400 hover:text-rose-300 font-bold cursor-pointer">
+                    + 새 미션
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 max-h-[260px] sm:max-h-[580px] overflow-y-auto hide-scrollbar w-full">
+                {filteredMissions.map(m => {
+                  const isSelected = selectedMissionId === m.id;
+                  const inCourse = courseQueue.some((c) => c.id === m.id);
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => {
+                        setSelectedMissionId(m.id);
+                        syncFormToMission(m.id, missions);
+                      }}
+                      className={`p-2.5 rounded-xl border transition-all cursor-pointer flex justify-between items-center w-full box-border ${
+                        isSelected
+                          ? 'bg-rose-950/60 border-rose-500 text-white shadow-md'
+                          : 'bg-[#0E1015] border-zinc-900 text-zinc-400 hover:border-zinc-700'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1 pr-1.5">
+                        <span className="font-bold text-xs truncate block">{m.title}</span>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[9.5px] font-mono text-zinc-500 truncate">{m.space || '장소 미정'}</span>
+                          <span className="text-[9px] font-mono text-amber-400 shrink-0">+{m.points || 35}P</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (inCourse) setCourseQueue((prev) => prev.filter((c) => c.id !== m.id));
+                            else if (courseQueue.length < 4) setCourseQueue((prev) => [...prev, { id: m.id, title: m.title }]);
+                            else alert('연속 코스는 최대 4개까지 담을 수 있습니다.');
+                          }}
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-bold cursor-pointer ${inCourse ? 'bg-amber-600 text-white' : 'bg-white/5 text-zinc-400 hover:text-white'}`}
+                          title="연속 코스에 추가/제거"
+                        >
+                          {inCourse ? '코스✓' : '+코스'}
+                        </button>
+                        <button onClick={(e) => { e.stopPropagation(); handleDuplicateMission(m); }} className="text-zinc-500 hover:text-white text-xs px-0.5 cursor-pointer" title="복제">📋</button>
+                        <button onClick={(e) => { e.stopPropagation(); handleDeleteMission(m.id); }} className="text-zinc-500 hover:text-red-400 text-xs px-0.5 cursor-pointer" title="삭제">✕</button>
+                      </div>
+                    </div>
+                  );
+                })}
+                {filteredMissions.length === 0 && (
+                  <div className="py-8 text-center text-zinc-500 text-[11px]">조건에 맞는 미션이 없습니다.</div>
+                )}
+              </div>
+            </div>
+
+            {/* 우측: 미션 상세 편집기 */}
+            <div className="md:col-span-2 bg-[#090A0E] border border-rose-950/80 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-2.5 w-full min-w-0 box-border overflow-hidden">
+              <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                <span className="text-[11px] font-black text-rose-400">
+                  선택된 미션 편집기 ({activeLeaderTab === 'primary' ? `${ownerName} 주도` : `${targetName} 역전`})
+                </span>
+                <button onClick={handleResetSingleMission} className="text-[10px] text-zinc-400 hover:text-amber-300 underline cursor-pointer">
+                  ↺ 기본값 복원
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-2.5 bg-rose-950/20 border border-rose-900/50 rounded-xl">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold text-rose-400">제한시간 (초)</span>
+                  <input type="number" value={editTimeLimit} onChange={e => setEditTimeLimit(Number(e.target.value))} className="px-2 py-1 bg-black border border-rose-500/50 text-white rounded font-mono font-bold text-right" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold text-amber-400">완료 보상 포인트</span>
+                  <input type="number" value={editPoints} onChange={e => setEditPoints(Number(e.target.value))} className="px-2 py-1 bg-black border border-amber-500/50 text-amber-300 rounded font-mono font-bold text-right" />
+                </div>
+                <div className="col-span-2 sm:col-span-1 flex flex-col justify-between gap-1">
+                  <span className="text-[10px] font-bold text-zinc-400">참고 이미지</span>
+                  <div className="flex items-center gap-1">
+                    {editImageUrl && <button onClick={() => setEditImageUrl('')} className="px-2 py-1 rounded bg-zinc-800 text-zinc-300 text-[10px] cursor-pointer">삭제</button>}
+                    <label className="flex-1 text-center bg-rose-900 hover:bg-rose-800 text-white px-2 py-1 rounded text-[10px] font-bold cursor-pointer">
+                      업로드 <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                    </label>
+                  </div>
+                </div>
+              </div>
+
+              {editImageUrl && <img src={editImageUrl} alt="가이드" className="h-24 w-auto object-cover rounded border border-rose-500/50 self-start" />}
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input type="text" placeholder="미션 제목..." value={editTitle} onChange={(e) => setEditTitle(e.target.value)} className="flex-1 px-3 py-2 rounded-xl bg-black border border-white/15 text-white text-xs font-bold outline-none focus:border-rose-500 select-text" />
+                <input type="text" placeholder="장소..." value={editSpace} onChange={(e) => setEditSpace(e.target.value)} className="sm:w-44 px-3 py-2 rounded-xl bg-black border border-white/15 text-white text-xs outline-none focus:border-rose-500 select-text" />
+              </div>
+
+              <input type="text" placeholder="태그 (쉼표 구분: 수치/고수위, 인증샷, 자세유지)" value={editTagsStr} onChange={(e) => setEditTagsStr(e.target.value)} className="w-full px-3 py-1.5 rounded-xl bg-black border border-white/10 text-[11px] text-rose-200 outline-none focus:border-rose-500 select-text" />
+
+              <div className="flex flex-col gap-1">
+                <label className="text-[10.5px] font-black text-rose-400 font-mono">
+                  {activeLeaderTab === 'primary' ? `🔥 [${ownerName} 주도 디렉팅]` : `👑 [${targetName} 주도 디렉팅]`}
+                </label>
+                <textarea rows={3} value={editLeaderGuide} onChange={(e) => setEditLeaderGuide(e.target.value)} className="w-full p-2.5 rounded-xl bg-black border border-white/15 text-zinc-100 text-xs leading-relaxed outline-none resize-y focus:border-rose-500 select-text" />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-[10.5px] font-black text-indigo-400 font-mono">
+                  {activeLeaderTab === 'primary' ? `🙇‍♀️ [${targetName} 직접 수행 미션]` : `🙇‍♂️ [${ownerName} 직접 수행 미션]`}
+                </label>
+                <textarea rows={3} value={editPartnerMission} onChange={(e) => setEditPartnerMission(e.target.value)} className="w-full p-2.5 rounded-xl bg-black border border-white/15 text-zinc-100 text-xs leading-relaxed outline-none resize-y focus:border-indigo-500 select-text" />
+              </div>
+
+              <div className="flex flex-col gap-2 p-3 bg-zinc-900/90 border border-zinc-700 rounded-xl">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-indigo-400 text-[11px]">단계별 수행 스텝</span>
+                  <button onClick={() => setEditSteps([...editSteps, { id: Date.now(), step_order: editSteps.length + 1, instruction: '', requires_photo_auth: true }])} className="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 font-bold text-[10px] cursor-pointer">
+                    + 스텝 추가
+                  </button>
+                </div>
+                {editSteps.map((step, idx) => (
+                  <div key={step.id || idx} className="flex flex-col gap-1.5 p-2.5 bg-black rounded-lg border border-white/10">
+                    <div className="flex justify-between items-center">
+                      <span className="text-rose-400 font-mono font-black text-[10.5px]">STEP {idx + 1}</span>
+                      <div className="flex items-center gap-3">
+                        <label className="flex items-center gap-1 text-[10px] text-amber-300 font-bold cursor-pointer">
+                          <input type="checkbox" checked={!!step.requires_photo_auth} onChange={e => { const ns = [...editSteps]; ns[idx].requires_photo_auth = e.target.checked; setEditSteps(ns); }} /> 사진 인증 필수
+                        </label>
+                        {editSteps.length > 1 && <button onClick={() => handleRemoveStep(idx)} className="text-[10px] text-zinc-500 hover:text-red-400 font-bold cursor-pointer">삭제 ✕</button>}
+                      </div>
+                    </div>
+                    <textarea rows={2} value={step.instruction} onChange={e => { const ns = [...editSteps]; ns[idx].instruction = e.target.value; setEditSteps(ns); }} className="bg-zinc-950/80 border border-zinc-800 rounded p-2 text-white outline-none resize-y text-[11px] select-text" />
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-col gap-1.5 p-3 bg-red-950/25 border border-red-900/60 rounded-xl">
+                <span className="font-bold text-red-400 text-[11px]">시간 초과 / 실패 시 수치 페널티</span>
+                <input type="text" placeholder="페널티 제목..." value={editPenalty.title} onChange={e => setEditPenalty({ ...editPenalty, title: e.target.value })} className="bg-black border border-red-900/80 px-2.5 py-1.5 text-white font-bold rounded outline-none text-[11px] select-text" />
+                <textarea rows={2} placeholder="페널티 상세..." value={editPenalty.description} onChange={e => setEditPenalty({ ...editPenalty, description: e.target.value })} className="bg-black border border-red-900/80 p-2 text-white rounded outline-none resize-y text-[11px] select-text" />
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-zinc-900 gap-2">
+                <span className="text-[9.5px] font-mono text-zinc-500">AES-256 E2EE</span>
+                <button onClick={handleSaveMission} className="px-5 py-2.5 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 text-white font-black text-xs rounded-xl shadow-md active:scale-95 transition-all cursor-pointer">
+                  수정사항 암호화 저장 💾
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-TAB 2: 스크래치 복권 발사기 & 연속 미션 코스 · 예약 발동        */}
+      {/* ================================================================= */}
+      {subSection === 'course' && (
+        <div className="space-y-4 animate-fade-in">
+          {/* 1) 스크래치 복권 카드 발사기 */}
+          <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-950/35 via-black to-rose-950/30 border border-amber-500/40 space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div>
+                <h4 className="text-[13.5px] font-black text-amber-300">🎟️ 스크래치 복권 미션 카드 (손가락 긁기)</h4>
+                <p className="text-[10.5px] text-zinc-400 mt-0.5">발사하면 {targetName} 화면에 금박 스크래치 복권이 팝업되어 직접 문질러야 내용이 공개됩니다.</p>
+              </div>
+              {activeScratch?.active && (
+                <button onClick={handleClearScratch} className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-black text-[11px] cursor-pointer shrink-0">
+                  발사 중 회수 ✕
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {SCRATCH_CARD_PRESETS.map((sc) => (
+                <div key={sc.id} className="p-3 rounded-xl bg-black/55 border border-white/10 flex flex-col justify-between gap-2">
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[10px] font-black text-amber-300">{sc.badge}</span>
+                      <span className="text-[10px] font-mono text-emerald-400">+{sc.rewardPoints}P</span>
+                    </div>
+                    <div className="text-[12px] font-black text-white mt-0.5">{sc.title}</div>
+                    <p className="text-[10.5px] text-zinc-400 mt-1 leading-snug break-keep">{sc.body}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchScratchPreset(sc)}
+                    className="w-full py-1.5 rounded-lg bg-gradient-to-r from-amber-600 to-rose-600 hover:brightness-110 text-white font-black text-[11px] cursor-pointer"
+                  >
+                    🎟️ 이 카드로 즉시 발사
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {/* 커스텀 스크래치 카드 직접 작성 */}
+            <div className="p-3 rounded-xl bg-black/60 border border-amber-500/30 space-y-2">
+              <span className="text-[11px] font-black text-amber-200 block">직접 작성해서 스크래치 카드 발사</span>
+              <div className="flex gap-2">
+                <input type="text" value={customScratchTitle} onChange={(e) => setCustomScratchTitle(e.target.value)} placeholder="카드 제목 (예: 오늘 밤 특급 수치 지령)" className="flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none select-text" />
+                <input type="number" value={customScratchPts} onChange={(e) => setCustomScratchPts(Number(e.target.value))} className="w-20 px-2 py-1.5 rounded-lg bg-zinc-950 border border-amber-500/40 text-amber-300 font-mono text-right text-[11.5px]" />
+              </div>
+              <textarea rows={2} value={customScratchBody} onChange={(e) => setCustomScratchBody(e.target.value)} placeholder="긁었을 때 나타날 적나라한 미션/보상 내용을 입력하세요..." className="w-full p-2.5 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none resize-none select-text" />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!customScratchTitle.trim() || !customScratchBody.trim()) return alert('제목과 내용을 모두 입력하세요.');
+                  handleLaunchScratchPreset({ badge: '🔞 커스텀 스크래치', title: customScratchTitle.trim(), body: customScratchBody.trim(), rewardPoints: Number(customScratchPts) || 40 });
+                  setCustomScratchTitle(''); setCustomScratchBody('');
+                }}
+                className="w-full py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-black text-[11.5px] cursor-pointer"
+              >
+                🎟️ 커스텀 스크래치 발사
+              </button>
+            </div>
+          </div>
+
+          {/* 2) 연속 미션 코스(시퀀서) & 예약 발동 */}
+          <div className="p-4 rounded-2xl bg-slate-950/70 border border-rose-500/35 space-y-3">
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div>
+                <h4 className="text-[13.5px] font-black text-rose-300">⛓️ 연속 미션 코스(시퀀서) &amp; 예약 발동</h4>
+                <p className="text-[10.5px] text-zinc-400 mt-0.5">미션 목록에서 [+코스]를 눌러 2~4개를 순서대로 담으세요. 앞 미션 승인 후 지정 간격 뒤 다음 미션이 자동 발동됩니다.</p>
+              </div>
+              {courseState?.active && (
+                <button onClick={handleStopCourse} className="px-3 py-1.5 rounded-lg bg-amber-700 text-white font-black text-[11px] cursor-pointer shrink-0">
+                  코스 중지
+                </button>
+              )}
+            </div>
+
+            {courseQueue.length === 0 ? (
+              <div className="py-6 text-center text-zinc-500 text-[11.5px] border border-dashed border-white/10 rounded-xl">
+                [미션·수치팩] 탭에서 원하는 미션 우측의 <b>[+코스]</b> 버튼을 눌러 순서대로 담아주세요.
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                {courseQueue.map((c, idx) => (
+                  <div key={`${c.id}_${idx}`} className="px-3 py-2 rounded-xl bg-black/60 border border-rose-500/30 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-5 h-5 rounded-full bg-rose-600 text-white font-mono font-black text-[10px] flex items-center justify-center shrink-0">{idx + 1}</span>
+                      <span className="text-[12px] font-bold text-white truncate">{c.title}</span>
+                    </div>
+                    <button onClick={() => setCourseQueue((prev) => prev.filter((_, i) => i !== idx))} className="text-zinc-400 hover:text-rose-400 cursor-pointer">✕</button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div className="flex flex-col gap-1">
+                <label className="text-[10.5px] font-bold text-zinc-300">단계 간 자동 대기 시간 (분)</label>
+                <input type="number" min={0} max={10} value={courseIntervalMin} onChange={(e) => setCourseIntervalMin(Number(e.target.value))} className="px-3 py-2 rounded-xl bg-black border border-white/15 text-white font-mono text-[12px]" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[10.5px] font-bold text-zinc-300">예약 시작 시각 (비워두면 즉시 시작)</label>
+                <input type="datetime-local" value={scheduledAt} onChange={(e) => setScheduledAt(e.target.value)} className="px-3 py-2 rounded-xl bg-black border border-white/15 text-white font-mono text-[11.5px]" />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleStartCourse}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-700 hover:brightness-110 text-white font-black text-[12px] cursor-pointer"
+            >
+              {scheduledAt ? '⏰ 예약 코스 등록하기' : '🔥 연속 코스 지금 시작하기'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-TAB 3: 포인트 · 커스텀 소원권(쿠폰) 지갑 관리                  */}
+      {/* ================================================================= */}
+      {subSection === 'wallet' && (
+        <div className="space-y-4 animate-fade-in">
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/40 via-black to-rose-950/40 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <span className="text-[10px] font-mono text-amber-400 font-black uppercase">REWARD WALLET</span>
+              <div className="text-[22px] font-mono font-black text-white mt-0.5">
+                💎 {wallet.points} P <span className="text-[12px] text-rose-300 font-sans ml-2">🔥 {wallet.streak}연승 (최고 {wallet.bestStreak})</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[20, 50, -30].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => handleAdjustPoints(d)}
+                  className={`px-3 py-1.5 rounded-lg font-mono font-black text-[11px] cursor-pointer ${d > 0 ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-rose-800 hover:bg-rose-700 text-white'}`}
+                >
+                  {d > 0 ? `+${d}P 지급` : `${d}P 차감`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 상대방 쿠폰 사용 요청 승인함 */}
+          {pendingRedemptions.length > 0 && (
+            <div className="p-3.5 rounded-2xl bg-emerald-950/30 border border-emerald-500/50 space-y-2">
+              <span className="text-[11.5px] font-black text-emerald-300 block">🎁 {targetName} 쿠폰 사용 요청 ({pendingRedemptions.length}건)</span>
+              {pendingRedemptions.map((r) => (
+                <div key={r.id} className="p-2.5 rounded-xl bg-black/60 border border-white/10 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[12px] font-black text-white">{r.couponTitle} (-{r.cost}P)</div>
+                    {r.note && <div className="text-[10.5px] text-emerald-200">"{r.note}"</div>}
+                  </div>
+                  <div className="flex gap-1.5 shrink-0">
+                    <button onClick={() => handleResolveRedemption(r.id, 'approved')} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-black text-[10.5px] cursor-pointer">이행 확정</button>
+                    <button onClick={() => handleResolveRedemption(r.id, 'rejected')} className="px-2.5 py-1 rounded-lg bg-zinc-700 text-zinc-200 font-bold text-[10.5px] cursor-pointer">반려</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 커스텀 소원권 쿠폰 발행 */}
+          <div className="p-4 rounded-2xl bg-black/50 border border-white/10 space-y-2.5">
+            <span className="text-[12px] font-black text-amber-300 block">🎟️ 새 커스텀 쿠폰 / 소원권 발행</span>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input type="text" value={newCouponTitle} onChange={(e) => setNewCouponTitle(e.target.value)} placeholder="쿠폰 이름 (예: 거절 불가 체위 지정권)" className="sm:col-span-2 px-3 py-2 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none select-text" />
+              <input type="number" value={newCouponCost} onChange={(e) => setNewCouponCost(Number(e.target.value))} placeholder="필요 포인트" className="px-3 py-2 rounded-lg bg-zinc-950 border border-amber-500/40 text-amber-300 font-mono text-right text-[11.5px]" />
+            </div>
+            <div className="flex gap-2">
+              <input type="text" value={newCouponDesc} onChange={(e) => setNewCouponDesc(e.target.value)} placeholder="사용 조건 / 설명..." className="flex-1 px-3 py-2 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none select-text" />
+              <button onClick={handleAddCoupon} className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-black text-[11.5px] cursor-pointer shrink-0">발행</button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+              {(wallet.coupons || []).map((cp) => (
+                <div key={cp.id} className="p-3 rounded-xl bg-zinc-950/90 border border-white/10 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-black text-amber-300">{cp.badge || '🎟️'}</span>
+                      <span className="text-[12px] font-black text-white truncate">{cp.title}</span>
+                    </div>
+                    <p className="text-[10.5px] text-zinc-400 mt-0.5 break-keep">{cp.desc}</p>
+                    <span className="text-[10px] font-mono font-black text-emerald-400 mt-1 block">{cp.cost} P</span>
+                  </div>
+                  <button onClick={() => handleDeleteCoupon(cp.id)} className="text-zinc-500 hover:text-rose-400 text-xs cursor-pointer">✕</button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* SUB-TAB 4: 미션 누적 기록장 & 스트릭 통계                          */}
+      {/* ================================================================= */}
+      {subSection === 'history' && (
+        <div className="space-y-3 animate-fade-in">
+          <div className="grid grid-cols-3 gap-2">
+            <div className="p-3 rounded-xl bg-black/50 border border-emerald-500/30 text-center">
+              <span className="text-[10px] text-zinc-400 block">성공률</span>
+              <span className="text-[18px] font-mono font-black text-emerald-400">
+                {wallet.totalCompleted + wallet.totalFailed > 0
+                  ? `${Math.round((wallet.totalCompleted / (wallet.totalCompleted + wallet.totalFailed)) * 100)}%`
+                  : '-'}
+              </span>
+            </div>
+            <div className="p-3 rounded-xl bg-black/50 border border-rose-500/30 text-center">
+              <span className="text-[10px] text-zinc-400 block">현재 연승</span>
+              <span className="text-[18px] font-mono font-black text-rose-400">🔥 {wallet.streak}</span>
+            </div>
+            <div className="p-3 rounded-xl bg-black/50 border border-amber-500/30 text-center">
+              <span className="text-[10px] text-zinc-400 block">최고 스트릭</span>
+              <span className="text-[18px] font-mono font-black text-amber-300">👑 {wallet.bestStreak}</span>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-white/10 bg-black/40 divide-y divide-white/5 max-h-[340px] overflow-y-auto hide-scrollbar">
+            {historyList.length === 0 ? (
+              <div className="py-10 text-center text-zinc-500 text-[11.5px]">아직 기록된 미션 이력이 없습니다.</div>
+            ) : (
+              historyList.map((h) => (
+                <div key={h.id} className="p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black ${
+                        h.status === 'completed' ? 'bg-emerald-500/20 text-emerald-300' : h.status === 'skipped' ? 'bg-amber-500/20 text-amber-300' : 'bg-rose-500/20 text-rose-300'
+                      }`}>
+                        {h.status === 'completed' ? '성공' : h.status === 'skipped' ? '면제스킵' : '실패'}
+                      </span>
+                      <span className="text-[12px] font-bold text-white truncate">{h.title}</span>
+                    </div>
+                    <span className="text-[10px] font-mono text-zinc-500">
+                      {h.ts ? new Date(h.ts).toLocaleString('ko-KR') : ''} {h.space ? `· ${h.space}` : ''}
+                    </span>
+                  </div>
+                  <span className={`text-[11px] font-mono font-black shrink-0 ${h.pointsDelta >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {h.pointsDelta >= 0 ? `+${h.pointsDelta}P` : `${h.pointsDelta}P`}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
         </div>
       )}
@@ -828,329 +2043,6 @@ export default function PresetManager() {
           </div>
         </div>
       )}
-
-      {testPreviewActive && (
-        <div className="mb-4 p-3.5 rounded-2xl bg-gradient-to-r from-rose-950/80 via-black to-slate-900 border border-rose-500/60 shadow-lg animate-fade-in box-border">
-          <div className="flex items-center justify-between border-b border-rose-800/40 pb-1.5 mb-2">
-            <span className="text-[10.5px] font-black text-rose-300 flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
-              실제 휴대폰 수신 화면 시뮬레이션 ({activeLeaderTab === 'primary' ? `${ownerName} 주도` : `${targetName} 주도`})
-            </span>
-            <span className="text-[9.5px] font-mono text-zinc-400">PREVIEW</span>
-          </div>
-          <h4 className="text-xs font-black text-white truncate">{editTitle || '제목 없음'}</h4>
-          <span className="text-[10px] font-mono text-rose-400 block mb-2">{editSpace || '장소 미지정'}</span>
-          <div className="p-2.5 bg-black/60 rounded-xl border border-white/10 space-y-1.5">
-            <div>
-              <span className="text-[10px] font-bold text-rose-400 block">
-                {activeLeaderTab === 'primary' ? `🔥 ${ownerName} 메인 안내:` : `👑 ${targetName} 메인 안내:`}
-              </span>
-              <p className="text-[11px] text-zinc-200 leading-relaxed whitespace-pre-wrap">{editLeaderGuide || '내용 없음'}</p>
-            </div>
-            <div className="pt-1.5 border-t border-white/5">
-              <span className="text-[10px] font-bold text-indigo-400 block">
-                {activeLeaderTab === 'primary' ? `🙇‍♀️ ${targetName} 보조 안내:` : `🙇‍♂️ ${ownerName} 보조 안내:`}
-              </span>
-              <p className="text-[11px] text-zinc-300 leading-relaxed whitespace-pre-wrap">{editPartnerMission || '내용 없음'}</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 타입 주체 탭 스위치 */}
-      <div className="grid grid-cols-2 gap-1.5 mb-3 w-full">
-        <button
-          onClick={() => handleTabSwitch('primary')}
-          className={`py-2.5 px-2 rounded-xl font-black text-[11px] sm:text-xs transition-all cursor-pointer border text-center truncate ${
-            activeLeaderTab === 'primary'
-              ? 'bg-rose-950 text-white border-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.35)]'
-              : 'bg-[#101217] text-zinc-500 border-zinc-900 hover:text-zinc-300'
-          }`}
-        >
-          🔥 {ownerName} 프리셋 A (10종)
-        </button>
-
-        <button
-          onClick={() => handleTabSwitch('secondary')}
-          className={`py-2.5 px-2 rounded-xl font-black text-[11px] sm:text-xs transition-all cursor-pointer border text-center truncate ${
-            activeLeaderTab === 'secondary'
-              ? 'bg-fuchsia-950 text-white border-fuchsia-500 shadow-[0_0_15px_rgba(217,70,239,0.35)]'
-              : 'bg-[#101217] text-zinc-500 border-zinc-900 hover:text-zinc-300'
-          }`}
-        >
-          👑 {targetName} 프리셋 A (10종)
-        </button>
-      </div>
-
-      {/* 번호 빠른 점프 바 */}
-      <div className="w-full bg-[#0D1017] p-2 rounded-xl border border-white/5 mb-3 flex items-center justify-between gap-1 overflow-x-auto hide-scrollbar">
-        <span className="text-[10px] font-mono text-zinc-500 font-bold shrink-0 ml-1">QUICK JUMP:</span>
-        <div className="flex gap-1.5 shrink-0">
-          {filteredMissions.map((m, idx) => (
-            <button
-              key={m.id}
-              onClick={() => {
-                setSelectedMissionId(m.id);
-                syncFormToMission(m.id, missions);
-              }}
-              className={`w-8 h-8 rounded-lg font-mono font-black text-xs flex items-center justify-center transition-all cursor-pointer ${
-                selectedMissionId === m.id
-                  ? 'bg-rose-600 text-white shadow-md scale-105 border border-rose-400'
-                  : 'bg-black/60 text-zinc-400 border border-white/5 hover:text-white'
-              }`}
-            >
-              #{idx + 1}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 w-full box-border">
-        {/* 좌측: 미션 목록 */}
-        <div className="space-y-2 w-full min-w-0">
-          <div className="flex justify-between items-center px-1">
-            <span className="text-[10px] font-mono text-zinc-400 font-bold uppercase">
-              프리셋 목록 ({filteredMissions.length}개)
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleResetToDefaultTemplates}
-                className="text-[10px] text-amber-400 hover:text-white cursor-pointer underline font-bold"
-                title="기본 20종 프리셋 복원"
-              >
-                20종 복원
-              </button>
-              <button
-                onClick={handleCreateNewMission}
-                className="text-[10px] text-rose-400 hover:text-rose-300 font-bold cursor-pointer"
-              >
-                + 새 항목 추가
-              </button>
-            </div>
-          </div>
-
-          <div className="space-y-1.5 max-h-[240px] sm:max-h-[540px] overflow-y-auto hide-scrollbar w-full">
-            {filteredMissions.map(m => {
-              const isSelected = selectedMissionId === m.id;
-              return (
-                <div
-                  key={m.id}
-                  onClick={() => {
-                    setSelectedMissionId(m.id);
-                    syncFormToMission(m.id, missions);
-                  }}
-                  className={`p-2.5 rounded-xl border transition-all cursor-pointer flex justify-between items-center w-full box-border ${
-                    isSelected
-                      ? 'bg-rose-950/60 border-rose-500 text-white shadow-md'
-                      : 'bg-[#0E1015] border-zinc-900 text-zinc-400 hover:border-zinc-800'
-                  }`}
-                >
-                  <div className="min-w-0 flex-1 pr-1.5">
-                    <span className="font-bold text-xs truncate block">{m.title}</span>
-                    <span className="text-[9.5px] font-mono text-zinc-500 truncate block">{m.space || '장소 미정'}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleDuplicateMission(m); }}
-                      className="text-zinc-500 hover:text-white text-xs px-1 cursor-pointer"
-                      title="항목 복제"
-                    >
-                      📋
-                    </button>
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleDeleteMission(m.id); }}
-                      className="text-zinc-500 hover:text-red-400 text-xs px-1 cursor-pointer"
-                      title="삭제"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 우측: 전 항목 실시간 커스텀 편집기 */}
-        <div className="md:col-span-2 bg-[#090A0E] border border-rose-950/80 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-2.5 w-full min-w-0 box-border overflow-hidden">
-          <div className="flex items-center justify-between border-b border-white/10 pb-2">
-            <span className="text-[11px] font-black text-rose-400">
-              선택된 프리셋 편집기 ({activeLeaderTab === 'primary' ? `${ownerName} 주도` : `${targetName} 주도`})
-            </span>
-            <button
-              onClick={handleResetSingleMission}
-              className="text-[10px] text-zinc-400 hover:text-amber-300 underline cursor-pointer"
-            >
-              ↺ 기본값 복원
-            </button>
-          </div>
-
-          <div className="flex flex-col gap-2 p-3 bg-rose-950/20 border border-rose-900/50 rounded-xl w-full box-border">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-rose-400 text-[11px]">참고 이미지 (선택)</span>
-              <div className="flex items-center gap-1.5">
-                {editImageUrl && (
-                  <button
-                    onClick={() => setEditImageUrl('')}
-                    className="px-2 py-1 rounded bg-zinc-800 text-zinc-300 text-[10px] cursor-pointer"
-                  >
-                    사진 삭제
-                  </button>
-                )}
-                <label className="bg-rose-900 hover:bg-rose-800 text-white px-2.5 py-1 rounded text-[10px] font-bold cursor-pointer">
-                  이미지 업로드 <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
-                </label>
-              </div>
-            </div>
-            {editImageUrl && (
-              <img src={editImageUrl} alt="가이드" className="h-28 w-auto object-cover rounded border border-rose-500/50" />
-            )}
-
-            <div className="flex items-center justify-between mt-1 pt-2 border-t border-rose-900/30">
-              <span className="font-bold text-rose-400 text-[11px]">제한시간 설정 (초)</span>
-              <input
-                type="number"
-                value={editTimeLimit}
-                onChange={e => setEditTimeLimit(Number(e.target.value))}
-                className="w-24 px-2.5 py-1 bg-black border border-rose-500 text-white rounded outline-none text-right font-mono font-bold"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2 w-full min-w-0 box-border mt-1">
-            <input
-              type="text"
-              placeholder="제목 입력..."
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              className="w-full flex-1 min-w-0 px-3 py-2 rounded-xl bg-black border border-white/15 text-white text-xs font-bold outline-none focus:border-rose-500 box-border"
-            />
-            <input
-              type="text"
-              placeholder="장소 설정..."
-              value={editSpace}
-              onChange={(e) => setEditSpace(e.target.value)}
-              className="w-full sm:w-48 shrink-0 min-w-0 px-3 py-2 rounded-xl bg-black border border-white/15 text-white text-xs outline-none focus:border-rose-500 box-border"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1 w-full min-w-0">
-            <label className="text-[10.5px] font-black text-rose-400 font-mono tracking-tight">
-              {activeLeaderTab === 'primary'
-                ? `🔥 [${ownerName} 메인 항목] 메인 내용`
-                : `👑 [${targetName} 메인 항목] 메인 내용`}
-            </label>
-            <textarea
-              rows={4}
-              placeholder="메인 안내 내용을 입력하세요..."
-              value={editLeaderGuide}
-              onChange={(e) => setEditLeaderGuide(e.target.value)}
-              className="w-full min-w-0 p-2.5 rounded-xl bg-black border border-white/15 text-zinc-100 text-xs leading-relaxed outline-none resize-y focus:border-rose-500 box-border"
-            />
-          </div>
-
-          <div className="flex flex-col gap-1 w-full min-w-0">
-            <label className="text-[10.5px] font-black text-indigo-400 font-mono tracking-tight">
-              {activeLeaderTab === 'primary'
-                ? `🙇‍♀️ [${targetName} 보조 항목] 보조 내용`
-                : `🙇‍♂️ [${ownerName} 보조 항목] 보조 내용`}
-            </label>
-            <textarea
-              rows={4}
-              placeholder="보조 안내 내용을 입력하세요..."
-              value={editPartnerMission}
-              onChange={(e) => setEditPartnerMission(e.target.value)}
-              className="w-full min-w-0 p-2.5 rounded-xl bg-black border border-white/15 text-zinc-100 text-xs leading-relaxed outline-none resize-y focus:border-indigo-500 box-border"
-            />
-          </div>
-
-          <div className="flex flex-col gap-2 p-3 bg-zinc-900/90 border border-zinc-700 rounded-xl w-full box-border mt-1">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-indigo-400 text-[11px]">단계별 체크 항목 (수정/추가/삭제)</span>
-              <button
-                onClick={() => setEditSteps([...editSteps, { id: Date.now(), step_order: editSteps.length + 1, instruction: '', requires_photo_auth: true }])}
-                className="px-2.5 py-1 rounded-lg bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white font-bold text-[10px] cursor-pointer transition-colors"
-              >
-                + 스텝 추가
-              </button>
-            </div>
-
-            {editSteps.map((step, idx) => (
-              <div key={step.id || idx} className="flex flex-col gap-1.5 p-2.5 bg-black rounded-lg border border-white/10">
-                <div className="flex justify-between items-center">
-                  <span className="text-rose-400 font-mono font-black text-[10.5px]">STEP {idx + 1}</span>
-                  <div className="flex items-center gap-3">
-                    <label className="flex items-center gap-1 text-[10px] text-amber-300 font-bold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={!!step.requires_photo_auth}
-                        onChange={e => {
-                          const newSteps = [...editSteps];
-                          newSteps[idx].requires_photo_auth = e.target.checked;
-                          setEditSteps(newSteps);
-                        }}
-                      /> 사진 첨부 필수
-                    </label>
-                    {editSteps.length > 1 && (
-                      <button
-                        onClick={() => handleRemoveStep(idx)}
-                        className="text-[10px] text-zinc-500 hover:text-red-400 font-bold cursor-pointer"
-                      >
-                        삭제 ✕
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <textarea
-                  rows={2}
-                  value={step.instruction}
-                  placeholder="이 단계의 안내 문구를 입력하세요..."
-                  onChange={e => {
-                    const newSteps = [...editSteps];
-                    newSteps[idx].instruction = e.target.value;
-                    setEditSteps(newSteps);
-                  }}
-                  className="bg-zinc-950/80 border border-zinc-800 focus:border-indigo-500 rounded p-2 text-white outline-none resize-y text-[11px]"
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-1.5 p-3 bg-red-950/25 border border-red-900/60 rounded-xl w-full box-border mt-1">
-            <span className="font-bold text-red-400 text-[11px]">시간 초과 시 추가 안내 문구</span>
-            <input
-              type="text"
-              placeholder="안내 제목 입력..."
-              value={editPenalty.title}
-              onChange={e => setEditPenalty({ ...editPenalty, title: e.target.value })}
-              className="bg-black border border-red-900/80 focus:border-red-500 px-2.5 py-1.5 text-white font-bold rounded outline-none text-[11px]"
-            />
-            <textarea
-              rows={2}
-              placeholder="상세 내용 입력..."
-              value={editPenalty.description}
-              onChange={e => setEditPenalty({ ...editPenalty, description: e.target.value })}
-              className="bg-black border border-red-900/80 focus:border-red-500 px-2.5 py-1.5 text-white rounded outline-none resize-y text-[11px]"
-            />
-          </div>
-
-          <div className="flex items-center justify-between pt-2.5 border-t border-zinc-900 w-full mt-2 gap-2">
-            <span className="text-[9.5px] font-mono text-zinc-500 truncate">
-              AES-256 E2EE · SYSTEM CONSOLE
-            </span>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={handleSaveMission}
-                className="px-5 py-2.5 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 text-white font-black text-xs rounded-xl shadow-md active:scale-95 transition-all cursor-pointer"
-              >
-                수정사항 암호화 저장 💾
-              </button>
-            </div>
-          </div>
-        </div>
-
-      </div>
     </div>
   );
 }
