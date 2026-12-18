@@ -9,11 +9,13 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   ArrowLeft,
   Check,
+  Copy,
   Heart,
   Image as ImageIcon,
   MessageCircle,
   Moon,
   Plus,
+  Send,
   Shield,
   Sparkles,
   Sun,
@@ -36,12 +38,22 @@ const LOUNGE_STORAGE_PREFIX = 'haesung_lounge_v2_state_';
 const LOUNGE_TABLE = 'haesung_lounge_items';
 const LOUNGE_RT_PREFIX = 'haesung_lounge_live_v2_';
 
-const BOOP_PRESETS = [
+const STUDENT_BOOP_PRESETS = [
   { id: 'cheer', label: '응원 찌르기', msg: '오늘도 화이팅! 힘내라고 찔렀어요' },
   { id: 'pray', label: '기도 불꽃', msg: '지금 잠깐 네 생각나서 축복 기도 보냈어' },
-  { id: 'snack', label: '야식 콜?', msg: '지금 출출한데 야식 뭐 먹을지 수다방에서 얘기하자' },
-  { id: 'study', label: '같이 공부', msg: '뽀모도로방 켜놨어! 25분만 같이 집중하자' }
+  { id: 'snack', label: '야식·떡볶이 콜?', msg: '출출한데 야자 끝나고 수다방에서 얘기하자' },
+  { id: 'study', label: '25분 같이 공부', msg: '뽀모도로 공부방 켜놨어! 25분만 같이 집중하자' }
 ];
+
+const YOUTH_BLESS_PRESETS = [
+  { id: 'pray', label: '짧은 중보', msg: '오늘 하루 평안하고 지혜롭길 잠깐 기도했어요.' },
+  { id: 'work', label: '퇴근길 응원', msg: '오늘도 일터·학교에서 정말 수고 많으셨어요.' },
+  { id: 'coffee', label: '주일 커피 한 잔', msg: '이번 주일 예배 끝나고 잠깐 커피 한 잔 해요!' },
+  { id: 'word', label: '말씀 힘내세요', msg: '세상의 속도에 흔들리지 않는 한 주 되시길 응원합니다.' }
+];
+
+const YOUTH_STATUS_CHIPS = ['퇴근길 찬양', '야근·집중중', '카페 QT', '취준·이직준비', '잠시 휴식중'];
+const STUDENT_STATUS_CHIPS = ['시험 벼락치기 중', '야자 끝! 찬양중', '수행평가 살려줘', '기도 필요해요'];
 
 function getInitialDataForDept(dept) {
   const isYouth = dept === 'youth';
@@ -311,6 +323,8 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
   const [compPhotoUrl, setCompPhotoUrl] = useState('');
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [postCommentMap, setPostCommentMap] = useState({});
+  const [dropReflection, setDropReflection] = useState('');
+  const [activeDropIdx, setActiveDropIdx] = useState(0);
   const [toast, setToast] = useState('');
 
   const rtChannelRef = useRef(null);
@@ -396,7 +410,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
     })
       .on('broadcast', { event: 'lounge_boop' }, ({ payload }) => {
         if (payload?.to === userName) {
-          notify(`[찌르기] ${payload.from}님: "${payload.msg}"`);
+          notify(`[${dept === "youth" ? "응원·중보" : "찌르기"}] ${payload.from}님: "${payload.msg}"`);
         }
       })
       .on('broadcast', { event: 'lounge_danmaku' }, ({ payload }) => {
@@ -449,7 +463,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
       });
     } catch (_) {}
     setPokeTarget(null);
-    notify(`${targetName}님에게 찌르기를 보냈어요!`);
+    notify(dept === 'youth' ? `${targetName}님께 짧은 응원·중보를 보냈습니다.` : `${targetName}님에게 찌르기를 보냈어요!`);
   };
 
   const handleSendDanmaku = (payload) => {
@@ -463,14 +477,54 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
     } catch (_) {}
   };
 
+  useEffect(() => {
+    setCompTag(dept === 'youth' ? '일상·직장' : '일상·학교');
+    setActiveDropIdx(0);
+  }, [dept]);
+
+  const handleQuickStatusChip = (chipText) => {
+    const next = myStatusNote === chipText ? '' : chipText;
+    setMyStatusNote(next);
+    localStorage.setItem('lounge_my_status_note', next);
+    try {
+      rtChannelRef.current?.track({ name: userName, note: next, online: true, joinedAt: Date.now() });
+    } catch (_) {}
+    notify(next ? `오늘의 상태: "${next}"` : '상태 표시를 비웠어요.');
+  };
+
+  const handleShareDropReflection = (drop) => {
+    const txt = dropReflection.trim();
+    if (!txt) return notify('오늘 말씀에 대한 한 줄 적용을 적어주세요.');
+    commitDeptData((prev) => ({
+      ...prev,
+      posts: [
+        {
+          id: `pt_dr_${Date.now()}`,
+          type: 'feed',
+          author: userName,
+          tag: `말씀적용 · ${drop?.ref || '묵상'}`,
+          text: txt,
+          mediaUrl: '',
+          youtubeUrl: '',
+          likes: [userName],
+          comments: [],
+          createdAt: '방금 전'
+        },
+        ...(prev.posts || [])
+      ]
+    }));
+    setDropReflection('');
+    notify('말씀 한 줄 적용이 2030 라운지 피드에 공유되었습니다.');
+  };
+
   const handleWorshipCheckIn = () => {
     const already = (deptData.checkins || []).includes(userName);
-    if (already) return notify('오늘 예배 · 아지트 체크인을 이미 완료했어요!');
+    if (already) return notify(dept === 'youth' ? '오늘 주일·라운지 체크인을 이미 완료했습니다.' : '오늘 출석 도장을 이미 찍었어요!');
     commitDeptData((prev) => ({
       ...prev,
       checkins: [...(prev.checkins || []), userName]
     }));
-    notify('예배 체크인 완료! 스쿼드 불꽃이 밝아졌어요.');
+    notify(dept === 'youth' ? '주일 체크인 완료! 평안한 한 주 되세요.' : '출석 도장 완료! 우리 반 스쿼드 불꽃이 밝아졌어요.');
   };
 
   const handlePublishComposer = (e) => {
@@ -596,7 +650,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                학생부
+                학생부 1419
               </button>
               <button
                 type="button"
@@ -609,7 +663,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                     : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                청년부
+                청년부 2030
               </button>
             </div>
           </div>
@@ -642,15 +696,23 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
           </div>
         </div>
 
-        {/* 서브 탭 + 예배 체크인 + 올리기 */}
+        {/* 서브 탭 + 예배 체크인 + 올리기 (학생부 1419 vs 청년부 2030 세대별 맞춤 언어) */}
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1 overflow-x-auto no-sb text-[12px] font-black">
-            {[
-              { id: 'lounge', label: '라운지 홈' },
-              { id: 'agit', label: '2AM 기도·아지트' },
-              { id: 'conti', label: '워십잼·콘티' },
-              { id: 'reels', label: '릴스·피드' }
-            ].map((tb) => (
+            {(isYouth
+              ? [
+                  { id: 'lounge', label: '2030 라운지' },
+                  { id: 'agit', label: '2AM 촛불기도' },
+                  { id: 'conti', label: '워십세션·콘티' },
+                  { id: 'reels', label: '매거진·피드' }
+                ]
+              : [
+                  { id: 'lounge', label: '아지트 홈' },
+                  { id: 'agit', label: '공부방·밤기도' },
+                  { id: 'conti', label: '워십잼·콘티' },
+                  { id: 'reels', label: '릴스·스토리' }
+                ]
+            ).map((tb) => (
               <button
                 key={tb.id}
                 type="button"
@@ -658,7 +720,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                 className={`h-8 px-3 rounded-full cursor-pointer whitespace-nowrap transition-colors ${
                   mainTab === tb.id
                     ? isYouth
-                      ? 'bg-slate-900 dark:bg-amber-400 text-white dark:text-black'
+                      ? 'bg-slate-950 dark:bg-amber-400 text-white dark:text-black'
                       : 'bg-indigo-600 text-white'
                     : darkLocal
                     ? 'bg-white/[0.05] text-slate-400 hover:text-white'
@@ -674,7 +736,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
             <button
               type="button"
               onClick={handleWorshipCheckIn}
-              className={`h-8 px-3 rounded-full border text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${
+              className={`h-8 px-3 rounded-full border text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                 myCheckedIn
                   ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-600 dark:text-emerald-300'
                   : darkLocal
@@ -683,18 +745,18 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
               }`}
             >
               <Check className="w-3.5 h-3.5" />
-              <span>{myCheckedIn ? '체크인 완료' : '예배 체크인'}</span>
+              <span>{myCheckedIn ? (isYouth ? '체크인 완료' : '출석 완료') : isYouth ? '주일 체크인' : '출석 도장'}</span>
             </button>
             <button
               type="button"
               onClick={() => { setComposerType(mainTab === 'reels' ? 'reels' : 'feed'); setComposerOpen(true); }}
-              className={`h-8 px-3.5 rounded-full text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer shadow-sm ${
+              className={`h-8 px-3.5 rounded-full text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer shadow-sm whitespace-nowrap ${
                 isYouth
                   ? 'bg-slate-950 dark:bg-white text-white dark:text-black'
                   : 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white'
               }`}
             >
-              <Plus className="w-3.5 h-3.5" /> 올리기
+              <Plus className="w-3.5 h-3.5" /> {isYouth ? '나눔 쓰기' : '스토리·릴스'}
             </button>
           </div>
         </div>
@@ -703,33 +765,73 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
       {/* 2. 메인 스크롤 본문 (모바일 네이티브 앱감 + PC 2단 와이드 최적화) */}
       <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 py-4 pb-20">
         <div className="max-w-5xl mx-auto space-y-4">
-          {/* [공통 최상단] LIVE 아지트 접속자 & Instagram Notes 상태 말풍선 스트립 */}
+          {/* [슬롯 1] 세대별 실시간 상태 스트립 (1글자 줄바꿈 깨짐 완전 보정) */}
           <section className={`rounded-[24px] border p-3.5 shadow-xs ${cardBg}`}>
-            <div className="flex items-center justify-between gap-2 mb-2.5">
-              <div className="flex items-center gap-1.5 text-[11.5px] font-black">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>지금 아지트에 깨어있는 친구들 ({Math.max(1, onlinePeers.length)}명 접속)</span>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`w-2 h-2 rounded-full shrink-0 animate-pulse ${isYouth ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+                <span className="text-[12.5px] font-black tracking-tight break-keep truncate">
+                  {isYouth ? '오늘의 2030 체크인' : '지금 아지트 ON'}
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-black shrink-0 whitespace-nowrap ${
+                  darkLocal ? 'bg-white/10 text-emerald-300' : 'bg-slate-100 text-slate-700'
+                }`}>
+                  {Math.max(1, onlinePeers.length)}명 접속
+                </span>
               </div>
-              <span className="text-[10.5px] text-slate-400 font-semibold">친구를 탭해서 찌르기 · 스토리 보기</span>
+              <span className="text-[10.5px] text-slate-400 font-semibold shrink-0 whitespace-nowrap">
+                {isYouth ? '탭해서 중보·스토리' : '탭해서 콕·스토리'}
+              </span>
             </div>
 
-            <div className="flex items-end gap-3 overflow-x-auto no-sb pt-4 pb-1">
+            {/* 청년부 전용: 오늘의 일상 모드 원탭 칩 (퇴근길·야근중·카페QT·취준·휴식) */}
+            {isYouth && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-sb pb-2">
+                {YOUTH_STATUS_CHIPS.map((chip) => {
+                  const selected = myStatusNote === chip;
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => handleQuickStatusChip(chip)}
+                      className={`h-6 px-2.5 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                        selected
+                          ? 'bg-slate-950 dark:bg-amber-400 text-white dark:text-black border-transparent'
+                          : darkLocal
+                          ? 'bg-white/[0.04] border-white/10 text-slate-300 hover:border-amber-400/50'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:border-slate-400'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex items-end gap-3 overflow-x-auto no-sb pt-3 pb-1">
               {/* 내 상태 말풍선 + 스토리 올리기 */}
               <div className="flex flex-col items-center gap-1 shrink-0 relative">
                 <button
                   type="button"
                   onClick={() => { setNoteDraft(myStatusNote); setEditingNote(true); }}
-                  className={`-mt-3 mb-0.5 px-2.5 py-1 rounded-2xl text-[10px] font-bold max-w-[92px] truncate shadow-xs border cursor-pointer ${
+                  className={`-mt-2.5 mb-0.5 px-2.5 py-1 rounded-2xl text-[10px] font-bold max-w-[96px] truncate shadow-xs border cursor-pointer ${
                     darkLocal ? 'bg-[#1F2536] border-white/15 text-amber-300' : 'bg-slate-900 border-slate-800 text-white'
                   }`}
                 >
-                  {myStatusNote || '+ 상태 말풍선'}
+                  {myStatusNote || (isYouth ? '+ 한 줄 근황' : '+ 상태 말풍선')}
                 </button>
                 <button
                   type="button"
                   onClick={() => { setComposerType('story'); setComposerOpen(true); }}
                   className={`w-14 h-14 rounded-full border-2 border-dashed flex items-center justify-center cursor-pointer transition-transform active:scale-95 ${
-                    darkLocal ? 'border-indigo-400/60 bg-indigo-500/10 text-indigo-300' : 'border-indigo-400 bg-indigo-50 text-indigo-600'
+                    isYouth
+                      ? darkLocal
+                        ? 'border-amber-400/60 bg-amber-400/10 text-amber-300'
+                        : 'border-slate-400 bg-slate-50 text-slate-700'
+                      : darkLocal
+                      ? 'border-indigo-400/60 bg-indigo-500/10 text-indigo-300'
+                      : 'border-indigo-400 bg-indigo-50 text-indigo-600'
                   }`}
                 >
                   <Plus className="w-5 h-5" />
@@ -737,12 +839,12 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                 <span className="text-[11px] font-bold truncate max-w-[64px]">{userName}</span>
               </div>
 
-              {/* 친구 아바타 + 말풍선 */}
+              {/* 친구/멤버 아바타 + 말풍선 */}
               {presenceStrip.map((peer, idx) => (
                 <div key={`${peer.name}_${idx}`} className="flex flex-col items-center gap-1 shrink-0 relative">
                   {peer.note && (
                     <span
-                      className={`-mt-3 mb-0.5 px-2 py-0.5 rounded-2xl text-[10px] font-bold max-w-[96px] truncate border shadow-xs ${
+                      className={`-mt-2.5 mb-0.5 px-2 py-0.5 rounded-2xl text-[10px] font-bold max-w-[96px] truncate border shadow-xs ${
                         darkLocal ? 'bg-[#1B2030] border-white/15 text-slate-200' : 'bg-white border-slate-200 text-slate-700'
                       }`}
                     >
@@ -757,7 +859,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                     }}
                     className={`w-14 h-14 rounded-full p-[2.5px] cursor-pointer relative transition-transform active:scale-95 ${
                       isYouth
-                        ? 'bg-gradient-to-tr from-amber-400 via-orange-500 to-rose-500'
+                        ? 'bg-gradient-to-tr from-slate-800 via-amber-500 to-orange-500'
                         : 'bg-gradient-to-tr from-indigo-500 via-violet-500 to-lime-400'
                     }`}
                   >
@@ -773,10 +875,12 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                     <button
                       type="button"
                       onClick={() => setPokeTarget(peer.name)}
-                      className="text-[9.5px] font-black text-indigo-400 hover:underline cursor-pointer"
-                      title="친구 찌르기"
+                      className={`text-[9.5px] font-black hover:underline cursor-pointer ${
+                        isYouth ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-500 dark:text-indigo-400'
+                      }`}
+                      title={isYouth ? '짧은 중보·응원 보내기' : '친구 콕 찌르기'}
                     >
-                      콕
+                      {isYouth ? '중보' : '콕'}
                     </button>
                   </div>
                 </div>
@@ -784,20 +888,93 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
             </div>
           </section>
 
-          {/* [탭 A] 라운지 통합 홈 (PC 2단 / 모바일 1단 · 부서별 맞춤 우선순위) */}
+          {/* [탭 A] 라운지 통합 홈 — 학생부(스쿼드·공부·밸런스) vs 청년부(에디토리얼 말씀·크루·2AM기도) 완전 이원화 */}
           {mainTab === 'lounge' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* 좌측 메인 컬럼 (7열) */}
               <div className="lg:col-span-7 space-y-4">
-                <SquadFlameStrip
-                  dept={dept}
-                  isDark={darkLocal}
-                  squadMembers={squadMembers}
-                  streakDays={wrappedStats.streakDays}
-                  myCheckedToday={myCheckedIn}
-                  onCheckInToday={handleWorshipCheckIn}
-                  onPokeFriend={handleSendPoke}
-                />
+                {isYouth ? (
+                  /* ===== 청년부(2030) 시그니처 히어로: WEEKLY WORD DROP 에디토리얼 매거진 카드 ===== */
+                  (() => {
+                    const drops = deptData.drops || [];
+                    const activeDrop = drops[activeDropIdx % Math.max(1, drops.length)] || {
+                      tag: 'DROP 01',
+                      ref: '로마서 12장 2절',
+                      text: '세상의 속도에 쫓겨 내 영혼의 방향을 잃지 않게 하소서.'
+                    };
+                    return (
+                      <section className="rounded-[24px] p-5 bg-gradient-to-br from-[#0F1117] via-[#151822] to-[#0B0D12] border border-white/10 text-white shadow-xl space-y-4 relative overflow-hidden">
+                        <div className="absolute -top-14 -right-14 w-44 h-44 rounded-full bg-amber-400/15 blur-3xl pointer-events-none" />
+                        <div className="relative z-10 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-mono font-black tracking-wider shrink-0">
+                              WEEKLY WORD DROP
+                            </span>
+                            <span className="text-[11.5px] font-mono text-slate-400 truncate">{activeDrop.ref}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {drops.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveDropIdx((i) => (i + 1) % drops.length)}
+                                className="h-7 px-2.5 rounded-full bg-white/10 hover:bg-white/15 text-[10.5px] font-bold text-slate-200 cursor-pointer whitespace-nowrap"
+                              >
+                                다음 ({(activeDropIdx % drops.length) + 1}/{drops.length})
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(`"${activeDrop.text}" (${activeDrop.ref})`);
+                                  notify('오늘의 말씀 문장을 복사했어요.');
+                                } catch (_) {}
+                              }}
+                              className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-200 cursor-pointer"
+                              title="말씀 복사"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <blockquote className="relative z-10 text-[18px] sm:text-[20px] font-black leading-[1.55] tracking-tight break-keep">
+                          “{activeDrop.text}”
+                        </blockquote>
+
+                        <div className="relative z-10 flex items-center gap-1.5 pt-1">
+                          <input
+                            type="text"
+                            value={dropReflection}
+                            onChange={(e) => setDropReflection(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleShareDropReflection(activeDrop)}
+                            placeholder="이번 주 내 일상에 적용할 한 줄 묵상을 남겨보세요..."
+                            className="flex-1 min-w-0 h-9 px-3.5 rounded-xl bg-white/[0.07] border border-white/15 text-[12px] text-white placeholder:text-slate-400 outline-none focus:border-amber-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleShareDropReflection(activeDrop)}
+                            className="h-9 px-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
+                          >
+                            <Send className="w-3.5 h-3.5" /> 나누기
+                          </button>
+                        </div>
+                      </section>
+                    );
+                  })()
+                ) : (
+                  /* ===== 학생부(1419) 시그니처 히어로: 우리 반 스쿼드 불꽃 + 공부방 바로 합류 ===== */
+                  <SquadFlameStrip
+                    dept={dept}
+                    isDark={darkLocal}
+                    squadMembers={squadMembers}
+                    streakDays={wrappedStats.streakDays}
+                    myCheckedToday={myCheckedIn}
+                    onCheckInToday={handleWorshipCheckIn}
+                    onPokeFriend={handleSendPoke}
+                    onQuickOpenStudy={() => setMainTab('agit')}
+                  />
+                )}
 
                 <WorshipJamAndContiLab
                   dept={dept}
@@ -821,7 +998,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                   }}
                   onAddSong={(newSong) => {
                     commitDeptData((prev) => ({ ...prev, songs: [{ id: `song_${Date.now()}`, ...newSong }, ...(prev.songs || [])] }));
-                    notify(`[${newSong.title}] 이번 주 워십 잼에 추가 완료!`);
+                    notify(`[${newSong.title}] 이번 주 워십에 추가 완료!`);
                   }}
                   onUpdateSong={(songId, patch) => {
                     commitDeptData((prev) => ({
@@ -855,123 +1032,141 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                         ...(prev.posts || [])
                       ]
                     }));
-                    notify('찬양 고백을 실시간 탄막과 라운지 피드에 공유했어요!');
+                    notify('찬양 고백을 라운지 피드에 공유했어요!');
                   }}
                   notify={notify}
                 />
 
-                {/* 말씀 DROP 가로 카드 스트립 (청년부/학생부 공통 묵상 에디토리얼) */}
-                <section className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <span className="text-[12px] font-black tracking-wide uppercase text-slate-400">WORD DROP · 오늘의 한 문장</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {(deptData.drops || []).map((dr) => (
-                      <div key={dr.id} className="p-4 rounded-2xl bg-[#11141E] border border-white/10 text-white space-y-2 shadow-md">
-                        <div className="text-[10.5px] font-mono font-black text-amber-300 tracking-wider">
-                          {dr.tag} · {dr.ref}
+                {/* 학생부 전용: 하단 오늘의 응원 말씀 카드 (청년부는 상단 매거진 히어로로 승격) */}
+                {!isYouth && (
+                  <section className="space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[12px] font-black tracking-wide uppercase text-indigo-400">1419 POWER VERSE · 오늘의 말씀</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {(deptData.drops || []).map((dr) => (
+                        <div key={dr.id} className="p-4 rounded-2xl bg-gradient-to-br from-[#191632] to-[#111424] border border-indigo-500/25 text-white space-y-2 shadow-md">
+                          <div className="text-[10.5px] font-mono font-black text-lime-300 tracking-wider">
+                            {dr.tag} · {dr.ref}
+                          </div>
+                          <p className="text-[14px] font-black leading-relaxed break-keep">"{dr.text}"</p>
                         </div>
-                        <p className="text-[14.5px] font-black leading-relaxed break-keep">"{dr.text}"</p>
-                      </div>
-                    ))}
-                  </div>
-                </section>
+                      ))}
+                    </div>
+                  </section>
+                )}
               </div>
 
-              {/* 우측 인터랙션 컬럼 (5열): 2AM 기도·뽀모도로·수다 아지트 + 번개·밸런스 게임 */}
+              {/* 우측 인터랙션 컬럼 (5열): 청년부=2030 크루→2AM기도실 / 학생부=공부방→밸런스·번개 */}
               <div className="lg:col-span-5 space-y-4">
-                <LiveAgitRoomPanel
-                  dept={dept}
-                  isDark={darkLocal}
-                  userName={userName}
-                  onlinePeers={onlinePeers}
-                  chatMessages={deptData.chat || []}
-                  prayers={deptData.prayers || []}
-                  sharedPomodoro={sharedPomodoro}
-                  onSendChat={(text) => {
-                    const msg = {
-                      id: `ch_${Date.now()}`,
-                      author: userName,
-                      text,
-                      time: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
-                    };
-                    commitDeptData((prev) => ({ ...prev, chat: [...(prev.chat || []).slice(-60), msg] }));
-                  }}
-                  onAddPrayer={(pr) => {
-                    commitDeptData((prev) => ({ ...prev, prayers: [{ id: `pr_${Date.now()}`, ...pr }, ...(prev.prayers || [])] }));
-                    notify('2AM 기도실에 촛불이 켜졌습니다. (영적5종세트 기도 자동 체크)');
-                  }}
-                  onPrayTogether={(prId) => {
-                    commitDeptData((prev) => ({
-                      ...prev,
-                      prayers: (prev.prayers || []).map((p) => {
-                        if (p.id !== prId) return p;
-                        const list = Array.isArray(p.prayedBy) ? p.prayedBy : [];
-                        const nextList = list.includes(userName) ? list : [...list, userName];
-                        return { ...p, candleCount: (p.candleCount || 1) + 1, prayedBy: nextList };
-                      })
-                    }));
-                  }}
-                  onSyncPomodoro={(pomoState) => {
-                    setSharedPomodoro(pomoState);
-                    try {
-                      rtChannelRef.current?.send({ type: 'broadcast', event: 'lounge_pomodoro', payload: pomoState });
-                    } catch (_) {}
-                  }}
-                  notify={notify}
-                />
-
-                <PartifulCrewAndBalanceHub
-                  dept={dept}
-                  isDark={darkLocal}
-                  userName={userName}
-                  crews={deptData.crews || []}
-                  polls={deptData.polls || []}
-                  onCreateCrew={(newCrew) => {
-                    commitDeptData((prev) => ({ ...prev, crews: [{ id: `cr_${Date.now()}`, ...newCrew }, ...(prev.crews || [])] }));
-                    notify(`[${newCrew.title}] 번개 카드가 열렸어요!`);
-                  }}
-                  onRsvpCrew={(crewId, status) => {
-                    commitDeptData((prev) => ({
-                      ...prev,
-                      crews: (prev.crews || []).map((c) => {
-                        if (c.id !== crewId) return c;
-                        const nextRsvps = { ...(c.rsvps || {}) };
-                        if (!status) delete nextRsvps[userName];
-                        else nextRsvps[userName] = status;
-                        return { ...c, rsvps: nextRsvps };
-                      })
-                    }));
-                  }}
-                  onVotePoll={(pollId, side) => {
-                    commitDeptData((prev) => ({
-                      ...prev,
-                      polls: (prev.polls || []).map((pl) => {
-                        if (pl.id !== pollId) return pl;
-                        const nextA = (pl.votesA || []).filter((u) => u !== userName);
-                        const nextB = (pl.votesB || []).filter((u) => u !== userName);
-                        if (side === 'A') nextA.push(userName);
-                        else nextB.push(userName);
-                        return { ...pl, votesA: nextA, votesB: nextB };
-                      })
-                    }));
-                  }}
-                  onCommentPoll={(pollId, side, text) => {
-                    commitDeptData((prev) => ({
-                      ...prev,
-                      polls: (prev.polls || []).map((pl) =>
-                        pl.id !== pollId
-                          ? pl
-                          : { ...pl, comments: [...(pl.comments || []), { id: `pc_${Date.now()}`, side, author: userName, text }] }
-                      )
-                    }));
-                  }}
-                  onCreatePoll={(newPoll) => {
-                    commitDeptData((prev) => ({ ...prev, polls: [{ id: `pl_${Date.now()}`, ...newPoll }, ...(prev.polls || [])] }));
-                    notify('새 밸런스 게임 투표가 열렸어요!');
-                  }}
-                  notify={notify}
-                />
+                {(() => {
+                  const agitEl = (
+                    <LiveAgitRoomPanel
+                      dept={dept}
+                      isDark={darkLocal}
+                      userName={userName}
+                      onlinePeers={onlinePeers}
+                      chatMessages={deptData.chat || []}
+                      prayers={deptData.prayers || []}
+                      sharedPomodoro={sharedPomodoro}
+                      onSendChat={(text) => {
+                        const msg = {
+                          id: `ch_${Date.now()}`,
+                          author: userName,
+                          text,
+                          time: new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+                        };
+                        commitDeptData((prev) => ({ ...prev, chat: [...(prev.chat || []).slice(-60), msg] }));
+                      }}
+                      onAddPrayer={(pr) => {
+                        commitDeptData((prev) => ({ ...prev, prayers: [{ id: `pr_${Date.now()}`, ...pr }, ...(prev.prayers || [])] }));
+                        notify(isYouth ? '2AM 촛불기도실에 기도가 올라갔습니다. (영적5종세트 자동 체크)' : '밤기도 촛불실에 기도제목이 올라갔어요!');
+                      }}
+                      onPrayTogether={(prId) => {
+                        commitDeptData((prev) => ({
+                          ...prev,
+                          prayers: (prev.prayers || []).map((p) => {
+                            if (p.id !== prId) return p;
+                            const list = Array.isArray(p.prayedBy) ? p.prayedBy : [];
+                            const nextList = list.includes(userName) ? list : [...list, userName];
+                            return { ...p, candleCount: (p.candleCount || 1) + 1, prayedBy: nextList };
+                          })
+                        }));
+                      }}
+                      onSyncPomodoro={(pomoState) => {
+                        setSharedPomodoro(pomoState);
+                        try {
+                          rtChannelRef.current?.send({ type: 'broadcast', event: 'lounge_pomodoro', payload: pomoState });
+                        } catch (_) {}
+                      }}
+                      notify={notify}
+                    />
+                  );
+                  const hubEl = (
+                    <PartifulCrewAndBalanceHub
+                      dept={dept}
+                      isDark={darkLocal}
+                      userName={userName}
+                      crews={deptData.crews || []}
+                      polls={deptData.polls || []}
+                      onCreateCrew={(newCrew) => {
+                        commitDeptData((prev) => ({ ...prev, crews: [{ id: `cr_${Date.now()}`, ...newCrew }, ...(prev.crews || [])] }));
+                        notify(`[${newCrew.title}] 모임 카드가 열렸어요!`);
+                      }}
+                      onRsvpCrew={(crewId, status) => {
+                        commitDeptData((prev) => ({
+                          ...prev,
+                          crews: (prev.crews || []).map((c) => {
+                            if (c.id !== crewId) return c;
+                            const nextRsvps = { ...(c.rsvps || {}) };
+                            if (!status) delete nextRsvps[userName];
+                            else nextRsvps[userName] = status;
+                            return { ...c, rsvps: nextRsvps };
+                          })
+                        }));
+                      }}
+                      onVotePoll={(pollId, side) => {
+                        commitDeptData((prev) => ({
+                          ...prev,
+                          polls: (prev.polls || []).map((pl) => {
+                            if (pl.id !== pollId) return pl;
+                            const nextA = (pl.votesA || []).filter((u) => u !== userName);
+                            const nextB = (pl.votesB || []).filter((u) => u !== userName);
+                            if (side === 'A') nextA.push(userName);
+                            else nextB.push(userName);
+                            return { ...pl, votesA: nextA, votesB: nextB };
+                          })
+                        }));
+                      }}
+                      onCommentPoll={(pollId, side, text) => {
+                        commitDeptData((prev) => ({
+                          ...prev,
+                          polls: (prev.polls || []).map((pl) =>
+                            pl.id !== pollId
+                              ? pl
+                              : { ...pl, comments: [...(pl.comments || []), { id: `pc_${Date.now()}`, side, author: userName, text }] }
+                          )
+                        }));
+                      }}
+                      onCreatePoll={(newPoll) => {
+                        commitDeptData((prev) => ({ ...prev, polls: [{ id: `pl_${Date.now()}`, ...newPoll }, ...(prev.polls || [])] }));
+                        notify(isYouth ? '새 라이프 토픽 투표가 열렸습니다.' : '새 밸런스 게임 투표가 열렸어요!');
+                      }}
+                      notify={notify}
+                    />
+                  );
+                  return isYouth ? (
+                    <>
+                      {hubEl}
+                      {agitEl}
+                    </>
+                  ) : (
+                    <>
+                      {agitEl}
+                      {hubEl}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -1233,12 +1428,12 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
         </div>
       </main>
 
-      {/* 상태 말풍선 편집 모달 */}
+      {/* 상태 말풍선 / 근황 편집 모달 */}
       {editingNote && (
         <div className="fixed inset-0 z-[940] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setEditingNote(false)}>
           <div className={`w-full max-w-[360px] rounded-3xl p-5 border space-y-3 ${cardBg}`} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h3 className="text-[15px] font-black">내 상태 말풍선 (22자)</h3>
+              <h3 className="text-[15px] font-black">{isYouth ? '오늘의 한 줄 근황 (22자)' : '내 상태 말풍선 (22자)'}</h3>
               <button type="button" onClick={() => setEditingNote(false)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <input
@@ -1248,33 +1443,48 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
               value={noteDraft}
               onChange={(e) => setNoteDraft(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleSaveMyNote()}
-              placeholder="예: 야자 끝! 찬양 듣는중"
+              placeholder={isYouth ? '예: 퇴근길 어노인팅 정주행 중' : '예: 야자 끝! 찬양 듣는중'}
               className={`w-full h-11 px-3.5 rounded-xl border text-[14px] font-bold outline-none ${darkLocal ? 'bg-black/40 border-white/15 text-white' : 'bg-slate-50 border-slate-200'}`}
             />
             <div className="flex flex-wrap gap-1.5">
-              {['시험 벼락치기 중', '찬양팀 연습중', '기도 필요해요', '야식 추천받음'].map((ex) => (
-                <button key={ex} type="button" onClick={() => setNoteDraft(ex)} className="px-2.5 py-1 rounded-full bg-indigo-500/15 text-indigo-400 text-[11px] font-bold cursor-pointer">
+              {(isYouth ? YOUTH_STATUS_CHIPS : STUDENT_STATUS_CHIPS).map((ex) => (
+                <button
+                  key={ex}
+                  type="button"
+                  onClick={() => setNoteDraft(ex)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
+                    isYouth ? 'bg-amber-400/15 text-amber-600 dark:text-amber-300' : 'bg-indigo-500/15 text-indigo-500 dark:text-indigo-300'
+                  }`}
+                >
                   {ex}
                 </button>
               ))}
             </div>
-            <button type="button" onClick={handleSaveMyNote} className="w-full h-10 rounded-xl bg-indigo-600 text-white text-[13px] font-black cursor-pointer">
-              말풍선 띄우기
+            <button
+              type="button"
+              onClick={handleSaveMyNote}
+              className={`w-full h-10 rounded-xl text-[13px] font-black cursor-pointer ${
+                isYouth ? 'bg-slate-950 dark:bg-amber-400 text-white dark:text-black' : 'bg-indigo-600 text-white'
+              }`}
+            >
+              {isYouth ? '근황 업데이트' : '말풍선 띄우기'}
             </button>
           </div>
         </div>
       )}
 
-      {/* 친구 찌르기(Boop) 팝업 */}
+      {/* 학생부: 친구 콕 찌르기 / 청년부: 짧은 중보·응원 보내기 팝업 */}
       {pokeTarget && (
         <div className="fixed inset-0 z-[940] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setPokeTarget(null)}>
           <div className={`w-full max-w-[340px] rounded-3xl p-5 border space-y-3 ${cardBg}`} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <h3 className="text-[15px] font-black">{pokeTarget}님 찌르기</h3>
+              <h3 className="text-[15px] font-black">
+                {isYouth ? `${pokeTarget}님께 짧은 응원·중보` : `${pokeTarget}님 콕 찌르기`}
+              </h3>
               <button type="button" onClick={() => setPokeTarget(null)} className="cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              {BOOP_PRESETS.map((bp) => (
+              {(isYouth ? YOUTH_BLESS_PRESETS : STUDENT_BOOP_PRESETS).map((bp) => (
                 <button
                   key={bp.id}
                   type="button"
@@ -1283,8 +1493,10 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                     darkLocal ? 'bg-white/5 border-white/10 hover:border-amber-400' : 'bg-slate-50 border-slate-200 hover:border-indigo-400'
                   }`}
                 >
-                  <div className="text-[12.5px] font-black text-indigo-400">{bp.label}</div>
-                  <div className="text-[10.5px] text-slate-400 leading-snug">{bp.msg}</div>
+                  <div className={`text-[12.5px] font-black ${isYouth ? 'text-amber-600 dark:text-amber-300' : 'text-indigo-500 dark:text-indigo-400'}`}>
+                    {bp.label}
+                  </div>
+                  <div className="text-[10.5px] text-slate-400 leading-snug break-keep">{bp.msg}</div>
                 </button>
               ))}
             </div>
@@ -1355,7 +1567,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
 
             {composerType !== 'story' && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                {['일상나눔', '찬양묵상', '예배준비', '시험화이팅', '간증'].map((tg) => (
+                {(isYouth ? ['일상·직장', '중보기도', '찬양묵상', '러닝·크루', '신앙고민'] : ['일상·학교', '시험·수행', '찬양픽', '신앙질문', '간증']).map((tg) => (
                   <button
                     key={tg}
                     type="button"

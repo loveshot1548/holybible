@@ -1,5 +1,5 @@
 // src/pages/HaesungWorshipLive.js
-// 해성교회 예배 자막·송출 스튜디오 Pro v8.0 (노드 기반 순서·영상·음악 리뷰 그래프 · 새벽·1인 간편모드 · 단독 전체화면 · 듀얼모니터 자동배치 · 강단 원격 성경/음성송출 · 어르신 큰버튼 리모컨 · 원자적 상태동기화 · PC-First 방송국 UX · 예배 프로필 프리셋·주간 10초 채우기 · PC 로컬폴더 0B 스토리지 · 악보 자동 자르기 · 포커스 인/아웃 · 레이어 칸 쪼개기 · 연결 끊김 감지·자동 재연결·OBS 크로마키 보강 · 유치부 화사한 동화 테마 · 사도신경/주기도문 전문 내장 · 초직관 모바일 리모컨)
+// 해성교회 예배 자막·송출 스튜디오 Pro v9.0 (7대 모듈화 자유배치 · 전 해상도 능동형 PC 워크스페이스 · 1스텝 도구 허브) (능동형 디바이스 최적화 · 이벤트 카운트다운 슬라이드 · 60fps 터치 노드 리뷰 · 노드 기반 순서·영상·음악 리뷰 그래프 · 새벽·1인 간편모드 · 단독 전체화면 · 듀얼모니터 자동배치 · 강단 원격 성경/음성송출 · 어르신 큰버튼 리모컨 · 원자적 상태동기화 · PC-First 방송국 UX · 예배 프로필 프리셋·주간 10초 채우기 · PC 로컬폴더 0B 스토리지 · 악보 자동 자르기 · 포커스 인/아웃 · 레이어 칸 쪼개기 · 연결 끊김 감지·자동 재연결·OBS 크로마키 보강 · 유치부 화사한 동화 테마 · 사도신경/주기도문 전문 내장 · 초직관 모바일 리모컨)
 // - 유치부 기본 큐시트: 환영 · 찬양/율동 · 사도신경(전문 4장) · 대표기도 · 성경봉독 · 공과/도구 · 헌금 · 주기도문(전문 4장) · 광고
 // - 화사한 유치부 테마 프리셋 5종 + 다크 워십 1종 + 동화 구름·별빛 프레임 + 배경(단색/2~5색 그라데이션/사진/영상/유튜브) 자유 튜닝
 // - 초직관 폰 리모컨(?worship_live=remote): 큐시트 원탭 점프 · 사도신경/주기도문 바로가기 · 가사 다음줄 · 영상 제어 · 멘트 덕킹
@@ -8,8 +8,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
   ArrowLeft,
   Bell,
-  BookOpen,
   CheckSquare,
+  Clock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -21,7 +21,6 @@ import {
   GripVertical,
   LayoutGrid,
   Loader2,
-  Maximize2,
   Menu,
   Mic,
   MicOff,
@@ -49,16 +48,26 @@ import {
   Download,
   Layers,
   FileText,
-  BookmarkPlus,
   HardDrive,
   MessageSquare,
-  Scissors,
   Tv,
   X
 } from 'lucide-react';
 import bibleData from '../ko_ko.json';
 import { supabase } from '../lib/supabase';
 import WorshipNodeReviewGraph, { NODE_GRAPH_STORAGE_KEY } from '../components/WorshipNodeReviewGraph';
+import {
+  createDefaultWorkspaceConfig,
+  loadWorkspaceConfig,
+  saveWorkspaceConfig,
+  moveWorkspaceModule,
+  stepWorkspaceModule,
+  DockableModuleCard,
+  AdaptiveZoneContainer,
+  VerticalResizeHandle,
+  WorkspaceLayoutToolbar,
+  QuickToolHubPopover
+} from '../components/WorshipWorkspaceLayout';
 import WorshipSlideDesigner, {
   FONT_OPTIONS_V5,
   V5_FONTS_AND_ANIM_CSS,
@@ -1273,7 +1282,7 @@ const SHARED_LIVE_CSS = `
   ${MOTION_KEYFRAMES_CSS}
   .no-sb::-webkit-scrollbar{display:none;}
   .no-sb{-ms-overflow-style:none;scrollbar-width:none;}
-  @media (max-width: 767px) { input, select, textarea { font-size: 16px; } }
+  @media (max-width: 767px) { input, textarea { font-size: 16px; } select:not(.hwl-compact-select) { font-size: 16px; } }
   @keyframes hwlTwinkle {
     0%, 100% { opacity: 0.2; transform: scale(0.75) rotate(0deg); }
     50% { opacity: 1; transform: scale(1.25) rotate(18deg); }
@@ -1302,6 +1311,160 @@ const SHARED_LIVE_CSS = `
 // 모바일 팅김(GPU OOM) 원천 차단용 초경량 슬라이드 썸네일
 // - 1920x1080 캔버스/ResizeObserver/28개 SVG 애니메이션 제거 -> 메모리 95% 절감
 // =====================================================================
+
+// =====================================================================
+// 이벤트 카운트다운 슬라이드 전용 실시간 렌더러 (PC·TV·무대 0.01초 타임스탬프 싱크)
+// =====================================================================
+function computeCountdownRemainSec(cdCfg, liveMeta) {
+  const defaultTotal = Math.max(10, Number(cdCfg?.durationSec) || 300);
+  if (cdCfg?.targetMode === 'clock' && cdCfg?.targetTime && !liveMeta?.manualOverride) {
+    const parts = String(cdCfg.targetTime).split(':');
+    const hh = Number(parts[0]);
+    const mm = Number(parts[1] || 0);
+    if (Number.isFinite(hh) && Number.isFinite(mm)) {
+      const now = new Date();
+      const target = new Date(now);
+      target.setHours(hh, mm, 0, 0);
+      if (target.getTime() < now.getTime() - 60000) target.setDate(target.getDate() + 1);
+      return Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 1000));
+    }
+  }
+  if (liveMeta && typeof liveMeta === 'object') {
+    if (liveMeta.running && liveMeta.endAt) {
+      return Math.max(0, Math.ceil((liveMeta.endAt - Date.now()) / 1000));
+    }
+    if (typeof liveMeta.remainSec === 'number') {
+      return Math.max(0, Math.ceil(liveMeta.remainSec));
+    }
+  }
+  return defaultTotal;
+}
+
+function CountdownSlideStage({ slide, liveMeta, isMini = false, isLight = false, fontFamily }) {
+  const cd = slide?.countdown || {};
+  const totalSec = Math.max(10, Number(liveMeta?.totalSec || cd.durationSec) || 300);
+  const [remainSec, setRemainSec] = useState(() => computeCountdownRemainSec(cd, liveMeta));
+
+  useEffect(() => {
+    const sync = () => setRemainSec(computeCountdownRemainSec(cd, liveMeta));
+    sync();
+    if (isMini) return undefined;
+    const t = setInterval(sync, 250);
+    return () => clearInterval(t);
+  }, [cd, liveMeta, isMini]);
+
+  const progress = Math.max(0, Math.min(1, remainSec / totalSec));
+  const isFinalTen = remainSec > 0 && remainSec <= 10;
+  const isDone = remainSec <= 0;
+  const theme = cd.theme || 'neon';
+
+  const ringStroke =
+    isFinalTen
+      ? '#FB7185'
+      : theme === 'gold'
+      ? '#FBBF24'
+      : theme === 'kids'
+      ? '#F97316'
+      : theme === 'minimal'
+      ? (isLight ? '#0F172A' : '#FFFFFF')
+      : '#38BDF8';
+
+  const textColor =
+    theme === 'kids' && isLight
+      ? '#2D1E14'
+      : theme === 'gold'
+      ? '#FFFBEB'
+      : isLight && theme === 'minimal'
+      ? '#0F172A'
+      : '#FFFFFF';
+
+  const R = 176;
+  const C = 2 * Math.PI * R;
+  const dashOffset = C * (1 - progress);
+
+  return (
+    <div
+      style={{ fontFamily }}
+      className="relative z-10 w-full h-full flex flex-col items-center justify-center text-center px-8 select-none"
+    >
+      {/* 상단 이벤트 배지 */}
+      <div className="mb-4">
+        <span
+          style={{
+            borderColor: ringStroke,
+            color: theme === 'kids' && isLight ? '#C2410C' : ringStroke
+          }}
+          className={`${isMini ? 'px-2 py-0.5 text-[8px]' : 'px-6 py-2 text-[22px]'} rounded-full border-2 bg-black/45 backdrop-blur-md font-black tracking-widest uppercase inline-block`}
+        >
+          {slide?.header || '예배 시작 카운트다운'}
+        </span>
+      </div>
+
+      {/* 중앙 원형 프로그레스 링 + 초대형 타이머 */}
+      <div className={`relative flex items-center justify-center ${isMini ? 'w-20 h-20' : 'w-[410px] h-[410px]'}`}>
+        {theme !== 'minimal' && (
+          <svg viewBox="0 0 400 400" className="absolute inset-0 w-full h-full -rotate-90">
+            <circle cx="200" cy="200" r={R} fill="rgba(6, 9, 18, 0.42)" stroke="rgba(255,255,255,0.14)" strokeWidth="14" />
+            <circle
+              cx="200"
+              cy="200"
+              r={R}
+              fill="none"
+              stroke={ringStroke}
+              strokeWidth="16"
+              strokeLinecap="round"
+              strokeDasharray={C}
+              strokeDashoffset={dashOffset}
+              style={{
+                transition: 'stroke-dashoffset 240ms linear, stroke 240ms ease',
+                filter: `drop-shadow(0 0 18px ${ringStroke})`
+              }}
+            />
+          </svg>
+        )}
+
+        <div className="relative z-10 flex flex-col items-center justify-center">
+          {isDone ? (
+            <div
+              style={{ color: ringStroke }}
+              className={`${isMini ? 'text-[11px]' : 'text-[52px]'} font-black tracking-tight leading-tight px-6 break-keep animate-pulse`}
+            >
+              {cd.doneText || '예배를 시작합니다!'}
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  color: isFinalTen ? '#FB7185' : textColor,
+                  textShadow: isFinalTen ? '0 0 36px rgba(251,113,133,0.75)' : '0 8px 32px rgba(0,0,0,0.65)'
+                }}
+                className={`${isMini ? 'text-[16px]' : 'text-[116px]'} font-mono font-black tabular-nums leading-none tracking-tight ${isFinalTen ? 'animate-pulse' : ''}`}
+              >
+                {formatMMSS(remainSec)}
+              </div>
+              {!isMini && (
+                <div className="mt-3 text-[20px] font-bold text-white/75 tracking-wider">
+                  {liveMeta?.running === false ? '일시정지됨' : cd.targetMode === 'clock' && cd.targetTime ? `${cd.targetTime} 시작 예정` : '잠시 후 시작합니다'}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* 하단 안내 문구 */}
+      {slide?.text && !isMini && (
+        <p
+          style={{ color: textColor, textShadow: '0 4px 18px rgba(0,0,0,0.75)' }}
+          className="mt-6 text-[32px] font-black leading-snug max-w-[82%] whitespace-pre-line break-keep"
+        >
+          {slide.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const SlideThumbnail = React.memo(function SlideThumbnail({ slide, style, cueType, pptStreamActive = false }) {
   const st = { ...DEFAULT_STYLE, ...(style || {}), ...(slide?.slideStyle || {}) };
   const hasFreeEls = Array.isArray(slide?.elements) && slide.elements.length > 0;
@@ -1312,6 +1475,27 @@ const SlideThumbnail = React.memo(function SlideThumbnail({ slide, style, cueTyp
     (st.bgType === 'motion' && Boolean(st.bgMotionId)) ||
     (st.bgType === 'youtube' && Boolean(parseYoutubeId(st.bgYoutube)));
   const isLight = Boolean(st.isLight) && !hasMediaBg;
+
+  if (slide?.slideType === 'countdown') {
+    const sec = Math.max(10, Number(slide.countdown?.durationSec) || 300);
+    return (
+      <div
+        style={computeBgCss(st)}
+        className="w-full h-full relative flex flex-col items-center justify-center p-2 text-center overflow-hidden select-none"
+      >
+        <div className="absolute inset-0 bg-black/50 pointer-events-none" />
+        <span className="relative z-10 px-1.5 py-[1px] rounded bg-rose-500 text-white text-[7.5px] font-black tracking-wider">
+          EVENT COUNTDOWN
+        </span>
+        <span className="relative z-10 mt-1 font-mono text-[17px] font-black text-amber-300 tabular-nums leading-none">
+          {slide.countdown?.targetMode === 'clock' && slide.countdown?.targetTime ? slide.countdown.targetTime : formatMMSS(sec)}
+        </span>
+        <span className="relative z-10 mt-1 text-[8.5px] font-bold text-white/85 truncate max-w-[92%]">
+          {slide.header || '예배 카운트다운'}
+        </span>
+      </div>
+    );
+  }
 
   if (slide?.videoType === 'youtube' && slide?.videoUrl) {
     const vidId = parseYoutubeId(slide.videoUrl);
@@ -1857,7 +2041,15 @@ function ProjectionCanvas({
           </>
         )}
 
-        {liveState.mode !== 'clear' && routeFlags.text && !slide?.hideDefaultText && (
+        {liveState.mode !== 'clear' && slide?.slideType === 'countdown' ? (
+          <CountdownSlideStage
+            slide={slide}
+            liveMeta={liveState.slideCountdown}
+            isMini={isMini}
+            isLight={isLightTheme}
+            fontFamily={fontObj.family}
+          />
+        ) : liveState.mode !== 'clear' && routeFlags.text && !slide?.hideDefaultText && (
             <div
               key={slide?.id || 'empty'}
               className={`relative z-10 w-full space-y-2 sm:space-y-4 ${
@@ -2159,6 +2351,14 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   const [customHeader, setCustomHeader] = useState('');
   const [customText, setCustomText] = useState('');
   const [customMats, setCustomMats] = useState('');
+  const [cdTitle, setCdTitle] = useState('예배 시작 카운트다운');
+  const [cdSubText, setCdSubText] = useState('두 손 모으고 기도로 예배를 준비해요');
+  const [cdDoneText, setCdDoneText] = useState('지금 예배를 시작합니다!');
+  const [cdTargetMode, setCdTargetMode] = useState('duration'); // 'duration' | 'clock'
+  const [cdMinutes, setCdMinutes] = useState(5);
+  const [cdTargetClock, setCdTargetClock] = useState('11:00');
+  const [cdTheme, setCdTheme] = useState('neon'); // 'neon' | 'gold' | 'kids' | 'minimal'
+  const [cdAutoNext, setCdAutoNext] = useState(true);
 
   const [editingCueId, setEditingCueId] = useState('');
   const [editingCueTitle, setEditingCueTitle] = useState('');
@@ -2181,6 +2381,13 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   const [savedNodeGraph, setSavedNodeGraph] = useState(() => loadJson(NODE_GRAPH_STORAGE_KEY, null));
   const [scoreSlicerState, setScoreSlicerState] = useState({ open: false, url: '', title: '' });
   const [slideFilter, setSlideFilter] = useState('all'); // 'all' | 'song' | 'bible' | 'media'
+  const [workspaceCfg, setWorkspaceCfg] = useState(() => loadWorkspaceConfig());
+  const [layoutEditMode, setLayoutEditMode] = useState(false);
+  const [toolHubOpen, setToolHubOpen] = useState(false);
+  const [draggingModuleId, setDraggingModuleId] = useState('');
+  const [consoleWidth, setConsoleWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
+  const [manualGridCols, setManualGridCols] = useState(false);
+  const consoleRootRef = useRef(null);
   const [localDirHandle, setLocalDirHandle] = useState(null);
   const [savedFolderHandle, setSavedFolderHandle] = useState(null);
   const [localCatalog, setLocalCatalog] = useState(null);
@@ -2450,6 +2657,39 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   }, [cues]);
   useEffect(() => { saveJson(ALERT_PRESETS_KEY, alertPresets); }, [alertPresets]);
   useEffect(() => { saveJson(WORSHIP_PROFILES_V7_KEY, worshipProfiles); }, [worshipProfiles]);
+  useEffect(() => { saveWorkspaceConfig(workspaceCfg); }, [workspaceCfg]);
+
+  // PC 전 해상도 & 좌측 사이드바 개폐에 즉각 대응하는 컨테이너 실측 폭 감지
+  useEffect(() => {
+    if (activeMode !== 'console' || simpleMode || soloFullscreen) return undefined;
+    const el = consoleRootRef.current;
+    if (!el) return undefined;
+    const sync = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (w > 0) setConsoleWidth(w);
+    };
+    sync();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(sync);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, [activeMode, simpleMode, soloFullscreen]);
+
+  // Ctrl+K / Cmd+K 원스텝 도구 허브 단축키
+  useEffect(() => {
+    if (activeMode !== 'console') return undefined;
+    const onShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setToolHubOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [activeMode]);
 
   // PC 로컬 미디어 폴더 핸들(IndexedDB) 복원 (권한 유지 시 자동 스캔!)
   useEffect(() => {
@@ -2932,6 +3172,17 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           : actionId === 'logo_bug_off'
           ? { ...DEFAULT_PROPS, ...(curLive.props || {}), logoBugEnabled: false }
           : curLive.props || DEFAULT_PROPS;
+      let nextSlideCountdown = null;
+      if (cur.slide?.slideType === 'countdown') {
+        const cdSec = computeCountdownRemainSec(cur.slide.countdown, null);
+        nextSlideCountdown = {
+          running: true,
+          totalSec: Math.max(10, Number(cur.slide.countdown?.durationSec) || cdSec || 300),
+          remainSec: cdSec,
+          endAt: Date.now() + cdSec * 1000,
+          manualOverride: false
+        };
+      }
       broadcastLiveState({
         ...curLive,
         cueId: cur.cueId,
@@ -2943,7 +3194,8 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
         mode: overrideMode || 'live',
         style: effStyle,
         layout: effLayout,
-        props: nextProps
+        props: nextProps,
+        slideCountdown: nextSlideCountdown
       });
     },
     [flatSlides, cues, baseStyle, baseLayout, liveState, broadcastLiveState, executeSlideAction]
@@ -2970,6 +3222,69 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
     },
     [flatSlides, liveState.cueId, liveState.slideIdx, goLiveByCueSlide]
   );
+
+  const controlSlideCountdown = useCallback(
+    (action) => {
+      const curLive = liveStateRef.current;
+      if (curLive.slide?.slideType !== 'countdown') return;
+      const cd = curLive.slide.countdown || {};
+      const prev = curLive.slideCountdown || {
+        running: false,
+        totalSec: Math.max(10, Number(cd.durationSec) || 300),
+        remainSec: Math.max(10, Number(cd.durationSec) || 300),
+        endAt: null
+      };
+      const curRemain = prev.running && prev.endAt
+        ? Math.max(0, Math.ceil((prev.endAt - Date.now()) / 1000))
+        : Math.max(0, Number(prev.remainSec) || 0);
+
+      let nextMeta = { ...prev, manualOverride: true };
+      if (action === 'toggle') {
+        if (prev.running) {
+          nextMeta = { ...nextMeta, running: false, remainSec: curRemain, endAt: null };
+        } else {
+          const startSec = curRemain > 0 ? curRemain : prev.totalSec;
+          nextMeta = { ...nextMeta, running: true, remainSec: startSec, endAt: Date.now() + startSec * 1000 };
+        }
+      } else if (action === 'reset') {
+        const baseSec = Math.max(10, Number(cd.durationSec) || 300);
+        nextMeta = { running: true, totalSec: baseSec, remainSec: baseSec, endAt: Date.now() + baseSec * 1000, manualOverride: true };
+      } else if (action === 'plus60') {
+        const nextSec = curRemain + 60;
+        nextMeta = {
+          ...nextMeta,
+          totalSec: Math.max(prev.totalSec, nextSec),
+          remainSec: nextSec,
+          endAt: prev.running ? Date.now() + nextSec * 1000 : null
+        };
+      } else if (action === 'minus60') {
+        const nextSec = Math.max(0, curRemain - 60);
+        nextMeta = {
+          ...nextMeta,
+          remainSec: nextSec,
+          endAt: prev.running ? Date.now() + nextSec * 1000 : null
+        };
+      } else if (action === 'finish') {
+        nextMeta = { ...nextMeta, running: false, remainSec: 0, endAt: null };
+      }
+      broadcastLiveState({ ...curLive, slideCountdown: nextMeta });
+    },
+    [broadcastLiveState]
+  );
+
+  // 카운트다운 00:00 도달 시 자동 다음 슬라이드 전환 (autoNext ON일 때)
+  useEffect(() => {
+    if (activeMode !== 'console') return undefined;
+    if (liveState.mode !== 'live' || liveState.slide?.slideType !== 'countdown') return undefined;
+    const sc = liveState.slideCountdown;
+    if (!sc?.running || !sc?.endAt || liveState.slide?.countdown?.autoNext === false) return undefined;
+    const msLeft = sc.endAt - Date.now();
+    const timer = setTimeout(() => {
+      stepLiveSlide(1);
+      notify('카운트다운 종료 — 다음 예배 순서로 자동 전환되었습니다.');
+    }, Math.max(1500, msLeft + 1600));
+    return () => clearTimeout(timer);
+  }, [activeMode, liveState.mode, liveState.slide, liveState.slideCountdown, stepLiveSlide, notify]);
 
   const stepKaraokeLine = useCallback(() => {
     const lines = String(liveState.slide?.text || '').split('\n').filter((l) => l.trim().length > 0);
@@ -3085,7 +3400,9 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       else if (cmd === 'prev') stepLiveSlide(-1);
       else if (cmd === 'karaoke_next') stepKaraokeLine();
       else if (cmd === 'restart_cue') {
-        if (curLive.slide?.videoType) {
+        if (curLive.slide?.slideType === 'countdown') {
+          controlSlideCountdown('reset');
+        } else if (curLive.slide?.videoType) {
           setVideoPlaying(true);
           broadcastVideoCommand('video_restart');
         } else if (curLive.cueId) {
@@ -3096,7 +3413,9 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           broadcastLiveState({ ...curLive, mode: 'live' });
           return;
         }
-        if (curLive.slide?.videoType) {
+        if (curLive.slide?.slideType === 'countdown') {
+          controlSlideCountdown('toggle');
+        } else if (curLive.slide?.videoType) {
           const nextV = !videoPlaying;
           setVideoPlaying(nextV);
           broadcastVideoCommand(nextV ? 'video_play' : 'video_pause');
@@ -3143,6 +3462,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       goLiveByCueSlide,
       jumpToCueByKeyword,
       broadcastVideoCommand,
+      controlSlideCountdown,
       toggleLiveMode,
       alertText,
       toggleUrgentAlert
@@ -3456,6 +3776,32 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       }
     };
   }, []);
+
+  const handleSaveAndApplyNodeGraph = useCallback(
+    (compiledCues, nextGraph, meta = {}) => {
+      if (!Array.isArray(compiledCues) || compiledCues.length === 0) return;
+      setCues(compiledCues);
+      setSelectedCueId((prevSel) => (compiledCues.some((c) => c.id === prevSel) ? prevSel : compiledCues[0].id));
+      setSavedNodeGraph(nextGraph);
+      saveJson(NODE_GRAPH_STORAGE_KEY, nextGraph);
+
+      // 현재 송출 중인 순서가 그래프에서 튜닝되었다면 회중 송출창에도 즉시 반영
+      const curLive = liveStateRef.current;
+      const updatedLiveCue = compiledCues.find((c) => c.id === curLive.cueId);
+      if (updatedLiveCue) {
+        const effStyle = resolveInheritedSlideStyle(DEFAULT_STYLE, baseStyle, updatedLiveCue, curLive.slideIdx || 0);
+        const effLayout = { ...baseLayout, ...(updatedLiveCue.layout || {}) };
+        broadcastLiveState({
+          ...curLive,
+          cueTitle: updatedLiveCue.title,
+          style: { ...effStyle, karaokeLineIdx: curLive.style?.karaokeLineIdx || 0 },
+          layout: effLayout
+        });
+      }
+      notify(`노드 그래프 적용 완료! (순서 ${meta.flowCount || compiledCues.length}개 연결 · 공유 영상/BGM 매핑 동기화)`);
+    },
+    [baseStyle, baseLayout, broadcastLiveState, notify]
+  );
 
   // =====================================================================
   // 0. 유튜브 · OBS 생방송 하단 자막(Lower-Third / 크로마키) 전용 뷰 (?worship_live=obs_lower)
@@ -4034,7 +4380,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           </div>
 
           {/* 현재 순서/PPT 내 슬라이드 1탭 점프 칩 */}
-          {activeRemoteCue && activeRemoteCue.slides.length > 1 && (
+          {activeRemoteCue && Array.isArray(activeRemoteCue.slides) && activeRemoteCue.slides.length > 1 && (
             <div className="space-y-1">
               <div className="text-[10px] font-mono text-white/50">슬라이드 바로 점프 ({activeRemoteCue.slides.length}장)</div>
               <div className="flex items-center gap-1.5 overflow-x-auto no-sb py-0.5">
@@ -4073,7 +4419,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                     }`}
                   >
                     <span className="text-[12.5px] font-bold truncate">{c.title}</span>
-                    <span className="text-[10.5px] font-mono text-white/55 shrink-0">{c.slides.length}장</span>
+                    <span className="text-[10.5px] font-mono text-white/55 shrink-0">{(c.slides || []).length}장</span>
                   </button>
                 );
               })}
@@ -4711,6 +5057,37 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
     notify('새 예배 순서 추가 완료');
   };
 
+  const handleAddCountdownCue = (e) => {
+    e.preventDefault();
+    const durSec = Math.max(10, Math.round((Number(cdMinutes) || 5) * 60));
+    const titleLabel = cdTitle.trim() || '예배 시작 카운트다운';
+    const newSlide = {
+      id: `scd_${Date.now()}`,
+      slideType: 'countdown',
+      header: titleLabel,
+      text: cdSubText.trim(),
+      sub: activeService,
+      countdown: {
+        targetMode: cdTargetMode,
+        durationSec: durSec,
+        targetTime: cdTargetClock || '11:00',
+        theme: cdTheme,
+        doneText: cdDoneText.trim() || '지금 예배를 시작합니다!',
+        autoNext: cdAutoNext
+      }
+    };
+    const newCue = {
+      id: `cue_cd_${Date.now()}`,
+      type: 'countdown',
+      title: `카운트다운 · ${titleLabel}`,
+      slides: [newSlide]
+    };
+    setCues((prev) => [newCue, ...prev]);
+    setSelectedCueId(newCue.id);
+    setAddPanel('');
+    notify(`[${titleLabel}] 이벤트 카운트다운 슬라이드를 맨 앞에 추가했습니다!`);
+  };
+
   const handleImportHanaPackage = () => {
     const latestList = loadJson(CURRICULUM_KEY, []);
     setHanaLessons(latestList);
@@ -4976,32 +5353,6 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
     }
   };
 
-  const handleSaveAndApplyNodeGraph = useCallback(
-    (compiledCues, nextGraph, meta = {}) => {
-      if (!Array.isArray(compiledCues) || compiledCues.length === 0) return;
-      setCues(compiledCues);
-      setSelectedCueId((prevSel) => (compiledCues.some((c) => c.id === prevSel) ? prevSel : compiledCues[0].id));
-      setSavedNodeGraph(nextGraph);
-      saveJson(NODE_GRAPH_STORAGE_KEY, nextGraph);
-
-      // 현재 송출 중인 순서가 그래프에서 튜닝되었다면 회중 송출창에도 즉시 반영
-      const curLive = liveStateRef.current;
-      const updatedLiveCue = compiledCues.find((c) => c.id === curLive.cueId);
-      if (updatedLiveCue) {
-        const effStyle = resolveInheritedSlideStyle(DEFAULT_STYLE, baseStyle, updatedLiveCue, curLive.slideIdx || 0);
-        const effLayout = { ...baseLayout, ...(updatedLiveCue.layout || {}) };
-        broadcastLiveState({
-          ...curLive,
-          cueTitle: updatedLiveCue.title,
-          style: { ...effStyle, karaokeLineIdx: curLive.style?.karaokeLineIdx || 0 },
-          layout: effLayout
-        });
-      }
-      notify(`노드 그래프 적용 완료! (순서 ${meta.flowCount || compiledCues.length}개 연결 · 공유 영상/BGM 매핑 동기화)`);
-    },
-    [baseStyle, baseLayout, broadcastLiveState, notify]
-  );
-
   const openExternalWindow = async (mode) => {
     const url = `${window.location.origin}${window.location.pathname}?worship_live=${mode}`;
     let features = 'width=1280,height=720,menubar=no,toolbar=no';
@@ -5076,7 +5427,15 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           onStartSoloFullscreen={startSoloFullscreenLive}
           onOpenExternalAudience={() => openExternalWindow('audience')}
           onSwitchToProMode={() => setSimpleMode(false)}
-          onCopyRemoteUrl={copyRemoteUrl}
+          onCopyRemoteUrl={() => {
+            if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+              setSimpleMode(false);
+              setLocalViewMode('remote');
+              notify('폰 리모컨 모드 전환! PC 송출 화면을 바로 제어합니다.');
+            } else {
+              copyRemoteUrl();
+            }
+          }}
           remoteConnected={remoteConnected}
           liveState={liveState}
           cuesCount={cues.length}
@@ -5091,190 +5450,139 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
     );
   }
 
-  return (
-    <div className="h-full w-full max-w-full flex flex-col overflow-hidden bg-[#0A0C10] text-[#E5E7EB] font-sans antialiased">
-      <style>{SHARED_LIVE_CSS}</style>
+  // =====================================================================
+  // Pro v9 컨테이너 실측 폭 기반 능동형 레이아웃 & 모듈 자유 배치 엔진
+  // =====================================================================
+  const isDesktopWorkspace = consoleWidth >= 960;
+  const isWideHeader = consoleWidth >= 1340;
+  const isMidHeader = consoleWidth >= 1060;
 
-      <audio
-        ref={audioElRef}
-        src={bgmUrl || undefined}
-        onTimeUpdate={(e) => setMediaTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setMediaDuration(e.currentTarget.duration || 0)}
-        onEnded={() => setMediaPlaying(false)}
-      />
+  const hiddenSet = new Set(workspaceCfg.hidden || []);
+  const getVisibleMods = (zoneKey) => (workspaceCfg.zones?.[zoneKey] || []).filter((id) => !hiddenSet.has(id));
 
-      {/* 1. PC-First 프로 방송 콘솔 마스터 헤더 (Pro v7) */}
-      <header className="shrink-0 h-11 px-3 border-b border-[#222838] bg-[#0F131C] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
-          {typeof setIsSidebarOpen === 'function' && (
-            <button type="button" onClick={() => setIsSidebarOpen(true)} className="md:hidden w-7 h-7 rounded bg-[#1A1F2B] border border-[#2B3140] flex items-center justify-center shrink-0 cursor-pointer">
-              <Menu className="w-3.5 h-3.5" />
-            </button>
-          )}
-          {onBack && (
-            <button type="button" onClick={onBack} className="w-7 h-7 rounded bg-[#1A1F2B] border border-[#2B3140] flex items-center justify-center shrink-0 cursor-pointer">
-              <ArrowLeft className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <img src={HAESUNG_WORDMARK_KO_HD} alt="해성교회" className="h-4 object-contain brightness-0 invert shrink-0 hidden sm:block" />
-          <select value={activeService} onChange={(e) => setActiveService(e.target.value)} className="h-7 px-2 rounded bg-[#181C26] border border-[#2B3140] text-[11px] font-bold text-white outline-none">
-            {SERVICE_LIST.map((sv) => <option key={sv} value={sv}>{sv}</option>)}
-          </select>
-          <button
-            type="button"
-            onClick={() => handleApplyServicePreset(activeService)}
-            className="hidden xl:inline-flex h-7 px-2 rounded bg-[#1A2130] hover:bg-amber-400 hover:text-black border border-amber-400/35 text-amber-300 text-[10.5px] font-black items-center cursor-pointer shrink-0"
-            title="선택한 예배의 표준 큐시트 및 테마를 즉시 적용합니다"
-          >
-            기본순서
-          </button>
+  const leftMods = getVisibleMods('left');
+  const centerMods = getVisibleMods('center');
+  const rightMods = getVisibleMods('right');
+  const bottomMods = getVisibleMods('bottom');
 
-          {/* Pro v7 마스터 퀵 액션 바 (프로필 프리셋 · 주간 10초 채우기 · 악보 자동 자르기 · PC 폴더) */}
-          <div className="hidden lg:flex items-center gap-1 pl-1.5 ml-1 border-l border-[#252D3F]">
-            <button
-              type="button"
-              onClick={() => setProfileModalTab('presets')}
-              className="h-7 px-2.5 rounded bg-[#1D2434] hover:bg-amber-400 hover:text-black border border-amber-400/45 text-amber-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
-              title="예배 프로필(배경·폰트·구도·순서) 저장 및 불러오기"
-            >
-              <BookmarkPlus className="w-3.5 h-3.5" />
-              <span className="max-w-[110px] truncate">
-                {worshipProfiles.find((p) => p.id === activeProfileId)?.name || `예배 프리셋 (${worshipProfiles.length})`}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setProfileModalTab('quickfill')}
-              className="h-7 px-2.5 rounded bg-[#132620] hover:bg-emerald-400 hover:text-black border border-emerald-500/45 text-emerald-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
-              title="배경·폰트는 유지하고 이번 주 설교·본문·기도자·찬양만 10초 만에 치환"
-            >
-              <Wand2 className="w-3.5 h-3.5" /> 주간채우기
-            </button>
-            <button
-              type="button"
-              onClick={() => setScoreSlicerState({ open: true, url: '', title: '' })}
-              className="h-7 px-2.5 rounded bg-[#1A1D33] hover:bg-violet-400 hover:text-black border border-violet-500/45 text-violet-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
-              title="A4 찬양 악보 이미지를 오선 단별로 자동 분할 + 고대비/다크반전 + 가사 OCR"
-            >
-              <Scissors className="w-3.5 h-3.5" /> 악보자르기
-            </button>
-            <button
-              type="button"
-              onClick={() => setNodeReviewOpen(true)}
-              className="h-7 px-2.5 rounded bg-[#0E2030] hover:bg-sky-400 hover:text-black border border-sky-400/50 text-sky-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0"
-              title="다빈치 리졸브·ComfyUI 스타일 노드 그래프에서 순서·영상·음악을 선으로 연결/튜닝하고 리뷰합니다"
-            >
-              <GitBranch className="w-3.5 h-3.5" /> 노드 리뷰
-            </button>
-            <button
-              type="button"
-              onClick={handleConnectLocalFolder}
-              className={`h-7 px-2.5 rounded border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 ${
-                localCatalog
-                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
-                  : 'bg-[#161C29] hover:bg-[#1F293B] border-[#2F3A52] text-slate-300'
-              }`}
-              title="방송실 PC 전용 미디어 폴더 연결 (로컬 스토리지 부담 0%)"
-            >
-              <HardDrive className="w-3.5 h-3.5" />
-              <span className="max-w-[96px] truncate">{localCatalog ? localCatalog.folderName : 'PC폴더'}</span>
-            </button>
-          </div>
-        </div>
+  const showLeftCol = leftMods.length > 0 || layoutEditMode || Boolean(draggingModuleId);
+  const showRightCol = rightMods.length > 0 || layoutEditMode || Boolean(draggingModuleId);
+  const showBottomDock = bottomMods.length > 0 || layoutEditMode || Boolean(draggingModuleId);
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setSimpleMode(true)}
-            className="h-7 px-2.5 rounded bg-emerald-500/20 hover:bg-emerald-400 hover:text-black border border-emerald-400/55 text-emerald-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer"
-            title="새벽기도회·1인 진행·어르신용 3단계 초간편 모드로 전환"
-          >
-            <Play className="w-3 h-3 fill-current" /> <span>간편모드</span>
-          </button>
-          <button type="button" onClick={() => { setHanaLessons(loadJson(CURRICULUM_KEY, [])); setAddPanel((p) => (p === 'hana' ? '' : 'hana')); setMobileConsoleTab('order'); }} className="h-7 px-2 rounded bg-[#1A2421] hover:bg-[#22322D] border border-emerald-700/50 text-emerald-300 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer">
-            <Sparkles className="w-3 h-3" /> <span className="hidden sm:inline">하나바이블</span><span className="sm:hidden">공과</span>
-          </button>
-          <button type="button" onClick={() => openExternalWindow('audience')} className="h-7 px-2.5 rounded bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-sm" title="단축키 F4">
-            <Monitor className="w-3.5 h-3.5" /> <span className="hidden sm:inline">회중 송출창 (F4)</span><span className="sm:hidden">송출창</span>
-          </button>
-          <button type="button" onClick={() => openExternalWindow('stage')} className="hidden sm:inline-flex h-7 px-2 rounded bg-[#1A1F2B] hover:bg-[#242B3B] border border-[#2B3140] text-[10.5px] font-bold items-center gap-1 cursor-pointer">
-            <Maximize2 className="w-3 h-3" /> 프롬프터
-          </button>
-          <button type="button" onClick={() => openExternalWindow('obs_lower')} className="hidden xl:inline-flex h-7 px-2 rounded bg-[#13221A] hover:bg-[#193024] border border-emerald-500/40 text-emerald-300 text-[10.5px] font-bold items-center gap-1 cursor-pointer" title="유튜브·OBS 방송용 크로마키 하단 자막 전용 창 열기">
-            <Tv className="w-3 h-3" /> OBS자막
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                setLocalViewMode('remote');
-                notify('폰 리모컨 모드 전환! PC 송출 화면을 바로 제어합니다.');
-              } else {
-                copyRemoteUrl();
-              }
-            }}
-            className={`h-7 px-2.5 rounded border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-              remoteConnected
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                : 'bg-[#1A1F2B] hover:bg-[#242B3B] border-[#2B3140] text-white'
-            }`}
-            title="모바일: 1탭 리모컨 전환 / PC: 리모컨 링크 복사"
-          >
-            <Smartphone className="w-3 h-3" />
-            <span className="hidden sm:inline">{remoteConnected ? '리모컨 연결됨' : '폰 리모컨'}</span>
-            <span className="sm:hidden">리모컨</span>
-          </button>
-        </div>
-      </header>
+  // PC 해상도에 맞춰 좌/우 패널 최대 폭 자동 보정 -> 중앙 슬라이드 월 찌그러짐 0%
+  const maxSideBudget = Math.max(240, consoleWidth - 460);
+  const rawLeftW = showLeftCol ? (workspaceCfg.leftWidth || 268) : 0;
+  const rawRightW = showRightCol ? (workspaceCfg.rightWidth || 360) : 0;
+  const sideScale = rawLeftW + rawRightW > maxSideBudget && rawLeftW + rawRightW > 0 ? maxSideBudget / (rawLeftW + rawRightW) : 1;
+  const effectiveLeftW = showLeftCol ? Math.max(216, Math.round(rawLeftW * sideScale)) : 0;
+  const effectiveRightW = showRightCol ? Math.max(284, Math.round(rawRightW * sideScale)) : 0;
+  const approxCenterW = Math.max(320, consoleWidth - effectiveLeftW - effectiveRightW - 24);
+  const autoGridCols = approxCenterW >= 1080 ? 5 : approxCenterW >= 820 ? 4 : approxCenterW >= 560 ? 3 : 2;
+  const effectiveGridCols = manualGridCols ? gridCols : isDesktopWorkspace ? autoGridCols : 2;
 
-      {/* 모바일 전용 3단 탭 전환 바 (PC에서는 숨김) */}
-      <div className="lg:hidden shrink-0 grid grid-cols-3 gap-1 p-1.5 bg-[#0D1017] border-b border-[#222631] text-[11.5px] font-bold">
-        {[
-          { id: 'order', label: `예배 순서 (${cues.length})` },
-          { id: 'slides', label: '슬라이드' },
-          { id: 'live', label: '송출 · 꾸미기' }
-        ].map((mt) => (
-          <button
-            key={mt.id}
-            type="button"
-            onClick={() => setMobileConsoleTab(mt.id)}
-            className={`h-8 rounded-lg cursor-pointer ${mobileConsoleTab === mt.id ? 'bg-amber-400 text-black font-black' : 'bg-[#151924] text-slate-400'}`}
-          >
-            {mt.label}
-          </button>
-        ))}
-      </div>
+  const handleToggleCollapseModule = (modId) => {
+    setWorkspaceCfg((prev) => ({
+      ...prev,
+      collapsed: { ...(prev.collapsed || {}), [modId]: !prev.collapsed?.[modId] }
+    }));
+  };
 
-      {/* 2. PC-First 프로 3단 방송 워크스페이스 (좌 268px 고정 · 중앙 최대 확장 슬라이드 월 · 우 368px 송출 데크) */}
-      <main className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)_356px] xl:grid-cols-[276px_minmax(0,1fr)_384px]">
-        {/* [좌측 레일] 예배 순서(큐시트) + 빠른 추가 + 프로필/채우기 */}
-        <aside className={`${mobileConsoleTab === 'order' ? 'flex' : 'hidden'} lg:flex h-full min-h-0 overflow-y-auto overscroll-contain border-r border-[#222838] bg-[#0D1017] p-2.5 flex-col gap-2.5 pb-16 lg:pb-4`}>
+  const handleToggleHideModule = (modId) => {
+    setWorkspaceCfg((prev) => {
+      const cur = prev.hidden || [];
+      const next = cur.includes(modId) ? cur.filter((x) => x !== modId) : [...cur, modId];
+      return { ...prev, hidden: next };
+    });
+  };
+
+  const handleMoveModuleZone = (modId, targetZone, targetIndex = -1) => {
+    setWorkspaceCfg((prev) => moveWorkspaceModule(prev, modId, targetZone, targetIndex));
+    setDraggingModuleId('');
+  };
+
+  const handleStepModule = (modId, zoneKey, delta) => {
+    setWorkspaceCfg((prev) => stepWorkspaceModule(prev, modId, zoneKey, delta));
+  };
+
+  const handleApplyWorkspacePreset = (preset) => {
+    setWorkspaceCfg({
+      zones: {
+        left: [...preset.zones.left],
+        center: [...preset.zones.center],
+        right: [...preset.zones.right],
+        bottom: [...preset.zones.bottom]
+      },
+      collapsed: { ...preset.collapsed },
+      hidden: [...preset.hidden],
+      leftWidth: preset.leftWidth,
+      rightWidth: preset.rightWidth
+    });
+    setManualGridCols(false);
+    notify(`[${preset.label}] 레이아웃 배치 적용 완료`);
+  };
+
+  // 7대 독립 모듈 콘텐츠 렌더러 (어느 영역에 놓아도 찌그러짐·줄바꿈 없이 능동형 렌더링)
+  const renderModuleContent = (modId) => {
+    if (modId === 'bible_add') {
+      return (
+        <div className="space-y-2.5">
           <form onSubmit={handleAddBibleCue} className="space-y-1.5">
-            <div className="text-[11px] font-bold text-amber-400 flex items-center gap-1">
-              <BookOpen className="w-3.5 h-3.5" /> 성경 장·절 즉시 자막
-            </div>
             <div className="flex gap-1.5">
-              <input type="text" value={bibleQuery} onChange={(e) => setBibleQuery(e.target.value)} placeholder="창 1:27 / 시 23:1-6" className="flex-1 min-w-0 h-8 px-2.5 rounded bg-[#080A0F] border border-[#2B3140] text-[12px] text-white outline-none focus:border-amber-400" />
-              <button type="submit" className="h-8 px-2.5 rounded bg-amber-400 text-black text-[11px] font-black cursor-pointer shrink-0">생성</button>
+              <input
+                type="text"
+                value={bibleQuery}
+                onChange={(e) => setBibleQuery(e.target.value)}
+                placeholder="성경 즉시 자막 (예: 창 1:27)"
+                className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#080A0F] border border-[#2B3140] text-[11.5px] text-white outline-none focus:border-amber-400"
+              />
+              <button type="submit" className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black cursor-pointer shrink-0 whitespace-nowrap">
+                생성
+              </button>
             </div>
           </form>
 
+          <input
+            ref={pptImgInputRef}
+            type="file"
+            accept="application/pdf,.pdf,image/*"
+            multiple
+            onChange={(e) => { handleUploadPptImages(e.target.files); e.target.value = ''; }}
+            className="hidden"
+          />
+
           <div className="grid grid-cols-2 gap-1.5">
-            <button type="button" onClick={() => setAddPanel((p) => (p === 'song' ? '' : 'song'))} className={`h-8 rounded border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${addPanel === 'song' ? 'bg-amber-400 text-black border-amber-400' : 'bg-[#181C26] border-[#2B3140]'}`}>
-              <Music className="w-3.5 h-3.5" /> + 찬양 가사
+            <button
+              type="button"
+              onClick={() => setAddPanel((p) => (p === 'song' ? '' : 'song'))}
+              className={`h-8 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                addPanel === 'song' ? 'bg-amber-400 text-black border-amber-400 font-black' : 'bg-[#161B27] hover:bg-[#1E2638] border-[#283145] text-slate-200'
+              }`}
+            >
+              <Music className="w-3.5 h-3.5 shrink-0" /> <span>+ 찬양 가사</span>
             </button>
-            <button type="button" onClick={() => setAddPanel((p) => (p === 'video' ? '' : 'video'))} className={`h-8 rounded border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${addPanel === 'video' ? 'bg-amber-400 text-black border-amber-400' : 'bg-[#181C26] border-[#2B3140]'}`}>
-              <Video className="w-3.5 h-3.5" /> + 본편 영상
+            <button
+              type="button"
+              onClick={() => setAddPanel((p) => (p === 'video' ? '' : 'video'))}
+              className={`h-8 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                addPanel === 'video' ? 'bg-amber-400 text-black border-amber-400 font-black' : 'bg-[#161B27] hover:bg-[#1E2638] border-[#283145] text-slate-200'
+              }`}
+            >
+              <Video className="w-3.5 h-3.5 shrink-0" /> <span>+ 본편 영상</span>
             </button>
-            <button type="button" onClick={() => setAddPanel((p) => (p === 'custom' ? '' : 'custom'))} className={`h-8 rounded border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${addPanel === 'custom' ? 'bg-amber-400 text-black border-amber-400' : 'bg-[#181C26] border-[#2B3140]'}`}>
-              <CheckSquare className="w-3.5 h-3.5" /> + 순서·도구
+            <button
+              type="button"
+              onClick={() => setAddPanel((p) => (p === 'custom' ? '' : 'custom'))}
+              className={`h-8 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                addPanel === 'custom' ? 'bg-amber-400 text-black border-amber-400 font-black' : 'bg-[#161B27] hover:bg-[#1E2638] border-[#283145] text-slate-200'
+              }`}
+            >
+              <CheckSquare className="w-3.5 h-3.5 shrink-0" /> <span>+ 순서·도구</span>
             </button>
-            <input ref={pptImgInputRef} type="file" accept="application/pdf,.pdf,image/*" multiple onChange={(e) => { handleUploadPptImages(e.target.files); e.target.value = ''; }} className="hidden" />
             <button
               type="button"
               disabled={Boolean(pdfProgress || ocrProgress)}
               onClick={() => pptImgInputRef.current?.click()}
-              className="h-8 rounded bg-[#181C26] hover:bg-[#222836] border border-[#2B3140] text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-70"
+              className="h-8 px-2 rounded-lg bg-[#161B27] hover:bg-[#1E2638] border border-[#283145] text-[11px] font-bold text-slate-200 inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-70"
             >
               {pdfProgress ? (
                 <>
@@ -5284,67 +5592,46 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               ) : ocrProgress ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
-                  <span className="truncate">가사OCR {ocrProgress.cur}/{ocrProgress.total}</span>
+                  <span className="truncate">OCR {ocrProgress.cur}/{ocrProgress.total}</span>
                 </>
               ) : (
                 <>
-                  <Upload className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> + PDF · PPT
+                  <Upload className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> <span>+ PDF·PPT</span>
                 </>
               )}
             </button>
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              onClick={() => setScoreSlicerState({ open: true, url: '', title: '' })}
-              className="h-8 rounded bg-[#1B1830] hover:bg-[#272245] border border-violet-500/45 text-violet-200 text-[10.5px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
-              title="A4 찬양 악보 이미지를 오선 단별로 자동 분할"
+              onClick={() => setAddPanel((p) => (p === 'countdown' ? '' : 'countdown'))}
+              className={`h-8 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                addPanel === 'countdown' ? 'bg-rose-500 border-rose-400 text-white font-black' : 'bg-[#22141B] hover:bg-[#301B26] border-rose-500/40 text-rose-200'
+              }`}
             >
-              <Scissors className="w-3.5 h-3.5 text-violet-300 shrink-0" /> 악보 자동자르기
+              <Clock className="w-3.5 h-3.5 shrink-0" /> <span>+ 카운트다운</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setProfileModalTab('quickfill')}
-              className="h-8 rounded bg-[#12241E] hover:bg-[#19332A] border border-emerald-500/40 text-emerald-200 text-[10.5px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"
-              title="배경·폰트는 유지하고 이번 주 설교·기도자·찬양만 빠르게 교체"
-            >
-              <Wand2 className="w-3.5 h-3.5 text-emerald-300 shrink-0" /> 주간 10초채우기
-            </button>
-          </div>
-
-          <label className="px-2 py-1.5 rounded bg-[#121922] border border-emerald-500/30 flex items-center justify-between gap-1.5 text-[10.5px] font-bold text-emerald-200 cursor-pointer">
-            <span className="inline-flex items-center gap-1.5 truncate">
-              <input type="checkbox" checked={enableScoreOcr} onChange={(e) => setEnableScoreOcr(e.target.checked)} className="accent-emerald-400" />
-              <span className="truncate">악보 PPT·PDF 가사 자동 읽기 (방송 자막)</span>
-            </span>
-          </label>
-
-          {/* 외부 PowerPoint 발표 창 실시간 화면공유 캡처 (내장 영상·음악·애니메이션 100% 원본 유지) */}
-          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={startPptLiveCapture}
-              className={`flex-1 h-8 px-2.5 rounded border text-[11px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                pptStream
-                  ? 'bg-sky-500/20 border-sky-400/70 text-sky-200 hover:bg-sky-500/30'
-                  : 'bg-[#141C2B] hover:bg-[#1C273D] border-sky-500/40 text-sky-300'
+              className={`h-8 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                pptStream ? 'bg-sky-500/25 border-sky-400 text-sky-200 font-black' : 'bg-[#121C2C] hover:bg-[#19283F] border-sky-500/40 text-sky-300'
               }`}
-              title="PC에 띄워둔 실제 PowerPoint 발표 창을 원본 영상·애니메이션 그대로 송출창에 연결합니다"
             >
-              <Monitor className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">
-                {pptStream ? `● PPT 라이브 중 (${pptSourceLabel || '창 변경'})` : '+ 외부 PPT 창 라이브 연결 (영상·음원 원본)'}
-              </span>
+              <Monitor className="w-3.5 h-3.5 shrink-0" /> <span>{pptStream ? '● PPT 라이브' : '+ PPT 라이브'}</span>
             </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-[#111722] border border-[#222B3E] text-[10.5px]">
+            <label className="inline-flex items-center gap-1.5 font-bold text-emerald-200 cursor-pointer min-w-0">
+              <input type="checkbox" checked={enableScoreOcr} onChange={(e) => setEnableScoreOcr(e.target.checked)} className="accent-emerald-400 shrink-0" />
+              <span className="truncate">악보 가사 자동 OCR</span>
+            </label>
             {pptStream && (
               <button
                 type="button"
                 onClick={() => stopPptLiveCapture(false)}
-                className="h-8 px-2 rounded bg-red-600/20 hover:bg-red-600/40 border border-red-500/50 text-red-300 text-[10.5px] font-black shrink-0 cursor-pointer"
-                title="외부 PPT 연결 해제"
+                className="text-[10px] font-black text-rose-300 hover:underline shrink-0 cursor-pointer whitespace-nowrap"
               >
-                해제
+                PPT 해제
               </button>
             )}
           </div>
@@ -5412,17 +5699,75 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
             </form>
           )}
 
-          <button
-            type="button"
-            onClick={() => setNodeReviewOpen(true)}
-            className="w-full h-9 px-3 rounded-xl bg-gradient-to-r from-[#0F2438] via-[#132940] to-[#1A1F38] hover:from-sky-400 hover:to-indigo-400 hover:text-black border border-sky-400/50 text-sky-200 text-[11.5px] font-black flex items-center justify-between gap-2 cursor-pointer transition-all shadow-sm"
-          >
-            <span className="inline-flex items-center gap-1.5">
-              <GitBranch className="w-3.5 h-3.5" /> 순서 · 영상 · 음악 노드 리뷰
-            </span>
-            <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-black/35">GRAPH</span>
-          </button>
+          {addPanel === 'countdown' && (
+            <form onSubmit={handleAddCountdownCue} className="p-2.5 rounded-lg bg-[#1C1219] border border-rose-500/50 space-y-2 text-[11.5px]">
+              <div className="flex items-center justify-between">
+                <span className="font-black text-rose-300 inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" /> 이벤트 카운트다운 슬라이드
+                </span>
+                <div className="inline-flex rounded bg-black/50 p-0.5 text-[10px] font-bold">
+                  <button type="button" onClick={() => setCdTargetMode('duration')} className={`px-2 py-0.5 rounded cursor-pointer ${cdTargetMode === 'duration' ? 'bg-rose-500 text-white' : 'text-slate-400'}`}>분 지정</button>
+                  <button type="button" onClick={() => setCdTargetMode('clock')} className={`px-2 py-0.5 rounded cursor-pointer ${cdTargetMode === 'clock' ? 'bg-rose-500 text-white' : 'text-slate-400'}`}>시각 지정</button>
+                </div>
+              </div>
 
+              <input type="text" value={cdTitle} onChange={(e) => setCdTitle(e.target.value)} placeholder="카운트다운 제목 (예: 성탄축하 예배 시작)" className="w-full h-8 px-2.5 rounded bg-[#080A0F] border border-[#2B3140] text-white font-bold outline-none" />
+
+              {cdTargetMode === 'duration' ? (
+                <div className="space-y-1.5">
+                  <div className="grid grid-cols-4 gap-1 text-[10.5px] font-black">
+                    {[1, 3, 5, 10].map((m) => (
+                      <button key={m} type="button" onClick={() => setCdMinutes(m)} className={`h-7 rounded cursor-pointer ${cdMinutes === m ? 'bg-amber-400 text-black' : 'bg-[#0C0F18] text-slate-300'}`}>
+                        {m}분
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10.5px]">
+                    <span className="text-slate-400">직접 분 입력</span>
+                    <input type="number" min={1} max={120} value={cdMinutes} onChange={(e) => setCdMinutes(Number(e.target.value))} className="w-16 h-7 px-2 rounded bg-[#080A0F] border border-[#2B3140] text-center font-mono text-white outline-none" />
+                    <span className="text-slate-400">분</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <span className="text-slate-300 font-bold">목표 시작 시각</span>
+                  <input type="time" value={cdTargetClock} onChange={(e) => setCdTargetClock(e.target.value)} className="flex-1 h-8 px-2 rounded bg-[#080A0F] border border-[#2B3140] text-white font-mono outline-none" />
+                </div>
+              )}
+
+              <div className="grid grid-cols-4 gap-1 text-[10px] font-black">
+                {[
+                  { id: 'neon', l: '네온링' },
+                  { id: 'gold', l: '골드시네마' },
+                  { id: 'kids', l: '유치부' },
+                  { id: 'minimal', l: '미니멀' }
+                ].map((th) => (
+                  <button key={th.id} type="button" onClick={() => setCdTheme(th.id)} className={`h-7 rounded cursor-pointer ${cdTheme === th.id ? 'bg-rose-500 text-white' : 'bg-[#0C0F18] text-slate-300'}`}>
+                    {th.l}
+                  </button>
+                ))}
+              </div>
+
+              <input type="text" value={cdSubText} onChange={(e) => setCdSubText(e.target.value)} placeholder="하단 안내 문구" className="w-full h-8 px-2.5 rounded bg-[#080A0F] border border-[#2B3140] text-white outline-none" />
+              <input type="text" value={cdDoneText} onChange={(e) => setCdDoneText(e.target.value)} placeholder="00:00 도달 시 완료 문구" className="w-full h-8 px-2.5 rounded bg-[#080A0F] border border-[#2B3140] text-white outline-none" />
+
+              <label className="flex items-center justify-between text-[10.5px] font-bold text-slate-200 cursor-pointer">
+                <span>00:00 도달 시 다음 순서 자동 이동</span>
+                <input type="checkbox" checked={cdAutoNext} onChange={(e) => setCdAutoNext(e.target.checked)} className="accent-rose-400" />
+              </label>
+
+              <button type="submit" className="w-full h-8 rounded bg-rose-500 hover:bg-rose-400 text-white text-[11.5px] font-black cursor-pointer">
+                카운트다운 이벤트 슬라이드 생성
+              </button>
+            </form>
+          )}
+        </div>
+      );
+    }
+
+    if (modId === 'order_list') {
+      return (
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-1 text-[10.5px]">
               <span className="font-mono text-slate-400">WORSHIP ORDER ({cues.length})</span>
@@ -5516,17 +5861,19 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               );
             })}
           </div>
-        </aside>
+        </div>
+      );
+    }
 
-        {/* [중앙 최대 와이드 영역] 올인원 슬라이드 매트릭스 월 + 하단 PC 로컬폴더·모션·칸쪼개기 서랍 */}
-        <section className={`${mobileConsoleTab === 'slides' ? 'flex' : 'hidden'} lg:flex h-full min-h-0 flex-col overflow-hidden border-r border-[#222838] bg-[#090C12]`}>
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-3 pb-16 lg:pb-4">
+    if (modId === 'slides_grid') {
+      return (
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#222838]">
             <div className="flex items-center gap-1.5 flex-wrap">
-              <button type="button" onClick={() => setExpandAllSlides(true)} className={`h-7 px-2.5 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${expandAllSlides ? 'bg-amber-400 text-black font-black' : 'bg-[#161B26] text-slate-300'}`}>
+              <button type="button" onClick={() => setExpandAllSlides(true)} className={`h-7 px-2.5 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${expandAllSlides ? 'bg-amber-400 text-black font-black' : 'bg-[#161B26] text-slate-300'}`}>
                 <Grid className="w-3 h-3" /> 전체 펼쳐보기
               </button>
-              <button type="button" onClick={() => setExpandAllSlides(false)} className={`h-7 px-2.5 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${!expandAllSlides ? 'bg-amber-400 text-black font-black' : 'bg-[#161B26] text-slate-300'}`}>
+              <button type="button" onClick={() => setExpandAllSlides(false)} className={`h-7 px-2.5 rounded text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${!expandAllSlides ? 'bg-amber-400 text-black font-black' : 'bg-[#161B26] text-slate-300'}`}>
                 <LayoutGrid className="w-3 h-3" /> 선택 순서만
               </button>
               <div className="hidden sm:flex items-center gap-1 pl-2 ml-1 border-l border-[#252D3F] text-[10px] font-bold">
@@ -5552,7 +5899,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
             <div className="flex items-center gap-1 text-[10px] font-mono">
               <span className="text-slate-500 mr-1 hidden sm:inline">열 수</span>
               {[2, 3, 4, 5, 6].map((n) => (
-                <button key={n} type="button" onClick={() => setGridCols(n)} className={`w-6 h-6 rounded cursor-pointer ${gridCols === n ? 'bg-white text-black font-black' : 'bg-[#161B26] text-slate-400 hover:text-white'}`}>
+                <button key={n} type="button" onClick={() => { setManualGridCols(true); setGridCols(n); }} className={`w-6 h-6 rounded cursor-pointer ${effectiveGridCols === n ? 'bg-white text-black font-black' : 'bg-[#161B26] text-slate-400 hover:text-white'}`}>
                   {n}
                 </button>
               ))}
@@ -5650,7 +5997,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                     <span className="text-[10px] font-mono text-slate-500">{cue.slides?.length || 0}</span>
                   </div>
                 </div>
-                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}>
+                <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${effectiveGridCols}, minmax(0, 1fr))` }}>
                   {(cue.slides || []).map((sl, idx) => {
                     const isLive = liveState.cueId === cue.id && liveState.slideIdx === idx && liveState.mode === 'live';
                     const cardDropKey = `${cue.id}_${idx}`;
@@ -5770,9 +6117,13 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               );
             })}
           </div>
-          </div>
+        </div>
+      );
+    }
 
-          {/* 하단 Pro v7 통합 미디어 · PC 로컬 폴더 · 레이어 칸 쪼개기 · 프로필 서랍 */}
+    if (modId === 'media_dock') {
+      return (
+        <div className="-m-2.5">
           <ProMediaAndZoneDock
             isOpen={drawerOpen}
             onToggle={() => setDrawerOpen((v) => !v)}
@@ -5808,10 +6159,13 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
             onOpenPresetModal={(tabName) => setProfileModalTab(tabName)}
             onLoadProfile={handleLoadWorshipProfile}
           />
-        </section>
+        </div>
+      );
+    }
 
-        {/* [우측 프로 방송 데크] 송출 모니터 + 포커스 인/아웃 + 마스터 볼륨/페이드 + 6탭 인스펙터 */}
-        <aside className={`${mobileConsoleTab === 'live' ? 'block' : 'hidden'} lg:block h-full min-h-0 overflow-y-auto overscroll-contain p-2.5 bg-[#0D1017] space-y-2.5 pb-16 lg:pb-4`}>
+    if (modId === 'program_monitor') {
+      return (
+        <div className="space-y-2.5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[10.5px] font-mono">
               <span className="text-red-500 font-black">● PROGRAM OUTPUT</span>
@@ -5993,6 +6347,36 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
             </div>
           )}
 
+          {liveState.slide?.slideType === 'countdown' && (
+            <div className="p-2 rounded-lg bg-[#24121C] border border-rose-500/50 space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="font-black text-rose-300 inline-flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5" /> 이벤트 카운트다운 제어
+                </span>
+                <span className="font-mono text-amber-300 font-bold">
+                  {liveState.slideCountdown?.running ? '진행 중' : '일시정지'}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1 text-[10.5px] font-black">
+                <button type="button" onClick={() => controlSlideCountdown('toggle')} className="h-8 rounded bg-rose-500 hover:bg-rose-400 text-white cursor-pointer">
+                  {liveState.slideCountdown?.running ? '정지' : '시작'}
+                </button>
+                <button type="button" onClick={() => controlSlideCountdown('reset')} className="h-8 rounded bg-[#1E2633] text-white cursor-pointer">
+                  리셋
+                </button>
+                <button type="button" onClick={() => controlSlideCountdown('plus60')} className="h-8 rounded bg-[#1E2633] text-emerald-300 cursor-pointer">
+                  +1분
+                </button>
+                <button type="button" onClick={() => controlSlideCountdown('minus60')} className="h-8 rounded bg-[#1E2633] text-amber-300 cursor-pointer">
+                  -1분
+                </button>
+                <button type="button" onClick={() => controlSlideCountdown('finish')} className="h-8 rounded bg-amber-400 text-black cursor-pointer">
+                  00:00
+                </button>
+              </div>
+            </div>
+          )}
+
           {isLiveVideoSlide && (
             <div className="p-2 rounded-lg bg-[#14201B] border border-emerald-500/40 grid grid-cols-3 gap-1.5">
               <button type="button" onClick={() => broadcastVideoCommand('video_play')} className="h-8 rounded bg-emerald-500 text-black text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer"><Play className="w-3.5 h-3.5" /> 영상 재생</button>
@@ -6009,12 +6393,18 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
 
           <div className="grid grid-cols-4 gap-1">
             {[{ id: 'black', label: '검은화면(B)' }, { id: 'clear', label: '글숨김(C)' }, { id: 'logo', label: '로고(L)' }, { id: 'waiting', label: '대기/공지(W)' }].map((b) => (
-              <button key={b.id} type="button" onClick={() => toggleLiveMode(b.id)} className={`h-8 rounded-lg text-[10.5px] font-bold border cursor-pointer ${liveState.mode === b.id ? 'bg-red-600 border-red-500 text-white' : 'bg-[#141822] border-[#262C3B] text-slate-300'}`}>
+              <button key={b.id} type="button" onClick={() => toggleLiveMode(b.id)} className={`h-8 rounded-lg text-[10.5px] font-bold border cursor-pointer whitespace-nowrap px-1 ${liveState.mode === b.id ? 'bg-red-600 border-red-500 text-white' : 'bg-[#141822] border-[#262C3B] text-slate-300'}`}>
                 {b.label}
               </button>
             ))}
           </div>
+        </div>
+      );
+    }
 
+    if (modId === 'focus_audio_macro') {
+      return (
+        <div className="space-y-2.5">
           {/* Pro v7 원클릭 슬라이드 포커스 인/아웃 + 배경 줌 */}
           <FocusControlStrip
             focusMode={st.focusMode || 'normal'}
@@ -6048,7 +6438,26 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               </button>
             </div>
           </div>
+          {/* 원클릭 상용 방송 씬 매크로 4종 */}
+          <div className="grid grid-cols-4 gap-1 text-[10px] font-black">
+            {[
+              { id: 'start', label: '예배시작', cls: 'bg-[#172133] hover:bg-[#1F2E47] border-sky-500/35 text-sky-300' },
+              { id: 'praise', label: '찬양모드', cls: 'bg-[#261D12] hover:bg-[#362817] border-amber-500/40 text-amber-300' },
+              { id: 'sermon', label: '설교집중', cls: 'bg-[#13251E] hover:bg-[#193329] border-emerald-500/35 text-emerald-300' },
+              { id: 'end', label: '예배종료', cls: 'bg-[#261419] hover:bg-[#381C24] border-red-500/35 text-red-300' }
+            ].map((mc) => (
+              <button key={mc.id} type="button" onClick={() => applyWorshipMacro(mc.id)} className={`h-7 rounded border cursor-pointer ${mc.cls}`}>
+                {mc.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
 
+    if (modId === 'inspector') {
+      return (
+        <div className="space-y-2.5">
           {/* 적용 범위 스코프 바: 순서별 개별 배경·영상·분할 vs 전체 일괄 */}
           <div className="p-2 rounded-lg bg-[#141822] border border-amber-400/35 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[10.5px]">
@@ -6082,23 +6491,8 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               </button>
             </div>
           </div>
-
-          {/* 원클릭 상용 방송 씬 매크로 4종 */}
-          <div className="grid grid-cols-4 gap-1 text-[10px] font-black">
-            {[
-              { id: 'start', label: '예배시작', cls: 'bg-[#172133] hover:bg-[#1F2E47] border-sky-500/35 text-sky-300' },
-              { id: 'praise', label: '찬양모드', cls: 'bg-[#261D12] hover:bg-[#362817] border-amber-500/40 text-amber-300' },
-              { id: 'sermon', label: '설교집중', cls: 'bg-[#13251E] hover:bg-[#193329] border-emerald-500/35 text-emerald-300' },
-              { id: 'end', label: '예배종료', cls: 'bg-[#261419] hover:bg-[#381C24] border-red-500/35 text-red-300' }
-            ].map((mc) => (
-              <button key={mc.id} type="button" onClick={() => applyWorshipMacro(mc.id)} className={`h-7 rounded border cursor-pointer ${mc.cls}`}>
-                {mc.label}
-              </button>
-            ))}
-          </div>
-
           {/* 6탭 프로 인스펙터 */}
-          <div className="grid grid-cols-6 gap-0.5 p-1 rounded-lg bg-[#141822] border border-[#222631] text-[10px] font-bold">
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#141822] border border-[#222631] text-[10.5px] font-bold">
             {[
               { id: 'bg', label: '테마·배경' },
               { id: 'font', label: '포커스·폰트' },
@@ -6107,7 +6501,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               { id: 'split', label: '칸쪼개기' },
               { id: 'preview', label: '주보·초청' }
             ].map((tb) => (
-              <button key={tb.id} type="button" onClick={() => setInspectorTab(tb.id)} className={`py-1.5 rounded cursor-pointer truncate px-0.5 ${inspectorTab === tb.id ? 'bg-amber-400 text-black font-black' : 'text-slate-400 hover:text-white'}`}>
+              <button key={tb.id} type="button" onClick={() => setInspectorTab(tb.id)} className={`h-7 rounded cursor-pointer whitespace-nowrap px-1.5 transition-colors ${inspectorTab === tb.id ? 'bg-amber-400 text-black font-black' : 'bg-[#0C0F16] text-slate-300 hover:text-white'}`}>
                 {tb.label}
               </button>
             ))}
@@ -6807,11 +7201,340 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               </div>
             </div>
           )}
-        </aside>
-      </main>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  const renderZoneModules = (modIds, zoneKey) =>
+    modIds.map((modId, idx) => (
+      <DockableModuleCard
+        key={modId}
+        moduleId={modId}
+        zoneKey={zoneKey}
+        indexInZone={idx}
+        totalInZone={modIds.length}
+        collapsed={Boolean(workspaceCfg.collapsed?.[modId])}
+        editMode={layoutEditMode}
+        fillHeight={zoneKey !== 'bottom' && (modId === 'slides_grid' || modId === 'order_list')}
+        onToggleCollapse={handleToggleCollapseModule}
+        onHide={handleToggleHideModule}
+        onStep={handleStepModule}
+        onMoveZone={(id, dest) => handleMoveModuleZone(id, dest)}
+        onDragModuleStart={setDraggingModuleId}
+        onDropOnModule={handleMoveModuleZone}
+        draggingModuleId={draggingModuleId}
+      >
+        {renderModuleContent(modId)}
+      </DockableModuleCard>
+    ));
+
+  return (
+    <div
+      ref={consoleRootRef}
+      className="relative h-full w-full max-w-full flex flex-col overflow-hidden bg-[#080A0F] text-[#E5E7EB] font-sans antialiased"
+    >
+      <style>{SHARED_LIVE_CSS}</style>
+
+      <audio
+        ref={audioElRef}
+        src={bgmUrl || undefined}
+        onTimeUpdate={(e) => setMediaTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setMediaDuration(e.currentTarget.duration || 0)}
+        onEnded={() => setMediaPlaying(false)}
+      />
+
+      {/* 1. 초정돈 능동형 1줄 마스터 헤더 (전 해상도 줄바꿈·찌그러짐 0% · 1스텝 도구 허브) */}
+      <header className="shrink-0 border-b border-[#1E2536] bg-[#0D111A]">
+        <div className="h-11 px-2.5 sm:px-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            {typeof setIsSidebarOpen === 'function' && (
+              <button type="button" onClick={() => setIsSidebarOpen(true)} className="md:hidden w-7 h-7 rounded-lg bg-[#181D2B] border border-[#2B3347] flex items-center justify-center shrink-0 cursor-pointer">
+                <Menu className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {onBack && (
+              <button type="button" onClick={onBack} className="w-7 h-7 rounded-lg bg-[#181D2B] border border-[#2B3347] flex items-center justify-center shrink-0 cursor-pointer">
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <img src={HAESUNG_WORDMARK_KO_HD} alt="해성교회" className="h-4 object-contain brightness-0 invert shrink-0 hidden sm:block" />
+            <select
+              value={activeService}
+              onChange={(e) => setActiveService(e.target.value)}
+              className="hwl-compact-select h-7 px-2 rounded-lg bg-[#161B28] border border-[#2B3347] text-[11px] font-bold text-white outline-none min-w-0 max-w-[124px] truncate"
+            >
+              {SERVICE_LIST.map((sv) => <option key={sv} value={sv}>{sv}</option>)}
+            </select>
+
+            {/* 1스텝 원클릭 도구 허브 버튼 (모든 고급 기능을 한 번에!) */}
+            <button
+              type="button"
+              onClick={() => setToolHubOpen(true)}
+              className="h-7 px-2.5 rounded-lg bg-[#172033] hover:bg-sky-400 hover:text-black border border-sky-500/45 text-sky-200 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap transition-colors"
+              title="예배 준비·악보자르기·프리셋·노드리뷰·출력창을 1스텝으로 실행 (Ctrl+K)"
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>도구 허브</span>
+              {isMidHeader && <span className="text-[9px] font-mono opacity-65 ml-0.5">Ctrl+K</span>}
+            </button>
+
+            {/* 넓은 해상도(>=1340px)에서만 핵심 3개 도구 인라인 노출 — 좁아지면 자동으로 도구 허브에 수납 */}
+            {isWideHeader && (
+              <div className="flex items-center gap-1 pl-1.5 ml-0.5 border-l border-[#232B3E] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setNodeReviewOpen(true)}
+                  className="h-7 px-2.5 rounded-lg bg-[#0E2030] hover:bg-sky-400 hover:text-black border border-sky-400/45 text-sky-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <GitBranch className="w-3.5 h-3.5 shrink-0" /> 노드 리뷰
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProfileModalTab('quickfill')}
+                  className="h-7 px-2.5 rounded-lg bg-[#12241E] hover:bg-emerald-400 hover:text-black border border-emerald-500/45 text-emerald-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+                >
+                  <Wand2 className="w-3.5 h-3.5 shrink-0" /> 주간채우기
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConnectLocalFolder}
+                  className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                    localCatalog
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-300'
+                      : 'bg-[#161C29] hover:bg-[#1F293B] border-[#2C364D] text-slate-300'
+                  }`}
+                >
+                  <HardDrive className="w-3.5 h-3.5 shrink-0" />
+                  <span className="max-w-[84px] truncate">{localCatalog ? localCatalog.folderName : 'PC폴더'}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isDesktopWorkspace && (
+              <button
+                type="button"
+                onClick={() => setLayoutEditMode((v) => !v)}
+                className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors ${
+                  layoutEditMode
+                    ? 'bg-sky-400 border-sky-300 text-black'
+                    : 'bg-[#171D2B] hover:bg-[#222B3F] border-[#2B344A] text-slate-200'
+                }`}
+                title="각 메뉴 모듈을 위·아래·좌·우 자유롭게 배치합니다"
+              >
+                <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+                <span>{layoutEditMode ? '배치 완료' : '모듈 배치'}</span>
+              </button>
+            )}
+            {isMidHeader && (
+              <button
+                type="button"
+                onClick={() => setSimpleMode(true)}
+                className="h-7 px-2.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-400 hover:text-black border border-emerald-400/45 text-emerald-300 text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap transition-colors"
+              >
+                <Play className="w-3 h-3 fill-current shrink-0" /> 간편모드
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openExternalWindow('audience')}
+              className="h-7 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-sm whitespace-nowrap"
+              title="단축키 F4"
+            >
+              <Monitor className="w-3.5 h-3.5 shrink-0" />
+              <span>{isMidHeader ? '회중 송출창 (F4)' : '송출창'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isDesktopWorkspace) {
+                  setLocalViewMode('remote');
+                  notify('폰 리모컨 모드 전환! PC 송출 화면을 바로 제어합니다.');
+                } else {
+                  copyRemoteUrl();
+                }
+              }}
+              className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                remoteConnected
+                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                  : 'bg-[#171D2B] hover:bg-[#222B3F] border-[#2B344A] text-white'
+              }`}
+            >
+              <Smartphone className="w-3 h-3 shrink-0" />
+              <span>{remoteConnected ? '리모컨 ON' : isMidHeader ? '폰 리모컨' : '리모컨'}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* 모듈 자유 배치 편집 마스터 바 */}
+      {isDesktopWorkspace && layoutEditMode && (
+        <WorkspaceLayoutToolbar
+          config={workspaceCfg}
+          onApplyPreset={handleApplyWorkspacePreset}
+          onToggleHidden={handleToggleHideModule}
+          onResetDefault={() => {
+            setWorkspaceCfg(createDefaultWorkspaceConfig());
+            setManualGridCols(false);
+            notify('기본 방송국 표준 3단 배치로 초기화했습니다.');
+          }}
+          onClose={() => setLayoutEditMode(false)}
+        />
+      )}
+
+      {/* 좁은 창/모바일 전용 3탭 전환 바 (PC 와이드에서는 숨김) */}
+      {!isDesktopWorkspace && (
+        <div className="shrink-0 grid grid-cols-3 gap-1 p-1.5 bg-[#0D1017] border-b border-[#222631] text-[11.5px] font-bold">
+          {[
+            { id: 'order', label: `예배 순서 (${cues.length})` },
+            { id: 'slides', label: '슬라이드' },
+            { id: 'live', label: '송출 · 꾸미기' }
+          ].map((mt) => (
+            <button
+              key={mt.id}
+              type="button"
+              onClick={() => setMobileConsoleTab(mt.id)}
+              className={`h-8 rounded-lg cursor-pointer whitespace-nowrap ${mobileConsoleTab === mt.id ? 'bg-amber-400 text-black font-black' : 'bg-[#151924] text-slate-400'}`}
+            >
+              {mt.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* 2. 메인 능동형 모듈 워크스페이스 */}
+      {isDesktopWorkspace ? (
+        <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 flex overflow-hidden">
+            {/* 좌측 자유 배치 영역 */}
+            {showLeftCol && (
+              <>
+                <AdaptiveZoneContainer
+                  zoneKey="left"
+                  zoneLabel="좌측"
+                  draggingModuleId={draggingModuleId}
+                  editMode={layoutEditMode}
+                  onDropInZone={(id, z) => handleMoveModuleZone(id, z)}
+                  style={{ width: `${effectiveLeftW}px` }}
+                  className="shrink-0 h-full min-h-0 overflow-y-auto overscroll-contain p-2 flex flex-col gap-2 bg-[#0B0E15]"
+                >
+                  {renderZoneModules(leftMods, 'left')}
+                </AdaptiveZoneContainer>
+                <VerticalResizeHandle
+                  onResizeDelta={(dx) =>
+                    setWorkspaceCfg((prev) => ({
+                      ...prev,
+                      leftWidth: Math.max(216, Math.min(440, (prev.leftWidth || 268) + dx))
+                    }))
+                  }
+                />
+              </>
+            )}
+
+            {/* 중앙 메인 확장 영역 */}
+            <AdaptiveZoneContainer
+              zoneKey="center"
+              zoneLabel="중앙"
+              draggingModuleId={draggingModuleId}
+              editMode={layoutEditMode}
+              onDropInZone={(id, z) => handleMoveModuleZone(id, z)}
+              className="flex-1 min-w-0 h-full min-h-0 overflow-y-auto overscroll-contain p-2 flex flex-col gap-2 bg-[#080A0F]"
+            >
+              {renderZoneModules(centerMods, 'center')}
+            </AdaptiveZoneContainer>
+
+            {/* 우측 자유 배치 영역 */}
+            {showRightCol && (
+              <>
+                <VerticalResizeHandle
+                  onResizeDelta={(dx) =>
+                    setWorkspaceCfg((prev) => ({
+                      ...prev,
+                      rightWidth: Math.max(284, Math.min(480, (prev.rightWidth || 360) - dx))
+                    }))
+                  }
+                />
+                <AdaptiveZoneContainer
+                  zoneKey="right"
+                  zoneLabel="우측"
+                  draggingModuleId={draggingModuleId}
+                  editMode={layoutEditMode}
+                  onDropInZone={(id, z) => handleMoveModuleZone(id, z)}
+                  style={{ width: `${effectiveRightW}px` }}
+                  className="shrink-0 h-full min-h-0 overflow-y-auto overscroll-contain p-2 flex flex-col gap-2 bg-[#0B0E15]"
+                >
+                  {renderZoneModules(rightMods, 'right')}
+                </AdaptiveZoneContainer>
+              </>
+            )}
+          </div>
+
+          {/* 하단 가로 자유 배치 독 (모듈을 하단으로 끌어다 놓으면 자동 확장) */}
+          {showBottomDock && (
+            <AdaptiveZoneContainer
+              zoneKey="bottom"
+              zoneLabel="하단"
+              horizontal
+              draggingModuleId={draggingModuleId}
+              editMode={layoutEditMode}
+              onDropInZone={(id, z) => handleMoveModuleZone(id, z)}
+              className="shrink-0 max-h-[280px] border-t border-[#1E2536] bg-[#0B0F18] p-2 flex items-stretch gap-2 overflow-x-auto overflow-y-auto"
+            >
+              {bottomMods.map((modId, idx) => (
+                <div key={modId} className="min-w-[320px] flex-1 max-w-[680px]">
+                  <DockableModuleCard
+                    moduleId={modId}
+                    zoneKey="bottom"
+                    indexInZone={idx}
+                    totalInZone={bottomMods.length}
+                    collapsed={Boolean(workspaceCfg.collapsed?.[modId])}
+                    editMode={layoutEditMode}
+                    onToggleCollapse={handleToggleCollapseModule}
+                    onHide={handleToggleHideModule}
+                    onStep={handleStepModule}
+                    onMoveZone={(id, dest) => handleMoveModuleZone(id, dest)}
+                    onDragModuleStart={setDraggingModuleId}
+                    onDropOnModule={handleMoveModuleZone}
+                    draggingModuleId={draggingModuleId}
+                  >
+                    {renderModuleContent(modId)}
+                  </DockableModuleCard>
+                </div>
+              ))}
+            </AdaptiveZoneContainer>
+          )}
+        </main>
+      ) : (
+        /* 좁은 PC 창 / 태블릿 / 모바일 전용 3탭 클린 레이아웃 */
+        <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
+          {mobileConsoleTab === 'order' && (
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 pb-16">
+              <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('bible_add')}</div>
+              <div className="rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('order_list')}</div>
+            </div>
+          )}
+          {mobileConsoleTab === 'slides' && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-14">
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{renderModuleContent('slides_grid')}</div>
+              <div className="shrink-0 border-t border-[#1E2536]">{renderModuleContent('media_dock')}</div>
+            </div>
+          )}
+          {mobileConsoleTab === 'live' && (
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 pb-16">
+              <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('program_monitor')}</div>
+              <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('focus_audio_macro')}</div>
+              <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('inspector')}</div>
+            </div>
+          )}
+        </main>
+      )}
 
       {/* 모바일·태블릿 전용 하단 엄지존 상시 송출 컨트롤러 (탭 전환 없이 즉시 제어) */}
-      <div className="lg:hidden shrink-0 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-[#222631] bg-[#10131A] grid grid-cols-12 gap-1.5">
+      <div className={`${isDesktopWorkspace ? 'hidden' : 'grid'} shrink-0 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] border-t border-[#222631] bg-[#10131A] grid-cols-12 gap-1.5`}>
         <button type="button" onClick={() => stepLiveSlide(-1)} className="col-span-2 h-10 rounded-xl bg-[#1A1F2B] active:bg-[#262E40] flex items-center justify-center cursor-pointer" aria-label="이전">
           <ChevronLeft className="w-5 h-5" />
         </button>
@@ -6902,6 +7625,36 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
         localDirHandle={localDirHandle}
         localCatalog={localCatalog}
         onSaveProfileToPcFolder={handleSaveProfileToPcFolder}
+      />
+
+      <QuickToolHubPopover
+        isOpen={toolHubOpen}
+        onClose={() => setToolHubOpen(false)}
+        activeService={activeService}
+        profilesCount={worshipProfiles.length}
+        localFolderName={localCatalog?.folderName || ''}
+        pptStreamActive={Boolean(pptStream)}
+        onOpenPresets={() => setProfileModalTab('presets')}
+        onOpenQuickFill={() => setProfileModalTab('quickfill')}
+        onOpenScoreSlicer={() => setScoreSlicerState({ open: true, url: '', title: '' })}
+        onOpenNodeGraph={() => setNodeReviewOpen(true)}
+        onConnectLocalFolder={handleConnectLocalFolder}
+        onOpenHanaBible={() => {
+          setHanaLessons(loadJson(CURRICULUM_KEY, []));
+          setAddPanel('hana');
+          setWorkspaceCfg((prev) => ({
+            ...prev,
+            hidden: (prev.hidden || []).filter((id) => id !== 'bible_add'),
+            collapsed: { ...(prev.collapsed || {}), bible_add: false }
+          }));
+          if (!isDesktopWorkspace) setMobileConsoleTab('order');
+        }}
+        onStartPptLive={startPptLiveCapture}
+        onApplyServicePreset={() => handleApplyServicePreset(activeService)}
+        onOpenStageWindow={() => openExternalWindow('stage')}
+        onOpenObsWindow={() => openExternalWindow('obs_lower')}
+        onStartSoloFullscreen={startSoloFullscreenLive}
+        onOpenSimpleMode={() => setSimpleMode(true)}
       />
 
       {toast && (

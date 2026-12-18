@@ -1,15 +1,20 @@
 // src/components/WorshipNodeReviewGraph.js
-// 해성교회 예배 자막·송출 스튜디오 Pro v8 — 다빈치 리졸브 Fusion · ComfyUI 스타일 노드 기반 예배 리뷰 & 미디어 라우팅 에디터
-// - 무한 캔버스 팬/줌 · 컬러 타입 소켓(FLOW/VIDEO/AUDIO/FX) · 베지어 케이블 드래그 연결/절단
-// - 1:N 공유 미디어 패치베이 (동일한 배경 영상·모션·BGM 음악 노드를 여러 예배 순서에 동시 매핑 및 일괄 튜닝)
-// - 순서(FLOW) 케이블 재연결로 예배 순서 실시간 재배치 & 비연결(스탠바이) 분리
-// - 실시간 리뷰 시뮬레이션 (연결된 트리 순서대로 케이블 점등 + 송출 화면 실시간 프리뷰)
+// 해성교회 예배 자막·송출 스튜디오 Pro v8.5 — 다빈치 리졸브 Fusion · ComfyUI 스타일 능동형 노드 리뷰 & 미디어 라우팅 에디터
+// - 디바이스별 능동형 UI: 데스크톱 2단 사이드바 / 태블릿·모바일 100% 풀캔버스 + 바텀시트 인스펙터 + 가로 스크롤 퀵 스폰바
+// - 60fps 터치 엔진: touch-none + requestAnimationFrame 드래그 + 두 손가락 핀치 줌/팬 + 음악 노드 인라인 볼륨/덕킹 터치 분리
+// - 듀얼 연결 UX: 마우스/터치 드래그 케이블 연결 + 모바일 초정밀 [탭-투-연결(Tap-to-Connect)] 동시 지원
+// - 1:N 공유 미디어 패치베이 + 이벤트 카운트다운 슬라이드 노드 생성/튜닝 + 실시간 리뷰 시뮬레이션
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   GitBranch,
   Layers,
   Maximize2,
+  Minimize2,
   Monitor,
   Music,
   Pause,
@@ -42,10 +47,10 @@ export const PORT_TYPES = {
 const NODE_WIDTH = {
   start: 184,
   output: 248,
-  cue: 224,
-  video: 218,
-  audio: 218,
-  fx: 214
+  cue: 226,
+  video: 222,
+  audio: 236,
+  fx: 218
 };
 
 // 포트별 노드 내부 상대 좌표 (SVG 케이블 정확 정렬용)
@@ -123,7 +128,6 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
     return '';
   };
 
-  // 기본 공유 영상/모션 노드 1개 보장
   const defaultMotion = motionList[0] || { id: 'grace_wave', label: '은혜의 파도' };
   const defaultVidNodeId = 'node_vid_shared_0';
   videoNodes.push({
@@ -156,7 +160,6 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
   const baseSig = getBgSig(baseStyle);
   if (baseSig) bgSignatureMap.set(baseSig, defaultVidNodeId);
 
-  // 각 큐에서 고유 배경 스타일이 있으면 공유 VIDEO 노드로 승격
   cues.forEach((c) => {
     const sig = getBgSig(c.style);
     if (sig && !bgSignatureMap.has(sig)) {
@@ -165,7 +168,7 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
       videoNodes.push({
         id: vidId,
         type: 'video',
-        x: 290 + videoNodes.length * 252,
+        x: 290 + videoNodes.length * 256,
         y: 36,
         data: {
           label: mObj
@@ -205,7 +208,7 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
     x: 290,
     y: 486,
     data: {
-      label: bgmName ? `BGM · ${bgmName.replace(/\.[^.]+$/, '')}` : '기도 · 헌금 공유 BGM',
+      label: bgmName ? `BGM · ${bgmName.replace(/\.[^.]+$/, '')}` : '기도 · 헌금 · 대기 BGM',
       audioUrl: bgmUrl || '',
       audioName: bgmName || '',
       audioLocalPath: '',
@@ -213,7 +216,7 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
       ducking: true,
       fadeInSec: 2,
       eqPreset: 'speech_bg',
-      behavior: 'play' // 'play' | 'pause' | 'duck'
+      behavior: 'play'
     }
   });
 
@@ -222,7 +225,7 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
   nodes.push({
     id: fxNodeId,
     type: 'fx',
-    x: 560,
+    x: 568,
     y: 486,
     data: {
       label: '말씀 집중 LOOK · 전환',
@@ -235,14 +238,15 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
     }
   });
 
-  // 5. 큐(예배 순서) 노드 체인 생성 (280px 간격)
+  // 5. 큐(예배 순서) 노드 체인 생성
   const CUE_START_X = 290;
-  const CUE_GAP_X = 278;
+  const CUE_GAP_X = 282;
   const CUE_Y = 232;
 
   let prevFlowId = 'node_start';
   cues.forEach((cue, idx) => {
     const nodeId = `node_cue_${cue.id}`;
+    const firstSlide = cue.slides?.[0] || {};
     nodes.push({
       id: nodeId,
       type: 'cue',
@@ -253,11 +257,14 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
         title: cue.title,
         cueType: cue.type || 'title',
         slideCount: cue.slides?.length || 0,
-        previewText: (cue.slides?.[0]?.text || cue.slides?.[0]?.header || '슬라이드').split('\n')[0]
+        countdown: firstSlide.slideType === 'countdown' ? firstSlide.countdown : undefined,
+        previewText:
+          firstSlide.slideType === 'countdown'
+            ? `카운트다운 ${Math.round((firstSlide.countdown?.durationSec || 300) / 60)}분 · ${firstSlide.header || cue.title}`
+            : (firstSlide.text || firstSlide.header || '슬라이드').split('\n')[0]
       }
     });
 
-    // 순차 FLOW 케이블 연결
     edges.push({
       id: `e_flow_${prevFlowId}_${nodeId}`,
       type: 'flow',
@@ -268,7 +275,6 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
     });
     prevFlowId = nodeId;
 
-    // BG 케이블 자동 매핑
     const sig = getBgSig(cue.style);
     const matchedVidId = (sig && bgSignatureMap.get(sig)) || (idx === 0 ? defaultVidNodeId : null);
     if (matchedVidId) {
@@ -282,11 +288,11 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
       });
     }
 
-    // 기도·헌금 순서 또는 audioBinding이 있는 순서에 공유 AUDIO 노드 자동 연결
     const hasAudioAction =
       Boolean(cue.audioBinding?.audioUrl) ||
+      cue.type === 'countdown' ||
       (cue.slides || []).some((s) => s.action === 'bgm_play' || s.action === 'duck_on') ||
-      /기도|헌금|봉헌/.test(String(cue.title || ''));
+      /기도|헌금|봉헌|카운트다운/.test(String(cue.title || ''));
     if (hasAudioAction) {
       edges.push({
         id: `e_aud_${audioNodeId}_${nodeId}`,
@@ -298,7 +304,6 @@ export function buildInitialGraphFromCues(cues = [], baseStyle = {}, bgmUrl = ''
       });
     }
 
-    // 말씀·설교 순서에 공유 FX 노드 예시 연결
     if (cue.type === 'bible' || /말씀|설교/.test(String(cue.title || ''))) {
       edges.push({
         id: `e_fx_${fxNodeId}_${nodeId}`,
@@ -343,7 +348,8 @@ export function traceFlowOrder(nodes, edges) {
 
   while (cur && guard < 200) {
     guard++;
-    const nextEdge = edges.find((e) => e.type === 'flow' && e.fromNode === cur);
+    const currentId = cur;
+    const nextEdge = edges.find((e) => e.type === 'flow' && e.fromNode === currentId);
     if (!nextEdge) break;
     const nxt = nextEdge.toNode;
     if (visited.has(nxt) || nxt === 'node_output') break;
@@ -360,7 +366,6 @@ export function compileNodeGraphToCues(graph, originalCues = []) {
   const cueById = new Map(originalCues.map((c) => [c.id, c]));
   const flowCueNodeIds = traceFlowOrder(nodes, edges);
 
-  // FLOW에 연결된 순서 먼저 배치, 미연결(스탠바이) 큐는 뒤에 표시하거나 제외 옵션 지원
   const allCueNodes = nodes.filter((n) => n.type === 'cue');
   const flowSet = new Set(flowCueNodeIds);
   const finalCueNodes = [
@@ -369,29 +374,59 @@ export function compileNodeGraphToCues(graph, originalCues = []) {
   ];
 
   const compiledCues = finalCueNodes.map((cNode) => {
+    const isCdNode = cNode.data?.cueType === 'countdown' || Boolean(cNode.data?.countdown);
+    const cdData = cNode.data?.countdown || {
+      durationSec: 300,
+      targetMode: 'duration',
+      targetTime: '11:00',
+      theme: 'neon',
+      doneText: '잠시 후 예배가 시작됩니다',
+      autoNext: true
+    };
     const orig = cueById.get(cNode.data?.cueId) || {
       id: cNode.data?.cueId || `cue_ng_${Date.now()}`,
-      type: cNode.data?.cueType || 'title',
+      type: isCdNode ? 'countdown' : cNode.data?.cueType || 'title',
       title: cNode.data?.title || '새 순서',
-      slides: [
-        {
-          id: `sl_ng_${Date.now()}`,
-          header: cNode.data?.title || '새 순서',
-          text: cNode.data?.previewText || '내용을 입력하세요',
-          sub: ''
-        }
-      ]
+      slides: isCdNode
+        ? [
+            {
+              id: `sl_cd_${Date.now()}`,
+              slideType: 'countdown',
+              header: cNode.data?.title || '예배 시작 카운트다운',
+              text: cNode.data?.previewText || '두 손 모으고 기도로 예배를 준비해요',
+              sub: '해성교회',
+              countdown: cdData
+            }
+          ]
+        : [
+            {
+              id: `sl_ng_${Date.now()}`,
+              header: cNode.data?.title || '새 순서',
+              text: cNode.data?.previewText || '내용을 입력하세요',
+              sub: ''
+            }
+          ]
     };
 
-    // 연결된 VIDEO/BG 노드 해석
+    const nextSlides = isCdNode
+      ? (orig.slides || []).map((s, idx) =>
+          idx === 0
+            ? {
+                ...s,
+                slideType: 'countdown',
+                header: cNode.data?.title || s.header,
+                countdown: { ...(s.countdown || {}), ...cdData }
+              }
+            : s
+        )
+      : orig.slides;
+
     const vidEdge = edges.find((e) => e.type === 'video' && e.toNode === cNode.id);
     const vidNode = vidEdge ? nodes.find((n) => n.id === vidEdge.fromNode) : null;
 
-    // 연결된 FX/LOOK 노드 해석
     const fxEdge = edges.find((e) => e.type === 'fx' && e.toNode === cNode.id);
     const fxNode = fxEdge ? nodes.find((n) => n.id === fxEdge.fromNode) : null;
 
-    // 연결된 AUDIO/BGM 노드 해석
     const audEdge = edges.find((e) => e.type === 'audio' && e.toNode === cNode.id);
     const audNode = audEdge ? nodes.find((n) => n.id === audEdge.fromNode) : null;
 
@@ -451,6 +486,7 @@ export function compileNodeGraphToCues(graph, originalCues = []) {
     return {
       ...orig,
       title: cNode.data?.title || orig.title,
+      slides: nextSlides,
       style: mergedStyle,
       layout: mergedLayout,
       audioBinding,
@@ -466,7 +502,7 @@ export function compileNodeGraphToCues(graph, originalCues = []) {
 }
 
 // =====================================================================
-// 메인 컴포넌트: WorshipNodeReviewGraph (풀스크린 다빈치/ComfyUI 노드 스튜디오)
+// 메인 컴포넌트: WorshipNodeReviewGraph (능동형 다빈치/ComfyUI 노드 스튜디오)
 // =====================================================================
 export default function WorshipNodeReviewGraph({
   isOpen,
@@ -487,30 +523,41 @@ export default function WorshipNodeReviewGraph({
   const [graph, setGraph] = useState({ nodes: [], edges: [] });
   const [selectedNodeId, setSelectedNodeId] = useState('');
   const [selectedEdgeId, setSelectedEdgeId] = useState('');
-  const [zoom, setZoom] = useState(0.86);
-  const [pan, setPan] = useState({ x: 36, y: 42 });
+  const [inspectorOpen, setInspectorOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1024 : true));
+  const [fullscreenPortal, setFullscreenPortal] = useState(false);
+  const [containerWidth, setContainerWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
 
-  // 드래그 상태: 노드 이동 / 캔버스 팬 / 실시간 케이블 드래그 연결
-  const [draggingNode, setDraggingNode] = useState(null); // { id, startClientX, startClientY, initX, initY }
-  const [panning, setPanning] = useState(null); // { startClientX, startClientY, initPanX, initPanY }
-  const [wiring, setWiring] = useState(null); // { fromNode, fromPort, portType, x1, y1, curX, curY }
+  const [zoom, setZoom] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 0.62 : 0.86));
+  const [pan, setPan] = useState({ x: 24, y: 36 });
+
+  // 드래그 / 팬 / 케이블 연결 + 모바일 탭-투-연결 상태
+  const [draggingNode, setDraggingNode] = useState(null);
+  const [panning, setPanning] = useState(null);
+  const [wiring, setWiring] = useState(null); // 드래그 와이어링
+  const [pendingPort, setPendingPort] = useState(null); // 모바일/태블릿 탭-투-연결 { fromNode, fromPort, portType, label }
 
   // 리뷰 시뮬레이션 재생 상태
   const [simPlaying, setSimPlaying] = useState(false);
   const [simCueIndex, setSimCueIndex] = useState(-1);
   const [audPreviewPlayingId, setAudPreviewPlayingId] = useState('');
 
+  const rootWrapRef = useRef(null);
   const canvasWrapRef = useRef(null);
   const previewAudioRef = useRef(null);
   const vidUploadRef = useRef(null);
   const audUploadRef = useRef(null);
+
+  // 60fps 터치 부드러움을 위한 rAF 스로틀링 & 멀티터치 핀치 줌 Ref
+  const activePointersRef = useRef(new Map());
+  const pinchStartRef = useRef(null);
+  const rafMoveRef = useRef(0);
+  const latestMoveEvtRef = useRef(null);
 
   const initDepsRef = useRef({ cues, baseStyle, bgmUrl, bgmName, motionList, savedGraph });
   useEffect(() => {
     initDepsRef.current = { cues, baseStyle, bgmUrl, bgmName, motionList, savedGraph };
   }, [cues, baseStyle, bgmUrl, bgmName, motionList, savedGraph]);
 
-  // 열릴 때 그래프 초기화 (저장된 그래프가 현재 큐와 일치하면 복원, 아니면 자동 빌드)
   useEffect(() => {
     if (!isOpen) return;
     const {
@@ -523,19 +570,18 @@ export default function WorshipNodeReviewGraph({
     } = initDepsRef.current;
 
     if (curSavedGraph?.nodes?.length > 0 && curSavedGraph?.edges?.length > 0) {
-      // 새로 추가된 cues가 있으면 자동 동기화 보강
       const existingCueIds = new Set(
         curSavedGraph.nodes.filter((n) => n.type === 'cue').map((n) => n.data?.cueId)
       );
       const missingCues = curCues.filter((c) => !existingCueIds.has(c.id));
       if (missingCues.length === 0) {
-        // 제목·슬라이드 수 최신화
         const cueMap = new Map(curCues.map((c) => [c.id, c]));
         const refreshedNodes = curSavedGraph.nodes
           .filter((n) => n.type !== 'cue' || cueMap.has(n.data?.cueId))
           .map((n) => {
             if (n.type !== 'cue') return n;
             const c = cueMap.get(n.data?.cueId);
+            const fs = c.slides?.[0] || {};
             return {
               ...n,
               data: {
@@ -543,7 +589,11 @@ export default function WorshipNodeReviewGraph({
                 title: c.title,
                 cueType: c.type,
                 slideCount: c.slides?.length || 0,
-                previewText: (c.slides?.[0]?.text || c.slides?.[0]?.header || '슬라이드').split('\n')[0]
+                countdown: fs.slideType === 'countdown' ? fs.countdown : n.data?.countdown,
+                previewText:
+                  fs.slideType === 'countdown'
+                    ? `카운트다운 ${Math.round((fs.countdown?.durationSec || 300) / 60)}분 · ${fs.header || c.title}`
+                    : (fs.text || fs.header || '슬라이드').split('\n')[0]
               }
             };
           });
@@ -558,7 +608,6 @@ export default function WorshipNodeReviewGraph({
     setSelectedNodeId(fresh.nodes.find((n) => n.type === 'cue')?.id || '');
   }, [isOpen]);
 
-  // 리뷰 시뮬레이션 자동 스텝
   const flowOrderIds = useMemo(() => traceFlowOrder(graph.nodes, graph.edges), [graph.nodes, graph.edges]);
   const activeSimNodeId = simCueIndex >= 0 && simCueIndex < flowOrderIds.length ? flowOrderIds[simCueIndex] : '';
 
@@ -579,7 +628,6 @@ export default function WorshipNodeReviewGraph({
     return () => clearInterval(t);
   }, [simPlaying, simCueIndex, flowOrderIds, isOpen, graph.nodes, onPreviewCueLive]);
 
-  // 키보드 Delete / Backspace로 선택 노드/케이블 삭제
   useEffect(() => {
     if (!isOpen) return undefined;
     const onKey = (e) => {
@@ -587,6 +635,7 @@ export default function WorshipNodeReviewGraph({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.key === 'Escape') {
         if (wiring) setWiring(null);
+        if (pendingPort) setPendingPort(null);
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedEdgeId) {
           setGraph((prev) => ({ ...prev, edges: prev.edges.filter((ed) => ed.id !== selectedEdgeId) }));
@@ -605,7 +654,31 @@ export default function WorshipNodeReviewGraph({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, wiring, selectedEdgeId, selectedNodeId, graph.nodes]);
+  }, [isOpen, wiring, pendingPort, selectedEdgeId, selectedNodeId, graph.nodes]);
+
+  useEffect(() => {
+    return () => {
+      if (rafMoveRef.current) cancelAnimationFrame(rafMoveRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const el = rootWrapRef.current;
+    if (!el) return undefined;
+    const syncWidth = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setContainerWidth(Math.round(w));
+    };
+    syncWidth();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncWidth);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncWidth);
+    return () => window.removeEventListener('resize', syncWidth);
+  }, [isOpen, fullscreenPortal]);
 
   const clientToWorld = useCallback(
     (clientX, clientY) => {
@@ -630,31 +703,32 @@ export default function WorshipNodeReviewGraph({
 
       const nextNodes = prev.nodes.map((n) => {
         if (n.id === 'node_start') return { ...n, x: 44, y: 256 };
-        if (n.id === 'node_output') return { ...n, x: 290 + Math.max(1, orderIds.length) * 278 + 20, y: 232 };
+        if (n.id === 'node_output') return { ...n, x: 290 + Math.max(1, orderIds.length) * 282 + 20, y: 232 };
         if (n.type === 'cue') {
           const oIdx = orderIds.indexOf(n.id);
-          if (oIdx >= 0) return { ...n, x: 290 + oIdx * 278, y: 232 };
+          if (oIdx >= 0) return { ...n, x: 290 + oIdx * 282, y: 232 };
           const sIdx = standbyCues.findIndex((x) => x.id === n.id);
           return { ...n, x: 290 + sIdx * 255, y: 690 };
         }
         if (n.type === 'video') {
           const vi = vidNodes.findIndex((x) => x.id === n.id);
-          return { ...n, x: 290 + vi * 255, y: 36 };
+          return { ...n, x: 290 + vi * 258, y: 36 };
         }
         if (n.type === 'audio') {
           const ai = audNodes.findIndex((x) => x.id === n.id);
-          return { ...n, x: 290 + ai * 255, y: 486 };
+          return { ...n, x: 290 + ai * 265, y: 486 };
         }
         if (n.type === 'fx') {
           const fi = fxNodes.findIndex((x) => x.id === n.id);
-          return { ...n, x: 290 + (audNodes.length + fi) * 255, y: 486 };
+          return { ...n, x: 290 + (audNodes.length + fi) * 265, y: 486 };
         }
         return n;
       });
       return { ...prev, nodes: nextNodes };
     });
-    setZoom(0.82);
-    setPan({ x: 32, y: 36 });
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
+    setZoom(isNarrow ? 0.56 : 0.82);
+    setPan({ x: 24, y: 34 });
     notify?.('노드 트리 자동 정렬 완료');
   }, [notify]);
 
@@ -667,11 +741,11 @@ export default function WorshipNodeReviewGraph({
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + w);
-      maxY = Math.max(maxY, n.y + 185);
+      maxY = Math.max(maxY, n.y + 190);
     });
-    const contentW = Math.max(400, maxX - minX + 90);
-    const contentH = Math.max(300, maxY - minY + 90);
-    const nextZoom = Math.max(0.38, Math.min(1.05, Math.min(rect.width / contentW, rect.height / contentH)));
+    const contentW = Math.max(380, maxX - minX + 80);
+    const contentH = Math.max(280, maxY - minY + 80);
+    const nextZoom = Math.max(0.32, Math.min(1.08, Math.min(rect.width / contentW, rect.height / contentH)));
     setZoom(nextZoom);
     setPan({
       x: Math.round((rect.width - (maxX - minX) * nextZoom) / 2 - minX * nextZoom),
@@ -681,38 +755,37 @@ export default function WorshipNodeReviewGraph({
 
   if (!isOpen) return null;
 
-  // 포트 연결 완성 처리 (타입 일치 검사 + 단일 입력 포트 교체 + 1:N 공유 팬아웃 허용)
-  const completeWireConnection = (toNodeId, toPortId) => {
-    if (!wiring) return;
+  // 포트 연결 완성 처리 (드래그 연결 & 모바일 탭-투-연결 공용)
+  const connectPorts = (sourceInfo, toNodeId, toPortId) => {
+    if (!sourceInfo) return;
     const targetType = getPortTypeFromId(toPortId);
-    if (wiring.portType !== targetType || wiring.fromNode === toNodeId) {
+    if (sourceInfo.portType !== targetType || sourceInfo.fromNode === toNodeId) {
       setWiring(null);
+      setPendingPort(null);
       return;
     }
 
     setGraph((prev) => {
-      // 동일 연결 중복 방지
       let filtered = prev.edges.filter(
-        (e) => !(e.fromNode === wiring.fromNode && e.toNode === toNodeId && e.toPort === toPortId)
+        (e) => !(e.fromNode === sourceInfo.fromNode && e.toNode === toNodeId && e.toPort === toPortId)
       );
-      // 입력 포트(video_in / audio_in / fx_in / flow_in)는 1개의 소스만 받도록 기존선 자동 교체
       filtered = filtered.filter((e) => !(e.toNode === toNodeId && e.toPort === toPortId));
-      // FLOW 출력 포트(flow_out)도 1개의 다음 순서로만 이어지도록 기존선 자동 교체
       if (targetType === 'flow') {
-        filtered = filtered.filter((e) => !(e.fromNode === wiring.fromNode && e.fromPort === wiring.fromPort));
+        filtered = filtered.filter((e) => !(e.fromNode === sourceInfo.fromNode && e.fromPort === sourceInfo.fromPort));
       }
 
       const newEdge = {
-        id: `e_${targetType}_${wiring.fromNode}_${toNodeId}_${Date.now()}`,
+        id: `e_${targetType}_${sourceInfo.fromNode}_${toNodeId}_${Date.now()}`,
         type: targetType,
-        fromNode: wiring.fromNode,
-        fromPort: wiring.fromPort,
+        fromNode: sourceInfo.fromNode,
+        fromPort: sourceInfo.fromPort,
         toNode: toNodeId,
         toPort: toPortId
       };
       return { ...prev, edges: [...filtered, newEdge] };
     });
     setWiring(null);
+    setPendingPort(null);
     notify?.(`${PORT_TYPES[targetType]?.label || ''} 케이블 연결 완료`);
   };
 
@@ -729,10 +802,10 @@ export default function WorshipNodeReviewGraph({
     }));
   };
 
-  // 새 공유 노드 스폰 (영상/모션 · 음악/BGM · 스타일/FX · 새 순서)
+  // 새 공유 노드 / 순서 / 이벤트 카운트다운 노드 스폰
   const spawnNode = (nodeType) => {
-    const id = `node_${nodeType}_${Date.now()}`;
-    const existingCount = graph.nodes.filter((n) => n.type === nodeType).length;
+    const id = `node_${nodeType === 'countdown' ? 'cue' : nodeType}_${Date.now()}`;
+    const existingCount = graph.nodes.filter((n) => n.type === (nodeType === 'countdown' ? 'cue' : nodeType)).length;
     let newNode = null;
 
     if (nodeType === 'video') {
@@ -740,7 +813,7 @@ export default function WorshipNodeReviewGraph({
       newNode = {
         id,
         type: 'video',
-        x: 290 + existingCount * 250,
+        x: 290 + existingCount * 255,
         y: 36,
         data: {
           label: `공유 영상·모션 #${existingCount + 1}`,
@@ -764,7 +837,7 @@ export default function WorshipNodeReviewGraph({
       newNode = {
         id,
         type: 'audio',
-        x: 290 + existingCount * 250,
+        x: 290 + existingCount * 260,
         y: 486,
         data: {
           label: `공유 BGM 음악 #${existingCount + 1}`,
@@ -794,6 +867,29 @@ export default function WorshipNodeReviewGraph({
           splitMode: 'single'
         }
       };
+    } else if (nodeType === 'countdown') {
+      const cueId = `cue_cd_${Date.now()}`;
+      newNode = {
+        id,
+        type: 'cue',
+        x: 290,
+        y: 660,
+        data: {
+          cueId,
+          title: '이벤트 · 예배 5분 카운트다운',
+          cueType: 'countdown',
+          slideCount: 1,
+          countdown: {
+            durationSec: 300,
+            targetMode: 'duration',
+            targetTime: '11:00',
+            theme: 'neon',
+            doneText: '지금 예배를 시작합니다!',
+            autoNext: true
+          },
+          previewText: '카운트다운 5분 · 두 손 모으고 기도로 준비해요'
+        }
+      };
     } else if (nodeType === 'cue') {
       const cueId = `cue_node_${Date.now()}`;
       newNode = {
@@ -814,11 +910,11 @@ export default function WorshipNodeReviewGraph({
     if (newNode) {
       setGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
       setSelectedNodeId(newNode.id);
-      notify?.(`[${newNode.data.label}] 노드를 생성했습니다. 포트를 드래그해 연결하세요!`);
+      setInspectorOpen(true);
+      notify?.(`[${newNode.data.label || newNode.data.title}] 노드를 생성했습니다. 포트를 탭하거나 드래그해 연결하세요!`);
     }
   };
 
-  // 특정 노드 데이터 수정 헬퍼
   const updateNodeData = (nodeId, patch) => {
     setGraph((prev) => ({
       ...prev,
@@ -826,7 +922,6 @@ export default function WorshipNodeReviewGraph({
     }));
   };
 
-  // FLOW 케이블 중간에 선택된 스탠바이 순서 또는 새 순서 빠르게 끼워넣기(Splice)
   const spliceNewCueIntoFlowEdge = (edge) => {
     const cueId = `cue_splice_${Date.now()}`;
     const nodeId = `node_cue_${cueId}`;
@@ -861,7 +956,6 @@ export default function WorshipNodeReviewGraph({
     notify?.('흐름 중간에 새 순서 노드를 삽입했습니다.');
   };
 
-  // 1:N 빠른 연결 (선택된 Video/Audio/FX 노드를 FLOW 전체 순서에 일괄 매핑)
   const fanOutSelectedAssetToAllFlow = (assetNode) => {
     if (!assetNode || !['video', 'audio', 'fx'].includes(assetNode.type)) return;
     const pType = assetNode.type;
@@ -885,11 +979,41 @@ export default function WorshipNodeReviewGraph({
     notify?.(`[${assetNode.data?.label}] 노드를 전체 예배 순서(${flowOrderIds.length}개)에 일괄 매핑했습니다!`);
   };
 
-  // 캔버스 포인터 이벤트 처리
-  const handleCanvasPointerMove = (e) => {
+  // =====================================================================
+  // 60fps 멀티터치 핀치 줌 · 스무스 노드 드래그 · 케이블 드래그 통합 엔진
+  // =====================================================================
+  const flushPointerMove = () => {
+    rafMoveRef.current = 0;
+    const ev = latestMoveEvtRef.current;
+    if (!ev) return;
+
+    // 1) 두 손가락 핀치 줌 + 패닝
+    if (activePointersRef.current.size >= 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const pA = pts[0];
+      const pB = pts[1];
+      const curDist = Math.hypot(pB.x - pA.x, pB.y - pA.y) || 1;
+      const curMidX = (pA.x + pB.x) / 2;
+      const curMidY = (pA.y + pB.y) / 2;
+      const ps = pinchStartRef.current;
+      const ratio = curDist / Math.max(1, ps.dist);
+      const nextZoom = Math.max(0.32, Math.min(1.65, +(ps.zoom * ratio).toFixed(3)));
+      const rect = canvasWrapRef.current?.getBoundingClientRect();
+      if (rect) {
+        const worldMidX = (ps.midX - rect.left - ps.panX) / ps.zoom;
+        const worldMidY = (ps.midY - rect.top - ps.panY) / ps.zoom;
+        setZoom(nextZoom);
+        setPan({
+          x: Math.round(curMidX - rect.left - worldMidX * nextZoom),
+          y: Math.round(curMidY - rect.top - worldMidY * nextZoom)
+        });
+      }
+      return;
+    }
+
     if (draggingNode) {
-      const dx = (e.clientX - draggingNode.startClientX) / zoom;
-      const dy = (e.clientY - draggingNode.startClientY) / zoom;
+      const dx = (ev.clientX - draggingNode.startClientX) / zoom;
+      const dy = (ev.clientY - draggingNode.startClientY) / zoom;
       setGraph((prev) => ({
         ...prev,
         nodes: prev.nodes.map((n) =>
@@ -898,28 +1022,60 @@ export default function WorshipNodeReviewGraph({
       }));
     } else if (panning) {
       setPan({
-        x: panning.initPanX + (e.clientX - panning.startClientX),
-        y: panning.initPanY + (e.clientY - panning.startClientY)
+        x: Math.round(panning.initPanX + (ev.clientX - panning.startClientX)),
+        y: Math.round(panning.initPanY + (ev.clientY - panning.startClientY))
       });
     } else if (wiring) {
-      const pt = clientToWorld(e.clientX, e.clientY);
+      const pt = clientToWorld(ev.clientX, ev.clientY);
       setWiring((prev) => (prev ? { ...prev, curX: pt.x, curY: pt.y } : null));
     }
   };
 
-  const handleCanvasPointerUp = () => {
+  const handleCanvasPointerMove = (e) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+    latestMoveEvtRef.current = { clientX: e.clientX, clientY: e.clientY };
+    if (!rafMoveRef.current) {
+      rafMoveRef.current = requestAnimationFrame(flushPointerMove);
+    }
+  };
+
+  const handleCanvasPointerUp = (e) => {
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (wiring) {
+      // 터치 환경에서는 pointerup 좌표 아래의 호환 포트를 직접 찾아 연결!
+      const elAtPt = document.elementFromPoint(e.clientX, e.clientY);
+      const portBtn = elAtPt?.closest?.('[data-port-node]');
+      if (portBtn && portBtn.dataset.portDir === 'in') {
+        connectPorts(wiring, portBtn.dataset.portNode, portBtn.dataset.portId);
+      } else {
+        // 드래그 거리가 짧으면(탭으로 판단) 모바일 탭-투-연결 모드로 전환!
+        const dist = Math.hypot(wiring.curX - wiring.x1, wiring.curY - wiring.y1);
+        if (dist < 14) {
+          setPendingPort({
+            fromNode: wiring.fromNode,
+            fromPort: wiring.fromPort,
+            portType: wiring.portType,
+            label: PORT_TYPES[wiring.portType]?.label || ''
+          });
+        }
+        setWiring(null);
+      }
+    }
     setDraggingNode(null);
     setPanning(null);
-    if (wiring) setWiring(null);
   };
 
   const handleCanvasWheel = (e) => {
     if (!e.ctrlKey && Math.abs(e.deltaY) < 4) return;
     const factor = e.deltaY < 0 ? 1.08 : 0.92;
-    setZoom((z) => Math.max(0.35, Math.min(1.55, +(z * factor).toFixed(3))));
+    setZoom((z) => Math.max(0.32, Math.min(1.65, +(z * factor).toFixed(3))));
   };
 
-  // 컴파일 & 본당 콘솔 적용
   const handleApplyToConsole = () => {
     const { compiledCues, flowCount, standbyCount } = compileNodeGraphToCues(graph, cues);
     if (compiledCues.length === 0) return notify?.('적용할 예배 순서가 없습니다.');
@@ -927,7 +1083,6 @@ export default function WorshipNodeReviewGraph({
     onClose();
   };
 
-  // 선택된 노드 객체 & 연결 통계
   const selectedNode = graph.nodes.find((n) => n.id === selectedNodeId) || null;
   const activeReviewNodeId = activeSimNodeId || (selectedNode?.type === 'cue' ? selectedNode.id : flowOrderIds[0] || '');
   const activeReviewNode = graph.nodes.find((n) => n.id === activeReviewNodeId) || null;
@@ -950,11 +1105,524 @@ export default function WorshipNodeReviewGraph({
     }
   };
 
-  return (
+  const isCompactHeader = containerWidth > 0 && containerWidth < 1180;
+  const isDrawerMode = containerWidth > 0 && containerWidth < 880;
+
+  // 공용 인스펙터 내용 렌더러 (PC 우측 슬라이드 패널 + 좁은 화면 바텀시트 공유)
+  const renderInspectorBody = () => (
+    <div className="space-y-3.5 text-[12px]">
+      <div className="flex items-center justify-between border-b border-[#1E2536] pb-2">
+        <span className="font-black text-sky-300 inline-flex items-center gap-1.5">
+          <Sliders className="w-3.5 h-3.5" /> 노드 튜닝 인스펙터
+        </span>
+        <div className="flex items-center gap-1.5">
+          {selectedNode && selectedNode.type !== 'start' && selectedNode.type !== 'output' && selectedNode.type !== 'cue' && (
+            <button
+              type="button"
+              onClick={() => {
+                setGraph((prev) => ({
+                  nodes: prev.nodes.filter((n) => n.id !== selectedNode.id),
+                  edges: prev.edges.filter((e) => e.fromNode !== selectedNode.id && e.toNode !== selectedNode.id)
+                }));
+                setSelectedNodeId('');
+                if (isDrawerMode) setInspectorOpen(false);
+                notify?.('공유 노드를 삭제했습니다.');
+              }}
+              className="h-6 px-2 rounded bg-red-600/20 hover:bg-red-600/40 text-red-300 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" /> 삭제
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setInspectorOpen(false)}
+            className="h-6 px-2 rounded bg-white/10 hover:bg-white/20 text-slate-200 text-[10.5px] font-bold inline-flex items-center gap-0.5 cursor-pointer"
+            title="오른쪽 메뉴 슬라이드로 접기"
+          >
+            <span>접기</span>
+            <ChevronRight className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      {!selectedNode ? (
+        <div className="p-3.5 rounded-xl bg-[#121724] border border-[#222B3F] space-y-2 text-[11.5px] text-slate-300 leading-relaxed">
+          <div className="font-black text-amber-300">다빈치/ComfyUI 노드 터치 조작법</div>
+          <ul className="space-y-1.5 text-slate-400 list-disc pl-4">
+            <li><strong>터치 연결 (모바일 추천)</strong>: 출력 포트(우측 동그라미)를 한 번 <strong>톡 탭</strong>하고, 원하는 순서의 입력 포트(좌측 동그라미)를 <strong>톡 탭</strong>하면 선이 이어집니다.</li>
+            <li><strong>드래그 · 핀치줌</strong>: 노드를 손가락으로 끌어 위치 이동, 두 손가락으로 캔버스 확대/축소가 부드럽게 동작합니다.</li>
+            <li><strong>일괄 튜닝</strong>: 공유 영상·음악 노드에서 어둡기·음량·덕킹을 조절하면 연결된 모든 순서에 동시 적용됩니다.</li>
+          </ul>
+        </div>
+      ) : selectedNode.type === 'video' ? (
+        <div className="space-y-3">
+          <label className="space-y-1 block">
+            <span className="text-[10.5px] font-bold text-slate-400">공유 영상·배경 노드 이름</span>
+            <input
+              type="text"
+              value={selectedNode.data?.label || ''}
+              onChange={(e) => updateNodeData(selectedNode.id, { label: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-sky-400"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => fanOutSelectedAssetToAllFlow(selectedNode)}
+            className="w-full h-9 rounded-lg bg-sky-500/20 hover:bg-sky-400 hover:text-black border border-sky-400/50 text-sky-300 text-[11.5px] font-black cursor-pointer"
+          >
+            이 영상·배경을 전체 순서에 일괄 연결 (1:N)
+          </button>
+
+          <div className="space-y-1.5 pt-2 border-t border-[#1E2536]">
+            <span className="text-[10.5px] font-black text-sky-300 block">내장 모션 배경 선택</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {motionList.slice(0, 12).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() =>
+                    updateNodeData(selectedNode.id, {
+                      label: `모션 · ${m.label}`,
+                      bgType: 'motion',
+                      bgMotionId: m.id,
+                      isLight: Boolean(m.isLight),
+                      textColor: m.textColor,
+                      accentColor: m.accentColor
+                    })
+                  }
+                  className={`h-8 px-2 rounded-lg text-[10.5px] font-bold truncate cursor-pointer border ${
+                    selectedNode.data?.bgType === 'motion' && selectedNode.data?.bgMotionId === m.id
+                      ? 'bg-sky-400 text-black border-sky-400 font-black'
+                      : 'bg-[#121724] border-[#252E42] text-slate-300'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {localCatalog && (localCatalog.videos.length > 0 || localCatalog.images.length > 0) && (
+            <div className="space-y-1.5 pt-2 border-t border-[#1E2536]">
+              <span className="text-[10.5px] font-black text-emerald-300 block">PC 로컬 폴더 미디어 연결 (0B)</span>
+              <select
+                value={selectedNode.data?.bgLocalPath || ''}
+                onChange={(e) => {
+                  const found = localCatalog.byPath?.[e.target.value];
+                  if (!found) return;
+                  updateNodeData(selectedNode.id, {
+                    label: `PC · ${found.label}`,
+                    bgType: found.kind === 'video' ? 'video' : 'image',
+                    bgVideo: found.kind === 'video' ? found.url : '',
+                    bgImage: found.kind === 'video' ? '' : found.url,
+                    bgLocalPath: found.relPath,
+                    isLight: false,
+                    textColor: '#FFFFFF'
+                  });
+                }}
+                className="w-full h-9 px-2 rounded-lg bg-[#080B12] border border-emerald-500/40 text-[11.5px] text-white outline-none"
+              >
+                <option value="">PC 폴더 영상/사진 고르기...</option>
+                {localCatalog.videos.map((v) => <option key={v.id} value={v.relPath}>[영상] {v.label}</option>)}
+                {localCatalog.images.map((im) => <option key={im.id} value={im.relPath}>[사진] {im.label}</option>)}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <input
+              ref={vidUploadRef}
+              type="file"
+              accept="video/*,image/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                if (f.type.startsWith('video/')) {
+                  updateNodeData(selectedNode.id, {
+                    label: `영상 · ${f.name.replace(/\.[^.]+$/, '')}`,
+                    bgType: 'video',
+                    bgVideo: URL.createObjectURL(f),
+                    isLight: false,
+                    textColor: '#FFFFFF'
+                  });
+                } else {
+                  const r = new FileReader();
+                  r.onload = () => updateNodeData(selectedNode.id, {
+                    label: `사진 · ${f.name.replace(/\.[^.]+$/, '')}`,
+                    bgType: 'image',
+                    bgImage: String(r.result || ''),
+                    isLight: false,
+                    textColor: '#FFFFFF'
+                  });
+                  r.readAsDataURL(f);
+                }
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => vidUploadRef.current?.click()}
+              className="w-full h-9 rounded-lg bg-[#182032] hover:bg-[#222D45] border border-[#2D3A54] text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 text-sky-300" /> 직접 영상(MP4)·사진 올리기
+            </button>
+          </div>
+
+          <div className="space-y-2.5 pt-2 border-t border-[#1E2536] text-[11px]">
+            <label className="space-y-1 block">
+              <span className="flex justify-between"><span>배경 어둡기(Dim)</span><span className="font-mono">{selectedNode.data?.bgDim ?? 15}%</span></span>
+              <input type="range" min={0} max={85} value={selectedNode.data?.bgDim ?? 15} onChange={(e) => updateNodeData(selectedNode.id, { bgDim: Number(e.target.value) })} className="w-full accent-sky-400 touch-auto" />
+            </label>
+            <label className="space-y-1 block">
+              <span className="flex justify-between"><span>배경 블러(Blur)</span><span className="font-mono">{selectedNode.data?.focusBlur ?? 0}px</span></span>
+              <input type="range" min={0} max={24} value={selectedNode.data?.focusBlur ?? 0} onChange={(e) => updateNodeData(selectedNode.id, { focusBlur: Number(e.target.value) })} className="w-full accent-sky-400 touch-auto" />
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 pt-1">
+              {[
+                { id: 'normal', l: '기본 균형' },
+                { id: 'focus_in', l: '포커스 IN' },
+                { id: 'focus_out', l: '포커스 OUT' },
+                { id: 'cinema', l: '시네마' }
+              ].map((fm) => (
+                <button
+                  key={fm.id}
+                  type="button"
+                  onClick={() => updateNodeData(selectedNode.id, { focusMode: fm.id })}
+                  className={`h-8 rounded-lg text-[11px] font-black cursor-pointer ${
+                    (selectedNode.data?.focusMode || 'normal') === fm.id ? 'bg-sky-400 text-black' : 'bg-[#121724] text-slate-400'
+                  }`}
+                >
+                  {fm.l}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : selectedNode.type === 'audio' ? (
+        <div className="space-y-3">
+          <label className="space-y-1 block">
+            <span className="text-[10.5px] font-bold text-slate-400">공유 음악(BGM) 노드 이름</span>
+            <input
+              type="text"
+              value={selectedNode.data?.label || ''}
+              onChange={(e) => updateNodeData(selectedNode.id, { label: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-emerald-400"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => fanOutSelectedAssetToAllFlow(selectedNode)}
+            className="w-full h-9 rounded-lg bg-emerald-500/20 hover:bg-emerald-400 hover:text-black border border-emerald-400/50 text-emerald-300 text-[11.5px] font-black cursor-pointer"
+          >
+            이 BGM을 전체 순서에 일괄 연결 (1:N)
+          </button>
+
+          {localCatalog?.audio?.length > 0 && (
+            <select
+              value={selectedNode.data?.audioLocalPath || ''}
+              onChange={(e) => {
+                const found = localCatalog.byPath?.[e.target.value];
+                if (!found) return;
+                updateNodeData(selectedNode.id, {
+                  label: `BGM · ${found.label}`,
+                  audioUrl: found.url,
+                  audioName: found.name,
+                  audioLocalPath: found.relPath
+                });
+              }}
+              className="w-full h-9 px-2 rounded-lg bg-[#080B12] border border-emerald-500/40 text-[11.5px] text-white outline-none"
+            >
+              <option value="">PC 폴더 음악 선택...</option>
+              {localCatalog.audio.map((af) => <option key={af.id} value={af.relPath}>{af.label}</option>)}
+            </select>
+          )}
+
+          <div className="flex gap-1.5">
+            <input
+              ref={audUploadRef}
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                updateNodeData(selectedNode.id, {
+                  label: `BGM · ${f.name.replace(/\.[^.]+$/, '')}`,
+                  audioUrl: URL.createObjectURL(f),
+                  audioName: f.name
+                });
+                e.target.value = '';
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => audUploadRef.current?.click()}
+              className="flex-1 h-9 rounded-lg bg-[#182032] hover:bg-[#222D45] border border-[#2D3A54] text-[11.5px] font-bold cursor-pointer"
+            >
+              + MP3/WAV 파일 연결
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleAudioPreview(selectedNode)}
+              className="h-9 px-3.5 rounded-lg bg-emerald-500 text-black text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer"
+            >
+              {audPreviewPlayingId === selectedNode.id ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+              {audPreviewPlayingId === selectedNode.id ? '정지' : '미리듣기'}
+            </button>
+          </div>
+
+          <div className="space-y-2.5 pt-2 border-t border-[#1E2536] text-[11px]">
+            <label className="space-y-1 block">
+              <span className="flex justify-between"><span>채널 음량</span><span className="font-mono">{selectedNode.data?.volume ?? 85}%</span></span>
+              <input type="range" min={0} max={100} value={selectedNode.data?.volume ?? 85} onChange={(e) => updateNodeData(selectedNode.id, { volume: Number(e.target.value) })} className="w-full accent-emerald-400 touch-auto" />
+            </label>
+            <label className="space-y-1 block">
+              <span className="flex justify-between"><span>페이드 인 속도</span><span className="font-mono">{selectedNode.data?.fadeInSec ?? 2}초</span></span>
+              <input type="range" min={0} max={6} value={selectedNode.data?.fadeInSec ?? 2} onChange={(e) => updateNodeData(selectedNode.id, { fadeInSec: Number(e.target.value) })} className="w-full accent-emerald-400 touch-auto" />
+            </label>
+            <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#121724] border border-white/10 font-bold cursor-pointer">
+              <span>인도자 멘트 자동 덕킹 (감쇄)</span>
+              <input type="checkbox" checked={Boolean(selectedNode.data?.ducking)} onChange={(e) => updateNodeData(selectedNode.id, { ducking: e.target.checked })} className="accent-emerald-400 w-4 h-4" />
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: 'play', l: '진입시 재생' },
+                { id: 'duck', l: '덕킹 유지' },
+                { id: 'pause', l: '진입시 정지' }
+              ].map((bh) => (
+                <button
+                  key={bh.id}
+                  type="button"
+                  onClick={() => updateNodeData(selectedNode.id, { behavior: bh.id })}
+                  className={`h-8 rounded-lg text-[10.5px] font-black cursor-pointer ${
+                    (selectedNode.data?.behavior || 'play') === bh.id ? 'bg-emerald-400 text-black' : 'bg-[#121724] text-slate-400'
+                  }`}
+                >
+                  {bh.l}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : selectedNode.type === 'fx' ? (
+        <div className="space-y-3 text-[11px]">
+          <label className="space-y-1 block">
+            <span className="text-[10.5px] font-bold text-slate-400">공유 룩·전환 노드 이름</span>
+            <input
+              type="text"
+              value={selectedNode.data?.label || ''}
+              onChange={(e) => updateNodeData(selectedNode.id, { label: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-violet-400"
+            />
+          </label>
+
+          <button
+            type="button"
+            onClick={() => fanOutSelectedAssetToAllFlow(selectedNode)}
+            className="w-full h-9 rounded-lg bg-violet-500/20 hover:bg-violet-400 hover:text-black border border-violet-400/50 text-violet-300 text-[11.5px] font-black cursor-pointer"
+          >
+            이 룩·전환 FX를 전체 순서에 일괄 연결 (1:N)
+          </button>
+
+          <label className="space-y-1 block">
+            <span className="flex justify-between"><span>자막 글자 크기</span><span className="font-mono">{selectedNode.data?.fontSize || 52}px</span></span>
+            <input type="range" min={30} max={84} value={selectedNode.data?.fontSize || 52} onChange={(e) => updateNodeData(selectedNode.id, { fontSize: Number(e.target.value) })} className="w-full accent-violet-400 touch-auto" />
+          </label>
+
+          <div className="space-y-1">
+            <span className="font-bold text-slate-400 block">자막 위치</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[{ id: 'top', l: '상단' }, { id: 'center', l: '중앙' }, { id: 'bottom', l: '하단(영화)' }].map((ps) => (
+                <button key={ps.id} type="button" onClick={() => updateNodeData(selectedNode.id, { posPreset: ps.id })} className={`h-8 rounded-lg font-black cursor-pointer ${(selectedNode.data?.posPreset || 'center') === ps.id ? 'bg-violet-400 text-black' : 'bg-[#121724] text-slate-400'}`}>
+                  {ps.l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <span className="font-bold text-slate-400 block">화면 전환 효과</span>
+            <div className="grid grid-cols-4 gap-1">
+              {[{ id: 'fade', l: '페이드' }, { id: 'slide-up', l: '슬라이드' }, { id: 'zoom', l: '줌인' }, { id: 'blur', l: '블러' }].map((tr) => (
+                <button key={tr.id} type="button" onClick={() => updateNodeData(selectedNode.id, { transition: tr.id })} className={`h-8 rounded-lg text-[10.5px] font-black cursor-pointer ${(selectedNode.data?.transition || 'fade') === tr.id ? 'bg-violet-400 text-black' : 'bg-[#121724] text-slate-400'}`}>
+                  {tr.l}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="flex items-center justify-between p-2.5 rounded-lg bg-[#121724] border border-white/10 font-bold cursor-pointer">
+            <span>반투명 자막 바 ON</span>
+            <input type="checkbox" checked={Boolean(selectedNode.data?.subtitleBar)} onChange={(e) => updateNodeData(selectedNode.id, { subtitleBar: e.target.checked })} className="accent-violet-400 w-4 h-4" />
+          </label>
+        </div>
+      ) : selectedNode.type === 'cue' ? (
+        <div className="space-y-3">
+          <label className="space-y-1 block">
+            <span className="text-[10.5px] font-bold text-slate-400">예배 순서 제목</span>
+            <input
+              type="text"
+              value={selectedNode.data?.title || ''}
+              onChange={(e) => updateNodeData(selectedNode.id, { title: e.target.value })}
+              className="w-full h-9 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-amber-400"
+            />
+          </label>
+
+          {/* 이벤트 카운트다운 노드 전용 설정 */}
+          {(selectedNode.data?.cueType === 'countdown' || selectedNode.data?.countdown) && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-400/40 space-y-2.5 text-[11px]">
+              <div className="font-black text-rose-300 inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5" /> 이벤트 카운트다운 설정
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {[60, 180, 300, 600].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() =>
+                      updateNodeData(selectedNode.id, {
+                        countdown: { ...(selectedNode.data?.countdown || {}), durationSec: sec, targetMode: 'duration' },
+                        previewText: `카운트다운 ${Math.round(sec / 60)}분`
+                      })
+                    }
+                    className={`h-7 rounded-lg font-black cursor-pointer ${
+                      (selectedNode.data?.countdown?.durationSec || 300) === sec ? 'bg-rose-500 text-white' : 'bg-[#0C101A] text-slate-300'
+                    }`}
+                  >
+                    {Math.round(sec / 60)}분
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-4 gap-1">
+                {[
+                  { id: 'neon', l: '네온링' },
+                  { id: 'gold', l: '골드시네마' },
+                  { id: 'kids', l: '유치부' },
+                  { id: 'minimal', l: '미니멀' }
+                ].map((th) => (
+                  <button
+                    key={th.id}
+                    type="button"
+                    onClick={() =>
+                      updateNodeData(selectedNode.id, {
+                        countdown: { ...(selectedNode.data?.countdown || {}), theme: th.id }
+                      })
+                    }
+                    className={`h-7 rounded-lg text-[10px] font-black cursor-pointer ${
+                      (selectedNode.data?.countdown?.theme || 'neon') === th.id ? 'bg-amber-400 text-black' : 'bg-[#0C101A] text-slate-300'
+                    }`}
+                  >
+                    {th.l}
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between font-bold cursor-pointer">
+                <span>00:00 도달 시 다음 순서 자동 전환</span>
+                <input
+                  type="checkbox"
+                  checked={selectedNode.data?.countdown?.autoNext !== false}
+                  onChange={(e) =>
+                    updateNodeData(selectedNode.id, {
+                      countdown: { ...(selectedNode.data?.countdown || {}), autoNext: e.target.checked }
+                    })
+                  }
+                  className="accent-rose-400 w-4 h-4"
+                />
+              </label>
+            </div>
+          )}
+
+          <div className="p-2.5 rounded-xl bg-[#121724] border border-[#232C40] space-y-1.5 text-[11px]">
+            <div className="font-black text-amber-300">현재 이 순서에 연결된 소스</div>
+            {[
+              { type: 'video', label: '영상·배경' },
+              { type: 'audio', label: '음악(BGM)' },
+              { type: 'fx', label: '룩·효과(FX)' }
+            ].map((ch) => {
+              const ed = graph.edges.find((e) => e.type === ch.type && e.toNode === selectedNode.id);
+              const srcN = ed ? graph.nodes.find((n) => n.id === ed.fromNode) : null;
+              return (
+                <div key={ch.type} className="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0">
+                  <span className="text-slate-400">{ch.label}</span>
+                  {srcN ? (
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="font-bold text-white truncate max-w-[130px]">{srcN.data?.label}</span>
+                      <button type="button" onClick={() => disconnectEdge(ed.id)} className="text-rose-400 hover:text-rose-300 cursor-pointer" title="연결 끊기"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                  ) : (
+                    <span className="text-slate-500">기본값 (미연결)</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {typeof onPreviewCueLive === 'function' && (
+            <button
+              type="button"
+              onClick={() => onPreviewCueLive(selectedNode.data?.cueId)}
+              className="w-full h-9 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Monitor className="w-3.5 h-3.5" /> 이 순서 회중 송출창으로 미리보기
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="p-3 rounded-xl bg-[#121724] border border-[#222B3F] text-[11.5px] text-slate-300 space-y-2">
+          <div className="font-black text-white">{selectedNode.data?.label}</div>
+          <p className="text-slate-400">
+            현재 <strong>{flowOrderIds.length}개</strong>의 예배 순서가 START에서 PROGRAM OUT까지 일렬로 연결되어 있습니다.
+          </p>
+        </div>
+      )}
+
+      {/* 연결된 순서 리스트 요약 */}
+      <div className="pt-3 border-t border-[#1E2536] space-y-1.5">
+        <div className="flex items-center justify-between text-[10.5px]">
+          <span className="font-black text-amber-300">현재 연결된 예배 흐름 ({flowOrderIds.length})</span>
+        </div>
+        <div className="space-y-1 max-h-[190px] overflow-y-auto">
+          {flowOrderIds.map((nid, idx) => {
+            const n = graph.nodes.find((x) => x.id === nid);
+            if (!n) return null;
+            const hasVid = graph.edges.some((e) => e.type === 'video' && e.toNode === nid);
+            const hasAud = graph.edges.some((e) => e.type === 'audio' && e.toNode === nid);
+            return (
+              <button
+                key={nid}
+                type="button"
+                onClick={() => setSelectedNodeId(nid)}
+                className={`w-full px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-1.5 cursor-pointer text-[11px] ${
+                  selectedNodeId === nid
+                    ? 'bg-sky-500/20 border-sky-400 text-white font-black'
+                    : 'bg-[#121724] border-[#222B3F] text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <span className="truncate">{idx + 1}. {n.data?.title}</span>
+                <span className="flex items-center gap-1 shrink-0">
+                  {hasVid && <span className="w-2 h-2 rounded-full bg-sky-400" title="영상 연결됨" />}
+                  {hasAud && <span className="w-2 h-2 rounded-full bg-emerald-400" title="음악 연결됨" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
+  const graphContent = (
     <div
-      className="fixed inset-0 z-[960] bg-[#07090F] text-slate-100 flex flex-col overflow-hidden select-none"
+      ref={rootWrapRef}
+      className={`${
+        fullscreenPortal ? 'fixed inset-0 z-[9999]' : 'absolute inset-0 z-[80]'
+      } w-full h-full bg-[#07090F] text-slate-100 flex flex-col overflow-hidden select-none`}
       onPointerMove={handleCanvasPointerMove}
       onPointerUp={handleCanvasPointerUp}
+      onPointerCancel={handleCanvasPointerUp}
     >
       <style>{`
         @keyframes hwlNodeCableFlow {
@@ -964,115 +1632,178 @@ export default function WorshipNodeReviewGraph({
           stroke-dasharray: 8 6;
           animation: hwlNodeCableFlow 0.75s linear infinite;
         }
+        .no-sb::-webkit-scrollbar{display:none;}
+        .no-sb{-ms-overflow-style:none;scrollbar-width:none;}
       `}</style>
       <audio ref={previewAudioRef} onEnded={() => setAudPreviewPlayingId('')} />
 
-      {/* 상단 다빈치/ComfyUI 마스터 툴바 */}
-      <header className="shrink-0 h-12 px-3.5 border-b border-[#1F2636] bg-[#0D111A] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0">
-            <GitBranch className="w-4 h-4" />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[13.5px] font-black text-white truncate">예배 순서 · 미디어 노드 리뷰 그래프</span>
-              <span className="hidden md:inline-block px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-black">
-                {activeService} · FLOW {flowOrderIds.length}개 연결
-              </span>
+      <header className="shrink-0 border-b border-[#1F2636] bg-[#0D111A]">
+        <div className="h-12 px-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-400/45 text-sky-300 flex items-center justify-center shrink-0">
+              <GitBranch className="w-4 h-4" />
+            </span>
+            <div className="min-w-0 flex items-center gap-2">
+              <span className="text-[13px] sm:text-[13.5px] font-black text-white truncate whitespace-nowrap">노드 리뷰 그래프</span>
+              {!isDrawerMode && (
+                <span className="px-2 py-0.5 rounded bg-amber-400/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-black shrink-0 whitespace-nowrap">
+                  {activeService} · FLOW {flowOrderIds.length}개
+                </span>
+              )}
             </div>
+          </div>
+
+          {!isCompactHeader && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button type="button" onClick={() => spawnNode('video')} className="h-7 px-2.5 rounded-lg bg-[#0E2030] hover:bg-sky-400 hover:text-black border border-sky-400/45 text-sky-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap">
+                <Video className="w-3.5 h-3.5" /> + 영상·배경
+              </button>
+              <button type="button" onClick={() => spawnNode('audio')} className="h-7 px-2.5 rounded-lg bg-[#0E261E] hover:bg-emerald-400 hover:text-black border border-emerald-400/45 text-emerald-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap">
+                <Music className="w-3.5 h-3.5" /> + 음악(BGM)
+              </button>
+              <button type="button" onClick={() => spawnNode('fx')} className="h-7 px-2.5 rounded-lg bg-[#1C1630] hover:bg-violet-400 hover:text-black border border-violet-400/45 text-violet-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap">
+                <Sparkles className="w-3.5 h-3.5" /> + 룩·FX
+              </button>
+              <button type="button" onClick={() => spawnNode('countdown')} className="h-7 px-2.5 rounded-lg bg-[#2B121C] hover:bg-rose-400 hover:text-black border border-rose-400/45 text-rose-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5" /> + 카운트다운
+              </button>
+              <button type="button" onClick={() => spawnNode('cue')} className="h-7 px-2.5 rounded-lg bg-[#241D0F] hover:bg-amber-400 hover:text-black border border-amber-400/45 text-amber-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap">
+                <Plus className="w-3.5 h-3.5" /> + 순서
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (simPlaying) {
+                  setSimPlaying(false);
+                  setSimCueIndex(-1);
+                } else {
+                  setSimCueIndex(0);
+                  setSimPlaying(true);
+                }
+              }}
+              className={`h-8 px-2.5 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer border whitespace-nowrap ${
+                simPlaying
+                  ? 'bg-red-600 border-red-400 text-white'
+                  : 'bg-[#182133] hover:bg-[#23314B] border-sky-400/45 text-sky-300'
+              }`}
+            >
+              {simPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+              <span>{simPlaying ? '중지' : isDrawerMode ? '리뷰' : '리뷰 시뮬레이션'}</span>
+            </button>
+
+            {!isDrawerMode && (
+              <button
+                type="button"
+                onClick={handleAutoLayout}
+                className="h-8 px-2.5 rounded-lg bg-[#161C29] hover:bg-[#222B3F] border border-[#2B344A] text-[11px] font-bold text-slate-300 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <Layers className="w-3.5 h-3.5" /> 자동정렬
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              className={`h-8 px-2.5 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                inspectorOpen
+                  ? 'bg-sky-500/20 border-sky-400/60 text-sky-200 hover:bg-sky-500/30'
+                  : 'bg-[#161C29] hover:bg-[#222B3F] border-[#2B344A] text-slate-300'
+              }`}
+              title={inspectorOpen ? '오른쪽 튜닝 메뉴 접기' : '오른쪽 튜닝 메뉴 펼치기'}
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              {!isDrawerMode && <span>{inspectorOpen ? '메뉴 접기' : '메뉴 열기'}</span>}
+            </button>
+
+            {!isDrawerMode && (
+              <button
+                type="button"
+                onClick={() => setFullscreenPortal((v) => !v)}
+                className={`h-8 w-8 rounded-lg border flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                  fullscreenPortal
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-300'
+                    : 'bg-[#161C29] hover:bg-[#222B3F] border-[#2B344A] text-slate-300'
+                }`}
+                title={fullscreenPortal ? '사이드바 맞춤 창으로 복귀' : '모니터 전체화면 확장 (사이드바 위로)'}
+              >
+                {fullscreenPortal ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleApplyToConsole}
+              className="h-8 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer shadow-lg whitespace-nowrap"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{isDrawerMode ? '적용' : '콘솔 적용 · 저장'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-8 w-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 cursor-pointer shrink-0"
+              title="닫기"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        {/* 노드 스폰 팔레트 */}
-        <div className="hidden lg:flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => spawnNode('video')}
-            className="h-7 px-2.5 rounded-lg bg-[#0E2030] hover:bg-sky-400 hover:text-black border border-sky-400/45 text-sky-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            <Video className="w-3.5 h-3.5" /> + 영상·배경 노드
-          </button>
-          <button
-            type="button"
-            onClick={() => spawnNode('audio')}
-            className="h-7 px-2.5 rounded-lg bg-[#0E261E] hover:bg-emerald-400 hover:text-black border border-emerald-400/45 text-emerald-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            <Music className="w-3.5 h-3.5" /> + 음악(BGM) 노드
-          </button>
-          <button
-            type="button"
-            onClick={() => spawnNode('fx')}
-            className="h-7 px-2.5 rounded-lg bg-[#1C1630] hover:bg-violet-400 hover:text-black border border-violet-400/45 text-violet-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            <Sparkles className="w-3.5 h-3.5" /> + 룩·전환 FX
-          </button>
-          <button
-            type="button"
-            onClick={() => spawnNode('cue')}
-            className="h-7 px-2.5 rounded-lg bg-[#241D0F] hover:bg-amber-400 hover:text-black border border-amber-400/45 text-amber-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" /> + 순서 노드
-          </button>
-        </div>
-
-        {/* 우측 리뷰 제어 & 적용 */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              if (simPlaying) {
-                setSimPlaying(false);
-                setSimCueIndex(-1);
-              } else {
-                setSimCueIndex(0);
-                setSimPlaying(true);
-              }
-            }}
-            className={`h-8 px-3 rounded-lg text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer border ${
-              simPlaying
-                ? 'bg-red-600 border-red-400 text-white'
-                : 'bg-[#182133] hover:bg-[#23314B] border-sky-400/45 text-sky-300'
-            }`}
-          >
-            {simPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-            <span>{simPlaying ? '리뷰 중지' : '리뷰 시뮬레이션'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleAutoLayout}
-            className="hidden sm:inline-flex h-8 px-2.5 rounded-lg bg-[#161C29] hover:bg-[#222B3F] border border-[#2B344A] text-[11px] font-bold text-slate-300 items-center gap-1 cursor-pointer"
-            title="노드 트리 깔끔하게 자동 정렬"
-          >
-            <Layers className="w-3.5 h-3.5" /> 자동정렬
-          </button>
-          <button
-            type="button"
-            onClick={handleApplyToConsole}
-            className="h-8 px-3.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer shadow-lg"
-          >
-            <Check className="w-3.5 h-3.5" /> 콘솔 적용 · 저장
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 w-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300 cursor-pointer"
-            title="닫기"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        {isCompactHeader && (
+          <div className="px-3 py-1.5 border-t border-[#1A2030] bg-[#0B0E17] flex items-center gap-1.5 overflow-x-auto no-sb">
+            <button type="button" onClick={() => spawnNode('video')} className="h-7 px-2.5 rounded-full bg-[#0E2030] border border-sky-400/45 text-sky-300 text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap">
+              <Video className="w-3 h-3" /> + 영상·배경
+            </button>
+            <button type="button" onClick={() => spawnNode('audio')} className="h-7 px-2.5 rounded-full bg-[#0E261E] border border-emerald-400/45 text-emerald-300 text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap">
+              <Music className="w-3 h-3" /> + 음악(BGM)
+            </button>
+            <button type="button" onClick={() => spawnNode('fx')} className="h-7 px-2.5 rounded-full bg-[#1C1630] border border-violet-400/45 text-violet-300 text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap">
+              <Sparkles className="w-3 h-3" /> + 룩·FX
+            </button>
+            <button type="button" onClick={() => spawnNode('countdown')} className="h-7 px-2.5 rounded-full bg-[#2B121C] border border-rose-400/45 text-rose-300 text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap">
+              <Clock className="w-3 h-3" /> + 카운트다운
+            </button>
+            <button type="button" onClick={() => spawnNode('cue')} className="h-7 px-2.5 rounded-full bg-[#241D0F] border border-amber-400/45 text-amber-300 text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap">
+              <Plus className="w-3 h-3" /> + 순서
+            </button>
+            {isDrawerMode && (
+              <button type="button" onClick={handleAutoLayout} className="h-7 px-2.5 rounded-full bg-white/10 text-slate-200 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap">
+                <Layers className="w-3 h-3" /> 자동정렬
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
-      {/* 본문: 좌측 무한 노드 캔버스 + 우측 DaVinci 스타일 노드 튜닝 인스펙터 */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* 무한 블루프린트 노드 캔버스 */}
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
         <div
           ref={canvasWrapRef}
           onWheel={handleCanvasWheel}
           onPointerDown={(e) => {
+            activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (activePointersRef.current.size === 2) {
+              const pts = Array.from(activePointersRef.current.values());
+              pinchStartRef.current = {
+                dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1,
+                midX: (pts[0].x + pts[1].x) / 2,
+                midY: (pts[0].y + pts[1].y) / 2,
+                zoom,
+                panX: pan.x,
+                panY: pan.y
+              };
+              setDraggingNode(null);
+              setPanning(null);
+              setWiring(null);
+              return;
+            }
             if (e.target === e.currentTarget || e.target.dataset?.canvasBg === 'true') {
               setSelectedNodeId('');
               setSelectedEdgeId('');
+              setPendingPort(null);
               setPanning({
                 startClientX: e.clientX,
                 startClientY: e.clientY,
@@ -1087,54 +1818,91 @@ export default function WorshipNodeReviewGraph({
             backgroundSize: `${Math.round(24 * zoom)}px ${Math.round(24 * zoom)}px`,
             backgroundPosition: `${pan.x}px ${pan.y}px`
           }}
-          className="flex-1 relative overflow-hidden cursor-grab active:cursor-grabbing"
+          className="flex-1 min-w-0 relative overflow-hidden cursor-grab active:cursor-grabbing touch-none"
         >
-          {/* 상단 범례 & 조작 가이드 칩 */}
-          <div className="absolute top-3 left-3 z-30 flex flex-wrap items-center gap-1.5 pointer-events-none">
-            {Object.entries(PORT_TYPES).map(([k, info]) => (
-              <span
-                key={k}
-                className="px-2 py-0.5 rounded-full bg-[#0D111B]/90 border border-white/10 text-[10px] font-bold text-slate-300 inline-flex items-center gap-1.5 backdrop-blur-sm"
-              >
-                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: info.color }} />
-                {info.label}
-              </span>
-            ))}
-            <span className="hidden xl:inline-block px-2.5 py-0.5 rounded-full bg-[#0D111B]/90 border border-white/10 text-[10px] text-slate-400">
-              포트 드래그=연결 · 선 클릭=절단/삽입 · 빈 공간 드래그=이동 · 휠=확대/축소
-            </span>
+          <div className="absolute top-3 left-3 right-3 z-30 flex flex-wrap items-center justify-between gap-1.5 pointer-events-none">
+            <div className="flex flex-wrap items-center gap-1">
+              {Object.entries(PORT_TYPES).map(([k, info]) => (
+                <span
+                  key={k}
+                  className="px-2 py-0.5 rounded-full bg-[#0D111B]/90 border border-white/10 text-[10px] font-bold text-slate-300 inline-flex items-center gap-1 backdrop-blur-sm"
+                >
+                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: info.color }} />
+                  {info.label}
+                </span>
+              ))}
+            </div>
+
+            {pendingPort && (
+              <div className="pointer-events-auto px-3 py-1 rounded-full bg-amber-400 text-black text-[11px] font-black shadow-xl flex items-center gap-2 animate-pulse">
+                <span>[{pendingPort.label}] 연결 대기 — 반짝이는 입력 포트를 탭하세요</span>
+                <button type="button" onClick={() => setPendingPort(null)} className="w-4 h-4 rounded-full bg-black/20 flex items-center justify-center cursor-pointer">
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* 줌 / 뷰 컨트롤러 (좌하단) */}
           <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1 bg-[#0E131E]/95 border border-[#252E42] p-1 rounded-xl shadow-xl">
-            <button type="button" onClick={() => setZoom((z) => Math.max(0.35, +(z - 0.12).toFixed(2)))} className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer" title="축소"><ZoomOut className="w-3.5 h-3.5" /></button>
-            <span className="px-1.5 font-mono text-[10.5px] font-bold text-slate-300 w-11 text-center">{Math.round(zoom * 100)}%</span>
-            <button type="button" onClick={() => setZoom((z) => Math.min(1.55, +(z + 0.12).toFixed(2)))} className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer" title="확대"><ZoomIn className="w-3.5 h-3.5" /></button>
-            <button type="button" onClick={handleFitView} className="h-7 px-2 rounded-lg hover:bg-white/10 text-[10px] font-bold text-sky-300 inline-flex items-center gap-1 cursor-pointer" title="전체 맞춤"><Maximize2 className="w-3 h-3" /> 맞춤</button>
+            <button type="button" onClick={() => setZoom((z) => Math.max(0.32, +(z - 0.12).toFixed(2)))} className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer" title="축소"><ZoomOut className="w-3.5 h-3.5" /></button>
+            <span className="px-1 font-mono text-[10px] font-bold text-slate-300 w-10 text-center">{Math.round(zoom * 100)}%</span>
+            <button type="button" onClick={() => setZoom((z) => Math.min(1.65, +(z + 0.12).toFixed(2)))} className="w-7 h-7 rounded-lg hover:bg-white/10 flex items-center justify-center cursor-pointer" title="확대"><ZoomIn className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={handleFitView} className="h-7 px-2 rounded-lg hover:bg-white/10 text-[10px] font-bold text-sky-300 inline-flex items-center gap-1 cursor-pointer"><Maximize2 className="w-3 h-3" /> 맞춤</button>
             <button
               type="button"
               onClick={() => {
                 const fresh = buildInitialGraphFromCues(cues, baseStyle, bgmUrl, bgmName, motionList);
                 setGraph(fresh);
-                notify?.('현재 콘솔 기준으로 노드 그래프를 초기화했습니다.');
+                notify?.('현재 콘솔 기준으로 노드 그래프를 재구축했습니다.');
               }}
-              className="h-7 px-2 rounded-lg hover:bg-white/10 text-[10px] font-bold text-amber-300 inline-flex items-center gap-1 cursor-pointer"
-              title="콘솔 기준 재구축"
+              className="hidden sm:inline-flex h-7 px-2 rounded-lg hover:bg-white/10 text-[10px] font-bold text-amber-300 items-center gap-1 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" /> 재구축
             </button>
           </div>
 
-          {/* 월드 트랜스폼 레이어 */}
+          {!isDrawerMode && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute right-0 top-1/2 -translate-y-1/2 z-30 py-3 px-1.5 rounded-l-xl bg-[#111726]/95 hover:bg-sky-500 hover:text-black border border-r-0 border-[#2A3550] text-sky-300 shadow-2xl flex flex-col items-center gap-1 cursor-pointer transition-colors"
+              title={inspectorOpen ? '오른쪽 튜닝 메뉴 슬라이드로 접기' : '오른쪽 튜닝 메뉴 슬라이드로 열기'}
+            >
+              {inspectorOpen ? (
+                <ChevronRight className="w-4 h-4" />
+              ) : (
+                <>
+                  <ChevronLeft className="w-4 h-4" />
+                  <span className="text-[9.5px] font-black [writing-mode:vertical-rl] tracking-wider">튜닝</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {isDrawerMode && (
+            <button
+              type="button"
+              onClick={() => setInspectorOpen((v) => !v)}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="absolute bottom-3 right-3 z-30 h-10 px-3.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-black text-[12px] font-black inline-flex items-center gap-1.5 shadow-2xl cursor-pointer"
+            >
+              <Sliders className="w-4 h-4" />
+              <span>{selectedNode ? `${(selectedNode.data?.label || selectedNode.data?.title || '노드').slice(0, 8)} 튜닝` : '인스펙터'}</span>
+            </button>
+          )}
+
+          {/* GPU 가속 월드 트랜스폼 레이어 */}
           <div
             data-canvas-bg="true"
             style={{
-              transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-              transformOrigin: '0 0'
+              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              transformOrigin: '0 0',
+              willChange: 'transform'
             }}
             className="absolute top-0 left-0 w-0 h-0"
           >
-            {/* 1) SVG 베지어 연결 케이블 레이어 */}
+            {/* 1) SVG 베지어 케이블 레이어 */}
             <svg className="overflow-visible absolute top-0 left-0 pointer-events-none" width="1" height="1">
               {graph.edges.map((edge) => {
                 const fn = graph.nodes.find((n) => n.id === edge.fromNode);
@@ -1156,19 +1924,17 @@ export default function WorshipNodeReviewGraph({
 
                 return (
                   <g key={edge.id} className="pointer-events-auto">
-                    {/* 넓은 히트영역 */}
                     <path
                       d={pathD}
                       fill="none"
                       stroke="transparent"
-                      strokeWidth={18}
+                      strokeWidth={22}
                       className="cursor-pointer"
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedEdgeId(edge.id);
                       }}
                     />
-                    {/* 외곽 글로우 */}
                     <path
                       d={pathD}
                       fill="none"
@@ -1178,7 +1944,6 @@ export default function WorshipNodeReviewGraph({
                       opacity={isSelected || isSimHighlighted ? 0.9 : 0.25}
                       className="pointer-events-none"
                     />
-                    {/* 메인 케이블 */}
                     <path
                       d={pathD}
                       fill="none"
@@ -1187,9 +1952,8 @@ export default function WorshipNodeReviewGraph({
                       strokeLinecap="round"
                       className={`pointer-events-none ${isSimHighlighted ? 'hwl-cable-active' : ''}`}
                     />
-                    {/* 선택된 케이블 중간에 [떼어내기 X] 및 FLOW [+ 삽입] 액션 배지 표시 */}
                     {isSelected && (
-                      <foreignObject x={mid.x - 46} y={mid.y - 14} width={92} height={28}>
+                      <foreignObject x={mid.x - 50} y={mid.y - 15} width={100} height={30}>
                         <div className="flex items-center justify-center gap-1">
                           <button
                             type="button"
@@ -1198,7 +1962,6 @@ export default function WorshipNodeReviewGraph({
                               disconnectEdge(edge.id);
                             }}
                             className="h-6 px-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-black shadow-lg cursor-pointer inline-flex items-center gap-0.5"
-                            title="이 케이블 떼어내기"
                           >
                             <Scissors className="w-2.5 h-2.5" /> 끊기
                           </button>
@@ -1210,7 +1973,6 @@ export default function WorshipNodeReviewGraph({
                                 spliceNewCueIntoFlowEdge(edge);
                               }}
                               className="h-6 px-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-black text-[10px] font-black shadow-lg cursor-pointer"
-                              title="이 사이에 새 순서 끼워넣기"
                             >
                               +삽입
                             </button>
@@ -1222,7 +1984,6 @@ export default function WorshipNodeReviewGraph({
                 );
               })}
 
-              {/* 드래그 중인 임시 탄성 케이블 */}
               {wiring && (
                 <path
                   d={makeBezierPath(wiring.x1, wiring.y1, wiring.curX, wiring.curY)}
@@ -1235,13 +1996,14 @@ export default function WorshipNodeReviewGraph({
               )}
             </svg>
 
-            {/* 2) 인터랙티브 노드 카드 레이어 */}
+            {/* 2) GPU 가속 터치 노드 카드 레이어 */}
             {graph.nodes.map((node) => {
               const w = NODE_WIDTH[node.type] || 220;
               const isSel = selectedNodeId === node.id;
               const isSimActive = activeSimNodeId === node.id;
               const isInFlow = node.type !== 'cue' || flowOrderIds.includes(node.id);
               const flowIndex = node.type === 'cue' ? flowOrderIds.indexOf(node.id) : -1;
+              const isCountdownCue = node.type === 'cue' && (node.data?.cueType === 'countdown' || Boolean(node.data?.countdown));
 
               const headerStyle =
                 node.type === 'start'
@@ -1254,14 +2016,27 @@ export default function WorshipNodeReviewGraph({
                   ? 'bg-gradient-to-r from-emerald-500/30 to-emerald-600/10 border-b border-emerald-400/35 text-emerald-300'
                   : node.type === 'fx'
                   ? 'bg-gradient-to-r from-violet-500/30 to-violet-600/10 border-b border-violet-400/35 text-violet-300'
+                  : isCountdownCue
+                  ? 'bg-gradient-to-r from-rose-500/35 to-amber-500/15 border-b border-rose-400/45 text-rose-200'
                   : isInFlow
                   ? 'bg-gradient-to-r from-[#232A3C] to-[#161C2B] border-b border-white/10 text-white'
                   : 'bg-[#141720] border-b border-white/5 text-slate-400';
 
+              const activeSource = wiring || pendingPort;
+
               const renderPort = (portId, label, isOutput) => {
                 const pType = getPortTypeFromId(portId);
                 const pInfo = PORT_TYPES[pType];
-                const isCompatibleTarget = wiring && !isOutput && wiring.portType === pType && wiring.fromNode !== node.id;
+                const isCompatibleTarget =
+                  Boolean(activeSource) &&
+                  !isOutput &&
+                  activeSource.portType === pType &&
+                  activeSource.fromNode !== node.id;
+                const isPendingOrigin =
+                  Boolean(pendingPort) &&
+                  isOutput &&
+                  pendingPort.fromNode === node.id &&
+                  pendingPort.fromPort === portId;
                 const isConnected = graph.edges.some((e) =>
                   isOutput ? e.fromNode === node.id && e.fromPort === portId : e.toNode === node.id && e.toPort === portId
                 );
@@ -1275,6 +2050,9 @@ export default function WorshipNodeReviewGraph({
                   >
                     <button
                       type="button"
+                      data-port-node={node.id}
+                      data-port-id={portId}
+                      data-port-dir={isOutput ? 'out' : 'in'}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         if (isOutput) {
@@ -1288,6 +2066,8 @@ export default function WorshipNodeReviewGraph({
                             curX: node.x + off.x,
                             curY: node.y + off.y
                           });
+                        } else if (pendingPort) {
+                          connectPorts(pendingPort, node.id, portId);
                         } else if (isConnected) {
                           disconnectInputPort(node.id, portId);
                         }
@@ -1295,22 +2075,24 @@ export default function WorshipNodeReviewGraph({
                       onPointerUp={(e) => {
                         if (!isOutput && wiring) {
                           e.stopPropagation();
-                          completeWireConnection(node.id, portId);
+                          connectPorts(wiring, node.id, portId);
                         }
                       }}
                       style={{
                         borderColor: pInfo.color,
-                        backgroundColor: isConnected || isCompatibleTarget ? pInfo.color : '#0A0D15',
-                        boxShadow: isCompatibleTarget ? `0 0 12px ${pInfo.color}` : 'none'
+                        backgroundColor: isConnected || isCompatibleTarget || isPendingOrigin ? pInfo.color : '#0A0D15',
+                        boxShadow: isCompatibleTarget || isPendingOrigin ? `0 0 14px ${pInfo.color}` : 'none'
                       }}
-                      className={`w-3.5 h-3.5 rounded-full border-2 absolute top-1/2 -translate-y-1/2 cursor-crosshair transition-transform hover:scale-125 z-20 ${
-                        isOutput ? '-right-[7px]' : '-left-[7px]'
-                      } ${isCompatibleTarget ? 'scale-125 animate-pulse' : ''}`}
+                      className={`w-4 h-4 rounded-full border-2 absolute top-1/2 -translate-y-1/2 cursor-crosshair transition-transform hover:scale-125 z-20 ${
+                        isOutput ? '-right-[8px]' : '-left-[8px]'
+                      } ${isCompatibleTarget || isPendingOrigin ? 'scale-125 animate-pulse' : ''}`}
                       title={
                         isOutput
-                          ? `${pInfo.label} 출력 — 드래그해서 대상 입력 포트에 연결`
+                          ? `${pInfo.label} 출력 — 드래그 또는 탭하여 대상 입력 포트에 연결`
+                          : isCompatibleTarget
+                          ? `${pInfo.label} 입력 — 탭하여 연결 완료`
                           : isConnected
-                          ? `${pInfo.label} 입력 — 클릭 시 케이블 분리`
+                          ? `${pInfo.label} 입력 — 탭 시 케이블 분리`
                           : `${pInfo.label} 입력 포트`
                       }
                     />
@@ -1319,7 +2101,6 @@ export default function WorshipNodeReviewGraph({
                 );
               };
 
-              // 연결된 공유 노드 개수 계산 (배지 표시)
               const fanOutCount =
                 node.type === 'video' || node.type === 'audio' || node.type === 'fx'
                   ? graph.edges.filter((e) => e.fromNode === node.id).length
@@ -1328,9 +2109,20 @@ export default function WorshipNodeReviewGraph({
               return (
                 <div
                   key={node.id}
-                  style={{ width: `${w}px`, left: `${node.x}px`, top: `${node.y}px` }}
+                  style={{
+                    width: `${w}px`,
+                    transform: `translate3d(${node.x}px, ${node.y}px, 0)`,
+                    willChange: draggingNode?.id === node.id ? 'transform' : 'auto'
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedNodeId(node.id);
+                    setInspectorOpen(true);
+                  }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
+                    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                    if (activePointersRef.current.size >= 2) return;
                     setSelectedNodeId(node.id);
                     setSelectedEdgeId('');
                     setDraggingNode({
@@ -1341,14 +2133,14 @@ export default function WorshipNodeReviewGraph({
                       initY: node.y
                     });
                   }}
-                  className={`absolute rounded-xl bg-[#101521]/95 backdrop-blur-md border-2 shadow-2xl transition-shadow cursor-move ${
+                  className={`absolute top-0 left-0 rounded-xl bg-[#101521]/95 backdrop-blur-md border-2 shadow-2xl cursor-move touch-none ${
                     isSimActive
                       ? 'border-amber-400 ring-4 ring-amber-400/25 z-20'
                       : isSel
                       ? 'border-sky-400 ring-2 ring-sky-400/30 z-20'
                       : isInFlow
                       ? 'border-[#273046] hover:border-[#3C4A6B] z-10'
-                      : 'border-dashed border-slate-600 opacity-70 z-10'
+                      : 'border-dashed border-slate-600 opacity-75 z-10'
                   }`}
                 >
                   {/* 노드 헤더 */}
@@ -1360,16 +2152,31 @@ export default function WorshipNodeReviewGraph({
                           : `[대기] ${node.data?.title || '미연결'}`
                         : node.data?.label || node.type.toUpperCase()}
                     </span>
-                    {fanOutCount > 0 && (
-                      <span className="px-1.5 py-[1px] rounded bg-black/45 text-[9px] font-mono shrink-0">
-                        {fanOutCount}곳 연결
-                      </span>
-                    )}
-                    {node.type === 'cue' && (
-                      <span className="px-1.5 py-[1px] rounded bg-black/40 text-[9px] font-mono text-slate-300 shrink-0">
-                        {node.data?.slideCount || 1}장
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1 shrink-0">
+                      {fanOutCount > 0 && (
+                        <span className="px-1.5 py-[1px] rounded bg-black/45 text-[9px] font-mono">
+                          {fanOutCount}곳
+                        </span>
+                      )}
+                      {node.type === 'cue' && (
+                        <span className="px-1.5 py-[1px] rounded bg-black/40 text-[9px] font-mono text-slate-300">
+                          {isCountdownCue ? 'EVENT' : `${node.data?.slideCount || 1}장`}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedNodeId(node.id);
+                          setInspectorOpen(true);
+                        }}
+                        className={`${inspectorOpen && !isDrawerMode ? 'hidden' : 'flex'} w-5 h-5 rounded bg-black/45 hover:bg-sky-400 hover:text-black text-white items-center justify-center cursor-pointer transition-colors`}
+                        title="우측 튜닝 메뉴 열기"
+                      >
+                        <Sliders className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
 
                   {/* 노드 바디 + 포트 */}
@@ -1421,24 +2228,54 @@ export default function WorshipNodeReviewGraph({
                       </>
                     )}
 
+                    {/* 음악(BGM) 노드: 인라인 터치 볼륨 슬라이더 + 덕킹 토글 + 미리듣기 (터치 충돌 0%) */}
                     {node.type === 'audio' && (
                       <>
                         {renderPort('audio_out', 'BGM 음악 출력 →', true)}
-                        <div className="px-2.5 pb-2 pt-0.5 flex items-center justify-between gap-1.5">
-                          <span className="text-[9.5px] font-mono text-emerald-300 truncate">
-                            Vol {node.data?.volume ?? 85}% · {node.data?.ducking ? '덕킹ON' : '일반'}
-                          </span>
-                          <button
-                            type="button"
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              toggleAudioPreview(node);
-                            }}
-                            className="h-6 px-2 rounded bg-emerald-500/20 hover:bg-emerald-400 hover:text-black text-emerald-300 text-[9.5px] font-black cursor-pointer shrink-0"
-                          >
-                            {audPreviewPlayingId === node.id ? '정지' : '듣기'}
-                          </button>
+                        <div
+                          onPointerDown={(e) => e.stopPropagation()}
+                          className="px-2.5 pb-2 pt-1 space-y-1.5 touch-auto cursor-default"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <Volume2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={node.data?.volume ?? 85}
+                              onChange={(e) => updateNodeData(node.id, { volume: Number(e.target.value) })}
+                              className="flex-1 h-1.5 accent-emerald-400 cursor-pointer"
+                            />
+                            <span className="font-mono text-[9.5px] text-emerald-300 w-7 text-right font-bold">
+                              {node.data?.volume ?? 85}%
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateNodeData(node.id, { ducking: !node.data?.ducking });
+                              }}
+                              className={`h-6 px-2 rounded text-[9.5px] font-black cursor-pointer border ${
+                                node.data?.ducking
+                                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                                  : 'bg-white/5 border-white/10 text-slate-400'
+                              }`}
+                            >
+                              {node.data?.ducking ? '덕킹 ON' : '덕킹 OFF'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleAudioPreview(node);
+                              }}
+                              className="h-6 px-2.5 rounded bg-emerald-500 hover:bg-emerald-400 text-black text-[9.5px] font-black cursor-pointer shrink-0"
+                            >
+                              {audPreviewPlayingId === node.id ? '정지' : '듣기'}
+                            </button>
+                          </div>
                         </div>
                       </>
                     )}
@@ -1475,442 +2312,48 @@ export default function WorshipNodeReviewGraph({
           </div>
         </div>
 
-        {/* 우측 DaVinci Fusion 스타일 선택 노드 튜닝 인스펙터 */}
-        <aside className="w-[310px] xl:w-[340px] shrink-0 border-l border-[#1F2636] bg-[#0D111A] overflow-y-auto p-3.5 space-y-3.5 text-[12px]">
-          <div className="flex items-center justify-between border-b border-[#1E2536] pb-2">
-            <span className="font-black text-sky-300 inline-flex items-center gap-1.5">
-              <Sliders className="w-3.5 h-3.5" /> 노드 튜닝 인스펙터
-            </span>
-            {selectedNode && selectedNode.type !== 'start' && selectedNode.type !== 'output' && selectedNode.type !== 'cue' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setGraph((prev) => ({
-                    nodes: prev.nodes.filter((n) => n.id !== selectedNode.id),
-                    edges: prev.edges.filter((e) => e.fromNode !== selectedNode.id && e.toNode !== selectedNode.id)
-                  }));
-                  setSelectedNodeId('');
-                  notify?.('공유 노드를 삭제했습니다.');
-                }}
-                className="h-6 px-2 rounded bg-red-600/20 hover:bg-red-600/40 text-red-300 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" /> 삭제
-              </button>
-            )}
-          </div>
-
-          {!selectedNode ? (
-            <div className="p-4 rounded-xl bg-[#121724] border border-[#222B3F] space-y-2.5 text-[11.5px] text-slate-300 leading-relaxed">
-              <div className="font-black text-amber-300">다빈치/ComfyUI 노드 조작법</div>
-              <ul className="space-y-1.5 text-slate-400 list-disc pl-4">
-                <li><strong>같은 영상·음악 공유하기</strong>: 상단에서 영상/BGM 노드를 만들고 출력 포트(우측 동그라미)를 여러 예배 순서의 입력 포트(좌측 동그라미)로 드래그하세요.</li>
-                <li><strong>순서 바꾸기</strong>: 노란색 <strong>FLOW</strong> 선을 클릭해 끊고 원하는 순서로 다시 연결하세요.</li>
-                <li><strong>일괄 튜닝</strong>: 공유 영상·음악 노드를 클릭해 어둡기·볼륨·덕킹을 바꾸면 연결된 모든 순서에 한 번에 적용됩니다.</li>
-              </ul>
+        {!isDrawerMode && (
+          <aside
+            className={`shrink-0 bg-[#0D111A] overflow-hidden transition-all duration-300 ease-out ${
+              inspectorOpen
+                ? 'w-[320px] xl:w-[344px] border-l border-[#1F2636] opacity-100'
+                : 'w-0 border-l-0 opacity-0 pointer-events-none'
+            }`}
+          >
+            <div
+              className={`w-[320px] xl:w-[344px] h-full overflow-y-auto p-3.5 transition-transform duration-300 ease-out ${
+                inspectorOpen ? 'translate-x-0' : 'translate-x-full'
+              }`}
+            >
+              {renderInspectorBody()}
             </div>
-          ) : selectedNode.type === 'video' ? (
-            /* VIDEO / BG 공유 노드 튜닝 */
-            <div className="space-y-3">
-              <label className="space-y-1 block">
-                <span className="text-[10.5px] font-bold text-slate-400">공유 영상·배경 노드 이름</span>
-                <input
-                  type="text"
-                  value={selectedNode.data?.label || ''}
-                  onChange={(e) => updateNodeData(selectedNode.id, { label: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-sky-400"
-                />
-              </label>
+          </aside>
+        )}
 
-              <button
-                type="button"
-                onClick={() => fanOutSelectedAssetToAllFlow(selectedNode)}
-                className="w-full h-8 rounded-lg bg-sky-500/20 hover:bg-sky-400 hover:text-black border border-sky-400/50 text-sky-300 text-[11px] font-black cursor-pointer"
-              >
-                이 영상·배경을 전체 예배 순서에 일괄 연결 (1:N)
-              </button>
-
-              <div className="space-y-1.5 pt-2 border-t border-[#1E2536]">
-                <span className="text-[10.5px] font-black text-sky-300 block">내장 모션 배경 선택</span>
-                <div className="grid grid-cols-2 gap-1">
-                  {motionList.slice(0, 12).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() =>
-                        updateNodeData(selectedNode.id, {
-                          label: `모션 · ${m.label}`,
-                          bgType: 'motion',
-                          bgMotionId: m.id,
-                          isLight: Boolean(m.isLight),
-                          textColor: m.textColor,
-                          accentColor: m.accentColor
-                        })
-                      }
-                      className={`h-7 px-2 rounded text-[10px] font-bold truncate cursor-pointer border ${
-                        selectedNode.data?.bgType === 'motion' && selectedNode.data?.bgMotionId === m.id
-                          ? 'bg-sky-400 text-black border-sky-400 font-black'
-                          : 'bg-[#121724] border-[#252E42] text-slate-300'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* PC 로컬 폴더 영상/사진 선택 */}
-              {localCatalog && (localCatalog.videos.length > 0 || localCatalog.images.length > 0) && (
-                <div className="space-y-1.5 pt-2 border-t border-[#1E2536]">
-                  <span className="text-[10.5px] font-black text-emerald-300 block">PC 로컬 폴더 미디어 연결 (0B)</span>
-                  <select
-                    value={selectedNode.data?.bgLocalPath || ''}
-                    onChange={(e) => {
-                      const path = e.target.value;
-                      const found = localCatalog.byPath?.[path];
-                      if (!found) return;
-                      updateNodeData(selectedNode.id, {
-                        label: `PC · ${found.label}`,
-                        bgType: found.kind === 'video' ? 'video' : 'image',
-                        bgVideo: found.kind === 'video' ? found.url : '',
-                        bgImage: found.kind === 'video' ? '' : found.url,
-                        bgLocalPath: found.relPath,
-                        isLight: false,
-                        textColor: '#FFFFFF'
-                      });
-                    }}
-                    className="w-full h-8 px-2 rounded-lg bg-[#080B12] border border-emerald-500/40 text-[11px] text-white outline-none"
-                  >
-                    <option value="">PC 폴더 영상/사진 고르기...</option>
-                    {localCatalog.videos.map((v) => <option key={v.id} value={v.relPath}>[영상] {v.label}</option>)}
-                    {localCatalog.images.map((im) => <option key={im.id} value={im.relPath}>[사진] {im.label}</option>)}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <input
-                  ref={vidUploadRef}
-                  type="file"
-                  accept="video/*,image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    const isVid = f.type.startsWith('video/');
-                    if (isVid) {
-                      updateNodeData(selectedNode.id, {
-                        label: `영상 · ${f.name.replace(/\.[^.]+$/, '')}`,
-                        bgType: 'video',
-                        bgVideo: URL.createObjectURL(f),
-                        isLight: false,
-                        textColor: '#FFFFFF'
-                      });
-                    } else {
-                      const r = new FileReader();
-                      r.onload = () => updateNodeData(selectedNode.id, {
-                        label: `사진 · ${f.name.replace(/\.[^.]+$/, '')}`,
-                        bgType: 'image',
-                        bgImage: String(r.result || ''),
-                        isLight: false,
-                        textColor: '#FFFFFF'
-                      });
-                      r.readAsDataURL(f);
-                    }
-                    e.target.value = '';
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => vidUploadRef.current?.click()}
-                  className="w-full h-8 rounded-lg bg-[#182032] hover:bg-[#222D45] border border-[#2D3A54] text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Upload className="w-3.5 h-3.5 text-sky-300" /> 직접 영상(MP4)·사진 올리기
-                </button>
-              </div>
-
-              {/* 공통 튜닝 슬라이더 */}
-              <div className="space-y-2 pt-2 border-t border-[#1E2536] text-[11px]">
-                <label className="space-y-0.5 block">
-                  <span className="flex justify-between"><span>배경 어둡기(Dim)</span><span className="font-mono">{selectedNode.data?.bgDim ?? 15}%</span></span>
-                  <input type="range" min={0} max={85} value={selectedNode.data?.bgDim ?? 15} onChange={(e) => updateNodeData(selectedNode.id, { bgDim: Number(e.target.value) })} className="w-full accent-sky-400" />
-                </label>
-                <label className="space-y-0.5 block">
-                  <span className="flex justify-between"><span>배경 블러(Focus Blur)</span><span className="font-mono">{selectedNode.data?.focusBlur ?? 0}px</span></span>
-                  <input type="range" min={0} max={24} value={selectedNode.data?.focusBlur ?? 0} onChange={(e) => updateNodeData(selectedNode.id, { focusBlur: Number(e.target.value) })} className="w-full accent-sky-400" />
-                </label>
-                <div className="grid grid-cols-2 gap-1 pt-1">
-                  {[
-                    { id: 'normal', l: '기본 균형' },
-                    { id: 'focus_in', l: '포커스 IN' },
-                    { id: 'focus_out', l: '포커스 OUT' },
-                    { id: 'cinema', l: '시네마' }
-                  ].map((fm) => (
-                    <button
-                      key={fm.id}
-                      type="button"
-                      onClick={() => updateNodeData(selectedNode.id, { focusMode: fm.id })}
-                      className={`h-7 rounded text-[10.5px] font-black cursor-pointer ${
-                        (selectedNode.data?.focusMode || 'normal') === fm.id ? 'bg-sky-400 text-black' : 'bg-[#121724] text-slate-400'
-                      }`}
-                    >
-                      {fm.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : selectedNode.type === 'audio' ? (
-            /* AUDIO / BGM 공유 노드 튜닝 */
-            <div className="space-y-3">
-              <label className="space-y-1 block">
-                <span className="text-[10.5px] font-bold text-slate-400">공유 음악(BGM) 노드 이름</span>
-                <input
-                  type="text"
-                  value={selectedNode.data?.label || ''}
-                  onChange={(e) => updateNodeData(selectedNode.id, { label: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-emerald-400"
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={() => fanOutSelectedAssetToAllFlow(selectedNode)}
-                className="w-full h-8 rounded-lg bg-emerald-500/20 hover:bg-emerald-400 hover:text-black border border-emerald-400/50 text-emerald-300 text-[11px] font-black cursor-pointer"
-              >
-                이 BGM을 전체 예배 순서에 일괄 연결 (1:N)
-              </button>
-
-              {localCatalog?.audio?.length > 0 && (
-                <select
-                  value={selectedNode.data?.audioLocalPath || ''}
-                  onChange={(e) => {
-                    const found = localCatalog.byPath?.[e.target.value];
-                    if (!found) return;
-                    updateNodeData(selectedNode.id, {
-                      label: `BGM · ${found.label}`,
-                      audioUrl: found.url,
-                      audioName: found.name,
-                      audioLocalPath: found.relPath
-                    });
-                  }}
-                  className="w-full h-8 px-2 rounded-lg bg-[#080B12] border border-emerald-500/40 text-[11px] text-white outline-none"
-                >
-                  <option value="">PC 폴더 음악 선택...</option>
-                  {localCatalog.audio.map((af) => <option key={af.id} value={af.relPath}>{af.label}</option>)}
-                </select>
-              )}
-
-              <div className="flex gap-1.5">
-                <input
-                  ref={audUploadRef}
-                  type="file"
-                  accept="audio/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    updateNodeData(selectedNode.id, {
-                      label: `BGM · ${f.name.replace(/\.[^.]+$/, '')}`,
-                      audioUrl: URL.createObjectURL(f),
-                      audioName: f.name
-                    });
-                    e.target.value = '';
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => audUploadRef.current?.click()}
-                  className="flex-1 h-8 rounded-lg bg-[#182032] hover:bg-[#222D45] border border-[#2D3A54] text-[11px] font-bold cursor-pointer"
-                >
-                  + MP3/WAV 파일 연결
-                </button>
-                <button
-                  type="button"
-                  onClick={() => toggleAudioPreview(selectedNode)}
-                  className="h-8 px-3 rounded-lg bg-emerald-500 text-black text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {audPreviewPlayingId === selectedNode.id ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                  {audPreviewPlayingId === selectedNode.id ? '정지' : '미리듣기'}
-                </button>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-[#1E2536] text-[11px]">
-                <label className="space-y-0.5 block">
-                  <span className="flex justify-between"><span>채널 음량</span><span className="font-mono">{selectedNode.data?.volume ?? 85}%</span></span>
-                  <input type="range" min={0} max={100} value={selectedNode.data?.volume ?? 85} onChange={(e) => updateNodeData(selectedNode.id, { volume: Number(e.target.value) })} className="w-full accent-emerald-400" />
-                </label>
-                <label className="space-y-0.5 block">
-                  <span className="flex justify-between"><span>페이드 인 속도</span><span className="font-mono">{selectedNode.data?.fadeInSec ?? 2}초</span></span>
-                  <input type="range" min={0} max={6} value={selectedNode.data?.fadeInSec ?? 2} onChange={(e) => updateNodeData(selectedNode.id, { fadeInSec: Number(e.target.value) })} className="w-full accent-emerald-400" />
-                </label>
-                <label className="flex items-center justify-between p-2 rounded-lg bg-[#121724] border border-white/10 font-bold cursor-pointer">
-                  <span>인도자 멘트 자동 덕킹 (감쇄)</span>
-                  <input type="checkbox" checked={Boolean(selectedNode.data?.ducking)} onChange={(e) => updateNodeData(selectedNode.id, { ducking: e.target.checked })} className="accent-emerald-400" />
-                </label>
-                <div className="grid grid-cols-3 gap-1">
-                  {[
-                    { id: 'play', l: '진입시 재생' },
-                    { id: 'duck', l: '덕킹 유지' },
-                    { id: 'pause', l: '진입시 정지' }
-                  ].map((bh) => (
-                    <button
-                      key={bh.id}
-                      type="button"
-                      onClick={() => updateNodeData(selectedNode.id, { behavior: bh.id })}
-                      className={`h-7 rounded text-[10px] font-black cursor-pointer ${
-                        (selectedNode.data?.behavior || 'play') === bh.id ? 'bg-emerald-400 text-black' : 'bg-[#121724] text-slate-400'
-                      }`}
-                    >
-                      {bh.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : selectedNode.type === 'fx' ? (
-            /* FX / LOOK 공유 노드 튜닝 */
-            <div className="space-y-3 text-[11px]">
-              <label className="space-y-1 block">
-                <span className="text-[10.5px] font-bold text-slate-400">공유 룩·전환 노드 이름</span>
-                <input
-                  type="text"
-                  value={selectedNode.data?.label || ''}
-                  onChange={(e) => updateNodeData(selectedNode.id, { label: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-violet-400"
-                />
-              </label>
-
-              <button
-                type="button"
-                onClick={() => fanOutSelectedAssetToAllFlow(selectedNode)}
-                className="w-full h-8 rounded-lg bg-violet-500/20 hover:bg-violet-400 hover:text-black border border-violet-400/50 text-violet-300 text-[11px] font-black cursor-pointer"
-              >
-                이 룩·전환 FX를 전체 순서에 일괄 연결 (1:N)
-              </button>
-
-              <label className="space-y-0.5 block">
-                <span className="flex justify-between"><span>자막 글자 크기</span><span className="font-mono">{selectedNode.data?.fontSize || 52}px</span></span>
-                <input type="range" min={30} max={84} value={selectedNode.data?.fontSize || 52} onChange={(e) => updateNodeData(selectedNode.id, { fontSize: Number(e.target.value) })} className="w-full accent-violet-400" />
-              </label>
-
-              <div className="space-y-1">
-                <span className="font-bold text-slate-400 block">자막 위치</span>
-                <div className="grid grid-cols-3 gap-1">
-                  {[{ id: 'top', l: '상단' }, { id: 'center', l: '중앙' }, { id: 'bottom', l: '하단(영화)' }].map((ps) => (
-                    <button key={ps.id} type="button" onClick={() => updateNodeData(selectedNode.id, { posPreset: ps.id })} className={`h-7 rounded font-black cursor-pointer ${(selectedNode.data?.posPreset || 'center') === ps.id ? 'bg-violet-400 text-black' : 'bg-[#121724] text-slate-400'}`}>
-                      {ps.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <span className="font-bold text-slate-400 block">화면 전환 효과</span>
-                <div className="grid grid-cols-4 gap-1">
-                  {[{ id: 'fade', l: '페이드' }, { id: 'slide-up', l: '슬라이드' }, { id: 'zoom', l: '줌인' }, { id: 'blur', l: '블러' }].map((tr) => (
-                    <button key={tr.id} type="button" onClick={() => updateNodeData(selectedNode.id, { transition: tr.id })} className={`h-7 rounded text-[10px] font-black cursor-pointer ${(selectedNode.data?.transition || 'fade') === tr.id ? 'bg-violet-400 text-black' : 'bg-[#121724] text-slate-400'}`}>
-                      {tr.l}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="flex items-center justify-between p-2 rounded-lg bg-[#121724] border border-white/10 font-bold cursor-pointer">
-                <span>반투명 자막 바 ON</span>
-                <input type="checkbox" checked={Boolean(selectedNode.data?.subtitleBar)} onChange={(e) => updateNodeData(selectedNode.id, { subtitleBar: e.target.checked })} className="accent-violet-400" />
-              </label>
-            </div>
-          ) : selectedNode.type === 'cue' ? (
-            /* CUE 순서 노드 인스펙터 */
-            <div className="space-y-3">
-              <label className="space-y-1 block">
-                <span className="text-[10.5px] font-bold text-slate-400">예배 순서 제목</span>
-                <input
-                  type="text"
-                  value={selectedNode.data?.title || ''}
-                  onChange={(e) => updateNodeData(selectedNode.id, { title: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded-lg bg-[#080B12] border border-[#2A334A] text-white font-bold outline-none focus:border-amber-400"
-                />
-              </label>
-
-              <div className="p-2.5 rounded-xl bg-[#121724] border border-[#232C40] space-y-1.5 text-[11px]">
-                <div className="font-black text-amber-300">현재 이 순서에 연결된 소스</div>
-                {[
-                  { type: 'video', label: '영상·배경' },
-                  { type: 'audio', label: '음악(BGM)' },
-                  { type: 'fx', label: '룩·효과(FX)' }
-                ].map((ch) => {
-                  const ed = graph.edges.find((e) => e.type === ch.type && e.toNode === selectedNode.id);
-                  const srcN = ed ? graph.nodes.find((n) => n.id === ed.fromNode) : null;
-                  return (
-                    <div key={ch.type} className="flex items-center justify-between gap-2 py-1 border-b border-white/5 last:border-0">
-                      <span className="text-slate-400">{ch.label}</span>
-                      {srcN ? (
-                        <div className="flex items-center gap-1 min-w-0">
-                          <span className="font-bold text-white truncate max-w-[130px]">{srcN.data?.label}</span>
-                          <button type="button" onClick={() => disconnectEdge(ed.id)} className="text-rose-400 hover:text-rose-300 cursor-pointer" title="연결 끊기"><X className="w-3 h-3" /></button>
-                        </div>
-                      ) : (
-                        <span className="text-slate-500">기본값 (미연결)</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {typeof onPreviewCueLive === 'function' && (
-                <button
-                  type="button"
-                  onClick={() => onPreviewCueLive(selectedNode.data?.cueId)}
-                  className="w-full h-9 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Monitor className="w-3.5 h-3.5" /> 이 순서 회중 송출창으로 미리보기
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="p-3 rounded-xl bg-[#121724] border border-[#222B3F] text-[11.5px] text-slate-300 space-y-2">
-              <div className="font-black text-white">{selectedNode.data?.label}</div>
-              <p className="text-slate-400">
-                현재 <strong>{flowOrderIds.length}개</strong>의 예배 순서가 START에서 PROGRAM OUT까지 일렬로 연결되어 있습니다.
-              </p>
-            </div>
-          )}
-
-          {/* 연결된 순서 리스트 요약 (실시간 Flow 트리 확인) */}
-          <div className="pt-3 border-t border-[#1E2536] space-y-1.5">
-            <div className="flex items-center justify-between text-[10.5px]">
-              <span className="font-black text-amber-300">현재 연결된 예배 흐름 ({flowOrderIds.length})</span>
-            </div>
-            <div className="space-y-1 max-h-[210px] overflow-y-auto">
-              {flowOrderIds.map((nid, idx) => {
-                const n = graph.nodes.find((x) => x.id === nid);
-                if (!n) return null;
-                const hasVid = graph.edges.some((e) => e.type === 'video' && e.toNode === nid);
-                const hasAud = graph.edges.some((e) => e.type === 'audio' && e.toNode === nid);
-                return (
-                  <button
-                    key={nid}
-                    type="button"
-                    onClick={() => setSelectedNodeId(nid)}
-                    className={`w-full px-2.5 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 cursor-pointer text-[11px] ${
-                      selectedNodeId === nid
-                        ? 'bg-sky-500/20 border-sky-400 text-white font-black'
-                        : 'bg-[#121724] border-[#222B3F] text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    <span className="truncate">{idx + 1}. {n.data?.title}</span>
-                    <span className="flex items-center gap-1 shrink-0">
-                      {hasVid && <span className="w-2 h-2 rounded-full bg-sky-400" title="영상 연결됨" />}
-                      {hasAud && <span className="w-2 h-2 rounded-full bg-emerald-400" title="음악 연결됨" />}
-                    </span>
-                  </button>
-                );
-              })}
+        {isDrawerMode && (
+          <div
+            onClick={() => setInspectorOpen(false)}
+            className={`absolute inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end transition-opacity duration-300 ${
+              inspectorOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+            }`}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full max-h-[78%] rounded-t-3xl bg-[#0D111A] border-t border-[#263047] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto shadow-2xl transition-transform duration-300 ease-out ${
+                inspectorOpen ? 'translate-y-0' : 'translate-y-full'
+              }`}
+            >
+              <div className="w-10 h-1 rounded-full bg-slate-600 mx-auto mb-3" />
+              {renderInspectorBody()}
             </div>
           </div>
-        </aside>
+        )}
       </div>
     </div>
   );
+
+  if (fullscreenPortal && typeof document !== 'undefined') {
+    return createPortal(graphContent, document.body);
+  }
+  return graphContent;
 }

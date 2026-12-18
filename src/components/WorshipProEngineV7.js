@@ -1999,33 +1999,29 @@ export function SimpleWorshipModeView({
 
   return (
     <div className="h-full w-full flex flex-col bg-[#0A0D14] text-slate-100 overflow-hidden select-none">
-      {/* 상단 고정 헤더 */}
-      <header className="shrink-0 h-14 px-4 sm:px-6 border-b border-[#1F2737] bg-[#101521] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      {/* 상단 고정 능동형 헤더 (모바일 · 태블릿 · 데스크톱 완벽 대응) */}
+      <header className="shrink-0 min-h-14 px-3 sm:px-6 py-2 border-b border-[#1F2737] bg-[#101521] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="h-9 px-3 rounded-lg bg-[#1A2130] hover:bg-[#242D42] border border-[#2C364D] text-[13px] font-bold text-slate-200 cursor-pointer shrink-0"
+              className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#1A2130] hover:bg-[#242D42] border border-[#2C364D] text-[12.5px] sm:text-[13px] font-bold text-slate-200 cursor-pointer shrink-0"
             >
               뒤로
             </button>
           )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black tracking-wide shrink-0">
-                간편 모드
-              </span>
-              <h1 className="text-[16px] sm:text-[18px] font-black text-white truncate">
-                새벽 · 1인 예배 빠른 송출
-              </h1>
-            </div>
-          </div>
+          <span className="px-2 py-1 rounded-md bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[11px] font-black tracking-wide shrink-0 whitespace-nowrap">
+            간편 모드
+          </span>
+          <h1 className="hidden md:block text-[17px] font-black text-white truncate">
+            새벽 · 1인 예배 빠른 송출
+          </h1>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <span
-            className={`hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-[12px] font-black ${
+            className={`hidden lg:inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-[12px] font-black ${
               remoteConnected
                 ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
                 : 'bg-[#161C2B] border-[#293347] text-slate-400'
@@ -2037,18 +2033,20 @@ export function SimpleWorshipModeView({
           <button
             type="button"
             onClick={onCopyRemoteUrl}
-            className="h-9 px-3 rounded-lg bg-[#1A2233] hover:bg-[#243047] border border-[#2F3B54] text-slate-200 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-2.5 sm:px-3 rounded-lg bg-[#1A2233] hover:bg-[#243047] border border-[#2F3B54] text-slate-200 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Smartphone className="w-3.5 h-3.5 text-amber-300" />
+            <Smartphone className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="hidden sm:inline">리모컨 주소 복사</span>
             <span className="sm:hidden">리모컨</span>
           </button>
           <button
             type="button"
             onClick={onSwitchToProMode}
-            className="h-9 px-3.5 rounded-lg bg-[#1C2333] hover:bg-[#273147] border border-amber-400/45 text-amber-300 text-[12px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-2.5 sm:px-3.5 rounded-lg bg-[#1C2333] hover:bg-[#273147] border border-amber-400/45 text-amber-300 text-[12px] font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
-            <Sliders className="w-3.5 h-3.5" /> 방송실 전문가 모드
+            <Sliders className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">방송실 전문가 모드</span>
+            <span className="sm:hidden">전문가</span>
           </button>
         </div>
       </header>
@@ -2057,13 +2055,15 @@ export function SimpleWorshipModeView({
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6">
         <div className="max-w-[1040px] mx-auto space-y-5">
           {/* STEP 01: 예배 선택 */}
-          <section className="p-5 rounded-2xl bg-[#121722] border border-[#242D40] space-y-3.5">
+          <section className="p-4 sm:p-5 rounded-2xl bg-[#121722] border border-[#242D40] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-7 h-7 rounded-lg bg-amber-400 text-black text-[13px] font-black flex items-center justify-center shrink-0">1</span>
-                <h2 className="text-[17px] font-black text-white">어떤 예배를 시작하시겠습니까?</h2>
+                <h2 className="text-[15.5px] sm:text-[17px] font-black text-white leading-snug break-keep">어떤 예배를 시작하시겠습니까?</h2>
               </div>
-              <span className="text-[12px] font-mono text-slate-400">현재 준비된 순서: {cuesCount}개</span>
+              <span className="shrink-0 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-mono font-bold text-amber-300 whitespace-nowrap">
+                {cuesCount}개 준비
+              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -2117,13 +2117,13 @@ export function SimpleWorshipModeView({
           </section>
 
           {/* STEP 02: 오늘 말씀 · 설교 입력 */}
-          <section className="p-5 rounded-2xl bg-[#121722] border border-[#242D40] space-y-4">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+          <section className="p-4 sm:p-5 rounded-2xl bg-[#121722] border border-[#242D40] space-y-3.5">
+            <div className="space-y-1">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-emerald-400 text-black text-[13px] font-black flex items-center justify-center shrink-0">2</span>
-                <h2 className="text-[17px] font-black text-white">오늘 읽을 성경 말씀만 입력하세요 (생략 가능)</h2>
+                <h2 className="text-[15.5px] sm:text-[17px] font-black text-white leading-snug break-keep">오늘 읽을 성경 말씀만 입력하세요 (생략 가능)</h2>
               </div>
-              <span className="text-[12px] text-slate-400">특수문자 없이 편하게 입력하거나 마이크로 말씀하세요</span>
+              <p className="text-[12px] text-slate-400 pl-9 break-keep">특수문자 없이 편하게 입력하거나 마이크로 말씀하세요</p>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2.5">
@@ -2136,33 +2136,35 @@ export function SimpleWorshipModeView({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') commitIfTyped();
                   }}
-                  placeholder="예: 시편 23편 1절부터 6절 / 요한복음 3장 16절 / 창 1 1 5"
-                  className="w-full h-14 pl-11 pr-4 rounded-xl bg-[#090C12] border-2 border-[#2B354B] focus:border-emerald-400 text-[17px] font-bold text-white outline-none"
+                  placeholder="예: 시편 23편 1절부터 6절 / 요한복음 3장 16절"
+                  className="w-full h-[52px] sm:h-14 pl-11 pr-4 rounded-xl bg-[#090C12] border-2 border-[#2B354B] focus:border-emerald-400 text-[16px] sm:text-[17px] font-bold text-white outline-none"
                 />
               </div>
 
-              {voice.supported && (
+              <div className={`grid gap-2 shrink-0 ${voice.supported ? 'grid-cols-2 sm:flex' : 'grid-cols-1 sm:flex'}`}>
+                {voice.supported && (
+                  <button
+                    type="button"
+                    onClick={voice.toggle}
+                    className={`h-12 sm:h-14 px-4 sm:px-5 rounded-xl border-2 text-[14px] font-black inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
+                      voice.listening
+                        ? 'bg-red-600 border-red-400 text-white animate-pulse'
+                        : 'bg-[#182235] border-sky-400/50 text-sky-300 hover:bg-[#21304A]'
+                    }`}
+                  >
+                    {voice.listening ? <MicOff className="w-4 h-4 sm:w-5 sm:h-5" /> : <Mic className="w-4 h-4 sm:w-5 sm:h-5" />}
+                    <span>{voice.listening ? '듣는 중...' : '말로 입력'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={voice.toggle}
-                  className={`h-14 px-5 rounded-xl border-2 text-[14px] font-black inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
-                    voice.listening
-                      ? 'bg-red-600 border-red-400 text-white animate-pulse'
-                      : 'bg-[#182235] border-sky-400/50 text-sky-300 hover:bg-[#21304A]'
-                  }`}
+                  onClick={commitIfTyped}
+                  className="h-12 sm:h-14 px-5 sm:px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-[14.5px] sm:text-[15px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
                 >
-                  {voice.listening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-                  <span>{voice.listening ? '듣는 중...' : '말로 입력'}</span>
+                  <Check className="w-4 h-4 sm:w-5 sm:h-5" /> 말씀 적용
                 </button>
-              )}
-
-              <button
-                type="button"
-                onClick={commitIfTyped}
-                className="h-14 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-[15px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
-              >
-                <Check className="w-5 h-5" /> 말씀 적용
-              </button>
+              </div>
             </div>
 
             {bibleInput.trim() && (
@@ -2198,10 +2200,10 @@ export function SimpleWorshipModeView({
           </section>
 
           {/* STEP 03: 초대형 원클릭 송출 */}
-          <section className="p-5 rounded-2xl bg-[#121722] border border-amber-400/45 space-y-4">
+          <section className="p-4 sm:p-5 rounded-2xl bg-[#121722] border border-amber-400/45 space-y-3.5 pb-6">
             <div className="flex items-center gap-2.5">
               <span className="w-7 h-7 rounded-lg bg-sky-400 text-black text-[13px] font-black flex items-center justify-center shrink-0">3</span>
-              <h2 className="text-[17px] font-black text-white">아래 버튼 하나만 누르면 예배 자막이 바로 켜집니다</h2>
+              <h2 className="text-[15.5px] sm:text-[17px] font-black text-white leading-snug break-keep">아래 버튼 하나만 누르면 예배 자막이 바로 켜집니다</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

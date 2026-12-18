@@ -760,18 +760,29 @@ export function LiveAgitRoomPanel({
   sharedPomodoro,
   notify
 }) {
-  const [roomTab, setRoomTab] = useState('prayer'); // 'prayer' | 'study' | 'chat'
+  const isYouth = dept === 'youth';
+  const focusDefaultSec = isYouth ? 50 * 60 : 25 * 60;
+  const breakDefaultSec = isYouth ? 15 * 60 : 5 * 60;
+
+  const [roomTab, setRoomTab] = useState(isYouth ? 'prayer' : 'study'); // 학생부=공부방 우선, 청년부=2AM기도실 우선
   const [chatInput, setChatInput] = useState('');
   const [prayerInput, setPrayerInput] = useState('');
   const [prayerAnon, setPrayerAnon] = useState(true);
   const [prayingTargetId, setPrayingTargetId] = useState('');
   const [prayCountdown, setPrayCountdown] = useState(0);
 
-  // 뽀모도로 로컬 카운트다운 (공유 상태 동기화)
-  const [pomoSec, setPomoSec] = useState(25 * 60);
+  // 뽀모도로 / 딥워크 로컬 카운트다운 (공유 상태 동기화)
+  const [pomoSec, setPomoSec] = useState(focusDefaultSec);
   const [pomoRunning, setPomoRunning] = useState(false);
   const [pomoMode, setPomoMode] = useState('focus'); // 'focus' | 'break'
   const [myStudyGoal, setMyStudyGoal] = useState('');
+
+  useEffect(() => {
+    setRoomTab(dept === 'youth' ? 'prayer' : 'study');
+    setPomoRunning(false);
+    setPomoMode('focus');
+    setPomoSec(dept === 'youth' ? 50 * 60 : 25 * 60);
+  }, [dept]);
 
   useEffect(() => {
     if (!sharedPomodoro) return;
@@ -791,14 +802,14 @@ export function LiveAgitRoomPanel({
       setPomoSec((s) => {
         if (s <= 1) {
           setPomoRunning(false);
-          notify?.(pomoMode === 'focus' ? '25분 집중 완료! 5분 쉬면서 스트레칭해요.' : '휴식 끝! 다시 집중 타임 시작해볼까요?');
+          notify?.(pomoMode === 'focus' ? (isYouth ? '50분 딥워크 완료! 잠시 쉬며 묵상해요.' : '25분 집중 완료! 5분 쉬면서 스트레칭해요.') : '휴식 끝! 다시 집중 타임 시작해볼까요?');
           return 0;
         }
         return s - 1;
       });
     }, 1000);
     return () => clearInterval(t);
-  }, [pomoRunning, pomoMode, notify]);
+  }, [pomoRunning, pomoMode, isYouth, notify]);
 
   // 1분 합심 기도 카운트다운 타이머
   useEffect(() => {
@@ -841,7 +852,7 @@ export function LiveAgitRoomPanel({
 
   const handleTogglePomodoro = () => {
     const nextRun = !pomoRunning;
-    const baseSec = pomoSec > 0 ? pomoSec : pomoMode === 'focus' ? 25 * 60 : 5 * 60;
+    const baseSec = pomoSec > 0 ? pomoSec : pomoMode === 'focus' ? focusDefaultSec : breakDefaultSec;
     setPomoRunning(nextRun);
     onSyncPomodoro?.({
       mode: pomoMode,
@@ -853,7 +864,7 @@ export function LiveAgitRoomPanel({
   };
 
   const handleSwitchPomoMode = (nextMode) => {
-    const sec = nextMode === 'focus' ? 25 * 60 : 5 * 60;
+    const sec = nextMode === 'focus' ? focusDefaultSec : breakDefaultSec;
     setPomoMode(nextMode);
     setPomoSec(sec);
     setPomoRunning(false);
@@ -865,13 +876,20 @@ export function LiveAgitRoomPanel({
 
   return (
     <div className={`rounded-[24px] border overflow-hidden shadow-sm ${cardSurface}`}>
-      {/* 3대 드롭인 방 탭 */}
+      {/* 3대 드롭인 방 탭 (학생부: 25분 공부방 우선 / 청년부: 2AM 촛불기도실 우선) */}
       <div className={`p-2 border-b grid grid-cols-3 gap-1.5 text-[11.5px] font-black ${isDark ? 'border-[#252A38] bg-[#10131C]' : 'border-slate-100 bg-slate-50'}`}>
-        {[
-          { id: 'prayer', label: '2AM 촛불기도실', icon: Flame },
-          { id: 'study', label: '공부·뽀모도로', icon: BookOpen },
-          { id: 'chat', label: '새벽 수다방', icon: MessageCircle }
-        ].map((rt) => {
+        {(isYouth
+          ? [
+              { id: 'prayer', label: '2AM 촛불기도실', icon: Flame },
+              { id: 'study', label: '50분 딥워크·QT', icon: BookOpen },
+              { id: 'chat', label: '퇴근후 라운지톡', icon: MessageCircle }
+            ]
+          : [
+              { id: 'study', label: '25분 공부방', icon: BookOpen },
+              { id: 'prayer', label: '밤기도 촛불실', icon: Flame },
+              { id: 'chat', label: '야자끝 수다방', icon: MessageCircle }
+            ]
+        ).map((rt) => {
           const Ic = rt.icon;
           const act = roomTab === rt.id;
           return (
@@ -883,6 +901,8 @@ export function LiveAgitRoomPanel({
                 act
                   ? rt.id === 'prayer'
                     ? 'bg-amber-400 text-black shadow-xs'
+                    : isYouth
+                    ? 'bg-slate-900 dark:bg-white text-white dark:text-black shadow-xs'
                     : 'bg-indigo-600 text-white shadow-xs'
                   : isDark
                   ? 'text-slate-400 hover:text-white'
@@ -1000,14 +1020,14 @@ export function LiveAgitRoomPanel({
                 onClick={() => handleSwitchPomoMode('focus')}
                 className={`px-3 py-1 rounded-lg cursor-pointer ${pomoMode === 'focus' ? 'bg-lime-400 text-black' : 'text-slate-300'}`}
               >
-                25분 집중 공부
+                {isYouth ? '50분 딥워크·스터디' : '25분 집중 공부'}
               </button>
               <button
                 type="button"
                 onClick={() => handleSwitchPomoMode('break')}
                 className={`px-3 py-1 rounded-lg cursor-pointer ${pomoMode === 'break' ? 'bg-sky-400 text-black' : 'text-slate-300'}`}
               >
-                5분 휴식 · 수다
+                {isYouth ? '15분 묵상·QT' : '5분 휴식 · 수다'}
               </button>
             </div>
 
@@ -1083,7 +1103,7 @@ export function LiveAgitRoomPanel({
       {roomTab === 'chat' && (
         <div className="p-4 space-y-3">
           <div className="flex items-center gap-1.5 overflow-x-auto no-sb pb-0.5">
-            {['야식 뭐 먹을지 추천좀', '내일 예배 몇 시에 모여?', '오늘 하루 제일 웃겼던 일', '찬양 추천 하나씩!'].map((ice) => (
+            {(isYouth ? ['오늘 퇴근길 추천 찬양은?', '주일 예배 후 커피 한 잔?', '이번 주 감사한 일 한 가지', '요즘 읽는 책·QT 나눔'] : ['야식 뭐 먹을지 추천좀', '주일 예배 몇 시에 모여?', '오늘 학교에서 제일 웃겼던 일', '시험 화이팅 응원!']).map((ice) => (
               <button
                 key={ice}
                 type="button"
@@ -1223,10 +1243,10 @@ export function PartifulCrewAndBalanceHub({
     setShowPollForm(false);
   };
 
-  return (
-    <div className="space-y-4">
-      {/* [1] Partiful 스타일 번개 · 크루 모임 보드 */}
-      <section className={`rounded-[24px] border p-4 space-y-3 shadow-sm ${cardSurface}`}>
+  const isYouth = dept === 'youth';
+
+  const crewSection = (
+    <section className={`rounded-[24px] border p-4 space-y-3 shadow-sm ${cardSurface}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-indigo-500" />
@@ -1237,9 +1257,9 @@ export function PartifulCrewAndBalanceHub({
           <button
             type="button"
             onClick={() => setShowCrewForm((v) => !v)}
-            className="h-8 px-3 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer"
+            className={`h-8 px-3 rounded-full text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${isYouth ? "bg-slate-950 dark:bg-amber-400 text-white dark:text-black" : "bg-indigo-600 hover:bg-indigo-500 text-white"}`}
           >
-            <Plus className="w-3.5 h-3.5" /> 번개 열기
+            <Plus className="w-3.5 h-3.5" /> {isYouth ? "크루 개설" : "번개 열기"}
           </button>
         </div>
 
@@ -1310,9 +1330,9 @@ export function PartifulCrewAndBalanceHub({
 
                   <div className="grid grid-cols-3 gap-1 text-[11px] font-black">
                     {[
-                      { id: 'going', label: '무조건 감', cls: 'bg-emerald-500 text-black' },
-                      { id: 'maybe', label: '눈치보는중', cls: 'bg-amber-400 text-black' },
-                      { id: 'heart', label: '마음만함께', cls: 'bg-indigo-500 text-white' }
+                      { id: 'going', label: isYouth ? '참여할게요' : '무조건 감', cls: 'bg-emerald-500 text-black' },
+                      { id: 'maybe', label: isYouth ? '일정 조율중' : '눈치보는중', cls: 'bg-amber-400 text-black' },
+                      { id: 'heart', label: isYouth ? '응원해요' : '마음만함께', cls: 'bg-indigo-500 text-white' }
                     ].map((opt) => (
                       <button
                         key={opt.id}
@@ -1336,13 +1356,14 @@ export function PartifulCrewAndBalanceHub({
           })}
         </div>
       </section>
+  );
 
-      {/* [2] 1020 신앙 밸런스 게임 & A vs B 진영 댓글 대결 */}
-      <section className={`rounded-[24px] border p-4 space-y-3 shadow-sm ${cardSurface}`}>
+  const pollSection = (
+    <section className={`rounded-[24px] border p-4 space-y-3 shadow-sm ${cardSurface}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Zap className="w-4 h-4 text-amber-400" />
-            <h3 className="text-[14.5px] font-black tracking-tight">오늘의 밸런스 게임 · 진영 대결</h3>
+            <h3 className="text-[14.5px] font-black tracking-tight">{isYouth ? "2030 스몰토크 · 라이프 토픽" : "1419 밸런스 게임 · 진영 배틀"}</h3>
           </div>
           <button
             type="button"
@@ -1437,7 +1458,7 @@ export function PartifulCrewAndBalanceHub({
                         setPollCommentMap((p) => ({ ...p, [pl.id]: '' }));
                       }
                     }}
-                    placeholder={mySide ? `${mySide}파 입장으로 한 마디 남기기...` : '투표하고 내 진영을 변호해보세요...'}
+                    placeholder={isYouth ? '내 생각이나 경험을 한 줄로 나눠보세요...' : mySide ? `${mySide}파 입장으로 한 마디 남기기...` : '투표하고 내 진영을 변호해보세요...'}
                     className={`flex-1 h-8 px-2.5 rounded-lg border text-[11.5px] outline-none ${isDark ? 'bg-black/35 border-white/10 text-white' : 'bg-white border-slate-200 text-slate-900'}`}
                   />
                   <button
@@ -1449,7 +1470,7 @@ export function PartifulCrewAndBalanceHub({
                     }}
                     className="h-8 px-3 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-black text-[11px] font-black cursor-pointer shrink-0"
                   >
-                    참전
+                    {isYouth ? '나누기' : '참전'}
                   </button>
                 </div>
               </div>
@@ -1457,6 +1478,21 @@ export function PartifulCrewAndBalanceHub({
           })}
         </div>
       </section>
+  );
+
+  return (
+    <div className="space-y-4">
+      {isYouth ? (
+        <>
+          {crewSection}
+          {pollSection}
+        </>
+      ) : (
+        <>
+          {pollSection}
+          {crewSection}
+        </>
+      )}
     </div>
   );
 }
@@ -1464,33 +1500,42 @@ export function PartifulCrewAndBalanceHub({
 // =====================================================================
 // 4. 스쿼드 불꽃 스트릭 바 + 월간 Spiritual Wrapped 9:16 PNG 모달
 // =====================================================================
-export function SquadFlameStrip({ dept, isDark, squadMembers = [], streakDays = 7, myCheckedToday = false, onCheckInToday, onPokeFriend }) {
+export function SquadFlameStrip({
+  dept,
+  isDark,
+  squadMembers = [],
+  streakDays = 7,
+  myCheckedToday = false,
+  onCheckInToday,
+  onPokeFriend,
+  onQuickOpenStudy
+}) {
   return (
     <div
       className={`rounded-2xl p-3.5 border flex flex-col gap-2.5 ${
         isDark
-          ? 'bg-gradient-to-r from-[#161326] via-[#171929] to-[#121622] border-amber-400/30 text-white'
-          : 'bg-gradient-to-r from-amber-50 via-white to-indigo-50 border-amber-200/80 text-slate-900'
+          ? 'bg-gradient-to-r from-[#161326] via-[#171929] to-[#121622] border-indigo-400/35 text-white'
+          : 'bg-gradient-to-r from-indigo-50 via-white to-amber-50 border-indigo-200/80 text-slate-900'
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-black flex items-center justify-center shadow-sm shrink-0">
             <Flame className="w-4 h-4 fill-current" />
           </span>
-          <div>
-            <div className="text-[13px] font-black leading-tight">
+          <div className="min-w-0">
+            <div className="text-[13px] font-black leading-tight break-keep">
               {dept === 'youth' ? '2030 스쿼드' : '우리 반 스쿼드'} 불꽃 {streakDays}일 연속 유지중
             </div>
-            <div className={`text-[10.5px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              팀원 중 누구든 오늘 인증하면 불꽃이 꺼지지 않아요
+            <div className={`text-[10.5px] font-semibold break-keep ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              반 친구 중 누구든 오늘 인증하면 불꽃이 계속 타올라요
             </div>
           </div>
         </div>
         <button
           type="button"
           onClick={onCheckInToday}
-          className={`h-8 px-3 rounded-xl text-[11.5px] font-black cursor-pointer shrink-0 ${
+          className={`h-8 px-3 rounded-xl text-[11.5px] font-black cursor-pointer shrink-0 whitespace-nowrap ${
             myCheckedToday
               ? 'bg-emerald-500/20 text-emerald-500 dark:text-emerald-300 border border-emerald-500/40'
               : 'bg-amber-400 hover:bg-amber-300 text-black shadow-xs'
@@ -1522,6 +1567,23 @@ export function SquadFlameStrip({ dept, isDark, squadMembers = [], streakDays = 
           </button>
         ))}
       </div>
+
+      {dept !== 'youth' && typeof onQuickOpenStudy === 'function' && (
+        <button
+          type="button"
+          onClick={onQuickOpenStudy}
+          className={`w-full h-8 px-3 rounded-xl border text-[11px] font-black flex items-center justify-between cursor-pointer transition-colors ${
+            isDark
+              ? 'bg-indigo-500/15 border-indigo-400/35 text-indigo-200 hover:bg-indigo-500/25'
+              : 'bg-indigo-50 border-indigo-200 text-indigo-700 hover:bg-indigo-100'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <BookOpen className="w-3.5 h-3.5" /> 25분 뽀모도로 공부방 바로 합류하기
+          </span>
+          <span className="text-[10px] opacity-80">입장 →</span>
+        </button>
+      )}
     </div>
   );
 }
