@@ -752,6 +752,7 @@ export const CUSTOM_ORDER_PRESETS_KEY = 'haesung_worship_custom_order_presets_v6
 
 export const EXTENDED_SERVICE_LIST = [
   '유치부예배',
+  '새벽기도회',
   '주일예배',
   '학생·청년예배',
   '수요·금요예배',
@@ -762,6 +763,96 @@ export function buildServiceOrderCues(serviceName, kindergartenBuilder) {
   const ts = Date.now();
   if (serviceName === '유치부예배' && typeof kindergartenBuilder === 'function') {
     return kindergartenBuilder();
+  }
+
+  if (serviceName === '새벽기도회') {
+    return [
+      {
+        id: `cue_dawn_open_${ts}`,
+        type: 'title',
+        title: '1. 새벽기도회 시작 · 찬송',
+        style: { ...EDITORIAL_THEME_PRESETS[1], bgMotionId: 'dawn_sky', bgType: 'motion' },
+        slides: [
+          {
+            id: `sd_1_${ts}`,
+            header: 'HAESUNG DAWN PRAYER',
+            text: '새벽기도회\n새벽에 하나님이 도우시리로다',
+            sub: '{{날짜}} · 해성교회 새벽기도회'
+          }
+        ]
+      },
+      {
+        id: `cue_dawn_pray_${ts}`,
+        type: 'title',
+        title: '2. 시작 기도',
+        style: { ...EDITORIAL_THEME_PRESETS[1], bgMotionId: 'warm_candle', bgType: 'motion' },
+        slides: [
+          {
+            id: `sd_2_${ts}`,
+            header: '새벽 시작 기도',
+            text: '주님, 오늘 새벽 주님의 음성을 듣기 원합니다\n마음을 열어 말씀으로 채워주소서',
+            sub: '기도: 인도자',
+            action: 'duck_on'
+          }
+        ]
+      },
+      {
+        id: `cue_dawn_bible_${ts}`,
+        type: 'bible',
+        title: '3. 오늘의 말씀 · 성경봉독',
+        style: { ...EDITORIAL_THEME_PRESETS[1], bgMotionId: 'cross_glow', bgType: 'motion' },
+        slides: [
+          {
+            id: `sd_b1_${ts}`,
+            header: '시편 23편 1절',
+            text: '여호와는 나의 목자시니 내게 부족함이 없으리로다',
+            sub: '시편 23:1',
+            action: 'bgm_pause'
+          },
+          {
+            id: `sd_b2_${ts}`,
+            header: '시편 23편 2절',
+            text: '그가 나를 푸른 풀밭에 누이시며 쉴 만한 물 가로 인도하시는도다',
+            sub: '시편 23:2'
+          },
+          {
+            id: `sd_b3_${ts}`,
+            header: '시편 23편 3절',
+            text: '내 영혼을 소생시키시고 자기 이름을 위하여 의의 길로 인도하시는도다',
+            sub: '시편 23:3'
+          }
+        ]
+      },
+      {
+        id: `cue_dawn_sermon_${ts}`,
+        type: 'title',
+        title: '4. 새벽 말씀 선포',
+        style: EDITORIAL_THEME_PRESETS[2],
+        slides: [
+          {
+            id: `sd_s1_${ts}`,
+            header: '새벽 말씀 선포',
+            text: '{{설교제목}}',
+            sub: '{{설교본문}} · {{설교자}}'
+          }
+        ]
+      },
+      {
+        id: `cue_dawn_med_${ts}`,
+        type: 'title',
+        title: '5. 개인 묵상 · 통성 기도',
+        style: { ...EDITORIAL_THEME_PRESETS[1], bgMotionId: 'warm_candle', bgType: 'motion' },
+        slides: [
+          {
+            id: `sd_m1_${ts}`,
+            header: '새벽 합심 · 개인 기도',
+            text: '들은 말씀을 붙잡고\n가정과 교회와 오늘 하루를 주님께 올려드립니다',
+            sub: '자유롭게 기도하신 후 돌아가시기 바랍니다',
+            action: 'bgm_play'
+          }
+        ]
+      }
+    ];
   }
 
   if (serviceName === '주일예배') {

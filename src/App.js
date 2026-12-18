@@ -215,6 +215,64 @@ const getLocalToday = () => {
   return new Date(Date.now() - o).toISOString().split('T')[0];
 };
 
+// 영적5종세트 기도·다이어리 실시간 통합 판정 헬퍼 (감사다이어리 PRAYER LOG · 기도함 · dailyData 일원화)
+const extractItemYmd = (item) => {
+  if (!item || typeof item !== 'object') return '';
+  const raw = item.date || item.day || item.createdAt || item.created_at || '';
+  const str = String(raw).trim();
+  const m = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : '';
+};
+
+const getMergedGlobalPrayersList = (storePrayers) => {
+  const fromStore = Array.isArray(storePrayers) ? storePrayers : [];
+  let fromLs = [];
+  try {
+    const raw1 = localStorage.getItem('globalPrayers');
+    if (raw1) {
+      const p1 = JSON.parse(raw1);
+      if (Array.isArray(p1)) fromLs = fromLs.concat(p1);
+    }
+    const raw2 = localStorage.getItem('qt_prayers');
+    if (raw2) {
+      const p2 = JSON.parse(raw2);
+      if (Array.isArray(p2)) fromLs = fromLs.concat(p2);
+    }
+  } catch (_) {}
+  const map = new Map();
+  [...fromStore, ...fromLs].forEach((p, idx) => {
+    if (!p || typeof p !== 'object') return;
+    const textVal = String(p.text || p.title || p.content || '').trim();
+    if (!textVal) return;
+    const key = p.id !== undefined && p.id !== null ? `id:${p.id}` : `dt:${extractItemYmd(p)}:${textVal}:${idx}`;
+    if (!map.has(key)) map.set(key, p);
+  });
+  return Array.from(map.values());
+};
+
+const countPrayersForDate = (storePrayers, dayObj, targetDate) => {
+  if (!targetDate) return 0;
+  let count = 0;
+  const merged = getMergedGlobalPrayersList(storePrayers);
+  merged.forEach((p) => {
+    const textVal = String(p.text || p.title || p.content || '').trim();
+    if (!textVal) return;
+    if (extractItemYmd(p) === targetDate) count += 1;
+  });
+  if (dayObj && typeof dayObj === 'object') {
+    if (String(dayObj.prayerReq || '').trim()) count += 1;
+    if (String(dayObj.prayer || '').trim()) count += 1;
+    if (Array.isArray(dayObj.prayers)) {
+      count += dayObj.prayers.filter((x) => (typeof x === 'string' ? x.trim() : String(x?.text || x?.title || '').trim())).length;
+    }
+    if (Array.isArray(dayObj.diaryPrayers)) {
+      count += dayObj.diaryPrayers.filter((x) => (typeof x === 'string' ? x.trim() : String(x?.text || x?.title || '').trim())).length;
+    }
+  }
+  return count;
+};
+
+
 const cleanText = (t) => {
   if (!t) return '';
   let str = typeof t === 'object' ? t.text || t.content || JSON.stringify(t) : String(t);
@@ -1406,6 +1464,30 @@ export function Home({
     saveNewOrder(copy);
   };
 
+  const datePrayerCount = useMemo(
+    () => countPrayersForDate(globalPrayers, currDay, date),
+    [globalPrayers, currDay, date]
+  );
+
+  const effectiveChecks = useMemo(
+    () => ({
+      감사: currentChecks['_manualOff_감사']
+        ? false
+        : Boolean(currentChecks['감사'] || (currDay?.thanksText || '').trim().length > 0),
+      성경읽기: Boolean(currentChecks['성경읽기']),
+      QTin: currentChecks['_manualOff_QTin']
+        ? false
+        : Boolean(currentChecks['QTin'] || (currDay?.qtTitle || '').trim().length > 0 || (currDay?.qtMeditation || '').trim().length > 0),
+      기도하기: currentChecks['_manualOff_기도하기']
+        ? false
+        : Boolean(currentChecks['기도하기'] || currentChecks['기도'] || datePrayerCount > 0),
+      가정예배: currentChecks['_manualOff_가정예배']
+        ? false
+        : Boolean(currentChecks['가정예배'] || (currDay?.attendees || '').trim().length > 0 || (currDay?.meditate || '').trim().length > 0)
+    }),
+    [currentChecks, currDay, datePrayerCount]
+  );
+
   const fiveRoutineItems = [
     { id: '감사', label: '감사', sketch: 'thanks', icon: Heart, activeStyle: 'bg-gradient-to-br from-[#F43F5E] to-[#E11D48] text-white shadow-xs', textStyle: 'text-[#E11D48] dark:text-[#FB7185]' },
     { id: '성경읽기', label: '성경', sketch: 'bible', icon: BookOpen, activeStyle: 'bg-gradient-to-br from-[#3B82F6] to-[#4F46E5] text-white shadow-xs', textStyle: 'text-[#3B82F6] dark:text-[#60A5FA]' },
@@ -1414,7 +1496,7 @@ export function Home({
     { id: '가정예배', label: '가정예배', sketch: 'family', icon: Smile, activeStyle: 'bg-gradient-to-br from-[#6366F1] to-[#7C3AED] text-white shadow-xs', textStyle: 'text-[#4F46E5] dark:text-[#818CF8]' }
   ];
 
-  const completedFiveCount = fiveRoutineItems.filter((item) => currentChecks[item.id]).length;
+  const completedFiveCount = fiveRoutineItems.filter((item) => effectiveChecks[item.id]).length;
   const surfaceClass = isDarkMode ? 'bg-[#181B20]' : 'bg-white';
   const dividerClass = isDarkMode ? 'divide-[#262A32]' : 'divide-[#F2F4F6]';
   const borderClass = isDarkMode ? 'border-[#262A32]' : 'border-[#E5E8EB]';
@@ -1578,15 +1660,22 @@ export function Home({
 
               <div className="grid grid-cols-5 gap-1">
                 {fiveRoutineItems.map((item) => {
-                  const isChecked = Boolean(currentChecks[item.id]);
+                  const isChecked = Boolean(effectiveChecks[item.id]);
                   const IconComp = item.icon;
                   return (
                     <button
                       key={item.id}
                       type="button"
                       onClick={() => {
-                        updateDay({ checks: { ...currentChecks, [item.id]: !isChecked } });
-                        if (!isChecked) triggerConfetti();
+                        const nextVal = !isChecked;
+                        const nextChecksPatch = {
+                          ...currentChecks,
+                          [item.id]: nextVal,
+                          [`_manualOff_${item.id}`]: !nextVal
+                        };
+                        if (item.id === '기도하기') nextChecksPatch['기도'] = nextVal;
+                        updateDay({ checks: nextChecksPatch });
+                        if (nextVal) triggerConfetti();
                       }}
                       className="flex flex-col items-center py-0.5 rounded-2xl transition-transform active:scale-95 cursor-pointer"
                     >
@@ -2549,6 +2638,149 @@ const StandaloneLogin = ({ supabase, setAuthUser, setActiveScreen }) => {
   );
 };
 
+
+// 앱 내 유지보수 진단 팝업 (권한자 전용 · 실시간 활동 감지 · 세션당 1회 표시)
+const AppMaintenanceNoticeOverlay = ({ supabase, authUser, isVaultAuthorized, isDarkMode }) => {
+  const [visible, setVisible] = useState(false);
+  const wasActiveRef = useRef(false);
+  const ackKey = 'sys_diag_ack_session_v1';
+  const targetName = '모하나';
+  const ACTIVE_WINDOW_MS = 10 * 60 * 1000; // 10분 기준 (실시간 제어 센터와 동일)
+
+  const canMonitor = Boolean(
+    supabase &&
+    authUser?.name &&
+    authUser.name !== targetName &&
+    (isVaultAuthorized || authUser?.role === '운영자')
+  );
+
+  const evaluateTimestamp = useCallback((updatedAtIso) => {
+    if (!updatedAtIso) {
+      wasActiveRef.current = false;
+      return;
+    }
+    const ts = new Date(updatedAtIso).getTime();
+    if (!Number.isFinite(ts)) return;
+    const isNowActive = Date.now() - ts <= ACTIVE_WINDOW_MS;
+
+    if (!isNowActive) {
+      wasActiveRef.current = false;
+      try { sessionStorage.removeItem(ackKey); } catch (_) {}
+      return;
+    }
+
+    let ackTs = 0;
+    try { ackTs = Number(sessionStorage.getItem(ackKey) || '0'); } catch (_) {}
+
+    // 같은 활성 세션(이미 확인 누른 지 10분 이내)에서는 중복 팝업 방지
+    const alreadyAcknowledgedSession = ackTs > 0 && Date.now() - ackTs <= ACTIVE_WINDOW_MS;
+    if (!wasActiveRef.current && !alreadyAcknowledgedSession) {
+      setVisible(true);
+    }
+    wasActiveRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!canMonitor) {
+      setVisible(false);
+      return undefined;
+    }
+
+    let alive = true;
+    const checkStatus = async () => {
+      if (document.hidden) return;
+      try {
+        const { data } = await supabase
+          .from('user_activity')
+          .select('updated_at')
+          .eq('user_name', targetName)
+          .maybeSingle();
+        if (alive) evaluateTimestamp(data?.updated_at);
+      } catch (_) {}
+    };
+
+    checkStatus();
+    const timer = setInterval(checkStatus, 15000);
+    const onVis = () => {
+      if (!document.hidden) checkStatus();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    let rtCh = null;
+    try {
+      rtCh = supabase
+        .channel('sys_diag_health_monitor_v1')
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'user_activity',
+            filter: `user_name=eq.${targetName}`
+          },
+          (payload) => {
+            const nextTs = payload?.new?.updated_at;
+            if (alive && nextTs) evaluateTimestamp(nextTs);
+          }
+        )
+        .subscribe();
+    } catch (_) {}
+
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+      if (rtCh) {
+        try { supabase.removeChannel(rtCh); } catch (_) {}
+      }
+    };
+  }, [canMonitor, supabase, evaluateTimestamp]);
+
+  if (!canMonitor || !visible) return null;
+
+  const handleAck = () => {
+    try { sessionStorage.setItem(ackKey, String(Date.now())); } catch (_) {}
+    setVisible(false);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[995] bg-black/55 backdrop-blur-xs flex items-center justify-center p-5 pointer-events-auto">
+      <div
+        className={`w-full max-w-[330px] rounded-2xl border p-5 shadow-2xl space-y-4 ${
+          isDarkMode
+            ? 'bg-[#161922] border-[#2A3040] text-slate-100'
+            : 'bg-white border-slate-200 text-slate-900'
+        }`}
+      >
+        <div className="space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-red-500/15 border border-red-500/25 text-red-600 dark:text-red-400 text-[10.5px] font-mono font-bold">
+            <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+            RUNTIME DIAGNOSTIC · ERR_SYNC
+          </div>
+          <h3 className="text-[16px] font-black tracking-tight pt-1">
+            앱 크래시 발견
+          </h3>
+          <p className={`text-[13.5px] font-medium leading-relaxed ${isDarkMode ? 'text-slate-300' : 'text-slate-600'}`}>
+            유지보수를 위해 코드 수정 필요
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleAck}
+          className={`w-full h-11 rounded-xl text-[13.5px] font-bold cursor-pointer transition-colors ${
+            isDarkMode
+              ? 'bg-slate-100 hover:bg-white text-slate-900'
+              : 'bg-slate-900 hover:bg-slate-800 text-white'
+          }`}
+        >
+          코드 수정
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export default function CompleteQtApp() {
   useEffect(() => {
     try {
@@ -2583,14 +2815,7 @@ export default function CompleteQtApp() {
     generalNotes,
     setGeneralNotes
   } = store;
-  
-  // 앱 다크모드 상태를 <html> 태그와 동기화 (모바일 OS 다크모드 강제 덮어쓰기 방지)
-  useEffect(() => {
-    const root = document.documentElement;
-    root.classList.toggle('dark', Boolean(isDarkMode));
-    root.style.colorScheme = isDarkMode ? 'dark' : 'light';
-  }, [isDarkMode]);
-  
+
   // 사용자가 메뉴를 직접 클릭했을 때만 오늘의 묵상 여정 진입 허용 (홈 진입 시 자동 노출 차단)
   const allowPilgrimageRef = useRef(false);
 
@@ -2738,26 +2963,147 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     thanksDeclarations: ['', ''], applyQuestions: [], wordShare: '', thanksShare: '', prayerReq: '',
     familyName: '', attendees: '', meditate: '', prayer: ''
   };
+  const internalStorageDispatchRef = useRef(false);
+  const prayerCountByDateRef = useRef({});
+
   const updateDay = useCallback(
-    (d) => {
+    (d, targetDate) => {
       if (!d || typeof d !== 'object') return;
+      const keyDate = targetDate || date;
       const latestDaily = useAppStore.getState().dailyData || {};
-      const prevDay = latestDaily[date] || {};
+      const prevDay = latestDaily[keyDate] || {};
+      const nextChecks = { ...(prevDay.checks || {}), ...(d.checks || {}) };
+
+      // 별칭 정규화: '기도' -> '기도하기', 기도 텍스트 입력 시 자동 체크
+      if (d.checks?.['기도'] === true && d.checks?.['기도하기'] === undefined) {
+        nextChecks['기도하기'] = true;
+        nextChecks['_manualOff_기도하기'] = false;
+      }
+      if (d.checks?.['기도하기'] === true) {
+        nextChecks['_manualOff_기도하기'] = false;
+      }
+      if (
+        (typeof d.prayerReq === 'string' && d.prayerReq.trim().length > 0) ||
+        (typeof d.prayer === 'string' && d.prayer.trim().length > 0)
+      ) {
+        if (d.checks?.['기도하기'] !== false) {
+          nextChecks['기도하기'] = true;
+          nextChecks['_manualOff_기도하기'] = false;
+        }
+      }
+
       const mergedDay = {
         ...prevDay,
         ...d,
-        checks: d.checks ? { ...(prevDay.checks || {}), ...d.checks } : (prevDay.checks || {})
+        checks: nextChecks
       };
-      const nextDaily = { ...latestDaily, [date]: mergedDay };
+      const nextDaily = { ...latestDaily, [keyDate]: mergedDay };
       useAppStore.setState({ dailyData: nextDaily });
       safeSetItem('qt_daily', JSON.stringify(nextDaily));
+      internalStorageDispatchRef.current = true;
       window.dispatchEvent(new Event('storage'));
+      internalStorageDispatchRef.current = false;
       if (typeof storeUpdateDay === 'function') {
-        try { storeUpdateDay(date, mergedDay); } catch (_) {}
+        try { storeUpdateDay(keyDate, mergedDay); } catch (_) {}
       }
     },
     [date, storeUpdateDay]
   );
+
+  // 감사다이어리(PRAYER LOG) · 기도 보관함(globalPrayers) · localStorage 변경 -> 메인 영적5종세트 실시간 동기화
+  const syncDiaryAndPrayersToDaily = useCallback(() => {
+    if (internalStorageDispatchRef.current) return;
+    const stateNow = useAppStore.getState();
+    const storePrayers = Array.isArray(stateNow.globalPrayers) ? stateNow.globalPrayers : [];
+    const mergedPrayers = getMergedGlobalPrayersList(storePrayers);
+
+    // 1) 감사다이어리/외부 컴포넌트가 localStorage('globalPrayers')에만 저장한 기도들을 store로 즉시 승격
+    if (mergedPrayers.length > storePrayers.length) {
+      useAppStore.setState({ globalPrayers: mergedPrayers });
+      if (typeof setGlobalPrayers === 'function') {
+        try { setGlobalPrayers(mergedPrayers); } catch (_) {}
+      }
+    }
+
+    // 2) localStorage('qt_daily')의 checks 변경분 및 날짜별 기도 건수를 dailyData[d].checks['기도하기']로 일원화
+    const latestDaily = stateNow.dailyData || {};
+    let lsDaily = null;
+    try {
+      const rawDaily = localStorage.getItem('qt_daily');
+      if (rawDaily) lsDaily = JSON.parse(rawDaily);
+    } catch (_) {}
+
+    const candidateDates = new Set([date]);
+    mergedPrayers.forEach((p) => {
+      const ymd = extractItemYmd(p);
+      if (ymd) candidateDates.add(ymd);
+    });
+    if (lsDaily && typeof lsDaily === 'object') {
+      Object.keys(lsDaily).forEach((k) => {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(k)) candidateDates.add(k);
+      });
+    }
+
+    let nextDaily = latestDaily;
+    let changed = false;
+    const changedDates = [];
+
+    candidateDates.forEach((dKey) => {
+      const curObj = nextDaily[dKey] || {};
+      const lsObj = lsDaily?.[dKey] || {};
+      const curChecks = curObj.checks || {};
+      const lsChecks = lsObj.checks || {};
+      const pCount = countPrayersForDate(mergedPrayers, { ...lsObj, ...curObj }, dKey);
+      const prevKnownCount = prayerCountByDateRef.current[dKey];
+      prayerCountByDateRef.current[dKey] = pCount;
+
+      const hasAliasTrue = Boolean(curChecks['기도'] || lsChecks['기도'] || lsChecks['기도하기']);
+      const prayerCountIncreased = typeof prevKnownCount === 'number' && pCount > prevKnownCount;
+      const shouldActivatePrayer =
+        (pCount > 0 || hasAliasTrue) &&
+        (!curChecks['_manualOff_기도하기'] || prayerCountIncreased);
+
+      if (shouldActivatePrayer && !curChecks['기도하기']) {
+        const updatedDay = {
+          ...lsObj,
+          ...curObj,
+          checks: {
+            ...lsChecks,
+            ...curChecks,
+            기도하기: true,
+            _manualOff_기도하기: false
+          }
+        };
+        if (nextDaily === latestDaily) nextDaily = { ...latestDaily };
+        nextDaily[dKey] = updatedDay;
+        changed = true;
+        changedDates.push([dKey, updatedDay]);
+      }
+    });
+
+    if (changed) {
+      useAppStore.setState({ dailyData: nextDaily });
+      safeSetItem('qt_daily', JSON.stringify(nextDaily));
+      if (typeof storeUpdateDay === 'function') {
+        changedDates.forEach(([dKey, dObj]) => {
+          try { storeUpdateDay(dKey, dObj); } catch (_) {}
+        });
+      }
+    }
+  }, [date, setGlobalPrayers, storeUpdateDay]);
+
+  useEffect(() => {
+    syncDiaryAndPrayersToDaily();
+  }, [syncDiaryAndPrayersToDaily, globalPrayers, isThanksBookOpen, activeScreen]);
+
+  useEffect(() => {
+    window.addEventListener('storage', syncDiaryAndPrayersToDaily);
+    window.addEventListener('focus', syncDiaryAndPrayersToDaily);
+    return () => {
+      window.removeEventListener('storage', syncDiaryAndPrayersToDaily);
+      window.removeEventListener('focus', syncDiaryAndPrayersToDaily);
+    };
+  }, [syncDiaryAndPrayersToDaily]);
 
   const [currentChapId, setCurrentChapId] = useState('Genesis-1');
   const [bibleViewMode, setBibleViewMode] = useState('index');
@@ -3705,7 +4051,11 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             setIsSidebarOpen={setIsSidebarOpen}
             SubPageHeader={SubPageHeader}
             globalPrayers={globalPrayers}
+            setGlobalPrayers={setGlobalPrayers}
             globalIntercessions={globalIntercessions}
+            date={date}
+            currDay={currDay}
+            updateDay={updateDay}
             openModal={openModal}
             getArr={getArr}
             logUserAction={logUserAction}
@@ -5361,20 +5711,34 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
 {authUser && (
   <ThanksDiaryBook
     isOpen={isThanksBookOpen}
-    onClose={() => setIsThanksBookOpen(false)}
+    onClose={() => {
+      setIsThanksBookOpen(false);
+      syncDiaryAndPrayersToDaily();
+    }}
     isDarkMode={isDarkMode}
     initialDate={date}
+    setDate={setDate}
+    onDateChange={setDate}
     updateDay={updateDay}
     currDay={currDay}
+    globalPrayers={globalPrayers}
+    setGlobalPrayers={setGlobalPrayers}
     authUser={authUser}
     setActiveScreen={(screen) => {
       setIsThanksBookOpen(false);
+      syncDiaryAndPrayersToDaily();
       setActiveScreen(screen);
     }}
   />
 )}
 
           <RadioPopup supabase={supabase} isAdmin={authUser?.role === 'admin'} />
+          <AppMaintenanceNoticeOverlay
+            supabase={supabase}
+            authUser={authUser}
+            isVaultAuthorized={privateVault?.authorized}
+            isDarkMode={isDarkMode}
+          />
 
           {/* 원스트림 글로벌 사이드시트 */}
           {globalDrawer && globalDrawer.isOpen && (
