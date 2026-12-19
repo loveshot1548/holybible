@@ -2381,6 +2381,9 @@ export function ChristmasMobileInviteView({
 
   const [isMuted, setIsMuted] = useState(true);
   const [isBgmPlaying, setIsBgmPlaying] = useState(false);
+  // 배포된 초대장(!isPreview)은 배경음악 기본 ON, 스튜디오 미리보기(isPreview)는 기본 OFF
+  const [bgmEnabled, setBgmEnabled] = useState(() => !isPreview);
+  const bgmEnabledRef = useRef(!isPreview);
   const synthBgmRef = useRef(null);
   const [liveCountdown, setLiveCountdown] = useState(() => calcLiveCountdown(config.eventDate));
   useEffect(() => {
@@ -2497,35 +2500,16 @@ export function ChristmasMobileInviteView({
 
   const notify = (msg) => { if (typeof onToast === 'function') onToast(msg); };
 
-  useEffect(() => {
-    const audioEl = bgmRef.current;
-    if (!audioEl) return;
-    audioEl.pause();
-    audioEl.currentTime = 0;
-    try { audioEl.load(); } catch (_) {}
-    setIsBgmPlaying(false);
-  }, [effectiveBgmSrc]);
-
-  useEffect(() => () => {
-    if (bgmRef.current) {
-      try { bgmRef.current.pause(); } catch (_) {}
-    }
-  }, []);
-
-  const toggleAudio = () => {
-    // 1) 진행 중이던 폴백 신스가 있으면 먼저 정지
+  const tryPlayBgm = useCallback((allowSynthFallback = false) => {
+    if (!bgmEnabledRef.current) return;
     if (synthBgmRef.current) {
-      synthBgmRef.current.stop();
-      synthBgmRef.current = null;
-      setIsBgmPlaying(false);
+      setIsBgmPlaying(true);
       return;
     }
-
     const audioEl = bgmRef.current;
     if (effectiveBgmSrc && audioEl) {
       if (!audioEl.paused && !audioEl.ended) {
-        audioEl.pause();
-        setIsBgmPlaying(false);
+        setIsBgmPlaying(true);
         return;
       }
       try {
@@ -2535,17 +2519,25 @@ export function ChristmasMobileInviteView({
         const p = audioEl.play?.();
         if (p && typeof p.then === 'function') {
           p.then(() => {
+            if (!bgmEnabledRef.current) {
+              try { audioEl.pause(); } catch (_) {}
+              return;
+            }
             setIsBgmPlaying(true);
           }).catch(() => {
-            // 첨부 음원이 차단/실패하면 내장 신스로 안전 폴백 후 안내
-            const synth = createProceduralInviteBgm();
-            if (synth) {
-              synthBgmRef.current = synth;
-              setIsBgmPlaying(true);
-              notify(hasCustomBgm ? '첨부 음원 재생이 차단되어 기본 오르골로 재생합니다. (아이폰 무음모드 해제 확인)' : '기본 캐롤을 재생합니다.');
+            if (!bgmEnabledRef.current) return;
+            if (allowSynthFallback) {
+              const synth = createProceduralInviteBgm();
+              if (synth) {
+                synthBgmRef.current = synth;
+                setIsBgmPlaying(true);
+                notify(hasCustomBgm ? '첨부 음원 재생이 차단되어 기본 오르골로 재생합니다. (아이폰 무음모드 해제 확인)' : '기본 캐롤을 재생합니다.');
+              } else {
+                setIsBgmPlaying(false);
+                notify('화면을 한 번 더 터치하거나 기기 소리/무음 스위치를 확인해 주세요.');
+              }
             } else {
               setIsBgmPlaying(false);
-              notify('화면을 한 번 더 터치하거나 기기 소리/무음 스위치를 확인해 주세요.');
             }
           });
         } else {
@@ -2553,8 +2545,82 @@ export function ChristmasMobileInviteView({
         }
       } catch (_) {
         setIsBgmPlaying(false);
-        notify('음악 재생을 시작할 수 없습니다. 기기 음량을 확인해 주세요.');
+        if (allowSynthFallback) notify('음악 재생을 시작할 수 없습니다. 기기 음량을 확인해 주세요.');
       }
+      return;
+    }
+
+    if (allowSynthFallback) {
+      const synth = createProceduralInviteBgm();
+      if (synth) {
+        synthBgmRef.current = synth;
+        setIsBgmPlaying(true);
+      }
+    }
+  }, [effectiveBgmSrc, hasCustomBgm]);
+
+  useEffect(() => {
+    const audioEl = bgmRef.current;
+    if (!audioEl) return;
+    if (synthBgmRef.current) {
+      try { synthBgmRef.current.stop(); } catch (_) {}
+      synthBgmRef.current = null;
+    }
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    try { audioEl.load(); } catch (_) {}
+    setIsBgmPlaying(false);
+    if (!isPreview && bgmEnabledRef.current) {
+      tryPlayBgm(false);
+    }
+  }, [effectiveBgmSrc, isPreview, tryPlayBgm]);
+
+  // 배포된 초대장에서 모바일 브라우저(iOS Safari·카카오톡) 자동재생 정책으로 대기 중인 경우 첫 터치 시 즉시 재생
+  useEffect(() => {
+    if (isPreview || !bgmEnabled || isBgmPlaying) return undefined;
+    const unlockOnGesture = (ev) => {
+      if (!bgmEnabledRef.current) return;
+      if (ev?.target?.closest?.('[data-bgm-toggle="1"]')) return;
+      tryPlayBgm(false);
+    };
+    const evts = ['pointerdown', 'touchstart', 'click', 'keydown'];
+    evts.forEach((ev) => window.addEventListener(ev, unlockOnGesture, { capture: true, passive: true }));
+    return () => {
+      evts.forEach((ev) => window.removeEventListener(ev, unlockOnGesture, { capture: true }));
+    };
+  }, [isPreview, bgmEnabled, isBgmPlaying, tryPlayBgm]);
+
+  useEffect(() => () => {
+    if (bgmRef.current) {
+      try { bgmRef.current.pause(); } catch (_) {}
+    }
+  }, []);
+
+  const toggleAudio = () => {
+    // 1) 재생 중이면 OFF로 전환
+    if (synthBgmRef.current) {
+      bgmEnabledRef.current = false;
+      setBgmEnabled(false);
+      synthBgmRef.current.stop();
+      synthBgmRef.current = null;
+      setIsBgmPlaying(false);
+      return;
+    }
+
+    const audioEl = bgmRef.current;
+    if (audioEl && !audioEl.paused && !audioEl.ended) {
+      bgmEnabledRef.current = false;
+      setBgmEnabled(false);
+      audioEl.pause();
+      setIsBgmPlaying(false);
+      return;
+    }
+
+    // 2) 꺼져 있거나 자동재생 대기 상태면 즉시 ON & 재생
+    bgmEnabledRef.current = true;
+    setBgmEnabled(true);
+    if (effectiveBgmSrc && audioEl) {
+      tryPlayBgm(true);
       return;
     }
 
@@ -2818,11 +2884,22 @@ export function ChristmasMobileInviteView({
           {true && (
             <button
               type="button"
+              data-bgm-toggle="1"
               onClick={toggleAudio}
-              className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/80 border border-white/30 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+              className={`h-7 px-2.5 rounded-full border text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                isBgmPlaying || (!isPreview && bgmEnabled)
+                  ? 'bg-black/75 hover:bg-black/90 border-[#FDE68A]/70'
+                  : 'bg-black/60 hover:bg-black/80 border-white/30'
+              }`}
             >
-              {isBgmPlaying ? <Pause className="w-3 h-3 text-[#FDE68A]" /> : <Music className="w-3 h-3 text-[#FDE68A]" />}
-              <span>{isBgmPlaying ? '음악끔' : hasCustomBgm ? '음악켜기' : '캐롤켜기'}</span>
+              {isBgmPlaying ? (
+                <Volume2 className="w-3 h-3 text-[#FDE68A]" />
+              ) : !isPreview && bgmEnabled ? (
+                <Volume2 className="w-3 h-3 text-[#FDE68A] animate-pulse" />
+              ) : (
+                <Music className="w-3 h-3 text-[#FDE68A]" />
+              )}
+              <span>{isBgmPlaying ? '음악 ON' : !isPreview && bgmEnabled ? '음악 ON' : hasCustomBgm ? '음악켜기' : '캐롤켜기'}</span>
             </button>
           )}
           {isDirectEdit && typeof onTriggerHeroUpload === 'function' && (
@@ -3555,9 +3632,15 @@ export function ChristmasMobileInviteView({
         <audio
           ref={bgmRef}
           src={effectiveBgmSrc}
+          autoPlay={!isPreview && bgmEnabled}
           loop
           playsInline
           preload="auto"
+          onCanPlay={() => {
+            if (!isPreview && bgmEnabledRef.current && bgmRef.current?.paused) {
+              tryPlayBgm(false);
+            }
+          }}
           onPlaying={() => setIsBgmPlaying(true)}
           onPause={() => setIsBgmPlaying(false)}
           onEnded={() => setIsBgmPlaying(false)}
@@ -3860,7 +3943,7 @@ export default function ChristmasMobileInvite({
 
   const [mobileViewMode, setMobileViewMode] = useState('edit');
   const [previewDevice, setPreviewDevice] = useState('iphone'); // 'iphone' | 'galaxy' | 'kakao'
-  const [directEditMode, setDirectEditMode] = useState(true);
+  const [directEditMode, setDirectEditMode] = useState(false);
   const [editorTab, setEditorTab] = useState('concept'); // 'concept' | 'style' | 'hero' | 'info' | 'photos' | 'modules' | 'rsvp'
   const [selectedPhotoId, setSelectedPhotoId] = useState('');
   const [isDraggingHero, setIsDraggingHero] = useState(false);
