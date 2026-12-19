@@ -41,6 +41,9 @@ import {
   INSTRUMENT_META,
   DRUM_LANES,
   CHORD_LIBRARY,
+  BAND_COMBO_PRESETS,
+  WORSHIP_SECTIONS,
+  mapMidiToDiatonicDegree,
   STUDIO_PRESETS,
   CUSTOM_BGM_LIBRARY_KEY,
   formatChordName,
@@ -54,6 +57,7 @@ import MusicVJCanvas from '../components/MusicVJCanvas';
 import GuitarFretboard from '../components/GuitarFretboard';
 import AlgorithmicPatternLab from '../components/AlgorithmicPatternLab';
 import WorshipContiAnalyzer from '../components/WorshipContiAnalyzer';
+import WorshipTunerAndPracticeRack from '../components/WorshipTunerAndPracticeRack';
 
 const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
 const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
@@ -502,26 +506,39 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     engineRef.current = new WorshipAudioEngine();
   }
 
-  const [themeMode, setThemeMode] = useState(() => {
-    try { return localStorage.getItem(STUDIO_THEME_KEY) === 'field' ? 'field' : 'dark'; } catch (_) { return 'dark'; }
+  const [themePref, setThemePref] = useState(() => {
+    try { return localStorage.getItem(STUDIO_THEME_KEY) || 'system'; } catch (_) { return 'system'; }
   });
+  const [sysDark, setSysDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onC = (e) => setSysDark(e.matches);
+    mq.addEventListener?.('change', onC);
+    return () => mq.removeEventListener?.('change', onC);
+  }, []);
+  const themeMode = themePref === 'dark' ? 'dark' : themePref === 'field' ? 'field' : (sysDark ? 'dark' : 'field');
   const th = useMemo(() => getHardwareTheme(themeMode), [themeMode]);
 
   useEffect(() => {
-    try { localStorage.setItem(STUDIO_THEME_KEY, themeMode); } catch (_) {}
-  }, [themeMode]);
+    try { localStorage.setItem(STUDIO_THEME_KEY, themePref); } catch (_) {}
+  }, [themePref]);
 
   const [studioMode, setStudioMode] = useState('easy'); // 'easy' | 'pro' | 'pattern' | 'conti' | 'vj'
-  const [activePresetId, setActivePresetId] = useState(STUDIO_PRESETS[1].id);
+  const [activePresetId, setActivePresetId] = useState(STUDIO_PRESETS[0].id);
   const [customPresets, setCustomPresets] = useState(() => loadJsonSafe(CUSTOM_PRESETS_KEY, []));
 
   // 음악 & 7채널 마스터 상태
   const [isPlaying, setIsPlaying] = useState(false);
-  const [bpm, setBpm] = useState(STUDIO_PRESETS[1].bpm);
-  const [keyOffset, setKeyOffset] = useState(STUDIO_PRESETS[1].keyOffset);
-  const [progression, setProgression] = useState([...STUDIO_PRESETS[1].progression]);
-  const [drumGrid, setDrumGrid] = useState(() => STUDIO_PRESETS[1].drumGrid);
-  const [tracks, setTracks] = useState(() => mergePresetTracks(createDefaultTracksConfig(), STUDIO_PRESETS[1].tracksOverride));
+  const [bpm, setBpm] = useState(STUDIO_PRESETS[0].bpm);
+  const [keyOffset, setKeyOffset] = useState(STUDIO_PRESETS[0].keyOffset);
+  const [progression, setProgression] = useState([...STUDIO_PRESETS[0].progression]);
+  const [drumGrid, setDrumGrid] = useState(() => STUDIO_PRESETS[0].drumGrid);
+  const [tracks, setTracks] = useState(() => mergePresetTracks(createDefaultTracksConfig(), STUDIO_PRESETS[0].tracksOverride));
   const [masterCfg, setMasterCfg] = useState({ volume: 0.85, warmth: 0, air: 1, glue: 0.45 });
   const [isMuted, setIsMuted] = useState(false);
 
@@ -546,10 +563,20 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const [pressedMidis, setPressedMidis] = useState({});
   const [hitDrums, setHitDrums] = useState({});
   const [midiStatus, setMidiStatus] = useState('');
+  // v6.0 스마트 어레인저 (피아노 1건반 자동 합주 · Play-in-C · 밴드 조합 · 라이브 섹션 · 가이드 큐)
+  const [smartArrangerOn, setSmartArrangerOn] = useState(true);
+  const [playInCMode, setPlayInCMode] = useState(true);
+  const [activeComboId, setActiveComboId] = useState('modern_band');
+  const [activeSectionId, setActiveSectionId] = useState('chorus');
+  const [guideCueOn, setGuideCueOn] = useState(false);
+  // v6.0 프로 예배 메트로놈 상태
+  const [metronomeOn, setMetronomeOn] = useState(false);
+  const [metronomeBeat, setMetronomeBeat] = useState(-1);
+  const [metronomeCfg, setMetronomeCfg] = useState({ timeSig: '4/4', sound: 'woodblock', subdivision: 1, volume: 0.65 });
 
   // VJ 상태
-  const [vjScene, setVjScene] = useState(STUDIO_PRESETS[1].vjScene || 'light_leak');
-  const [vjPalette, setVjPalette] = useState(STUDIO_PRESETS[1].vjPalette || 'tungsten');
+  const [vjScene, setVjScene] = useState(STUDIO_PRESETS[0].vjScene || 'light_leak');
+  const [vjPalette, setVjPalette] = useState(STUDIO_PRESETS[0].vjPalette || 'tungsten');
   const [vjReactivity, setVjReactivity] = useState(1.0);
   const [vjFlashNonce, setVjFlashNonce] = useState(0);
   const [vjAutoFlashKick, setVjAutoFlashKick] = useState(false);
@@ -709,6 +736,108 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
+  // 독립 정밀 메트로놈 엔진 (재생 중이 아닐 때도 단독 연습 · 합주 클릭으로 100% 동작)
+  const metroCfgRef = useRef({ bpm, metronomeCfg, isPlaying });
+  metroCfgRef.current = { bpm, metronomeCfg, isPlaying };
+
+  useEffect(() => {
+    if (!metronomeOn) {
+      setMetronomeBeat(-1);
+      return undefined;
+    }
+    const engine = engineRef.current;
+    const g = engine.ensureContext();
+    let nextTickTime = g.ctx.currentTime + 0.04;
+    let subCounter = 0;
+
+    const iv = setInterval(() => {
+      const { bpm: curBpm, metronomeCfg: mc } = metroCfgRef.current;
+      const beatsPerBar = mc.timeSig === '3/4' ? 3 : mc.timeSig === '6/8' ? 6 : mc.timeSig === '2/4' ? 2 : 4;
+      const subDiv = Math.max(1, Number(mc.subdivision) || 1);
+      const beatSec = mc.timeSig === '6/8' ? (60 / Math.max(40, curBpm)) / 2 : 60 / Math.max(40, curBpm);
+      const tickSec = beatSec / subDiv;
+
+      while (nextTickTime < g.ctx.currentTime + 0.1) {
+        const beatIdx = Math.floor(subCounter / subDiv) % beatsPerBar;
+        const isSub = subCounter % subDiv !== 0;
+        const isAccent = !isSub && beatIdx === 0;
+
+        engine.playMetronomeClick({
+          isAccent,
+          isSubdivision: isSub,
+          sound: mc.sound,
+          volume: mc.volume,
+          time: nextTickTime
+        });
+
+        if (!isSub) {
+          const delayMs = Math.max(0, (nextTickTime - g.ctx.currentTime) * 1000);
+          setTimeout(() => setMetronomeBeat(beatIdx), delayMs);
+        }
+
+        nextTickTime += tickSec;
+        subCounter += 1;
+      }
+    }, 25);
+
+    return () => clearInterval(iv);
+  }, [metronomeOn]);
+
+  const applyBandCombo = useCallback(
+    (combo) => {
+      setActiveComboId(combo.id);
+      setTracks((prev) => combo.apply(prev));
+      notify(`[${combo.label}] 악기 조합 즉시 전환`);
+    },
+    [notify]
+  );
+
+  const applyWorshipSection = useCallback(
+    (sec) => {
+      setActiveSectionId(sec.id);
+      if (guideCueOn) engineRef.current?.speakGuideCue(sec.cueText);
+      if (sec.id === 'chorus' || sec.id === 'bridge') {
+        engineRef.current?.triggerDrumFill(bpm);
+        setVjFlashNonce((n) => n + 1);
+      }
+      setTracks((prev) => ({
+        ...prev,
+        drums: { ...prev.drums, enabled: sec.enableDrums, volume: Math.min(0.95, 0.55 + sec.energy * 0.28) },
+        bass: { ...prev.bass, enabled: sec.enableBass },
+        acoustic: { ...prev.acoustic, enabled: sec.enableAcoustic },
+        electric: { ...prev.electric, enabled: sec.enableElectric },
+        synth: { ...prev.synth, enabled: true, cutoff: sec.padCutoff, volume: Math.min(0.85, 0.45 + sec.energy * 0.3) }
+      }));
+      if (droneCfg.enabled) {
+        setDroneCfg((p) => ({ ...p, brightness: sec.padCutoff }));
+      }
+      notify(`라이브 섹션: ${sec.label} (${sec.ko})`);
+    },
+    [guideCueOn, bpm, droneCfg.enabled, notify]
+  );
+
+  const handleStartPreCountAndPlay = useCallback(() => {
+    const engine = engineRef.current;
+    const g = engine.ensureContext();
+    const beatSec = 60 / Math.max(48, bpm);
+    const t0 = g.ctx.currentTime + 0.05;
+    if (guideCueOn) engine.speakGuideCue('하나, 둘, 셋, 넷');
+    for (let i = 0; i < 4; i++) {
+      engine.playMetronomeClick({
+        isAccent: i === 0,
+        sound: metronomeCfg.sound,
+        volume: metronomeCfg.volume,
+        time: t0 + i * beatSec
+      });
+      setTimeout(() => setMetronomeBeat(i), Math.round(i * beatSec * 1000));
+    }
+    setTimeout(() => {
+      setIsPlaying(true);
+      setMetronomeBeat(-1);
+    }, Math.round(4 * beatSec * 1000));
+    notify('4카운트 예비박 후 풀밴드 반주를 시작합니다.');
+  }, [bpm, guideCueOn, metronomeCfg, notify]);
+
   const playLiveNote = useCallback(
     (midi, velocity = 0.84, instOverride = null) => {
       ensureSamplesBooted();
@@ -725,12 +854,31 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
         return;
       }
 
-      const playMidi = targetInst === 'bass' && midi >= 48 ? midi - 12 : midi;
+      if (smartArrangerOn && !instOverride && targetInst === 'piano') {
+        const deg = mapMidiToDiatonicDegree(midi, keyOffset, playInCMode);
+        engine.triggerSmartArrangerChord({
+          degree: deg,
+          keyOffset,
+          bpm,
+          tracksConfig: tracks,
+          withDrumAccent: !isPlaying
+        });
+        if (isPlaying) {
+          setLiveChordOverride(deg);
+          setTimeout(() => setLiveChordOverride((cur) => (cur === deg ? '' : cur)), (60 / bpm) * 4000);
+        }
+        setPressedMidis((p) => ({ ...p, [midi]: true }));
+        setTimeout(() => setPressedMidis((p) => ({ ...p, [midi]: false })), 280);
+        return;
+      }
+
+      const transposeShift = playInCMode && !instOverride && targetInst === 'piano' ? keyOffset : 0;
+      const playMidi = (targetInst === 'bass' && midi >= 48 ? midi - 12 : midi) + transposeShift;
       engine.triggerInstrumentNote(targetInst, playMidi, null, targetInst === 'synth' ? 1.2 : 1.0, velocity, null, true);
       setPressedMidis((p) => ({ ...p, [midi]: true }));
       setTimeout(() => setPressedMidis((p) => ({ ...p, [midi]: false })), 240);
     },
-    [ensureSamplesBooted, selectedInst, tracks, isMuted, masterCfg.volume, bpm]
+    [ensureSamplesBooted, selectedInst, tracks, isMuted, masterCfg.volume, bpm, smartArrangerOn, keyOffset, playInCMode, isPlaying]
   );
 
   const playLiveDrumPad = useCallback(
@@ -1005,6 +1153,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                 { id: 'easy', label: 'MIX 콘솔' },
                 { id: 'pro', label: 'PRO 연주' },
                 { id: 'pattern', label: '패턴 랩' },
+                { id: 'tuner', label: '튜닝 · 검증' },
                 { id: 'conti', label: '콘티 · 악보' },
                 { id: 'vj', label: 'VJ 스테이지' }
               ].map((md) => (
@@ -1023,12 +1172,12 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
 
             <button
               type="button"
-              onClick={() => setThemeMode((m) => (m === 'dark' ? 'field' : 'dark'))}
+              onClick={() => setThemePref((p) => (p === 'system' ? 'dark' : p === 'dark' ? 'field' : 'system'))}
               className={`h-8 px-2.5 rounded-lg border text-[10px] font-mono font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
-              title="SSL 다크 스튜디오 ↔ Field 라이트 하드웨어 전환"
+              title="테마 전환: AUTO(iPhone 다크모드 자동) / DARK / LIGHT"
             >
-              {themeMode === 'dark' ? <Sun className="w-3.5 h-3.5 text-[#E89B3C]" /> : <Moon className="w-3.5 h-3.5 text-[#FF5500]" />}
-              <span className="hidden sm:inline">{themeMode === 'dark' ? 'FIELD' : 'DARK'}</span>
+              {themeMode === 'dark' ? <Moon className="w-3.5 h-3.5 text-[#E89B3C]" /> : <Sun className="w-3.5 h-3.5 text-[#FF5500]" />}
+              <span className="hidden sm:inline">{themePref === 'system' ? 'AUTO' : themePref === 'dark' ? 'DARK' : 'LIGHT'}</span>
             </button>
           </div>
 
@@ -1050,6 +1199,16 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
               <span className="text-[#F59E0B] font-bold w-8 text-center">{bpm}</span>
               <button type="button" onClick={() => setBpm((b) => Math.min(160, b + 2))} className="w-4 h-5 rounded hover:bg-white/10 cursor-pointer">+</button>
               <button type="button" onClick={handleTapTempo} className="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[9px] text-zinc-300 cursor-pointer">TAP</button>
+              <button
+                type="button"
+                onClick={() => setMetronomeOn((v) => !v)}
+                className={`px-1.5 py-0.5 rounded text-[9px] font-black cursor-pointer whitespace-nowrap ${
+                  metronomeOn ? 'bg-rose-500 text-white' : 'bg-white/10 hover:bg-white/20 text-zinc-300'
+                }`}
+                title="예배 메트로놈 클릭 ON/OFF"
+              >
+                CLICK
+              </button>
             </div>
 
             <select
@@ -1369,6 +1528,104 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       {studioMode === 'pro' && (
         <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5">
           <div className="max-w-[1560px] mx-auto space-y-3">
+            {/* v6.0 SMART ARRANGER & BAND COMBO DECK (피아노 1건반 풀밴드 자동반주 · 6종 조합 · 라이브 섹션 · FILL-IN) */}
+            <section className={`p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`text-[11px] font-mono font-black tracking-wider ${th.textPrimary}`}>
+                    SMART ARRANGER · 원클릭 악기 조합 & 라이브 섹션
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSmartArrangerOn((v) => !v);
+                      notify(!smartArrangerOn ? '스마트 자동반주 ON: 피아노 건반 1개만 눌러도 밴드 전체가 화음 합주!' : '스마트 자동반주 OFF: 일반 단음 피아노 연주 모드');
+                    }}
+                    className={`h-6 px-2.5 rounded-md border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                      smartArrangerOn ? th.btnAccent : th.btnNeutral
+                    }`}
+                  >
+                    1-FINGER 자동합주 {smartArrangerOn ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPlayInCMode((v) => !v)}
+                    className={`h-6 px-2.5 rounded-md border text-[10px] font-bold cursor-pointer whitespace-nowrap ${
+                      playInCMode ? 'bg-sky-500/20 border-sky-400/50 text-sky-400' : th.btnNeutral
+                    }`}
+                    title="흰 건반(C키)만 쳐도 현재 예배 Key로 자동 이조되어 울립니다"
+                  >
+                    C키 쉬움이조 {playInCMode ? `ON (→Key ${NOTE_NAMES[keyOffset]})` : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setGuideCueOn((v) => !v)}
+                    className={`h-6 px-2.5 rounded-md border text-[10px] font-bold cursor-pointer whitespace-nowrap ${
+                      guideCueOn ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400' : th.btnNeutral
+                    }`}
+                    title="MultiTracks 스타일 음성 가이드 큐 ('코러스, 둘, 셋, 넷')"
+                  >
+                    음성 큐 {guideCueOn ? 'ON' : 'OFF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.triggerDrumFill(bpm);
+                      setVjFlashNonce((n) => n + 1);
+                      notify('드럼 빌드업 FILL-IN → 크래시 진입!');
+                    }}
+                    className={`h-6 px-2.5 rounded-md border text-[10px] font-mono font-black cursor-pointer whitespace-nowrap ${th.btnAccent}`}
+                  >
+                    DRUM FILL-IN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartPreCountAndPlay}
+                    className={`h-6 px-2.5 rounded-md border text-[10px] font-bold cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+                  >
+                    4카운트 시작
+                  </button>
+                </div>
+              </div>
+
+              {/* 6종 원클릭 악기 조합 스위처 */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-1.5">
+                {BAND_COMBO_PRESETS.map((cb) => (
+                  <button
+                    key={cb.id}
+                    type="button"
+                    onClick={() => applyBandCombo(cb)}
+                    className={`px-2.5 py-2 rounded-xl border text-left cursor-pointer transition-all ${
+                      activeComboId === cb.id ? th.btnAccent : th.btnNeutral
+                    }`}
+                    title={cb.desc}
+                  >
+                    <div className="text-[9.5px] font-mono font-black opacity-80">{cb.short}</div>
+                    <div className="text-[11px] font-bold truncate mt-0.5">{cb.label}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* 6단계 라이브 섹션 스냅샷 (Sunday Keys / Playback 스타일) */}
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 pt-0.5">
+                {WORSHIP_SECTIONS.map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => applyWorshipSection(sec)}
+                    className={`h-7 px-2 rounded-lg border text-[10.5px] font-mono font-bold flex items-center justify-between gap-1 cursor-pointer whitespace-nowrap ${
+                      activeSectionId === sec.id ? th.btnAccent : th.subPanelBg
+                    }`}
+                  >
+                    <span>{sec.label}</span>
+                    <span className="text-[9.5px] opacity-75 font-sans">{sec.ko}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
               <div className={`lg:col-span-7 p-3 rounded-2xl border space-y-2 ${th.panelBg}`}>
                 <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -1507,6 +1764,11 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                               style={pressed ? { backgroundColor: th.accentHex, color: '#FFFFFF' } : undefined}
                               className={`flex-1 h-full border-r border-zinc-300 last:border-r-0 flex flex-col justify-end items-center pb-2 cursor-pointer transition-colors ${pressed ? '' : 'bg-[#F8F8F5] hover:bg-white text-zinc-700'}`}
                             >
+                              {smartArrangerOn && selectedInst === 'piano' && (
+                                <span className="text-[9.5px] font-mono font-black text-amber-600 mb-0.5">
+                                  {formatChordName(mapMidiToDiatonicDegree(wk.midi, keyOffset, playInCMode), keyOffset)}
+                                </span>
+                              )}
                               {wk.pcKey && <span className="text-[8.5px] font-mono opacity-55">{wk.pcKey}</span>}
                               <span className="text-[10px] font-mono font-bold">{wk.name}{wk.name === 'C' ? wk.octave : ''}</span>
                             </button>
@@ -1673,6 +1935,28 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       {/* ===================================================================== */}
       {/* 3-C. 모드 E: 콘티 · 송폼 분석 & A4 악보 오선 단 분리 스튜디오 */}
       {/* ===================================================================== */}
+      {studioMode === 'tuner' && (
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
+          <WorshipTunerAndPracticeRack
+            engineRef={engineRef}
+            bpm={bpm}
+            setBpm={setBpm}
+            keyOffset={keyOffset}
+            setKeyOffset={setKeyOffset}
+            activeDegree={activeBarDegree}
+            activeChordLabel={activeChordLabel}
+            metronomeOn={metronomeOn}
+            onToggleMetronome={() => setMetronomeOn((v) => !v)}
+            metronomeCfg={metronomeCfg}
+            onChangeMetronomeCfg={(patch) => setMetronomeCfg((prev) => ({ ...prev, ...patch }))}
+            metronomeBeat={metronomeBeat}
+            onStartPreCountAndPlay={handleStartPreCountAndPlay}
+            theme={th}
+            notify={notify}
+          />
+        </main>
+      )}
+
       {studioMode === 'conti' && (
         <main className="flex-1 min-h-0 overflow-hidden p-3 sm:p-3.5">
           <WorshipContiAnalyzer

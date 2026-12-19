@@ -1,8 +1,8 @@
 {
-  "version": "haesung_samples_v2",
-  "generatedAt": "2026-12-19 13:33:54",
-  "totalFiles": 75,
-  "totalBytes": 1871666,
+  "version": "haesung_samples_v3",
+  "generatedAt": "2026-12-19 17:41:04",
+  "totalFiles": 107,
+  "totalBytes": 2690386,
   "banks": {
     "piano_grand": [
       "C2.mp3",
@@ -91,6 +91,46 @@
       "G3.mp3",
       "G4.mp3",
       "G5.mp3"
+    ],
+    "strings_ensemble": [
+      "C3.mp3",
+      "C4.mp3",
+      "C5.mp3",
+      "E3.mp3",
+      "E4.mp3",
+      "E5.mp3",
+      "G3.mp3",
+      "G4.mp3",
+      "G5.mp3"
+    ],
+    "choir_aahs": [
+      "C3.mp3",
+      "C4.mp3",
+      "C5.mp3",
+      "E3.mp3",
+      "E4.mp3",
+      "E5.mp3",
+      "G3.mp3",
+      "G4.mp3"
+    ],
+    "organ_pipe": [
+      "C2.mp3",
+      "C3.mp3",
+      "C4.mp3",
+      "C5.mp3",
+      "G2.mp3",
+      "G3.mp3",
+      "G4.mp3",
+      "G5.mp3"
+    ],
+    "organ_hammond": [
+      "C3.mp3",
+      "C4.mp3",
+      "C5.mp3",
+      "E3.mp3",
+      "E4.mp3",
+      "E5.mp3",
+      "G4.mp3"
     ],
     "drums": [
       "hihat.mp3",

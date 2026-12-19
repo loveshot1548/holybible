@@ -17,6 +17,7 @@ import {
   Heart,
   Home,
   Layers,
+  Lock,
   LogOut,
   MessageCircle,
   Moon,
@@ -88,6 +89,7 @@ export const MENU_GROUPS = [
     id: 'haesung_group',
     title: '해성교회',
     items: [
+      { id: 'pastorSermonVault', sketch: 'sermon', icon: Lock, label: '목회자 설교 서재' },
       { id: 'haesungNextGen', sketch: 'family', icon: Users, label: '교회학교 통합 허브' },
       { id: 'haesungPlatform', sketch: 'compass', icon: Sparkles, label: '해성유치부 포탈' },
       { id: 'juboStudio', sketch: 'workbook', icon: BookOpen, label: '주보 스튜디오' },

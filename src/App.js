@@ -104,6 +104,7 @@ const HaesungWorshipLive = lazy(() => import('./pages/HaesungWorshipLive'));
 const HaesungMusicStudio = lazy(() => import('./pages/HaesungMusicStudio'));
 const HaesungParentReport = lazy(() => import('./pages/HaesungParentReport'));
 const HaesungNextGenHub = lazy(() => import('./pages/HaesungNextGenHub'));
+const PastorSermonVault = lazy(() => import('./pages/PastorSermonVault'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
   try {
@@ -3968,6 +3969,18 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     </Suspense>
   );
   
+      case 'pastorSermonVault':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">개인 설교 서재 암호화 금고 로딩 중...</div>}>
+            <PastorSermonVault
+              authUser={authUser}
+              isDarkMode={isDarkMode}
+              setIsSidebarOpen={setIsSidebarOpen}
+              onBack={() => setActiveScreen('home')}
+            />
+          </Suspense>
+        );
+
       case 'haesungParentReport':
         return (
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">학부모 알림장 카드 스튜디오 로딩 중...</div>}>
@@ -4533,7 +4546,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       ? new URLSearchParams(window.location.search).get('worship_live')
       : null;
 
-  if (worshipLiveMode && ['audience', 'stage', 'obs_lower', 'remote'].includes(worshipLiveMode)) {
+  if (worshipLiveMode && ['audience', 'stage', 'obs_lower', 'remote', 'center_led'].includes(worshipLiveMode)) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-black text-white flex items-center justify-center text-sm">송출 화면 연결 중...</div>}>
         <HaesungWorshipLive viewMode={worshipLiveMode} isDarkMode={true} />
@@ -4676,6 +4689,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'haesungNextGen',
               'haesungWorshipLive',
               'haesungMusicStudio',
+              'pastorSermonVault',
               'haesungParentReport',
               'reelsStudio',
               'interlinear',

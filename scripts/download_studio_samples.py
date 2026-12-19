@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-해성교회 뮤직 스튜디오 Pro v2.0 — 무료 오픈소스 멀티샘플 자동 다운로더
+해성교회 뮤직 스튜디오 Grand Worship v6.0 — 무료 오픈소스 멀티샘플 자동 다운로더
 - 별도 라이브러리 설치(pip install) 불필요 — Python 3.9+ 표준 라이브러리만 사용
 - 출처(모두 무료 오픈소스 / 비상업·예배 사용 가능):
   1) Salamander Grand Piano (Yamaha C5 실제 녹음, CC-BY 3.0)
@@ -37,7 +37,7 @@ def midi_to_flat_name(midi: int) -> str:
 
 
 def build_sample_manifest_spec() -> dict:
-    """WorshipAudioEngine.js의 SAMPLE_BANK_SPECS와 100% 동일한 10대 스튜디오 악기 뱅크 정의"""
+    """WorshipAudioEngine.js의 SAMPLE_BANK_SPECS와 100% 동일한 14대 대예배 스튜디오 악기 뱅크 정의"""
     return {
         "piano_grand": {
             "label": "Salamander C5 Grand Piano",
@@ -109,6 +109,34 @@ def build_sample_manifest_spec() -> dict:
                 for m in [48, 55, 60, 67, 72, 79]
             ],
         },
+        "strings_ensemble": {
+            "label": "MusyngKite Orchestra String Ensemble",
+            "files": [
+                (f"{midi_to_flat_name(m)}.mp3", f"{MUSYNG_CDN}/string_ensemble_1-mp3/{midi_to_flat_name(m)}.mp3")
+                for m in [48, 52, 55, 60, 64, 67, 72, 76, 79]
+            ],
+        },
+        "choir_aahs": {
+            "label": "MusyngKite Sanctuary Choir Aahs",
+            "files": [
+                (f"{midi_to_flat_name(m)}.mp3", f"{MUSYNG_CDN}/choir_aahs-mp3/{midi_to_flat_name(m)}.mp3")
+                for m in [48, 52, 55, 60, 64, 67, 72, 76]
+            ],
+        },
+        "organ_pipe": {
+            "label": "MusyngKite Grand Sanctuary Pipe Organ",
+            "files": [
+                (f"{midi_to_flat_name(m)}.mp3", f"{MUSYNG_CDN}/church_organ-mp3/{midi_to_flat_name(m)}.mp3")
+                for m in [36, 43, 48, 55, 60, 67, 72, 79]
+            ],
+        },
+        "organ_hammond": {
+            "label": "MusyngKite Gospel Hammond B3 Organ",
+            "files": [
+                (f"{midi_to_flat_name(m)}.mp3", f"{MUSYNG_CDN}/drawbar_organ-mp3/{midi_to_flat_name(m)}.mp3")
+                for m in [48, 52, 55, 60, 64, 67, 72, 76]
+            ],
+        },
         "drums": {
             "label": "Tone.js Acoustic Studio Drum Kit",
             "files": [
@@ -173,7 +201,7 @@ def write_manifest(out_dir: Path, spec: dict) -> Path:
             total_bytes += sum((bdir / fn).stat().st_size for fn in files)
 
     manifest = {
-        "version": "haesung_samples_v2",
+        "version": "haesung_samples_v3",
         "generatedAt": time.strftime("%Y-%m-%d %H:%M:%S"),
         "totalFiles": total_files,
         "totalBytes": total_bytes,
