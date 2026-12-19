@@ -416,7 +416,7 @@ function VerticalChannelStrip({ inst, track, level, sourceBadge, theme, onUpdate
 function MasterBusStrip({ masterCfg, onUpdateMaster, isMuted, onToggleMute, levelL, levelR, lufs, theme }) {
   const dbLabel = masterCfg.volume <= 0.01 ? '-∞' : `${Math.round(20 * Math.log10(masterCfg.volume))}dB`;
   return (
-    <div className={`min-w-[132px] rounded-xl border p-2 flex flex-col justify-between gap-2 ${theme.stripMasterBg}`}>
+    <div className={`min-w-[148px] rounded-xl border p-2 flex flex-col justify-between gap-2 ${theme.stripMasterBg}`}>
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-1">
           <span className={`text-[10px] font-mono font-black tracking-wider ${theme.accentText}`}>MASTER</span>
@@ -435,7 +435,7 @@ function MasterBusStrip({ masterCfg, onUpdateMaster, isMuted, onToggleMute, leve
       {/* Master Bus Glue / Warmth / Air */}
       <div className={`py-1.5 border-y ${theme.border} space-y-1.5 text-[9px] font-mono`}>
         <label className="flex items-center gap-1.5" title="SSL 마스터 버스 글루 컴프레서">
-          <span className={`w-6 font-bold shrink-0 ${theme.textMuted}`}>GLUE</span>
+          <span className={`w-9 font-bold shrink-0 whitespace-nowrap ${theme.textMuted}`}>GLUE</span>
           <input
             type="range" min={0} max={100}
             value={Math.round((masterCfg.glue ?? 0.45) * 100)}
@@ -444,7 +444,7 @@ function MasterBusStrip({ masterCfg, onUpdateMaster, isMuted, onToggleMute, leve
           />
         </label>
         <label className="flex items-center gap-1.5" title="마스터 저음 따뜻함 (Warmth)">
-          <span className={`w-6 font-bold shrink-0 ${theme.textMuted}`}>WARM</span>
+          <span className={`w-9 font-bold shrink-0 whitespace-nowrap ${theme.textMuted}`}>WARM</span>
           <input
             type="range" min={-6} max={6}
             value={masterCfg.warmth || 0}
@@ -453,7 +453,7 @@ function MasterBusStrip({ masterCfg, onUpdateMaster, isMuted, onToggleMute, leve
           />
         </label>
         <label className="flex items-center gap-1.5" title="마스터 고음 개방감 (Air)">
-          <span className={`w-6 font-bold shrink-0 ${theme.textMuted}`}>AIR</span>
+          <span className={`w-9 font-bold shrink-0 whitespace-nowrap ${theme.textMuted}`}>AIR</span>
           <input
             type="range" min={-6} max={6}
             value={masterCfg.air || 0}
@@ -1150,7 +1150,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
 
                 {/* 7채널 수평 스크롤 세이프 그리드 (절대 글자 겹침 없음!) */}
                 <div className="overflow-x-auto pb-1">
-                  <div className="grid grid-cols-7 gap-2 min-w-[920px]">
+                  <div className="grid grid-cols-7 gap-2 min-w-[980px]">
                     {INSTRUMENT_META.map((inst) => (
                       <VerticalChannelStrip
                         key={inst.id}

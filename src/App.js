@@ -103,6 +103,7 @@ const HaesungCurriculum = lazy(() => import('./pages/HaesungCurriculum'));
 const HaesungWorshipLive = lazy(() => import('./pages/HaesungWorshipLive'));
 const HaesungMusicStudio = lazy(() => import('./pages/HaesungMusicStudio'));
 const HaesungParentReport = lazy(() => import('./pages/HaesungParentReport'));
+const HaesungNextGenHub = lazy(() => import('./pages/HaesungNextGenHub'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
   try {
@@ -3903,8 +3904,22 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">초청장 스튜디오 로딩 중...</div>}>
             <ChristmasMobileInvite
               standalone={false}
-              slug="christmas"
-              onBack={() => setActiveScreen('juboStudio')}
+              slug={localStorage.getItem('haesung_active_invite_slug') || 'christmas'}
+              onBack={() => setActiveScreen('haesungNextGen')}
+            />
+          </Suspense>
+        );
+
+      case 'haesungNextGen':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">해성 교회학교 통합 허브 로딩 중...</div>}>
+            <HaesungNextGenHub
+              standalone={false}
+              isDarkMode={isDarkMode}
+              setActiveScreen={setActiveScreen}
+              setIsSidebarOpen={setIsSidebarOpen}
+              authUser={authUser}
+              onBack={() => setActiveScreen('haesungPlatform')}
             />
           </Suspense>
         );
@@ -3952,7 +3967,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       />
     </Suspense>
   );
-
+  
       case 'haesungParentReport':
         return (
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">학부모 알림장 카드 스튜디오 로딩 중...</div>}>
@@ -4526,6 +4541,21 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     );
   }
 
+  // 학부모용 노로그인 주중 가정 미션 공개 뷰 (예: https://도메인/?haesung_mission=kinder&week=2026-12-20)
+  const missionDeptParam =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('haesung_mission')
+      : null;
+
+  if (missionDeptParam && ['infant', 'kinder', 'elementary'].includes(missionDeptParam)) {
+    const missionWeekParam = new URLSearchParams(window.location.search).get('week') || '';
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#FAF9F6] flex items-center justify-center text-teal-800 text-sm font-bold">해성교회 주중 가정 미션을 여는 중...</div>}>
+        <HaesungNextGenHub standalone missionDept={missionDeptParam} missionWeek={missionWeekParam} />
+      </Suspense>
+    );
+  }
+
   // 학부모용 단독 주간 알림장 카드 뷰 (예: https://도메인/?parent_card=pcard_...)
   const parentCardSlug =
     typeof window !== 'undefined'
@@ -4643,8 +4673,9 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'christmasInvite',
               'haesungAdminHub',
               'haesungLounge',
-              'haesungMusicStudio',
+              'haesungNextGen',
               'haesungWorshipLive',
+              'haesungMusicStudio',
               'haesungParentReport',
               'reelsStudio',
               'interlinear',

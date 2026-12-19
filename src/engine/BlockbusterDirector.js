@@ -1,36 +1,35 @@
-// src/engine/BlockbusterDirector.js
+// src/engine/BlockbusterDirector.js (v2.0 — Real Reels Auto-Director: Sequential Grid · Transitions · Film FX · Optional Minimal Titles)
 import { useNLEStore } from '../store/useNLEStore';
 import { checkAndFetchScripture } from './AutoScripture';
 import { audioDSP } from './AudioDSP';
 import { CURVE_PRESETS } from './KeyframeCurveEngine';
-import { OpenCapReelsEngine, VIRAL_CAPTION_STYLES } from './OpenCapReelsEngine';
+import { OpenCapReelsEngine } from './OpenCapReelsEngine';
 
-// =====================================================================
-// 🔐 [보안 암호화 데이터 복호화 헬퍼]
-// =====================================================================
-const ENCRYPT_PREFIX = "ENC_GTC_v1::";
+const ENCRYPT_PREFIX = 'ENC_GTC_v1::';
 const decryptField = (cipherText) => {
   if (!cipherText || typeof cipherText !== 'string') return cipherText || '';
   if (!cipherText.startsWith(ENCRYPT_PREFIX)) return cipherText;
   try {
-    const payload = cipherText.replace(ENCRYPT_PREFIX, '');
-    return decodeURIComponent(atob(payload));
+    return decodeURIComponent(atob(cipherText.replace(ENCRYPT_PREFIX, '')));
   } catch (_) {
     return cipherText;
   }
 };
 
 // =====================================================================
-// 🏛️ 1. 지능형 영적 사역 데이터 추출 & 카피라이팅 엔진
+// 1. 선택형 데이터 소스 추출기 (사용자가 직접 선택할 때만 동작 — 기본은 'none' 무자막!)
 // =====================================================================
 export class MinistryContextExtractor {
   static getTodayKey() {
     return new Date().toISOString().split('T')[0];
   }
 
-  static scanSpiritualAssets(targetDate, mode = 'auto') {
-    const date = targetDate || this.getTodayKey();
+  static scanSpiritualAssets(targetDate, mode = 'none') {
+    if (!mode || mode === 'none') {
+      return { source: 'NONE', badgeText: '', hookTitle: '', subSlug: '', scriptureQuery: '', narrativeBody: '', actionProclamation: '' };
+    }
 
+    const date = targetDate || this.getTodayKey();
     let qtData = {};
     try {
       const allQt = JSON.parse(localStorage.getItem('qt_daily') || '{}');
@@ -49,357 +48,246 @@ export class MinistryContextExtractor {
 
     let cellData = {};
     try {
-      const draftKeys = Object.keys(localStorage).filter(k => k.startsWith('cell_draft_') && k.endsWith(date));
-      if (draftKeys.length > 0) {
-        cellData = JSON.parse(localStorage.getItem(draftKeys[0]) || '{}');
-      }
+      const draftKeys = Object.keys(localStorage).filter((k) => k.startsWith('cell_draft_') && k.endsWith(date));
+      if (draftKeys.length > 0) cellData = JSON.parse(localStorage.getItem(draftKeys[0]) || '{}');
       const cellShared = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
-      if (cellShared.length > 0) {
-        cellData.sharedThanks = cellShared[cellShared.length - 1]?.text || '';
-      }
+      if (cellShared.length > 0) cellData.sharedThanks = cellShared[cellShared.length - 1]?.text || '';
     } catch (_) {}
 
-    let diaryData = {};
-    try {
-      diaryData = JSON.parse(localStorage.getItem('diary_10min') || '{}');
-    } catch (_) {}
-
-    const hasQT = Boolean(qtData.qtTitle || qtData.qtGoldenVerse || qtData.qtGraceLine || qtData.qtMeditation);
-    const hasSermon = Boolean(sermonData.sermonConviction || sermonData.sermonTitle || sermonData.sermonPoint1);
-    const hasCell = Boolean(cellData.thanksShare || cellData.wordShare || cellData.sharedThanks);
-    const hasDiary = Boolean(diaryData.share || diaryData.found || diaryData.thanks);
-
-    if (mode === 'qt' || (mode === 'auto' && hasQT)) {
-      if (hasQT) {
-        const rawVerse = qtData.qtGoldenVerse || qtData.qtReference || '시 23:1';
-        return {
-          source: 'QT',
-          badgeText: '오늘의 QT 묵상',
-          hookTitle: qtData.qtTitle ? `"${qtData.qtTitle}"` : '이 말씀이 당신을 살립니다',
-          subSlug: qtData.qtReference ? `WORD OF GOD • ${qtData.qtReference}` : 'DIVINE ENCOUNTER',
-          scriptureQuery: rawVerse,
-          narrativeBody: qtData.qtGraceLine || qtData.qtMeditation || '모든 두려움이 멈추는 하나님의 임재',
-          actionProclamation: qtData.qtActionItem || '오늘 하루 말씀으로 굳게 서기',
-          recommendedLut: 1, // Teal & Orange
-          captionPreset: 'HORMOZI_NEON'
-        };
-      }
+    if (mode === 'qt' && (qtData.qtTitle || qtData.qtGoldenVerse || qtData.qtGraceLine)) {
+      return {
+        source: 'QT',
+        badgeText: qtData.qtReference || '오늘의 묵상',
+        hookTitle: qtData.qtTitle || '',
+        subSlug: qtData.qtReference || '',
+        scriptureQuery: qtData.qtGoldenVerse || qtData.qtReference || '',
+        narrativeBody: qtData.qtGraceLine || '',
+        actionProclamation: qtData.qtActionItem || ''
+      };
     }
 
-    if (mode === 'sermon' || (mode === 'auto' && hasSermon)) {
-      if (hasSermon) {
-        const points = [sermonData.sermonPoint1, sermonData.sermonPoint2, sermonData.sermonPoint3].filter(Boolean);
-        return {
-          source: 'SERMON',
-          badgeText: '주일 강단 선포',
-          hookTitle: sermonData.sermonConviction || sermonData.sermonTitle || '무너진 자리를 다시 세우라',
-          subSlug: sermonData.sermonReference ? `SUNDAY MESSAGE • ${sermonData.sermonReference}` : 'PROCLAMATION',
-          scriptureQuery: sermonData.sermonReference || '롬 8:28',
-          narrativeBody: points.length > 0 ? points.join(' • ') : (sermonData.sermonGraceLine || sermonData.sermonTitle),
-          actionProclamation: sermonData.sermonActionItem || '절대 순종으로 승리하라',
-          recommendedLut: 3, // Fuji Eterna
-          captionPreset: 'SERMON_HOLY_GOLD'
-        };
-      }
+    if (mode === 'sermon' && (sermonData.sermonTitle || sermonData.sermonConviction)) {
+      return {
+        source: 'SERMON',
+        badgeText: sermonData.sermonReference || '주일 말씀',
+        hookTitle: sermonData.sermonTitle || sermonData.sermonConviction || '',
+        subSlug: sermonData.sermonReference || '',
+        scriptureQuery: sermonData.sermonReference || '',
+        narrativeBody: sermonData.sermonConviction || sermonData.sermonGraceLine || '',
+        actionProclamation: sermonData.sermonActionItem || ''
+      };
     }
 
-    if (mode === 'cell' || (mode === 'auto' && hasCell)) {
-      if (hasCell) {
-        const rawThanks = cellData.thanksShare || cellData.sharedThanks || cellData.wordShare || '';
-        return {
-          source: 'CELL',
-          badgeText: '공동체 감사 고백',
-          hookTitle: '가장 깊은 어둠 속 피어난 감사',
-          subSlug: 'GRACE & TESTIMONY',
-          scriptureQuery: '살전 5:18',
-          narrativeBody: decryptField(rawThanks) || '우리를 인도하신 주님의 완전한 계획',
-          actionProclamation: cellData.prayerReq || '서로를 위해 기도하며 나아가기',
-          recommendedLut: 2, // Kodak Portra
-          captionPreset: 'MINIMAL_BOX'
-        };
-      }
+    if (mode === 'cell' && (cellData.thanksShare || cellData.sharedThanks || cellData.wordShare)) {
+      const rawThanks = cellData.thanksShare || cellData.sharedThanks || cellData.wordShare || '';
+      return {
+        source: 'CELL',
+        badgeText: '목장 나눔',
+        hookTitle: '',
+        subSlug: '',
+        scriptureQuery: '',
+        narrativeBody: decryptField(rawThanks),
+        actionProclamation: ''
+      };
     }
 
-    if (mode === 'diary' || (mode === 'auto' && hasDiary)) {
-      if (hasDiary) {
-        return {
-          source: 'DIARY',
-          badgeText: '제자 훈련 일지',
-          hookTitle: diaryData.share || '한 걸음 더 주께 가까이',
-          subSlug: 'DISCIPLESHIP WALK',
-          scriptureQuery: diaryData.word || '수 1:9',
-          narrativeBody: diaryData.found || diaryData.thanks || '십자가의 은혜로 새롭게 태어난 삶',
-          actionProclamation: diaryData.obey || '삶의 작은 순종으로 증명하기',
-          recommendedLut: 1,
-          captionPreset: 'HORMOZI_NEON'
-        };
-      }
-    }
-
-    return {
-      source: 'DEFAULT',
-      badgeText: '말씀과 동행',
-      hookTitle: '세상이 줄 수 없는 평안',
-      subSlug: 'ETERNAL COVENANT',
-      scriptureQuery: '시 23:1',
-      narrativeBody: '여호와는 나의 목자시니 내게 부족함이 없으리로다',
-      actionProclamation: '오늘도 믿음으로 전진하라',
-      recommendedLut: 1,
-      captionPreset: 'HORMOZI_NEON'
-    };
+    return { source: 'NONE', badgeText: '', hookTitle: '', subSlug: '', scriptureQuery: '', narrativeBody: '', actionProclamation: '' };
   }
 }
 
 // =====================================================================
-// 🎬 2. 할리우드 5대 서사 프로덕션 프로파일
+// 2. 프로 릴스 6대 연출 프리셋 (순차 그리드 · 스플릿 · 패스트 비트 · 35mm 필름 · 3막 시네마)
 // =====================================================================
 export const BLOCKBUSTER_STYLES = {
-  HOLY_CINEMATIC: {
-    id: 'HOLY_CINEMATIC',
-    name: '인셉션 시네마틱 (Holy Epic Inception)',
-    lutMode: 1, // Teal & Orange
-    letterbox: true, // 2.39:1 시네마스코프 바
-    filmGrain: 14,
-    vignette: 45,
-    cameraPacing: 'aggressive',
-    bgmDuckingDb: -22,
-    sfxKit: ['braam', 'whoosh', 'subdrop', 'impact'],
-    baseColor: { lift: -6, gamma: 110, gain: 118, saturation: 122, temperature: 5900, tint: 3 }
-  },
-  DARK_KNIGHT_TRAILER: {
-    id: 'DARK_KNIGHT_TRAILER',
-    name: '다크나이트 에픽 예고편 (Dark Knight Thriller)',
-    lutMode: 4, // Noir/Bleach Mix
-    letterbox: true,
-    filmGrain: 24,
-    vignette: 60,
-    cameraPacing: 'staccato',
-    bgmDuckingDb: -26,
-    sfxKit: ['subdrop', 'riser', 'impact', 'whoosh'],
-    baseColor: { lift: -14, gamma: 96, gain: 128, saturation: 82, temperature: 6800, tint: -4 }
-  },
-  VIRAL_REELS_PRO: {
-    id: 'VIRAL_REELS_PRO',
-    name: '호르모지 100만뷰 바이럴 숏폼 (Viral Fast-Paced)',
-    lutMode: 1,
-    letterbox: false,
-    filmGrain: 8,
-    vignette: 25,
-    cameraPacing: 'hyperactive',
+  SEQ_GRID_3X3: {
+    id: 'SEQ_GRID_3X3',
+    name: '3×3 순차 팝인 그리드 릴스 (DaVinci Recap)',
+    lutMode: 2,
+    filmGrain: 10,
+    vignette: 22,
+    gridOpener: { rows: 3, cols: 3, pattern: 'wave', stagger: 0.14, entranceFx: 'punch_in', globalPushIn: true },
+    cutPaceSec: 1.8,
+    transitions: ['zoomBlur', 'dissolveCross', 'filmBurn'],
     bgmDuckingDb: -18,
-    sfxKit: ['whoosh', 'impact', 'subdrop'],
-    baseColor: { lift: -2, gamma: 104, gain: 112, saturation: 135, temperature: 6300, tint: 2 }
+    baseColor: { lift: -2, gamma: 104, gain: 108, saturation: 114, temperature: 6100, tint: 2 }
   },
-  A24_SANCTUARY_DOCU: {
-    id: 'A24_SANCTUARY_DOCU',
-    name: 'A24 감성 필름 다큐멘터리 (A24 Sanctuary)',
-    lutMode: 2, // Kodak Portra
-    letterbox: false,
-    filmGrain: 18,
-    vignette: 35,
-    cameraPacing: 'breathing',
-    bgmDuckingDb: -16,
-    sfxKit: ['whoosh', 'subdrop'],
-    baseColor: { lift: 4, gamma: 108, gain: 102, saturation: 108, temperature: 5400, tint: 5 }
+  SEQ_GRID_2X2: {
+    id: 'SEQ_GRID_2X2',
+    name: '2×2 쿼드 순차 빌드업 + 펀치 줌',
+    lutMode: 1,
+    filmGrain: 8,
+    vignette: 20,
+    gridOpener: { rows: 2, cols: 2, pattern: 'ltr', stagger: 0.2, entranceFx: 'punch_in', globalPushIn: true },
+    cutPaceSec: 1.6,
+    transitions: ['zoomBlur', 'filmBurn', 'dissolveCross'],
+    bgmDuckingDb: -18,
+    baseColor: { lift: -3, gamma: 106, gain: 112, saturation: 118, temperature: 6200, tint: 1 }
   },
   SPLIT_EDITORIAL_4: {
     id: 'SPLIT_EDITORIAL_4',
-    name: '4분할 스플릿 에디토리얼 (DaVinci Split-Screen)',
+    name: '스플릿 스크린 에디토리얼 (2분할·4분할)',
     lutMode: 1,
-    letterbox: false,
-    filmGrain: 10,
-    vignette: 28,
-    cameraPacing: 'editorial',
+    filmGrain: 9,
+    vignette: 24,
     splitOpener: true,
+    cutPaceSec: 1.7,
+    transitions: ['dissolveCross', 'zoomBlur', 'filmBurn'],
     bgmDuckingDb: -18,
-    sfxKit: ['typing', 'riser', 'whoosh', 'subdrop'],
-    baseColor: { lift: -4, gamma: 106, gain: 114, saturation: 118, temperature: 6100, tint: 2 }
+    baseColor: { lift: -4, gamma: 105, gain: 112, saturation: 116, temperature: 6100, tint: 2 }
+  },
+  DYNAMIC_BEAT_CUT: {
+    id: 'DYNAMIC_BEAT_CUT',
+    name: '비트 싱크 패스트 컷 · 펀치 줌 FX',
+    lutMode: 1,
+    filmGrain: 6,
+    vignette: 26,
+    fastBeat: true,
+    cutPaceSec: 1.25,
+    transitions: ['zoomBlur', 'filmBurn', 'zoomBlur'],
+    bgmDuckingDb: -18,
+    baseColor: { lift: -4, gamma: 106, gain: 116, saturation: 124, temperature: 6200, tint: 2 }
+  },
+  FILM_VLOG_35MM: {
+    id: 'FILM_VLOG_35MM',
+    name: '35mm 필름 감성 브이로그 (Kodak Portra)',
+    lutMode: 2,
+    filmGrain: 16,
+    vignette: 30,
+    filmicVlog: true,
+    cutPaceSec: 2.6,
+    transitions: ['dissolveCross', 'dissolveCross'],
+    bgmDuckingDb: -16,
+    baseColor: { lift: 3, gamma: 107, gain: 103, saturation: 106, temperature: 5500, tint: 4 }
   },
   THREE_ACT_MINISTRY_FILM: {
     id: 'THREE_ACT_MINISTRY_FILM',
-    name: '3막 시네마틱 완급 연출 (DaVinci 3-Act Film)',
+    name: '3막 시네마틱 완급 연출 (그리드→필름→엔딩)',
     lutMode: 2,
-    letterbox: false,
-    filmGrain: 14,
-    vignette: 32,
-    cameraPacing: 'threeAct',
+    filmGrain: 12,
+    vignette: 30,
     threeActFilm: true,
+    gridOpener: { rows: 2, cols: 2, pattern: 'wave', stagger: 0.16, entranceFx: 'punch_in', globalPushIn: true },
+    cutPaceSec: 2.2,
+    transitions: ['filmBurn', 'dissolveCross', 'zoomBlur'],
+    bgmDuckingDb: -20,
+    baseColor: { lift: 1, gamma: 105, gain: 105, saturation: 108, temperature: 5800, tint: 2 }
+  },
+  // 하위 호환 프리셋 키 유지
+  HOLY_CINEMATIC: {
+    id: 'HOLY_CINEMATIC',
+    name: '시네마틱 와이드 룩 (Teal & Orange)',
+    lutMode: 1,
+    filmGrain: 12,
+    vignette: 34,
+    cutPaceSec: 2.2,
+    transitions: ['filmBurn', 'dissolveCross', 'zoomBlur'],
+    bgmDuckingDb: -20,
+    baseColor: { lift: -5, gamma: 108, gain: 114, saturation: 118, temperature: 6000, tint: 2 }
+  },
+  DARK_KNIGHT_TRAILER: {
+    id: 'DARK_KNIGHT_TRAILER',
+    name: '하이 콘트라스트 다이내믹 컷',
+    lutMode: 4,
+    filmGrain: 18,
+    vignette: 44,
+    fastBeat: true,
+    cutPaceSec: 1.4,
+    transitions: ['zoomBlur', 'filmBurn'],
     bgmDuckingDb: -22,
-    sfxKit: ['whoosh', 'riser', 'subdrop'],
-    baseColor: { lift: 2, gamma: 106, gain: 104, saturation: 106, temperature: 5700, tint: 3 }
+    baseColor: { lift: -10, gamma: 98, gain: 122, saturation: 92, temperature: 6600, tint: -2 }
+  },
+  VIRAL_REELS_PRO: {
+    id: 'VIRAL_REELS_PRO',
+    name: '원클릭 순차 그리드 & 비트 컷 릴스',
+    lutMode: 1,
+    filmGrain: 8,
+    vignette: 22,
+    gridOpener: { rows: 2, cols: 2, pattern: 'wave', stagger: 0.16, entranceFx: 'punch_in', globalPushIn: true },
+    cutPaceSec: 1.5,
+    transitions: ['zoomBlur', 'filmBurn', 'dissolveCross'],
+    bgmDuckingDb: -18,
+    baseColor: { lift: -2, gamma: 105, gain: 112, saturation: 120, temperature: 6200, tint: 2 }
+  },
+  A24_SANCTUARY_DOCU: {
+    id: 'A24_SANCTUARY_DOCU',
+    name: '35mm 필름 다큐멘터리',
+    lutMode: 2,
+    filmGrain: 16,
+    vignette: 30,
+    filmicVlog: true,
+    cutPaceSec: 2.6,
+    transitions: ['dissolveCross'],
+    bgmDuckingDb: -16,
+    baseColor: { lift: 3, gamma: 107, gain: 103, saturation: 106, temperature: 5500, tint: 4 }
   }
 };
 
 // =====================================================================
-// 🔊 3. 오디오 프로덕션: 다빈치/한스 짐머급 물리 사운드 합성기
+// 3. 깔끔한 전환 사운드 FX 합성기 (Whoosh · Soft Sub Impact · Riser)
 // =====================================================================
-class HollywoodAcousticSynthesizer {
-  static getAudioContext() {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    return new AudioContextClass({ sampleRate: 48000 });
+class ReelsSfxSynthesizer {
+  static getCtx() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    return new AC({ sampleRate: 48000 });
   }
 
-  // A. [BRAAM] 인셉션/듄 스타일 다중 디튠 브라스 혼 사운드
-  static createHollywoodBraam() {
-    try {
-      const ctx = this.getAudioContext();
-      const dur = 2.4;
-      const buffer = ctx.createBuffer(2, ctx.sampleRate * dur, ctx.sampleRate);
-      const left = buffer.getChannelData(0);
-      const right = buffer.getChannelData(1);
-
-      const f0 = 55.0; // A1 저음
-      for (let i = 0; i < buffer.length; i++) {
-        const t = i / ctx.sampleRate;
-        const env = Math.exp(-t * 1.5) * (1.0 - Math.exp(-t * 40.0)); // 빠른 어택 & 지수 감쇄
-
-        // 3중 디튠 쏘우투스 (앙상블 브라스)
-        const saw1 = (2.0 * ((t * f0) % 1.0) - 1.0);
-        const saw2 = (2.0 * ((t * (f0 * 1.008)) % 1.0) - 1.0) * 0.8;
-        const saw3 = (2.0 * ((t * (f0 * 0.992)) % 1.0) - 1.0) * 0.8;
-
-        // 서브 옥타브
-        const sub = Math.sin(2.0 * Math.PI * (f0 * 0.5) * t) * 0.7;
-
-        // 5차 배음
-        const fifth = Math.sin(2.0 * Math.PI * (f0 * 1.5) * t) * 0.4;
-
-        const raw = (saw1 + saw2 + saw3 + sub + fifth) * env;
-        // 아날로그 세츄레이션
-        const saturated = Math.tanh(raw * 2.8) * 0.95;
-
-        // 스테레오 스프레드
-        left[i] = saturated + (saw2 * 0.15);
-        right[i] = saturated - (saw3 * 0.15);
-      }
-      return this.bufferToBlobUrl(buffer);
-    } catch (_) { return ''; }
-  }
-
-  // B. [SUB-DROP] 808 서브우퍼 폭발 임팩트 (60Hz -> 20Hz 피치 스윕)
-  static createSubDropBoom() {
-    try {
-      const ctx = this.getAudioContext();
-      const dur = 1.8;
-      const buffer = ctx.createBuffer(2, ctx.sampleRate * dur, ctx.sampleRate);
-      const left = buffer.getChannelData(0);
-      const right = buffer.getChannelData(1);
-
-      for (let i = 0; i < buffer.length; i++) {
-        const t = i / ctx.sampleRate;
-        const freq = 65.0 * Math.exp(-t * 2.8) + 18.0;
-        const env = Math.exp(-t * 1.8);
-        const sine = Math.sin(2.0 * Math.PI * freq * t);
-        const drive = Math.tanh(sine * 2.2 * env) * 0.98;
-
-        left[i] = drive;
-        right[i] = drive;
-      }
-      return this.bufferToBlobUrl(buffer);
-    } catch (_) { return ''; }
-  }
-
-  // C. [CINEMATIC WHOOSH] 공기 역학 휩 트랜지션 (에어로다이내믹 스윕)
   static createCinematicWhoosh() {
     try {
-      const ctx = this.getAudioContext();
-      const dur = 0.65;
-      const buffer = ctx.createBuffer(2, ctx.sampleRate * dur, ctx.sampleRate);
-      const left = buffer.getChannelData(0);
-      const right = buffer.getChannelData(1);
-
-      for (let i = 0; i < buffer.length; i++) {
-        const t = i / ctx.sampleRate;
-        const env = Math.pow(Math.sin((t / dur) * Math.PI), 2.5);
-        const whiteNoise = (Math.random() * 2.0 - 1.0);
-        // 스테레오 팬 스윕 (-1 -> +1)
-        const pan = (t / dur);
-        left[i] = whiteNoise * env * (1.0 - pan) * 0.85;
-        right[i] = whiteNoise * env * pan * 0.85;
-      }
-      return this.bufferToBlobUrl(buffer);
-    } catch (_) { return ''; }
-  }
-
-  // D. [TENSION RISER] 텐션 지수 증폭 라이저 (오케스트라 현악 스웰)
-  static createTensionRiser() {
-    try {
-      const ctx = this.getAudioContext();
-      const dur = 2.2;
-      const buffer = ctx.createBuffer(2, ctx.sampleRate * dur, ctx.sampleRate);
-      const left = buffer.getChannelData(0);
-      const right = buffer.getChannelData(1);
-
-      for (let i = 0; i < buffer.length; i++) {
-        const t = i / ctx.sampleRate;
-        const p = t / dur;
-        const freq = 120.0 + Math.pow(p, 3.0) * 1100.0;
-        const env = Math.pow(p, 2.5);
-        const osc = Math.sin(2.0 * Math.PI * freq * t) * 0.7;
-        const noise = (Math.random() * 2.0 - 1.0) * 0.3;
-        const val = (osc + noise) * env * 0.9;
-
-        left[i] = val;
-        right[i] = val;
-      }
-      return this.bufferToBlobUrl(buffer);
-    } catch (_) { return ''; }
-  }
-
-  // E. [KEYBOARD TYPING] 기계식 타이핑 사운드 (Write-On 타이틀 싱크용)
-  static createKeyboardTyping(dur = 1.8) {
-    try {
-      const ctx = this.getAudioContext();
+      const ctx = this.getCtx();
+      const dur = 0.5;
       const buffer = ctx.createBuffer(2, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
-      const left = buffer.getChannelData(0);
-      const right = buffer.getChannelData(1);
-
-      const clickTimes = [];
-      let tCur = 0.06;
-      while (tCur < dur - 0.08) {
-        clickTimes.push(tCur);
-        tCur += 0.075 + Math.random() * 0.065;
+      const L = buffer.getChannelData(0);
+      const R = buffer.getChannelData(1);
+      let lp = 0;
+      for (let i = 0; i < buffer.length; i++) {
+        const t = i / ctx.sampleRate;
+        const env = Math.pow(Math.sin((t / dur) * Math.PI), 2.2);
+        const w = Math.random() * 2 - 1;
+        lp = lp * 0.72 + w * 0.28;
+        const pan = t / dur;
+        L[i] = lp * env * (1 - pan) * 0.7;
+        R[i] = lp * env * pan * 0.7;
       }
-
-      clickTimes.forEach((ct, idx) => {
-        const startSample = Math.floor(ct * ctx.sampleRate);
-        const clickLen = Math.floor(0.022 * ctx.sampleRate);
-        const pan = idx % 2 === 0 ? 0.42 : 0.58;
-        for (let j = 0; j < clickLen && startSample + j < buffer.length; j++) {
-          const lt = j / ctx.sampleRate;
-          const env = Math.exp(-lt * 220.0);
-          const click = ((Math.random() * 2 - 1) * 0.65 + Math.sin(2 * Math.PI * (1600 + (idx % 4) * 240) * lt) * 0.35) * env * 0.7;
-          left[startSample + j] += click * (1 - pan);
-          right[startSample + j] += click * pan;
-        }
-      });
-
-      return this.bufferToBlobUrl(buffer);
+      return this.toBlobUrl(buffer);
     } catch (_) { return ''; }
   }
 
-  static bufferToBlobUrl(abuffer) {
-    const numOfChan = abuffer.numberOfChannels;
-    const length = abuffer.length * numOfChan * 2 + 44;
-    const out = new DataView(new ArrayBuffer(length));
+  static createSoftSubImpact() {
+    try {
+      const ctx = this.getCtx();
+      const dur = 1.1;
+      const buffer = ctx.createBuffer(2, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const L = buffer.getChannelData(0);
+      const R = buffer.getChannelData(1);
+      for (let i = 0; i < buffer.length; i++) {
+        const t = i / ctx.sampleRate;
+        const freq = 62 * Math.exp(-t * 3.2) + 24;
+        const env = Math.exp(-t * 2.4) * (1 - Math.exp(-t * 80));
+        const s = Math.tanh(Math.sin(2 * Math.PI * freq * t) * 1.6) * env * 0.8;
+        L[i] = s;
+        R[i] = s;
+      }
+      return this.toBlobUrl(buffer);
+    } catch (_) { return ''; }
+  }
+
+  static toBlobUrl(abuffer) {
+    const chs = abuffer.numberOfChannels;
+    const len = abuffer.length * chs * 2 + 44;
+    const out = new DataView(new ArrayBuffer(len));
     let offset = 0, pos = 0;
-
-    const set16 = (data) => { out.setUint16(pos, data, true); pos += 2; };
-    const set32 = (data) => { out.setUint32(pos, data, true); pos += 4; };
-
-    set32(0x46464952); set32(length - 8); set32(0x45564157); set32(0x20746d66);
-    set16(16); set16(1); set16(numOfChan); set32(abuffer.sampleRate);
-    set32(abuffer.sampleRate * 2 * numOfChan); set16(numOfChan * 2); set16(16);
-    set32(0x61746164); set32(length - pos - 4);
-
-    const channels = [];
-    for (let i = 0; i < numOfChan; i++) channels.push(abuffer.getChannelData(i));
-
+    const s16 = (v) => { out.setUint16(pos, v, true); pos += 2; };
+    const s32 = (v) => { out.setUint32(pos, v, true); pos += 4; };
+    s32(0x46464952); s32(len - 8); s32(0x45564157); s32(0x20746d66);
+    s16(16); s16(1); s16(chs); s32(abuffer.sampleRate);
+    s32(abuffer.sampleRate * 2 * chs); s16(chs * 2); s16(16);
+    s32(0x61746164); s32(len - pos - 4);
+    const arrs = Array.from({ length: chs }, (_, i) => abuffer.getChannelData(i));
     while (offset < abuffer.length) {
-      for (let i = 0; i < numOfChan; i++) {
-        let sample = Math.max(-1, Math.min(1, channels[i][offset]));
-        sample = (0.5 + sample < 0 ? sample * 32768 : sample * 32767) | 0;
-        out.setInt16(pos, sample, true); pos += 2;
+      for (let i = 0; i < chs; i++) {
+        const v = Math.max(-1, Math.min(1, arrs[i][offset]));
+        out.setInt16(pos, v < 0 ? v * 32768 : v * 32767, true);
+        pos += 2;
       }
       offset++;
     }
@@ -408,108 +296,77 @@ class HollywoodAcousticSynthesizer {
 }
 
 // =====================================================================
-// 🎬 4. 프로덕션 다이내믹 카메라 & 베지어 키프레임 오토-코레오그래퍼
+// 4. 프로 카메라 모션 키프레임 생성기 (펀치 줌 · 켄번즈 · 브리딩 · 휩 슬라이드)
 // =====================================================================
 class CameraMotionChoreographer {
-  /**
-   * 클립 역할(Act)에 따른 정밀 베지어 키프레임 생성
-   */
-  static generateDynamicKeyframes(act, duration) {
-    const half = duration * 0.5;
-
-    if (act === 'hook') {
-      // 3초 바이럴 훅: 124% 펀치 줌인 -> 초고속 펀치 아웃 104%
+  static generateMotionKeyframes(motionType, duration) {
+    if (motionType === 'punchIn') {
       return {
         scale: [
-          { time: 0, value: 126, curve: CURVE_PRESETS.SPEED_RAMP_FAST_OUT },
-          { time: 0.35, value: 114, curve: CURVE_PRESETS.DAVINCI_DYNAMIC },
-          { time: duration, value: 106, curve: CURVE_PRESETS.EASE_IN_OUT }
+          { time: 0, value: 118, curve: CURVE_PRESETS.SPEED_RAMP_FAST_OUT },
+          { time: Math.min(0.32, duration * 0.3), value: 105, curve: CURVE_PRESETS.DAVINCI_DYNAMIC },
+          { time: duration, value: 100, curve: CURVE_PRESETS.EASE_IN_OUT }
         ],
         positionY: [
-          { time: 0, value: -20, curve: CURVE_PRESETS.PREMIERE_EXPONENTIAL },
-          { time: duration, value: 0, curve: CURVE_PRESETS.LINEAR }
-        ],
-        rotation: [
-          { time: 0, value: -1.5, curve: CURVE_PRESETS.DAVINCI_DYNAMIC },
-          { time: 0.4, value: 0.4, curve: CURVE_PRESETS.EASE_IN_OUT },
+          { time: 0, value: -10, curve: CURVE_PRESETS.EASE_IN_OUT },
           { time: duration, value: 0, curve: CURVE_PRESETS.LINEAR }
         ]
       };
     }
-
-    if (act === 'build') {
-      // 빌드업: 느린 푸시인 (100% -> 112%) + 미세 롤링
+    if (motionType === 'pushSlow') {
       return {
         scale: [
           { time: 0, value: 100, curve: CURVE_PRESETS.DAVINCI_DYNAMIC },
-          { time: duration, value: 112, curve: CURVE_PRESETS.DAVINCI_DYNAMIC }
+          { time: duration, value: 110, curve: CURVE_PRESETS.DAVINCI_DYNAMIC }
         ],
         positionY: [
           { time: 0, value: 0, curve: CURVE_PRESETS.LINEAR },
-          { time: duration, value: -12, curve: CURVE_PRESETS.LINEAR }
-        ],
-        rotation: [
-          { time: 0, value: 0, curve: CURVE_PRESETS.LINEAR },
-          { time: duration, value: 0.8, curve: CURVE_PRESETS.LINEAR }
+          { time: duration, value: -8, curve: CURVE_PRESETS.LINEAR }
         ]
       };
     }
-
-    if (act === 'climax') {
-      // 클라이맥스 드롭: 임팩트 셰이크 펄스 + 120% 스냅 줌
+    if (motionType === 'pullOut') {
       return {
         scale: [
-          { time: 0, value: 122, curve: CURVE_PRESETS.SPEED_RAMP_FAST_OUT },
-          { time: 0.15, value: 108, curve: CURVE_PRESETS.SPEED_RAMP_SLOW_IN },
-          { time: half, value: 115, curve: CURVE_PRESETS.DAVINCI_DYNAMIC },
-          { time: duration, value: 102, curve: CURVE_PRESETS.EASE_IN_OUT }
-        ],
-        positionY: [
-          { time: 0, value: 18, curve: CURVE_PRESETS.PREMIERE_EXPONENTIAL },
-          { time: 0.1, value: -10, curve: CURVE_PRESETS.PREMIERE_EXPONENTIAL },
-          { time: 0.2, value: 0, curve: CURVE_PRESETS.LINEAR },
-          { time: duration, value: 0, curve: CURVE_PRESETS.LINEAR }
-        ],
-        rotation: [
-          { time: 0, value: 1.8, curve: CURVE_PRESETS.SPEED_RAMP_FAST_OUT },
-          { time: 0.15, value: -1.2, curve: CURVE_PRESETS.DAVINCI_DYNAMIC },
-          { time: duration, value: 0, curve: CURVE_PRESETS.LINEAR }
+          { time: 0, value: 112, curve: CURVE_PRESETS.EASE_IN_OUT },
+          { time: duration, value: 100, curve: CURVE_PRESETS.EASE_IN_OUT }
         ]
       };
     }
-
-    // benediction / resolve: 잔잔한 100% 안착
+    if (motionType === 'panDrift') {
+      return {
+        scale: [
+          { time: 0, value: 106, curve: CURVE_PRESETS.EASE_IN_OUT },
+          { time: duration, value: 110, curve: CURVE_PRESETS.EASE_IN_OUT }
+        ],
+        positionX: [
+          { time: 0, value: -12, curve: CURVE_PRESETS.EASE_IN_OUT },
+          { time: duration, value: 12, curve: CURVE_PRESETS.EASE_IN_OUT }
+        ]
+      };
+    }
+    // subtle breathing
     return {
       scale: [
-        { time: 0, value: 105, curve: CURVE_PRESETS.EASE_IN_OUT },
-        { time: duration, value: 100, curve: CURVE_PRESETS.EASE_IN_OUT }
-      ],
-      positionY: [
-        { time: 0, value: -5, curve: CURVE_PRESETS.LINEAR },
-        { time: duration, value: 0, curve: CURVE_PRESETS.LINEAR }
-      ],
-      rotation: [
-        { time: 0, value: 0, curve: CURVE_PRESETS.LINEAR },
-        { time: duration, value: 0, curve: CURVE_PRESETS.LINEAR }
+        { time: 0, value: 102, curve: CURVE_PRESETS.EASE_IN_OUT },
+        { time: duration, value: 106, curve: CURVE_PRESETS.EASE_IN_OUT }
       ]
     };
   }
 }
 
 // =====================================================================
-// 🌟 5. 메인 블록버스터 오토-디렉터 오케스트레이션 엔진
+// 5. 메인 릴스 오토-디렉터 엔진 (무자막 순수 영상 기본 · 사용자 BGM 보존 · 순차 그리드)
 // =====================================================================
 export class BlockbusterDirectorEngine {
-  /**
-   * 1-클릭 할리우드 극장판 오토 디렉팅 실행
-   */
   static async directBlockbusterReels(options = {}) {
     const {
-      stylePreset = 'HOLY_CINEMATIC',
-      sourceMode = 'auto',
+      stylePreset = 'SEQ_GRID_3X3',
+      sourceMode = 'none', // 'none' (기본·자막 없음!) | 'custom' | 'qt' | 'sermon' | 'cell'
       targetDate = '',
       scriptureQuery = '',
       customHookTitle = '',
+      includeSfx = true,
       onProgress = () => {}
     } = options;
 
@@ -517,63 +374,25 @@ export class BlockbusterDirectorEngine {
     const allClips = Object.values(store.entities?.clips || {});
     const mediaPool = store.mediaPool || [];
 
-    const visualClips = allClips.filter(c => c.type === 'video' || c.type === 'image');
-    if (visualClips.length === 0 && mediaPool.length === 0) {
-      throw new Error('편집할 영상이나 사진이 미디어 풀에 최소 1개 이상 등록되어 있어야 합니다.');
+    const visualClips = allClips.filter((c) => c.type === 'video' || c.type === 'image');
+    const visualPool = visualClips.length > 0 ? visualClips : mediaPool.filter((m) => m.type === 'video' || m.type === 'image');
+    if (visualPool.length === 0) {
+      throw new Error('편집할 영상이나 사진을 미디어 풀에 최소 1개 이상 등록해 주세요.');
     }
 
-    onProgress(12, '1/6. 영적 사역 자산 정밀 스캔 & 바이럴 서사 분석...');
+    onProgress(15, '1/4. 미디어 클립 분석 및 리듬 컷 구성...');
 
-    // 1. 사역 컨텍스트 및 카피라이팅 추출
+    const style = BLOCKBUSTER_STYLES[stylePreset] || BLOCKBUSTER_STYLES.SEQ_GRID_3X3;
     const context = MinistryContextExtractor.scanSpiritualAssets(targetDate, sourceMode);
-    const style = BLOCKBUSTER_STYLES[stylePreset] || BLOCKBUSTER_STYLES.HOLY_CINEMATIC;
 
-    const finalHookTitle = customHookTitle?.trim() || context.hookTitle;
-    const finalSubSlug = context.subSlug;
-    const rawScriptureTarget = scriptureQuery?.trim() || context.scriptureQuery;
+    // 기존 사용자가 올린 오디오(A1/A2 BGM·보이스)는 삭제하지 않고 100% 보존!
+    const preservedAudioClips = allClips.filter(
+      (c) => c.type === 'audio' && c.trackId !== 'A3' && !String(c.id || '').startsWith('sfx_')
+    );
 
-    onProgress(28, '2/6. 시네마틱 4막 서사 구조화 (Hook ➔ Build ➔ Climax ➔ Resolve)...');
-
-    // 2. 비주얼 소스 재구성 및 서사 분할
-    let orchestratedClips = [];
-    const baseVisualPool = visualClips.length > 0 ? visualClips : mediaPool;
-
-    if (baseVisualPool.length === 1 && baseVisualPool[0].type === 'video') {
-      const src = baseVisualPool[0];
-      const origDur = Math.max(10.0, src.duration || 10.0);
-      const step = origDur / 4;
-
-      orchestratedClips = [
-        { ...src, id: `clip_hook_${Date.now()}`, inPoint: 0, duration: 2.2, act: 'hook' },
-        { ...src, id: `clip_build_${Date.now()}`, inPoint: step * 0.9, duration: 3.2, act: 'build' },
-        { ...src, id: `clip_climax_${Date.now()}`, inPoint: step * 1.8, duration: 3.8, act: 'climax' },
-        { ...src, id: `clip_resolve_${Date.now()}`, inPoint: step * 2.7, duration: 2.8, act: 'resolve' }
-      ];
-    } else {
-      // 복수 클립을 4막 텐션 곡선에 맞춰 자동 맵핑
-      const sorted = [...baseVisualPool].sort((a, b) => (a.start || 0) - (b.start || 0));
-      orchestratedClips = sorted.map((c, i) => {
-        const ratio = i / Math.max(1, sorted.length - 1);
-        const act = ratio < 0.2 ? 'hook' : ratio < 0.55 ? 'build' : ratio < 0.85 ? 'climax' : 'resolve';
-        const targetDur = style.threeActFilm
-          ? (act === 'hook' ? 2.6 : act === 'build' ? 2.4 : act === 'climax' ? 4.2 : 3.6)
-          : (act === 'hook' ? 2.2 : act === 'build' ? 2.8 : act === 'climax' ? 3.4 : 2.6);
-        return {
-          ...c,
-          id: `clip_${act}_${Date.now()}_${i}`,
-          duration: targetDur,
-          act
-        };
-      });
-    }
-
-    onProgress(45, '3/6. 다빈치 리졸브 3D LUT 컬러 & 아날로그 그레인 동기화...');
-
-    // 3. 트랙 구조 재정비 (V1, V2, T1, T2, A2, A3)
-    const nextTracks = { ...store.entities.tracks };
+    const nextTracks = { ...(store.entities?.tracks || {}) };
     const nextClips = {};
-
-    ['V1', 'V2', 'T1', 'T2', 'A1', 'A2', 'A3'].forEach(tId => {
+    ['V1', 'V2', 'T1', 'T2', 'A1', 'A2', 'A3'].forEach((tId) => {
       nextTracks[tId] = {
         id: tId,
         name: tId,
@@ -582,12 +401,110 @@ export class BlockbusterDirectorEngine {
       };
     });
 
-    let timeCursor = 0;
+    preservedAudioClips.forEach((ac) => {
+      const tId = ac.trackId === 'A1' ? 'A1' : 'A2';
+      nextClips[ac.id] = { ...ac, trackId: tId };
+      nextTracks[tId].clipIds.push(ac.id);
+    });
 
-    // 4. 비디오 클립에 카메라 키프레임 & 셰이더 주입
-    orchestratedClips.forEach((clip, idx) => {
-      const dur = clip.duration || 3.0;
-      const keyframes = CameraMotionChoreographer.generateDynamicKeyframes(clip.act, dur);
+    // 클립 시퀀스 편성 (1개 영상이면 4구간 하이라이트 컷, 여러 장이면 리듬 순차 컷)
+    const sorted = [...visualPool].sort((a, b) => (a.start || 0) - (b.start || 0));
+    const basePace = style.cutPaceSec || 1.8;
+    const ts = Date.now();
+    let orchestrated = [];
+
+    if (sorted.length === 1 && sorted[0].type === 'video') {
+      const src = sorted[0];
+      const totalV = Math.max(8, src.duration || 8);
+      const step = totalV / 4;
+      orchestrated = [0, 1, 2, 3].map((idx) => ({
+        ...src,
+        id: `reel_seg_${ts}_${idx}`,
+        inPoint: Number((idx * step * 0.85).toFixed(2)),
+        mediaOffset: Number((idx * step * 0.85).toFixed(2)),
+        duration: Number((idx === 0 ? Math.max(2.0, basePace) : basePace).toFixed(2)),
+        role: idx === 0 ? 'opener' : idx === 3 ? 'outro' : 'body'
+      }));
+    } else {
+      // 순차 그리드 오프너가 있는 스타일이면, 1번에 그리드 오프너를 배치하고 뒤이어 개별 컷 풀스크린 전개!
+      const hasGridOpener = Boolean(style.gridOpener || style.splitOpener);
+      if (hasGridOpener && sorted.length >= 2) {
+        const gRows = style.gridOpener
+          ? (sorted.length >= 6 && style.gridOpener.rows === 3 ? 3 : 2)
+          : 1;
+        const gCols = style.gridOpener
+          ? (sorted.length >= 6 && style.gridOpener.cols === 3 ? 3 : 2)
+          : Math.min(4, Math.max(2, sorted.length));
+        const cellsCount = gRows * gCols;
+        const stagger = style.gridOpener?.stagger || 0.16;
+        const openerDur = Number(Math.max(2.2, Math.min(3.6, cellsCount * stagger + 1.0)).toFixed(2));
+
+        orchestrated.push({
+          ...sorted[0],
+          id: `reel_grid_opener_${ts}`,
+          name: `${gRows}×${gCols} 순차 그리드 오프너`,
+          duration: openerDur,
+          role: 'gridOpener',
+          gridSpec: { rows: gRows, cols: gCols, stagger }
+        });
+      }
+
+      sorted.forEach((c, idx) => {
+        const dur = style.fastBeat
+          ? Number((idx % 2 === 0 ? 1.15 : 1.45).toFixed(2))
+          : Number(Math.min(c.type === 'video' ? Math.max(1.6, c.duration || basePace) : basePace, basePace + 0.6).toFixed(2));
+        orchestrated.push({
+          ...c,
+          id: `reel_cut_${ts}_${idx}`,
+          duration: dur,
+          role: idx === sorted.length - 1 ? 'outro' : 'body'
+        });
+      });
+    }
+
+    onProgress(45, '2/4. 순차 그리드 · 모션 키프레임 · 35mm 필름 컬러 적용...');
+
+    const motionCycle = style.filmicVlog
+      ? ['pushSlow', 'panDrift', 'pullOut', 'pushSlow']
+      : ['punchIn', 'pushSlow', 'panDrift', 'pullOut'];
+
+    let timeCursor = 0;
+    orchestrated.forEach((clip, idx) => {
+      const dur = clip.duration || basePace;
+      const transList = style.transitions || ['dissolveCross'];
+      const transType = idx === 0 ? 'fade' : transList[idx % transList.length];
+      const motionType = clip.role === 'gridOpener' ? 'breathing' : clip.role === 'outro' ? 'pullOut' : motionCycle[idx % motionCycle.length];
+
+      let gridConfig = { mode: 'single', rows: 1, cols: 1, gap: 0 };
+      if (clip.role === 'gridOpener' && clip.gridSpec) {
+        const { rows, cols, stagger } = clip.gridSpec;
+        const totalCells = rows * cols;
+        const cellMedia = {};
+        for (let ci = 0; ci < totalCells; ci++) {
+          cellMedia[ci] = sorted[ci % sorted.length].url;
+        }
+        gridConfig = {
+          mode: 'matrix',
+          rows,
+          cols,
+          topologyPreset: rows === 3 && cols === 3 ? '3x3_hollywood' : rows === 2 && cols === 2 ? '2x2_quad' : 'split_editorial',
+          gap: 4,
+          outerMargin: 6,
+          cellRadius: 8,
+          borderWidth: 0,
+          borderColor: '#FFFFFF',
+          canvasBgColor: '#050608',
+          sequentialPlay: Boolean(style.gridOpener),
+          sequencePattern: style.gridOpener?.pattern || 'wave',
+          staggerDelay: stagger,
+          motionDuration: 0.38,
+          entranceFx: style.gridOpener?.entranceFx || 'punch_in',
+          dimInactiveSlots: false,
+          globalPushIn: Boolean(style.gridOpener?.globalPushIn ?? true),
+          globalPushSpeed: 6,
+          cellMedia
+        };
+      }
 
       nextClips[clip.id] = {
         ...clip,
@@ -595,367 +512,206 @@ export class BlockbusterDirectorEngine {
         duration: dur,
         trackId: 'V1',
         scaling: 'fill',
-        filterPreset: style.threeActFilm ? (clip.act === 'hook' ? 'tealAndOrange' : 'warmGrace') : 'tealAndOrange',
+        scale: 100,
+        positionX: 0,
+        positionY: 0,
+        opacity: 100,
+        gridConfig,
+        filterPreset: style.filmicVlog ? 'warmGrace' : 'tealAndOrange',
         lutMode: style.lutMode,
         filmGrain: style.filmGrain,
-        vignette: style.threeActFilm && (clip.act === 'climax' || clip.act === 'resolve') ? 55 : style.vignette,
-        filmic: style.threeActFilm
-          ? {
-              stock: clip.act === 'hook' ? 'arri_alexa' : 'kodak_portra',
-              lutMix: clip.act === 'hook' ? 70 : 88,
-              halationStrength: clip.act === 'climax' ? 35 : 15,
-              grainAmount: clip.act === 'hook' ? 8 : 18,
-              grainSize: 1.0
-            }
-          : undefined,
-        optics: style.threeActFilm
-          ? {
-              vignetteAmount: clip.act === 'climax' || clip.act === 'resolve' ? 55 : 22,
-              vignetteFeather: 65
-            }
-          : undefined,
-        color: style.threeActFilm
-          ? {
-              ...style.baseColor,
-              saturation: clip.act === 'hook' ? 114 : clip.act === 'build' ? 95 : 92,
-              temperature: clip.act === 'hook' ? 6300 : 5600
-            }
-          : {
-              ...style.baseColor,
-              saturation: clip.act === 'climax' ? style.baseColor.saturation + 12 : style.baseColor.saturation
-            },
-        keyframes,
-        transform: {
-          x: 0,
-          y: 0,
-          scale: 100,
-          rotate: 0,
-          borderRadius: 0
+        vignette: style.vignette,
+        filmic: {
+          stock: style.filmicVlog || style.threeActFilm ? 'kodak_portra' : 'arri_alexa',
+          lutMix: 72,
+          halationStrength: style.filmicVlog ? 22 : 12,
+          grainAmount: style.filmGrain,
+          grainSize: 1.0
         },
-        transition: clip.act === 'hook' ? 'filmBurn' : clip.act === 'climax' ? 'zoomBlur' : 'dissolveCross',
-        transitionDuration: 0.35
+        optics: {
+          vignetteAmount: style.vignette,
+          vignetteFeather: 68
+        },
+        color: { ...style.baseColor },
+        keyframes: CameraMotionChoreographer.generateMotionKeyframes(motionType, dur),
+        transform: { x: 0, y: 0, scale: 100, rotate: 0, borderRadius: 0 },
+        transition: transType,
+        transitionDuration: style.fastBeat ? 0.24 : 0.35
       };
 
       nextTracks['V1'].clipIds.push(clip.id);
       timeCursor += dur;
     });
 
-    onProgress(68, '4/6. OpenCap 키네틱 단어 팝업 타이포그래피 생성...');
+    onProgress(72, '3/4. 선택형 미니멀 타이틀 & 전환 사운드 FX 동기화...');
 
-    // 4-A. [THREE_ACT_MINISTRY_FILM] 1막 오프닝 순차 그리드 채우기 (다빈치 부록 4)
-    if (style.threeActFilm && orchestratedClips.length > 0) {
-      const firstId = orchestratedClips[0].id;
-      const isNine = orchestratedClips.length >= 6;
-      const rows = isNine ? 3 : 2;
-      const cols = isNine ? 3 : 2;
-      const totalCells = rows * cols;
-      const cellMedia = {};
-      for (let ci = 0; ci < totalCells; ci++) {
-        cellMedia[ci] = orchestratedClips[ci % orchestratedClips.length].url;
+    // ★ 자막은 사용자가 명시적으로 선택한 경우(sourceMode !== 'none' 또는 customHookTitle 입력)에만 초절제 스타일로 생성!
+    const wantedCustomTitle = String(customHookTitle || '').trim();
+    const shouldAddText = sourceMode !== 'none' || Boolean(wantedCustomTitle);
+
+    if (shouldAddText) {
+      const heroText = wantedCustomTitle || context.hookTitle;
+      if (heroText) {
+        const hookId = `reel_title_${ts}`;
+        const hookDur = Number(Math.min(2.4, Math.max(1.5, (orchestrated[0]?.duration || 2.2) - 0.1)).toFixed(2));
+        nextClips[hookId] = {
+          id: hookId,
+          type: 'text',
+          content: heroText,
+          start: 0.15,
+          duration: hookDur,
+          trackId: 'T2',
+          style: {
+            fontSize: 18,
+            preset: 'magazine-serif',
+            badgeText: context.subSlug || '',
+            bottomCaption: context.badgeText || '',
+            fontFamily: 'MaruBuri, serif',
+            color: '#FFFDF8',
+            strokeWidth: 0,
+            align: 'center',
+            lineHeight: 1.25
+          },
+          transform: { x: 0, y: 0, scale: 100, rotate: 0 },
+          opacity: 100,
+          animation: 'softRise',
+          animationOut: 'fade'
+        };
+        nextTracks['T2'].clipIds.push(hookId);
       }
-      nextClips[firstId] = {
-        ...nextClips[firstId],
-        gridConfig: {
-          mode: 'matrix',
-          rows,
-          cols,
-          topologyPreset: isNine ? '3x3_hollywood' : '2x2_quad',
-          gap: 4,
-          outerMargin: 6,
-          cellRadius: 6,
-          borderWidth: 1,
-          borderColor: '#FFFFFF',
-          canvasBgColor: '#050507',
-          sequentialPlay: true,
-          sequencePattern: 'wave',
-          staggerDelay: isNine ? 0.12 : 0.18,
-          motionDuration: 0.4,
-          entranceFx: 'punch_in',
-          dimInactiveSlots: false,
-          globalPushIn: true,
-          globalPushSpeed: 5,
-          cellMedia
+
+      if (sourceMode !== 'none' && sourceMode !== 'custom') {
+        let captionBody = context.narrativeBody || '';
+        const qTarget = scriptureQuery?.trim() || context.scriptureQuery;
+        if (!captionBody && qTarget) {
+          try {
+            const fetched = await checkAndFetchScripture(qTarget, { formatReels: false });
+            if (fetched) captionBody = fetched;
+          } catch (_) {}
         }
-      };
-    }
 
-    // 4-B. [SPLIT_EDITORIAL_4] 4분할 스플릿 스크린 오프너 자동 구성
-    if (style.splitOpener && orchestratedClips.length > 0) {
-      const firstId = orchestratedClips[0].id;
-      const cols = Math.min(4, Math.max(2, orchestratedClips.length));
-      const cellMedia = {};
-      for (let ci = 0; ci < cols; ci++) {
-        cellMedia[ci] = orchestratedClips[ci % orchestratedClips.length].url;
-      }
-      nextClips[firstId] = {
-        ...nextClips[firstId],
-        gridConfig: {
-          mode: 'matrix',
-          rows: 1,
-          cols,
-          gap: 3,
-          outerMargin: 0,
-          cellRadius: 0,
-          borderWidth: 0,
-          canvasBgColor: '#050507',
-          cellMedia
+        const cleanedBody = String(captionBody || '')
+          .replace(/\[[^\]]+\]/g, ' ')
+          .replace(/\d+절\.?/g, ' ')
+          .replace(/["“”\n]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        if (cleanedBody) {
+          // 1줄 최대 18자 미니멀 청킹 (절대 화면을 덮지 않음!)
+          const words = cleanedBody.split(' ').filter(Boolean);
+          const chunks = [];
+          let cur = '';
+          for (const w of words) {
+            if ((cur + ' ' + w).trim().length <= 18) cur = (cur + ' ' + w).trim();
+            else {
+              if (cur) chunks.push(cur);
+              cur = w;
+            }
+          }
+          if (cur) chunks.push(cur);
+
+          const startOffset = heroText ? 2.4 : 0.4;
+          const avail = Math.max(1.5, timeCursor - startOffset - 0.2);
+          const capped = chunks.slice(0, Math.max(1, Math.min(4, Math.floor(avail / 1.8))));
+          const segDur = Number((avail / Math.max(1, capped.length)).toFixed(2));
+          let subCur = startOffset;
+
+          capped.forEach((chunkText, cIdx) => {
+            const cId = `reel_sub_${ts}_${cIdx}`;
+            const dur = Number(Math.max(1.0, segDur).toFixed(2));
+            nextClips[cId] = {
+              id: cId,
+              type: 'text',
+              content: chunkText,
+              start: Number(subCur.toFixed(2)),
+              duration: dur,
+              trackId: 'T1',
+              _wordTokens: OpenCapReelsEngine.generateWordTokensFromSentence(chunkText, subCur, dur),
+              style: {
+                fontSize: 14.5,
+                preset: 'frosted-pill',
+                fontFamily: 'Pretendard, sans-serif',
+                color: '#FFFFFF',
+                strokeWidth: 0,
+                align: 'center',
+                lineHeight: 1.35
+              },
+              transform: { x: 0, y: 155, scale: 100, rotate: 0 },
+              opacity: 100,
+              animation: 'fade',
+              animationOut: 'fade'
+            };
+            nextTracks['T1'].clipIds.push(cId);
+            subCur += dur;
+          });
         }
-      };
-    }
-
-    // 5. T2: 오프닝 킬러 타이틀 (Write-On 대형 에디토리얼 타이틀)
-    const hookId = `hero_hook_${Date.now()}`;
-    const hookDur = Math.min(2.4, Math.max(1.8, (orchestratedClips[0]?.duration || 2.2) - 0.1));
-    nextClips[hookId] = {
-      id: hookId,
-      type: 'text',
-      content: `${finalHookTitle}`,
-      start: 0.1,
-      duration: Number(hookDur.toFixed(2)),
-      trackId: 'T2',
-      style: {
-        fontSize: style.splitOpener ? 30 : style.threeActFilm ? 28 : 24,
-        preset: style.splitOpener ? 'editorial-split' : style.threeActFilm ? 'magazine-serif' : 'standard',
-        badgeText: finalSubSlug,
-        topLeftLabel: 'GIMPO · KOREA',
-        topRightLabel: 'HAESUNG',
-        bottomCaption: context.badgeText,
-        fontFamily: style.splitOpener ? 'Montserrat, sans-serif' : 'MaruBuri, serif',
-        color: style.splitOpener ? '#FACC15' : '#FFFDF8',
-        strokeColor: '#000000',
-        strokeWidth: style.splitOpener || style.threeActFilm ? 0 : 3,
-        align: 'center',
-        lineHeight: 1.15
-      },
-      transform: { x: 0, y: style.splitOpener ? -60 : style.threeActFilm ? 0 : -150, scale: 100, rotate: 0 },
-      opacity: 100,
-      animation: style.threeActFilm ? 'popSpring' : 'popIn',
-      animationOut: 'fade'
-    };
-    nextTracks['T2'].clipIds.push(hookId);
-
-    // 6. T1: 긴 본문 화면 가림 원천 차단 — 1~2줄(최대 26자) 단위 자동 청킹 & 컷 싱크 분할 자막
-    let finalScriptureText = context.narrativeBody || '';
-    try {
-      const fetched = await checkAndFetchScripture(rawScriptureTarget, { formatReels: false });
-      if (fetched) finalScriptureText = fetched;
-    } catch (_) {
-      finalScriptureText = context.narrativeBody || '';
-    }
-
-    // [예레미야애가 3:55-66] 라벨 추출 + 긴 본문을 짧은 숏폼 자막 청크(최대 26자)로 분할
-    const refMatch = String(finalScriptureText).match(/\[([^\]]+)\]/);
-    const refBadge = refMatch ? refMatch[1] : context.badgeText;
-    const cleanedBody = String(finalScriptureText)
-      .replace(/\[[^\]]+\]/g, ' ')
-      .replace(/\d+절\.?/g, ' ')
-      .replace(/["“”\n]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    const words = cleanedBody.split(' ').filter(Boolean);
-    const chunks = [];
-    let curChunk = '';
-    for (const w of words) {
-      if ((curChunk + ' ' + w).trim().length <= 24) {
-        curChunk = (curChunk + ' ' + w).trim();
-      } else {
-        if (curChunk) chunks.push(curChunk);
-        curChunk = w;
       }
     }
-    if (curChunk) chunks.push(curChunk);
 
-    const availableSpan = Math.max(2.0, timeCursor - (hookDur + 0.2));
-    const maxChunks = Math.max(1, Math.min(chunks.length, Math.floor(availableSpan / 1.45)));
-    const activeChunks = chunks.slice(0, maxChunks);
-    const chunkDur = Number((availableSpan / Math.max(1, activeChunks.length)).toFixed(2));
-    let subCursor = Number((hookDur + 0.15).toFixed(2));
+    // 4. 절제된 전환 SFX (옵션 ON 시)
+    if (includeSfx && orchestrated.length >= 2) {
+      const whooshUrl = ReelsSfxSynthesizer.createCinematicWhoosh();
+      const impactUrl = ReelsSfxSynthesizer.createSoftSubImpact();
+      const firstCutTime = nextClips[orchestrated[1].id]?.start || 2.0;
 
-    activeChunks.forEach((chunkText, cIdx) => {
-      const cId = `kinetic_sub_${Date.now()}_${cIdx}`;
-      const cEnd = cIdx === activeChunks.length - 1 ? Math.max(subCursor + 0.8, timeCursor - 0.1) : subCursor + chunkDur;
-      const dur = Number(Math.max(0.8, cEnd - subCursor).toFixed(2));
-      const wordTokens = OpenCapReelsEngine.generateWordTokensFromSentence(chunkText, subCursor, dur);
+      if (whooshUrl && firstCutTime >= 0.4) {
+        const wId = `sfx_whoosh_${ts}`;
+        nextClips[wId] = {
+          id: wId,
+          type: 'audio',
+          name: 'Transition Whoosh',
+          url: whooshUrl,
+          start: Number(Math.max(0, firstCutTime - 0.28).toFixed(2)),
+          duration: 0.5,
+          volume: 65,
+          trackId: 'A3'
+        };
+        nextTracks['A3'].clipIds.push(wId);
+      }
 
-      nextClips[cId] = {
-        id: cId,
-        type: 'text',
-        content: chunkText,
-        start: Number(subCursor.toFixed(2)),
-        duration: dur,
-        trackId: 'T1',
-        _wordTokens: wordTokens,
-        style: {
-          fontSize: style.splitOpener ? 22 : 20,
-          preset: stylePreset === 'VIRAL_REELS_PRO' ? 'hormozi' : 'sermon-badge',
-          badgeText: refBadge,
-          fontFamily: 'MaruBuri, serif',
-          color: '#FFFFFF',
-          align: 'center',
-          lineHeight: 1.35
-        },
-        transform: { x: 0, y: 150, scale: 100, rotate: 0 },
-        opacity: 100,
-        animation: 'slideUp'
-      };
-      nextTracks['T1'].clipIds.push(cId);
-      subCursor += dur;
-    });
-
-    // 6-B. [THREE_ACT_MINISTRY_FILM] 3막 아웃트로 부드러운 라이즈인 (다빈치 부록 3 STEP E)
-    if (style.threeActFilm && timeCursor >= 5.0) {
-      const outroDur = Math.min(2.8, Math.max(1.8, timeCursor * 0.24));
-      const outroStart = Number(Math.max(hookDur + 0.5, timeCursor - outroDur).toFixed(2));
-      const outroId = `outro_rise_${Date.now()}`;
-      nextClips[outroId] = {
-        id: outroId,
-        type: 'text',
-        content: context.actionProclamation || '이제는, 삶의 예배로',
-        start: outroStart,
-        duration: Number(outroDur.toFixed(2)),
-        trackId: 'T2',
-        style: {
-          fontSize: 22,
-          preset: 'standard',
-          fontFamily: 'MaruBuri, serif',
-          color: '#FFFDF8',
-          strokeWidth: 0,
-          backgroundColor: 'transparent',
-          shadowBlur: 16,
-          shadowOffsetY: 3,
-          shadowColor: 'rgba(0,0,0,0.9)',
-          align: 'center',
-          lineHeight: 1.4
-        },
-        transform: { x: 0, y: 120, scale: 100, rotate: 0 },
-        opacity: 100,
-        animation: 'softRise',
-        animationDuration: 0.85,
-        animationOut: 'fade'
-      };
-      nextTracks['T2'].clipIds.push(outroId);
+      if (impactUrl && orchestrated.length >= 3) {
+        const midIdx = Math.floor(orchestrated.length / 2);
+        const midStart = nextClips[orchestrated[midIdx].id]?.start || firstCutTime;
+        const iId = `sfx_impact_${ts}`;
+        nextClips[iId] = {
+          id: iId,
+          type: 'audio',
+          name: 'Soft Sub Impact',
+          url: impactUrl,
+          start: Number(midStart.toFixed(2)),
+          duration: 1.1,
+          volume: 72,
+          trackId: 'A3'
+        };
+        nextTracks['A3'].clipIds.push(iId);
+      }
     }
 
-    onProgress(84, '5/6. 48kHz 물리 사운드 합성 (Braam / 808 Sub-Drop / Whoosh)...');
+    onProgress(95, '4/4. 타임라인 커밋 및 0초 프리뷰 재생...');
 
-    // 7. A3: 물리 합성 사운드 FX 레이어링
-    const braamUrl = HollywoodAcousticSynthesizer.createHollywoodBraam();
-    const subDropUrl = HollywoodAcousticSynthesizer.createSubDropBoom();
-    const whooshUrl = HollywoodAcousticSynthesizer.createCinematicWhoosh();
-    const riserUrl = HollywoodAcousticSynthesizer.createTensionRiser();
-
-    const typingUrl = style.splitOpener ? HollywoodAcousticSynthesizer.createKeyboardTyping(hookDur) : '';
-    if (typingUrl) {
-      const typingId = `sfx_typing_${Date.now()}`;
-      nextClips[typingId] = {
-        id: typingId,
-        type: 'audio',
-        name: 'Keyboard Typing SFX',
-        url: typingUrl,
-        start: 0.1,
-        duration: hookDur,
-        volume: 85,
-        trackId: 'A3'
-      };
-      nextTracks['A3'].clipIds.push(typingId);
-    }
-
-    // 훅 시작점: Braam 브라스 작렬
-    if (braamUrl && !style.splitOpener) {
-      const braamId = `sfx_braam_${Date.now()}`;
-      nextClips[braamId] = {
-        id: braamId,
-        type: 'audio',
-        name: '📯 Hollywood BRAAM Horn',
-        url: braamUrl,
-        start: 0,
-        duration: 2.2,
-        volume: 95,
-        trackId: 'A3'
-      };
-      nextTracks['A3'].clipIds.push(braamId);
-    }
-
-    // 훅 -> 빌드업 전환점: Whoosh
-    if (whooshUrl) {
-      const whooshId = `sfx_whoosh_0_${Date.now()}`;
-      nextClips[whooshId] = {
-        id: whooshId,
-        type: 'audio',
-        name: '💨 Cinema Whoosh Air',
-        url: whooshUrl,
-        start: 1.9,
-        duration: 0.65,
-        volume: 80,
-        trackId: 'A3'
-      };
-      nextTracks['A3'].clipIds.push(whooshId);
-    }
-
-    // 클라이맥스 직전: Riser
-    const climaxStart = orchestratedClips.find(c => c.act === 'climax')?.duration 
-      ? (nextClips[orchestratedClips.find(c => c.act === 'climax').id]?.start || 5.0) 
-      : 5.0;
-
-    if (riserUrl && climaxStart >= 2.0) {
-      const riserId = `sfx_riser_${Date.now()}`;
-      nextClips[riserId] = {
-        id: riserId,
-        type: 'audio',
-        name: '📈 Tension Orchestral Riser',
-        url: riserUrl,
-        start: Math.max(0, climaxStart - 2.0),
-        duration: 2.0,
-        volume: 85,
-        trackId: 'A3'
-      };
-      nextTracks['A3'].clipIds.push(riserId);
-    }
-
-    // 클라이맥스 시작점: 808 Sub-Drop 폭발
-    if (subDropUrl) {
-      const subDropId = `sfx_subdrop_${Date.now()}`;
-      nextClips[subDropId] = {
-        id: subDropId,
-        type: 'audio',
-        name: '💥 808 Sub-Drop Impact',
-        url: subDropUrl,
-        start: climaxStart,
-        duration: 1.6,
-        volume: 98,
-        trackId: 'A3'
-      };
-      nextTracks['A3'].clipIds.push(subDropId);
-    }
-
-    onProgress(96, '6/6. Fairlight 안티-펌핑 오디오 더킹 DSP 가동 & 상영...');
-
-    // 8. Fairlight 스마트 사이드체인 더킹 설정
     if (typeof audioDSP?.setDucking === 'function') {
       audioDSP.setDucking(true, 'A2', style.bgmDuckingDb);
     }
 
-    // 9. NLE 스토어에 원자적 업데이트 반영 & 0초 자동 상영
     useNLEStore.setState({
       entities: {
         ...store.entities,
         tracks: nextTracks,
         clips: nextClips
       },
-      projectDuration: Math.max(4.0, Number(timeCursor.toFixed(1))),
+      projectDuration: Math.max(3.5, Number(timeCursor.toFixed(1))),
       playhead: 0,
       isPlaying: true
     });
 
-    onProgress(100, `✨ [${context.badgeText}: ${finalHookTitle}] 블록버스터 릴스 완성!`);
-
+    onProgress(100, `[${style.name}] 릴스 시퀀스 완성!`);
     return {
       totalDuration: timeCursor,
-      clipsCount: orchestratedClips.length,
+      clipsCount: orchestrated.length,
       style: style.name,
-      badge: context.badgeText,
-      hook: finalHookTitle
+      badge: style.name,
+      hook: wantedCustomTitle || ''
     };
   }
 }

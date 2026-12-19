@@ -131,6 +131,7 @@ const DEFAULT_ALERT_PRESETS = [
 ];
 const BROADCAST_NAME = 'haesung_worship_live_bc_v4';
 const REALTIME_CHANNEL = 'haesung_worship_live_rt_v4';
+const NEXTGEN_RT_CHANNEL = 'haesung_nextgen_rt_v1';
 
 const JUBO_DATA_KEY = 'haesung_jubo_studio_v1';
 const INVITE_DATA_KEY = 'haesung_mobile_invite_cfg_v1_christmas';
@@ -2933,6 +2934,8 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
     },
     [cues, isDucking, karaokeAuto, mediaPlaying, videoPlaying, pptAudioRelay, buildNetworkSafeLiveState]
   );
+  const broadcastLiveStateRef = useRef(broadcastLiveState);
+  broadcastLiveStateRef.current = broadcastLiveState;
 
   useEffect(() => {
     if (activeMode !== 'console') return;
@@ -3546,6 +3549,37 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
             setInspectorTab('media');
             notify(`[뮤직 스튜디오] ${msg.title || '자체 제작 BGM'} 수신 및 장착 완료!`);
           } catch (_) {}
+        } else if (msg.type === 'PARENT_CALL_ALERT' && msg.payload) {
+          const nextAlert = {
+            active: Boolean(msg.payload.active),
+            text: String(msg.payload.text || ''),
+            speed: Number(msg.payload.speed) || 13
+          };
+          if (activeMode === 'console') {
+            setAlertText(nextAlert.text);
+            broadcastLiveStateRef.current?.({ ...liveStateRef.current, alert: nextAlert });
+            notify(nextAlert.active ? `보호자 호출 송출: ${nextAlert.text}` : '보호자 호출 배너 해제됨');
+          } else {
+            setLiveState((prev) => ({ ...prev, alert: nextAlert }));
+          }
+        } else if (msg.type === 'PUSH_INTERACTIVE_SLIDE' && msg.payload?.slide) {
+          const { slide: iSlide, style: iStyle } = msg.payload;
+          if (activeMode === 'console') {
+            broadcastLiveStateRef.current?.({
+              ...liveStateRef.current,
+              mode: 'normal',
+              slide: iSlide,
+              style: { ...(liveStateRef.current?.style || {}), ...(iStyle || {}) }
+            });
+            notify(`교회학교 인터랙티브 화면 송출: ${iSlide.header || iSlide.text}`);
+          } else {
+            setLiveState((prev) => ({
+              ...prev,
+              mode: 'normal',
+              slide: iSlide,
+              style: { ...(prev?.style || {}), ...(iStyle || {}) }
+            }));
+          }
         } else if (msg.type === 'PPT_RTC_REQUEST' && activeMode === 'console' && msg.peerId) {
           startConsoleOfferForPeer(msg.peerId);
         } else if (msg.type === 'PPT_RTC_ANSWER' && activeMode === 'console' && msg.peerId && msg.sdp) {
@@ -3686,6 +3720,48 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       rtRef.current = ch;
     }
 
+    let nextGenCh = null;
+    if (supabase) {
+      nextGenCh = supabase
+        .channel(NEXTGEN_RT_CHANNEL)
+        .on('broadcast', { event: 'parent_call_alert' }, ({ payload }) => {
+          if (!payload) return;
+          const nextAlert = {
+            active: Boolean(payload.active),
+            text: String(payload.text || ''),
+            speed: Number(payload.speed) || 13
+          };
+          if (activeMode === 'console') {
+            setAlertText(nextAlert.text);
+            broadcastLiveStateRef.current?.({ ...liveStateRef.current, alert: nextAlert });
+            notify(nextAlert.active ? `보호자 호출 송출: ${nextAlert.text}` : '보호자 호출 배너 해제됨');
+          } else {
+            setLiveState((prev) => ({ ...prev, alert: nextAlert }));
+          }
+        })
+        .on('broadcast', { event: 'push_interactive_slide' }, ({ payload }) => {
+          if (!payload?.slide) return;
+          const { slide: iSlide, style: iStyle } = payload;
+          if (activeMode === 'console') {
+            broadcastLiveStateRef.current?.({
+              ...liveStateRef.current,
+              mode: 'normal',
+              slide: iSlide,
+              style: { ...(liveStateRef.current?.style || {}), ...(iStyle || {}) }
+            });
+            notify(`교회학교 인터랙티브 화면 송출: ${iSlide.header || iSlide.text}`);
+          } else {
+            setLiveState((prev) => ({
+              ...prev,
+              mode: 'normal',
+              slide: iSlide,
+              style: { ...(prev?.style || {}), ...(iStyle || {}) }
+            }));
+          }
+        })
+        .subscribe();
+    }
+
     const handleVisibilityOrOnline = () => {
       if (document.visibilityState && document.visibilityState !== 'visible') return;
       if (activeMode === 'remote') {
@@ -3756,6 +3832,9 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       if (ch && supabase) {
         if (rtRef.current === ch) rtRef.current = null;
         supabase.removeChannel(ch);
+      }
+      if (nextGenCh && supabase) {
+        try { supabase.removeChannel(nextGenCh); } catch (_) {}
       }
     };
   }, [activeMode, accountChannel, rtReconnectKey, notify, triggerRealtimeReconnect, buildNetworkSafeLiveState]);

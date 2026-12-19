@@ -905,45 +905,62 @@ export default function Sermon({
 
   const activeTitleStr = safeDay.sermonTitle || globalSharedQt?.[date]?.sermonData?.title || '';
   const isSuperAdmin = authUser?.name === '정신동';
+  const syncTimerRef = useRef(null);
+  const lastLocalChangeTsRef = useRef(0);
+
   const syncSharedSermon = useCallback((patch = {}, forceAllUsers = false) => {
     if (!handleUpdateSharedQt) return;
     if (!isSuperAdmin && !forceAllUsers) return;
     const prevShared = globalSharedQt?.[date]?.sermonData || {};
     const prevPoster = globalSharedQt?.[date]?.sermonPoster || {};
-    const rawQuestions = patch.applyQuestions ?? safeDay.applyQuestions ?? prevPoster.questions ?? prevShared.applyQuestions ?? [];
+    const rawQuestions = patch.applyQuestions ?? safeDay.applyQuestions ?? prevPoster.questions ?? [];
     const cleanQuestions = Array.isArray(rawQuestions)
       ? rawQuestions.map((q) => String(q || '').trim()).filter(Boolean)
       : [];
 
-    const nextData = {
-      sermon: patch.sermon ?? safeDay.sermonVideoUrl ?? prevShared.sermon ?? '',
-      title: patch.title ?? safeDay.sermonTitle ?? prevShared.title ?? '',
-      preacher: patch.preacher ?? safeDay.sermonPreacher ?? prevShared.preacher ?? '',
-      reference: patch.reference ?? safeDay.sermonReference ?? prevShared.reference ?? '',
-      conviction: patch.conviction ?? safeDay.sermonConviction ?? prevShared.conviction ?? '',
-      applyQuestions: cleanQuestions
-    };
-    handleUpdateSharedQt(date, 'sermonData', nextData);
-    if (nextData.sermon) handleUpdateSharedQt(date, 'sermon', nextData.sermon);
+    const nextTitle = patch.title ?? safeDay.sermonTitle ?? prevPoster.title ?? prevShared.title ?? '';
+    const nextPreacher = patch.preacher ?? safeDay.sermonPreacher ?? prevPoster.preacher ?? prevShared.preacher ?? '';
+    const nextRef = patch.reference ?? safeDay.sermonReference ?? prevPoster.reference ?? prevShared.reference ?? '';
+    const nextConv = patch.conviction ?? safeDay.sermonConviction ?? prevPoster.theme ?? prevShared.conviction ?? '';
+    const nextSermonUrl = patch.sermon ?? safeDay.sermonVideoUrl ?? prevShared.sermon ?? '';
+    const nowIso = new Date().toISOString();
 
-    // 적용질문 포스터 공유 객체에도 날짜·제목·본문·주제·질문 실시간 자동 동기화
+    // 단일 atomic sermonPoster upsert (레이스 컨디션 0%)
     handleUpdateSharedQt(date, 'sermonPoster', {
       ...prevPoster,
       date,
-      title: nextData.title,
-      reference: nextData.reference,
-      preacher: nextData.preacher,
-      theme: nextData.conviction || safeDay.sermonPoint1 || prevPoster.theme || '',
+      title: String(nextTitle).trim(),
+      reference: String(nextRef).trim(),
+      preacher: String(nextPreacher).trim(),
+      theme: String(nextConv || safeDay.sermonPoint1 || '').trim(),
       questions: cleanQuestions,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
       updatedBy: authUser?.name || prevPoster.updatedBy || '관리자'
     });
+
+    if (patch.sermon && nextSermonUrl) {
+      setTimeout(() => handleUpdateSharedQt(date, 'sermon', nextSermonUrl), 120);
+    }
   }, [isSuperAdmin, handleUpdateSharedQt, globalSharedQt, date, safeDay, authUser?.name]);
 
-  // ★ 공유된 적용질문/설교 메타데이터(globalSharedQt[date])가 있으면 내 예배노트 빈 필드에 자동 동기화 (내 답변 applyAnswers는 절대 훼손 X)
+  // ★ 입력 즉시 500ms 디바운스 실시간 클라우드 동기화 (blur 안 해도 포스터·전 교인에 바로 반영!)
+  const scheduleRealtimePosterSync = useCallback((overridePatch = {}) => {
+    lastLocalChangeTsRef.current = Date.now();
+    if (!isSuperAdmin || !handleUpdateSharedQt) return;
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      syncSharedSermon(overridePatch);
+    }, 500);
+  }, [isSuperAdmin, handleUpdateSharedQt, syncSharedSermon]);
+
+  useEffect(() => () => { if (syncTimerRef.current) clearTimeout(syncTimerRef.current); }, []);
+
+  // ★ 공유된 적용질문/설교 메타(globalSharedQt[date].sermonPoster)가 새로 갱신되면 내 예배노트에 실시간 자동 동기화 (개인 답변 applyAnswers 100% 보존!)
   const lastAutoHydratedSigRef = useRef('');
   useEffect(() => {
     if (!updateDay) return;
+    if (Date.now() - lastLocalChangeTsRef.current < 1500) return;
+
     const sp = globalSharedQt?.[date]?.sermonPoster || {};
     const sd = globalSharedQt?.[date]?.sermonData || {};
     const sharedQs = Array.isArray(sp.questions) && sp.questions.length > 0
@@ -955,26 +972,40 @@ export default function Sermon({
     const sharedRef = String(sp.reference || sd.reference || '').trim();
     const sharedPreacher = String(sp.preacher || sd.preacher || '').trim();
     const sharedTheme = String(sp.theme || sd.conviction || '').trim();
+    const sharedUpdatedAt = String(sp.updatedAt || '');
 
-    const sig = `${date}::${sharedTitle}::${sharedRef}::${sharedTheme}::${sharedQs.join('|')}`;
+    const sig = `${date}::${sharedUpdatedAt}::${sharedTitle}::${sharedRef}::${sharedTheme}::${sharedQs.join('|')}`;
     if (!sharedTitle && !sharedRef && !sharedTheme && sharedQs.length === 0) return;
     if (lastAutoHydratedSigRef.current === sig) return;
 
     const localQs = Array.isArray(safeDay.applyQuestions)
       ? safeDay.applyQuestions.map((q) => String(q || '').trim()).filter(Boolean)
       : [];
+    const isSharedNewer = Boolean(sharedUpdatedAt && (!safeDay.posterSyncedAt || sharedUpdatedAt > safeDay.posterSyncedAt));
+
     const patch = {};
-    if (localQs.length === 0 && sharedQs.length > 0) patch.applyQuestions = sharedQs;
-    if (!String(safeDay.sermonTitle || '').trim() && sharedTitle) patch.sermonTitle = sharedTitle;
-    if (!String(safeDay.sermonReference || '').trim() && sharedRef) patch.sermonReference = sharedRef;
-    if (!String(safeDay.sermonPreacher || '').trim() && sharedPreacher) patch.sermonPreacher = sharedPreacher;
-    if (!String(safeDay.sermonConviction || '').trim() && sharedTheme) patch.sermonConviction = sharedTheme;
+    if ((localQs.length === 0 || isSharedNewer) && sharedQs.length > 0 && localQs.join('|') !== sharedQs.join('|')) {
+      patch.applyQuestions = sharedQs;
+    }
+    if ((!String(safeDay.sermonTitle || '').trim() || isSharedNewer) && sharedTitle && safeDay.sermonTitle !== sharedTitle) {
+      patch.sermonTitle = sharedTitle;
+    }
+    if ((!String(safeDay.sermonReference || '').trim() || isSharedNewer) && sharedRef && safeDay.sermonReference !== sharedRef) {
+      patch.sermonReference = sharedRef;
+    }
+    if ((!String(safeDay.sermonPreacher || '').trim() || isSharedNewer) && sharedPreacher && safeDay.sermonPreacher !== sharedPreacher) {
+      patch.sermonPreacher = sharedPreacher;
+    }
+    if ((!String(safeDay.sermonConviction || '').trim() || isSharedNewer) && sharedTheme && safeDay.sermonConviction !== sharedTheme) {
+      patch.sermonConviction = sharedTheme;
+    }
 
     lastAutoHydratedSigRef.current = sig;
     if (Object.keys(patch).length > 0) {
+      patch.posterSyncedAt = sharedUpdatedAt || new Date().toISOString();
       updateDay(patch);
     }
-  }, [date, globalSharedQt, safeDay.applyQuestions, safeDay.sermonTitle, safeDay.sermonReference, safeDay.sermonPreacher, safeDay.sermonConviction, updateDay]);
+  }, [date, globalSharedQt, safeDay.applyQuestions, safeDay.sermonTitle, safeDay.sermonReference, safeDay.sermonPreacher, safeDay.sermonConviction, safeDay.posterSyncedAt, updateDay]);
   const localScriptureData = useMemo(() => getLocalScriptureVerses(activeReferenceStr, krv4TxtDb), [activeReferenceStr, krv4TxtDb]);
   const finderScriptureData = useMemo(
     () => getLocalScriptureVerses(finderRefInput || (finderPurpose === 'main' ? activeReferenceStr : ''), krv4TxtDb),
@@ -1945,8 +1976,9 @@ export default function Sermon({
         }
         .sermon-root input::placeholder,
         .sermon-root textarea::placeholder {
-          color: ${isDark ? '#94A3B8' : '#64748B'} !important;
-          -webkit-text-fill-color: ${isDark ? '#94A3B8' : '#64748B'} !important;
+          color: ${isDark ? '#64748B' : '#94A3B8'} !important;
+          -webkit-text-fill-color: ${isDark ? '#64748B' : '#94A3B8'} !important;
+          font-weight: 400 !important;
         }
         .sermon-rich-scope [contenteditable="true"] {
           background-color: ${isDark ? '#171A21' : '#FFFFFF'} !important;
@@ -2427,7 +2459,7 @@ export default function Sermon({
                       type="text"
                       value={activeTitleStr}
                       onBlur={(e) => syncSharedSermon({ title: e.target.value.trim() })}
-                      onChange={(e) => updateDay({ sermonTitle: e.target.value })}
+                      onChange={(e) => { updateDay({ sermonTitle: e.target.value, posterSyncedAt: new Date().toISOString() }); scheduleRealtimePosterSync({ title: e.target.value }); }}
                       onPointerDown={(e) => e.stopPropagation()}
                       className={`w-full px-3.5 py-2.5 rounded-xl text-[15px] font-bold outline-none ${subSurfaceBg} ${textMain}`}
                       placeholder="설교 제목을 입력하세요 (영상 상단 좌측에 자동 표시됩니다)"
@@ -2441,7 +2473,7 @@ export default function Sermon({
                         type="text"
                         value={safeDay.sermonPreacher || globalSharedQt?.[date]?.sermonData?.preacher || ''}
                         onBlur={(e) => syncSharedSermon({ preacher: e.target.value.trim() })}
-                        onChange={(e) => updateDay({ sermonPreacher: e.target.value })}
+                        onChange={(e) => { updateDay({ sermonPreacher: e.target.value, posterSyncedAt: new Date().toISOString() }); scheduleRealtimePosterSync({ preacher: e.target.value }); }}
                         onPointerDown={(e) => e.stopPropagation()}
                         className={`w-full px-3.5 py-2.5 rounded-xl text-[14px] font-medium outline-none ${subSurfaceBg} ${textMain}`}
                         placeholder="예: 담임목사"
@@ -2456,7 +2488,8 @@ export default function Sermon({
                           onBlur={(e) => syncSharedSermon({ reference: e.target.value.trim() })}
                           onChange={(e) => {
                             setCustomRefQuery(e.target.value);
-                            updateDay && updateDay({ sermonReference: e.target.value });
+                            updateDay && updateDay({ sermonReference: e.target.value, posterSyncedAt: new Date().toISOString() });
+                            scheduleRealtimePosterSync({ reference: e.target.value });
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
@@ -2552,7 +2585,7 @@ export default function Sermon({
                       type="text"
                       value={safeDay.sermonConviction || ''}
                       onBlur={(e) => syncSharedSermon({ conviction: e.target.value.trim() })}
-                      onChange={(e) => updateDay && updateDay({ sermonConviction: e.target.value })}
+                      onChange={(e) => { updateDay && updateDay({ sermonConviction: e.target.value, posterSyncedAt: new Date().toISOString() }); scheduleRealtimePosterSync({ conviction: e.target.value }); }}
                       onKeyDown={(e) => handleSpacebarVerseAutoCompleteOnInput(e, 'sermonConviction', safeDay.sermonConviction || '')}
                       placeholder="설교 중 가장 중심이 되는 핵심 문장을 기록하세요 (예: 요3:16 + 스페이스바)"
                       className={`w-full px-3.5 py-2.5 rounded-xl text-[14.5px] font-medium outline-none ${subSurfaceBg} ${textMain}`}
@@ -2611,96 +2644,130 @@ export default function Sermon({
                   )}
                 </section>
 
-                {/* 3. 설교 적용 질문 */}
+                {/* 3. 설교 적용 질문 — 콤팩트 에디토리얼 & 포스터 실시간 연동 */}
                 <section
                   onPointerDown={(e) => e.stopPropagation()}
-                  className={`${surfaceBg} rounded-2xl border ${borderClass} p-4 sm:p-5 space-y-3.5 ignore-draw`}
+                  className={`${surfaceBg} rounded-2xl border ${borderClass} overflow-hidden ignore-draw`}
                 >
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className={`text-[16px] font-bold ${textMain}`}>설교 적용 질문 &amp; 목장 나눔</span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleDirectTabCapture}
-                        className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${amberPillClass}`}
-                      >
-                        + 영상 적용질문 캡처
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsPosterModalOpen(true)}
-                        className="px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer bg-[#0B2447] text-white flex items-center gap-1"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-[#FACC15]" />
-                        <span>적용질문 포스터</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const cur = getArr ? [...getArr(safeDay.applyQuestions)] : [];
-                          updateDay && updateDay({ applyQuestions: [...cur, ''] });
-                        }}
-                        className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${sagePillClass}`}
-                      >
-                        + 질문 추가
-                      </button>
-                    </div>
-                  </div>
+                  {(() => {
+                    const rawQs = getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions;
+                    const listQs = Array.isArray(rawQs) && rawQs.length > 0 ? rawQs : [''];
+                    const filledCount = listQs.filter((x) => String(x || '').trim()).length;
+                    return (
+                      <>
+                        {/* 상단 슬림 헤더 */}
+                        <div className={`px-4 py-2.5 border-b ${borderClass} flex items-center justify-between flex-wrap gap-2`}>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className={`text-[14.5px] font-black tracking-tight ${textMain}`}>적용 질문 &amp; 목장 나눔</span>
+                            <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-mono font-bold ${
+                              filledCount > 0 ? sagePillClass : `${subSurfaceBg} ${textSub}`
+                            }`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${filledCount > 0 ? 'bg-[#0D9488]' : 'bg-slate-400'}`} />
+                              {filledCount}개 연동
+                            </span>
+                          </div>
 
-                  <div className={`divide-y ${dividerClass}`}>
-                    {((getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions) || ['']).map((qText, qIdx) => (
-                      <div key={qIdx} className="py-3 first:pt-0 last:pb-0 space-y-2">
-                        <div className="flex items-center gap-2">
-                          <span className={`px-2 py-0.5 rounded-md text-[12px] font-bold shrink-0 ${sagePillClass}`}>Q{qIdx + 1}</span>
-                          <input
-                            type="text"
-                            value={qText || ''}
-                            onBlur={() => {
-                              const curQ = (getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions) || [];
-                              syncSharedSermon({ applyQuestions: curQ });
-                            }}
-                            onChange={(e) => {
-                              const nextQ = [...((getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions) || [''])];
-                              nextQ[qIdx] = e.target.value;
-                              updateDay && updateDay({ applyQuestions: nextQ });
-                            }}
-                            placeholder="적용질문이나 목장 나눔 질문을 입력하세요"
-                            className={`flex-1 bg-transparent text-[15px] font-bold outline-none ${textMain}`}
-                          />
-                          {qIdx > 0 && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={handleDirectTabCapture}
+                              className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold cursor-pointer inline-flex items-center gap-1 ${subSurfaceBg} ${textMain} hover:opacity-85`}
+                              title="영상 화면에서 적용질문 OCR 추출"
+                            >
+                              <Camera className="w-3 h-3 text-[#D97706]" />
+                              <span>캡처</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsPosterModalOpen(true)}
+                              className="h-7 px-2.5 rounded-lg text-[11.5px] font-bold cursor-pointer bg-[#111827] hover:bg-slate-800 dark:bg-emerald-500 dark:text-slate-950 text-white inline-flex items-center gap-1"
+                            >
+                              <Sparkles className="w-3 h-3 text-[#FACC15] dark:text-slate-950" />
+                              <span>포스터</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => {
-                                const nextQ = [...(getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions)].filter((_, i) => i !== qIdx);
-                                updateDay && updateDay({ applyQuestions: nextQ });
-                                syncSharedSermon({ applyQuestions: nextQ });
+                                const nextQ = [...listQs, ''];
+                                updateDay && updateDay({ applyQuestions: nextQ, posterSyncedAt: new Date().toISOString() });
                               }}
-                              className={`text-[12px] font-bold ${textSub} cursor-pointer`}
+                              className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold cursor-pointer ${sagePillClass}`}
                             >
-                              삭제
+                              + 질문
                             </button>
-                          )}
+                          </div>
                         </div>
-                        <textarea
-                          rows={2}
-                          value={(safeDay.applyAnswers && safeDay.applyAnswers[qIdx]) || ''}
-                          onChange={(e) => {
-                            const nextA = { ...(safeDay.applyAnswers || {}), [qIdx]: e.target.value };
-                            updateDay && updateDay({ applyAnswers: nextA });
-                          }}
-                          onKeyDown={(e) => {
-                            const curAns = (safeDay.applyAnswers && safeDay.applyAnswers[qIdx]) || '';
-                            handleSpacebarVerseAutoCompleteOnInput(e, null, curAns, (nextVal) => {
-                              const nextA = { ...(safeDay.applyAnswers || {}), [qIdx]: nextVal };
-                              updateDay && updateDay({ applyAnswers: nextA });
-                            });
-                          }}
-                          placeholder="질문에 대한 나의 묵상과 삶의 적용 답변을 기록하세요"
-                          className={`w-full p-3 rounded-xl text-[14px] outline-none resize-none ${subSurfaceBg} ${textMain}`}
-                        />
-                      </div>
-                    ))}
-                  </div>
+
+                        {/* 슬림 고밀도 질문-답변 에디토리얼 리스트 (불필요한 공백 55% 절감) */}
+                        <div className={`divide-y ${dividerClass}`}>
+                          {listQs.map((qText, qIdx) => {
+                            const ansVal = (safeDay.applyAnswers && safeDay.applyAnswers[qIdx]) || '';
+                            return (
+                              <div key={qIdx} className="px-4 py-2.5 space-y-1.5 group">
+                                {/* 1행: 적용질문 본문 (포스터 직결) */}
+                                <div className="flex items-center gap-2.5">
+                                  <span className="font-mono text-[12px] font-black text-[#0D9488] w-5 shrink-0 select-none">
+                                    {String(qIdx + 1).padStart(2, '0')}
+                                  </span>
+                                  <input
+                                    type="text"
+                                    value={qText || ''}
+                                    onBlur={(e) => {
+                                      const nextQ = [...listQs];
+                                      nextQ[qIdx] = e.target.value;
+                                      syncSharedSermon({ applyQuestions: nextQ });
+                                    }}
+                                    onChange={(e) => {
+                                      const nextQ = [...listQs];
+                                      nextQ[qIdx] = e.target.value;
+                                      updateDay && updateDay({ applyQuestions: nextQ, posterSyncedAt: new Date().toISOString() });
+                                      scheduleRealtimePosterSync({ applyQuestions: nextQ });
+                                    }}
+                                    placeholder="여기에 적용질문 입력 (포스터에 실시간 반영)"
+                                    className={`flex-1 min-w-0 py-1 bg-transparent border-b border-transparent focus:border-[#0D9488] text-[14px] font-bold outline-none transition-colors ${textMain}`}
+                                  />
+                                  {listQs.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextQ = listQs.filter((_, i) => i !== qIdx);
+                                        updateDay && updateDay({ applyQuestions: nextQ.length > 0 ? nextQ : [''], posterSyncedAt: new Date().toISOString() });
+                                        syncSharedSermon({ applyQuestions: nextQ });
+                                      }}
+                                      className={`w-6 h-6 rounded-md flex items-center justify-center ${textSub} hover:text-rose-500 cursor-pointer opacity-60 group-hover:opacity-100 shrink-0`}
+                                      title="질문 삭제"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+
+                                {/* 2행: 들여쓰기된 콤팩트 개인 묵상 답변 */}
+                                <div className="pl-7">
+                                  <textarea
+                                    rows={ansVal.length > 50 || ansVal.includes('\n') ? 2 : 1}
+                                    value={ansVal}
+                                    onChange={(e) => {
+                                      const nextA = { ...(safeDay.applyAnswers || {}), [qIdx]: e.target.value };
+                                      updateDay && updateDay({ applyAnswers: nextA });
+                                    }}
+                                    onKeyDown={(e) => {
+                                      handleSpacebarVerseAutoCompleteOnInput(e, null, ansVal, (nextVal) => {
+                                        const nextA = { ...(safeDay.applyAnswers || {}), [qIdx]: nextVal };
+                                        updateDay && updateDay({ applyAnswers: nextA });
+                                      });
+                                    }}
+                                    placeholder="↳ 내 묵상 · 실천 답변 메모..."
+                                    className={`w-full px-2.5 py-1.5 rounded-lg border-l-2 border-[#0D9488]/40 focus:border-[#0D9488] text-[13px] leading-snug outline-none resize-none transition-colors ${subSurfaceBg} ${textMain}`}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </section>
 
                 {/* 4. 통합 설교 노트 워크스페이스 (텍스트 에디터 | 펜 필기 | 마인드맵) */}

@@ -20,7 +20,6 @@ import {
   LogOut,
   MessageCircle,
   Moon,
-  Music,
   PenLine,
   PieChart,
   Shield,
@@ -89,12 +88,15 @@ export const MENU_GROUPS = [
     id: 'haesung_group',
     title: '해성교회',
     items: [
+      { id: 'haesungNextGen', sketch: 'family', icon: Users, label: '교회학교 통합 허브' },
       { id: 'haesungPlatform', sketch: 'compass', icon: Sparkles, label: '해성유치부 포탈' },
       { id: 'juboStudio', sketch: 'workbook', icon: BookOpen, label: '주보 스튜디오' },
+      { id: 'haesungCurriculum', sketch: 'curriculum', icon: BookOpen, label: '하나바이블 공과' },
+      { id: 'haesungParentReport', sketch: 'note', icon: PenLine, label: '학부모 알림장' },
       { id: 'kindergartenAttendance', sketch: 'tracker', icon: ClipboardList, label: '유치부 출석부' },
       { id: 'christmasInvite', sketch: 'star', icon: Sparkles, label: '모바일 초청장' },
       { id: 'haesungWorshipLive', sketch: 'microphone', icon: Layers, label: '예배 자막·송출' },
-      { id: 'haesungMusicStudio', sketch: 'microphone', icon: Music, label: '뮤직·VJ 스튜디오' },
+      { id: 'haesungMusicStudio', sketch: 'practice', icon: Sparkles, label: '뮤직·VJ 스튜디오' },
       { id: 'haesungAdminHub', sketch: 'sermon', icon: FileText, label: '회의록·일정·보고선' },
       { id: 'haesungLounge', sketch: 'board', icon: Users, label: '학생·청년 라운지' }
     ]

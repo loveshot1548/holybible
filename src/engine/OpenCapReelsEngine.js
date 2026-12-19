@@ -1,96 +1,124 @@
-// src/engine/OpenCapReelsEngine.js (Auto Silence Jump-Cut & Ripple Delete + Kinetic Captions)
+// src/engine/OpenCapReelsEngine.js (v2.0 — Auto Silence Jump-Cut + 9:16 Safe-Zone Minimal Reels Captions)
 import { useNLEStore } from '../store/useNLEStore';
 
-const EMOJI_KEYWORD_MAP = {
-  '하나님': '✝️', '예수': '👑', '은혜': '🕊️', '말씀': '📖', '기도': '🙏', '성령': '🔥',
-  '축복': '✨', '사랑': '❤️', '믿음': '🛡️', '빛': '💡', '회개': '💧', '승리': '🏆',
-  '돈': '💰', '성공': '🚀', '시간': '⏳', '위험': '⚠️', '비밀': '🤫', '폭발': '💥',
-  '심장': '💓', '최고': '🥇', '생각': '🧠', '시작': '🎬', '멈춰': '🛑', '불': '🔥'
-};
-
 export const VIRAL_CAPTION_STYLES = {
+  MINIMAL_CLEAN: {
+    id: 'MINIMAL_CLEAN',
+    name: '인스타 클린 1줄 (기본 추천)',
+    fontFamily: 'Pretendard, "Apple SD Gothic Neo", sans-serif',
+    activeColor: '#FFFFFF',
+    inactiveColor: 'rgba(255,255,255,0.82)',
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.0,
+    boxBg: 'transparent',
+    hasGlow: false
+  },
+  FROSTED_PILL: {
+    id: 'FROSTED_PILL',
+    name: '글래스 캡션 바 (브이로그·행사)',
+    fontFamily: 'Pretendard, sans-serif',
+    activeColor: '#FFFFFF',
+    inactiveColor: 'rgba(255,255,255,0.75)',
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.02,
+    boxBg: 'rgba(10, 12, 18, 0.58)',
+    hasGlow: false
+  },
+  CINEMA_SERIF: {
+    id: 'CINEMA_SERIF',
+    name: '영화 자막 세리프 (감성 릴스)',
+    fontFamily: 'MaruBuri, Georgia, serif',
+    activeColor: '#FFFDF8',
+    inactiveColor: 'rgba(255,253,248,0.8)',
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.0,
+    boxBg: 'transparent',
+    hasGlow: false
+  },
+  KINETIC_ACCENT: {
+    id: 'KINETIC_ACCENT',
+    name: '미니멀 워드 포인트 (깔끔한 강조)',
+    fontFamily: 'Pretendard, sans-serif',
+    activeColor: '#00E5FF',
+    inactiveColor: '#FFFFFF',
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.08,
+    boxBg: 'transparent',
+    hasGlow: false
+  },
+  // 하위 호환 별칭 (기존 프로젝트 깨짐 방지 — 촌스러운 두꺼운 검정 테두리 제거!)
   HORMOZI_NEON: {
     id: 'HORMOZI_NEON',
-    name: '호르모지 네온 옐로우 (100만뷰 바이럴)',
-    fontFamily: 'Montserrat, sans-serif',
-    activeColor: '#FFE600',
+    name: '포인트 옐로우 (클린 섀도우)',
+    fontFamily: 'Pretendard, sans-serif',
+    activeColor: '#FDE047',
     inactiveColor: '#FFFFFF',
-    strokeColor: '#000000',
-    strokeWidth: 6,
-    activeScale: 1.25,
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.08,
     boxBg: 'transparent',
-    hasGlow: true,
-    glowColor: 'rgba(255, 230, 0, 0.6)'
+    hasGlow: false
   },
   CYBERPUNK_CYAN: {
     id: 'CYBERPUNK_CYAN',
-    name: '사이버펑크 네온 시안',
-    fontFamily: 'sans-serif',
+    name: '시안 포인트 캡션',
+    fontFamily: 'Pretendard, sans-serif',
     activeColor: '#00E5FF',
-    inactiveColor: '#E2E8F0',
-    strokeColor: '#000000',
-    strokeWidth: 5,
-    activeScale: 1.2,
-    boxBg: 'rgba(0,0,0,0.7)',
-    hasGlow: true,
-    glowColor: 'rgba(0, 229, 255, 0.7)'
+    inactiveColor: '#F1F5F9',
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.06,
+    boxBg: 'rgba(10, 14, 22, 0.56)',
+    hasGlow: false
   },
   MINIMAL_BOX: {
     id: 'MINIMAL_BOX',
-    name: '알리 압달 클린 뱃지 (미니멀 다큐)',
-    fontFamily: 'sans-serif',
-    activeColor: '#000000',
-    inactiveColor: 'rgba(0,0,0,0.5)',
+    name: '클린 화이트 필',
+    fontFamily: 'Pretendard, sans-serif',
+    activeColor: '#0F172A',
+    inactiveColor: 'rgba(15,23,42,0.65)',
     strokeColor: 'transparent',
     strokeWidth: 0,
-    activeScale: 1.05,
-    boxBg: '#FFFFFF',
+    activeScale: 1.02,
+    boxBg: 'rgba(255,255,255,0.92)',
     hasGlow: false
   },
   SERMON_HOLY_GOLD: {
     id: 'SERMON_HOLY_GOLD',
-    name: '성경·설교 홀리 골드 뱃지',
+    name: '에디토리얼 골드 세리프',
     fontFamily: 'MaruBuri, serif',
-    activeColor: '#FFD700',
+    activeColor: '#FDE68A',
     inactiveColor: '#FFFFFF',
-    strokeColor: '#000000',
-    strokeWidth: 4,
-    activeScale: 1.18,
-    boxBg: 'rgba(15, 23, 42, 0.85)',
-    hasGlow: true,
-    glowColor: 'rgba(255, 215, 0, 0.5)'
+    strokeColor: 'transparent',
+    strokeWidth: 0,
+    activeScale: 1.04,
+    boxBg: 'rgba(12, 16, 26, 0.62)',
+    hasGlow: false
   }
 };
 
 export class OpenCapReelsEngine {
   /**
-   * 1. 단어 단위(Word-by-Word) 토큰 자동 생성
+   * 1. 단어 단위(Word-by-Word) 토큰 자동 생성 (이모지 강제 삽입 제거 -> 깔끔한 릴스 유지)
    */
   static generateWordTokensFromSentence(sentence, startSec, durationSec) {
     if (!sentence || typeof sentence !== 'string') return [];
     const rawWords = sentence.trim().split(/\s+/).filter(Boolean);
     if (rawWords.length === 0) return [];
 
-    const wordDuration = durationSec / rawWords.length;
-
-    return rawWords.map((wordText, idx) => {
-      let matchedEmoji = null;
-      for (const [key, emoji] of Object.entries(EMOJI_KEYWORD_MAP)) {
-        if (wordText.includes(key)) {
-          matchedEmoji = emoji;
-          break;
-        }
-      }
-
-      return {
-        id: `token_${idx}`,
-        word: wordText,
-        start: Number((startSec + idx * wordDuration).toFixed(2)),
-        end: Number((startSec + (idx + 1) * wordDuration).toFixed(2)),
-        emoji: matchedEmoji,
-        emphasis: wordText.length >= 4 || matchedEmoji !== null
-      };
-    });
+    const wordDuration = Math.max(0.12, durationSec / rawWords.length);
+    return rawWords.map((wordText, idx) => ({
+      id: `token_${idx}`,
+      word: wordText,
+      start: Number((startSec + idx * wordDuration).toFixed(2)),
+      end: Number((startSec + (idx + 1) * wordDuration).toFixed(2)),
+      emoji: null,
+      emphasis: wordText.length >= 4
+    }));
   }
 
   /**
@@ -138,9 +166,7 @@ export class OpenCapReelsEngine {
           if (silenceStart !== null && i - silenceStart >= minSilenceSamples) {
             const sStart = (silenceStart - startSample) / sampleRate + padSec;
             const sEnd = (i - startSample) / sampleRate - padSec;
-            if (sEnd - sStart > 0.08) {
-              silences.push({ start: sStart, end: sEnd });
-            }
+            if (sEnd - sStart > 0.08) silences.push({ start: sStart, end: sEnd });
           }
           silenceStart = null;
         }
@@ -148,28 +174,17 @@ export class OpenCapReelsEngine {
 
       await audioCtx.close();
 
-      if (silences.length === 0) {
-        return { silencesRemoved: 0, newClipCount: 1, savedSeconds: 0 };
-      }
+      if (silences.length === 0) return { silencesRemoved: 0, newClipCount: 1, savedSeconds: 0 };
 
-      // 유음 구간(Active Segments) 계산
       const activeSegments = [];
       let cursor = 0;
       silences.forEach((s) => {
-        if (s.start > cursor + 0.15) {
-          activeSegments.push({ offset: cursor, duration: s.start - cursor });
-        }
+        if (s.start > cursor + 0.15) activeSegments.push({ offset: cursor, duration: s.start - cursor });
         cursor = Math.max(cursor, s.end);
       });
-      if (clipDur - cursor > 0.15) {
-        activeSegments.push({ offset: cursor, duration: clipDur - cursor });
-      }
+      if (clipDur - cursor > 0.15) activeSegments.push({ offset: cursor, duration: clipDur - cursor });
+      if (activeSegments.length === 0) return { silencesRemoved: 0, newClipCount: 1, savedSeconds: 0 };
 
-      if (activeSegments.length === 0) {
-        return { silencesRemoved: 0, newClipCount: 1, savedSeconds: 0 };
-      }
-
-      // 스토어 히스토리 기록 후 타임라인 분할 + 리플 삭제 커밋
       if (typeof state.recordHistory === 'function') state.recordHistory();
 
       const nextTracks = JSON.parse(JSON.stringify(state.entities.tracks));
@@ -201,16 +216,11 @@ export class OpenCapReelsEngine {
 
         const savedSeconds = Number(Math.max(0, clipDur - (timelineCursor - origStart)).toFixed(2));
 
-        // 기존 클립 제거 & 분할 클립 삽입
         delete nextClips[clipId];
         const idxInTrack = track.clipIds.indexOf(clipId);
-        if (idxInTrack !== -1) {
-          track.clipIds.splice(idxInTrack, 1, ...newIds);
-        } else {
-          track.clipIds.push(...newIds);
-        }
+        if (idxInTrack !== -1) track.clipIds.splice(idxInTrack, 1, ...newIds);
+        else track.clipIds.push(...newIds);
 
-        // 같은 트랙의 뒤쪽 클립들 리플 당기기
         track.clipIds.forEach((cId) => {
           if (newIds.includes(cId)) return;
           const other = nextClips[cId];
@@ -219,7 +229,7 @@ export class OpenCapReelsEngine {
           }
         });
 
-        let maxEnd = 10;
+        let maxEnd = 6;
         Object.values(nextClips).forEach((c) => {
           const end = (c.start || 0) + (c.duration || 0);
           if (end > maxEnd) maxEnd = end;
@@ -227,7 +237,7 @@ export class OpenCapReelsEngine {
 
         useNLEStore.setState({
           entities: { ...state.entities, tracks: nextTracks, clips: nextClips },
-          projectDuration: Math.max(10, Math.ceil(maxEnd)),
+          projectDuration: Math.max(6, Math.ceil(maxEnd)),
           selectedClipId: newIds[0] || null
         });
 
@@ -248,18 +258,18 @@ export class OpenCapReelsEngine {
     const cycleSec = 3.6;
     const cycleIndex = Math.floor(currentTime / cycleSec);
     if (cycleIndex % 2 === 0) return { scale: 1.0, offsetX: 0, offsetY: 0 };
-    return { scale: 1.18, offsetX: 0, offsetY: -35 };
+    return { scale: 1.12, offsetX: 0, offsetY: -18 };
   }
 
   /**
-   * 4. 다빈치 부록 3 텍스트 모션 실시간 계산기 (CinemaCanvas 1:1 동기화)
+   * 4. 텍스트 모션 실시간 계산기 (부드러운 이징 · 팝스프링 · 타이프라이터 · 라이즈인)
    */
   static computeTextMotionState(clip, playhead) {
-    const anim = clip.animation || 'none';
-    const animOut = clip.animationOut || 'none';
+    const anim = clip.animation || 'fade';
+    const animOut = clip.animationOut || 'fade';
     const start = clip.start || 0;
     const dur = Math.max(0.2, clip.duration || 3.0);
-    const inDur = Math.max(0.15, Math.min(dur * 0.85, clip.animationDuration ?? 0.45));
+    const inDur = Math.max(0.15, Math.min(dur * 0.75, clip.animationDuration ?? 0.38));
     const localT = Math.max(0, playhead - start);
     const timeLeft = Math.max(0, start + dur - playhead);
     const p = Math.min(1, localT / inDur);
@@ -268,87 +278,87 @@ export class OpenCapReelsEngine {
     let opacity = (clip.opacity ?? 100) / 100;
     let scaleMult = 1;
     let offsetY = 0;
-    let clipRightRatio = 0;  // 0~1 (typewriter)
-    let clipBottomRatio = 0; // 0~1 (softRise)
+    let clipRightRatio = 0;
+    let clipBottomRatio = 0;
     let blurPx = 0;
 
     if (anim === 'typewriter') {
-      const typeDur = Math.max(0.35, Math.min(dur * 0.7, clip.animationDuration ?? 0.9));
+      const typeDur = Math.max(0.35, Math.min(dur * 0.65, clip.animationDuration ?? 0.75));
       clipRightRatio = Math.max(0, 1 - Math.min(1, localT / typeDur));
     } else if (anim === 'popSpring' || anim === 'popIn') {
-      if (p < 0.68) {
-        const sp = p / 0.68;
-        scaleMult = (1 - Math.pow(1 - sp, 3)) * 1.18;
-      } else if (p < 1) {
-        const sp = (p - 0.68) / 0.32;
-        scaleMult = 1.18 - 0.18 * sp;
+      if (p < 0.7) {
+        const sp = p / 0.7;
+        scaleMult = 0.88 + (1 - Math.pow(1 - sp, 3)) * 0.16;
+      } else {
+        const sp = (p - 0.7) / 0.3;
+        scaleMult = 1.04 - 0.04 * sp;
       }
-      opacity *= Math.min(1, p * 4);
+      opacity *= Math.min(1, p * 3.2);
     } else if (anim === 'neonFlicker') {
-      const flickerDur = Math.max(0.4, Math.min(dur * 0.6, clip.animationDuration ?? 0.55));
+      const flickerDur = Math.max(0.35, Math.min(dur * 0.5, clip.animationDuration ?? 0.45));
       if (localT < flickerDur) {
         const fp = localT / flickerDur;
-        if (fp < 0.14) opacity *= 0.05;
-        else if (fp < 0.28) opacity *= 1;
-        else if (fp < 0.40) opacity *= 0.18;
-        else if (fp < 0.56) opacity *= 1;
-        else if (fp < 0.66) opacity *= 0.0;
-        else if (fp < 0.80) opacity *= 0.85;
+        if (fp < 0.2) opacity *= 0.15;
+        else if (fp < 0.4) opacity *= 0.95;
+        else if (fp < 0.6) opacity *= 0.35;
       }
     } else if (anim === 'softRise') {
-      const riseDur = Math.max(0.4, Math.min(dur * 0.65, clip.animationDuration ?? 0.75));
+      const riseDur = Math.max(0.35, Math.min(dur * 0.6, clip.animationDuration ?? 0.65));
       const rp = Math.min(1, localT / riseDur);
       const re = 1 - Math.pow(1 - rp, 3);
       clipBottomRatio = Math.max(0, 1 - re);
-      offsetY += (1 - re) * 18;
+      offsetY += (1 - re) * 14;
       opacity *= Math.min(1, re * 1.25);
     } else if (anim === 'blurReveal') {
       opacity *= easeOut;
-      blurPx = (1 - easeOut) * 10;
+      blurPx = (1 - easeOut) * 8;
     } else if (anim === 'slideUp') {
       opacity *= easeOut;
-      offsetY += (1 - easeOut) * 28;
+      offsetY += (1 - easeOut) * 16;
     } else if (anim === 'fade') {
       opacity *= easeOut;
     }
 
-    const outDur = 0.28;
+    const outDur = 0.24;
     if (animOut !== 'none' && timeLeft < outDur && dur > outDur * 2) {
       const op = Math.max(0, timeLeft / outDur);
       opacity *= op;
-      if (animOut === 'slideDown') offsetY += (1 - op) * 20;
+      if (animOut === 'slideDown') offsetY += (1 - op) * 12;
     }
 
     return { opacity: Math.max(0, Math.min(1, opacity)), scaleMult, offsetY, clipRightRatio, clipBottomRatio, blurPx };
   }
 
   /**
-   * 텍스트 자동 줄바꿈 헬퍼 (캔버스 폭 초과 방지)
+   * 한글 문자 단위 + 공백 안전 줄바꿈 (긴 한국어 단어 넘침/잘림 원천 차단)
    */
   static wrapCanvasLines(ctx, text, maxWidth) {
     const paragraphs = String(text || '').split('\n');
     const lines = [];
     paragraphs.forEach((para) => {
-      const words = para.split(' ');
+      const clean = para.trim();
+      if (!clean) return;
       let cur = '';
-      words.forEach((w) => {
-        const test = cur ? `${cur} ${w}` : w;
-        if (ctx.measureText(test).width <= maxWidth) {
-          cur = test;
+      for (let i = 0; i < clean.length; i++) {
+        const ch = clean[i];
+        const test = cur + ch;
+        if (ctx.measureText(test).width > maxWidth && cur.length > 0) {
+          lines.push(cur.trim());
+          cur = ch === ' ' ? '' : ch;
         } else {
-          if (cur) lines.push(cur);
-          cur = w;
+          cur = test;
         }
-      });
-      if (cur) lines.push(cur);
+      }
+      if (cur.trim()) lines.push(cur.trim());
     });
     return lines.length > 0 ? lines : [''];
   }
 
   /**
-   * 5. 캔버스 마스터 자막/타이틀 렌더러 (CinemaCanvas 1:1 동기화 · 다중 트랙 · 7단어 윈도우 · 다빈치 4종 모션)
+   * 5. 9:16 인스타 세이프존 클램핑 + 클린 에디토리얼 릴스 자막 렌더러
+   *    - 상단 16% / 하단 20% / 좌우 10% 세이프존 강제 보호 (화면 밖 잘림·화면 덮임 0%!)
    */
-  static renderKineticReelsCaptions(ctx, canvasWidth, canvasHeight, currentPlayhead, captionClips, fallbackStyle = VIRAL_CAPTION_STYLES.HORMOZI_NEON) {
+  static renderKineticReelsCaptions(ctx, canvasWidth, canvasHeight, currentPlayhead, captionClips) {
     if (!captionClips || captionClips.length === 0) return;
 
     const activeClips = captionClips
@@ -358,237 +368,128 @@ export class OpenCapReelsEngine {
     if (activeClips.length === 0) return;
 
     const uiScale = canvasWidth / 360;
+    const safeMaxW = canvasWidth * 0.80;
+    const safeTopY = canvasHeight * 0.16;
+    const safeBottomY = canvasHeight * 0.80;
 
     for (const activeClip of activeClips) {
       const style = activeClip.style || {};
       const tf = activeClip.transform || {};
-      const posX = (tf.x ?? style.positionX ?? 0) * uiScale;
-      const posY = (tf.y ?? style.positionY ?? 0) * uiScale;
-      const scalePct = (tf.scale ?? style.scale ?? 100) / 100;
+      const rawX = (tf.x ?? style.positionX ?? 0) * uiScale;
+      const rawY = (tf.y ?? style.positionY ?? 130) * uiScale;
+      const scalePct = Math.max(0.6, Math.min(1.4, (tf.scale ?? style.scale ?? 100) / 100));
       const rotateDeg = tf.rotate ?? style.rotation ?? 0;
 
       const motion = this.computeTextMotionState(activeClip, currentPlayhead);
       if (motion.opacity <= 0.005) continue;
 
-      const preset = style.preset || 'standard';
-      const fontFamily = style.fontFamily || 'MaruBuri, sans-serif';
-      const baseFontPx = (style.fontSize || 22) * uiScale;
+      const preset = style.preset || 'minimal-clean';
+      const fontFamily = style.fontFamily || 'Pretendard, "Apple SD Gothic Neo", sans-serif';
       const color = style.color || '#FFFFFF';
+
+      // 세이프존 자동 클램핑 (상단·하단·좌우 잘림 원천 차단)
+      const cx = Math.max(canvasWidth * 0.14, Math.min(canvasWidth * 0.86, canvasWidth / 2 + rawX));
+      const cy = Math.max(safeTopY, Math.min(safeBottomY, canvasHeight / 2 + rawY + motion.offsetY * uiScale));
 
       ctx.save();
       ctx.globalAlpha = motion.opacity;
       if (motion.blurPx > 0.2) {
-        ctx.filter = `blur(${(motion.blurPx * uiScale * 0.5).toFixed(1)}px)`;
+        ctx.filter = `blur(${(motion.blurPx * uiScale * 0.45).toFixed(1)}px)`;
       }
-
-      const cx = canvasWidth / 2 + posX;
-      const cy = canvasHeight / 2 + posY + motion.offsetY * uiScale;
 
       ctx.translate(cx, cy);
       ctx.rotate((rotateDeg * Math.PI) / 180);
       ctx.scale(scalePct * motion.scaleMult, scalePct * motion.scaleMult);
 
-      // Crop Right (typewriter) / Crop Bottom (softRise) 클리핑 영역
       if (motion.clipRightRatio > 0.001 || motion.clipBottomRatio > 0.001) {
-        const boxW = canvasWidth * 0.94;
-        const boxH = canvasHeight * 0.45;
+        const boxW = safeMaxW * 1.08;
+        const boxH = canvasHeight * 0.32;
         ctx.beginPath();
-        ctx.rect(
-          -boxW / 2,
-          -boxH / 2,
-          boxW * (1 - motion.clipRightRatio),
-          boxH * (1 - motion.clipBottomRatio)
-        );
+        ctx.rect(-boxW / 2, -boxH / 2, boxW * (1 - motion.clipRightRatio), boxH * (1 - motion.clipBottomRatio));
         ctx.clip();
       }
 
-      // -----------------------------------------------------------
-      // (A) DaVinci Editorial Split Write-On 대형 타이틀
-      // -----------------------------------------------------------
+      // (A) 에디토리얼 스플릿 Write-On 타이틀 (절제된 크기 + 세이프존 보호)
       if (preset === 'editorial-split') {
-        const clipProg = Math.max(0, Math.min(1, (currentPlayhead - (activeClip.start || 0)) / Math.max(0.4, (activeClip.duration || 2.0) * 0.65)));
-        const fullText = String(activeClip.content || '').toUpperCase();
+        const clipProg = Math.max(0, Math.min(1, (currentPlayhead - (activeClip.start || 0)) / Math.max(0.35, (activeClip.duration || 2.0) * 0.6)));
+        const fullText = String(activeClip.content || '');
         const visibleText = fullText.slice(0, Math.max(1, Math.ceil(fullText.length * clipProg)));
-        const titlePx = Math.min(34, Math.max(24, style.fontSize || 30)) * uiScale;
+        const titlePx = Math.min(22, Math.max(15, style.fontSize || 20)) * uiScale;
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
 
         if (style.badgeText) {
-          ctx.font = `700 ${9.5 * uiScale}px monospace`;
-          ctx.fillStyle = 'rgba(255,255,255,0.88)';
-          ctx.shadowColor = 'rgba(0,0,0,0.9)';
-          ctx.shadowBlur = 8 * uiScale;
-          ctx.fillText(String(style.badgeText).toUpperCase(), 0, -titlePx * 0.95);
+          ctx.font = `700 ${8.5 * uiScale}px monospace`;
+          ctx.fillStyle = 'rgba(255,255,255,0.78)';
+          ctx.shadowColor = 'rgba(0,0,0,0.75)';
+          ctx.shadowBlur = 6 * uiScale;
+          ctx.fillText(String(style.badgeText).toUpperCase(), 0, -titlePx * 1.15);
         }
 
-        ctx.font = `900 ${titlePx}px ${fontFamily}`;
-        ctx.fillStyle = color || '#FACC15';
-        ctx.shadowColor = 'rgba(0,0,0,0.92)';
-        ctx.shadowBlur = 16 * uiScale;
-        ctx.shadowOffsetY = 4 * uiScale;
-        const lines = this.wrapCanvasLines(ctx, visibleText, canvasWidth * 0.88);
-        const lh = titlePx * 1.12;
+        ctx.font = `800 ${titlePx}px ${fontFamily}`;
+        ctx.fillStyle = color || '#FFFFFF';
+        ctx.shadowColor = 'rgba(0,0,0,0.8)';
+        ctx.shadowBlur = 12 * uiScale;
+        ctx.shadowOffsetY = 2 * uiScale;
+        const lines = this.wrapCanvasLines(ctx, visibleText, safeMaxW).slice(0, 2);
+        const lh = titlePx * 1.24;
         const startY = -((lines.length - 1) * lh) / 2;
         lines.forEach((ln, idx) => ctx.fillText(ln, 0, startY + idx * lh));
         ctx.restore();
         continue;
       }
 
-      // -----------------------------------------------------------
-      // (B) DaVinci 부록 2: 매거진 세리프 타이틀 카드
-      // -----------------------------------------------------------
+      // (B) 매거진 세리프 타이틀 (초절제 에디토리얼 카드)
       if (preset === 'magazine-serif') {
-        const cardW = canvasWidth * 0.88;
-        const titlePx = Math.min(34, Math.max(24, style.fontSize || 28)) * uiScale;
-
-        ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 12 * uiScale;
-
-        // 상단 좌/우 코너 라벨
-        ctx.font = `700 ${8.5 * uiScale}px monospace`;
-        ctx.fillStyle = 'rgba(255,255,255,0.82)';
-        ctx.textAlign = 'left';
-        ctx.fillText(String(style.topLeftLabel || 'GIMPO · KOREA').toUpperCase(), -cardW / 2, -titlePx * 1.65);
-        ctx.textAlign = 'right';
-        ctx.fillText(String(style.topRightLabel || 'HAESUNG').toUpperCase(), cardW / 2, -titlePx * 1.65);
-
-        // 상단 골드 라인
-        ctx.strokeStyle = 'rgba(252, 211, 77, 0.8)';
-        ctx.lineWidth = Math.max(1, uiScale);
-        ctx.beginPath();
-        ctx.moveTo(-24 * uiScale, -titlePx * 1.0);
-        ctx.lineTo(24 * uiScale, -titlePx * 1.0);
-        ctx.stroke();
-
-        // 중앙 대형 세리프 타이틀
+        const titlePx = Math.min(21, Math.max(15, style.fontSize || 19)) * uiScale;
         ctx.textAlign = 'center';
-        ctx.font = `800 ${titlePx}px ${fontFamily}`;
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.72)';
+        ctx.shadowBlur = 10 * uiScale;
+
+        if (style.badgeText) {
+          ctx.font = `600 ${8.5 * uiScale}px monospace`;
+          ctx.fillStyle = 'rgba(255,255,255,0.72)';
+          ctx.fillText(String(style.badgeText).toUpperCase(), 0, -titlePx * 1.25);
+        }
+
+        ctx.font = `700 ${titlePx}px ${fontFamily}`;
         ctx.fillStyle = color || '#FFFDF8';
-        const lines = this.wrapCanvasLines(ctx, activeClip.content, cardW);
-        const lh = titlePx * 1.18;
+        const lines = this.wrapCanvasLines(ctx, activeClip.content, safeMaxW).slice(0, 2);
+        const lh = titlePx * 1.26;
         const startY = -((lines.length - 1) * lh) / 2;
         lines.forEach((ln, idx) => ctx.fillText(ln, 0, startY + idx * lh));
 
-        const bottomBaseY = ((lines.length - 1) * lh) / 2 + titlePx * 0.95;
-        if (style.badgeText) {
-          ctx.font = `700 ${9.5 * uiScale}px monospace`;
-          ctx.fillStyle = 'rgba(253, 230, 138, 0.95)';
-          ctx.fillText(String(style.badgeText).toUpperCase(), 0, bottomBaseY);
-        }
-
-        // 하단 골드 라인
-        ctx.beginPath();
-        ctx.moveTo(-24 * uiScale, bottomBaseY + 14 * uiScale);
-        ctx.lineTo(24 * uiScale, bottomBaseY + 14 * uiScale);
-        ctx.stroke();
+        const ruleY = ((lines.length - 1) * lh) / 2 + titlePx * 0.85;
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.fillRect(-16 * uiScale, ruleY, 32 * uiScale, Math.max(1, uiScale * 0.8));
 
         if (style.bottomCaption) {
-          ctx.font = `italic 600 ${11 * uiScale}px ${fontFamily}`;
-          ctx.fillStyle = 'rgba(255,255,255,0.88)';
-          ctx.fillText(String(style.bottomCaption), 0, bottomBaseY + 32 * uiScale);
+          ctx.font = `500 ${10 * uiScale}px ${fontFamily}`;
+          ctx.fillStyle = 'rgba(255,255,255,0.78)';
+          ctx.fillText(String(style.bottomCaption), 0, ruleY + 14 * uiScale);
         }
 
         ctx.restore();
         continue;
       }
 
-      // -----------------------------------------------------------
-      // (C) 7단어 자동 윈도우 페이지네이션 (sermon-badge / hormozi)
-      // -----------------------------------------------------------
-      const tokens =
-        activeClip._wordTokens ||
-        this.generateWordTokensFromSentence(activeClip.content, activeClip.start || 0, activeClip.duration || 3.5);
-      const WINDOW_SIZE = 7;
-      const activeIdx = Math.max(0, tokens.findIndex((tok) => currentPlayhead >= tok.start && currentPlayhead < tok.end));
-      const pageIdx = Math.floor(activeIdx / WINDOW_SIZE);
-      const visibleTokens = tokens.length > WINDOW_SIZE
-        ? tokens.slice(pageIdx * WINDOW_SIZE, (pageIdx + 1) * WINDOW_SIZE)
-        : tokens;
+      // (C) 미니멀 워드 포인트 (hormozi / kinetic-word — 촌스러운 두꺼운 검정 테두리 완전 제거!)
+      if (preset === 'kinetic-word' || preset === 'hormozi') {
+        const tokens =
+          activeClip._wordTokens ||
+          this.generateWordTokensFromSentence(activeClip.content, activeClip.start || 0, activeClip.duration || 3.5);
+        const WINDOW_SIZE = 5;
+        const activeIdx = Math.max(0, tokens.findIndex((tok) => currentPlayhead >= tok.start && currentPlayhead < tok.end));
+        const pageIdx = Math.floor(activeIdx / WINDOW_SIZE);
+        const visibleTokens = tokens.length > WINDOW_SIZE
+          ? tokens.slice(pageIdx * WINDOW_SIZE, (pageIdx + 1) * WINDOW_SIZE)
+          : tokens;
 
-      if (preset === 'sermon-badge') {
-        const cardW = canvasWidth * 0.86;
-        const padX = 16 * uiScale;
-        const padY = 12 * uiScale;
-        const fSize = Math.min(18, style.fontSize || 18) * uiScale;
-        const lh = fSize * 1.42;
-
+        const fSize = Math.min(18, Math.max(13, style.fontSize || 16)) * uiScale;
+        const lh = fSize * 1.38;
         ctx.font = `700 ${fSize}px ${fontFamily}`;
-        // 단어별 줄 배치 계산
-        const wordLines = [];
-        let curLine = [];
-        let curW = 0;
-        const spaceW = ctx.measureText(' ').width;
-        visibleTokens.forEach((tok) => {
-          const w = ctx.measureText(tok.word).width;
-          if (curLine.length > 0 && curW + spaceW + w > cardW - padX * 2) {
-            wordLines.push(curLine);
-            curLine = [{ tok, w }];
-            curW = w;
-          } else {
-            curLine.push({ tok, w });
-            curW += (curLine.length > 1 ? spaceW : 0) + w;
-          }
-        });
-        if (curLine.length > 0) wordLines.push(curLine);
-
-        const badgeH = 18 * uiScale;
-        const cardH = padY * 2 + badgeH + 6 * uiScale + wordLines.length * lh;
-
-        // 반투명 다크 글래스 카드
-        ctx.fillStyle = 'rgba(6, 10, 16, 0.84)';
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-        ctx.lineWidth = Math.max(1, uiScale);
-        ctx.beginPath();
-        ctx.roundRect(-cardW / 2, -cardH / 2, cardW, cardH, 16 * uiScale);
-        ctx.fill();
-        ctx.stroke();
-
-        // 상단 시안 뱃지 필
-        const badgeLabel = String(style.badgeText || '말씀');
-        ctx.font = `900 ${9 * uiScale}px monospace`;
-        const bTextW = ctx.measureText(badgeLabel).width;
-        const bW = bTextW + 18 * uiScale;
-        const bX = -cardW / 2 + padX;
-        const bY = -cardH / 2 + padY;
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.16)';
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.35)';
-        ctx.beginPath();
-        ctx.roundRect(bX, bY, bW, badgeH, 9 * uiScale);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#00E5FF';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeLabel, bX + 9 * uiScale, bY + badgeH / 2);
-
-        // 본문 단어 하이라이트 렌더링
-        let lineY = bY + badgeH + 6 * uiScale + lh / 2;
-        wordLines.forEach((lineItems) => {
-          let xCur = -cardW / 2 + padX;
-          lineItems.forEach(({ tok, w }) => {
-            const isCur = currentPlayhead >= tok.start && currentPlayhead < tok.end;
-            ctx.font = `${isCur ? 900 : 700} ${fSize}px ${fontFamily}`;
-            ctx.fillStyle = isCur ? '#00E5FF' : 'rgba(255,255,255,0.88)';
-            ctx.shadowColor = isCur ? 'rgba(0,229,255,0.8)' : 'transparent';
-            ctx.shadowBlur = isCur ? 10 * uiScale : 0;
-            ctx.fillText(tok.word, xCur, lineY);
-            xCur += w + spaceW;
-          });
-          lineY += lh;
-        });
-
-        ctx.restore();
-        continue;
-      }
-
-      if (preset === 'hormozi') {
-        const fSize = Math.min(26, style.fontSize || 24) * uiScale;
-        const maxW = canvasWidth * 0.88;
-        const lh = fSize * 1.28;
-        ctx.font = `900 ${fSize}px ${fontFamily}`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const spaceW = ctx.measureText(' ').width;
@@ -598,7 +499,7 @@ export class OpenCapReelsEngine {
         let curW = 0;
         visibleTokens.forEach((tok) => {
           const w = ctx.measureText(tok.word).width;
-          if (curLine.length > 0 && curW + spaceW + w > maxW) {
+          if (curLine.length > 0 && curW + spaceW + w > safeMaxW) {
             wordLines.push({ items: curLine, totalW: curW });
             curLine = [{ tok, w }];
             curW = w;
@@ -609,23 +510,29 @@ export class OpenCapReelsEngine {
         });
         if (curLine.length > 0) wordLines.push({ items: curLine, totalW: curW });
 
+        const maxLineW = Math.max(...wordLines.map((l) => l.totalW), 20 * uiScale);
+        const totalH = wordLines.length * lh;
+
+        // 은은한 반투명 백플레이트로 가독성 확보 (두꺼운 외곽선 대신)
+        ctx.fillStyle = 'rgba(8, 10, 14, 0.44)';
+        ctx.beginPath();
+        ctx.roundRect(-maxLineW / 2 - 12 * uiScale, -totalH / 2 - 6 * uiScale, maxLineW + 24 * uiScale, totalH + 12 * uiScale, 10 * uiScale);
+        ctx.fill();
+
+        const accentCol = preset === 'hormozi' ? '#FDE047' : (style.color && style.color !== '#FFFFFF' ? style.color : '#00E5FF');
         let lineY = -((wordLines.length - 1) * lh) / 2;
-        wordLines.forEach(({ items, totalW }) => {
+        wordLines.slice(0, 2).forEach(({ items, totalW }) => {
           let xCur = -totalW / 2;
           items.forEach(({ tok, w }) => {
             const isCur = currentPlayhead >= tok.start && currentPlayhead < tok.end;
             const wordCx = xCur + w / 2;
             ctx.save();
             ctx.translate(wordCx, lineY);
-            if (isCur) ctx.scale(1.16, 1.16);
-            ctx.font = `900 ${fSize}px ${fontFamily}`;
-            ctx.strokeStyle = '#000000';
-            ctx.lineWidth = Math.max(2, 4 * uiScale);
-            ctx.lineJoin = 'round';
-            ctx.shadowColor = isCur ? 'rgba(255,230,0,0.85)' : 'rgba(0,0,0,0.85)';
-            ctx.shadowBlur = isCur ? 18 * uiScale : 6 * uiScale;
-            ctx.strokeText(tok.word, 0, 0);
-            ctx.fillStyle = isCur ? '#FFE600' : '#FFFFFF';
+            if (isCur) ctx.scale(1.06, 1.06);
+            ctx.font = `${isCur ? 800 : 600} ${fSize}px ${fontFamily}`;
+            ctx.shadowColor = 'rgba(0,0,0,0.68)';
+            ctx.shadowBlur = 6 * uiScale;
+            ctx.fillStyle = isCur ? accentCol : 'rgba(255,255,255,0.92)';
             ctx.fillText(tok.word, 0, 0);
             ctx.restore();
             xCur += w + spaceW;
@@ -637,42 +544,54 @@ export class OpenCapReelsEngine {
         continue;
       }
 
-      // -----------------------------------------------------------
-      // (D) T2 히어로 타이틀 / 일반 Standard 텍스트
-      // -----------------------------------------------------------
-      const maxW = canvasWidth * 0.88;
-      const weight = style.fontWeight || '800';
-      const lh = baseFontPx * (style.lineHeight || 1.35);
-      ctx.font = `${weight} ${baseFontPx}px ${fontFamily}`;
+      // (D) 글래스 캡션 바 / 미니멀 클린 / 시네마 세리프 / 기본 자막 (최대 2줄 자동 축소)
+      const isFrosted = preset === 'frosted-pill' || preset === 'sermon-badge';
+      let fSize = Math.min(18, Math.max(12.5, style.fontSize || (isFrosted ? 14.5 : 15.5))) * uiScale;
+      const weight = preset === 'cinema-subtitle' ? '600' : '700';
+
+      ctx.font = `${weight} ${fSize}px ${fontFamily}`;
+      let lines = this.wrapCanvasLines(ctx, activeClip.content, safeMaxW);
+      if (lines.length > 2) {
+        fSize *= 0.86;
+        ctx.font = `${weight} ${fSize}px ${fontFamily}`;
+        lines = this.wrapCanvasLines(ctx, activeClip.content, safeMaxW).slice(0, 3);
+      }
+
+      const lh = fSize * (style.lineHeight || 1.38);
+      const maxLineW = Math.max(...lines.map((ln) => ctx.measureText(ln).width), 24 * uiScale);
+      const totalH = lines.length * lh;
+
       ctx.textAlign = style.align || 'center';
       ctx.textBaseline = 'middle';
 
-      const lines = this.wrapCanvasLines(ctx, activeClip.content, maxW);
-      const maxLineW = Math.max(...lines.map((ln) => ctx.measureText(ln).width), 20 * uiScale);
-      const totalH = lines.length * lh;
+      const bgCol =
+        isFrosted
+          ? 'rgba(10, 12, 18, 0.58)'
+          : style.backgroundColor && style.backgroundColor !== 'transparent'
+          ? style.backgroundColor
+          : 'transparent';
 
-      if (style.backgroundColor && style.backgroundColor !== 'transparent') {
-        const px = (style.boxPaddingX || 12) * uiScale;
-        const py = (style.boxPaddingY || 6) * uiScale;
-        ctx.fillStyle = style.backgroundColor;
+      if (bgCol !== 'transparent') {
+        const px = 12 * uiScale;
+        const py = 6 * uiScale;
+        ctx.fillStyle = bgCol;
         ctx.beginPath();
-        ctx.roundRect(-maxLineW / 2 - px, -totalH / 2 - py, maxLineW + px * 2, totalH + py * 2, (style.boxRadius || 8) * uiScale);
+        ctx.roundRect(-maxLineW / 2 - px, -totalH / 2 - py, maxLineW + px * 2, totalH + py * 2, 10 * uiScale);
         ctx.fill();
+        if (isFrosted) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = Math.max(0.8, uiScale * 0.7);
+          ctx.stroke();
+        }
       }
 
       const startY = -((lines.length - 1) * lh) / 2;
       lines.forEach((ln, idx) => {
         const y = startY + idx * lh;
-        ctx.shadowColor = style.shadowColor || 'rgba(0,0,0,0.88)';
-        ctx.shadowBlur = (style.shadowBlur ?? 8) * uiScale;
-        ctx.shadowOffsetX = (style.shadowOffsetX || 0) * uiScale;
-        ctx.shadowOffsetY = (style.shadowOffsetY || 2) * uiScale;
-        if (style.strokeWidth > 0) {
-          ctx.strokeStyle = style.strokeColor || '#000000';
-          ctx.lineWidth = style.strokeWidth * uiScale * 1.6;
-          ctx.lineJoin = 'round';
-          ctx.strokeText(ln, 0, y);
-        }
+        ctx.shadowColor = 'rgba(0,0,0,0.78)';
+        ctx.shadowBlur = 8 * uiScale;
+        ctx.shadowOffsetX = 0;
+        ctx.shadowOffsetY = 1.5 * uiScale;
         ctx.fillStyle = color;
         ctx.fillText(ln, 0, y);
       });
