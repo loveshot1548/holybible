@@ -101,6 +101,7 @@ const HaesungAdminHub = lazy(() => import('./pages/HaesungAdminHub'));
 const HaesungLounge = lazy(() => import('./pages/HaesungLounge'));
 const HaesungCurriculum = lazy(() => import('./pages/HaesungCurriculum'));
 const HaesungWorshipLive = lazy(() => import('./pages/HaesungWorshipLive'));
+const HaesungMusicStudio = lazy(() => import('./pages/HaesungMusicStudio'));
 const HaesungParentReport = lazy(() => import('./pages/HaesungParentReport'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
@@ -3941,6 +3942,16 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             />
           </Suspense>
         );
+      
+      case 'haesungMusicStudio':
+  return (
+    <Suspense fallback={<div className="p-8 text-center text-sm text-slate-400">뮤직·VJ 스튜디오 로딩 중...</div>}>
+      <HaesungMusicStudio
+        setIsSidebarOpen={setIsSidebarOpen}
+        onBack={() => setActiveScreen('haesungPlatform')}
+      />
+    </Suspense>
+  );
 
       case 'haesungParentReport':
         return (
@@ -4632,6 +4643,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'christmasInvite',
               'haesungAdminHub',
               'haesungLounge',
+              'haesungMusicStudio',
               'haesungWorshipLive',
               'haesungParentReport',
               'reelsStudio',

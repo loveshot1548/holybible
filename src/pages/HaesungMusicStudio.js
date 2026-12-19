@@ -1,0 +1,1876 @@
+// src/pages/HaesungMusicStudio.js
+// 해성교회 뮤직 & VJ 스튜디오 Pro v4.0 — 초고도화 상용 DAW 콘솔 & 능동형 반응 UI
+// - 디바이스 최적화 · 능동형 UI (글자 겹침 · 박스 늘어남 전면 배제 · 커스텀 .hms-slider 적용 · 데스크톱 좌/우 독립 스크롤)
+// - 7채널 하드웨어 믹서 콘솔 (6대 악기 채널 + 7번째 MASTER BUS 스트립: 스테레오 L/R 12단 LED + LUFS + Glue/Warmth/Air)
+// - Sunday Keys 스타일 무한 지속 Tonic Ambient Drone Pad (12키 자동 추종 · 1.8초 스무스 크로스페이드)
+// - 크로스페이드 코드 패드 (chokeChordPadVoices -> 연타해도 탁함·클리핑 0%)
+// - 0-크래시 알고리즘 패턴 랩 (Chord-Safe 화음 퀀타이저) + Moises/콘티곰급 송폼 분석 & A4 악보 오선 단 자동 분리
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  ArrowLeft,
+  BookOpen,
+  CloudDownload,
+  Disc,
+  Download,
+  FolderOpen,
+  Headphones,
+  Keyboard,
+  Loader2,
+  Menu,
+  Monitor,
+  Moon,
+  Pause,
+  Play,
+  Radio,
+  RotateCcw,
+  Save,
+  Send,
+  Sliders,
+  Sparkles,
+  Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+  Waves,
+  X,
+  Zap
+} from 'lucide-react';
+import {
+  WorshipAudioEngine,
+  NOTE_NAMES,
+  INSTRUMENT_META,
+  DRUM_LANES,
+  CHORD_LIBRARY,
+  STUDIO_PRESETS,
+  CUSTOM_BGM_LIBRARY_KEY,
+  formatChordName,
+  getChordMidiNotes,
+  createDefaultTracksConfig,
+  createEmptyDrumGrid,
+  saveRenderedTrackToLibrary,
+  loadRenderedTrackBlob
+} from '../audio/WorshipAudioEngine';
+import MusicVJCanvas from '../components/MusicVJCanvas';
+import GuitarFretboard from '../components/GuitarFretboard';
+import AlgorithmicPatternLab from '../components/AlgorithmicPatternLab';
+import WorshipContiAnalyzer from '../components/WorshipContiAnalyzer';
+
+const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
+const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
+const WORSHIP_LIVE_BC = 'haesung_worship_live_bc_v4';
+const INVITE_DATA_KEY = 'haesung_mobile_invite_cfg_v1_christmas';
+const CURRICULUM_KEY = 'haesung_curriculum_lessons_v3';
+
+const PC_KEY_TO_SEMITONE = {
+  a: 0, w: 1, s: 2, e: 3, d: 4, f: 5, t: 6, g: 7, y: 8, h: 9, u: 10, j: 11,
+  k: 12, o: 13, l: 14, p: 15, ';': 16
+};
+
+const PATTERN_OPTIONS = {
+  piano: [
+    { id: 'arp', label: '아르페지오' },
+    { id: 'pulse', label: '4비트 코드' },
+    { id: 'whole', label: '서스테인' },
+    { id: 'bounce', label: '유치부 바운스' }
+  ],
+  bass: [
+    { id: 'pulse', label: '8비트 펄스' },
+    { id: 'whole', label: '딥 롱톤' },
+    { id: 'bounce', label: '경쾌한 바운스' }
+  ],
+  acoustic: [
+    { id: 'strum', label: '6현 스트럼' },
+    { id: 'arp', label: '핑거 아르페지오' }
+  ],
+  electric: [
+    { id: 'swell', label: '워십 스웰' },
+    { id: 'arp', label: '점8분 딜레이' }
+  ],
+  synth: [
+    { id: 'whole', label: '딥 패드' },
+    { id: 'arp', label: '신스 플럭' }
+  ],
+  drums: [{ id: 'seq', label: '16스텝 시퀀서' }]
+};
+
+const TONE_MACROS = [
+  {
+    id: 'calm',
+    label: '잔잔하게',
+    apply: (tr) => ({
+      ...tr,
+      drums: { ...tr.drums, enabled: false },
+      piano: { ...tr.piano, enabled: true, variant: 'felt', reverbSend: 0.48, cutoff: 3000 },
+      synth: { ...tr.synth, enabled: true, variant: 'shimmer', volume: 0.64, cutoff: 1450, reverbSend: 0.68 },
+      electric: { ...tr.electric, enabled: true, variant: 'swell', reverbSend: 0.62, delaySend: 0.6 }
+    })
+  },
+  {
+    id: 'warm',
+    label: '따뜻하게',
+    apply: (tr) => ({
+      ...tr,
+      piano: { ...tr.piano, enabled: true, variant: 'rhodes', cutoff: 3400, reverbSend: 0.4 },
+      drums: { ...tr.drums, variant: 'lofi', volume: 0.56, cutoff: 4800 },
+      acoustic: { ...tr.acoustic, enabled: true, variant: 'nylon', cutoff: 3600 },
+      synth: { ...tr.synth, cutoff: 1250, volume: 0.48 }
+    })
+  },
+  {
+    id: 'epic',
+    label: '웅장하게',
+    apply: (tr) => ({
+      ...tr,
+      piano: { ...tr.piano, enabled: true, variant: 'grand', volume: 0.82, cutoff: 7600 },
+      drums: { ...tr.drums, enabled: true, variant: 'worship', volume: 0.82 },
+      bass: { ...tr.bass, enabled: true, volume: 0.82 },
+      acoustic: { ...tr.acoustic, enabled: true, variant: 'steel', volume: 0.68 },
+      electric: { ...tr.electric, enabled: true, variant: 'swell', volume: 0.66, drive: 28, delaySend: 0.6 },
+      synth: { ...tr.synth, enabled: true, variant: 'shimmer', volume: 0.62, cutoff: 1850 }
+    })
+  },
+  {
+    id: 'bright',
+    label: '밝게',
+    apply: (tr) => ({
+      ...tr,
+      piano: { ...tr.piano, enabled: true, variant: 'grand', pattern: 'bounce', cutoff: 8200 },
+      drums: { ...tr.drums, enabled: true, variant: 'tight', volume: 0.72 },
+      acoustic: { ...tr.acoustic, enabled: true, variant: 'bright', volume: 0.76 },
+      synth: { ...tr.synth, enabled: true, variant: 'pluck', pattern: 'arp', cutoff: 3800 },
+      electric: { ...tr.electric, enabled: false }
+    })
+  }
+];
+
+function loadJsonSafe(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
+
+function mergePresetTracks(baseTracks, override) {
+  const next = { ...baseTracks };
+  Object.keys(override || {}).forEach((k) => {
+    if (next[k]) next[k] = { ...next[k], ...override[k] };
+  });
+  return next;
+}
+
+function getHardwareTheme(mode) {
+  const isField = mode === 'field';
+  if (isField) {
+    return {
+      id: 'field',
+      rootBg: 'bg-[#E6E6E0] text-[#18191C]',
+      headerBg: 'bg-[#DFDFD8] border-[#C6C6BD]',
+      panelBg: 'bg-[#F3F3EE] border-[#CECEC6] shadow-[0_1px_0_rgba(255,255,255,0.8)_inset]',
+      subPanelBg: 'bg-[#EAEAE4] border-[#CFCFC7]',
+      oledBg: 'bg-[#141518] text-[#F4F4F0] border-[#26282E]',
+      stripBg: 'bg-[#EFEFEA] border-[#CECEC6]',
+      stripMasterBg: 'bg-[#E6E4DC] border-[#BDBBB0]',
+      stripMutedBg: 'bg-[#E2E2DC] border-[#D0D0C8]',
+      faderTrack: 'bg-[#202227]',
+      faderCap: 'bg-[#F6F6F2] border-[#1E2025] shadow-[0_2px_4px_rgba(0,0,0,0.35)]',
+      faderCapLine: 'bg-[#FF5500]',
+      textPrimary: 'text-[#16171A]',
+      textMuted: 'text-[#62646B]',
+      textFaint: 'text-[#868890]',
+      border: 'border-[#CBCBC3]',
+      inputBg: 'bg-[#FFFFFF] border-[#C5C5BC] text-[#16171A] focus:border-[#FF5500]',
+      btnNeutral: 'bg-[#E5E5DF] hover:bg-[#D9D9D1] border-[#C5C5BC] text-[#1D1E22]',
+      btnAccent: 'bg-[#FF5500] hover:bg-[#E64D00] text-white border-[#D94800]',
+      btnActiveTab: 'bg-[#17181C] text-[#F4F4F0]',
+      btnInactiveTab: 'text-[#5A5C63] hover:text-[#16171A]',
+      accentText: 'text-[#E04B00]',
+      accentHex: '#FF5500',
+      sliderTrackHex: '#C4C4BC',
+      meterOff: 'bg-[#D6D6CE]'
+    };
+  }
+  return {
+    id: 'dark',
+    rootBg: 'bg-[#0E0F12] text-[#E6E8EC]',
+    headerBg: 'bg-[#131519] border-[#23262F]',
+    panelBg: 'bg-[#16181D] border-[#252932]',
+    subPanelBg: 'bg-[#101216] border-[#232730]',
+    oledBg: 'bg-[#090A0C] text-[#F2F4F8] border-[#242832]',
+    stripBg: 'bg-[#13151A] border-[#242832]',
+    stripMasterBg: 'bg-[#171A21] border-[#333846]',
+    stripMutedBg: 'bg-[#0F1014] border-[#1D2028]',
+    faderTrack: 'bg-[#07080A]',
+    faderCap: 'bg-gradient-to-b from-[#3A3F4B] via-[#262A33] to-[#1D2028] border-[#4A505E] shadow-[0_3px_8px_rgba(0,0,0,0.75)]',
+    faderCapLine: 'bg-[#E89B3C]',
+    textPrimary: 'text-[#F0F2F5]',
+    textMuted: 'text-[#8E94A0]',
+    textFaint: 'text-[#5D636F]',
+    border: 'border-[#252932]',
+    inputBg: 'bg-[#0B0C0F] border-[#2A2F3A] text-[#F0F2F5] focus:border-[#E89B3C]',
+    btnNeutral: 'bg-[#1D2028] hover:bg-[#272B36] border-[#2F3441] text-[#D8DCE3]',
+    btnAccent: 'bg-[#E89B3C] hover:bg-[#F2AA4C] text-[#111214] border-[#D68B2E]',
+    btnActiveTab: 'bg-[#E89B3C] text-[#111214]',
+    btnInactiveTab: 'text-[#8E94A0] hover:text-white',
+    accentText: 'text-[#E89B3C]',
+    accentHex: '#E89B3C',
+    sliderTrackHex: '#272C37',
+    meterOff: 'bg-[#1E2129]'
+  };
+}
+
+// =====================================================================
+// 커스텀 하드웨어 페이더 & 스테레오/모노 LED 피크 미터
+// =====================================================================
+function HardwareVerticalFader({ value, onChange, theme, height = 128 }) {
+  const railRef = useRef(null);
+  const draggingRef = useRef(false);
+
+  const updateFromClientY = useCallback(
+    (clientY) => {
+      const rect = railRef.current?.getBoundingClientRect();
+      if (!rect || rect.height <= 0) return;
+      const ratio = 1 - (clientY - rect.top) / rect.height;
+      onChange(Math.round(Math.max(0, Math.min(1, ratio)) * 100) / 100);
+    },
+    [onChange]
+  );
+
+  const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
+
+  return (
+    <div
+      ref={railRef}
+      style={{ height: `${height}px` }}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        draggingRef.current = true;
+        updateFromClientY(e.clientY);
+      }}
+      onPointerMove={(e) => { if (draggingRef.current) updateFromClientY(e.clientY); }}
+      onPointerUp={() => { draggingRef.current = false; }}
+      onPointerCancel={() => { draggingRef.current = false; }}
+      className="relative w-7 flex items-center justify-center cursor-ns-resize touch-none select-none shrink-0"
+      title="위·아래로 드래그해 음량(Fader) 조절"
+    >
+      <div className={`w-1.5 h-full rounded-full ${theme.faderTrack} relative overflow-hidden`}>
+        <div style={{ height: `${pct}%`, backgroundColor: theme.accentHex }} className="absolute bottom-0 inset-x-0 opacity-80" />
+      </div>
+      <div
+        style={{ bottom: `calc(${pct}% - 9px)` }}
+        className={`absolute left-0 right-0 h-[18px] rounded-[4px] border flex items-center justify-center pointer-events-none ${theme.faderCap}`}
+      >
+        <span className={`w-3.5 h-[2px] rounded-full ${theme.faderCapLine}`} />
+      </div>
+    </div>
+  );
+}
+
+function HardwareLedMeter({ level = 0, theme, height = 128, narrow = false }) {
+  const segs = 12;
+  const lit = Math.round(Math.max(0, Math.min(1, level)) * segs);
+  return (
+    <div style={{ height: `${height}px` }} className={`flex flex-col-reverse gap-[2.5px] ${narrow ? 'w-1.5' : 'w-2'} justify-between py-0.5 shrink-0`}>
+      {Array.from({ length: segs }, (_, idx) => {
+        const active = idx < lit;
+        let colorCls = theme.meterOff;
+        if (active) {
+          if (idx >= 10) colorCls = 'bg-[#EF4444]';
+          else if (idx >= 8) colorCls = 'bg-[#F59E0B]';
+          else colorCls = 'bg-[#22C55E]';
+        }
+        return <span key={idx} className={`w-full flex-1 rounded-[1px] transition-colors duration-75 ${colorCls}`} />;
+      })}
+    </div>
+  );
+}
+
+// 악기 채널 스트립 (글자 겹침 0% · 고정 최소폭 · 커스텀 정밀 슬라이더)
+function VerticalChannelStrip({ inst, track, level, sourceBadge, theme, onUpdate, onOpenProEdit }) {
+  const pats = PATTERN_OPTIONS[inst.id] || [];
+  const dbLabel = track.volume <= 0.01 ? '-∞' : `${Math.round(20 * Math.log10(track.volume))}dB`;
+  const panStr = Math.abs(track.pan || 0) < 0.05 ? 'C' : track.pan < 0 ? `L${Math.abs(Math.round(track.pan * 100))}` : `R${Math.round(track.pan * 100)}`;
+
+  return (
+    <div
+      className={`min-w-[126px] rounded-xl border p-2 flex flex-col justify-between gap-2 transition-opacity ${
+        track.enabled ? theme.stripBg : `${theme.stripMutedBg} opacity-60`
+      }`}
+    >
+      {/* 헤더: 겹침 방어(min-w-0 truncate + 초슬림 배지) */}
+      <div className="space-y-1.5 min-w-0">
+        <div className="flex items-center justify-between gap-1 min-w-0">
+          <span className={`text-[10px] font-mono font-black tracking-wide truncate ${theme.textPrimary}`}>
+            {inst.short}
+          </span>
+          <span
+            className={`px-1 py-[1px] rounded text-[8px] font-mono font-bold border shrink-0 leading-none ${
+              sourceBadge === 'HD'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500'
+                : sourceBadge === 'ANALOG'
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
+                : `${theme.subPanelBg} ${theme.textMuted}`
+            }`}
+          >
+            {sourceBadge}
+          </span>
+        </div>
+        <div className={`text-[10px] font-bold truncate ${theme.textMuted}`}>{inst.koShort}</div>
+
+        <select
+          value={track.variant}
+          onChange={(e) => onUpdate({ variant: e.target.value })}
+          className={`w-full h-6 px-1 rounded border text-[9.5px] font-bold outline-none truncate ${theme.inputBg}`}
+        >
+          {inst.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+        </select>
+        <select
+          value={track.pattern}
+          onChange={(e) => onUpdate({ pattern: e.target.value })}
+          className={`w-full h-6 px-1 rounded border text-[9.5px] font-bold outline-none truncate ${theme.inputBg}`}
+        >
+          {pats.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+      </div>
+
+      {/* 센드 & 팬 (커스텀 .hms-slider -> 기본 파란 슬라이더 완전 제거!) */}
+      <div className={`py-1.5 border-y ${theme.border} space-y-1.5 text-[9px] font-mono`}>
+        <label className="flex items-center gap-1.5">
+          <span className={`w-5 font-bold shrink-0 ${theme.textMuted}`}>REV</span>
+          <input
+            type="range" min={0} max={100}
+            value={Math.round((track.reverbSend ?? 0.25) * 100)}
+            onChange={(e) => onUpdate({ reverbSend: Number(e.target.value) / 100 })}
+            className="hms-slider flex-1 min-w-0"
+          />
+        </label>
+        <label className="flex items-center gap-1.5">
+          <span className={`w-5 font-bold shrink-0 ${theme.textMuted}`}>DLY</span>
+          <input
+            type="range" min={0} max={100}
+            value={Math.round((track.delaySend ?? 0) * 100)}
+            onChange={(e) => onUpdate({ delaySend: Number(e.target.value) / 100 })}
+            className="hms-slider flex-1 min-w-0"
+          />
+        </label>
+        <label className="flex items-center gap-1.5" title={`좌우 밸런스: ${panStr}`}>
+          <span className={`w-5 font-bold shrink-0 ${theme.textFaint}`}>PAN</span>
+          <input
+            type="range" min={-100} max={100}
+            value={Math.round((track.pan || 0) * 100)}
+            onChange={(e) => onUpdate({ pan: Number(e.target.value) / 100 })}
+            className="hms-slider flex-1 min-w-0"
+          />
+        </label>
+      </div>
+
+      {/* 세로 페이더 + dB 눈금 + 12단 피크 미터 */}
+      <div className="flex items-center justify-center gap-1.5 py-0.5">
+        <div className={`flex flex-col justify-between h-[128px] text-[8px] font-mono text-right select-none shrink-0 ${theme.textFaint}`}>
+          <span>0</span><span>-6</span><span>-12</span><span>-24</span><span>-∞</span>
+        </div>
+        <HardwareVerticalFader value={track.volume} onChange={(v) => onUpdate({ volume: v })} theme={theme} height={128} />
+        <HardwareLedMeter level={track.enabled ? level : 0} theme={theme} height={128} />
+      </div>
+
+      {/* 하단: dB + [M][S][EQ] */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[9px] font-mono px-0.5">
+          <span className={theme.textFaint}>{panStr}</span>
+          <span className={`font-bold ${theme.textMuted}`}>{dbLabel}</span>
+        </div>
+        <div className="grid grid-cols-3 gap-1">
+          <button
+            type="button"
+            onClick={() => onUpdate({ enabled: !track.enabled })}
+            className={`h-6 rounded border text-[9.5px] font-mono font-black cursor-pointer ${
+              !track.enabled ? 'bg-[#DC2626] border-[#B91C1C] text-white' : theme.btnNeutral
+            }`}
+          >
+            M
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdate({ solo: !track.solo })}
+            className={`h-6 rounded border text-[9.5px] font-mono font-black cursor-pointer ${
+              track.solo ? 'bg-[#F59E0B] border-[#D97706] text-black' : theme.btnNeutral
+            }`}
+          >
+            S
+          </button>
+          <button
+            type="button"
+            onClick={onOpenProEdit}
+            className={`h-6 rounded border text-[9px] font-mono font-bold cursor-pointer ${theme.btnNeutral}`}
+          >
+            EQ
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 7번째 채널: 상용 SSL/방송국 스타일 MASTER BUS 스트립 (스테레오 L/R LED + LUFS + Glue/Warmth/Air)
+function MasterBusStrip({ masterCfg, onUpdateMaster, isMuted, onToggleMute, levelL, levelR, lufs, theme }) {
+  const dbLabel = masterCfg.volume <= 0.01 ? '-∞' : `${Math.round(20 * Math.log10(masterCfg.volume))}dB`;
+  return (
+    <div className={`min-w-[132px] rounded-xl border p-2 flex flex-col justify-between gap-2 ${theme.stripMasterBg}`}>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className={`text-[10px] font-mono font-black tracking-wider ${theme.accentText}`}>MASTER</span>
+          <span className="px-1 py-[1px] rounded text-[8px] font-mono font-black bg-emerald-500/15 border border-emerald-500/40 text-emerald-500 leading-none">
+            LIMIT
+          </span>
+        </div>
+        <div className={`text-[10px] font-bold ${theme.textMuted}`}>마스터 버스</div>
+        <div className={`px-1.5 py-1 rounded border text-center font-mono text-[9.5px] font-bold ${theme.oledBg}`}>
+          <span className={lufs > -9 ? 'text-red-400' : lufs > -16 ? 'text-emerald-400' : 'text-zinc-400'}>
+            {lufs <= -55 ? '-∞' : `${lufs}`} LUFS
+          </span>
+        </div>
+      </div>
+
+      {/* Master Bus Glue / Warmth / Air */}
+      <div className={`py-1.5 border-y ${theme.border} space-y-1.5 text-[9px] font-mono`}>
+        <label className="flex items-center gap-1.5" title="SSL 마스터 버스 글루 컴프레서">
+          <span className={`w-6 font-bold shrink-0 ${theme.textMuted}`}>GLUE</span>
+          <input
+            type="range" min={0} max={100}
+            value={Math.round((masterCfg.glue ?? 0.45) * 100)}
+            onChange={(e) => onUpdateMaster({ glue: Number(e.target.value) / 100 })}
+            className="hms-slider flex-1 min-w-0"
+          />
+        </label>
+        <label className="flex items-center gap-1.5" title="마스터 저음 따뜻함 (Warmth)">
+          <span className={`w-6 font-bold shrink-0 ${theme.textMuted}`}>WARM</span>
+          <input
+            type="range" min={-6} max={6}
+            value={masterCfg.warmth || 0}
+            onChange={(e) => onUpdateMaster({ warmth: Number(e.target.value) })}
+            className="hms-slider flex-1 min-w-0"
+          />
+        </label>
+        <label className="flex items-center gap-1.5" title="마스터 고음 개방감 (Air)">
+          <span className={`w-6 font-bold shrink-0 ${theme.textMuted}`}>AIR</span>
+          <input
+            type="range" min={-6} max={6}
+            value={masterCfg.air || 0}
+            onChange={(e) => onUpdateMaster({ air: Number(e.target.value) })}
+            className="hms-slider flex-1 min-w-0"
+          />
+        </label>
+      </div>
+
+      {/* 마스터 페이더 + 스테레오 L/R 2열 LED 미터 */}
+      <div className="flex items-center justify-center gap-1.5 py-0.5">
+        <HardwareVerticalFader
+          value={masterCfg.volume}
+          onChange={(v) => onUpdateMaster({ volume: v })}
+          theme={theme}
+          height={128}
+        />
+        <div className="flex items-center gap-[3px]">
+          <HardwareLedMeter level={isMuted ? 0 : levelL} theme={theme} height={128} narrow />
+          <HardwareLedMeter level={isMuted ? 0 : levelR} theme={theme} height={128} narrow />
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className={`text-center font-mono text-[9.5px] font-bold ${theme.accentText}`}>{dbLabel}</div>
+        <button
+          type="button"
+          onClick={onToggleMute}
+          className={`w-full h-6 rounded border text-[9.5px] font-mono font-black cursor-pointer ${
+            isMuted ? 'bg-[#DC2626] border-[#B91C1C] text-white' : theme.btnNeutral
+          }`}
+        >
+          {isMuted ? 'MUTED' : 'MUTE ALL'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
+// 메인 컴포넌트: HaesungMusicStudio (Pro v4.0)
+// =====================================================================
+export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
+  const engineRef = useRef(null);
+  if (!engineRef.current) {
+    engineRef.current = new WorshipAudioEngine();
+  }
+
+  const [themeMode, setThemeMode] = useState(() => {
+    try { return localStorage.getItem(STUDIO_THEME_KEY) === 'field' ? 'field' : 'dark'; } catch (_) { return 'dark'; }
+  });
+  const th = useMemo(() => getHardwareTheme(themeMode), [themeMode]);
+
+  useEffect(() => {
+    try { localStorage.setItem(STUDIO_THEME_KEY, themeMode); } catch (_) {}
+  }, [themeMode]);
+
+  const [studioMode, setStudioMode] = useState('easy'); // 'easy' | 'pro' | 'pattern' | 'conti' | 'vj'
+  const [activePresetId, setActivePresetId] = useState(STUDIO_PRESETS[1].id);
+  const [customPresets, setCustomPresets] = useState(() => loadJsonSafe(CUSTOM_PRESETS_KEY, []));
+
+  // 음악 & 7채널 마스터 상태
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [bpm, setBpm] = useState(STUDIO_PRESETS[1].bpm);
+  const [keyOffset, setKeyOffset] = useState(STUDIO_PRESETS[1].keyOffset);
+  const [progression, setProgression] = useState([...STUDIO_PRESETS[1].progression]);
+  const [drumGrid, setDrumGrid] = useState(() => STUDIO_PRESETS[1].drumGrid);
+  const [tracks, setTracks] = useState(() => mergePresetTracks(createDefaultTracksConfig(), STUDIO_PRESETS[1].tracksOverride));
+  const [masterCfg, setMasterCfg] = useState({ volume: 0.85, warmth: 0, air: 1, glue: 0.45 });
+  const [isMuted, setIsMuted] = useState(false);
+
+  // Sunday Keys 스타일 무한 지속 Tonic Drone Pad 상태
+  const [droneCfg, setDroneCfg] = useState({ enabled: false, volume: 0.42, brightness: 1300, shimmer: 0.35 });
+
+  // 멀티샘플 상태
+  const [sampleLoading, setSampleLoading] = useState(false);
+  const [sampleProgress, setSampleProgress] = useState({ done: 0, total: 0, loadedOk: 0 });
+  const [sampleSummary, setSampleSummary] = useState(() => engineRef.current.getSampleBankSummary());
+
+  // 실시간 텔레메트리
+  const [playStep, setPlayStep] = useState(-1);
+  const [playBar, setPlayBar] = useState(0);
+  const [liveChordOverride, setLiveChordOverride] = useState('');
+  const [meterState, setMeterState] = useState({ rms: 0, rmsL: 0, rmsR: 0, lufs: -60, channels: {} });
+
+  // PRO 상태
+  const [selectedInst, setSelectedInst] = useState('piano');
+  const [proControllerView, setProControllerView] = useState('auto');
+  const [keyboardOctave, setKeyboardOctave] = useState(4);
+  const [pressedMidis, setPressedMidis] = useState({});
+  const [hitDrums, setHitDrums] = useState({});
+  const [midiStatus, setMidiStatus] = useState('');
+
+  // VJ 상태
+  const [vjScene, setVjScene] = useState(STUDIO_PRESETS[1].vjScene || 'light_leak');
+  const [vjPalette, setVjPalette] = useState(STUDIO_PRESETS[1].vjPalette || 'tungsten');
+  const [vjReactivity, setVjReactivity] = useState(1.0);
+  const [vjFlashNonce, setVjFlashNonce] = useState(0);
+  const [vjAutoFlashKick, setVjAutoFlashKick] = useState(false);
+  const [vjOverlayTitle, setVjOverlayTitle] = useState('HAESUNG WORSHIP');
+  const [vjOverlaySub, setVjOverlaySub] = useState('여호와께 감사하라 그는 선하시며 그 인자하심이 영원함이로다');
+  const [vjFullscreen, setVjFullscreen] = useState(false);
+
+  // WAV 내보내기 모달
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportTitle, setExportTitle] = useState('주일 예배 워십 반주');
+  const [exportLoops, setExportLoops] = useState(4);
+  const [renderingWav, setRenderingWav] = useState(false);
+  const [bgmLibrary, setBgmLibrary] = useState(() => loadJsonSafe(CUSTOM_BGM_LIBRARY_KEY, []));
+  const [hanaLessons, setHanaLessons] = useState(() => loadJsonSafe(CURRICULUM_KEY, []));
+  const [selectedLessonId, setSelectedLessonId] = useState('');
+  const [presetSaveName, setPresetSaveName] = useState('');
+  const [playingLibId, setPlayingLibId] = useState('');
+  const [toast, setToast] = useState('');
+
+  const vjStageWrapRef = useRef(null);
+  const libAudioRef = useRef(null);
+  const tapTimesRef = useRef([]);
+  const liveStateRef = useRef({});
+  const autoLoadTriedRef = useRef(false);
+
+  useEffect(() => {
+    liveStateRef.current = { bpm, keyOffset, progression, drumGrid, tracks, liveChordOverride, vjAutoFlashKick };
+  }, [bpm, keyOffset, progression, drumGrid, tracks, liveChordOverride, vjAutoFlashKick]);
+
+  useEffect(() => {
+    engineRef.current?.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+    engineRef.current?.syncMasterBus({ ...masterCfg, volume: isMuted ? 0 : masterCfg.volume });
+  }, [tracks, masterCfg, isMuted, bpm]);
+
+  // 키가 바뀌면 드론 패드도 1.8초 스무스 크로스페이드로 자동 이조!
+  useEffect(() => {
+    if (droneCfg.enabled) {
+      engineRef.current?.setDronePad({ ...droneCfg, keyOffset });
+    }
+  }, [keyOffset, droneCfg]);
+
+  // 컴포넌트 언마운트 시 드론 패드 깔끔히 종료
+  useEffect(() => {
+    const eng = engineRef.current;
+    return () => { eng?.setDronePad({ enabled: false }); };
+  }, []);
+
+  const notify = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600);
+  }, []);
+
+  const handleLoadHdSamples = useCallback(
+    async (silent = false) => {
+      if (sampleLoading) return;
+      setSampleLoading(true);
+      try {
+        const sum = await engineRef.current.loadStudioSamplePacks((p) => setSampleProgress(p));
+        setSampleSummary(sum);
+        if (!silent) {
+          notify(sum.loadedBuffers > 0 ? `[${sum.sourceLabel}] 실제 멀티샘플 ${sum.loadedBuffers}개 로드 완료!` : '내장 물리 모델링 DSP로 동작합니다.');
+        }
+      } finally {
+        setSampleLoading(false);
+      }
+    },
+    [sampleLoading, notify]
+  );
+
+  const handleConnectLocalSampleFolder = async () => {
+    if (typeof window === 'undefined' || typeof window.showDirectoryPicker !== 'function') {
+      return notify('PC Chrome/Edge 브라우저에서 로컬 샘플 폴더 연결을 지원합니다.');
+    }
+    try {
+      const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+      setSampleLoading(true);
+      const res = await engineRef.current.loadFromLocalDirectoryHandle(dirHandle);
+      if (res.summary) setSampleSummary(res.summary);
+      notify(res.count > 0 ? `PC 폴더에서 샘플 ${res.count}개 장착 완료!` : '인식 가능한 음정/드럼 파일이 없습니다.');
+    } catch (err) {
+      if (err?.name !== 'AbortError') notify('폴더 연결이 취소되었습니다.');
+    } finally {
+      setSampleLoading(false);
+    }
+  };
+
+  const ensureSamplesBooted = useCallback(() => {
+    if (autoLoadTriedRef.current) return;
+    autoLoadTriedRef.current = true;
+    handleLoadHdSamples(true);
+  }, [handleLoadHdSamples]);
+
+  // 25ms Lookahead 정밀 시퀀서
+  useEffect(() => {
+    if (!isPlaying) {
+      setPlayStep(-1);
+      return undefined;
+    }
+    ensureSamplesBooted();
+    const engine = engineRef.current;
+    const g = engine.ensureContext();
+    engine.syncMixerConfig(liveStateRef.current.tracks, isMuted ? 0 : masterCfg.volume, liveStateRef.current.bpm);
+
+    let nextNoteTime = g.ctx.currentTime + 0.05;
+    let totalStepCounter = 0;
+
+    const timer = setInterval(() => {
+      const st = liveStateRef.current;
+      const stepDur = 60 / Math.max(40, st.bpm) / 4;
+      while (nextNoteTime < g.ctx.currentTime + 0.11) {
+        const barIdx = Math.floor(totalStepCounter / 16) % Math.max(1, st.progression.length);
+        const stepInBar = totalStepCounter % 16;
+        const activeDeg = st.liveChordOverride || st.progression[barIdx] || 'I';
+
+        engine.scheduleStep({
+          stepInBar,
+          degree: activeDeg,
+          keyOffset: st.keyOffset,
+          bpm: st.bpm,
+          drumGrid: st.drumGrid,
+          tracksConfig: st.tracks,
+          time: nextNoteTime
+        });
+
+        const delayMs = Math.max(0, (nextNoteTime - g.ctx.currentTime) * 1000);
+        const kickHit = st.tracks.drums?.enabled && st.drumGrid?.kick?.[stepInBar];
+        setTimeout(() => {
+          setPlayStep(stepInBar);
+          setPlayBar(barIdx);
+          if (kickHit && liveStateRef.current.vjAutoFlashKick) setVjFlashNonce((n) => n + 1);
+        }, delayMs);
+
+        nextNoteTime += stepDur;
+        totalStepCounter += 1;
+      }
+    }, 25);
+
+    return () => clearInterval(timer);
+  }, [isPlaying, isMuted, masterCfg.volume, ensureSamplesBooted]);
+
+  // 20fps 마스터 스테레오 L/R + LUFS + 퍼채널 LED 피크 미터
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const d = engineRef.current?.getAnalyserData?.();
+      if (d) {
+        setMeterState({ rms: d.rms, rmsL: d.rmsL, rmsR: d.rmsR, lufs: d.lufs, channels: d.channelLevels || {} });
+      }
+    }, 50);
+    return () => clearInterval(iv);
+  }, []);
+
+  useEffect(() => {
+    const onFs = () => setVjFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  const playLiveNote = useCallback(
+    (midi, velocity = 0.84, instOverride = null) => {
+      ensureSamplesBooted();
+      const targetInst = instOverride || selectedInst;
+      const engine = engineRef.current;
+      engine.ensureContext();
+      engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+
+      if (targetInst === 'drums') {
+        const laneId = DRUM_LANES[Math.abs(midi) % DRUM_LANES.length].id;
+        engine.triggerDrum(laneId, null, velocity, null, true);
+        setHitDrums((p) => ({ ...p, [laneId]: true }));
+        setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 140);
+        return;
+      }
+
+      const playMidi = targetInst === 'bass' && midi >= 48 ? midi - 12 : midi;
+      engine.triggerInstrumentNote(targetInst, playMidi, null, targetInst === 'synth' ? 1.2 : 1.0, velocity, null, true);
+      setPressedMidis((p) => ({ ...p, [midi]: true }));
+      setTimeout(() => setPressedMidis((p) => ({ ...p, [midi]: false })), 240);
+    },
+    [ensureSamplesBooted, selectedInst, tracks, isMuted, masterCfg.volume, bpm]
+  );
+
+  const playLiveDrumPad = useCallback(
+    (laneId, velocity = 0.9) => {
+      ensureSamplesBooted();
+      const engine = engineRef.current;
+      engine.ensureContext();
+      engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+      engine.triggerDrum(laneId, null, velocity, null, true);
+      setHitDrums((p) => ({ ...p, [laneId]: true }));
+      setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 140);
+      if (laneId === 'kick' && vjAutoFlashKick) setVjFlashNonce((n) => n + 1);
+    },
+    [ensureSamplesBooted, tracks, isMuted, masterCfg.volume, bpm, vjAutoFlashKick]
+  );
+
+  // 크로스페이드 초크 적용 코드 퍼포먼스 패드 (연타해도 깨끗하고 풍성함!)
+  const triggerOneTapChord = useCallback(
+    (degree) => {
+      ensureSamplesBooted();
+      const engine = engineRef.current;
+      engine.ensureContext();
+      engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+      engine.chokeChordPadVoices(0.16);
+      const { bassMidi, notes } = getChordMidiNotes(degree, keyOffset, 4);
+
+      if (tracks.piano?.enabled) {
+        notes.forEach((m, i) => engine.triggerInstrumentNote('piano', m, engine.ctx.currentTime + i * 0.014, 1.35, 0.78, null, false, 'chordPad'));
+      }
+      if (tracks.bass?.enabled) {
+        engine.triggerInstrumentNote('bass', bassMidi, null, 1.4, 0.84, null, false, 'chordPad');
+      }
+      if (tracks.acoustic?.enabled) {
+        engine.triggerGuitarStrum('acoustic', [bassMidi + 12, ...notes.slice(0, 3)], null, 1.45, 0.76, 'down', null, false, 'chordPad');
+      }
+      if (tracks.electric?.enabled) {
+        engine.triggerInstrumentNote('electric', notes[2] + 12, null, 1.6, 0.72, null, false, 'chordPad');
+      }
+      if (tracks.synth?.enabled) {
+        [bassMidi + 12, notes[0], notes[2]].forEach((m) => engine.triggerInstrumentNote('synth', m, null, 1.5, 0.66, null, false, 'chordPad'));
+      }
+      if (isPlaying) {
+        setLiveChordOverride(degree);
+        setTimeout(() => setLiveChordOverride((cur) => (cur === degree ? '' : cur)), (60 / bpm) * 4000);
+      }
+    },
+    [ensureSamplesBooted, tracks, isMuted, masterCfg.volume, bpm, keyOffset, isPlaying]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.repeat) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === ' ') { e.preventDefault(); setIsPlaying((v) => !v); return; }
+      if (studioMode !== 'pro') return;
+      const drumIdx = Number(e.key) - 1;
+      if (drumIdx >= 0 && drumIdx < DRUM_LANES.length) { playLiveDrumPad(DRUM_LANES[drumIdx].id); return; }
+      const semi = PC_KEY_TO_SEMITONE[e.key.toLowerCase()];
+      if (typeof semi === 'number') playLiveNote(12 * (keyboardOctave + 1) + semi, 0.84);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [studioMode, keyboardOctave, playLiveNote, playLiveDrumPad]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || typeof navigator.requestMIDIAccess !== 'function') return undefined;
+    let accessObj = null;
+    navigator.requestMIDIAccess().then((access) => {
+      accessObj = access;
+      const bindInputs = () => {
+        const names = [];
+        access.inputs.forEach((inp) => {
+          names.push(inp.name || 'MIDI');
+          inp.onmidimessage = (msg) => {
+            const [status, data1, data2] = msg.data || [];
+            if ((status & 0xf0) === 0x90 && data2 > 0) playLiveNote(data1, Math.max(0.2, data2 / 127));
+          };
+        });
+        setMidiStatus(names[0] || '');
+      };
+      bindInputs();
+      access.onstatechange = bindInputs;
+    }).catch(() => {});
+    return () => { if (accessObj) accessObj.onstatechange = null; };
+  }, [playLiveNote]);
+
+  const applyPreset = (preset) => {
+    setActivePresetId(preset.id);
+    setBpm(preset.bpm || 74);
+    setKeyOffset(preset.keyOffset ?? 0);
+    setProgression([...(preset.progression || ['I', 'V', 'vi', 'IV'])]);
+    setDrumGrid(preset.drumGrid || createEmptyDrumGrid());
+    setTracks(mergePresetTracks(createDefaultTracksConfig(), preset.tracksOverride || preset.tracks));
+    if (preset.vjScene) setVjScene(preset.vjScene);
+    if (preset.vjPalette) setVjPalette(preset.vjPalette);
+    setExportTitle(preset.label || '해성교회 커스텀 반주');
+    notify(`[${preset.label}] 로드 완료`);
+  };
+
+  const handleSaveCustomPreset = () => {
+    const clean = presetSaveName.trim();
+    if (!clean) return notify('저장할 템플릿 이름을 입력해 주세요.');
+    const item = {
+      id: `custom_${Date.now()}`,
+      label: clean,
+      target: 'custom',
+      desc: `${bpm} BPM · Key ${NOTE_NAMES[keyOffset]} · 프로 튜닝`,
+      bpm, keyOffset, progression: [...progression], drumGrid, tracks, vjScene, vjPalette
+    };
+    const next = [item, ...customPresets].slice(0, 16);
+    setCustomPresets(next);
+    localStorage.setItem(CUSTOM_PRESETS_KEY, JSON.stringify(next));
+    setActivePresetId(item.id);
+    setPresetSaveName('');
+    notify(`[${clean}] 템플릿 저장 완료`);
+  };
+
+  const updateTrack = (instId, patch) => {
+    setTracks((prev) => ({ ...prev, [instId]: { ...prev[instId], ...patch } }));
+  };
+
+  const toggleDrumCell = (laneId, stepIdx) => {
+    setDrumGrid((prev) => {
+      const row = [...(prev[laneId] || Array(16).fill(false))];
+      row[stepIdx] = !row[stepIdx];
+      return { ...prev, [laneId]: row };
+    });
+  };
+
+  const handleTapTempo = () => {
+    const now = Date.now();
+    const list = [...tapTimesRef.current.filter((t) => now - t < 2500), now].slice(-5);
+    tapTimesRef.current = list;
+    if (list.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < list.length; i++) sum += list[i] - list[i - 1];
+      setBpm(Math.max(50, Math.min(160, Math.round(60000 / (sum / (list.length - 1))))));
+    }
+  };
+
+  const estimatedRenderSec = Math.round(((60 / Math.max(40, bpm)) * 4 * progression.length * exportLoops) + 2.6);
+
+  const handleRenderAndDispatch = async (destination) => {
+    if (renderingWav) return;
+    setRenderingWav(true);
+    try {
+      const blob = await engineRef.current.renderArrangementToWavBlob({
+        progression, keyOffset, bpm, drumGrid, tracksConfig: tracks, loops: exportLoops
+      });
+      const titleClean = exportTitle.trim() || `해성_워십_${NOTE_NAMES[keyOffset]}_${bpm}BPM`;
+      const trackId = `bgm_${Date.now()}`;
+
+      if (destination === 'download') {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = `${titleClean.replace(/[^\w가-힣\s-]/g, '')}.wav`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        notify(`44.1kHz WAV (${(blob.size / (1024 * 1024)).toFixed(1)}MB) 다운로드 완료`);
+      } else {
+        await saveRenderedTrackToLibrary({ id: trackId, title: titleClean, target: destination, bpm, keyLabel: NOTE_NAMES[keyOffset], blob });
+        setBgmLibrary(loadJsonSafe(CUSTOM_BGM_LIBRARY_KEY, []));
+        if (destination === 'worship_live' && typeof BroadcastChannel !== 'undefined') {
+          try {
+            const bc = new BroadcastChannel(WORSHIP_LIVE_BC);
+            bc.postMessage({ type: 'APPLY_STUDIO_BGM', trackId, title: titleClean, blob });
+            setTimeout(() => bc.close(), 300);
+          } catch (_) {}
+          notify(`[${titleClean}] 예배 자막 스튜디오 BGM 전송 완료`);
+        } else if (destination === 'invite') {
+          try {
+            const curInv = loadJsonSafe(INVITE_DATA_KEY, {}) || {};
+            localStorage.setItem(INVITE_DATA_KEY, JSON.stringify({ ...curInv, customBgmTrackId: trackId, customBgmTitle: titleClean }));
+          } catch (_) {}
+          notify(`[${titleClean}] 모바일 초청장 BGM 연결 완료`);
+        } else if (destination === 'curriculum') {
+          try {
+            const list = loadJsonSafe(CURRICULUM_KEY, []);
+            if (Array.isArray(list) && selectedLessonId) {
+              const updated = list.map((l) => (l.id === selectedLessonId ? { ...l, customBgmTrackId: trackId, customBgmTitle: titleClean } : l));
+              localStorage.setItem(CURRICULUM_KEY, JSON.stringify(updated));
+              setHanaLessons(updated);
+            }
+          } catch (_) {}
+          notify(`[${titleClean}] 하나바이블 공과 BGM 보관함 저장 완료`);
+        }
+      }
+    } catch (err) {
+      notify(`렌더링 실패: ${err?.message || '다시 시도해 주세요.'}`);
+    } finally {
+      setRenderingWav(false);
+    }
+  };
+
+  const handleTogglePlayLibTrack = async (item) => {
+    const aEl = libAudioRef.current;
+    if (!aEl) return;
+    if (playingLibId === item.id) { aEl.pause(); setPlayingLibId(''); return; }
+    const blob = await loadRenderedTrackBlob(item.id);
+    if (!blob) return notify('오디오 데이터를 찾을 수 없습니다.');
+    aEl.src = URL.createObjectURL(blob);
+    aEl.play().catch(() => {});
+    setPlayingLibId(item.id);
+  };
+
+  const activeBarDegree = liveChordOverride || progression[playBar % Math.max(1, progression.length)] || 'I';
+  const activeChordLabel = formatChordName(activeBarDegree, keyOffset);
+  const activeInstMeta = INSTRUMENT_META.find((m) => m.id === selectedInst) || INSTRUMENT_META[0];
+  const activeTrackCfg = tracks[selectedInst] || tracks.piano;
+
+  const keyboardKeys = useMemo(() => {
+    const base = 12 * (keyboardOctave + 1);
+    const blacks = new Set([1, 3, 6, 8, 10]);
+    const list = [];
+    for (let i = 0; i < 24; i++) {
+      const semi = i % 12;
+      const pcKey = Object.entries(PC_KEY_TO_SEMITONE).find(([, v]) => v === i)?.[0]?.toUpperCase() || '';
+      list.push({ midi: base + i, name: NOTE_NAMES[semi], octave: keyboardOctave + Math.floor(i / 12), isBlack: blacks.has(semi), pcKey });
+    }
+    return list;
+  }, [keyboardOctave]);
+
+  const toggleVjFullscreen = () => {
+    const el = vjStageWrapRef.current;
+    if (!el) return;
+    if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  };
+
+  return (
+    <div className={`h-full w-full max-w-full flex flex-col overflow-hidden font-sans antialiased transition-colors duration-200 ${th.rootBg}`}>
+      {/* 커스텀 하드웨어 정밀 슬라이더 CSS (기본 파란 브라우저 슬라이더 100% 제거!) */}
+      <style>{`
+        .no-sb::-webkit-scrollbar{display:none;}
+        .no-sb{-ms-overflow-style:none;scrollbar-width:none;}
+        .hms-slider{
+          -webkit-appearance:none;appearance:none;height:3px;border-radius:999px;
+          background:${th.sliderTrackHex};outline:none;cursor:pointer;
+        }
+        .hms-slider::-webkit-slider-thumb{
+          -webkit-appearance:none;appearance:none;width:11px;height:11px;border-radius:50%;
+          background:${th.accentHex};border:1.5px solid #0E0F12;cursor:pointer;
+          box-shadow:0 1px 3px rgba(0,0,0,0.5);
+        }
+        .hms-slider::-moz-range-thumb{
+          width:11px;height:11px;border-radius:50%;background:${th.accentHex};
+          border:1.5px solid #0E0F12;cursor:pointer;
+        }
+      `}</style>
+      <audio ref={libAudioRef} onEnded={() => setPlayingLibId('')} />
+
+      {/* ===================================================================== */}
+      {/* 1. 상단 능동형 마스터 트랜스포트 & 리세스드 OLED 바 */}
+      {/* ===================================================================== */}
+      <header className={`shrink-0 border-b px-2.5 sm:px-3 py-2 ${th.headerBg}`}>
+        <div className="max-w-[1560px] mx-auto flex flex-wrap items-center justify-between gap-2">
+          {/* 좌측: 네비 + 5대 탭 + 듀얼 콘셉트 스위치 */}
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            {typeof setIsSidebarOpen === 'function' && (
+              <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${th.btnNeutral}`}>
+                <Menu className="w-4 h-4" />
+              </button>
+            )}
+            {onBack && (
+              <button type="button" onClick={onBack} className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${th.btnNeutral}`}>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+
+            <div className={`inline-flex p-0.5 rounded-lg border text-[11px] font-bold overflow-x-auto no-sb max-w-full ${th.subPanelBg}`}>
+              {[
+                { id: 'easy', label: 'MIX 콘솔' },
+                { id: 'pro', label: 'PRO 연주' },
+                { id: 'pattern', label: '패턴 랩' },
+                { id: 'conti', label: '콘티 · 악보' },
+                { id: 'vj', label: 'VJ 스테이지' }
+              ].map((md) => (
+                <button
+                  key={md.id}
+                  type="button"
+                  onClick={() => setStudioMode(md.id)}
+                  className={`h-7 px-2.5 rounded-md cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                    studioMode === md.id ? th.btnActiveTab : th.btnInactiveTab
+                  }`}
+                >
+                  {md.label}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setThemeMode((m) => (m === 'dark' ? 'field' : 'dark'))}
+              className={`h-8 px-2.5 rounded-lg border text-[10px] font-mono font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+              title="SSL 다크 스튜디오 ↔ Field 라이트 하드웨어 전환"
+            >
+              {themeMode === 'dark' ? <Sun className="w-3.5 h-3.5 text-[#E89B3C]" /> : <Moon className="w-3.5 h-3.5 text-[#FF5500]" />}
+              <span className="hidden sm:inline">{themeMode === 'dark' ? 'FIELD' : 'DARK'}</span>
+            </button>
+          </div>
+
+          {/* 중앙: 리세스드 OLED 트랜스포트 */}
+          <div className={`h-8 px-2 rounded-lg border inline-flex items-center gap-2 font-mono text-[11px] shrink-0 ${th.oledBg}`}>
+            <button
+              type="button"
+              onClick={() => setIsPlaying((v) => !v)}
+              className={`h-6 px-2.5 rounded font-black inline-flex items-center gap-1 cursor-pointer ${
+                isPlaying ? 'bg-[#EF4444] text-white' : 'bg-[#22C55E] text-black'
+              }`}
+            >
+              {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 fill-current" />}
+              <span>{isPlaying ? 'STOP' : 'PLAY'}</span>
+            </button>
+
+            <div className="inline-flex items-center gap-0.5">
+              <button type="button" onClick={() => setBpm((b) => Math.max(50, b - 2))} className="w-4 h-5 rounded hover:bg-white/10 cursor-pointer">-</button>
+              <span className="text-[#F59E0B] font-bold w-8 text-center">{bpm}</span>
+              <button type="button" onClick={() => setBpm((b) => Math.min(160, b + 2))} className="w-4 h-5 rounded hover:bg-white/10 cursor-pointer">+</button>
+              <button type="button" onClick={handleTapTempo} className="px-1 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[9px] text-zinc-300 cursor-pointer">TAP</button>
+            </div>
+
+            <select
+              value={keyOffset}
+              onChange={(e) => setKeyOffset(Number(e.target.value))}
+              className="bg-transparent text-zinc-200 font-bold outline-none cursor-pointer"
+            >
+              {NOTE_NAMES.map((kn, idx) => <option key={kn} value={idx} className="bg-[#141518] text-white">KEY {kn}</option>)}
+            </select>
+
+            <span className="hidden md:inline-block px-1.5 py-0.5 rounded bg-white/10 text-amber-300 font-bold min-w-[42px] text-center">
+              {activeChordLabel}
+            </span>
+
+            <div className="hidden lg:flex items-center gap-1.5 pl-1 border-l border-white/10">
+              <button type="button" onClick={() => setIsMuted((m) => !m)} className="cursor-pointer">
+                {isMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
+              </button>
+              <div className="w-12 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+                <div
+                  style={{ width: `${Math.min(100, Math.round(meterState.rms * 100))}%` }}
+                  className={`h-full transition-all duration-75 ${meterState.rms > 0.85 ? 'bg-red-500' : meterState.rms > 0.55 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 우측: HD 멀티샘플 · 폴더 · WAV 연동 */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={sampleLoading}
+              onClick={() => handleLoadHdSamples(false)}
+              className={`h-8 px-2.5 rounded-lg border text-[10px] font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                sampleSummary.ready ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500' : th.btnNeutral
+              }`}
+            >
+              {sampleLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudDownload className="w-3.5 h-3.5" />}
+              <span>
+                {sampleLoading ? `${sampleProgress.done}/${sampleProgress.total}` : sampleSummary.ready ? `${sampleSummary.sourceLabel} (${sampleSummary.loadedBuffers})` : 'HD 로드'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleConnectLocalSampleFolder}
+              className={`hidden 2xl:inline-flex h-8 px-2.5 rounded-lg border text-[10.5px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+            >
+              <FolderOpen className="w-3.5 h-3.5" /> 폴더
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setHanaLessons(loadJsonSafe(CURRICULUM_KEY, []));
+                setBgmLibrary(loadJsonSafe(CUSTOM_BGM_LIBRARY_KEY, []));
+                setExportOpen(true);
+              }}
+              className={`h-8 px-3 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${th.btnAccent}`}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>연동 · WAV</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* ===================================================================== */}
+      {/* 2. 모드 A: 프로 7채널 MIX 콘솔 (6악기 + MASTER BUS + Tonic Drone Pad) */}
+      {/* ===================================================================== */}
+      {studioMode === 'easy' && (
+        <main className="flex-1 min-h-0 overflow-y-auto xl:overflow-hidden p-3 sm:p-3.5">
+          <div className="h-full max-w-[1560px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-3.5">
+            {/* 좌측 8열 (데스크톱 독립 스크롤) */}
+            <div className="xl:col-span-8 xl:h-full xl:overflow-y-auto overscroll-contain space-y-3 pr-0.5">
+              {/* [1] 7-CHANNEL PRO MIXER CONSOLE (가로 넘침 방어: 좁은 화면 자동 수평 스냅) */}
+              <section className={`p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Disc className={`w-4 h-4 shrink-0 ${th.accentText} ${isPlaying ? 'animate-spin' : ''}`} />
+                    <span className={`text-[11.5px] font-mono font-black tracking-wider truncate ${th.textPrimary}`}>
+                      7-CHANNEL STUDIO CONSOLE (6 TRACKS + MASTER BUS)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {TONE_MACROS.map((tm) => (
+                      <button
+                        key={tm.id}
+                        type="button"
+                        onClick={() => { setTracks((prev) => tm.apply(prev)); notify(`[${tm.label}] 마스터 톤 적용`); }}
+                        className={`h-6 px-2.5 rounded-md border text-[10px] font-bold cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+                      >
+                        {tm.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 7채널 수평 스크롤 세이프 그리드 (절대 글자 겹침 없음!) */}
+                <div className="overflow-x-auto pb-1">
+                  <div className="grid grid-cols-7 gap-2 min-w-[920px]">
+                    {INSTRUMENT_META.map((inst) => (
+                      <VerticalChannelStrip
+                        key={inst.id}
+                        inst={inst}
+                        track={tracks[inst.id]}
+                        level={meterState.channels[inst.id] || 0}
+                        sourceBadge={engineRef.current.getInstrumentSourceBadge(inst.id, tracks[inst.id]?.variant)}
+                        theme={th}
+                        onUpdate={(patch) => updateTrack(inst.id, patch)}
+                        onOpenProEdit={() => { setSelectedInst(inst.id); setStudioMode('pro'); }}
+                      />
+                    ))}
+                    <MasterBusStrip
+                      masterCfg={masterCfg}
+                      onUpdateMaster={(p) => setMasterCfg((prev) => ({ ...prev, ...p }))}
+                      isMuted={isMuted}
+                      onToggleMute={() => setIsMuted((m) => !m)}
+                      levelL={meterState.rmsL}
+                      levelR={meterState.rmsR}
+                      lufs={meterState.lufs}
+                      theme={th}
+                    />
+                  </div>
+                </div>
+              </section>
+
+              {/* [2] SUNDAY KEYS 스타일 TONIC AMBIENT DRONE PAD + 1탭 코드 패드 */}
+              <section className={`p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
+                {/* Tonic Drone Pad 컨트롤 바 */}
+                <div className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 ${th.subPanelBg}`}>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextOn = !droneCfg.enabled;
+                        const next = { ...droneCfg, enabled: nextOn };
+                        setDroneCfg(next);
+                        engineRef.current?.setDronePad({ ...next, keyOffset });
+                        notify(nextOn ? `[KEY ${NOTE_NAMES[keyOffset]}] 무한 지속 Tonic 워십 패드 ON (키 변경 시 자동 크로스페이드)` : 'Tonic 워십 패드 OFF');
+                      }}
+                      className={`h-7 px-3 rounded-lg border text-[10.5px] font-mono font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                        droneCfg.enabled ? th.btnAccent : th.btnNeutral
+                      }`}
+                    >
+                      <Waves className="w-3.5 h-3.5" />
+                      <span>TONIC DRONE PAD {droneCfg.enabled ? 'ON' : 'OFF'}</span>
+                    </button>
+                    <span className={`text-[10.5px] font-bold hidden sm:inline ${th.textMuted}`}>
+                      기도·멘트 배경 무한 지속 패드 (KEY {NOTE_NAMES[keyOffset]} 자동 추종)
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3 text-[9.5px] font-mono flex-wrap">
+                    <label className="flex items-center gap-1.5 w-24">
+                      <span className={th.textMuted}>VOL</span>
+                      <input
+                        type="range" min={10} max={90}
+                        value={Math.round(droneCfg.volume * 100)}
+                        onChange={(e) => setDroneCfg((p) => ({ ...p, volume: Number(e.target.value) / 100 }))}
+                        className="hms-slider flex-1 min-w-0"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 w-24">
+                      <span className={th.textMuted}>TONE</span>
+                      <input
+                        type="range" min={500} max={3200} step={50}
+                        value={droneCfg.brightness}
+                        onChange={(e) => setDroneCfg((p) => ({ ...p, brightness: Number(e.target.value) }))}
+                        className="hms-slider flex-1 min-w-0"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1.5 w-24">
+                      <span className={th.textMuted}>SHIM</span>
+                      <input
+                        type="range" min={0} max={100}
+                        value={Math.round(droneCfg.shimmer * 100)}
+                        onChange={(e) => setDroneCfg((p) => ({ ...p, shimmer: Number(e.target.value) / 100 }))}
+                        className="hms-slider flex-1 min-w-0"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* 1탭 코드 퍼포먼스 패드 */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={`text-[11px] font-mono font-black tracking-wider ${th.textPrimary}`}>
+                    CHORD PERFORMANCE PAD · 크로스페이드 1탭 합주
+                  </span>
+                  <div className="flex items-center gap-1 text-[10px] font-mono flex-wrap">
+                    {progression.map((deg, idx) => (
+                      <span
+                        key={idx}
+                        className={`px-2 py-0.5 rounded border font-bold ${
+                          isPlaying && playBar === idx ? th.btnAccent : `${th.subPanelBg} ${th.textMuted}`
+                        }`}
+                      >
+                        {idx + 1}: {formatChordName(deg, keyOffset)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+                  {Object.keys(CHORD_LIBRARY).slice(0, 8).map((deg) => {
+                    const isCur = activeBarDegree === deg && (isPlaying || liveChordOverride === deg);
+                    return (
+                      <button
+                        key={deg}
+                        type="button"
+                        onMouseDown={() => triggerOneTapChord(deg)}
+                        className={`h-13 py-2 rounded-xl border flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                          isCur ? th.btnAccent : th.btnNeutral
+                        }`}
+                      >
+                        <span className="text-[13.5px] font-mono font-black leading-none">{formatChordName(deg, keyOffset)}</span>
+                        <span className="text-[8.5px] font-mono mt-1 opacity-70">{deg}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* [3] PURPOSE PRESET BANK */}
+              <section className={`p-3 rounded-2xl border space-y-2 ${th.panelBg}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-[11px] font-mono font-black tracking-wider ${th.textPrimary}`}>
+                    WORSHIP & STUDIO PRESET BANK
+                  </span>
+                  <button type="button" onClick={() => setStudioMode('pro')} className={`h-6 px-2.5 rounded-md border text-[10px] font-bold cursor-pointer ${th.btnNeutral}`}>
+                    PRO 지판 · 건반 연주 →
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {[...STUDIO_PRESETS, ...customPresets].map((pr) => {
+                    const active = activePresetId === pr.id;
+                    return (
+                      <button
+                        key={pr.id}
+                        type="button"
+                        onClick={() => applyPreset(pr)}
+                        style={active ? { borderColor: th.accentHex } : undefined}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer space-y-1 min-w-0 ${th.subPanelBg} ${active ? 'ring-1' : 'hover:opacity-90'}`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5 min-w-0">
+                          <span className={`text-[11px] font-black truncate ${active ? th.accentText : th.textPrimary}`}>{pr.label}</span>
+                          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border shrink-0 ${th.oledBg}`}>{pr.bpm}</span>
+                        </div>
+                        <p className={`text-[10px] leading-snug line-clamp-1 break-keep ${th.textMuted}`}>{pr.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* 우측 4열 (데스크톱 독립 스크롤) */}
+            <div className="xl:col-span-4 xl:h-full xl:overflow-y-auto overscroll-contain space-y-3 pr-0.5">
+              <div className={`p-2.5 rounded-2xl border space-y-2 ${th.panelBg}`}>
+                <div className="flex items-center justify-between px-1">
+                  <span className={`text-[10px] font-mono font-black tracking-wider ${th.textMuted}`}>STAGE VISUAL MONITOR</span>
+                  <button type="button" onClick={() => setStudioMode('vj')} className={`text-[10px] font-bold cursor-pointer hover:underline ${th.accentText}`}>
+                    VJ 풀스테이지 →
+                  </button>
+                </div>
+                <div className="aspect-video w-full">
+                  <MusicVJCanvas
+                    engineRef={engineRef}
+                    scene={vjScene}
+                    paletteId={vjPalette}
+                    reactivity={vjReactivity}
+                    flashNonce={vjFlashNonce}
+                    overlayTitle={vjOverlayTitle}
+                    overlaySubtitle={vjOverlaySub}
+                    activeChordLabel={activeChordLabel}
+                    bpm={bpm}
+                    isPlaying={isPlaying}
+                    onTriggerFlash={() => setVjFlashNonce((n) => n + 1)}
+                    onToggleFullscreen={() => setStudioMode('vj')}
+                    compact
+                  />
+                </div>
+              </div>
+
+              <div className={`p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
+                <div className="flex items-center justify-between">
+                  <span className={`text-[11px] font-mono font-black tracking-wider ${th.textPrimary}`}>CHURCH STUDIO ROUTING</span>
+                  <span className={`text-[9.5px] font-mono font-bold ${th.textMuted}`}>44.1kHz WAV</span>
+                </div>
+                <p className={`text-[10.5px] leading-relaxed break-keep ${th.textMuted}`}>
+                  실제 멀티샘플 + 마스터 버스 컴프레서를 거친 스테레오 WAV를 각 예배 모듈로 바로 전송합니다.
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button type="button" disabled={renderingWav} onClick={() => handleRenderAndDispatch('worship_live')} className={`h-9 px-3 rounded-xl border text-[11px] font-black inline-flex items-center justify-between cursor-pointer disabled:opacity-60 ${th.btnAccent}`}>
+                    <span className="inline-flex items-center gap-2 truncate"><Monitor className="w-4 h-4 shrink-0" /> 예배 자막 스튜디오 BGM 전송</span>
+                    <span className="font-mono text-[10px] shrink-0">{renderingWav ? 'RENDER...' : 'SEND →'}</span>
+                  </button>
+                  <button type="button" disabled={renderingWav} onClick={() => handleRenderAndDispatch('invite')} className={`h-9 px-3 rounded-xl border text-[11px] font-bold inline-flex items-center justify-between cursor-pointer disabled:opacity-60 ${th.btnNeutral}`}>
+                    <span className="inline-flex items-center gap-2 truncate"><Sparkles className="w-4 h-4 shrink-0" /> 모바일 초청장 전용 BGM 연결</span>
+                    <span className="font-mono text-[10px] shrink-0">LINK →</span>
+                  </button>
+                  <button type="button" disabled={renderingWav} onClick={() => { setHanaLessons(loadJsonSafe(CURRICULUM_KEY, [])); setExportOpen(true); }} className={`h-9 px-3 rounded-xl border text-[11px] font-bold inline-flex items-center justify-between cursor-pointer disabled:opacity-60 ${th.btnNeutral}`}>
+                    <span className="inline-flex items-center gap-2 truncate"><BookOpen className="w-4 h-4 shrink-0" /> 하나바이블 공과 · WAV 저장</span>
+                    <span className="font-mono text-[10px] shrink-0">OPEN →</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 3. 모드 B: PRO 연주 · 6현 기타 지판 · 시퀀서 · 정밀 DSP 튜닝 */}
+      {/* ===================================================================== */}
+      {studioMode === 'pro' && (
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5">
+          <div className="max-w-[1560px] mx-auto space-y-3">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+              <div className={`lg:col-span-7 p-3 rounded-2xl border space-y-2 ${th.panelBg}`}>
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className={`font-mono font-black inline-flex items-center gap-1.5 ${th.textPrimary}`}>
+                    <Keyboard className={`w-3.5 h-3.5 ${th.accentText}`} /> TRACK SELECT · DIRECT PLAY
+                  </span>
+                  <span className={`px-2 py-0.5 rounded font-mono text-[9.5px] border ${th.oledBg}`}>
+                    {midiStatus ? `MIDI: ${midiStatus}` : 'KEYS A-K · DRUMS 1-8'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                  {INSTRUMENT_META.map((inst) => {
+                    const sel = selectedInst === inst.id;
+                    const tr = tracks[inst.id];
+                    const badge = engineRef.current.getInstrumentSourceBadge(inst.id, tr.variant);
+                    return (
+                      <button
+                        key={inst.id}
+                        type="button"
+                        onClick={() => setSelectedInst(inst.id)}
+                        style={sel ? { borderColor: th.accentHex } : undefined}
+                        className={`p-2 rounded-xl border text-left cursor-pointer transition-all min-w-0 ${sel ? `${th.subPanelBg} ring-1` : th.btnNeutral}`}
+                      >
+                        <div className="flex items-center justify-between text-[8.5px] font-mono">
+                          <span className={badge === 'DSP' ? th.textMuted : 'text-emerald-500 font-bold'}>{badge}</span>
+                          <span className={tr.enabled ? 'text-emerald-500 font-bold' : 'text-red-500 font-bold'}>{tr.enabled ? 'ON' : 'M'}</span>
+                        </div>
+                        <div className={`text-[11px] font-mono font-black mt-1 truncate ${sel ? th.accentText : th.textPrimary}`}>{inst.short}</div>
+                        <div className={`text-[9.5px] font-bold truncate ${th.textMuted}`}>{inst.koShort}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={`lg:col-span-5 p-3 rounded-2xl border space-y-2 ${th.panelBg}`}>
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className={`font-black ${th.textPrimary}`}>4-BAR PROGRESSION</span>
+                  <span className={`font-black ${th.accentText}`}>NOW {activeChordLabel}</span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {progression.map((deg, idx) => (
+                    <div key={idx} style={isPlaying && playBar === idx ? { borderColor: th.accentHex } : undefined} className={`p-1.5 rounded-xl border space-y-1 ${th.subPanelBg}`}>
+                      <div className="flex justify-between text-[9px] font-mono">
+                        <span className={th.textFaint}>B{idx + 1}</span>
+                        <span className={`font-black ${th.accentText}`}>{formatChordName(deg, keyOffset)}</span>
+                      </div>
+                      <select
+                        value={deg}
+                        onChange={(e) => { const next = [...progression]; next[idx] = e.target.value; setProgression(next); }}
+                        className={`w-full h-7 px-1 rounded-lg border text-[10.5px] font-bold outline-none ${th.inputBg}`}
+                      >
+                        {Object.entries(CHORD_LIBRARY).map(([k]) => <option key={k} value={k}>{k} ({formatChordName(k, keyOffset)})</option>)}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5 items-start">
+              <div className="xl:col-span-7 space-y-3.5">
+                <section className={`p-3.5 rounded-2xl border space-y-3 ${th.panelBg}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`text-[11.5px] font-mono font-black ${th.textPrimary}`}>
+                        {activeInstMeta.short} · {activeInstMeta.label} LIVE CONTROLLER
+                      </span>
+                      {!activeTrackCfg.enabled && (
+                        <button
+                          type="button"
+                          onClick={() => { updateTrack(selectedInst, { enabled: true }); notify(`[${activeInstMeta.label}] 반주 음소거 해제`); }}
+                          className="h-6 px-2.5 rounded-md bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[10px] font-black cursor-pointer"
+                        >
+                          반주 음소거(M) 중 · 켜기
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                      {['acoustic', 'electric', 'bass'].includes(selectedInst) && (
+                        <div className={`inline-flex p-0.5 rounded-md border font-bold ${th.subPanelBg}`}>
+                          <button type="button" onClick={() => setProControllerView('auto')} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'auto' ? th.btnAccent : th.textMuted}`}>기타 지판</button>
+                          <button type="button" onClick={() => setProControllerView('keys')} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'keys' ? th.btnAccent : th.textMuted}`}>피아노 건반</button>
+                        </div>
+                      )}
+                      {selectedInst !== 'drums' && (!['acoustic', 'electric', 'bass'].includes(selectedInst) || proControllerView === 'keys') && (
+                        <>
+                          <button type="button" onClick={() => setKeyboardOctave((o) => Math.max(2, o - 1))} className={`h-6 px-2 rounded border font-bold cursor-pointer ${th.btnNeutral}`}>OCT -</button>
+                          <span className={`font-black ${th.accentText}`}>C{keyboardOctave}–B{keyboardOctave + 1}</span>
+                          <button type="button" onClick={() => setKeyboardOctave((o) => Math.min(6, o + 1))} className={`h-6 px-2 rounded border font-bold cursor-pointer ${th.btnNeutral}`}>OCT +</button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {selectedInst === 'drums' ? (
+                    <div className="grid grid-cols-4 gap-2">
+                      {DRUM_LANES.map((lane) => (
+                        <button
+                          key={lane.id}
+                          type="button"
+                          onMouseDown={() => playLiveDrumPad(lane.id)}
+                          className={`h-20 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all select-none ${hitDrums[lane.id] ? th.btnAccent : th.btnNeutral}`}
+                        >
+                          <span className="text-[12px] font-mono font-black">{lane.label}</span>
+                          <span className="text-[10px] opacity-70">{lane.koLabel} · {lane.key}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : ['acoustic', 'electric', 'bass'].includes(selectedInst) && proControllerView === 'auto' ? (
+                    <GuitarFretboard
+                      instId={selectedInst}
+                      activeDegree={activeBarDegree}
+                      keyOffset={keyOffset}
+                      activeChordLabel={activeChordLabel}
+                      theme={th}
+                      onPlayNote={(midi, vel, inst) => playLiveNote(midi, vel, inst)}
+                      onStrumChord={(inst, midiList, dir) => {
+                        ensureSamplesBooted();
+                        engineRef.current.ensureContext();
+                        engineRef.current.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+                        engineRef.current.triggerGuitarStrum(inst, midiList, null, 1.8, 0.84, dir, null, true);
+                      }}
+                    />
+                  ) : (
+                    <div className="overflow-x-auto pb-1">
+                      <div className="relative flex min-w-[540px] h-36 select-none rounded-lg overflow-hidden border border-black/30">
+                        {keyboardKeys.filter((k) => !k.isBlack).map((wk) => {
+                          const pressed = pressedMidis[wk.midi];
+                          return (
+                            <button
+                              key={wk.midi}
+                              type="button"
+                              onMouseDown={() => playLiveNote(wk.midi)}
+                              style={pressed ? { backgroundColor: th.accentHex, color: '#FFFFFF' } : undefined}
+                              className={`flex-1 h-full border-r border-zinc-300 last:border-r-0 flex flex-col justify-end items-center pb-2 cursor-pointer transition-colors ${pressed ? '' : 'bg-[#F8F8F5] hover:bg-white text-zinc-700'}`}
+                            >
+                              {wk.pcKey && <span className="text-[8.5px] font-mono opacity-55">{wk.pcKey}</span>}
+                              <span className="text-[10px] font-mono font-bold">{wk.name}{wk.name === 'C' ? wk.octave : ''}</span>
+                            </button>
+                          );
+                        })}
+                        <div className="absolute inset-x-0 top-0 h-[58%] pointer-events-none flex">
+                          {keyboardKeys.filter((k) => !k.isBlack).map((wk, wIdx) => {
+                            const nextKey = keyboardKeys.find((k) => k.midi === wk.midi + 1 && k.isBlack);
+                            return (
+                              <div key={`slot_${wIdx}`} className="flex-1 relative">
+                                {nextKey && (
+                                  <button
+                                    type="button"
+                                    onMouseDown={(e) => { e.stopPropagation(); playLiveNote(nextKey.midi); }}
+                                    style={pressedMidis[nextKey.midi] ? { backgroundColor: th.accentHex } : undefined}
+                                    className={`pointer-events-auto absolute right-[-33%] top-0 w-[66%] h-full rounded-b-[5px] border border-black z-10 flex flex-col justify-end items-center pb-1.5 cursor-pointer shadow-md ${pressedMidis[nextKey.midi] ? 'text-white' : 'bg-[#17181C] hover:bg-[#24262C] text-zinc-400'}`}
+                                  >
+                                    {nextKey.pcKey && <span className="text-[8px] font-mono">{nextKey.pcKey}</span>}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* 16-STEP DRUM SEQUENCER */}
+                <section className={`p-3.5 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`text-[11px] font-mono font-black inline-flex items-center gap-1.5 ${th.textPrimary}`}>
+                      <Radio className={`w-3.5 h-3.5 ${th.accentText}`} /> 16-STEP DRUM SEQUENCER
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button type="button" onClick={() => updateTrack('drums', { enabled: !tracks.drums.enabled })} className={`h-6 px-2.5 rounded border text-[10px] font-mono font-black cursor-pointer ${tracks.drums.enabled ? th.btnAccent : th.btnNeutral}`}>
+                        DRUMS {tracks.drums.enabled ? 'ON' : 'OFF'}
+                      </button>
+                      <button type="button" onClick={() => setDrumGrid(createEmptyDrumGrid())} className={`h-6 px-2 rounded border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}>
+                        <RotateCcw className="w-3 h-3" /> CLEAR
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <div className="min-w-[540px] space-y-1">
+                      {DRUM_LANES.map((lane) => (
+                        <div key={lane.id} className="flex items-center gap-1.5">
+                          <button type="button" onMouseDown={() => playLiveDrumPad(lane.id)} className={`w-15 h-6 px-1.5 rounded border text-[9.5px] font-mono font-bold text-left truncate shrink-0 cursor-pointer ${th.btnNeutral}`}>
+                            {lane.label}
+                          </button>
+                          <div className="flex-1 grid gap-1" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
+                            {(drumGrid[lane.id] || Array(16).fill(false)).map((on, sIdx) => (
+                              <button
+                                key={sIdx}
+                                type="button"
+                                onClick={() => toggleDrumCell(lane.id, sIdx)}
+                                style={on ? { backgroundColor: th.accentHex, borderColor: th.accentHex } : undefined}
+                                className={`h-6 rounded-[4px] cursor-pointer transition-all border ${isPlaying && playStep === sIdx ? 'ring-2 ring-emerald-400 z-10' : ''} ${!on ? (sIdx % 4 === 0 ? `${th.btnNeutral} opacity-95` : `${th.subPanelBg} opacity-75`) : ''}`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* 우측 5열: 정밀 DSP 튜닝 랙 (커스텀 .hms-slider 통일) */}
+              <div className="xl:col-span-5">
+                <section className={`p-3.5 rounded-2xl border space-y-3 text-[11px] ${th.panelBg}`}>
+                  <div className={`flex items-center justify-between gap-2 pb-2 border-b ${th.border}`}>
+                    <span className={`font-mono font-black inline-flex items-center gap-1.5 ${th.textPrimary}`}>
+                      <Sliders className={`w-4 h-4 ${th.accentText}`} /> {activeInstMeta.short} DSP CHANNEL STRIP
+                    </span>
+                    <button type="button" onClick={() => updateTrack(selectedInst, createDefaultTracksConfig()[selectedInst])} className={`text-[10px] font-bold hover:underline cursor-pointer ${th.textMuted}`}>
+                      RESET
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className={`text-[9.5px] font-mono font-bold ${th.textMuted}`}>MODEL / SAMPLE</span>
+                      <select value={activeTrackCfg.variant} onChange={(e) => updateTrack(selectedInst, { variant: e.target.value })} className={`w-full h-8 px-2 rounded-lg border font-bold outline-none ${th.inputBg}`}>
+                        {activeInstMeta.variants.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className={`text-[9.5px] font-mono font-bold ${th.textMuted}`}>AUTO PATTERN</span>
+                      <select value={activeTrackCfg.pattern} onChange={(e) => updateTrack(selectedInst, { pattern: e.target.value })} className={`w-full h-8 px-2 rounded-lg border font-bold outline-none ${th.inputBg}`}>
+                        {(PATTERN_OPTIONS[selectedInst] || []).map((pt) => <option key={pt.id} value={pt.id}>{pt.label}</option>)}
+                      </select>
+                    </label>
+                  </div>
+
+                  <div className={`p-2.5 rounded-xl border space-y-2 ${th.subPanelBg}`}>
+                    <div className={`text-[9.5px] font-mono font-black tracking-wider ${th.accentText}`}>ADSR ENVELOPE</div>
+                    <div className="grid grid-cols-2 gap-2.5 text-[10px]">
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Attack</span><span className="font-mono font-bold">{Math.round((activeTrackCfg.attack || 0.01) * 1000)}ms</span></span><input type="range" min={2} max={1000} value={Math.round((activeTrackCfg.attack || 0.01) * 1000)} onChange={(e) => updateTrack(selectedInst, { attack: Number(e.target.value) / 1000 })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Decay</span><span className="font-mono font-bold">{Math.round((activeTrackCfg.decay || 0.3) * 1000)}ms</span></span><input type="range" min={50} max={1500} value={Math.round((activeTrackCfg.decay || 0.3) * 1000)} onChange={(e) => updateTrack(selectedInst, { decay: Number(e.target.value) / 1000 })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Sustain</span><span className="font-mono font-bold">{Math.round((activeTrackCfg.sustain ?? 0.5) * 100)}%</span></span><input type="range" min={5} max={100} value={Math.round((activeTrackCfg.sustain ?? 0.5) * 100)} onChange={(e) => updateTrack(selectedInst, { sustain: Number(e.target.value) / 100 })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Release</span><span className="font-mono font-bold">{(activeTrackCfg.release ?? 1.0).toFixed(2)}s</span></span><input type="range" min={10} max={260} value={Math.round((activeTrackCfg.release ?? 1.0) * 100)} onChange={(e) => updateTrack(selectedInst, { release: Number(e.target.value) / 100 })} className="hms-slider w-full" /></label>
+                    </div>
+                  </div>
+
+                  <div className={`p-2.5 rounded-xl border space-y-2 text-[10px] ${th.subPanelBg}`}>
+                    <div className={`text-[9.5px] font-mono font-black tracking-wider ${th.accentText}`}>FILTER · TUBE DRIVE · BUS SEND</div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Cutoff</span><span className="font-mono font-bold">{activeTrackCfg.cutoff}Hz</span></span><input type="range" min={300} max={12000} step={50} value={activeTrackCfg.cutoff} onChange={(e) => updateTrack(selectedInst, { cutoff: Number(e.target.value) })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Tube Drive</span><span className="font-mono font-bold">{activeTrackCfg.drive || 0}%</span></span><input type="range" min={0} max={80} value={activeTrackCfg.drive || 0} onChange={(e) => updateTrack(selectedInst, { drive: Number(e.target.value) })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Hall Reverb</span><span className="font-mono font-bold">{Math.round((activeTrackCfg.reverbSend ?? 0.25) * 100)}%</span></span><input type="range" min={0} max={100} value={Math.round((activeTrackCfg.reverbSend ?? 0.25) * 100)} onChange={(e) => updateTrack(selectedInst, { reverbSend: Number(e.target.value) / 100 })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>Dotted-8 Delay</span><span className="font-mono font-bold">{Math.round((activeTrackCfg.delaySend ?? 0) * 100)}%</span></span><input type="range" min={0} max={100} value={Math.round((activeTrackCfg.delaySend ?? 0) * 100)} onChange={(e) => updateTrack(selectedInst, { delaySend: Number(e.target.value) / 100 })} className="hms-slider w-full" /></label>
+                    </div>
+                  </div>
+
+                  <div className={`p-2.5 rounded-xl border space-y-2 text-[10px] ${th.subPanelBg}`}>
+                    <div className="flex items-center justify-between">
+                      <span className={`text-[9.5px] font-mono font-black tracking-wider ${th.accentText}`}>3-BAND EQ & STEREO PAN</span>
+                      <span className={`font-mono ${th.textMuted}`}>{activeTrackCfg.pan === 0 ? 'CENTER' : activeTrackCfg.pan < 0 ? `L ${Math.abs(Math.round(activeTrackCfg.pan * 100))}` : `R ${Math.round(activeTrackCfg.pan * 100)}`}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>LOW</span><span className="font-mono font-bold">{activeTrackCfg.eqLow || 0}dB</span></span><input type="range" min={-12} max={12} value={activeTrackCfg.eqLow || 0} onChange={(e) => updateTrack(selectedInst, { eqLow: Number(e.target.value) })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>MID</span><span className="font-mono font-bold">{activeTrackCfg.eqMid || 0}dB</span></span><input type="range" min={-12} max={12} value={activeTrackCfg.eqMid || 0} onChange={(e) => updateTrack(selectedInst, { eqMid: Number(e.target.value) })} className="hms-slider w-full" /></label>
+                      <label className="space-y-1"><span className="flex justify-between"><span className={th.textMuted}>HIGH</span><span className="font-mono font-bold">{activeTrackCfg.eqHigh || 0}dB</span></span><input type="range" min={-12} max={12} value={activeTrackCfg.eqHigh || 0} onChange={(e) => updateTrack(selectedInst, { eqHigh: Number(e.target.value) })} className="hms-slider w-full" /></label>
+                    </div>
+                    <input type="range" min={-100} max={100} value={Math.round((activeTrackCfg.pan || 0) * 100)} onChange={(e) => updateTrack(selectedInst, { pan: Number(e.target.value) / 100 })} className="hms-slider w-full" />
+                  </div>
+
+                  <div className={`pt-2 border-t flex items-center gap-1.5 ${th.border}`}>
+                    <input type="text" value={presetSaveName} onChange={(e) => setPresetSaveName(e.target.value)} placeholder="새 템플릿 이름" className={`flex-1 min-w-0 h-8 px-2.5 rounded-lg border outline-none ${th.inputBg}`} />
+                    <button type="button" onClick={handleSaveCustomPreset} className={`h-8 px-3 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${th.btnAccent}`}>
+                      <Save className="w-3.5 h-3.5" /> 저장
+                    </button>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 3-B. 모드 D: 0-크래시 알고리즘 패턴 랩 (Star · Number · Tree) */}
+      {/* ===================================================================== */}
+      {studioMode === 'pattern' && (
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5">
+          <AlgorithmicPatternLab
+            engineRef={engineRef}
+            bpm={bpm}
+            keyOffset={keyOffset}
+            activeDegree={activeBarDegree}
+            theme={th}
+            onApplyDrumPattern={(nextGrid) => {
+              setDrumGrid(nextGrid);
+              updateTrack('drums', { enabled: true });
+            }}
+            notify={notify}
+          />
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 3-C. 모드 E: 콘티 · 송폼 분석 & A4 악보 오선 단 분리 스튜디오 */}
+      {/* ===================================================================== */}
+      {studioMode === 'conti' && (
+        <main className="flex-1 min-h-0 overflow-hidden p-3 sm:p-3.5">
+          <WorshipContiAnalyzer
+            theme={th}
+            onApplySectionToMixer={({ bpm: nextBpm, teamKey, section }) => {
+              const kIdx = NOTE_NAMES.indexOf(String(teamKey || 'C').replace('m', ''));
+              if (nextBpm) setBpm(nextBpm);
+              if (kIdx >= 0) setKeyOffset(kIdx);
+              const dyn = section?.dynamics || 3;
+              setTracks((prev) => ({
+                ...prev,
+                piano: { ...prev.piano, enabled: true, volume: dyn <= 2 ? 0.84 : 0.78, variant: dyn <= 2 ? 'felt' : 'grand', pattern: dyn <= 2 ? 'arp' : 'pulse' },
+                drums: { ...prev.drums, enabled: dyn >= 3, volume: dyn >= 4 ? 0.84 : 0.62, variant: dyn >= 4 ? 'worship' : 'lofi' },
+                bass: { ...prev.bass, enabled: dyn >= 2, volume: dyn >= 4 ? 0.82 : 0.66, pattern: dyn >= 4 ? 'pulse' : 'whole' },
+                acoustic: { ...prev.acoustic, enabled: dyn >= 2, volume: dyn >= 4 ? 0.7 : 0.56, pattern: dyn >= 3 ? 'strum' : 'arp' },
+                electric: { ...prev.electric, enabled: dyn >= 3, volume: dyn >= 4 ? 0.74 : 0.54, variant: dyn >= 4 ? 'crunch' : 'swell', delaySend: 0.6 },
+                synth: { ...prev.synth, enabled: true, volume: dyn <= 2 ? 0.64 : 0.56, variant: dyn >= 4 ? 'shimmer' : 'pad' }
+              }));
+              setStudioMode('easy');
+              setIsPlaying(true);
+              notify(`[${section?.code}] 강약 ${dyn}/5 (${nextBpm} BPM · Key ${teamKey})으로 믹서 연동 & 재생!`);
+            }}
+            notify={notify}
+          />
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 4. 모드 C: 시네마틱 VJ 스테이지 */}
+      {/* ===================================================================== */}
+      {studioMode === 'vj' && (
+        <main className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 gap-3">
+          <div ref={vjStageWrapRef} className="flex-1 min-h-0 w-full">
+            <MusicVJCanvas
+              engineRef={engineRef}
+              scene={vjScene}
+              paletteId={vjPalette}
+              reactivity={vjReactivity}
+              flashNonce={vjFlashNonce}
+              overlayTitle={vjOverlayTitle}
+              overlaySubtitle={vjOverlaySub}
+              activeChordLabel={activeChordLabel}
+              bpm={bpm}
+              isPlaying={isPlaying}
+              isFullscreen={vjFullscreen}
+              onToggleFullscreen={toggleVjFullscreen}
+              onTriggerFlash={() => setVjFlashNonce((n) => n + 1)}
+              onChangeScene={setVjScene}
+              onChangePalette={setVjPalette}
+            />
+          </div>
+
+          <div className={`shrink-0 p-3 rounded-2xl border grid grid-cols-1 lg:grid-cols-12 gap-3 items-center ${th.panelBg}`}>
+            <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input type="text" value={vjOverlayTitle} onChange={(e) => setVjOverlayTitle(e.target.value)} placeholder="무대 중앙 타이틀" className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-bold outline-none ${th.inputBg}`} />
+              <input type="text" value={vjOverlaySub} onChange={(e) => setVjOverlaySub(e.target.value)} placeholder="하단 성경 말씀 · 가사" className={`h-8 px-2.5 rounded-lg border text-[11.5px] outline-none ${th.inputBg}`} />
+            </div>
+
+            <div className="lg:col-span-3 flex items-center gap-2 text-[11px]">
+              <span className={`font-mono font-bold whitespace-nowrap ${th.textMuted}`}>REACT</span>
+              <input type="range" min={50} max={180} value={Math.round(vjReactivity * 100)} onChange={(e) => setVjReactivity(Number(e.target.value) / 100)} className="hms-slider flex-1" />
+              <label className={`inline-flex items-center gap-1 font-bold cursor-pointer whitespace-nowrap ${th.accentText}`}>
+                <input type="checkbox" checked={vjAutoFlashKick} onChange={(e) => setVjAutoFlashKick(e.target.checked)} className="accent-[#E89B3C]" />
+                <Zap className="w-3 h-3" /> 킥펄스
+              </label>
+            </div>
+
+            <div className="lg:col-span-4 flex items-center gap-1.5 overflow-x-auto no-sb">
+              {INSTRUMENT_META.map((inst) => {
+                const on = tracks[inst.id]?.enabled;
+                return (
+                  <button key={inst.id} type="button" onClick={() => updateTrack(inst.id, { enabled: !on })} className={`h-8 px-2.5 rounded-lg border text-[10px] font-mono font-black whitespace-nowrap shrink-0 cursor-pointer ${on ? th.btnAccent : th.btnNeutral}`}>
+                    {inst.short}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 5. WAV 렌더링 & 앱 연동 모달 */}
+      {/* ===================================================================== */}
+      {exportOpen && (
+        <div onClick={() => setExportOpen(false)} className="fixed inset-0 z-[950] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[640px] rounded-2xl border shadow-2xl overflow-hidden ${th.panelBg}`}>
+            <div className={`px-4 py-3 border-b flex items-center justify-between ${th.headerBg}`}>
+              <div className="flex items-center gap-2">
+                <Headphones className={`w-4 h-4 ${th.accentText}`} />
+                <span className={`text-[13px] font-black ${th.textPrimary}`}>44.1kHz 마스터 WAV 렌더링 & 앱 연동</span>
+              </div>
+              <button type="button" onClick={() => setExportOpen(false)} className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${th.btnNeutral}`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4 max-h-[78dvh] overflow-y-auto text-[12px]">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <label className="sm:col-span-8 space-y-1">
+                  <span className={`text-[10.5px] font-bold ${th.textMuted}`}>음원 트랙 제목</span>
+                  <input type="text" value={exportTitle} onChange={(e) => setExportTitle(e.target.value)} className={`w-full h-9 px-3 rounded-xl border font-bold outline-none ${th.inputBg}`} />
+                </label>
+                <label className="sm:col-span-4 space-y-1">
+                  <span className={`text-[10.5px] font-bold ${th.textMuted}`}>길이 (약 {estimatedRenderSec}초)</span>
+                  <select value={exportLoops} onChange={(e) => setExportLoops(Number(e.target.value))} className={`w-full h-9 px-2.5 rounded-xl border font-bold outline-none ${th.inputBg}`}>
+                    <option value={2}>2회전 (인트로)</option>
+                    <option value={4}>4회전 (표준 루프)</option>
+                    <option value={8}>8회전 (기도·공과 롱버전)</option>
+                  </select>
+                </label>
+              </div>
+
+              {hanaLessons.length > 0 && (
+                <label className="space-y-1 block">
+                  <span className={`text-[10.5px] font-bold ${th.textMuted}`}>하나바이블 공과 연결 대상 (선택)</span>
+                  <select value={selectedLessonId} onChange={(e) => setSelectedLessonId(e.target.value)} className={`w-full h-9 px-2.5 rounded-xl border outline-none ${th.inputBg}`}>
+                    <option value="">유치부 공용 공과 BGM 보관함에 저장</option>
+                    {hanaLessons.map((l) => <option key={l.id} value={l.id}>{l.unit_label || ''} {l.title}</option>)}
+                  </select>
+                </label>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" disabled={renderingWav} onClick={() => handleRenderAndDispatch('worship_live')} className={`p-3 rounded-xl border font-black text-left flex items-center gap-2.5 cursor-pointer disabled:opacity-60 ${th.btnAccent}`}>
+                  {renderingWav ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <Monitor className="w-5 h-5 shrink-0" />}
+                  <div><div className="text-[12px]">예배 자막 BGM 전송</div><div className="text-[10px] opacity-80">자막 스튜디오 오디오 믹서 장착</div></div>
+                </button>
+                <button type="button" disabled={renderingWav} onClick={() => handleRenderAndDispatch('invite')} className={`p-3 rounded-xl border font-bold text-left flex items-center gap-2.5 cursor-pointer disabled:opacity-60 ${th.btnNeutral}`}>
+                  <Sparkles className={`w-5 h-5 shrink-0 ${th.accentText}`} />
+                  <div><div className="text-[12px]">모바일 초청장 BGM 연결</div><div className={`text-[10px] ${th.textMuted}`}>초청장 배경음 자동 연동 저장</div></div>
+                </button>
+                <button type="button" disabled={renderingWav} onClick={() => handleRenderAndDispatch('curriculum')} className={`p-3 rounded-xl border font-bold text-left flex items-center gap-2.5 cursor-pointer disabled:opacity-60 ${th.btnNeutral}`}>
+                  <BookOpen className="w-5 h-5 text-emerald-500 shrink-0" />
+                  <div><div className="text-[12px]">하나바이블 공과 BGM 저장</div><div className={`text-[10px] ${th.textMuted}`}>유치부 공과·율동 전용 보관함</div></div>
+                </button>
+                <button type="button" disabled={renderingWav} onClick={() => handleRenderAndDispatch('download')} className={`p-3 rounded-xl border font-bold text-left flex items-center gap-2.5 cursor-pointer disabled:opacity-60 ${th.btnNeutral}`}>
+                  <Download className="w-5 h-5 shrink-0" />
+                  <div><div className="text-[12px]">44.1kHz WAV 파일 저장</div><div className={`text-[10px] ${th.textMuted}`}>다빈치 리졸브·PC 로컬 보관용</div></div>
+                </button>
+              </div>
+
+              <div className={`pt-3 border-t space-y-2 ${th.border}`}>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className={`font-mono font-black ${th.textPrimary}`}>RENDERED BGM LIBRARY ({bgmLibrary.length})</span>
+                  <span className={`text-[10px] ${th.textMuted}`}>IndexedDB 영구 보관</span>
+                </div>
+                {bgmLibrary.length === 0 ? (
+                  <div className={`p-4 rounded-xl border text-center text-[11px] ${th.subPanelBg} ${th.textMuted}`}>저장된 음원이 없습니다.</div>
+                ) : (
+                  <div className="space-y-1.5 max-h-[180px] overflow-y-auto">
+                    {bgmLibrary.map((item) => (
+                      <div key={item.id} className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2 ${th.subPanelBg}`}>
+                        <div className="min-w-0">
+                          <div className={`text-[11.5px] font-black truncate ${th.textPrimary}`}>{item.title}</div>
+                          <div className={`text-[10px] font-mono ${th.textMuted}`}>{item.bpm} BPM · Key {item.keyLabel} · {(item.sizeBytes / (1024 * 1024)).toFixed(1)}MB</div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button type="button" onClick={() => handleTogglePlayLibTrack(item)} className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black cursor-pointer ${th.btnAccent}`}>
+                            {playingLibId === item.id ? '정지' : '듣기'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const blob = await loadRenderedTrackBlob(item.id);
+                              if (!blob) return;
+                              const u = URL.createObjectURL(blob);
+                              const a = document.createElement('a'); a.href = u; a.download = `${item.title}.wav`; a.click();
+                              setTimeout(() => URL.revokeObjectURL(u), 1500);
+                            }}
+                            className={`h-7 w-7 rounded-lg border flex items-center justify-center cursor-pointer ${th.btnNeutral}`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = bgmLibrary.filter((x) => x.id !== item.id);
+                              setBgmLibrary(next); localStorage.setItem(CUSTOM_BGM_LIBRARY_KEY, JSON.stringify(next));
+                            }}
+                            className={`h-7 w-7 rounded-lg border flex items-center justify-center cursor-pointer ${th.btnNeutral}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[999] px-4 py-2 rounded-xl border text-[11.5px] font-bold shadow-2xl whitespace-nowrap max-w-[92vw] truncate ${th.oledBg}`}>
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

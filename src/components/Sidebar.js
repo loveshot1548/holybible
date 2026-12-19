@@ -20,6 +20,7 @@ import {
   LogOut,
   MessageCircle,
   Moon,
+  Music,
   PenLine,
   PieChart,
   Shield,
@@ -93,6 +94,7 @@ export const MENU_GROUPS = [
       { id: 'kindergartenAttendance', sketch: 'tracker', icon: ClipboardList, label: '유치부 출석부' },
       { id: 'christmasInvite', sketch: 'star', icon: Sparkles, label: '모바일 초청장' },
       { id: 'haesungWorshipLive', sketch: 'microphone', icon: Layers, label: '예배 자막·송출' },
+      { id: 'haesungMusicStudio', sketch: 'microphone', icon: Music, label: '뮤직·VJ 스튜디오' },
       { id: 'haesungAdminHub', sketch: 'sermon', icon: FileText, label: '회의록·일정·보고선' },
       { id: 'haesungLounge', sketch: 'board', icon: Users, label: '학생·청년 라운지' }
     ]

@@ -3528,6 +3528,14 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           setCues((prev) => (prev.some((x) => x.id === msg.cue.id) ? prev : [...prev, msg.cue]));
           setSelectedCueId(msg.cue.id);
           notify(`시각자료 [${msg.cue.title}] 수신 완료!`);
+        } else if (msg.type === 'APPLY_STUDIO_BGM' && msg.blob && activeMode === 'console') {
+          try {
+            const url = URL.createObjectURL(msg.blob);
+            setBgmUrl(url);
+            setBgmName(`${msg.title || '뮤직스튜디오 BGM'}.wav`);
+            setInspectorTab('media');
+            notify(`[뮤직 스튜디오] ${msg.title || '자체 제작 BGM'} 수신 및 장착 완료!`);
+          } catch (_) {}
         } else if (msg.type === 'PPT_RTC_REQUEST' && activeMode === 'console' && msg.peerId) {
           startConsoleOfferForPeer(msg.peerId);
         } else if (msg.type === 'PPT_RTC_ANSWER' && activeMode === 'console' && msg.peerId && msg.sdp) {
