@@ -1,0 +1,88 @@
+{
+  "version": "haesung_worship_bg_4k_v10",
+  "generatedAt": "2026-12-19 11:14:38",
+  "count": 16,
+  "totalBytes": 41404324,
+  "items": {
+    "grace_wave": {
+      "label": "은혜의 파도 (실사 바다 파도)",
+      "image": "grace_wave.jpg",
+      "video": ""
+    },
+    "cross_glow": {
+      "label": "십자가 빛 (예배당 광원)",
+      "image": "cross_glow.jpg",
+      "video": ""
+    },
+    "church_sanctuary": {
+      "label": "교회 성전 빛 (예배당 건축)",
+      "image": "church_sanctuary.jpg",
+      "video": ""
+    },
+    "sunset_ocean": {
+      "label": "노을빛 갈릴리 (황금빛 바다 파도)",
+      "image": "sunset_ocean.jpg",
+      "video": ""
+    },
+    "purple_rays": {
+      "label": "보라 빛줄기 (우주/찬양 무드)",
+      "image": "purple_rays.jpg",
+      "video": ""
+    },
+    "forest_sun": {
+      "label": "숲속 햇살 (안개 숲 햇빛)",
+      "image": "forest_sun.jpg",
+      "video": ""
+    },
+    "night_aurora": {
+      "label": "밤하늘 오로라 (별빛 하늘)",
+      "image": "night_aurora.jpg",
+      "video": ""
+    },
+    "golden_embers": {
+      "label": "금빛 먼지 (따뜻한 성경/기도)",
+      "image": "golden_embers.jpg",
+      "video": ""
+    },
+    "warm_candle": {
+      "label": "따뜻한 촛불 (기도회 등불)",
+      "image": "warm_candle.jpg",
+      "video": ""
+    },
+    "dawn_sky": {
+      "label": "새벽 여명 (새벽 일출)",
+      "image": "dawn_sky.jpg",
+      "video": ""
+    },
+    "mountain_glory": {
+      "label": "시내산 영광 (구름 위 설산)",
+      "image": "mountain_glory.jpg",
+      "video": ""
+    },
+    "olive_garden": {
+      "label": "겟세마네 숲 (고요한 침엽수림)",
+      "image": "olive_garden.jpg",
+      "video": ""
+    },
+    "stained_glass": {
+      "label": "스테인드글라스 (대성당 창)",
+      "image": "stained_glass.jpg",
+      "video": ""
+    },
+    "christmas_snow": {
+      "label": "성탄 눈송이 (눈 내린 겨울 나무)",
+      "image": "christmas_snow.jpg",
+      "video": ""
+    },
+    "spring_petals": {
+      "label": "봄빛 꽃잎 (파스텔 봄꽃)",
+      "image": "spring_petals.jpg",
+      "video": ""
+    },
+    "kids_clouds": {
+      "label": "유치부 구름 (화사한 하늘)",
+      "image": "kids_clouds.jpg",
+      "video": ""
+    }
+  }
+}

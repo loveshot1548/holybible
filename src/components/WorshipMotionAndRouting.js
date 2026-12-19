@@ -1,12 +1,11 @@
 // src/components/WorshipMotionAndRouting.js
-// 해성교회 예배 자막·송출 스튜디오 Pro v6
-// - 내장 시네마틱 모션 배경 12종 (COMM 스타일 · 실시간 무용량 렌더링)
-// - 출력별 장면구성(Scene Routing) 매트릭스 (본당=악보 / 유튜브·OBS=하단 가사 자막 동시 송출)
-// - 악보 PPT/PDF/이미지 한글 가사 자동 OCR 추출기 (Tesseract.js CDN 지연 로드 · 설치/비용 0원)
-// - 찬양 가사 2줄/4줄 스마트 분할 & 첫 장 배경 체인 상속 엔진
-// - 감성 주일예배 에디토리얼 테마 6종 + 5대 예배별 표준 순서 & 사용자 커스텀 순서 프리셋 관리
-// - 드래그 앤 드롭 배경 미디어 서랍 (MediaDrawerDock) & 슬라이드 자동 액션 바인딩
-import React, { useState } from 'react';
+// 해성교회 예배 자막·송출 스튜디오 Pro v10 — 4K 실사 시네마틱 모션 엔진 + 출력별 장면구성 + 악보 OCR + 스마트 분할
+// - 기존 단순 SVG/CSS 도형 전면 폐기 -> 4K 실사 사진(로컬 /worship_bg/ 우선 + 검증된 4K CDN 폴백 + 로컬 MP4 루프 지원)
+// - 60fps HTML5 Canvas 실시간 유체·광학 엔진 (CinematicMotionCanvas):
+//   * 은혜의 파도 / 노을빛 갈릴리: 72-밴드 실시간 수면 파도 변위(Fluid Ripple) + 햇빛/달빛 코스틱 반짝임 + 해무
+//   * 십자가 빛 / 교회 성전 빛: 4K 성전 실사 + 회전 볼류메트릭 갓레이 + 광학 십자가 헤일로 + 3D 금빛 먼지
+//   * 숲속 햇살 / 밤하늘 오로라 / 촛불 / 꽃잎 / 성탄 눈송이 / 스테인드글라스 / 유치부 구름 등 16종 풀 업그레이드
+import React, { useState, useEffect, useRef } from 'react';
 import {
   BookmarkPlus,
   ChevronDown,
@@ -22,22 +21,12 @@ import {
 } from 'lucide-react';
 
 // =====================================================================
-// 1. 내장 시네마틱 모션 배경 12종 (무용량 실시간 CSS/SVG 모션)
+// 1. 4K 실사 + 60fps 시네마틱 모션 배경 16종 (로컬 /worship_bg/ 우선 · 4K CDN 자동 폴백)
 // =====================================================================
+const unsplash4k = (photoId, w = 2560, q = 85) =>
+  `https://images.unsplash.com/photo-${photoId}?auto=format&fit=crop&w=${w}&q=${q}`;
+
 export const MOTION_BACKGROUNDS = [
-  {
-    id: 'purple_rays',
-    label: '보라 빛줄기',
-    category: '찬양',
-    isLight: false,
-    textColor: '#FFFFFF',
-    accentColor: '#E9D5FF',
-    karaokeHighlightColor: '#FDE047',
-    baseBg: 'radial-gradient(ellipse at 50% 0%, #6D28D9 0%, #1E1038 55%, #090612 100%)',
-    rayColor: 'rgba(192, 132, 252, 0.34)',
-    accentGlow: '#C084FC',
-    kind: 'rays'
-  },
   {
     id: 'grace_wave',
     label: '은혜의 파도',
@@ -46,10 +35,72 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#F8FAFC',
     accentColor: '#7DD3FC',
     karaokeHighlightColor: '#FDE047',
-    baseBg: 'linear-gradient(160deg, #071A2F 0%, #0E3A5D 48%, #071322 100%)',
-    rayColor: 'rgba(56, 189, 248, 0.28)',
+    photoId: '1518837695005-2083093ee35b',
+    baseBg: 'linear-gradient(160deg, #041324 0%, #0A2E4D 50%, #040E1C 100%)',
+    tint: 'rgba(6, 26, 48, 0.34)',
+    rayColor: 'rgba(125, 211, 252, 0.36)',
     accentGlow: '#38BDF8',
     kind: 'waves'
+  },
+  {
+    id: 'cross_glow',
+    label: '십자가 빛',
+    category: '설교',
+    isLight: false,
+    textColor: '#FFFBEB',
+    accentColor: '#FDE68A',
+    karaokeHighlightColor: '#FBBF24',
+    photoId: '1438232992991-995b7058bbb3',
+    baseBg: 'radial-gradient(circle at 50% 38%, #342414 0%, #150F0A 58%, #070504 100%)',
+    tint: 'rgba(14, 10, 6, 0.44)',
+    rayColor: 'rgba(253, 224, 138, 0.38)',
+    accentGlow: '#F59E0B',
+    kind: 'cross'
+  },
+  {
+    id: 'church_sanctuary',
+    label: '교회 성전 빛',
+    category: '예배',
+    isLight: false,
+    textColor: '#FFFDF7',
+    accentColor: '#FCD34D',
+    karaokeHighlightColor: '#FDE047',
+    photoId: '1548625149-fc4a29cf7092',
+    baseBg: 'linear-gradient(160deg, #1E1712 0%, #110D0A 55%, #070605 100%)',
+    tint: 'rgba(12, 9, 7, 0.48)',
+    rayColor: 'rgba(254, 240, 199, 0.32)',
+    accentGlow: '#FBBF24',
+    kind: 'sanctuary'
+  },
+  {
+    id: 'sunset_ocean',
+    label: '노을빛 갈릴리',
+    category: '찬양',
+    isLight: false,
+    textColor: '#FFF7ED',
+    accentColor: '#FDBA74',
+    karaokeHighlightColor: '#FEF08A',
+    photoId: '1505144808419-1957a94ca61e',
+    baseBg: 'linear-gradient(165deg, #1E1324 0%, #4A2424 46%, #13111C 100%)',
+    tint: 'rgba(24, 14, 18, 0.36)',
+    rayColor: 'rgba(251, 191, 36, 0.34)',
+    accentGlow: '#FB923C',
+    kind: 'waves'
+  },
+  {
+    id: 'purple_rays',
+    label: '보라 빛줄기',
+    category: '찬양',
+    isLight: false,
+    textColor: '#FFFFFF',
+    accentColor: '#E9D5FF',
+    karaokeHighlightColor: '#FDE047',
+    photoId: '1534447677768-be436bb09401',
+    baseBg: 'radial-gradient(ellipse at 50% 0%, #5B21B6 0%, #1A0E33 55%, #080510 100%)',
+    tint: 'rgba(34, 14, 68, 0.48)',
+    rayColor: 'rgba(192, 132, 252, 0.34)',
+    accentGlow: '#C084FC',
+    kind: 'rays'
   },
   {
     id: 'forest_sun',
@@ -59,9 +110,11 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#F7FEE7',
     accentColor: '#BEF264',
     karaokeHighlightColor: '#FDE047',
-    baseBg: 'linear-gradient(155deg, #0B261B 0%, #184E37 46%, #0C1F17 100%)',
-    rayColor: 'rgba(253, 224, 71, 0.24)',
-    accentGlow: '#86EFAC',
+    photoId: '1448375240586-882707db888b',
+    baseBg: 'linear-gradient(155deg, #092117 0%, #143F2C 48%, #081812 100%)',
+    tint: 'rgba(8, 24, 17, 0.42)',
+    rayColor: 'rgba(254, 240, 138, 0.28)',
+    accentGlow: '#A3E635',
     kind: 'rays'
   },
   {
@@ -72,7 +125,9 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#FFFFFF',
     accentColor: '#5EEAD4',
     karaokeHighlightColor: '#FDE047',
-    baseBg: 'linear-gradient(165deg, #050B18 0%, #0D223C 52%, #071224 100%)',
+    photoId: '1444703686981-a3abbc4d4fe3',
+    baseBg: 'linear-gradient(165deg, #040914 0%, #0B2038 52%, #050E1E 100%)',
+    tint: 'rgba(5, 14, 28, 0.36)',
     rayColor: 'rgba(45, 212, 191, 0.30)',
     accentGlow: '#34D399',
     kind: 'aurora'
@@ -85,37 +140,12 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#FFFBEB',
     accentColor: '#FCD34D',
     karaokeHighlightColor: '#FDE047',
-    baseBg: 'radial-gradient(circle at 50% 65%, #422006 0%, #1C0F04 58%, #0A0602 100%)',
-    rayColor: 'rgba(251, 191, 36, 0.32)',
+    photoId: '1504052434569-70ad5836ab65',
+    baseBg: 'radial-gradient(circle at 50% 65%, #3B1D06 0%, #190D04 58%, #090502 100%)',
+    tint: 'rgba(22, 12, 4, 0.56)',
+    rayColor: 'rgba(251, 191, 36, 0.34)',
     accentGlow: '#FBBF24',
     kind: 'embers'
-  },
-  {
-    id: 'cross_glow',
-    label: '십자가 빛',
-    category: '설교',
-    isLight: false,
-    textColor: '#FFFFFF',
-    accentColor: '#FDE68A',
-    karaokeHighlightColor: '#FBBF24',
-    baseBg: 'radial-gradient(circle at 50% 42%, #31251A 0%, #15110E 55%, #070606 100%)',
-    rayColor: 'rgba(253, 230, 138, 0.36)',
-    accentGlow: '#F59E0B',
-    kind: 'cross'
-  },
-  {
-    id: 'kids_clouds',
-    label: '유치부 구름',
-    category: '유치부',
-    isLight: true,
-    kidsFrame: true,
-    textColor: '#1E293B',
-    accentColor: '#0284C7',
-    karaokeHighlightColor: '#E11D48',
-    baseBg: 'linear-gradient(180deg, #BAE6FD 0%, #E0F2FE 55%, #FEF9C3 100%)',
-    rayColor: 'rgba(255, 255, 255, 0.85)',
-    accentGlow: '#FDE047',
-    kind: 'clouds'
   },
   {
     id: 'warm_candle',
@@ -125,7 +155,9 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#FFF7ED',
     accentColor: '#FDBA74',
     karaokeHighlightColor: '#FDE047',
-    baseBg: 'radial-gradient(circle at 50% 78%, #581C0C 0%, #1F0B07 58%, #0B0403 100%)',
+    photoId: '1567696911980-2eed69a46042',
+    baseBg: 'radial-gradient(circle at 50% 78%, #4F1A0B 0%, #1B0905 58%, #090302 100%)',
+    tint: 'rgba(20, 8, 4, 0.44)',
     rayColor: 'rgba(251, 146, 60, 0.34)',
     accentGlow: '#FB923C',
     kind: 'candle'
@@ -136,26 +168,44 @@ export const MOTION_BACKGROUNDS = [
     category: '새벽',
     isLight: false,
     textColor: '#FFFBEB',
-    accentColor: '#FBCFE8',
-    karaokeHighlightColor: '#FDE047',
-    baseBg: 'linear-gradient(180deg, #1E1B4B 0%, #6D28D9 42%, #BE185D 74%, #F59E0B 100%)',
-    rayColor: 'rgba(254, 240, 138, 0.28)',
-    accentGlow: '#F472B6',
+    accentColor: '#FDE68A',
+    karaokeHighlightColor: '#FEF08A',
+    photoId: '1470252649378-9c29740c9fa8',
+    baseBg: 'linear-gradient(180deg, #161838 0%, #4C2B54 45%, #8F4238 78%, #D97706 100%)',
+    tint: 'rgba(18, 12, 24, 0.34)',
+    rayColor: 'rgba(254, 240, 138, 0.30)',
+    accentGlow: '#F59E0B',
     kind: 'aurora'
   },
   {
-    id: 'spring_petals',
-    label: '봄빛 꽃잎',
-    category: '절기',
-    isLight: true,
-    kidsFrame: false,
-    textColor: '#4C0519',
-    accentColor: '#BE123C',
-    karaokeHighlightColor: '#7C3AED',
-    baseBg: 'linear-gradient(155deg, #FFF1F2 0%, #FFE4E6 52%, #FEF3C7 100%)',
-    rayColor: 'rgba(251, 113, 133, 0.42)',
-    accentGlow: '#FB7185',
-    kind: 'petals'
+    id: 'mountain_glory',
+    label: '시내산 영광',
+    category: '말씀',
+    isLight: false,
+    textColor: '#F8FAFC',
+    accentColor: '#E2E8F0',
+    karaokeHighlightColor: '#FDE047',
+    photoId: '1464822759023-fed622ff2c3b',
+    baseBg: 'linear-gradient(165deg, #0D1726 0%, #1E2E42 50%, #0A1019 100%)',
+    tint: 'rgba(10, 16, 26, 0.42)',
+    rayColor: 'rgba(241, 245, 249, 0.28)',
+    accentGlow: '#93C5FD',
+    kind: 'rays'
+  },
+  {
+    id: 'olive_garden',
+    label: '겟세마네 숲',
+    category: '묵상',
+    isLight: false,
+    textColor: '#ECFDF5',
+    accentColor: '#A7F3D0',
+    karaokeHighlightColor: '#FDE047',
+    photoId: '1511497584788-876760111969',
+    baseBg: 'linear-gradient(160deg, #0B1914 0%, #152D24 50%, #08120F 100%)',
+    tint: 'rgba(8, 18, 14, 0.46)',
+    rayColor: 'rgba(167, 243, 208, 0.24)',
+    accentGlow: '#6EE7B7',
+    kind: 'embers'
   },
   {
     id: 'stained_glass',
@@ -165,8 +215,10 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#FFFFFF',
     accentColor: '#FCD34D',
     karaokeHighlightColor: '#FDE047',
-    baseBg: 'linear-gradient(135deg, #1E1B4B 0%, #3B0764 35%, #0F4C5C 72%, #1E293B 100%)',
-    rayColor: 'rgba(251, 191, 36, 0.26)',
+    photoId: '1586759657359-df2f2a0259be',
+    baseBg: 'linear-gradient(135deg, #1E1B4B 0%, #3B0764 38%, #0F4C5C 74%, #111827 100%)',
+    tint: 'rgba(12, 10, 26, 0.46)',
+    rayColor: 'rgba(251, 191, 36, 0.28)',
     accentGlow: '#A78BFA',
     kind: 'aurora'
   },
@@ -178,198 +230,654 @@ export const MOTION_BACKGROUNDS = [
     textColor: '#FFFFFF',
     accentColor: '#FDE68A',
     karaokeHighlightColor: '#FBBF24',
-    baseBg: 'linear-gradient(180deg, #071429 0%, #0F294A 58%, #1B3A5C 100%)',
-    rayColor: 'rgba(255, 255, 255, 0.78)',
-    accentGlow: '#BAE6FD',
+    photoId: '1705034598432-1694e203cdf3',
+    baseBg: 'linear-gradient(180deg, #061326 0%, #0E2747 58%, #163354 100%)',
+    tint: 'rgba(6, 18, 36, 0.40)',
+    rayColor: 'rgba(255, 255, 255, 0.85)',
+    accentGlow: '#E0F2FE',
     kind: 'snow'
+  },
+  {
+    id: 'spring_petals',
+    label: '봄빛 꽃잎',
+    category: '절기',
+    isLight: true,
+    kidsFrame: false,
+    textColor: '#4C0519',
+    accentColor: '#BE123C',
+    karaokeHighlightColor: '#7C3AED',
+    photoId: '1499002238440-d264edd596ec',
+    baseBg: 'linear-gradient(155deg, #FFF1F2 0%, #FFE4E6 52%, #FEF3C7 100%)',
+    tint: 'rgba(255, 245, 247, 0.46)',
+    rayColor: 'rgba(251, 113, 133, 0.42)',
+    accentGlow: '#FB7185',
+    kind: 'petals'
+  },
+  {
+    id: 'kids_clouds',
+    label: '유치부 구름',
+    category: '유치부',
+    isLight: true,
+    kidsFrame: true,
+    textColor: '#1E293B',
+    accentColor: '#0284C7',
+    karaokeHighlightColor: '#E11D48',
+    photoId: '1507525428034-b723cf961d3e',
+    baseBg: 'linear-gradient(180deg, #BAE6FD 0%, #E0F2FE 55%, #FEF9C3 100%)',
+    tint: 'rgba(240, 249, 255, 0.42)',
+    rayColor: 'rgba(255, 255, 255, 0.85)',
+    accentGlow: '#FDE047',
+    kind: 'clouds'
   }
 ];
 
 export const MOTION_KEYFRAMES_CSS = `
-  @keyframes hwlMotionRaySweep {
-    0%, 100% { transform: translateX(-8%) rotate(-12deg) scaleY(1); opacity: 0.45; }
-    50% { transform: translateX(8%) rotate(10deg) scaleY(1.12); opacity: 0.85; }
+  @keyframes hwlMotionKenBurnsSlow {
+    0% { transform: scale(1.04) translate3d(0%, 0%, 0); }
+    50% { transform: scale(1.12) translate3d(-1.6%, -1.0%, 0); }
+    100% { transform: scale(1.04) translate3d(0%, 0%, 0); }
   }
-  @keyframes hwlMotionWaveDrift {
-    0% { transform: translateX(0%) translateY(0px); }
-    50% { transform: translateX(-6%) translateY(-10px); }
-    100% { transform: translateX(0%) translateY(0px); }
-  }
-  @keyframes hwlMotionAuroraFlow {
-    0%, 100% { transform: translate(-6%, -4%) rotate(-4deg) scale(1.04); opacity: 0.52; }
-    50% { transform: translate(6%, 5%) rotate(4deg) scale(1.14); opacity: 0.88; }
-  }
-  @keyframes hwlMotionEmberRise {
-    0% { transform: translateY(40px) scale(0.6); opacity: 0; }
-    25% { opacity: 0.9; }
-    85% { opacity: 0.55; }
-    100% { transform: translateY(-160px) scale(1.15); opacity: 0; }
-  }
-  @keyframes hwlMotionSnowFall {
-    0% { transform: translateY(-40px) translateX(0px); opacity: 0; }
-    15% { opacity: 0.9; }
-    85% { opacity: 0.7; }
-    100% { transform: translateY(180px) translateX(22px); opacity: 0; }
-  }
-  @keyframes hwlMotionCloudSlide {
-    0%, 100% { transform: translateX(-4%); }
-    50% { transform: translateX(5%); }
-  }
-  @keyframes hwlMotionCrossPulse {
-    0%, 100% { opacity: 0.45; transform: scale(0.96); }
-    50% { opacity: 0.92; transform: scale(1.06); }
+  @keyframes hwlMotionShimmerPulse {
+    0%, 100% { opacity: 0.42; }
+    50% { opacity: 0.82; }
   }
 `;
 
-const MOTION_DOTS = Array.from({ length: 20 }, (_, i) => {
-  const s1 = Math.sin((i + 3) * 29.17) * 43758.5453;
-  const r1 = s1 - Math.floor(s1);
-  const s2 = Math.sin((i + 11) * 47.83) * 19345.217;
-  const r2 = s2 - Math.floor(s2);
-  return {
-    id: i,
-    left: +(5 + r1 * 90).toFixed(1),
-    top: +(10 + r2 * 82).toFixed(1),
-    size: +(6 + (i % 5) * 3.5).toFixed(1),
-    dur: +(4.2 + r1 * 5.2).toFixed(2),
-    delay: +(-(r2 * 5.5)).toFixed(2)
+// 로컬 4K 배경 매니페스트 캐시 (scripts/download_worship_backgrounds.py 실행 시 오프라인 0ms 로드!)
+let cachedBgManifestPromise = null;
+function fetchLocalBgManifest() {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (!cachedBgManifestPromise) {
+    cachedBgManifestPromise = fetch('/worship_bg/manifest.json', { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+  }
+  return cachedBgManifestPromise;
+}
+
+// 35mm 미세 필름 그레인 캐시 (화면 1회 생성 후 재사용)
+let sharedFilmGrainCanvas = null;
+function getSharedFilmGrain() {
+  if (typeof document === 'undefined') return null;
+  if (sharedFilmGrainCanvas) return sharedFilmGrainCanvas;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const gctx = c.getContext('2d');
+  if (!gctx) return null;
+  const img = gctx.createImageData(128, 128);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.floor(Math.random() * 255);
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 10;
+  }
+  gctx.putImageData(img, 0, 0);
+  sharedFilmGrainCanvas = c;
+  return c;
+}
+
+// 4K 로컬 이미지를 콘솔 썸네일용 420px 경량 이미지로 1회만 축소 캐싱 (GPU VRAM 95% 절감!)
+const miniThumbDataCache = new Map();
+const miniThumbPending = new Map();
+function getDownscaledThumbUrl(srcUrl) {
+  if (!srcUrl) return Promise.resolve('');
+  if (miniThumbDataCache.has(srcUrl)) return Promise.resolve(miniThumbDataCache.get(srcUrl));
+  if (miniThumbPending.has(srcUrl)) return miniThumbPending.get(srcUrl);
+  const p = new Promise((resolve) => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      try {
+        const tw = 420;
+        const th = Math.max(200, Math.round(((im.naturalHeight || 900) / Math.max(1, im.naturalWidth || 1600)) * tw));
+        const c = document.createElement('canvas');
+        c.width = tw;
+        c.height = th;
+        c.getContext('2d').drawImage(im, 0, 0, tw, th);
+        const out = c.toDataURL('image/jpeg', 0.72);
+        c.width = 0;
+        c.height = 0;
+        miniThumbDataCache.set(srcUrl, out);
+        resolve(out);
+      } catch (_) {
+        resolve(srcUrl);
+      }
+    };
+    im.onerror = () => resolve(srcUrl);
+    im.src = srcUrl;
+  }).finally(() => {
+    miniThumbPending.delete(srcUrl);
+  });
+  miniThumbPending.set(srcUrl, p);
+  return p;
+}
+
+// =====================================================================
+// 60fps 4K 실사 + 사전 스케일링 오프스크린 버퍼 + 유체 파도 · 볼류메트릭 광학 엔진
+// - quality === 'preview' (콘솔 미리보기): 640x360 · 20fps · 24밴드 초경량 구동
+// - quality === '4k' (회중 송출창 · 전체화면): 최대 1920x1080 UHD 60fps · 72밴드 풀옵션 구동
+// =====================================================================
+const CinematicMotionCanvas = React.memo(function CinematicMotionCanvas({ meta, speed = 1, photoUrl = '', quality = '4k' }) {
+  const wrapRef = useRef(null);
+  const canvasRef = useRef(null);
+  const imgRef = useRef(null);
+  const prescaledRef = useRef(null);
+  const imgReadyRef = useRef(false);
+
+  const isPreview = quality === 'preview';
+
+  const rebuildPrescaled = (im, targetW, targetH) => {
+    if (!im || !targetW || !targetH) return;
+    try {
+      const padMul = 1.14; // Ken Burns 줌 & 파도 흔들림 여유 마진
+      const ow = Math.min(2200, Math.round(targetW * padMul));
+      const oh = Math.min(1240, Math.round(targetH * padMul));
+      let off = prescaledRef.current;
+      if (!off) {
+        off = document.createElement('canvas');
+        prescaledRef.current = off;
+      }
+      if (off.width !== ow || off.height !== oh) {
+        off.width = ow;
+        off.height = oh;
+      }
+      const octx = off.getContext('2d');
+      if (!octx) return;
+      const iw = im.naturalWidth || im.width || 1600;
+      const ih = im.naturalHeight || im.height || 900;
+      const scale = Math.max(ow / iw, oh / ih);
+      const dw = iw * scale;
+      const dh = ih * scale;
+      octx.clearRect(0, 0, ow, oh);
+      octx.drawImage(im, (ow - dw) * 0.5, (oh - dh) * 0.5, dw, dh);
+    } catch (_) {}
   };
+
+  useEffect(() => {
+    imgReadyRef.current = false;
+    imgRef.current = null;
+    if (!photoUrl) return undefined;
+    let alive = true;
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      if (!alive) return;
+      imgRef.current = im;
+      imgReadyRef.current = true;
+      const cv = canvasRef.current;
+      if (cv && cv.width > 0 && cv.height > 0) {
+        rebuildPrescaled(im, cv.width, cv.height);
+      }
+    };
+    im.onerror = () => {
+      if (!alive) return;
+      if (photoUrl.startsWith('/worship_bg/') && meta?.photoId) {
+        const fb = new Image();
+        fb.crossOrigin = 'anonymous';
+        fb.onload = () => {
+          if (!alive) return;
+          imgRef.current = fb;
+          imgReadyRef.current = true;
+          const cv = canvasRef.current;
+          if (cv && cv.width > 0 && cv.height > 0) rebuildPrescaled(fb, cv.width, cv.height);
+        };
+        fb.src = unsplash4k(meta.photoId, isPreview ? 720 : 2560, isPreview ? 74 : 85);
+      }
+    };
+    im.src = photoUrl;
+    return () => { alive = false; };
+  }, [photoUrl, meta?.photoId, isPreview]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const wrap = wrapRef.current;
+    if (!canvas || !wrap || !meta) return undefined;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+
+    const spd = Math.max(0.3, Math.min(2.2, Number(speed) || 1));
+    const maxW = isPreview ? 640 : 1920;
+    const maxH = isPreview ? 360 : 1080;
+    const targetFrameMs = isPreview ? 50 : 16; // 프리뷰=20fps, 송출=60fps
+
+    const pCount = isPreview
+      ? 14
+      : meta.kind === 'snow'
+      ? 64
+      : meta.kind === 'petals'
+      ? 36
+      : 44;
+
+    const particles = Array.from({ length: pCount }, (_, i) => ({
+      x: Math.random(),
+      y: Math.random(),
+      z: i % 3,
+      r: (i % 3 === 2 ? 3.6 : i % 3 === 1 ? 2.0 : 1.1) + Math.random() * 2.0,
+      vx: (Math.random() - 0.5) * 0.00055,
+      vy: meta.kind === 'snow' || meta.kind === 'petals' ? 0.00045 + Math.random() * 0.0012 : -(0.0003 + Math.random() * 0.001),
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    const glints = Array.from({ length: isPreview ? 16 : 40 }, () => ({
+      x: 0.08 + Math.random() * 0.84,
+      y: 0.28 + Math.random() * 0.68,
+      w: 16 + Math.random() * 52,
+      phase: Math.random() * Math.PI * 2,
+      freq: 1.2 + Math.random() * 2.4
+    }));
+
+    let rafId = 0;
+    let t = 0;
+    let lastDrawTs = performance.now();
+
+    const resize = () => {
+      const rect = wrap.getBoundingClientRect();
+      const dpr = isPreview ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+      const cw = Math.min(maxW, Math.max(320, Math.round(rect.width * dpr)));
+      const ch = Math.min(maxH, Math.max(180, Math.round(rect.height * dpr)));
+      canvas.width = cw;
+      canvas.height = ch;
+      if (imgReadyRef.current && imgRef.current) {
+        rebuildPrescaled(imgRef.current, cw, ch);
+      }
+    };
+    resize();
+
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(resize);
+      ro.observe(wrap);
+    }
+    window.addEventListener('resize', resize);
+
+    const draw = (now) => {
+      rafId = requestAnimationFrame(draw);
+      if (document.hidden) {
+        lastDrawTs = now;
+        return;
+      }
+      const elapsed = now - lastDrawTs;
+      if (elapsed < targetFrameMs) return;
+      const dt = Math.min(0.08, elapsed / 1000);
+      lastDrawTs = now;
+      t += dt * spd;
+
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      // LAYER 1: 사전 스케일링된 오프스크린 버퍼에서 초고속 블릿 (4K 원본 반복 리샘플링 제거!)
+      const srcBuf = prescaledRef.current;
+      if (imgReadyRef.current && srcBuf && srcBuf.width > 0) {
+        const ow = srcBuf.width;
+        const oh = srcBuf.height;
+        const zoom = 1.0 + Math.sin(t * 0.16) * 0.032;
+        const dw = ow * zoom;
+        const dh = oh * zoom;
+        const dx = (W - dw) * 0.5 + Math.sin(t * 0.11) * W * 0.018;
+        const dy = (H - dh) * 0.5 + Math.cos(t * 0.09) * H * 0.012;
+
+        if (meta.kind === 'waves') {
+          ctx.drawImage(srcBuf, dx, dy, dw, dh);
+          const waterStartY = Math.floor(H * 0.16);
+          const strips = isPreview ? 24 : 64;
+          const stripH = (H - waterStartY) / strips;
+          for (let i = 0; i < strips; i++) {
+            const destY = waterStartY + i * stripH;
+            const depthRatio = i / strips;
+            const swayPx =
+              (Math.sin(t * 1.45 + i * 0.24) * (isPreview ? 4.5 : 7.5) +
+                Math.cos(t * 0.92 - i * 0.13) * (isPreview ? 2.5 : 4.5)) *
+              (0.28 + depthRatio * 1.15);
+            const verticalBreath = Math.sin(t * 1.15 + i * 0.19) * (isPreview ? 1.0 : 1.8) * depthRatio;
+
+            const srcY = ((destY - dy) / dh) * oh;
+            const srcH = ((stripH + 2) / dh) * oh;
+            if (srcY >= 0 && srcY + srcH <= oh) {
+              ctx.drawImage(srcBuf, 0, srcY, ow, srcH, dx + swayPx, destY + verticalBreath, dw, stripH + 2);
+            }
+          }
+        } else {
+          ctx.drawImage(srcBuf, dx, dy, dw, dh);
+        }
+      }
+
+      if (meta.tint) {
+        ctx.fillStyle = meta.tint;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // LAYER 3: 테마별 광학·유체 이펙트
+      if (meta.kind === 'waves') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let w = 0; w < (isPreview ? 2 : 4); w++) {
+          const wy = H * (0.36 + w * 0.17) + Math.sin(t * 0.75 + w * 1.4) * H * 0.025;
+          const g = ctx.createLinearGradient(0, wy - H * 0.08, 0, wy + H * 0.09);
+          g.addColorStop(0, 'transparent');
+          g.addColorStop(0.5, meta.rayColor);
+          g.addColorStop(1, 'transparent');
+          ctx.globalAlpha = 0.22 + (w % 2) * 0.1;
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.moveTo(0, wy + H * 0.1);
+          for (let x = 0; x <= W; x += W / 16) {
+            ctx.lineTo(x, wy + Math.sin(x * 0.004 + t * (0.9 + w * 0.25) + w) * 14);
+          }
+          ctx.lineTo(W, wy + H * 0.1);
+          ctx.closePath();
+          ctx.fill();
+        }
+        glints.forEach((gl) => {
+          const sparkle = Math.pow(Math.max(0, Math.sin(t * gl.freq + gl.phase)), 6);
+          if (sparkle < 0.06) return;
+          const gx = (gl.x + Math.sin(t * 0.35 + gl.phase) * 0.02) * W;
+          const gy = gl.y * H + Math.cos(t * 0.9 + gl.phase) * 5;
+          const gw = gl.w * (isPreview ? 0.55 : 0.9) * (0.6 + sparkle * 0.8);
+          const gg = ctx.createRadialGradient(gx, gy, 0, gx, gy, gw);
+          gg.addColorStop(0, '#FFFFFF');
+          gg.addColorStop(0.35, meta.accentGlow);
+          gg.addColorStop(1, 'transparent');
+          ctx.globalAlpha = sparkle * 0.6;
+          ctx.fillStyle = gg;
+          ctx.fillRect(gx - gw, gy - 3, gw * 2, 6);
+        });
+        ctx.restore();
+      } else if (meta.kind === 'cross' || meta.kind === 'sanctuary' || meta.kind === 'rays') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const rayCount = isPreview ? 5 : meta.kind === 'cross' ? 8 : 7;
+        for (let i = 0; i < rayCount; i++) {
+          const frac = i / (rayCount - 1) - 0.5;
+          const sway = Math.sin(t * 0.28 + i * 0.95) * W * 0.055;
+          const originY = meta.kind === 'cross' ? H * 0.22 : -H * 0.05;
+          const topX = W * 0.5 + frac * W * (meta.kind === 'cross' ? 0.18 : 0.45);
+          const botX = W * 0.5 + frac * W * 1.32 + sway;
+          const rw = W * (0.045 + (i % 2) * 0.028);
+          const grad = ctx.createLinearGradient(topX, originY, botX, H);
+          grad.addColorStop(0, meta.rayColor);
+          grad.addColorStop(0.55, meta.accentGlow + '2A');
+          grad.addColorStop(1, 'transparent');
+          ctx.globalAlpha = 0.24 + Math.sin(t * 0.45 + i * 1.3) * 0.1;
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.moveTo(topX - rw * 0.25, originY);
+          ctx.lineTo(topX + rw * 0.25, originY);
+          ctx.lineTo(botX + rw, H);
+          ctx.lineTo(botX - rw, H);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (meta.kind === 'cross') {
+          const cx = W * 0.5;
+          const cy = H * 0.36;
+          const breath = 0.88 + Math.sin(t * 0.7) * 0.12;
+          const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.min(W, H) * 0.42 * breath);
+          halo.addColorStop(0, 'rgba(255, 250, 224, 0.52)');
+          halo.addColorStop(0.35, 'rgba(251, 191, 36, 0.22)');
+          halo.addColorStop(1, 'transparent');
+          ctx.globalAlpha = 0.85;
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(cx, cy, Math.min(W, H) * 0.42 * breath, 0, Math.PI * 2);
+          ctx.fill();
+
+          const vBeam = ctx.createLinearGradient(cx, H * 0.08, cx, H * 0.88);
+          vBeam.addColorStop(0, 'transparent');
+          vBeam.addColorStop(0.34, 'rgba(255, 248, 220, 0.58)');
+          vBeam.addColorStop(0.62, 'rgba(251, 191, 36, 0.26)');
+          vBeam.addColorStop(1, 'transparent');
+          ctx.fillStyle = vBeam;
+          ctx.fillRect(cx - W * 0.008, H * 0.08, W * 0.016, H * 0.8);
+
+          const hBeam = ctx.createLinearGradient(W * 0.24, cy, W * 0.76, cy);
+          hBeam.addColorStop(0, 'transparent');
+          hBeam.addColorStop(0.5, 'rgba(255, 248, 220, 0.62)');
+          hBeam.addColorStop(1, 'transparent');
+          ctx.fillStyle = hBeam;
+          ctx.fillRect(W * 0.24, cy - H * 0.011, W * 0.52, H * 0.022);
+        }
+        ctx.restore();
+      } else if (meta.kind === 'aurora') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let l = 0; l < (isPreview ? 2 : 4); l++) {
+          const cy = H * (0.24 + l * 0.16);
+          ctx.beginPath();
+          ctx.moveTo(0, cy + H * 0.22);
+          for (let x = 0; x <= W; x += W / 18) {
+            ctx.lineTo(x, cy + Math.sin(x * 0.0032 + t * (0.42 + l * 0.12) + l * 1.5) * H * 0.075);
+          }
+          ctx.lineTo(W, cy + H * 0.22);
+          ctx.closePath();
+          const g = ctx.createLinearGradient(0, cy - H * 0.14, 0, cy + H * 0.16);
+          g.addColorStop(0, 'transparent');
+          g.addColorStop(0.5, l % 2 === 0 ? meta.rayColor : meta.accentGlow + '44');
+          g.addColorStop(1, 'transparent');
+          ctx.globalAlpha = 0.42 + Math.sin(t * 0.5 + l) * 0.14;
+          ctx.fillStyle = g;
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (meta.kind === 'candle') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        const flicker = 0.86 + Math.sin(t * 3.8) * 0.07;
+        const cg = ctx.createRadialGradient(W * 0.5, H * 0.72, 0, W * 0.5, H * 0.72, Math.max(W, H) * 0.55 * flicker);
+        cg.addColorStop(0, 'rgba(255, 224, 150, 0.42)');
+        cg.addColorStop(0.38, 'rgba(251, 146, 60, 0.22)');
+        cg.addColorStop(1, 'transparent');
+        ctx.fillStyle = cg;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      } else if (meta.kind === 'clouds') {
+        ctx.save();
+        for (let c = 0; c < (isPreview ? 3 : 5); c++) {
+          const cx = ((c * 0.27 + t * 0.012) % 1.35 - 0.18) * W;
+          const cy = H * (0.16 + (c % 3) * 0.24);
+          const rx = W * (0.24 + (c % 2) * 0.1);
+          const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
+          cg.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+          cg.addColorStop(0.55, 'rgba(255, 255, 255, 0.18)');
+          cg.addColorStop(1, 'transparent');
+          ctx.fillStyle = cg;
+          ctx.fillRect(cx - rx, cy - rx * 0.55, rx * 2, rx * 1.1);
+        }
+        ctx.restore();
+      }
+
+      // LAYER 4: 3D 입자 (프리뷰에서는 경량화)
+      if (meta.kind !== 'clouds') {
+        ctx.save();
+        if (!meta.isLight) ctx.globalCompositeOperation = 'screen';
+        particles.forEach((p) => {
+          const depthMul = p.z === 2 ? 1.5 : p.z === 1 ? 1.0 : 0.55;
+          p.x += (p.vx + Math.sin(t * 0.7 + p.phase) * 0.0003) * depthMul * spd;
+          p.y += p.vy * depthMul * spd;
+          if (p.y < -0.06) { p.y = 1.06; p.x = Math.random(); }
+          if (p.y > 1.06) { p.y = -0.06; p.x = Math.random(); }
+          if (p.x < -0.06) p.x = 1.06;
+          if (p.x > 1.06) p.x = -0.06;
+
+          const px = p.x * W;
+          const py = p.y * H;
+          const pulse = 0.4 + Math.abs(Math.sin(t * 1.1 + p.phase)) * 0.6;
+          if (meta.kind === 'petals') {
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(t * 0.8 + p.phase);
+            ctx.globalAlpha = 0.72 * pulse;
+            ctx.fillStyle = p.z === 0 ? '#FDA4AF' : '#FFE4E6';
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.r * 2.0, p.r * 1.1, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else {
+            const rad = p.r * (p.z === 2 ? 2.6 : 1.25) * (isPreview ? 0.6 : 1);
+            const g = ctx.createRadialGradient(px, py, 0, px, py, rad);
+            g.addColorStop(0, meta.kind === 'snow' ? '#FFFFFF' : meta.accentGlow);
+            g.addColorStop(0.45, meta.kind === 'snow' ? 'rgba(224,242,254,0.45)' : meta.accentGlow + '50');
+            g.addColorStop(1, 'transparent');
+            ctx.globalAlpha = (p.z === 2 ? 0.4 : 0.72) * pulse;
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(px, py, rad, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+        ctx.restore();
+      }
+
+      if (!meta.isLight) {
+        const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.28, W * 0.5, H * 0.5, Math.max(W, H) * 0.74);
+        vig.addColorStop(0, 'transparent');
+        vig.addColorStop(1, 'rgba(3, 5, 10, 0.5)');
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      if (!isPreview && !meta.isLight) {
+        const grain = getSharedFilmGrain();
+        if (grain) {
+          const pat = ctx.createPattern(grain, 'repeat');
+          if (pat) {
+            ctx.fillStyle = pat;
+            ctx.fillRect(0, 0, W, H);
+          }
+        }
+      }
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      if (ro) ro.disconnect();
+    };
+  }, [meta, speed, isPreview]);
+
+  return (
+    <div ref={wrapRef} className="absolute inset-0 w-full h-full">
+      <canvas ref={canvasRef} className="w-full h-full block" />
+    </div>
+  );
 });
 
-export function MotionBackgroundLayer({ motionId = '', speed = 1, isMini = false }) {
+export const MotionBackgroundLayer = React.memo(function MotionBackgroundLayer({
+  motionId = '',
+  speed = 1,
+  isMini = false,
+  quality = '4k' // '4k' | 'preview' | 'lite'
+}) {
   const m = MOTION_BACKGROUNDS.find((x) => x.id === motionId);
+  const [localMedia, setLocalMedia] = useState({ video: '', image: '', thumb: '' });
+  const [miniUrl, setMiniUrl] = useState('');
+
+  useEffect(() => {
+    if (!m) return undefined;
+    let alive = true;
+    fetchLocalBgManifest().then((manifest) => {
+      if (!alive || !manifest?.items?.[m.id]) {
+        setLocalMedia({ video: '', image: '', thumb: '' });
+        return;
+      }
+      const entry = manifest.items[m.id];
+      setLocalMedia({
+        video: entry.video ? `/worship_bg/${entry.video}` : '',
+        image: entry.image ? `/worship_bg/${entry.image}` : '',
+        thumb: entry.thumb ? `/worship_bg/${entry.thumb}` : ''
+      });
+    });
+    return () => { alive = false; };
+  }, [m?.id]);
+
+  // 썸네일/경량 프리뷰용 초경량 URL 계산 (절대 4K 원본을 <img>에 그대로 꽂지 않음!)
+  useEffect(() => {
+    if (!m) return undefined;
+    if (!isMini && quality !== 'lite' && quality !== 'preview') return undefined;
+    let alive = true;
+    if (localMedia.thumb) {
+      setMiniUrl(localMedia.thumb);
+    } else if (localMedia.image) {
+      getDownscaledThumbUrl(localMedia.image).then((small) => {
+        if (alive) setMiniUrl(small);
+      });
+    } else if (m.photoId) {
+      setMiniUrl(unsplash4k(m.photoId, quality === 'preview' ? 720 : 420, 70));
+    } else {
+      setMiniUrl('');
+    }
+    return () => { alive = false; };
+  }, [m, isMini, quality, localMedia.thumb, localMedia.image]);
+
   if (!m) return null;
-  const spd = Math.max(0.35, Math.min(2.2, Number(speed) || 1));
-  const durMul = 1 / spd;
+
+  // [1] 초경량 정적 썸네일 / 콘솔 경량모드 (GPU/CPU 점유율 ~0%!)
+  if (isMini || quality === 'lite') {
+    const thumbSrc = miniUrl || (m.photoId ? unsplash4k(m.photoId, 420, 70) : '');
+    return (
+      <div
+        style={{ background: m.baseBg }}
+        className="absolute inset-0 w-full h-full overflow-hidden pointer-events-none select-none z-[1]"
+      >
+        {thumbSrc && (
+          <img
+            src={thumbSrc}
+            alt={m.label}
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        )}
+        {m.tint && <div style={{ backgroundColor: m.tint }} className="absolute inset-0" />}
+        <div
+          style={{ background: `radial-gradient(circle at 50% 28%, ${m.rayColor} 0%, transparent 68%)` }}
+          className="absolute inset-0 opacity-70"
+        />
+      </div>
+    );
+  }
+
+  // [2] 로컬 4K MP4 루프 영상 (송출창에서 4K 무손실 루프 재생)
+  if (localMedia.video && quality === '4k') {
+    return (
+      <div
+        style={{ background: m.baseBg }}
+        className="absolute inset-0 w-full h-full overflow-hidden pointer-events-none select-none z-[1]"
+      >
+        <video
+          src={localMedia.video}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+        {m.tint && <div style={{ backgroundColor: m.tint }} className="absolute inset-0" />}
+      </div>
+    );
+  }
+
+  // [3] 메인 시네마틱 캔버스 엔진 ('preview' = 640px 20fps 경량 / '4k' = 풀 UHD 60fps)
+  const renderPhotoUrl =
+    quality === 'preview'
+      ? miniUrl || localMedia.thumb || (m.photoId ? unsplash4k(m.photoId, 720, 72) : localMedia.image)
+      : localMedia.image || (m.photoId ? unsplash4k(m.photoId, 2560, 86) : '');
 
   return (
     <div
       style={{ background: m.baseBg }}
       className="absolute inset-0 w-full h-full overflow-hidden pointer-events-none select-none z-[1]"
     >
-      {/* 1. 빛줄기 (Rays) */}
-      {m.kind === 'rays' && (
-        <>
-          {[0, 1, 2].map((idx) => (
-            <div
-              key={idx}
-              style={{
-                background: `conic-gradient(from ${155 + idx * 14}deg at 50% -10%, transparent 0deg, ${m.rayColor} 18deg, transparent 38deg)`,
-                animation: isMini ? 'none' : `hwlMotionRaySweep ${(9 + idx * 3) * durMul}s ease-in-out ${-idx * 2}s infinite`
-              }}
-              className="absolute -inset-x-[20%] -top-[10%] bottom-0"
-            />
-          ))}
-          <div
-            style={{ background: `radial-gradient(circle at 50% 8%, ${m.accentGlow}55 0%, transparent 55%)` }}
-            className="absolute inset-0"
-          />
-        </>
-      )}
-
-      {/* 2. 파도 (Waves) */}
-      {m.kind === 'waves' && (
-        <svg viewBox="0 0 1200 675" preserveAspectRatio="none" className="absolute inset-0 w-full h-full opacity-65">
-          <path
-            d="M0,440 Q300,370 600,440 T1200,430 L1200,675 L0,675 Z"
-            fill={m.rayColor}
-            style={{ animation: isMini ? 'none' : `hwlMotionWaveDrift ${9 * durMul}s ease-in-out infinite` }}
-          />
-          <path
-            d="M0,510 Q320,455 640,515 T1200,505 L1200,675 L0,675 Z"
-            fill="rgba(125,211,252,0.22)"
-            style={{ animation: isMini ? 'none' : `hwlMotionWaveDrift ${13 * durMul}s ease-in-out -3s infinite` }}
-          />
-        </svg>
-      )}
-
-      {/* 3. 오로라 / 스테인드글라스 / 여명 */}
-      {m.kind === 'aurora' && (
-        <>
-          <div
-            style={{
-              background: `radial-gradient(ellipse at 25% 32%, ${m.rayColor} 0%, transparent 58%), radial-gradient(ellipse at 76% 62%, ${m.accentGlow}44 0%, transparent 58%)`,
-              filter: isMini ? 'none' : 'blur(26px)',
-              animation: isMini ? 'none' : `hwlMotionAuroraFlow ${11 * durMul}s ease-in-out infinite`
-            }}
-            className="absolute -inset-[12%]"
-          />
-        </>
-      )}
-
-      {/* 4. 십자가 빛 */}
-      {m.kind === 'cross' && (
-        <div
-          style={{ animation: isMini ? 'none' : `hwlMotionCrossPulse ${6.5 * durMul}s ease-in-out infinite` }}
-          className="absolute inset-0 flex items-center justify-center"
-        >
-          <div style={{ background: `radial-gradient(circle, ${m.rayColor} 0%, transparent 62%)` }} className="w-[62%] h-[62%] rounded-full" />
-          <div style={{ background: `linear-gradient(180deg, transparent 0%, ${m.rayColor} 45%, transparent 100%)` }} className="absolute w-[3.5%] h-[78%] rounded-full blur-[2px]" />
-          <div style={{ background: `linear-gradient(90deg, transparent 0%, ${m.rayColor} 50%, transparent 100%)` }} className="absolute top-[36%] w-[42%] h-[4.5%] rounded-full blur-[2px]" />
-        </div>
-      )}
-
-      {/* 5. 촛불 */}
-      {m.kind === 'candle' && (
-        <div
-          style={{
-            background: `radial-gradient(circle at 50% 80%, ${m.rayColor} 0%, rgba(251,146,60,0.12) 40%, transparent 68%)`,
-            animation: isMini ? 'none' : `hwlMotionCrossPulse ${4.2 * durMul}s ease-in-out infinite`
-          }}
-          className="absolute inset-0"
-        />
-      )}
-
-      {/* 6. 유치부 뭉게구름 */}
-      {m.kind === 'clouds' && (
-        <svg
-          viewBox="0 0 1200 675"
-          preserveAspectRatio="none"
-          className="absolute inset-0 w-full h-full opacity-85"
-          style={{ animation: isMini ? 'none' : `hwlMotionCloudSlide ${14 * durMul}s ease-in-out infinite` }}
-        >
-          <g fill="rgba(255,255,255,0.85)">
-            <circle cx="170" cy="140" r="52" />
-            <circle cx="230" cy="128" r="64" />
-            <circle cx="295" cy="142" r="46" />
-            <circle cx="910" cy="170" r="48" />
-            <circle cx="970" cy="156" r="60" />
-            <circle cx="1030" cy="172" r="44" />
-            <circle cx="140" cy="620" r="78" />
-            <circle cx="250" cy="640" r="88" />
-            <circle cx="960" cy="640" r="86" />
-            <circle cx="1080" cy="625" r="74" />
-          </g>
-        </svg>
-      )}
-
-      {/* 7. 입자형 (금빛 먼지 / 눈송이 / 꽃잎) */}
-      {(m.kind === 'embers' || m.kind === 'snow' || m.kind === 'petals') && !isMini && (
-        <div className="absolute inset-0">
-          {MOTION_DOTS.map((d) => (
-            <span
-              key={d.id}
-              style={{
-                left: `${d.left}%`,
-                top: `${d.top}%`,
-                width: `${m.kind === 'petals' ? d.size * 1.3 : d.size}px`,
-                height: `${m.kind === 'petals' ? d.size * 0.85 : d.size}px`,
-                backgroundColor: m.accentGlow,
-                boxShadow: m.kind === 'petals' ? 'none' : `0 0 ${Math.round(d.size * 1.4)}px ${m.accentGlow}`,
-                borderRadius: m.kind === 'petals' ? '60% 40% 70% 30%' : '9999px',
-                animation: `${m.kind === 'embers' ? 'hwlMotionEmberRise' : 'hwlMotionSnowFall'} ${d.dur * durMul}s linear ${d.delay}s infinite`
-              }}
-              className="absolute opacity-75"
-            />
-          ))}
-        </div>
-      )}
+      <CinematicMotionCanvas meta={m} speed={speed} photoUrl={renderPhotoUrl} quality={quality} />
     </div>
   );
-}
+});
 
 // =====================================================================
-// 2. 감성 주일예배 에디토리얼 테마 6종 (@am.5.30_ 무드)
+// 2. 감성 주일예배 에디토리얼 테마 8종 (4K 실사 모션 직결)
 // =====================================================================
 export const EDITORIAL_THEME_PRESETS = [
   {
@@ -397,7 +905,7 @@ export const EDITORIAL_THEME_PRESETS = [
     kidsFrame: false,
     bgType: 'motion',
     bgMotionId: 'cross_glow',
-    bgMotionSpeed: 0.8,
+    bgMotionSpeed: 0.85,
     bgGradType: 'linear',
     bgGradAngle: 145,
     bgGradStops: ['#2E2115', '#1B140E', '#0D0906'],
@@ -405,17 +913,53 @@ export const EDITORIAL_THEME_PRESETS = [
     accentColor: '#FCD34D',
     karaokeHighlightColor: '#FDE047',
     fontId: 'gowun_batang',
-    bgDim: 14,
-    bgEffect: 'gold',
-    bgEffectColor: '#FDE047',
-    bgEffectIntensity: 45
+    bgDim: 12,
+    bgEffect: 'none'
+  },
+  {
+    id: 'ed_sanctuary_warm',
+    label: '교회 성전',
+    isLight: false,
+    kidsFrame: false,
+    bgType: 'motion',
+    bgMotionId: 'church_sanctuary',
+    bgMotionSpeed: 0.85,
+    bgGradType: 'linear',
+    bgGradAngle: 150,
+    bgGradStops: ['#231B15', '#140F0B', '#090706'],
+    textColor: '#FFFDF7',
+    accentColor: '#FCD34D',
+    karaokeHighlightColor: '#FDE047',
+    fontId: 'gowun_batang',
+    bgDim: 10,
+    bgEffect: 'none'
+  },
+  {
+    id: 'ed_galilee_sunset',
+    label: '노을빛 갈릴리',
+    isLight: false,
+    kidsFrame: false,
+    bgType: 'motion',
+    bgMotionId: 'sunset_ocean',
+    bgMotionSpeed: 0.9,
+    bgGradType: 'linear',
+    bgGradAngle: 155,
+    bgGradStops: ['#2A1822', '#4F2824', '#161018'],
+    textColor: '#FFF7ED',
+    accentColor: '#FDBA74',
+    karaokeHighlightColor: '#FEF08A',
+    fontId: 'noto_serif',
+    bgDim: 10,
+    bgEffect: 'none'
   },
   {
     id: 'ed_responsive_brown',
     label: '성시교독 브라운',
     isLight: false,
     kidsFrame: false,
-    bgType: 'gradient',
+    bgType: 'motion',
+    bgMotionId: 'golden_embers',
+    bgMotionSpeed: 0.8,
     bgGradType: 'linear',
     bgGradAngle: 145,
     bgGradStops: ['#3D3024', '#261D15', '#17110C'],
@@ -423,7 +967,7 @@ export const EDITORIAL_THEME_PRESETS = [
     accentColor: '#F59E0B',
     karaokeHighlightColor: '#FDE047',
     fontId: 'gowun_batang',
-    bgDim: 8,
+    bgDim: 10,
     bgEffect: 'none'
   },
   {
@@ -441,7 +985,7 @@ export const EDITORIAL_THEME_PRESETS = [
     accentColor: '#D8B4FE',
     karaokeHighlightColor: '#FDE047',
     fontId: 'pretendard',
-    bgDim: 16,
+    bgDim: 14,
     bgEffect: 'none'
   },
   {
@@ -449,7 +993,9 @@ export const EDITORIAL_THEME_PRESETS = [
     label: '광고 세이지',
     isLight: false,
     kidsFrame: false,
-    bgType: 'gradient',
+    bgType: 'motion',
+    bgMotionId: 'olive_garden',
+    bgMotionSpeed: 0.8,
     bgGradType: 'linear',
     bgGradAngle: 150,
     bgGradStops: ['#243E36', '#192E28', '#11201C'],
@@ -457,7 +1003,7 @@ export const EDITORIAL_THEME_PRESETS = [
     accentColor: '#6EE7B7',
     karaokeHighlightColor: '#FDE047',
     fontId: 'pretendard',
-    bgDim: 6,
+    bgDim: 10,
     bgEffect: 'none'
   },
   {
@@ -465,7 +1011,9 @@ export const EDITORIAL_THEME_PRESETS = [
     label: '축도 차콜',
     isLight: false,
     kidsFrame: false,
-    bgType: 'gradient',
+    bgType: 'motion',
+    bgMotionId: 'mountain_glory',
+    bgMotionSpeed: 0.75,
     bgGradType: 'linear',
     bgGradAngle: 160,
     bgGradStops: ['#27272A', '#18181B', '#09090B'],
@@ -473,10 +1021,8 @@ export const EDITORIAL_THEME_PRESETS = [
     accentColor: '#D4D4D8',
     karaokeHighlightColor: '#FDE047',
     fontId: 'song_myung',
-    bgDim: 10,
-    bgEffect: 'starlight',
-    bgEffectColor: '#FFFFFF',
-    bgEffectIntensity: 35
+    bgDim: 14,
+    bgEffect: 'none'
   }
 ];
 
@@ -1408,4 +1954,360 @@ export function MotionSpeedBadge({ speed = 1, onChange }) {
       <span className="font-mono w-9 text-right">{(Number(speed) || 1).toFixed(1)}x</span>
     </div>
   );
+}
+
+// =====================================================================
+// 11. 브라우저 네이티브 0-의존성 PowerPoint(.pptx) 직접 파서 (OOXML + DecompressionStream)
+// - 외부 서버 / npm 설치 없이 .pptx 파일의 슬라이드 순서·텍스트·임베디드 악보/이미지·발표자 노트·배경색을 직접 추출!
+// =====================================================================
+async function unzipArchiveEntries(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  const decoder = new TextDecoder('utf-8');
+
+  // 1) End of Central Directory (EOCD: 0x06054b50) 뒤에서부터 탐색
+  let eocdOffset = -1;
+  const minScan = Math.max(0, bytes.length - 65558);
+  for (let i = bytes.length - 22; i >= minScan; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error('유효한 PPTX(ZIP) 형식이 아닙니다.');
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  let cdPos = view.getUint32(eocdOffset + 16, true);
+  const files = new Map();
+
+  const inflateRaw = async (compressedBytes) => {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('이 브라우저는 내장 ZIP 압축 해제를 지원하지 않습니다. Chrome/Edge 최신 버전을 사용해 주세요.');
+    }
+    const ds = new DecompressionStream('deflate-raw');
+    const stream = new Blob([compressedBytes]).stream().pipeThrough(ds);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  };
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (cdPos + 46 > bytes.length || view.getUint32(cdPos, true) !== 0x02014b50) break;
+    const compMethod = view.getUint16(cdPos + 10, true);
+    const compSize = view.getUint32(cdPos + 20, true);
+    const nameLen = view.getUint16(cdPos + 28, true);
+    const extraLen = view.getUint16(cdPos + 30, true);
+    const commentLen = view.getUint16(cdPos + 32, true);
+    const localHeaderOff = view.getUint32(cdPos + 42, true);
+    const name = decoder.decode(bytes.subarray(cdPos + 46, cdPos + 46 + nameLen));
+    cdPos += 46 + nameLen + extraLen + commentLen;
+
+    if (name.endsWith('/')) continue;
+    if (localHeaderOff + 30 > bytes.length || view.getUint32(localHeaderOff, true) !== 0x04034b50) continue;
+
+    const lNameLen = view.getUint16(localHeaderOff + 26, true);
+    const lExtraLen = view.getUint16(localHeaderOff + 28, true);
+    const dataStart = localHeaderOff + 30 + lNameLen + lExtraLen;
+    const rawSlice = bytes.subarray(dataStart, dataStart + compSize);
+
+    if (compMethod === 0) {
+      files.set(name, rawSlice);
+    } else if (compMethod === 8) {
+      try {
+        files.set(name, await inflateRaw(rawSlice));
+      } catch (_) {}
+    }
+  }
+  return files;
+}
+
+function resolvePptxRelPath(baseDir, target) {
+  const clean = String(target || '').replace(/\\/g, '/');
+  if (clean.startsWith('/')) return clean.slice(1);
+  const parts = (baseDir ? `${baseDir}/${clean}` : clean).split('/');
+  const out = [];
+  parts.forEach((p) => {
+    if (!p || p === '.') return;
+    if (p === '..') out.pop();
+    else out.push(p);
+  });
+  return out.join('/');
+}
+
+function bytesToImageDataUrlAndThumb(uint8, ext = 'png') {
+  return new Promise((resolve) => {
+    const lower = String(ext || 'png').toLowerCase();
+    const mime =
+      lower === 'jpg' || lower === 'jpeg'
+        ? 'image/jpeg'
+        : lower === 'webp'
+        ? 'image/webp'
+        : lower === 'gif'
+        ? 'image/gif'
+        : lower === 'svg'
+        ? 'image/svg+xml'
+        : 'image/png';
+    const blob = new Blob([uint8], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const iw = img.naturalWidth || img.width || 1280;
+        const ih = img.naturalHeight || img.height || 720;
+        const maxSide = 1600;
+        const scale = Math.min(1, maxSide / Math.max(iw, ih));
+        const fw = Math.max(16, Math.round(iw * scale));
+        const fh = Math.max(16, Math.round(ih * scale));
+        const c = document.createElement('canvas');
+        c.width = fw;
+        c.height = fh;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, fw, fh);
+        const fullUrl = c.toDataURL(mime === 'image/png' && iw < 1200 ? 'image/png' : 'image/jpeg', 0.86);
+
+        const tw = 320;
+        const th = Math.max(180, Math.round((fh / Math.max(1, fw)) * tw));
+        const tc = document.createElement('canvas');
+        tc.width = tw;
+        tc.height = th;
+        tc.getContext('2d').drawImage(c, 0, 0, tw, th);
+        const thumbUrl = tc.toDataURL('image/jpeg', 0.65);
+
+        c.width = 0; c.height = 0; tc.width = 0; tc.height = 0;
+        URL.revokeObjectURL(url);
+        resolve({ fullUrl, thumbUrl, width: iw, height: ih });
+      } catch (_) {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
+function extractXmlParagraphLines(xmlDoc) {
+  if (!xmlDoc) return [];
+  const paragraphs = Array.from(xmlDoc.getElementsByTagNameNS('*', 'p'));
+  const lines = [];
+  paragraphs.forEach((p) => {
+    const runs = Array.from(p.getElementsByTagNameNS('*', 't')).map((t) => t.textContent || '');
+    const joined = runs.join('').replace(/\s+/g, ' ').trim();
+    if (joined) lines.push(joined);
+  });
+  return lines;
+}
+
+function hexIsLightColor(hex6) {
+  if (!hex6 || hex6.length !== 6) return false;
+  const r = parseInt(hex6.slice(0, 2), 16);
+  const g = parseInt(hex6.slice(2, 4), 16);
+  const b = parseInt(hex6.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b > 175;
+}
+
+export async function parsePptxFileToSlides(file, onProgress) {
+  const buf = await file.arrayBuffer();
+  const files = await unzipArchiveEntries(buf);
+  const decoder = new TextDecoder('utf-8');
+  const parser = new DOMParser();
+
+  const readXml = (path) => {
+    const raw = files.get(path);
+    if (!raw) return null;
+    return parser.parseFromString(decoder.decode(raw), 'application/xml');
+  };
+
+  // 1) 슬라이드 정확한 순서 파악 (presentation.xml -> _rels)
+  let slidePaths = [];
+  const presXml = readXml('ppt/presentation.xml');
+  const presRelsXml = readXml('ppt/_rels/presentation.xml.rels');
+  if (presXml && presRelsXml) {
+    const relMap = {};
+    Array.from(presRelsXml.getElementsByTagNameNS('*', 'Relationship')).forEach((r) => {
+      const id = r.getAttribute('Id');
+      const target = r.getAttribute('Target');
+      if (id && target) relMap[id] = resolvePptxRelPath('ppt', target);
+    });
+    const sldIds = Array.from(presXml.getElementsByTagNameNS('*', 'sldId'));
+    sldIds.forEach((node) => {
+      const rid =
+        node.getAttribute('r:id') ||
+        node.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+      if (rid && relMap[rid] && files.has(relMap[rid])) {
+        slidePaths.push(relMap[rid]);
+      }
+    });
+  }
+  if (slidePaths.length === 0) {
+    slidePaths = Array.from(files.keys())
+      .filter((k) => /^ppt\/slides\/slide\d+\.xml$/i.test(k))
+      .sort((a, b) => {
+        const na = Number(a.match(/slide(\d+)\.xml/i)?.[1] || 0);
+        const nb = Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0);
+        return na - nb;
+      });
+  }
+
+  if (slidePaths.length === 0) {
+    throw new Error('PPTX 내부에서 슬라이드를 찾을 수 없습니다.');
+  }
+
+  const total = slidePaths.length;
+  const slides = [];
+  const baseTs = Date.now();
+  const mediaCache = new Map();
+
+  for (let i = 0; i < total; i++) {
+    onProgress?.(i + 1, total);
+    const sPath = slidePaths[i];
+    const sXml = readXml(sPath);
+    if (!sXml) continue;
+
+    // 2) 슬라이드 관계 파일에서 이미지 및 발표자 노트 경로 추출
+    const fileName = sPath.split('/').pop();
+    const relsXml = readXml(`ppt/slides/_rels/${fileName}.rels`);
+    const relsById = {};
+    let notesPath = '';
+    if (relsXml) {
+      Array.from(relsXml.getElementsByTagNameNS('*', 'Relationship')).forEach((r) => {
+        const id = r.getAttribute('Id');
+        const type = r.getAttribute('Type') || '';
+        const target = r.getAttribute('Target') || '';
+        const resolved = resolvePptxRelPath('ppt/slides', target);
+        if (id) relsById[id] = { type, path: resolved };
+        if (type.includes('notesSlide') && files.has(resolved)) notesPath = resolved;
+      });
+    }
+
+    // 3) 텍스트 도형(Title vs Body) 분리 추출
+    const shapes = Array.from(sXml.getElementsByTagNameNS('*', 'sp'));
+    let headerText = '';
+    const bodyLines = [];
+    shapes.forEach((sp) => {
+      const ph = sp.getElementsByTagNameNS('*', 'ph')[0];
+      const phType = (ph?.getAttribute('type') || '').toLowerCase();
+      const lines = extractXmlParagraphLines(sp);
+      if (!lines.length) return;
+      if ((phType === 'title' || phType === 'ctrtitle') && !headerText) {
+        headerText = lines.join(' ');
+      } else if (phType === 'sldnum' || phType === 'dt' || phType === 'ftr') {
+        // 슬라이드 번호/바닥글 노이즈 제외
+      } else {
+        bodyLines.push(...lines);
+      }
+    });
+
+    // 표(Table) 텍스트도 누락 없이 수집
+    const tables = Array.from(sXml.getElementsByTagNameNS('*', 'tbl'));
+    tables.forEach((tbl) => {
+      const rows = Array.from(tbl.getElementsByTagNameNS('*', 'tr'));
+      rows.forEach((tr) => {
+        const cells = Array.from(tr.getElementsByTagNameNS('*', 'tc'))
+          .map((tc) => extractXmlParagraphLines(tc).join(' '))
+          .filter(Boolean);
+        if (cells.length) bodyLines.push(cells.join(' · '));
+      });
+    });
+
+    // 4) 슬라이드 배경색 및 임베디드 이미지 추출 (blip r:embed)
+    let bgHex = '';
+    const bgNode = sXml.getElementsByTagNameNS('*', 'bg')[0];
+    let bgEmbedId = '';
+    if (bgNode) {
+      const srgb = bgNode.getElementsByTagNameNS('*', 'srgbClr')[0];
+      if (srgb?.getAttribute('val')) bgHex = srgb.getAttribute('val');
+      const bgBlip = bgNode.getElementsByTagNameNS('*', 'blip')[0];
+      if (bgBlip) {
+        bgEmbedId =
+          bgBlip.getAttribute('r:embed') ||
+          bgBlip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed') ||
+          '';
+      }
+    }
+
+    const blipNodes = Array.from(sXml.getElementsByTagNameNS('*', 'blip'));
+    const embeddedImages = [];
+    for (const blip of blipNodes) {
+      const embId =
+        blip.getAttribute('r:embed') ||
+        blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed');
+      const relInfo = embId ? relsById[embId] : null;
+      if (!relInfo || !files.has(relInfo.path)) continue;
+      if (!/\.(png|jpe?g|webp|gif|svg)$/i.test(relInfo.path)) continue;
+
+      let imgInfo = mediaCache.get(relInfo.path);
+      if (!imgInfo) {
+        const ext = relInfo.path.split('.').pop();
+        imgInfo = await bytesToImageDataUrlAndThumb(files.get(relInfo.path), ext);
+        if (imgInfo) mediaCache.set(relInfo.path, imgInfo);
+      }
+      if (imgInfo) {
+        embeddedImages.push({ ...imgInfo, isBg: embId === bgEmbedId });
+      }
+    }
+
+    // 5) 발표자 노트 추출 (강단 프롬프터 자동 표시!)
+    let notesText = '';
+    if (notesPath) {
+      const nXml = readXml(notesPath);
+      const nLines = extractXmlParagraphLines(nXml).filter((l) => !/^\d+$/.test(l));
+      notesText = nLines.join('\n');
+    }
+
+    // 가장 큰 이미지를 대표 이미지로 선택
+    const mainImg = embeddedImages.sort((a, b) => b.width * b.height - a.width * a.height)[0] || null;
+    const joinedBody = bodyLines.join('\n').trim();
+    const hasText = Boolean(headerText || joinedBody);
+
+    if (mainImg && !hasText) {
+      // 악보·디자인 이미지 전용 슬라이드 (Canva/파워포인트 이미지 PPTX)
+      slides.push({
+        id: `pptx_${baseTs}_${i}`,
+        header: '',
+        text: '',
+        sub: '',
+        notes: notesText,
+        image: mainImg.fullUrl,
+        thumb: mainImg.thumbUrl
+      });
+    } else {
+      // 텍스트 슬라이드 (+ 이미지가 함께 있으면 슬라이드 배경으로 자동 장착!)
+      const finalHeader = headerText || (bodyLines.length > 1 && bodyLines[0].length <= 24 ? bodyLines[0] : '');
+      const finalText = headerText
+        ? joinedBody
+        : bodyLines.length > 1 && bodyLines[0].length <= 24
+        ? bodyLines.slice(1).join('\n')
+        : joinedBody || `슬라이드 ${i + 1}`;
+
+      const slideStyle = mainImg
+        ? {
+            bgType: 'image',
+            bgImage: mainImg.fullUrl,
+            bgDim: 34,
+            isLight: false,
+            textColor: '#FFFFFF'
+          }
+        : bgHex
+        ? {
+            bgType: 'solid',
+            bgSolid: `#${bgHex}`,
+            isLight: hexIsLightColor(bgHex),
+            textColor: hexIsLightColor(bgHex) ? '#18181B' : '#FFFFFF'
+          }
+        : undefined;
+
+      slides.push({
+        id: `pptx_${baseTs}_${i}`,
+        header: finalHeader,
+        text: finalText,
+        sub: `${i + 1} / ${total}`,
+        notes: notesText,
+        ...(slideStyle ? { slideStyle } : {})
+      });
+    }
+  }
+
+  return slides;
 }

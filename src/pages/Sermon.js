@@ -905,18 +905,76 @@ export default function Sermon({
 
   const activeTitleStr = safeDay.sermonTitle || globalSharedQt?.[date]?.sermonData?.title || '';
   const isSuperAdmin = authUser?.name === '정신동';
-  const syncSharedSermon = (patch = {}) => {
-    if (!isSuperAdmin || !handleUpdateSharedQt) return;
+  const syncSharedSermon = useCallback((patch = {}, forceAllUsers = false) => {
+    if (!handleUpdateSharedQt) return;
+    if (!isSuperAdmin && !forceAllUsers) return;
     const prevShared = globalSharedQt?.[date]?.sermonData || {};
+    const prevPoster = globalSharedQt?.[date]?.sermonPoster || {};
+    const rawQuestions = patch.applyQuestions ?? safeDay.applyQuestions ?? prevPoster.questions ?? prevShared.applyQuestions ?? [];
+    const cleanQuestions = Array.isArray(rawQuestions)
+      ? rawQuestions.map((q) => String(q || '').trim()).filter(Boolean)
+      : [];
+
     const nextData = {
       sermon: patch.sermon ?? safeDay.sermonVideoUrl ?? prevShared.sermon ?? '',
       title: patch.title ?? safeDay.sermonTitle ?? prevShared.title ?? '',
       preacher: patch.preacher ?? safeDay.sermonPreacher ?? prevShared.preacher ?? '',
-      reference: patch.reference ?? safeDay.sermonReference ?? prevShared.reference ?? ''
+      reference: patch.reference ?? safeDay.sermonReference ?? prevShared.reference ?? '',
+      conviction: patch.conviction ?? safeDay.sermonConviction ?? prevShared.conviction ?? '',
+      applyQuestions: cleanQuestions
     };
     handleUpdateSharedQt(date, 'sermonData', nextData);
     if (nextData.sermon) handleUpdateSharedQt(date, 'sermon', nextData.sermon);
-  };
+
+    // 적용질문 포스터 공유 객체에도 날짜·제목·본문·주제·질문 실시간 자동 동기화
+    handleUpdateSharedQt(date, 'sermonPoster', {
+      ...prevPoster,
+      date,
+      title: nextData.title,
+      reference: nextData.reference,
+      preacher: nextData.preacher,
+      theme: nextData.conviction || safeDay.sermonPoint1 || prevPoster.theme || '',
+      questions: cleanQuestions,
+      updatedAt: new Date().toISOString(),
+      updatedBy: authUser?.name || prevPoster.updatedBy || '관리자'
+    });
+  }, [isSuperAdmin, handleUpdateSharedQt, globalSharedQt, date, safeDay, authUser?.name]);
+
+  // ★ 공유된 적용질문/설교 메타데이터(globalSharedQt[date])가 있으면 내 예배노트 빈 필드에 자동 동기화 (내 답변 applyAnswers는 절대 훼손 X)
+  const lastAutoHydratedSigRef = useRef('');
+  useEffect(() => {
+    if (!updateDay) return;
+    const sp = globalSharedQt?.[date]?.sermonPoster || {};
+    const sd = globalSharedQt?.[date]?.sermonData || {};
+    const sharedQs = Array.isArray(sp.questions) && sp.questions.length > 0
+      ? sp.questions.map((q) => String(q || '').trim()).filter(Boolean)
+      : Array.isArray(sd.applyQuestions) && sd.applyQuestions.length > 0
+      ? sd.applyQuestions.map((q) => String(q || '').trim()).filter(Boolean)
+      : [];
+    const sharedTitle = String(sp.title || sd.title || '').trim();
+    const sharedRef = String(sp.reference || sd.reference || '').trim();
+    const sharedPreacher = String(sp.preacher || sd.preacher || '').trim();
+    const sharedTheme = String(sp.theme || sd.conviction || '').trim();
+
+    const sig = `${date}::${sharedTitle}::${sharedRef}::${sharedTheme}::${sharedQs.join('|')}`;
+    if (!sharedTitle && !sharedRef && !sharedTheme && sharedQs.length === 0) return;
+    if (lastAutoHydratedSigRef.current === sig) return;
+
+    const localQs = Array.isArray(safeDay.applyQuestions)
+      ? safeDay.applyQuestions.map((q) => String(q || '').trim()).filter(Boolean)
+      : [];
+    const patch = {};
+    if (localQs.length === 0 && sharedQs.length > 0) patch.applyQuestions = sharedQs;
+    if (!String(safeDay.sermonTitle || '').trim() && sharedTitle) patch.sermonTitle = sharedTitle;
+    if (!String(safeDay.sermonReference || '').trim() && sharedRef) patch.sermonReference = sharedRef;
+    if (!String(safeDay.sermonPreacher || '').trim() && sharedPreacher) patch.sermonPreacher = sharedPreacher;
+    if (!String(safeDay.sermonConviction || '').trim() && sharedTheme) patch.sermonConviction = sharedTheme;
+
+    lastAutoHydratedSigRef.current = sig;
+    if (Object.keys(patch).length > 0) {
+      updateDay(patch);
+    }
+  }, [date, globalSharedQt, safeDay.applyQuestions, safeDay.sermonTitle, safeDay.sermonReference, safeDay.sermonPreacher, safeDay.sermonConviction, updateDay]);
   const localScriptureData = useMemo(() => getLocalScriptureVerses(activeReferenceStr, krv4TxtDb), [activeReferenceStr, krv4TxtDb]);
   const finderScriptureData = useMemo(
     () => getLocalScriptureVerses(finderRefInput || (finderPurpose === 'main' ? activeReferenceStr : ''), krv4TxtDb),
@@ -1443,12 +1501,16 @@ export default function Sermon({
 
     if (targetField === 'apply') {
       const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-      const curQuestions = getArr ? [...getArr(safeDay.applyQuestions)] : [];
-      updateDay && updateDay({ applyQuestions: [...curQuestions, ...lines] });
-      showToast(`추출된 문장 ${lines.length}건이 적용 질문에 등록되었습니다.`);
+      const curQuestions = (getArr ? [...getArr(safeDay.applyQuestions)] : []).filter((x) => String(x || '').trim());
+      const mergedQuestions = [...curQuestions, ...lines];
+      updateDay && updateDay({ applyQuestions: mergedQuestions });
+      syncSharedSermon({ applyQuestions: mergedQuestions });
+      showToast(`추출된 문장 ${lines.length}건이 적용 질문 & 포스터에 자동 동기화되었습니다.`);
     } else if (targetField === 'conviction') {
-      updateDay && updateDay({ sermonConviction: text.replace(/\n/g, ' ') });
-      showToast('추출된 문장이 핵심 한 문장 요약에 등록되었습니다.');
+      const nextConv = text.replace(/\n/g, ' ');
+      updateDay && updateDay({ sermonConviction: nextConv });
+      syncSharedSermon({ conviction: nextConv });
+      showToast('추출된 문장이 핵심 한 문장 요약 & 포스터 주제에 등록되었습니다.');
     } else if (targetField === 'point1' || targetField === 'point2' || targetField === 'point3') {
       const keyMap = { point1: 'sermonPoint1', point2: 'sermonPoint2', point3: 'sermonPoint3' };
       const labelMap = { point1: '제1대지', point2: '제2대지', point3: '제3대지' };
@@ -2489,6 +2551,7 @@ export default function Sermon({
                     <input
                       type="text"
                       value={safeDay.sermonConviction || ''}
+                      onBlur={(e) => syncSharedSermon({ conviction: e.target.value.trim() })}
                       onChange={(e) => updateDay && updateDay({ sermonConviction: e.target.value })}
                       onKeyDown={(e) => handleSpacebarVerseAutoCompleteOnInput(e, 'sermonConviction', safeDay.sermonConviction || '')}
                       placeholder="설교 중 가장 중심이 되는 핵심 문장을 기록하세요 (예: 요3:16 + 스페이스바)"
@@ -2592,6 +2655,10 @@ export default function Sermon({
                           <input
                             type="text"
                             value={qText || ''}
+                            onBlur={() => {
+                              const curQ = (getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions) || [];
+                              syncSharedSermon({ applyQuestions: curQ });
+                            }}
                             onChange={(e) => {
                               const nextQ = [...((getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions) || [''])];
                               nextQ[qIdx] = e.target.value;
@@ -2606,6 +2673,7 @@ export default function Sermon({
                               onClick={() => {
                                 const nextQ = [...(getArr ? getArr(safeDay.applyQuestions) : safeDay.applyQuestions)].filter((_, i) => i !== qIdx);
                                 updateDay && updateDay({ applyQuestions: nextQ });
+                                syncSharedSermon({ applyQuestions: nextQ });
                               }}
                               className={`text-[12px] font-bold ${textSub} cursor-pointer`}
                             >
@@ -3383,8 +3451,10 @@ export default function Sermon({
         onClose={() => setIsPosterModalOpen(false)}
         date={date}
         safeDay={safeDay}
+        updateDay={updateDay}
         globalSharedQt={globalSharedQt}
         handleUpdateSharedQt={handleUpdateSharedQt}
+        onShareToGtcGram={handleShareToGtcGram}
         authUser={authUser}
         isDarkMode={isDark}
       />

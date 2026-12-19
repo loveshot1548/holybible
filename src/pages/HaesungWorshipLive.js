@@ -91,7 +91,8 @@ import {
   buildServiceOrderCues,
   getSlideActionShortLabel,
   SlideActionSelector,
-  MotionSpeedBadge
+  MotionSpeedBadge,
+  parsePptxFileToSlides
 } from '../components/WorshipMotionAndRouting';
 import {
   WORSHIP_PROFILES_V7_KEY,
@@ -1691,7 +1692,8 @@ function ProjectionCanvas({
   slideYtRef = null,
   pptStream = null,
   clockStr = '',
-  outputTarget = 'audience'
+  outputTarget = 'audience',
+  motionQuality = '4k'
 }) {
   const slide = liveState.slide;
   const st = { ...DEFAULT_STYLE, ...(liveState.style || {}), ...(slide?.slideStyle || {}) };
@@ -1995,7 +1997,7 @@ function ProjectionCanvas({
             className="absolute inset-0 w-full h-full pointer-events-none"
           >
             {st.bgType === 'motion' && st.bgMotionId && (
-              <MotionBackgroundLayer motionId={st.bgMotionId} speed={st.bgMotionSpeed} isMini={isMini} />
+              <MotionBackgroundLayer motionId={st.bgMotionId} speed={st.bgMotionSpeed} isMini={isMini} quality={isMini ? 'lite' : motionQuality} />
             )}
             {st.bgType === 'video' && st.bgVideo && (
               <video ref={!isMini ? mediaVideoRef : undefined} src={st.bgVideo} autoPlay loop muted={isMini} playsInline className="absolute inset-0 w-full h-full object-cover" />
@@ -2372,6 +2374,14 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
   const [enableScoreOcr, setEnableScoreOcr] = useState(true);
   const [ocrProgress, setOcrProgress] = useState(null);
   const [drawerOpen, setDrawerOpen] = useState(true);
+  const [consoleLiteMode, setConsoleLiteMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('haesung_worship_console_lite_v1');
+      return saved === null ? true : saved === 'true';
+    } catch (_) {
+      return true;
+    }
+  });
   const [dragBgPayload, setDragBgPayload] = useState(null);
   const [dropTargetKey, setDropTargetKey] = useState('');
   const [worshipProfiles, setWorshipProfiles] = useState(() => loadJson(WORSHIP_PROFILES_V7_KEY, []));
@@ -5150,10 +5160,65 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
     const allFiles = Array.from(fileList || []);
     if (!allFiles.length) return;
 
+    const pptxFiles = allFiles.filter((f) => /\.pptx$/i.test(f.name) || f.type === 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    const legacyPptFiles = allFiles.filter((f) => /\.ppt$/i.test(f.name) && !/\.pptx$/i.test(f.name));
     const pdfFiles = allFiles.filter((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
     const imgFiles = allFiles
       .filter((f) => f.type.startsWith('image/'))
       .sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
+
+    if (legacyPptFiles.length > 0) {
+      notify('구버전 .ppt 파일은 파워포인트에서 [다른 이름으로 저장 -> .pptx 또는 .pdf]로 변환 후 올려주세요.');
+    }
+
+    // [0] PowerPoint(.pptx) 파일 -> 슬라이드 텍스트 · 임베디드 악보/이미지 · 발표자 노트 자동 추출!
+    for (const pptxFile of pptxFiles) {
+      const cleanName = pptxFile.name.replace(/\.pptx$/i, '');
+      setPdfProgress({ cur: 1, total: 1, name: cleanName });
+      try {
+        const parsedSlides = await parsePptxFileToSlides(pptxFile, (cur, total) => {
+          setPdfProgress({ cur, total, name: cleanName });
+        });
+        if (parsedSlides.length > 0) {
+          const now = Date.now();
+          const exp = getWorshipSlideExpireMs(now);
+          let stampedSlides = parsedSlides.map((s) => ({ ...s, expiresAt: exp }));
+
+          // 이미지 전용 슬라이드(악보/Canva PPTX)에 대해 OCR 옵션 ON 시 방송용 가사 자동 추출
+          if (enableScoreOcr) {
+            const imgOnlyIndices = stampedSlides
+              .map((s, idx) => (s.image && !s.text ? idx : -1))
+              .filter((idx) => idx >= 0);
+            if (imgOnlyIndices.length > 0) {
+              for (let k = 0; k < imgOnlyIndices.length; k++) {
+                const idx = imgOnlyIndices[k];
+                setOcrProgress({ cur: k + 1, total: imgOnlyIndices.length });
+                const cap = await extractLyricsFromScoreImage(stampedSlides[idx].image);
+                if (cap) stampedSlides[idx] = { ...stampedSlides[idx], captionText: cap };
+              }
+              setOcrProgress(null);
+            }
+          }
+
+          const hasOnlyImages = stampedSlides.every((s) => s.image && !s.text);
+          const newCue = {
+            id: `cue_pptx_${now}_${Math.random().toString(36).slice(2, 5)}`,
+            type: hasOnlyImages ? 'image' : 'title',
+            title: `PPTX · ${cleanName} (${stampedSlides.length}장)`,
+            createdAt: now,
+            expiresAt: exp,
+            slides: stampedSlides
+          };
+          setCues((prev) => [...prev, newCue]);
+          setSelectedCueId(newCue.id);
+          notify(`[${cleanName}] PPTX ${stampedSlides.length}장 변환 완료! (텍스트·이미지·발표자 노트 자동 반영)`);
+        }
+      } catch (err) {
+        notify(`PPTX 변환 실패: ${err?.message || '파일을 확인해 주세요.'}`);
+      } finally {
+        setPdfProgress(null);
+      }
+    }
 
     // [1] PDF 파일 -> 고화질 슬라이드 자동 분할 (디자인·폰트 100% 유지)
     for (const pdfFile of pdfFiles) {
@@ -5552,7 +5617,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
           <input
             ref={pptImgInputRef}
             type="file"
-            accept="application/pdf,.pdf,image/*"
+            accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/pdf,.pdf,image/*"
             multiple
             onChange={(e) => { handleUploadPptImages(e.target.files); e.target.value = ''; }}
             className="hidden"
@@ -5604,7 +5669,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                 </>
               ) : (
                 <>
-                  <Upload className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> <span>+ PDF·PPT</span>
+                  <Upload className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> <span>+ PDF·PPTX</span>
                 </>
               )}
             </button>
@@ -6161,6 +6226,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
               notify(`[PC음악] ${af.label} 로드 완료`);
             }}
             onOpenScoreSlicerWithFile={(url, title) => setScoreSlicerState({ open: true, url, title })}
+            onImportLocalDocFile={(file) => { if (file) handleUploadPptImages([file]); }}
             layout={ly}
             onUpdateLayout={updateLayout}
             profiles={worshipProfiles}
@@ -6175,11 +6241,27 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
       return (
         <div className="space-y-2.5">
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-[10.5px] font-mono">
-              <span className="text-red-500 font-black">● PROGRAM OUTPUT</span>
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-1.5 text-[10.5px] font-mono">
+              <span className="text-red-500 font-black shrink-0">● PROGRAM</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !consoleLiteMode;
+                    setConsoleLiteMode(next);
+                    try { localStorage.setItem('haesung_worship_console_lite_v1', String(next)); } catch (_) {}
+                    notify(next ? '콘솔 경량모드 ON (편집 부드럽게 · 회중 송출창은 4K 60fps 유지)' : '콘솔 미리보기 모션 ON (20fps 경량 모션 · 회중 송출창 4K 60fps)');
+                  }}
+                  className={`h-5 px-1.5 rounded text-[9px] font-black border cursor-pointer whitespace-nowrap ${
+                    consoleLiteMode
+                      ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                      : 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                  }`}
+                  title="콘솔 화면의 GPU 부하를 줄입니다. 실제 회중 송출창(F4)과 전체화면은 항상 4K 60fps로 송출됩니다."
+                >
+                  {consoleLiteMode ? '경량프리뷰(송출4K)' : '모션프리뷰(20fps)'}
+                </button>
                 <span className="text-amber-400 font-bold tabular-nums">{clockStr}</span>
-                <span className="text-slate-400 uppercase">{liveState.mode} · {ly.splitMode}</span>
               </div>
             </div>
             <div className="w-full aspect-video rounded-lg overflow-hidden border border-[#2E3444] shadow-2xl">
@@ -6195,6 +6277,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', onBack, setIs
                   mediaVideoRef={audienceVideoRef}
                   pptStream={pptStream}
                   clockStr={clockStr}
+                  motionQuality={consoleLiteMode ? 'lite' : 'preview'}
                 />
               </ScaledProjectionStage>
             </div>

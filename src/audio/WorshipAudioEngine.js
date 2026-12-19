@@ -64,7 +64,7 @@ export const INSTRUMENT_META = [
     variants: [
       { id: 'swell', label: '워십 스웰 · 딜레이', bankKey: 'electric_clean' },
       { id: 'clean', label: '클린 아르페지오', bankKey: 'electric_clean' },
-      { id: 'crunch', label: '튜브 오버드라이브', bankKey: 'electric_crunch' }
+      { id: 'crunch', label: '워십 앰비언트 드라이브', bankKey: 'electric_clean' }
     ]
   },
   {
@@ -75,7 +75,7 @@ export const INSTRUMENT_META = [
     variants: [
       { id: 'pad', label: '웜 아날로그 패드', bankKey: 'synth_warm' },
       { id: 'shimmer', label: '힐송 쉬머 패드', bankKey: 'synth_warm' },
-      { id: 'pluck', label: '모던 신스 플럭', bankKey: 'synth_warm' }
+      { id: 'pluck', label: '앰비언트 벨 패드', bankKey: 'synth_warm' }
     ]
   }
 ];
@@ -207,17 +207,21 @@ export function parseNoteNameToMidi(filename) {
   return (oct + 1) * 12 + idx;
 }
 
-// 모던 워십 클린 보이싱 (근음+5도+9도+3도 오픈 보이싱 -> 탁한 저음 뭉침 0%)
+// =====================================================================
+// 정통 모던 워십 보이싱 엔진 (Hillsong · Bethel · 마커스 · 어노인팅 스타일)
+// - 성부 진행(Close Voice Leading) + 1도/5도 공통 페달톤 유지 -> 뽕짝/노래방 코드 점프 0%!
+// - 모든 코드가 가장 따뜻한 피아노 중음역(C4~B4) 안에서 물 흐르듯 연결됨
+// =====================================================================
 export const CHORD_LIBRARY = {
-  I: { label: 'I (add9)', suffix: '', intervals: [0, 4, 7, 14], bass: 0 },
-  ii: { label: 'ii (m7)', suffix: 'm7', intervals: [2, 5, 9, 12], bass: 2 },
-  iii: { label: 'iii (m7)', suffix: 'm7', intervals: [4, 7, 11, 14], bass: 4 },
-  IV: { label: 'IV (Maj7)', suffix: 'M7', intervals: [5, 9, 12, 16], bass: 5 },
-  V: { label: 'V (add9)', suffix: '', intervals: [7, 11, 14, 19], bass: 7 },
-  vi: { label: 'vi (m7)', suffix: 'm7', intervals: [9, 12, 16, 19], bass: 9 },
-  'I/3': { label: 'I/3', suffix: '/3', intervals: [0, 7, 12, 16], bass: 4 },
-  'IV/5': { label: 'V sus4', suffix: 'sus4', intervals: [7, 12, 14, 19], bass: 7 },
-  bVII: { label: 'bVII', suffix: '', intervals: [10, 14, 17, 22], bass: 10 }
+  I:     { label: 'I (add9)',   suffix: '',     rhFromKey: [0, 2, 4, 7],   lhFifth: [0, 7],  bass: 0 },
+  ii:    { label: 'ii (m7)',    suffix: 'm7',   rhFromKey: [0, 2, 5, 9],   lhFifth: [2, 9],  bass: 2 },
+  iii:   { label: 'iii (m7)',   suffix: 'm7',   rhFromKey: [-1, 2, 4, 7],  lhFifth: [4, 11], bass: 4 },
+  IV:    { label: 'IV (add2)',  suffix: '2',    rhFromKey: [0, 5, 7, 9],   lhFifth: [5, 12], bass: 5 },
+  V:     { label: 'V (add9)',   suffix: '',     rhFromKey: [-1, 2, 7, 9],  lhFifth: [7, 14], bass: 7 },
+  vi:    { label: 'vi (m7)',    suffix: 'm7',   rhFromKey: [0, 4, 7, 9],   lhFifth: [9, 16], bass: 9 },
+  'I/3': { label: 'I/3',        suffix: '/3',   rhFromKey: [0, 2, 7, 12],  lhFifth: [4, 12], bass: 4 },
+  'IV/5':{ label: 'V sus4',     suffix: 'sus4', rhFromKey: [0, 2, 5, 7],   lhFifth: [7, 14], bass: 7 },
+  bVII:  { label: 'bVII',       suffix: '',     rhFromKey: [-2, 2, 5, 7],  lhFifth: [10, 17], bass: 10 }
 };
 
 export function formatChordName(degree, keyOffset = 0) {
@@ -235,64 +239,84 @@ export function midiToFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+// 12키 어디로 이조해도 가장 따뜻하고 풍성한 워십 음역(F3~E4 기준)으로 자동 보정
 export function getChordMidiNotes(degree, keyOffset = 0, baseOctave = 4) {
   const ch = CHORD_LIBRARY[degree] || CHORD_LIBRARY.I;
-  const rootBase = 12 * (baseOctave + 1) + keyOffset;
+  const k = ((keyOffset % 12) + 12) % 12;
+  const rhAnchor = (k >= 5 ? 12 * baseOctave : 12 * (baseOctave + 1)) + k; // F3(53) ~ E4(64)
+  const rawBass = (k + ch.bass) % 12;
+  // 베이스는 깊고 단단한 E1(28)~Eb2(39) -> E2(40) 근방으로 안정화
+  const bassMidi = rawBass >= 4 ? 36 + rawBass : 48 + rawBass; // E2(40) ~ Eb3(51) -> 한 옥타브 아래 28~43 보정
+  const deepBass = bassMidi >= 46 ? bassMidi - 12 : bassMidi;
+
+  const notes = ch.rhFromKey.map((iv) => rhAnchor + iv);
+  const lhNotes = ch.lhFifth.map((iv) => {
+    const m = rhAnchor - 12 + iv;
+    return m < 45 ? m + 12 : m > 60 ? m - 12 : m;
+  });
+
+  // 앰비언트 일렉기타 / 쉬머 패드용 하이 1-5-9 페달음
+  const pedalTonic = rhAnchor + 12;
+  const pedalFifth = rhAnchor + 7;
+  const pedalNinth = rhAnchor + 14;
+
   return {
-    bassMidi: 12 * 3 + ((keyOffset + ch.bass) % 12),
-    notes: ch.intervals.map((iv) => rootBase + iv)
+    bassMidi: deepBass,
+    notes,
+    lhNotes,
+    pedalNotes: [pedalFifth, pedalTonic, pedalNinth]
   };
 }
 
 export function createDefaultTracksConfig() {
   return {
     piano: {
-      enabled: true, solo: false, volume: 0.8, pan: -0.1,
-      reverbSend: 0.34, delaySend: 0.08,
-      eqLow: 1, eqMid: 0, eqHigh: 1,
+      enabled: true, solo: false, volume: 0.82, pan: -0.08,
+      reverbSend: 0.42, delaySend: 0.06,
+      eqLow: 1, eqMid: -1, eqHigh: 0,
       variant: 'grand', pattern: 'arp',
-      attack: 0.008, decay: 0.45, sustain: 0.4, release: 1.4,
-      cutoff: 7200, resonance: 0.9, drive: 0
+      attack: 0.01, decay: 0.55, sustain: 0.48, release: 1.75,
+      cutoff: 5200, resonance: 0.8, drive: 0
     },
     drums: {
-      enabled: true, solo: false, volume: 0.76, pan: 0,
-      reverbSend: 0.2, delaySend: 0.0,
-      eqLow: 2, eqMid: 0, eqHigh: 2,
+      enabled: true, solo: false, volume: 0.72, pan: 0,
+      reverbSend: 0.32, delaySend: 0.0,
+      eqLow: 2, eqMid: -1, eqHigh: 0,
       variant: 'worship', pattern: 'seq',
-      attack: 0.002, decay: 0.2, sustain: 0.1, release: 0.25,
-      cutoff: 12000, resonance: 1.0, drive: 6
+      attack: 0.003, decay: 0.24, sustain: 0.12, release: 0.3,
+      cutoff: 8800, resonance: 0.9, drive: 4
     },
     bass: {
       enabled: true, solo: false, volume: 0.78, pan: 0,
       reverbSend: 0.04, delaySend: 0.0,
-      eqLow: 3, eqMid: -1, eqHigh: -2,
-      variant: 'finger', pattern: 'pulse',
-      attack: 0.012, decay: 0.35, sustain: 0.65, release: 0.42,
-      cutoff: 1200, resonance: 1.8, drive: 10
+      eqLow: 3, eqMid: -2, eqHigh: -4,
+      variant: 'finger', pattern: 'whole',
+      attack: 0.016, decay: 0.4, sustain: 0.72, release: 0.55,
+      cutoff: 780, resonance: 1.2, drive: 6
     },
     acoustic: {
-      enabled: true, solo: false, volume: 0.64, pan: 0.26,
-      reverbSend: 0.26, delaySend: 0.08,
-      eqLow: -2, eqMid: 1, eqHigh: 3,
+      enabled: true, solo: false, volume: 0.56, pan: 0.28,
+      reverbSend: 0.34, delaySend: 0.08,
+      eqLow: -3, eqMid: 0, eqHigh: 1,
       variant: 'steel', pattern: 'strum',
-      attack: 0.004, decay: 0.3, sustain: 0.45, release: 1.25,
-      cutoff: 6800, resonance: 1.0, drive: 0
+      attack: 0.005, decay: 0.35, sustain: 0.48, release: 1.35,
+      cutoff: 4800, resonance: 0.9, drive: 0
     },
     electric: {
-      enabled: true, solo: false, volume: 0.6, pan: -0.26,
-      reverbSend: 0.52, delaySend: 0.58,
-      eqLow: -2, eqMid: 2, eqHigh: 1,
+      enabled: true, solo: false, volume: 0.58, pan: -0.28,
+      reverbSend: 0.62, delaySend: 0.62,
+      eqLow: -3, eqMid: 1, eqHigh: -1,
       variant: 'swell', pattern: 'swell',
-      attack: 0.12, decay: 0.5, sustain: 0.65, release: 1.8,
-      cutoff: 4000, resonance: 1.3, drive: 24
+      attack: 0.26, decay: 0.65, sustain: 0.75, release: 2.0,
+      cutoff: 2900, resonance: 1.0, drive: 12
     },
     synth: {
-      enabled: true, solo: false, volume: 0.58, pan: 0.04,
-      reverbSend: 0.62, delaySend: 0.18,
-      eqLow: 0, eqMid: -2, eqHigh: 1,
+      enabled: true, solo: false, volume: 0.6, pan: 0.02,
+      reverbSend: 0.68, delaySend: 0.16,
+      eqLow: 1, eqMid: -3, eqHigh: 0,
       variant: 'pad', pattern: 'whole',
-      attack: 0.45, decay: 0.8, sustain: 0.78, release: 1.1,
-      cutoff: 1650, resonance: 1.1, drive: 0
+      attack: 0.55, decay: 0.9, sustain: 0.82, release: 1.35,
+      cutoff: 1250, resonance: 0.9, drive: 0
     }
   };
 }
@@ -309,108 +333,132 @@ function makeSteps(indices) {
   return arr;
 }
 
+// =====================================================================
+// 정통 교회 워십 프리셋 6종 (Bethel · Hillsong · Elevation · 마커스 · 어노인팅 스타일)
+// - 디스코/뽕짝 오픈하이햇(2,6,10,14) · 클랩 겹침 · 1-5 트로트 베이스 전면 배제!
+// =====================================================================
 export const STUDIO_PRESETS = [
   {
     id: 'prayer_deep',
     label: '기도회 · 딥 앰비언트',
     target: 'worship_live',
-    desc: '웜 펠트 피아노 + 크로스페이드 쉬머 패드 + 점8분 스웰 기타',
-    bpm: 68,
-    keyOffset: 0,
+    desc: '웜 펠트 피아노 + 힐송 쉬머 패드 + 앰비언트 스웰 기타 (Bethel 스타일)',
+    bpm: 66,
+    keyOffset: 2, // Key D
     progression: ['IV', 'I', 'V', 'vi'],
     vjScene: 'cathedral_dust',
     vjPalette: 'tungsten',
-    drumGrid: {
-      kick: makeSteps([0, 8]),
-      snare: makeSteps([]),
-      hihatClosed: makeSteps([]),
-      hihatOpen: makeSteps([]),
-      clap: makeSteps([]),
-      tomHigh: makeSteps([]),
-      tomLow: makeSteps([0, 6, 12]),
-      crash: makeSteps([0])
-    },
+    drumGrid: createEmptyDrumGrid(),
     tracksOverride: {
-      piano: { enabled: true, volume: 0.84, variant: 'felt', pattern: 'arp', reverbSend: 0.48, cutoff: 3400 },
-      drums: { enabled: false, volume: 0.45, variant: 'worship' },
-      bass: { enabled: true, volume: 0.66, variant: 'sub', pattern: 'whole' },
-      acoustic: { enabled: false, volume: 0.4, variant: 'nylon', pattern: 'strum' },
-      electric: { enabled: true, volume: 0.58, variant: 'swell', pattern: 'swell', delaySend: 0.62, reverbSend: 0.62 },
-      synth: { enabled: true, volume: 0.68, variant: 'shimmer', pattern: 'whole', cutoff: 1450, reverbSend: 0.7 }
+      piano: { enabled: true, volume: 0.84, variant: 'felt', pattern: 'arp', reverbSend: 0.54, cutoff: 2600 },
+      drums: { enabled: false, volume: 0.4, variant: 'worship' },
+      bass: { enabled: true, volume: 0.66, variant: 'sub', pattern: 'whole', cutoff: 520 },
+      acoustic: { enabled: false, volume: 0.38, variant: 'nylon', pattern: 'arp' },
+      electric: { enabled: true, volume: 0.6, variant: 'swell', pattern: 'swell', delaySend: 0.66, reverbSend: 0.68, cutoff: 2400 },
+      synth: { enabled: true, volume: 0.68, variant: 'shimmer', pattern: 'whole', cutoff: 1180, reverbSend: 0.72 }
     }
   },
   {
     id: 'sunday_worship',
-    label: '주일 찬양 · 풀밴드 워십',
+    label: '주일 찬양 · 모던 워십 발라드',
     target: 'worship_live',
-    desc: 'Salamander 그랜드 + 6인조 라이브 풀밴드 어레인지',
-    bpm: 74,
-    keyOffset: 7,
+    desc: 'Salamander 그랜드 + 마커스·어노인팅 스타일 공간감 있는 풀밴드 워십',
+    bpm: 72,
+    keyOffset: 7, // Key G
     progression: ['I', 'V', 'vi', 'IV'],
     vjScene: 'light_leak',
     vjPalette: 'tungsten',
     drumGrid: {
-      kick: makeSteps([0, 6, 8, 14]),
+      kick: makeSteps([0, 10]),
       snare: makeSteps([4, 12]),
       hihatClosed: makeSteps([0, 2, 4, 6, 8, 10, 12, 14]),
-      hihatOpen: makeSteps([14]),
-      clap: makeSteps([12]),
-      tomHigh: makeSteps([15]),
-      tomLow: makeSteps([6]),
-      crash: makeSteps([0])
+      hihatOpen: makeSteps([]),
+      clap: makeSteps([]),
+      tomHigh: makeSteps([]),
+      tomLow: makeSteps([]),
+      crash: makeSteps([0]) // 4마디마다 1마디 첫 박에만 울림
     },
     tracksOverride: {
-      piano: { enabled: true, volume: 0.8, variant: 'grand', pattern: 'pulse', reverbSend: 0.34, cutoff: 7600 },
-      drums: { enabled: true, volume: 0.78, variant: 'worship' },
-      bass: { enabled: true, volume: 0.8, variant: 'finger', pattern: 'pulse' },
-      acoustic: { enabled: true, volume: 0.66, variant: 'steel', pattern: 'strum' },
-      electric: { enabled: true, volume: 0.62, variant: 'swell', pattern: 'arp', delaySend: 0.6, drive: 24 },
-      synth: { enabled: true, volume: 0.56, variant: 'pad', pattern: 'whole', cutoff: 1650 }
+      piano: { enabled: true, volume: 0.82, variant: 'grand', pattern: 'arp', reverbSend: 0.44, cutoff: 5400 },
+      drums: { enabled: true, volume: 0.72, variant: 'worship', reverbSend: 0.34, cutoff: 8200 },
+      bass: { enabled: true, volume: 0.78, variant: 'finger', pattern: 'whole', cutoff: 760 },
+      acoustic: { enabled: true, volume: 0.56, variant: 'steel', pattern: 'strum', cutoff: 4600 },
+      electric: { enabled: true, volume: 0.58, variant: 'swell', pattern: 'swell', delaySend: 0.64, reverbSend: 0.64, cutoff: 2700, drive: 12 },
+      synth: { enabled: true, volume: 0.62, variant: 'shimmer', pattern: 'whole', cutoff: 1280, reverbSend: 0.68 }
+    }
+  },
+  {
+    id: 'youth_synth',
+    label: '청년 2030 · 모던 워십 앤섬',
+    target: 'worship_live',
+    desc: '하프타임 플로어탐 빌드업 + 힐송 점8분 딜레이 기타 + 딥 패드 (Elevation/제이어스)',
+    bpm: 116,
+    keyOffset: 4, // Key E
+    progression: ['vi', 'IV', 'I', 'V'],
+    vjScene: 'studio_horizon',
+    vjPalette: 'slate',
+    drumGrid: {
+      kick: makeSteps([0, 6, 8]),
+      snare: makeSteps([8]), // 116 BPM 하프타임 스타디움 워십 백비트! (뽕짝 완전 제거!)
+      hihatClosed: makeSteps([0, 4, 8, 12]),
+      hihatOpen: makeSteps([]),
+      clap: makeSteps([]),
+      tomHigh: makeSteps([]),
+      tomLow: makeSteps([0, 2, 4, 6, 8, 10, 12, 14]), // Elevation/Hillsong 시그니처 8비트 플로어탐 드라이브
+      crash: makeSteps([0]) // 4마디마다 1회
+    },
+    tracksOverride: {
+      piano: { enabled: true, volume: 0.72, variant: 'grand', pattern: 'pulse', reverbSend: 0.46, cutoff: 5200 },
+      drums: { enabled: true, volume: 0.78, variant: 'worship', reverbSend: 0.38, cutoff: 8400 },
+      bass: { enabled: true, volume: 0.82, variant: 'finger', pattern: 'pulse', cutoff: 740, drive: 10 },
+      acoustic: { enabled: true, volume: 0.46, variant: 'steel', pattern: 'strum', cutoff: 4400 },
+      electric: { enabled: true, volume: 0.68, variant: 'crunch', pattern: 'arp', delaySend: 0.66, reverbSend: 0.58, cutoff: 2800, drive: 18 },
+      synth: { enabled: true, volume: 0.64, variant: 'shimmer', pattern: 'whole', cutoff: 1420, reverbSend: 0.66 }
     }
   },
   {
     id: 'hana_kids',
-    label: '하나바이블 · 밝은 율동',
+    label: '하나바이블 · 밝은 어쿠스틱 찬양',
     target: 'curriculum',
-    desc: '경쾌한 그랜드 + 스틸 통기타 + 신스 플럭 (유치부 공과)',
-    bpm: 112,
-    keyOffset: 5,
-    progression: ['I', 'IV', 'V', 'I'],
+    desc: '화사한 그랜드 피아노 + 스틸 통기타 스트럼 + 담백한 어쿠스틱 그루브',
+    bpm: 98,
+    keyOffset: 5, // Key F
+    progression: ['I', 'IV', 'vi', 'V'],
     vjScene: 'amber_bokeh',
     vjPalette: 'terracotta',
     drumGrid: {
-      kick: makeSteps([0, 4, 8, 12]),
+      kick: makeSteps([0, 10]),
       snare: makeSteps([4, 12]),
       hihatClosed: makeSteps([0, 2, 4, 6, 8, 10, 12, 14]),
-      hihatOpen: makeSteps([14]),
-      clap: makeSteps([4, 12]),
-      tomHigh: makeSteps([14]),
-      tomLow: makeSteps([15]),
+      hihatOpen: makeSteps([]),
+      clap: makeSteps([]),
+      tomHigh: makeSteps([]),
+      tomLow: makeSteps([]),
       crash: makeSteps([0])
     },
     tracksOverride: {
-      piano: { enabled: true, volume: 0.78, variant: 'grand', pattern: 'bounce', reverbSend: 0.22 },
-      drums: { enabled: true, volume: 0.72, variant: 'tight' },
-      bass: { enabled: true, volume: 0.74, variant: 'pick', pattern: 'bounce' },
-      acoustic: { enabled: true, volume: 0.74, variant: 'bright', pattern: 'strum' },
-      electric: { enabled: false, volume: 0.45, variant: 'clean', pattern: 'arp' },
-      synth: { enabled: true, volume: 0.6, variant: 'pluck', pattern: 'arp', cutoff: 3800 }
+      piano: { enabled: true, volume: 0.8, variant: 'grand', pattern: 'bounce', reverbSend: 0.3, cutoff: 6200 },
+      drums: { enabled: true, volume: 0.64, variant: 'tight', reverbSend: 0.22, cutoff: 7800 },
+      bass: { enabled: true, volume: 0.72, variant: 'finger', pattern: 'bounce', cutoff: 820 },
+      acoustic: { enabled: true, volume: 0.72, variant: 'bright', pattern: 'strum', cutoff: 5200 },
+      electric: { enabled: true, volume: 0.42, variant: 'clean', pattern: 'arp', delaySend: 0.48, reverbSend: 0.45, cutoff: 3200 },
+      synth: { enabled: true, volume: 0.44, variant: 'pad', pattern: 'whole', cutoff: 1400 }
     }
   },
   {
     id: 'invite_lofi',
-    label: '초청장 · 따뜻한 Lo-Fi EP',
+    label: '초청장 · 따뜻한 어쿠스틱 EP',
     target: 'invite',
-    desc: '빈티지 로즈 EP + 나일론 통기타 + 담백한 로파이 드럼',
-    bpm: 82,
-    keyOffset: 2,
-    progression: ['IV', 'iii', 'ii', 'I'],
+    desc: '빈티지 로즈 EP + 나일론 핑거피킹 + 잔잔한 묵상 리듬',
+    bpm: 76,
+    keyOffset: 2, // Key D
+    progression: ['IV', 'I/3', 'ii', 'I'],
     vjScene: 'amber_bokeh',
     vjPalette: 'sage',
     drumGrid: {
-      kick: makeSteps([0, 7, 10]),
+      kick: makeSteps([0, 10]),
       snare: makeSteps([4, 12]),
-      hihatClosed: makeSteps([0, 2, 4, 6, 8, 10, 12, 14]),
+      hihatClosed: makeSteps([0, 4, 8, 12]),
       hihatOpen: makeSteps([]),
       clap: makeSteps([]),
       tomHigh: makeSteps([]),
@@ -418,61 +466,32 @@ export const STUDIO_PRESETS = [
       crash: makeSteps([])
     },
     tracksOverride: {
-      piano: { enabled: true, volume: 0.84, variant: 'rhodes', pattern: 'arp', reverbSend: 0.42 },
-      drums: { enabled: true, volume: 0.54, variant: 'lofi', cutoff: 5200 },
-      bass: { enabled: true, volume: 0.68, variant: 'sub', pattern: 'whole' },
-      acoustic: { enabled: true, volume: 0.6, variant: 'nylon', pattern: 'arp' },
-      electric: { enabled: false, volume: 0.4, variant: 'clean', pattern: 'arp' },
-      synth: { enabled: true, volume: 0.42, variant: 'pad', pattern: 'whole', cutoff: 1200 }
-    }
-  },
-  {
-    id: 'youth_synth',
-    label: '청년 2030 · 모던 드라이브',
-    target: 'worship_live',
-    desc: '4비트 드라이브 일렉기타 + 펀치감 있는 모던 워십',
-    bpm: 118,
-    keyOffset: 4,
-    progression: ['vi', 'IV', 'I', 'V'],
-    vjScene: 'studio_horizon',
-    vjPalette: 'slate',
-    drumGrid: {
-      kick: makeSteps([0, 4, 8, 12]),
-      snare: makeSteps([4, 12]),
-      hihatClosed: makeSteps([0, 2, 4, 6, 8, 10, 12, 14]),
-      hihatOpen: makeSteps([2, 6, 10, 14]),
-      clap: makeSteps([4, 12]),
-      tomHigh: makeSteps([13]),
-      tomLow: makeSteps([15]),
-      crash: makeSteps([0])
-    },
-    tracksOverride: {
-      piano: { enabled: true, volume: 0.66, variant: 'grand', pattern: 'pulse' },
-      drums: { enabled: true, volume: 0.84, variant: 'tight' },
-      bass: { enabled: true, volume: 0.84, variant: 'pick', pattern: 'pulse', drive: 20 },
-      acoustic: { enabled: false, volume: 0.4, variant: 'steel', pattern: 'strum' },
-      electric: { enabled: true, volume: 0.72, variant: 'crunch', pattern: 'arp', delaySend: 0.52, drive: 42 },
-      synth: { enabled: true, volume: 0.66, variant: 'pluck', pattern: 'arp', cutoff: 3600, delaySend: 0.34 }
+      piano: { enabled: true, volume: 0.84, variant: 'rhodes', pattern: 'arp', reverbSend: 0.46, cutoff: 3600 },
+      drums: { enabled: true, volume: 0.48, variant: 'lofi', cutoff: 4200, reverbSend: 0.28 },
+      bass: { enabled: true, volume: 0.66, variant: 'sub', pattern: 'whole', cutoff: 540 },
+      acoustic: { enabled: true, volume: 0.62, variant: 'nylon', pattern: 'arp', cutoff: 3800 },
+      electric: { enabled: false, volume: 0.35, variant: 'swell', pattern: 'swell' },
+      synth: { enabled: true, volume: 0.48, variant: 'pad', pattern: 'whole', cutoff: 1120 }
     }
   },
   {
     id: 'dawn_solo',
     label: '새벽예배 · 순수 그랜드 묵상',
     target: 'worship_live',
-    desc: '드럼 없이 Salamander C5 그랜드 + 은은한 홀 패드',
-    bpm: 64,
-    keyOffset: 5,
-    progression: ['I', 'I/3', 'IV', 'V'],
+    desc: '드럼 없이 Salamander C5 그랜드 피아노 서정 반주 + 은은한 홀 패드',
+    bpm: 62,
+    keyOffset: 5, // Key F
+    progression: ['I', 'I/3', 'IV', 'IV/5'],
     vjScene: 'liquid_ink',
     vjPalette: 'monochrome',
     drumGrid: createEmptyDrumGrid(),
     tracksOverride: {
-      piano: { enabled: true, volume: 0.88, variant: 'grand', pattern: 'arp', reverbSend: 0.5 },
+      piano: { enabled: true, volume: 0.88, variant: 'grand', pattern: 'arp', reverbSend: 0.56, cutoff: 4600 },
       drums: { enabled: false, volume: 0.3, variant: 'worship' },
-      bass: { enabled: false, volume: 0.4, variant: 'sub', pattern: 'whole' },
-      acoustic: { enabled: true, volume: 0.42, variant: 'nylon', pattern: 'arp', reverbSend: 0.4 },
+      bass: { enabled: true, volume: 0.48, variant: 'sub', pattern: 'whole', cutoff: 480 },
+      acoustic: { enabled: false, volume: 0.36, variant: 'nylon', pattern: 'arp', reverbSend: 0.44 },
       electric: { enabled: false, volume: 0.3, variant: 'swell', pattern: 'swell' },
-      synth: { enabled: true, volume: 0.52, variant: 'pad', pattern: 'whole', cutoff: 1250, reverbSend: 0.68 }
+      synth: { enabled: true, volume: 0.54, variant: 'pad', pattern: 'whole', cutoff: 1100, reverbSend: 0.7 }
     }
   }
 ];
@@ -1324,7 +1343,7 @@ export class WorshipAudioEngine {
     filter.Q.value = cfg.resonance ?? 1.0;
 
     const env = ctx.createGain();
-    const atk = isSwell ? Math.min(0.14, Math.max(0.05, cfg.attack ?? 0.1)) : Math.max(0.003, cfg.attack ?? 0.008);
+    const atk = isSwell ? Math.min(0.42, Math.max(0.18, cfg.attack ?? 0.28)) : Math.max(0.004, cfg.attack ?? 0.008);
     const rel = Math.max(0.15, Math.min(2.2, cfg.release ?? 1.1));
     const boost = instId === 'piano' ? 0.66 : instId === 'bass' ? 0.86 : instId === 'acoustic' ? 0.74 : instId === 'electric' ? 0.88 : 0.6;
     const peak = Math.max(0.02, boost * velocity);
@@ -1534,9 +1553,9 @@ export class WorshipAudioEngine {
     const stopAt = t + duration + rel + 0.06;
     const voices = isPluck
       ? [
-          { type: 'triangle', mul: 1, det: -5, g: 0.5 },
-          { type: 'sawtooth', mul: 1, det: 5, g: 0.22 },
-          { type: 'sine', mul: 2, det: 0, g: 0.18 }
+          { type: 'sine', mul: 1, det: -3, g: 0.48 },
+          { type: 'triangle', mul: 1, det: 3, g: 0.28 },
+          { type: 'sine', mul: 2, det: 0, g: 0.22 }
         ]
       : [
           { type: 'triangle', mul: 1, det: -6, g: 0.36 },
@@ -1646,88 +1665,206 @@ export class WorshipAudioEngine {
   }
 
   // =====================================================================
-  // 16스텝 오토 어레인지먼트 스케줄러 (실시간 재생 & WAV 렌더링 공용)
+  // 16스텝 정통 모던 워십 어레인지먼트 스케줄러 (4마디 호흡 · 휴머니제이션 · 보이스리딩)
+  // - 뽕짝 1-5 베이스 / 디스코 오픈하이햇 / 기계적 업다운 아르페지오 완전 배제!
   // =====================================================================
-  scheduleStep({ stepInBar, degree, keyOffset, bpm, drumGrid, tracksConfig, time, graphOverride = null }) {
+  scheduleStep({ stepInBar, barIdx = 0, totalBars = 4, degree, keyOffset, bpm, drumGrid, tracksConfig, time, graphOverride = null }) {
     const stepDur = 60 / Math.max(40, bpm) / 4;
-    const { bassMidi, notes } = getChordMidiNotes(degree, keyOffset, 4);
+    const { bassMidi, notes, lhNotes, pedalNotes } = getChordMidiNotes(degree, keyOffset, 4);
+    const safeBar = ((barIdx % Math.max(1, totalBars)) + Math.max(1, totalBars)) % Math.max(1, totalBars);
+    const isLastBar = safeBar === Math.max(1, totalBars) - 1;
 
+    // 인간적인 미세 타이밍 (기계적 정박 경직감 해소)
+    const jitter = (seed) => (((Math.sin((stepInBar + 1) * 12.9898 + (safeBar + 1) * 78.233 + seed * 37.7) * 43758.5453) % 1 + 1) % 1 - 0.5) * 0.011;
+
+    // [1] DRUMS — 공간감 · 다이나믹 강약 · 4마디 호흡(크래시는 1마디 첫 박만, 4마디 끝 소프트 탐 필)
     if (tracksConfig.drums?.enabled) {
       DRUM_LANES.forEach((lane) => {
-        if (drumGrid?.[lane.id]?.[stepInBar]) {
-          const accent = stepInBar % 4 === 0 ? 0.95 : stepInBar % 2 === 0 ? 0.76 : 0.6;
-          this.triggerDrum(lane.id, time, accent, graphOverride);
+        const isOn = Boolean(drumGrid?.[lane.id]?.[stepInBar]);
+        // 크래시 심벌은 매 마디가 아니라 4마디 프레이즈의 첫 마디(bar 0)에만 자연스럽게 타격!
+        if (lane.id === 'crash' && isOn && safeBar !== 0) return;
+
+        if (isOn) {
+          let vel = 0.72;
+          if (lane.id === 'kick') {
+            vel = stepInBar === 0 ? 0.9 : stepInBar === 8 ? 0.8 : 0.68;
+          } else if (lane.id === 'snare') {
+            vel = stepInBar === 4 || stepInBar === 8 || stepInBar === 12 ? 0.8 : 0.45;
+          } else if (lane.id === 'hihatClosed') {
+            // 부드러운 워십 8비트 고스트 다이나믹 (절대 시끄러운 메탈릭 해머링 X)
+            vel = stepInBar % 4 === 0 ? 0.42 : 0.24;
+          } else if (lane.id === 'tomLow') {
+            // Elevation/Hillsong 플로어탐 드라이브 파형 (강-약-중-약 호흡)
+            vel = stepInBar === 0 ? 0.82 : stepInBar % 4 === 0 ? 0.64 : 0.42;
+          } else if (lane.id === 'crash') {
+            vel = 0.58;
+          }
+          this.triggerDrum(lane.id, time + Math.max(0, jitter(1)), vel, graphOverride);
         }
       });
+
+      // 4마디 마지막 끝(step 14, 15)에 자연스러운 소프트 탐 빌드업 필
+      if (isLastBar && (stepInBar === 14 || stepInBar === 15) && (drumGrid?.kick?.[0] || drumGrid?.snare?.[4] || drumGrid?.snare?.[8])) {
+        const fillLane = stepInBar === 14 ? 'tomHigh' : 'tomLow';
+        if (!drumGrid?.[fillLane]?.[stepInBar]) {
+          this.triggerDrum(fillLane, time + 0.004, stepInBar === 14 ? 0.46 : 0.56, graphOverride);
+        }
+      }
     }
 
+    // [2] PIANO — 실제 교회 반주자 스타일 (왼손 1-5 오픈 페달 + 오른손 클로즈 보이스리딩 & 부드러운 롤링)
     if (tracksConfig.piano?.enabled) {
       const pat = tracksConfig.piano.pattern || 'arp';
-      if (pat === 'whole' && stepInBar === 0) {
-        notes.forEach((m, i) => this.triggerInstrumentNote('piano', m, time + i * 0.014, stepDur * 13.5, 0.75, graphOverride));
-      } else if (pat === 'pulse' && stepInBar % 4 === 0) {
-        notes.forEach((m, i) => this.triggerInstrumentNote('piano', m, time + i * 0.01, stepDur * 3.5, stepInBar === 0 ? 0.8 : 0.64, graphOverride));
-      } else if (pat === 'bounce' && (stepInBar % 4 === 0 || stepInBar === 6 || stepInBar === 14)) {
-        const sub = stepInBar % 4 === 0 ? notes : [notes[1], notes[2]];
-        sub.forEach((m) => this.triggerInstrumentNote('piano', m, time, stepDur * 1.8, 0.7, graphOverride));
+      if (pat === 'whole') {
+        if (stepInBar === 0) {
+          // 왼손 1-5 + 오른손 부드러운 롤링 코드
+          this.triggerInstrumentNote('piano', lhNotes[0], time, stepDur * 15, 0.72, graphOverride);
+          notes.forEach((m, i) =>
+            this.triggerInstrumentNote('piano', m, time + 0.018 + i * 0.022, stepDur * 14.5, 0.62 - i * 0.03, graphOverride)
+          );
+        } else if (stepInBar === 8) {
+          // 3박째 은은한 탑노트 호흡
+          this.triggerInstrumentNote('piano', notes[2], time + 0.008, stepDur * 7, 0.4, graphOverride);
+        }
+      } else if (pat === 'pulse') {
+        // 모던 워십 4비트 펄스 (왼손 지속 페달 + 오른손 여린 강약 호흡)
+        if (stepInBar === 0) {
+          lhNotes.forEach((m, i) => this.triggerInstrumentNote('piano', m, time + i * 0.014, stepDur * 15, 0.7, graphOverride));
+        }
+        if (stepInBar % 4 === 0) {
+          const beatVel = stepInBar === 0 ? 0.68 : stepInBar === 8 ? 0.56 : 0.45;
+          const chordSlice = stepInBar === 0 ? notes : notes.slice(1);
+          chordSlice.forEach((m, i) =>
+            this.triggerInstrumentNote('piano', m, time + Math.max(0, jitter(2 + i)) + i * 0.012, stepDur * 4.2, beatVel, graphOverride)
+          );
+        } else if (stepInBar === 14) {
+          // 다음 마디로 자연스럽게 이어주는 여린 픽업 노트
+          this.triggerInstrumentNote('piano', notes[notes.length - 1], time + 0.006, stepDur * 2.5, 0.36, graphOverride);
+        }
       } else if (pat === 'arp') {
-        const arpSeq = [0, 1, 2, 3, 2, 1, 3, 2];
-        if (stepInBar === 0) this.triggerInstrumentNote('piano', notes[0] - 12, time, stepDur * 12, 0.76, graphOverride);
-        if (stepInBar % 2 === 0) {
-          const nIdx = arpSeq[(stepInBar / 2) % arpSeq.length] % notes.length;
-          this.triggerInstrumentNote('piano', notes[nIdx], time, stepDur * 3.0, stepInBar === 0 ? 0.78 : 0.62, graphOverride);
+        // 마커스 · 어노인팅 · Bethel 스타일 서정적 발라드 아르페지오 (서스테인 페달 밟은 듯 길게 울림!)
+        if (stepInBar === 0) {
+          this.triggerInstrumentNote('piano', lhNotes[0], time, stepDur * 15.2, 0.74, graphOverride);
+          this.triggerInstrumentNote('piano', notes[0], time + 0.014, stepDur * 10, 0.56, graphOverride);
+        } else if (stepInBar === 2) {
+          this.triggerInstrumentNote('piano', lhNotes[1], time + 0.005, stepDur * 12, 0.52, graphOverride);
+        } else if (stepInBar === 4) {
+          this.triggerInstrumentNote('piano', notes[2], time + 0.006, stepDur * 8.5, 0.58, graphOverride);
+        } else if (stepInBar === 6) {
+          this.triggerInstrumentNote('piano', notes[1], time + 0.005, stepDur * 6.5, 0.44, graphOverride);
+        } else if (stepInBar === 8) {
+          this.triggerInstrumentNote('piano', notes[3], time + 0.008, stepDur * 7.5, 0.62, graphOverride);
+          this.triggerInstrumentNote('piano', notes[0], time + 0.016, stepDur * 7.0, 0.42, graphOverride);
+        } else if (stepInBar === 10) {
+          this.triggerInstrumentNote('piano', notes[2], time + 0.005, stepDur * 5.5, 0.44, graphOverride);
+        } else if (stepInBar === 12) {
+          this.triggerInstrumentNote('piano', notes[1], time + 0.006, stepDur * 4.5, 0.48, graphOverride);
+        } else if (stepInBar === 14) {
+          this.triggerInstrumentNote('piano', notes[2], time + 0.007, stepDur * 3.2, 0.38, graphOverride);
+        }
+      } else if (pat === 'bounce') {
+        // 밝은 어쿠스틱 모던 CCM 컴핑 (16비트 싱코페이션 · 뽕짝 정박 배제)
+        if (stepInBar === 0) {
+          this.triggerInstrumentNote('piano', lhNotes[0], time, stepDur * 10, 0.72, graphOverride);
+          notes.forEach((m, i) => this.triggerInstrumentNote('piano', m, time + i * 0.015, stepDur * 5.5, 0.64, graphOverride));
+        } else if (stepInBar === 6) {
+          notes.slice(1).forEach((m, i) => this.triggerInstrumentNote('piano', m, time + i * 0.01, stepDur * 3.8, 0.52, graphOverride));
+        } else if (stepInBar === 10) {
+          this.triggerInstrumentNote('piano', lhNotes[0], time, stepDur * 5.5, 0.62, graphOverride);
+          notes.slice(0, 3).forEach((m, i) => this.triggerInstrumentNote('piano', m, time + i * 0.012, stepDur * 4.2, 0.56, graphOverride));
+        } else if (stepInBar === 14) {
+          this.triggerInstrumentNote('piano', notes[2], time + 0.006, stepDur * 2.4, 0.42, graphOverride);
         }
       }
     }
 
+    // [3] BASS — 깊고 묵직한 근음(Root) 중심 워십 베이스 (뽕짝 1-5 점프 & 디스코 옥타브 0%!)
     if (tracksConfig.bass?.enabled) {
-      const pat = tracksConfig.bass.pattern || 'pulse';
-      if (pat === 'whole' && stepInBar === 0) {
-        this.triggerInstrumentNote('bass', bassMidi, time, stepDur * 14.5, 0.84, graphOverride);
-      } else if (pat === 'pulse' && (stepInBar === 0 || stepInBar === 6 || stepInBar === 8 || stepInBar === 12)) {
-        const m = stepInBar === 12 ? bassMidi + 7 : bassMidi;
-        this.triggerInstrumentNote('bass', m, time, stepDur * 3.0, stepInBar === 0 ? 0.88 : 0.7, graphOverride);
-      } else if (pat === 'bounce' && (stepInBar === 0 || stepInBar === 4 || stepInBar === 8 || stepInBar === 10 || stepInBar === 12)) {
-        const m = stepInBar === 10 ? bassMidi + 12 : bassMidi;
-        this.triggerInstrumentNote('bass', m, time, stepDur * 1.7, 0.8, graphOverride);
+      const pat = tracksConfig.bass.pattern || 'whole';
+      if (pat === 'whole') {
+        if (stepInBar === 0) {
+          this.triggerInstrumentNote('bass', bassMidi, time, stepDur * 15.2, 0.84, graphOverride);
+        }
+      } else if (pat === 'pulse') {
+        // Hillsong / Elevation 8비트 근음 드라이브 (흔들림 없는 루트 앵커!)
+        if (stepInBar % 2 === 0) {
+          const vel = stepInBar === 0 ? 0.86 : stepInBar === 8 ? 0.78 : stepInBar % 4 === 0 ? 0.66 : 0.52;
+          this.triggerInstrumentNote('bass', bassMidi, time + Math.max(0, jitter(4)), stepDur * 1.9, vel, graphOverride);
+        }
+      } else if (pat === 'bounce') {
+        // 담백한 어쿠스틱 팝 워십 베이스 (근음 싱코페이션)
+        if (stepInBar === 0 || stepInBar === 10) {
+          this.triggerInstrumentNote('bass', bassMidi, time, stepDur * (stepInBar === 0 ? 9.2 : 5.2), stepInBar === 0 ? 0.84 : 0.7, graphOverride);
+        }
       }
     }
 
+    // [4] ACOUSTIC GUITAR — Taylor/Martin 스타일 따뜻한 오픈 코드 스트럼 & 핑거피킹
     if (tracksConfig.acoustic?.enabled) {
       const pat = tracksConfig.acoustic.pattern || 'strum';
-      const gNotes = [bassMidi + 12, notes[0], notes[1], notes[2]];
+      const gNotes = [bassMidi + 12, notes[0], notes[2], notes[3]];
       if (pat === 'strum') {
-        if (stepInBar === 0 || stepInBar === 6 || stepInBar === 12) {
-          this.triggerGuitarStrum('acoustic', gNotes, time, stepDur * 5.0, stepInBar === 0 ? 0.8 : 0.62, 'down', graphOverride);
-        } else if (stepInBar === 10 || stepInBar === 14) {
-          this.triggerGuitarStrum('acoustic', gNotes.slice(1), time, stepDur * 2.8, 0.54, 'up', graphOverride);
+        if (stepInBar === 0) {
+          this.triggerGuitarStrum('acoustic', gNotes, time, stepDur * 6.0, 0.72, 'down', graphOverride);
+        } else if (stepInBar === 6) {
+          this.triggerGuitarStrum('acoustic', gNotes.slice(1), time + 0.004, stepDur * 3.8, 0.46, 'down', graphOverride);
+        } else if (stepInBar === 10) {
+          this.triggerGuitarStrum('acoustic', gNotes.slice(1), time + 0.005, stepDur * 2.6, 0.38, 'up', graphOverride);
+        } else if (stepInBar === 12) {
+          this.triggerGuitarStrum('acoustic', gNotes, time, stepDur * 3.8, 0.54, 'down', graphOverride);
+        } else if (stepInBar === 14) {
+          this.triggerGuitarStrum('acoustic', gNotes.slice(2), time + 0.005, stepDur * 2.0, 0.34, 'up', graphOverride);
         }
-      } else if (pat === 'arp' && stepInBar % 2 === 0) {
-        this.triggerInstrumentNote('acoustic', gNotes[(stepInBar / 2) % gNotes.length], time, stepDur * 3.4, 0.66, graphOverride);
+      } else if (pat === 'arp') {
+        // 따뜻한 나일론/어쿠스틱 핑거피킹
+        const pickMap = { 0: 0, 2: 1, 4: 2, 6: 3, 8: 2, 10: 1, 12: 2, 14: 3 };
+        if (stepInBar in pickMap) {
+          const nIdx = pickMap[stepInBar];
+          this.triggerInstrumentNote('acoustic', gNotes[nIdx], time + Math.max(0, jitter(5)), stepDur * 4.5, stepInBar === 0 ? 0.64 : 0.48, graphOverride);
+        }
       }
     }
 
+    // [5] ELECTRIC GUITAR — Bethel 볼륨 페달 스웰 & Hillsong 점8분 페달톤 앰비언트 리프
     if (tracksConfig.electric?.enabled) {
       const pat = tracksConfig.electric.pattern || 'swell';
-      if (pat === 'swell' && (stepInBar === 0 || stepInBar === 8)) {
-        this.triggerInstrumentNote('electric', notes[stepInBar === 0 ? 2 : 3] + 12, time, stepDur * 7.2, 0.72, graphOverride);
-      } else if (pat === 'arp' && (stepInBar === 0 || stepInBar === 3 || stepInBar === 6 || stepInBar === 10 || stepInBar === 13)) {
-        const pickIdx = [2, 1, 3, 2, 0][([0, 3, 6, 10, 13].indexOf(stepInBar)) % 5];
-        this.triggerInstrumentNote('electric', notes[pickIdx % notes.length] + 12, time, stepDur * 2.6, 0.68, graphOverride);
+      if (pat === 'swell') {
+        if (stepInBar === 0) {
+          // 5도 + 옥타브 하이 쉬머 스웰 (볼륨 페달로 스르륵 올라오는 워십 일렉!)
+          this.triggerInstrumentNote('electric', pedalNotes[0], time, stepDur * 13.5, 0.64, graphOverride);
+          this.triggerInstrumentNote('electric', pedalNotes[1], time + 0.04, stepDur * 13.5, 0.56, graphOverride);
+        } else if (stepInBar === 8 && safeBar % 2 === 1) {
+          this.triggerInstrumentNote('electric', pedalNotes[2], time, stepDur * 7.5, 0.52, graphOverride);
+        }
+      } else if (pat === 'arp') {
+        // 힐송 / U2 스타일 하이 레지스터 점8분 딜레이 모티브 (단 4음만 쳐서 딜레이가 공간을 채우게 함!)
+        const motif = [pedalNotes[1], pedalNotes[0], pedalNotes[2], pedalNotes[0]];
+        const hitIdx = [0, 3, 6, 10].indexOf(stepInBar);
+        if (hitIdx >= 0) {
+          this.triggerInstrumentNote(
+            'electric',
+            motif[hitIdx],
+            time + Math.max(0, jitter(6)),
+            stepDur * 2.8,
+            hitIdx === 0 ? 0.64 : 0.52,
+            graphOverride
+          );
+        }
       }
     }
 
+    // [6] SYNTH PAD — Sunday Keys 스타일 크로스페이드 웜 패드 & 은은한 벨 아르프
     if (tracksConfig.synth?.enabled) {
       const pat = tracksConfig.synth.pattern || 'whole';
       if (pat === 'whole' && stepInBar === 0) {
         if (!graphOverride) this._fadeOutActivePadVoices(this.ctx, time);
-        // 깔끔한 오픈 3화음 패드 (근음+5도+옥타브) — 절대 탁하지 않음!
+        // 1도+5도+옥타브 오픈 워십 패드 (절대 탁하지 않음!)
         [bassMidi + 12, notes[0], notes[2]].forEach((m) =>
-          this.triggerInstrumentNote('synth', m, time, stepDur * 14.2, 0.68, graphOverride, false, 'seqPad')
+          this.triggerInstrumentNote('synth', m, time, stepDur * 15.0, 0.68, graphOverride, false, 'seqPad')
         );
-      } else if (pat === 'arp' && stepInBar % 2 === 0) {
-        const m = notes[(stepInBar / 2) % notes.length] + (stepInBar >= 8 ? 12 : 0);
-        this.triggerInstrumentNote('synth', m, time, stepDur * 2.0, 0.64, graphOverride);
+      } else if (pat === 'arp' && (stepInBar === 0 || stepInBar === 6 || stepInBar === 12)) {
+        const m = pedalNotes[([0, 6, 12].indexOf(stepInBar)) % pedalNotes.length];
+        this.triggerInstrumentNote('synth', m, time, stepDur * 4.5, 0.52, graphOverride);
       }
     }
   }
@@ -1742,7 +1879,7 @@ export class WorshipAudioEngine {
     const stepDur = 60 / Math.max(40, bpm) / 4;
     const barsTotal = Math.max(1, progression.length * loops);
     const totalSteps = barsTotal * 16;
-    const tailSec = 2.6;
+    const tailSec = 3.0;
     const totalSec = totalSteps * stepDur + tailSec;
 
     const offlineCtx = new OfflineAudioContext(2, Math.ceil(totalSec * sampleRate), sampleRate);
@@ -1771,10 +1908,12 @@ export class WorshipAudioEngine {
     graph.decodedDrums = offDrums;
 
     for (let s = 0; s < totalSteps; s++) {
-      const barIdx = Math.floor(s / 16) % progression.length;
+      const barIdx = Math.floor(s / 16) % Math.max(1, progression.length);
       const stepInBar = s % 16;
       this.scheduleStep({
         stepInBar,
+        barIdx,
+        totalBars: progression.length,
         degree: progression[barIdx],
         keyOffset,
         bpm,

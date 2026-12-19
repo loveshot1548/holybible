@@ -68,27 +68,27 @@ const PC_KEY_TO_SEMITONE = {
 
 const PATTERN_OPTIONS = {
   piano: [
-    { id: 'arp', label: '아르페지오' },
-    { id: 'pulse', label: '4비트 코드' },
-    { id: 'whole', label: '서스테인' },
-    { id: 'bounce', label: '유치부 바운스' }
+    { id: 'arp', label: '서정 발라드 아르프' },
+    { id: 'pulse', label: '모던 워십 펄스' },
+    { id: 'whole', label: '딥 서스테인' },
+    { id: 'bounce', label: '어쿠스틱 컴핑' }
   ],
   bass: [
-    { id: 'pulse', label: '8비트 펄스' },
-    { id: 'whole', label: '딥 롱톤' },
-    { id: 'bounce', label: '경쾌한 바운스' }
+    { id: 'whole', label: '딥 루트 서스테인' },
+    { id: 'pulse', label: '8비트 루트 드라이브' },
+    { id: 'bounce', label: '어쿠스틱 그루브' }
   ],
   acoustic: [
-    { id: 'strum', label: '6현 스트럼' },
-    { id: 'arp', label: '핑거 아르페지오' }
+    { id: 'strum', label: '워십 6현 스트럼' },
+    { id: 'arp', label: '나일론 핑거피킹' }
   ],
   electric: [
-    { id: 'swell', label: '워십 스웰' },
-    { id: 'arp', label: '점8분 딜레이' }
+    { id: 'swell', label: '앰비언트 스웰' },
+    { id: 'arp', label: '힐송 점8분 리프' }
   ],
   synth: [
-    { id: 'whole', label: '딥 패드' },
-    { id: 'arp', label: '신스 플럭' }
+    { id: 'whole', label: '워십 아날로그 패드' },
+    { id: 'arp', label: '앰비언트 벨' }
   ],
   drums: [{ id: 'seq', label: '16스텝 시퀀서' }]
 };
@@ -666,6 +666,8 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
 
         engine.scheduleStep({
           stepInBar,
+          barIdx,
+          totalBars: Math.max(1, st.progression.length),
           degree: activeDeg,
           keyOffset: st.keyOffset,
           bpm: st.bpm,

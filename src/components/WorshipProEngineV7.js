@@ -142,6 +142,7 @@ export async function pickLocalMediaDirectory() {
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv)$/i;
 const IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp|gif|bmp)$/i;
 const AUDIO_EXT_RE = /\.(mp3|wav|m4a|ogg|aac|flac)$/i;
+const DOC_EXT_RE = /\.(pptx|pdf)$/i;
 const SCORE_DIR_RE = /(악보|score|sheet|찬양)/i;
 
 export async function scanLocalMediaDirectory(dirHandle) {
@@ -151,6 +152,7 @@ export async function scanLocalMediaDirectory(dirHandle) {
     images: [],
     audio: [],
     scores: [],
+    docs: [],
     presets: [],
     byPath: {},
     scannedAt: Date.now()
@@ -193,6 +195,14 @@ export async function scanLocalMediaDirectory(dirHandle) {
             const item = { ...baseItem, kind: 'audio', url };
             catalog.audio.push(item);
             catalog.byPath[relPath] = item;
+          } else if (DOC_EXT_RE.test(name)) {
+            const ext = name.split('.').pop().toLowerCase();
+            const item = { ...baseItem, kind: ext, fileObj: file };
+            catalog.docs.push(item);
+            if (SCORE_DIR_RE.test(prefix) || SCORE_DIR_RE.test(name)) {
+              catalog.scores.push(item);
+            }
+            catalog.byPath[relPath] = item;
           } else if (/\.json$/i.test(name)) {
             try {
               const text = await file.text();
@@ -213,6 +223,7 @@ export async function scanLocalMediaDirectory(dirHandle) {
   catalog.images.sort(sortKo);
   catalog.audio.sort(sortKo);
   catalog.scores.sort(sortKo);
+  catalog.docs.sort(sortKo);
   catalog.presets.sort(sortKo);
   return catalog;
 }
@@ -1401,6 +1412,7 @@ export function ProMediaAndZoneDock({
   onApplyStylePatch,
   onPickLocalAudio,
   onOpenScoreSlicerWithFile,
+  onImportLocalDocFile,
   layout,
   onUpdateLayout,
   profiles = [],
@@ -1419,7 +1431,8 @@ export function ProMediaAndZoneDock({
   const localTotal =
     (localCatalog?.videos?.length || 0) +
     (localCatalog?.images?.length || 0) +
-    (localCatalog?.audio?.length || 0);
+    (localCatalog?.audio?.length || 0) +
+    (localCatalog?.docs?.length || 0);
 
   return (
     <div className="shrink-0 border-t border-[#262D3F] bg-[#0B0E15]">
@@ -1509,7 +1522,8 @@ export function ProMediaAndZoneDock({
                       { id: 'videos', label: `배경·본편 영상 (${localCatalog.videos.length})` },
                       { id: 'images', label: `배경 사진 (${localCatalog.images.length})` },
                       { id: 'audio', label: `배경음악 BGM (${localCatalog.audio.length})` },
-                      { id: 'scores', label: `악보 폴더 (${localCatalog.scores.length})` }
+                      { id: 'scores', label: `악보 폴더 (${localCatalog.scores.length})` },
+                      { id: 'docs', label: `PPTX · PDF (${localCatalog.docs?.length || 0})` }
                     ].map((st) => (
                       <button
                         key={st.id}
@@ -1622,24 +1636,65 @@ export function ProMediaAndZoneDock({
 
                   {localSubTab === 'scores' && (
                     <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-6 gap-1.5">
-                      {localCatalog.scores.map((sc) => (
-                        <button
-                          key={sc.id}
-                          type="button"
-                          onClick={() => onOpenScoreSlicerWithFile(sc.url, sc.label)}
-                          className="rounded-lg overflow-hidden border border-[#2B3345] hover:border-emerald-400 bg-white aspect-video relative cursor-pointer text-left"
-                          title="클릭 시 스마트 악보 자동 분할기에서 열기"
-                        >
-                          <img src={sc.url} alt={sc.label} className="w-full h-full object-cover object-top" />
-                          <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/80 text-[9.5px] font-black text-emerald-300 flex items-center gap-1">
-                            <Scissors className="w-2.5 h-2.5 shrink-0" />
-                            <span className="truncate">{sc.label}</span>
-                          </div>
-                        </button>
-                      ))}
+                      {localCatalog.scores.map((sc) => {
+                        const isDoc = sc.kind === 'pdf' || sc.kind === 'pptx';
+                        return (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            onClick={() => {
+                              if (isDoc) onImportLocalDocFile?.(sc.fileObj);
+                              else onOpenScoreSlicerWithFile(sc.url, sc.label);
+                            }}
+                            className={`rounded-lg overflow-hidden border border-[#2B3345] hover:border-emerald-400 aspect-video relative cursor-pointer text-left ${
+                              isDoc ? 'bg-[#131A29] flex flex-col items-center justify-center p-2' : 'bg-white'
+                            }`}
+                            title={isDoc ? '클릭 시 PPTX/PDF 악보를 슬라이드로 즉시 변환 추가' : '클릭 시 스마트 악보 자동 분할기에서 열기'}
+                          >
+                            {isDoc ? (
+                              <span className={`px-2 py-0.5 rounded text-[9.5px] font-black uppercase ${sc.kind === 'pptx' ? 'bg-orange-500 text-black' : 'bg-rose-500 text-white'}`}>
+                                {sc.kind} 악보
+                              </span>
+                            ) : (
+                              <img src={sc.url} alt={sc.label} loading="lazy" className="w-full h-full object-cover object-top" />
+                            )}
+                            <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/80 text-[9.5px] font-black text-emerald-300 flex items-center gap-1">
+                              <Scissors className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">{sc.label}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
                       {localCatalog.scores.length === 0 && (
                         <div className="col-span-full py-4 text-center text-[11px] text-slate-400">
-                          폴더 안에 `악보` 하위 폴더를 만들거나 파일명에 `악보`가 들어가면 여기에 자동 분류됩니다.
+                          PC 연결 폴더 안에 <strong className="text-emerald-300">악보</strong> 하위 폴더를 만들고 JPG · PNG · PDF · PPTX 악보를 넣으면 자동 분류됩니다.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {localSubTab === 'docs' && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-1.5">
+                      {(localCatalog.docs || []).map((df) => (
+                        <button
+                          key={df.id}
+                          type="button"
+                          onClick={() => onImportLocalDocFile?.(df.fileObj)}
+                          className="px-2.5 py-2 rounded-lg bg-[#141A29] hover:bg-[#1E273D] border border-[#2B3345] hover:border-amber-400 text-left flex items-center justify-between gap-2 cursor-pointer"
+                          title="클릭 시 PPTX/PDF 슬라이드를 예배 순서로 즉시 변환"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase shrink-0 ${df.kind === 'pptx' ? 'bg-orange-500 text-black' : 'bg-rose-500 text-white'}`}>
+                              {df.kind}
+                            </span>
+                            <span className="text-[11px] font-bold text-white truncate">{df.label}</span>
+                          </span>
+                          <span className="text-[9px] font-mono text-slate-400 shrink-0">{formatFileBytes(df.size)}</span>
+                        </button>
+                      ))}
+                      {(localCatalog.docs || []).length === 0 && (
+                        <div className="col-span-full py-4 text-center text-[11px] text-slate-400">
+                          PC 폴더에 `.pptx` 또는 `.pdf` 파일을 넣어두면 여기서 클릭 한 번으로 바로 불러옵니다.
                         </div>
                       )}
                     </div>
@@ -1677,6 +1732,7 @@ export function ProMediaAndZoneDock({
                     className="rounded-lg overflow-hidden border border-[#2B3140] hover:border-amber-400 cursor-grab relative aspect-video bg-black"
                   >
                     {MotionBgComponent && <MotionBgComponent motionId={mb.id} isMini />}
+                    <span className="absolute top-1 right-1 px-1 py-[1px] rounded bg-black/70 border border-white/15 text-[7.5px] font-mono font-black text-amber-300 z-10">4K</span>
                     <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-black/75 text-[9.5px] font-bold text-white flex items-center justify-between gap-1 z-10">
                       <span className="truncate">{mb.label}</span>
                       <span className="text-[8px] text-amber-300 shrink-0">{mb.category}</span>
@@ -1699,10 +1755,13 @@ export function ProMediaAndZoneDock({
                     onDragStartMedia?.(th);
                   }}
                   onClick={() => onApplyStylePatch(th, `[테마] ${th.label}`)}
-                  className="rounded-lg overflow-hidden border border-[#2B3140] hover:border-amber-400 cursor-grab relative aspect-video flex items-end p-1"
+                  className="rounded-lg overflow-hidden border border-[#2B3140] hover:border-amber-400 cursor-grab relative aspect-video flex items-end p-1 bg-black"
                   style={{ background: `linear-gradient(145deg, ${(th.bgGradStops || []).join(', ')})` }}
                 >
-                  <span className="px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white truncate w-full text-center">
+                  {th.bgType === 'motion' && th.bgMotionId && MotionBgComponent && (
+                    <MotionBgComponent motionId={th.bgMotionId} isMini />
+                  )}
+                  <span className="relative z-10 px-1.5 py-0.5 rounded bg-black/75 text-[9px] font-bold text-white truncate w-full text-center">
                     {th.label}
                   </span>
                 </div>

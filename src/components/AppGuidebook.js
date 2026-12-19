@@ -1,5 +1,5 @@
 // src/components/AppGuidebook.js
-// 좋은나무교회 상용 SaaS급 통합 가이드북 & 바로가기 센터 (16대 챕터 · 주보 스튜디오 · 감사 다이어리 Pro · 실시간 통합 검색 · 이모지 0개)
+// 해성교회 · 좋은나무교회 상용 SaaS급 통합 가이드북 & 초기 세팅 센터 (22대 챕터 · 예배 자막·송출 Pro v10.5 · 뮤직·VJ 스튜디오 Pro v5 · 로컬 폴더/PPTX/4K 초기 세팅 · 실시간 통합 검색 · 이모지 0개)
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ArrowLeft,
@@ -49,7 +49,13 @@ import {
   EyeOff,
   ClipboardList,
   Cake,
-  Cpu
+  Cpu,
+  Music,
+  Copy,
+  HardDrive,
+  Scissors,
+  Headphones,
+  Terminal
 } from 'lucide-react';
 
 // =====================================================================
@@ -58,13 +64,14 @@ import {
 const GUIDE_GROUPS = [
   {
     id: 'haesung',
-    title: '해성교회 · 포탈 · 송출',
-    subtitle: '포탈 · 알림장 · 초청장 · 송출 · 라운지',
+    title: '해성교회 · 송출 · 뮤직 · 포탈',
+    subtitle: '송출 초기세팅 · 뮤직 · 포탈 · 알림장 · 주보',
     tabIds: [
+      'worshipLiveGuide',
+      'musicStudioGuide',
       'haesungPortalGuide',
       'parentReportGuide',
       'christmasInviteGuide',
-      'worshipLiveGuide',
       'haesungLoungeGuide',
       'juboStudioGuide',
       'haesungEcosystemGuide'
@@ -132,20 +139,39 @@ const GUIDE_TABS = [
   {
     id: 'worshipLiveGuide',
     groupId: 'haesung',
-    shortLabel: '예배 자막·송출',
-    label: '예배 자막·송출 스튜디오 Pro v5 — 4화면 듀얼 송출 · 폰 리모컨 · 긴급 속보 자막',
-    badge: 'LIVE · 4-SCREEN',
+    shortLabel: '예배 자막·송출 (초기세팅)',
+    label: '예배 자막·송출 스튜디오 Pro v10.5 — PC 로컬 폴더 초기 세팅 · PPTX/PDF/악보 · 4K 모션 · 4화면 송출',
+    badge: 'LIVE v10.5 · 4K',
     icon: Monitor,
     isFeatured: true,
     targetScreen: 'haesungWorshipLive',
     targetBtnLabel: '예배 자막·송출 열기',
-    keywords: ['예배 송출', '자막', '송출페이지', '회중 송출창', '무대 모니터', '폰 리모컨', '사도신경', '주기도문', '노래방', 'PDF', 'PPT', '긴급자막', '속보', '덕킹', '단축키'],
-    easySummary: '방송실 PC와 회중 87인치 TV·프로젝터, 인도자 무대 모니터, 담당자 스마트폰 리모컨까지 4개 화면이 실시간 동기화되는 교회 전용 예배 송출 콘솔입니다. 성경 장·절 즉시 자막, 찬양 노래방 하이라이트, PPT(PDF) 자동 분할, 하단 긴급 속보 자막까지 누구나 쉽게 조종할 수 있습니다.',
-    ttsScript: '예배 자막 송출 스튜디오 가이드입니다. 상단 회중 송출창 버튼으로 예배당 티비 화면을 띄우고, 폰 리모컨 링크를 열면 스마트폰으로 사도신경과 주기도문, 찬양 가사를 원탭으로 넘길 수 있습니다. 예배 중 차량 이동이나 보호자 호출이 필요할 때는 하단 긴급자막 기능으로 뉴스 속보처럼 흘려보낼 수 있습니다.',
+    keywords: ['예배 송출', '자막', '로컬 폴더', 'PC폴더', '폴더 생성', '초기 세팅', 'PPTX', 'PPT', 'PDF', '악보', '악보 분할', '4K 배경', '은혜의 파도', '경량프리뷰', 'OBS', '크로마키', '장면구성', '회중 송출창', '무대 모니터', '폰 리모컨', '큰버튼', '간편모드', '긴급자막', '목요일 자동정리', '단축키'],
+    easySummary: '방송실 PC 초기 세팅(로컬 미디어 폴더 0B 연결 · 4K 실사 배경 16종 오프라인 설치)부터 PPTX/PDF/악보 넣는 법, 콘솔 버벅임 0% 경량프리뷰(송출 4K 60fps 유지), 본당=악보/OBS=하단자막 장면구성, 무선 폰 리모컨과 새벽예배 간편모드까지 방송실 처음 맡은 분도 그대로 따라 할 수 있는 완벽 세팅 매뉴얼입니다.',
+    ttsScript: '예배 자막 송출 스튜디오 프로 버전 10.5 초기 세팅 및 운영 가이드입니다. 먼저 방송실 피씨에 해성예배미디어 폴더를 만들고 하단 피씨폴더 버튼으로 연결하면 브라우저 용량 부담 없이 4K 영상과 악보, 피피티엑스 파일을 바로 송출할 수 있습니다. 편집 화면은 경량프리뷰로 부드럽게 유지하면서도 실제 회중 송출창은 4K 60프레임 실사 파도와 십자가 빛으로 선명하게 송출됩니다.',
     missions: [
-      { id: 'm_wl_1', text: '예배 자막·송출 좌측 [성경 장·절 즉시 자막]에 창 1:27 입력 후 [생성] 버튼 눌러보기', screen: 'haesungWorshipLive' },
-      { id: 'm_wl_2', text: '우측 송출창 아래 [긴급자막] 버튼을 눌러 안내 문구를 입력하고 속보 티커 송출 확인하기', screen: 'haesungWorshipLive' },
-      { id: 'm_wl_3', text: '상단 [폰 리모컨] 링크를 복사해 스마트폰 화면에서 1탭 이동 및 멘트 덕킹 확인하기', screen: 'haesungWorshipLive' }
+      { id: 'm_wl_1', text: '아래 PowerShell 명령어로 PC 로컬 폴더(악보·영상·사진·음악)를 만들고 하단 서랍 [PC폴더 연결] 완료하기', screen: 'haesungWorshipLive' },
+      { id: 'm_wl_2', text: '좌측 [+ PDF·PPTX]로 PPTX/PDF를 올리거나 [악보 폴더]에서 A4 악보 16:9 자동 분할 테스트하기', screen: 'haesungWorshipLive' },
+      { id: 'm_wl_3', text: '우측 PROGRAM 상단 [경량프리뷰(송출4K)] 확인 후 F4 회중 송출창·폰 리모컨 동기화 점검하기', screen: 'haesungWorshipLive' }
+    ]
+  },
+  {
+    id: 'musicStudioGuide',
+    groupId: 'haesung',
+    shortLabel: '뮤직·VJ 스튜디오 (신설)',
+    label: '해성교회 뮤직 & VJ 스튜디오 Pro v5 — 초기 HD 음원 세팅 · 7채널 콘솔 · 드론 패드 · 패턴 랩 · 콘티/악보',
+    badge: 'MUSIC PRO v5 · WAV',
+    icon: Music,
+    isFeatured: true,
+    targetScreen: 'haesungMusicStudio',
+    targetBtnLabel: '뮤직·VJ 스튜디오 열기',
+    keywords: ['뮤직 스튜디오', '음악', '반주', 'WAV', '로컬 샘플', 'HD 음원', '초기 세팅', '7채널', '믹서', 'MASTER BUS', 'LUFS', '드론 패드', 'Tonic Drone', '워십', '기타 지판', 'MIDI', '패턴 랩', '커스텀 패턴', '화음 퀀타이즈', '콘티', '송폼', 'MR', '보컬 감쇄', '악보 단 분리', 'VJ 스테이지'],
+    easySummary: '교회 예배와 찬양팀 연습을 위한 5대 통합 DAW(7채널 MIX 콘솔 · PRO 지판/건반 연주 · 커스텀 패턴 랩 · Moises급 콘티/악보 분리 · 오디오 반응형 VJ 스테이지)입니다. 75개 HD 멀티샘플 초기 로컬 세팅부터 Sunday Keys 스타일 무한 지속 드론 패드, 정통 모던 워십 반주, MR 보컬 감쇄 연습, 44.1kHz WAV 예배 자막 직결 전송까지 완벽하게 안내합니다.',
+    ttsScript: '해성교회 뮤직 앤 브이제이 스튜디오 프로 버전 5 가이드입니다. 먼저 파이썬 스크립트 한 줄로 75개 고화질 멀티샘플을 로컬에 설치하면 오프라인에서도 그랜드 피아노와 어쿠스틱 드럼, 기타 소리가 지연 없이 재생됩니다. 7채널 믹서와 무한 지속 워십 드론 패드, 커스텀 패턴 랩, 엠알 보컬 감쇄와 악보 오선 단 분리 기능으로 주일 예배 반주와 연습을 한 번에 준비해 보세요.',
+    missions: [
+      { id: 'm_ms_1', text: '초기 세팅 스크립트로 75개 HD 멀티샘플을 받고 상단 [LOCAL HD (75)] 초록 배지 점등 확인하기', screen: 'haesungMusicStudio' },
+      { id: 'm_ms_2', text: 'MIX 콘솔에서 [주일 찬양 · 모던 워십 발라드] 재생 및 [TONIC DRONE PAD ON] 키 크로스페이드 들어보기', screen: 'haesungMusicStudio' },
+      { id: 'm_ms_3', text: '[콘티 · 악보] 탭에서 찬양 MP3 MR 보컬 감쇄·루프 연습 또는 A4 악보 단 분리 후 예배 자막 전송해 보기', screen: 'haesungMusicStudio' }
     ]
   },
   {
@@ -502,7 +528,8 @@ const GUIDE_TABS = [
 // 전체 앱 바로가기 디렉토리 (바로가기 찾기 모달 & 검색 결과 직행용)
 const QUICK_LAUNCH_DIRECTORY = [
   { screen: 'haesungPlatform', label: '해성유치부 포탈', cat: '해성교회', desc: '통합 관제 · 공과 · 교사STT · 학부모 알림장 · 작화 · 행사 칸반 통합', icon: Cpu, guideId: 'haesungPortalGuide' },
-  { screen: 'haesungWorshipLive', label: '예배 자막·송출', cat: '해성교회', desc: '회중 송출창 · 무대 모니터 · 폰 리모컨 · PPT(PDF) · 긴급 속보 자막', icon: Monitor, guideId: 'worshipLiveGuide' },
+  { screen: 'haesungWorshipLive', label: '예배 자막·송출', cat: '해성교회', desc: 'PC 로컬 폴더 · PPTX/PDF/악보 분할 · 4K 실사 모션 · 4화면·OBS 송출', icon: Monitor, guideId: 'worshipLiveGuide' },
+  { screen: 'haesungMusicStudio', label: '뮤직·VJ 스튜디오', cat: '해성교회', desc: '7채널 콘솔 · Tonic 드론 패드 · 커스텀 패턴 랩 · MR/악보 분리 · WAV 전송', icon: Music, guideId: 'musicStudioGuide' },
   { screen: 'christmasInvite', label: '모바일 초청장 OS', cat: '해성교회', desc: '원클릭 6종 · 원-비디오 · 포토 6종 · 커스텀 PNG 프레임 · 카톡/QR 공유', icon: Sparkles, guideId: 'christmasInviteGuide' },
   { screen: 'haesungLounge', label: '청년 대화장 · 라운지', cat: '해성교회', desc: '학생·청년부 소통 광장 · 기도 나눔 · 소그룹 대화 · 수련회 공지', icon: MessageSquare, guideId: 'haesungLoungeGuide' },
   { screen: 'juboStudio', label: '주보 스튜디오', cat: '해성교회', desc: '4계층 주보 완전 자동화 · 6종 스킨 · 30초 STT · 15종 활동지', icon: Printer, guideId: 'juboStudioGuide' },
@@ -552,6 +579,53 @@ function GroupTriangle({ open, hasActive, isDark }) {
 // =====================================================================
 // 2. 메인 가이드북 컴포넌트
 // =====================================================================
+
+// =====================================================================
+// 1-A. 원클릭 복사 코드·명령어 박스 (PowerShell 초기 세팅 · 폴더 구조용)
+// =====================================================================
+function CopyCodeBox({ title, badge = 'PowerShell', code, note = '', isDark }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch (_) {}
+  };
+  return (
+    <div className={`rounded-lg border overflow-hidden ${isDark ? 'bg-[#0B0F17] border-white/12' : 'bg-[#0F172A] border-slate-800'} text-slate-100`}>
+      <div className="px-3 py-1.5 bg-white/[0.04] border-b border-white/10 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="text-[11px] font-bold text-slate-200 truncate">{title}</span>
+          {badge && (
+            <span className="px-1.5 py-[1px] rounded bg-emerald-500/20 text-emerald-300 text-[9.5px] font-mono font-bold shrink-0">
+              {badge}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleCopy}
+          className={`px-2 py-0.5 rounded text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors ${
+            copied ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 hover:bg-white/20 text-slate-200'
+          }`}
+        >
+          {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+          <span>{copied ? '복사됨' : '복사'}</span>
+        </button>
+      </div>
+      <pre className="p-3 text-[11px] sm:text-[11.5px] font-mono leading-relaxed overflow-x-auto text-emerald-200 whitespace-pre select-text">
+        {code}
+      </pre>
+      {note && (
+        <div className="px-3 py-1.5 border-t border-white/10 text-[10.5px] text-slate-400">
+          {note}
+        </div>
+      )}
+    </div>
+  );
+}
 
 // =====================================================================
 // 1-B. 해성교회 무료 API 통합 설정 · 테스트 · 전체 페이지 자동 매핑 허브
@@ -1458,7 +1532,8 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
   const [activeTab, setActiveTab] = useState('haesungPortalGuide');
   const [demoPortalTab, setDemoPortalTab] = useState('overview');
   const [demoParentStep, setDemoParentStep] = useState('auto');
-  const [demoLiveTab, setDemoLiveTab] = useState('screens');
+  const [demoLiveTab, setDemoLiveTab] = useState('setup');
+  const [demoMusicTab, setDemoMusicTab] = useState('setup');
   const [demoLoungeTab, setDemoLoungeTab] = useState('chat');
   const [expandedGroups, setExpandedGroups] = useState({ haesung: true, featured: true, study: true, community: true });
   const [apiBadgeTick, setApiBadgeTick] = useState(0);
@@ -1728,6 +1803,8 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
   // 스마트 꿀팁 데이터 (기존 13개 100% 보존 + 주보 스튜디오 꿀팁 2종 추가)
   const smartTips = useMemo(
     () => [
+      { title: '예배 자막·송출 PC 로컬 폴더 & 경량프리뷰(송출 4K)', desc: '방송실 PC에 C:\\해성예배미디어\\악보·영상·사진·음악 폴더를 만들어 [PC폴더 연결]로 마운트하면 localStorage 부담 0B로 4K 영상과 PPTX/PDF 악보를 즉시 송출합니다. 편집 콘솔은 [경량프리뷰(송출4K)]로 가볍게 유지됩니다.', icon: HardDrive, link: 'haesungWorshipLive' },
+      { title: '뮤직 스튜디오 75개 HD 음원 캐싱 & Tonic 드론 패드', desc: 'scripts/download_studio_samples.py를 1회 실행하면 75개 멀티샘플이 오프라인 로컬로 장착됩니다. 기도·멘트 중 [TONIC DRONE PAD ON]을 켜두면 키를 바꿀 때마다 1.8초 스무스 크로스페이드로 자동 이조됩니다.', icon: Music, link: 'haesungMusicStudio' },
       { title: '주보 스튜디오 HWP/HWPX 원본 자동 추출', desc: '상단 [원본 업로드]에서 교회 한글(.hwp/.hwpx) 파일을 올리면 내장된 고화질 원본 이미지와 텍스트를 자동 추출해 겉면 마스터·공식 로고·마스코트에 1클릭 적용하고 IndexedDB에 영구 보관합니다.', icon: FolderUp, link: 'juboStudio' },
       { title: '월간 섬김 명단 -> 예배 순서 1클릭 동기화', desc: '주보 스튜디오 [월간·QR] 탭에서 각 주차 옆 [예배 순서 반영] 버튼을 누르면 사회·찬양·기도·헌금 어린이 이름이 1부 예배 순서에 자동으로 채워져 매주 재입력할 필요가 없습니다.', icon: Calendar, link: 'juboStudio' },
       { title: '예배노트 마인드맵 & 원클릭 캡쳐', desc: '주일 설교 노트를 [마인드맵] 뷰로 전환하면 중심 주제와 세부 대지가 한눈에 펼쳐지며, [캡쳐] 버튼 한 번으로 고화질 이미지 카드로 저장됩니다.', icon: Network, link: 'sermon' },
@@ -1897,7 +1974,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 </span>
               </div>
               <p className={`hidden md:block text-[11px] truncate ${ui.textSub}`}>
-                해성유치부 포탈 · 학부모 알림장 · 모바일 초청장 · 예배 송출 · 청년 대화장 통합 매뉴얼
+                예배 자막·송출 초기 세팅 · 뮤직·VJ 스튜디오 · 해성유치부 포탈 · 주보 · 알림장 통합 매뉴얼
               </p>
             </div>
           </div>
@@ -2250,12 +2327,13 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 {/* ================================================================= */}
                 {/* [핵심 바로가기 4대 카드] 주보 스튜디오 · 감사 다이어리 · 예배노트 · GTC GRAM */}
                 {/* ================================================================= */}
-                <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
+                <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
                   {[
+                    { tabId: 'worshipLiveGuide', tag: '초기세팅 · 4K송출', title: '예배 자막·송출', desc: 'PC폴더 · PPTX/악보 · OBS', icon: Monitor },
+                    { tabId: 'musicStudioGuide', tag: 'NEW · 7채널 DAW', title: '뮤직·VJ 스튜디오', desc: 'HD음원 · 드론패드 · MR/악보', icon: Music },
                     { tabId: 'haesungPortalGuide', tag: '통합 컨트롤타워', title: '해성유치부 포탈', desc: '관제 · 공과 · 교사STT · 행사', icon: Cpu },
                     { tabId: 'parentReportGuide', tag: '키즈노트 Pro', title: '학부모 알림장', desc: '1클릭 자동채움 · 카톡/문자', icon: Heart },
                     { tabId: 'christmasInviteGuide', tag: '초청장 OS v7', title: '모바일 초청장', desc: '원클릭 6종 · 원-비디오 · QR', icon: Sparkles },
-                    { tabId: 'worshipLiveGuide', tag: '4화면 실시간 송출', title: '예배 자막·송출', desc: '폰 리모컨 · PDF · 긴급속보', icon: Monitor },
                     { tabId: 'haesungLoungeGuide', tag: '청년·학생 광장', title: '청년 대화장', desc: '기도 나눔 · 소그룹 · 모임공지', icon: MessageSquare }
                   ].map((item) => {
                     const Icon = item.icon;
@@ -2584,7 +2662,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [신규 챕터 C] 예배 자막·송출 스튜디오 Pro v5 방송실 매뉴얼         */}
+                {/* [고도화 챕터 C] 예배 자막·송출 스튜디오 Pro v10.5 초기 세팅 & 운영 매뉴얼 */}
                 {/* ================================================================= */}
                 {activeTab === 'worshipLiveGuide' && (
                   <div className="space-y-4">
@@ -2592,18 +2670,19 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                       <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
                         <div>
                           <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
-                            HAESUNG WORSHIP BROADCAST CONSOLE v5 · ZERO-INSTALL
+                            HAESUNG WORSHIP BROADCAST CONSOLE v10.5 · SETUP &amp; OPERATION
                           </div>
                           <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-                            예배 자막·송출 스튜디오 — 방송실 운영자 완벽 가이드
+                            예배 자막·송출 스튜디오 — 초기 세팅 · 로컬 폴더 · PPTX/악보 · 4K 송출 완벽 가이드
                           </h3>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
-                            { id: 'screens', label: '1. 4화면 듀얼·폰리모컨' },
-                            { id: 'queue', label: '2. 큐시트·PDF·공과' },
-                            { id: 'ticker', label: '3. 긴급속보·노래방' },
-                            { id: 'keys', label: '4. 단축키·현장팁' }
+                            { id: 'setup', label: '1. 초기세팅·로컬폴더' },
+                            { id: 'docs', label: '2. PPTX·PDF·악보' },
+                            { id: 'motion', label: '3. 4K모션·최적화' },
+                            { id: 'screens', label: '4. 4화면·OBS·간편' },
+                            { id: 'keys', label: '5. 프로필·단축키' }
                           ].map((lt) => (
                             <button
                               key={lt.id}
@@ -2619,54 +2698,532 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                         </div>
                       </div>
 
-                      <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
-                        {demoLiveTab === 'screens' && (
-                          <>
-                            <div className="text-[13.5px] font-black">1. 4화면 실시간 동기화 구조 (방송실 PC · 회중 TV · 무대 모니터 · 폰 리모컨)</div>
+                      {/* TAB 1: 초기 세팅 & PC 로컬 폴더 생성 (localStorage 0B) */}
+                      {demoLiveTab === 'setup' && (
+                        <div className="space-y-4">
+                          <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="flex items-center gap-1.5 text-[13px] font-black">
+                              <HardDrive className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                              <span>먼저 이해하기 — 왜 방송실 PC 로컬 폴더를 꼭 연결해야 할까요?</span>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className={`w-full text-left border-collapse text-[11.5px] border ${ui.border}`}>
+                                <thead>
+                                  <tr className={isDark ? 'bg-white/5' : 'bg-slate-100'}>
+                                    <th className={`p-2 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>저장 계층</th>
+                                    <th className={`p-2 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>용량 / 수명</th>
+                                    <th className={`p-2 font-bold border-b ${ui.border}`}>저장 항목 및 역할</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  <tr className={`border-b ${ui.border}`}>
+                                    <td className={`p-2 font-bold border-r whitespace-nowrap ${ui.border}`}>1. localStorage</td>
+                                    <td className={`p-2 font-mono border-r whitespace-nowrap ${ui.border}`}>~5MB (영구)</td>
+                                    <td className={`p-2 ${ui.textSub}`}>텍스트 예배 순서, 폰트·색상 테마, 예배 프로필 뼈대, 긴급 멘트 프리셋 저장</td>
+                                  </tr>
+                                  <tr className={`border-b ${ui.border}`}>
+                                    <td className={`p-2 font-bold border-r whitespace-nowrap ${ui.border}`}>2. IndexedDB</td>
+                                    <td className={`p-2 font-mono border-r whitespace-nowrap ${ui.border}`}>목요일 23:59 자동정리</td>
+                                    <td className={`p-2 ${ui.textSub}`}>좌측 [+ PDF·PPTX]로 직접 올린 주간 악보·슬라이드 이미지 보관 (용량 폭발 원천 차단)</td>
+                                  </tr>
+                                  <tr>
+                                    <td className={`p-2 font-bold border-r whitespace-nowrap text-[#2F5233] dark:text-emerald-400 ${ui.border}`}>3. PC 로컬 폴더 (추천)</td>
+                                    <td className={`p-2 font-mono font-bold border-r whitespace-nowrap text-[#2F5233] dark:text-emerald-400 ${ui.border}`}>브라우저 0B (무제한)</td>
+                                    <td className={`p-2 ${ui.textSub}`}>PC 하드디스크의 4K MP4 영상·사진·BGM·악보·PPTX·PDF·프로필 JSON을 직접 읽어 송출</td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                            <div className="text-[13.5px] font-black">STEP 1. 방송실 PC에 전용 로컬 폴더 5종 만들기 (최초 1회)</div>
                             <p className={ui.subSize}>
-                              상단 헤더 버튼 하나로 예배당의 모든 디스플레이를 동시에 연결할 수 있습니다:
-                              <br />• <b>회중 송출창</b>: 예배당 87인치 TV나 프로젝터 보조 모니터로 드래그한 뒤 화면을 <b>더블클릭</b>하면 전체화면으로 꽉 찹니다. (예배 전 화면을 1회 클릭해 오디오 잠금을 해제해 주세요.)
-                              <br />• <b>무대 모니터</b>: 강대상이나 인도자 앞 태블릿에 띄워두면 <b>현재 송출 자막 + 다음 슬라이드(NEXT) + 실시간 시계</b>가 크게 표시됩니다.
-                              <br />• <b>폰 리모컨</b>: <b>[폰 리모컨]</b> 버튼으로 복사한 주소를 스마트폰에 열면, 인도자나 교사가 강대상에서 <b>사도신경 바로가기 · 주기도문 바로가기 · 가사 다음줄 · 멘트 덕킹</b>을 직접 터치로 제어할 수 있습니다.
+                              아래 PowerShell 명령어를 복사해 실행하면 <code>C:\해성예배미디어\</code> 아래에 앱이 자동 인식하는 5개 하위 폴더가 1초 만에 생성됩니다.
+                              특히 <b><code>악보</code></b> 폴더(또는 파일명에 <code>악보/찬양/score</code> 포함)에 넣은 파일은 하단 서랍 <b>[악보 폴더]</b> 탭에 자동 분류됩니다.
                             </p>
-                          </>
-                        )}
-                        {demoLiveTab === 'queue' && (
-                          <>
-                            <div className="text-[13.5px] font-black">2. 1분 만에 예배 큐시트(WORSHIP ORDER) 완성하기</div>
+                            <CopyCodeBox
+                              title="1) 방송실 PC 예배 미디어 폴더 구조 1줄 자동 생성"
+                              badge="PowerShell"
+                              code={'New-Item -ItemType Directory -Force -Path "C:\\해성예배미디어\\악보","C:\\해성예배미디어\\영상","C:\\해성예배미디어\\사진","C:\\해성예배미디어\\음악","C:\\해성예배미디어\\presets"'}
+                              note="폴더 경로는 D:\\예배미디어\\ 등 원하는 드라이브로 바꾸셔도 동일하게 작동합니다."
+                              isDark={isDark}
+                            />
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-[11px]">
+                              {[
+                                { dir: '악보\\', desc: 'JPG·PNG·PDF·PPTX 악보' },
+                                { dir: '영상\\', desc: '4K 배경·율동 MP4/WebM' },
+                                { dir: '사진\\', desc: '배경·광고·행사 이미지' },
+                                { dir: '음악\\', desc: '기도·헌금·공과 MP3/WAV' },
+                                { dir: 'presets\\', desc: '예배 프로필 JSON 자동백업' }
+                              ].map((d) => (
+                                <div key={d.dir} className={`p-2 rounded-lg border ${ui.card}`}>
+                                  <div className="font-mono font-black text-[#2F5233] dark:text-emerald-400">{d.dir}</div>
+                                  <div className={`text-[10.5px] mt-0.5 ${ui.textSub}`}>{d.desc}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black">STEP 2. 예배 자막·송출 화면에서 PC 폴더 연결하기 (Chrome / Edge 필수)</div>
+                            <ol className={`pl-4 list-decimal space-y-1.5 ${ui.subSize}`}>
+                              <li>PC <b>Chrome 또는 Edge</b> 브라우저에서 <b>예배 자막·송출</b> 화면을 엽니다.</li>
+                              <li>하단 서랍 <b>[미디어 · PC 폴더 · 레이어 칸 서랍]</b> → <b>[PC폴더 연결]</b> → 초록색 <b>[PC 폴더 지정]</b> 버튼을 누릅니다.</li>
+                              <li>방금 만든 <code>C:\해성예배미디어</code> 폴더를 선택하고 브라우저 상단의 <b>[파일 보기/편집 권한 허용]</b>을 클릭합니다.</li>
+                              <li>연결된 폴더 핸들은 IndexedDB에 기억되므로, 다음 주에는 <b>[기존 PC 폴더 재연결]</b> 1클릭만으로 복원되며, 새 파일을 폴더에 넣었을 때는 <b>[새로고침]</b>을 누르면 즉시 목록에 뜹니다.</li>
+                            </ol>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                            <div className="text-[13.5px] font-black">STEP 3. 4K 실사 예배 배경 16종 + 경량 썸네일 오프라인 캐싱 (최초 1회 · 약 10초)</div>
                             <p className={ui.subSize}>
-                              • <b>성경 장·절 즉시 자막</b>: 좌측 상단 입력창에 <code>창 1:27</code> 또는 <code>시 23:1-6</code>처럼 입력하고 [생성]을 누르면 절별 슬라이드가 자동 생성됩니다.
-                              <br />• <b>+ PDF · PPT 자동 분할</b>: 파워포인트에서 <code>PDF로 저장</code>한 파일을 올리면 브라우저가 한글 폰트 깨짐 없이 고화질 슬라이드(최대 1600px)로 자동 분할해 순서에 추가합니다.
-                              <br />• <b>하나바이블 1클릭 불러오기</b>: 상단 <b>[하나바이블]</b> 버튼을 누르면 이번 주 공과 제목·영상·성경 본문·활동 준비물 카드가 한꺼번에 세팅됩니다.
-                              <br />• <b>드래그 앤 드롭 순서 변경</b>: 좌측 순서 카드를 마우스로 끌어다 놓으면 순서가 즉시 재배치되며, 중앙 썸네일 하단 캡션으로 글자를 한눈에 확인할 수 있습니다.
+                              <code>은혜의 파도</code>, <code>십자가 빛</code>, <code>교회 성전 빛</code>, <code>노을빛 갈릴리</code> 등 16종 4K(3840px) 실사 배경과 콘솔 버벅임 방지용 480px 경량 썸네일(<code>thumbs/</code>)을 <code>public/worship_bg/</code> 폴더에 미리 받아두면 <b>인터넷이 끊긴 예배당에서도 0ms 지연으로 4K 모션이 송출</b>됩니다.
                             </p>
-                          </>
-                        )}
-                        {demoLiveTab === 'ticker' && (
-                          <>
-                            <div className="text-[13.5px] font-black">3. 뉴스 속보형 긴급 하단 자막 &amp; 찬양 노래방 하이라이트</div>
+                            <CopyCodeBox
+                              title="2) 4K 실사 예배 배경 16종 + 480px 경량 썸네일 다운로드 (QT_App 루트)"
+                              badge="Python 표준내장"
+                              code={'cd "$HOME\\Desktop\\QT_App"\npython scripts/download_worship_backgrounds.py'}
+                              note="보너스: Pexels/Pixabay에서 무료 4K 루프 영상(.mp4)을 받아 public\\worship_bg\\grace_wave.mp4 처럼 동일 ID로 넣고 python scripts/download_worship_backgrounds.py --verify 를 실행하면 실제 4K MP4 루프로 자동 승격됩니다."
+                              isDark={isDark}
+                            />
+                            <CopyCodeBox
+                              title="PowerShell 스크립트 실행 보안 정책 오류 시 1회 허용 명령어"
+                              badge="Windows 보안해제"
+                              code={'Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force'}
+                              isDark={isDark}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 2: PPTX · PDF · 악보 넣는 법 완벽 정리 */}
+                      {demoLiveTab === 'docs' && (
+                        <div className="space-y-4">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                            <div className="flex items-center gap-1.5 text-[13.5px] font-black">
+                              <Scissors className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                              <span>파일 종류별 가장 정확한 넣는 법 (PPTX · PDF · A4 악보 · 라이브 PPT)</span>
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className={`w-full text-left border-collapse text-[11.5px] border ${ui.border}`}>
+                                <thead>
+                                  <tr className={isDark ? 'bg-white/5' : 'bg-slate-100'}>
+                                    <th className={`p-2 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>파일 형식</th>
+                                    <th className={`p-2 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>넣는 위치 / 버튼</th>
+                                    <th className={`p-2 font-bold border-b ${ui.border}`}>자동 처리 방식 및 추천 용도</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  <tr className={`border-b ${ui.border}`}>
+                                    <td className={`p-2 font-black border-r whitespace-nowrap ${ui.border}`}>.pptx (파워포인트)</td>
+                                    <td className={`p-2 border-r ${ui.border}`}>좌측 <b>[+ PDF·PPTX]</b> 또는<br />PC폴더 <b>[PPTX·PDF]</b> 탭</td>
+                                    <td className={`p-2 ${ui.textSub}`}>브라우저가 직접 분해해 <b>제목·본문·표·임베디드 악보/이미지·배경색·발표자 노트(무대 프롬프터 연동)</b>까지 자동 변환. <i>(구버전 .ppt는 파워포인트에서 .pptx 또는 .pdf로 저장 후 업로드)</i></td>
+                                  </tr>
+                                  <tr className={`border-b ${ui.border}`}>
+                                    <td className={`p-2 font-black border-r whitespace-nowrap text-[#2F5233] dark:text-emerald-400 ${ui.border}`}>.pdf (디자인 최강 추천)</td>
+                                    <td className={`p-2 border-r ${ui.border}`}>좌측 <b>[+ PDF·PPTX]</b> 또는<br />PC폴더 <b>[PPTX·PDF]</b> 탭</td>
+                                    <td className={`p-2 ${ui.textSub}`}>파워포인트·캔바에서 <code>PDF로 저장</code>한 파일을 한글 깨짐 없이 1600px 고화질 슬라이드로 100% 원형 유지 분할. <b>[악보 가사 자동 OCR]</b> 체크 시 OBS 방송 자막까지 자동 추출.</td>
+                                  </tr>
+                                  <tr className={`border-b ${ui.border}`}>
+                                    <td className={`p-2 font-black border-r whitespace-nowrap ${ui.border}`}>A4 악보 (.jpg/.png)</td>
+                                    <td className={`p-2 border-r ${ui.border}`}><code>악보\</code> 폴더 넣고 클릭 또는<br />도구 허브 <b>[악보 자르기]</b></td>
+                                    <td className={`p-2 ${ui.textSub}`}><b>스마트 악보 자동 분할기</b>가 오선 여백을 자동 감지해 16:9 TV용 <b>2단씩 자동 절단</b> + 절단선 드래그 보정 + <b>고대비 선명화 / 다크 반전(눈부심 0%)</b> + 한글 가사 OCR.</td>
+                                  </tr>
+                                  <tr>
+                                    <td className={`p-2 font-black border-r whitespace-nowrap ${ui.border}`}>애니메이션·영상 PPT</td>
+                                    <td className={`p-2 border-r ${ui.border}`}>좌측 <b>[+ PPT 라이브]</b></td>
+                                    <td className={`p-2 ${ui.textSub}`}>PowerPoint 슬라이드쇼 창을 60fps 실시간 캡처해 복잡한 애니메이션과 내장 영상을 100% 그대로 송출. 같은 PC 재생 시 오디오는 <b>[원본음(추천)]</b> 유지(이중 울림 방지).</td>
+                                  </tr>
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="font-black">성경 즉시 자막 &amp; 찬양 스마트 분할</div>
+                              <p className={ui.subSize}>
+                                • <b>성경</b>: 좌측 입력창에 <code>창 1:27</code>, <code>시 23:1-6</code>, <code>요한복음 3장 16절</code> 입력 후 [생성] → 절별 슬라이드 즉시 생성.<br />
+                                • <b>찬양 가사</b>: <b>[+ 찬양 가사]</b>에 통째로 붙여넣고 <code>2줄 자동 분할</code> / <code>4줄 자동 분할</code> 선택. 첫 장에 배경을 드래그하면 뒤 슬라이드까지 자동 상속됩니다.<br />
+                                • <b>하나바이블 공과</b>: 도구 허브 <b>[하나바이블 불러오기]</b>로 공과 제목·영상·성경·활동 준비물을 1클릭 세팅.
+                              </p>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="font-black">악보 영구 보관 vs 목요일 자동 정리 규칙</div>
+                              <p className={ui.subSize}>
+                                • 좌측 <b>[+ PDF·PPTX]</b>로 직접 올린 주간 슬라이드는 브라우저 저장 공간이 꽉 차서 팅기지 않도록 <b>주일 예배 후 돌아오는 목요일 23:59(KST)</b>에 자동 삭제됩니다.<br />
+                                • <b>매주 반복해 쓰는 찬양 악보·발표 PPTX·영상</b>은 반드시 방송실 PC의 <code>C:\해성예배미디어\악보\</code>에 보관해 두고 필요할 때 클릭 1번으로 불러오세요.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 3: 4K 실사 모션 & 콘솔 버벅임 0% 최적화 */}
+                      {demoLiveTab === 'motion' && (
+                        <div className="space-y-3.5">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13.5px] font-black">1. 4K 실사 + 60fps 유체·광학 모션 16종 (단순 도형 전면 교체)</div>
                             <p className={ui.subSize}>
-                              • <b>긴급 하단 속보 자막</b>: 우측 <code>PROGRAM OUTPUT</code> 아래 <b>[긴급자막]</b> 버튼을 누르고 문구를 입력하면 예배 화면 맨 아래에 <b>뉴스 긴급 속보처럼 흐르는 티커</b>가 송출됩니다. 밝은 파스텔 배경에서는 진한 검정 글씨로, 어두운 배경에서는 흰 글씨로 자동 대비 전환되며 자주 쓰는 멘트를 저장할 수 있습니다.
-                              <br />• <b>찬양 노래방 가사</b>: 찬양 슬라이드에서는 <code>Space</code> 키나 <b>[가사 다음줄]</b> 버튼으로 현재 부르는 소절만 크게 강조할 수 있습니다.
-                              <br />• <b>개별 테마 vs 전체 일괄</b>: <b>[선택 순서만 개별 변경]</b>을 켜면 사도신경은 하늘 솜사탕, 찬양은 딸기 우유, 말씀은 새싹 초원처럼 순서마다 다른 배경과 분할화면을 지정할 수 있습니다.
+                              하단 서랍 <b>[COMM 모션 (16)]</b>과 <b>[감성·유치부]</b> 탭의 모든 배경은 4K 실사 사진 위에 실시간 60fps 광학·유체 캔버스 엔진이 결합되어 있습니다.
                             </p>
-                          </>
-                        )}
-                        {demoLiveTab === 'keys' && (
-                          <>
-                            <div className="text-[13.5px] font-black">4. 방송실 필수 단축키 &amp; 음향 덕킹(Ducking)</div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11.5px]">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
+                              <div className={`p-2.5 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-0.5">은혜의 파도 · 노을빛 갈릴리</b>
+                                <span className={ui.textSub}>실사 바다 위 72-밴드 실시간 유체 파도 물결 + 햇빛/달빛 코스틱 반짝임</span>
+                              </div>
+                              <div className={`p-2.5 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-0.5">십자가 빛 · 교회 성전 빛</b>
+                                <span className={ui.textSub}>4K 성전 광원 + 볼류메트릭 갓레이 + 광학 십자가 헤일로 + 3D 금빛 먼지</span>
+                              </div>
+                              <div className={`p-2.5 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-0.5">숲속 햇살 · 오로라 · 성탄 눈송이</b>
+                                <span className={ui.textSub}>시네마틱 Ken Burns 드리프트 + 3단계 원근 입자 + 35mm 미세 필름 그레인</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black text-[#2F5233] dark:text-emerald-400">
+                              2. 콘솔 버벅임 0% 이중 화질 최적화 ([경량프리뷰(송출4K)] 토글)
+                            </div>
+                            <p className={ui.subSize}>
+                              편집 콘솔에서 4K 모션을 그대로 돌리면 PC 팬 소음과 버벅임이 생길 수 있습니다. 우측 <code>● PROGRAM</code> 모니터 상단의 초록색 토글 버튼으로 화질을 지능적으로 분리했습니다:
+                              <br />• <b>[경량프리뷰(송출4K)] ON (기본 권장)</b>: 편집 콘솔·서랍·슬라이드 그리드는 480px 정적 썸네일만 사용해 <b>CPU/GPU 점유율 ~0%</b>로 쾌적하게 편집하고, <b>실제 회중 송출창(F4)과 전체화면은 항상 4K 60fps 풀옵션</b>으로 송출됩니다.
+                              <br />• <b>[모션프리뷰(20fps)] 전환</b>: 콘솔 미리보기에서도 움직임을 확인하고 싶을 때 누르면 640×360 20fps 경량 모션으로 부담 없이 확인합니다.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1`}>
+                              <b className="block">슬라이드 포커스 인·아웃 (Spotlight)</b>
+                              <p className={ui.subSize}>
+                                <b>[포커스 IN]</b>(배경 블러·어둡기 강화 + 자막 줌인), <b>[포커스 OUT]</b>(자막 숨김 + 4K 배경 100% 개방), <b>[시네마]</b>(영화관 레터박스)를 버튼 1번으로 부드럽게 전환합니다.
+                              </p>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1`}>
+                              <b className="block">레이어 칸 쪼개기 (6종 방송 구도)</b>
+                              <p className={ui.subSize}>
+                                단일 · 좌우 · 상하 · <b>L자 방송형(3분할)</b> · 4분할 · PIP 창 구도로 메인 자막 옆에 주보 프리뷰·대형 시계·카운트다운·초청장을 동시 송출합니다.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 4: 4화면 송출 · OBS 크로마키 · 무선 폰 리모컨 · 간편모드 */}
+                      {demoLiveTab === 'screens' && (
+                        <div className="space-y-3">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black">1. 4화면 실시간 동기화 + OBS 유튜브 하단 자막(Lower-Third)</div>
+                            <p className={ui.subSize}>
+                              • <b>회중 송출창 (단축키 F4)</b>: 듀얼 모니터 연결 시 2번 화면(87인치 TV/프로젝터)에 자동 배치됩니다. 화면 <b>더블클릭으로 전체화면</b>, 예배 시작 전 <b>화면 1회 클릭으로 오디오 잠금 해제</b>를 해주세요.<br />
+                              • <b>무대 프롬프터</b>: 강단 태블릿에 현재 자막·다음 자막(NEXT)·실시간 시계·<b>PPTX 발표자 노트</b>·방송실 비공개 호출 메시지가 크게 뜹니다.<br />
+                              • <b>유튜브·OBS 하단 자막 창 (장면구성 매트릭스)</b>: 우측 <b>[장면·OBS]</b> 탭에서 <b>[본당=악보 / 방송=하단자막]</b>을 선택하고 창을 열면, 슬라이드 1번 넘김으로 본당 TV엔 악보가, 유튜브/OBS 방송엔 그린·마젠타·투명 크로마키 하단 가사만 동시에 송출됩니다.
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black">2. 무선 폰 리모컨 &amp; 어르신 [큰버튼] 모드</div>
+                              <p className={ui.subSize}>
+                                같은 계정으로 스마트폰 접속 또는 <b>[폰 리모컨]</b> 링크를 열면 좌우 스와이프 넘김, 사도신경/주기도문 1탭 점프, 긴급 속보, 멘트 덕킹, <b>강단에서 말로 성경 구절 즉시 띄우기</b>까지 제어합니다. 어르신·새벽예배 인도자는 상단 <b>[큰버튼]</b>을 켜면 초대형 4버튼 모드로 바뀝니다.
+                              </p>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black">3. 새벽기도회 · 1인 진행 초간편 모드</div>
+                              <p className={ui.subSize}>
+                                방송 담당자가 없는 새벽기도회나 소그룹 예배에서는 상단 <b>[간편모드]</b>를 켜세요. <b>① 예배 선택 → ② 말로 성경 말씀 입력 → ③ 이 화면 그대로 전체화면 송출</b> 3단계만으로 혼자서도 완벽하게 진행합니다.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 5: 예배 프로필 · 주간 10초 채우기 · 단축키 & 체크리스트 */}
+                      {demoLiveTab === 'keys' && (
+                        <div className="space-y-3.5">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black">예배 프로필 프리셋 &amp; 주간 10초 채우기</div>
+                              <p className={ui.subSize}>
+                                배경·폰트·칸 쪼개기·장면구성을 완벽히 맞춘 뒤 <b>[도구 허브 → 예배 프로필 저장]</b>으로 저장해 두면(PC폴더 <code>presets/</code> 동시 백업), 다음 주에는 프로필을 불러온 뒤 <b>[주간 10초 채우기]</b>에서 날짜·설교제목·성경본문·대표기도자·헌금위원·광고만 입력해 모든 슬라이드를 1클릭 치환합니다.
+                              </p>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black">긴급 속보 자막 · 노래방 · 음향 페이드/덕킹</div>
+                              <p className={ui.subSize}>
+                                • <b>긴급자막</b>: <code>PROGRAM</code> 하단 <b>[긴급자막]</b>으로 차량 이동·보호자 호출을 뉴스 속보 티커로 송출(자주 쓰는 멘트 저장 가능).<br />
+                                • <b>음향 제어</b>: <b>[페이드 IN / OUT]</b>(2초 스무스 볼륨 페이드)와 <b>[멘트덕킹]</b>(기도·멘트 시 배경음 자동 16% 감쇄)을 상시 컨트롤 바에서 즉시 조작합니다.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13px] font-black">방송실 필수 단축키 &amp; 주일 예배 5분 전 최종 점검표</div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11.5px]">
                               <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">→ / ← 방향키</b>다음 / 이전 슬라이드</div>
                               <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">Space 바</b>노래방 가사 다음 줄</div>
-                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">B / C 키</b>검은화면 / 글자만 숨김</div>
-                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">L / W 키</b>교회 로고 / 대기 공지화면</div>
+                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">F4 / Ctrl+K</b>회중창 열기 / 도구 허브</div>
+                              <div className={`p-2 rounded border ${ui.card}`}><b className="font-mono block">B · C · L · W</b>검은 · 숨김 · 로고 · 대기</div>
                             </div>
-                            <p className={`${ui.subSize} pt-1`}>
-                              <b>[음향·영상]</b> 탭에서 배경음악(MP3)을 재생하던 중 목사님·선생님 기도나 멘트가 시작되면 <b>[멘트 시 볼륨 자동 낮추기(덕킹)]</b> 버튼 1번으로 배경음만 부드럽게 16% 수준으로 줄일 수 있습니다.
-                            </p>
-                          </>
-                        )}
+                            <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5 pt-1 text-[11px]">
+                              {[
+                                '1. PC폴더 연결·새로고침',
+                                '2. F4 회중창 2번 TV 배치',
+                                '3. 회중창 1회 클릭(오디오)',
+                                '4. 콘솔 [경량프리뷰] 확인',
+                                '5. 폰 리모컨 동기화 확인'
+                              ].map((chk) => (
+                                <div key={chk} className={`px-2.5 py-1.5 rounded-lg border font-bold ${ui.card}`}>
+                                  ✓ {chk}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [신설 챕터 C-2] 해성교회 뮤직 & VJ 스튜디오 Pro v5 완벽 매뉴얼     */}
+                {/* ================================================================= */}
+                {activeTab === 'musicStudioGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            HAESUNG MUSIC &amp; VJ STUDIO PRO v5 · WORSHIP DAW MANUAL
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
+                            해성교회 뮤직 &amp; VJ 스튜디오 — 초기 HD 음원 세팅 · 7채널 콘솔 · 콘티/악보 완벽 가이드
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'setup', label: '1. 초기 HD음원 세팅' },
+                            { id: 'mixer', label: '2. 7채널·드론패드' },
+                            { id: 'pro', label: '3. PRO연주·패턴랩' },
+                            { id: 'conti', label: '4. 콘티·MR·악보분리' },
+                            { id: 'vj', label: '5. VJ·WAV 앱연동' }
+                          ].map((mt) => (
+                            <button
+                              key={mt.id}
+                              type="button"
+                              onClick={() => setDemoMusicTab(mt.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                                demoMusicTab === mt.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {mt.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
+
+                      {/* TAB 1: 초기 HD 음원 세팅 & 커스텀 로컬 샘플 폴더 */}
+                      {demoMusicTab === 'setup' && (
+                        <div className="space-y-4">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                            <div className="flex items-center gap-1.5 text-[13.5px] font-black">
+                              <Headphones className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                              <span>STEP 1. 75개 스튜디오 HD 멀티샘플 오프라인 로컬 설치 (최초 1회 · 약 15초)</span>
+                            </div>
+                            <p className={ui.subSize}>
+                              뮤직 스튜디오는 <b>1순위 로컬 HD(<code>public/samples/</code>) → 2순위 브라우저 IndexedDB 캐시 → 3순위 오픈소스 CDN → 4순위 물리 모델링 DSP</b> 순서로 자동 동작합니다.
+                              아래 파이썬 스크립트를 최초 1회 실행해 두면 <b>Salamander C5 그랜드 피아노 · 빈티지 로즈 EP · 재즈/픽 베이스 · 스틸/나일론 통기타 · 클린 일렉 · 어쿠스틱 드럼 킷</b> 총 75개 실제 악기 음원이 PC 로컬에 영구 저장되어 인터넷 없이도 지연 0ms로 연주됩니다.
+                            </p>
+                            <CopyCodeBox
+                              title="75개 스튜디오 HD 실제 악기 멀티샘플 1회 로컬 다운로드 (QT_App 루트)"
+                              badge="Python 표준내장"
+                              code={'cd "$HOME\\Desktop\\QT_App"\npython scripts/download_studio_samples.py'}
+                              note="완료 후 앱을 새로고침하고 상단 헤더에 초록색 [LOCAL HD (75)] 배지가 켜지면 초기 세팅 100% 성공입니다!"
+                              isDark={isDark}
+                            />
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13.5px] font-black">STEP 2. 내 PC에 보유한 커스텀 WAV/MP3 샘플 폴더 직접 연결하기 ([폴더] 버튼)</div>
+                            <p className={ui.subSize}>
+                              별도로 보유한 고음질 피아노·드럼·기타 원샷 샘플이 있다면 뮤직 스튜디오 우측 상단 <b>[폴더]</b> 버튼을 눌러 PC 폴더를 바로 연결할 수 있습니다. 파일명의 음정과 폴더명을 자동 분석해 해당 악기 슬롯에 즉시 장착합니다.
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-1 font-mono text-[#2F5233] dark:text-emerald-400">음정 악기 폴더·파일명 규칙</b>
+                                <p className={ui.textSub}>
+                                  폴더명: <code>piano_grand</code>, <code>piano_rhodes</code>, <code>bass_finger</code>, <code>acoustic_steel</code>, <code>electric_clean</code><br />
+                                  파일명: <code>C3.wav</code>, <code>Fs4.mp3</code>, <code>Eb5.wav</code> (음이름+옥타브 자동 파싱)
+                                </p>
+                              </div>
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-1 font-mono text-[#2F5233] dark:text-emerald-400">드럼 킷 폴더·파일명 규칙</b>
+                                <p className={ui.textSub}>
+                                  폴더명: <code>drums</code><br />
+                                  파일명 키워드: <code>kick/bd</code>, <code>snare/sd</code>, <code>hat/hh</code>, <code>open/hho</code>, <code>clap</code>, <code>tom1</code>, <code>tom3</code>, <code>crash</code>
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 2: 7채널 믹서 콘솔 · Tonic 드론 패드 · 정통 워십 프리셋 */}
+                      {demoMusicTab === 'mixer' && (
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className={`p-4 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black">1. 상용 SSL급 7채널 콘솔 (6악기 + 7번 MASTER BUS)</div>
+                              <p className={ui.subSize}>
+                                • <b>6대 악기 채널</b>: 모델·주법 선택, <code>REV</code>(홀 리버브), <code>DLY</code>(BPM 동기화 점8분 핑퐁 딜레이), <code>PAN</code>(좌우 정위), 세로 페이더 + 12단 피크 미터, <code>M</code>(뮤트)/<code>S</code>(솔로)/<code>EQ</code>(PRO 직행).<br />
+                                • <b>7번 MASTER BUS</b>: 스테레오 L/R 2열 LED + 실시간 <b><code>LUFS</code> 음압 미터</b>(예배·유튜브 적정 기준 <code>-14 LUFS</code>) + <b><code>GLUE</code></b>(버스 컴프레서) · <b><code>WARM</code></b>(저음 따뜻함) · <b><code>AIR</code></b>(고음 개방감) + 2단 브릭월 리미터(클리핑 0%).
+                              </p>
+                            </div>
+                            <div className={`p-4 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black text-[#2F5233] dark:text-emerald-400">
+                                2. Sunday Keys 스타일 무한 지속 TONIC DRONE PAD
+                              </div>
+                              <p className={ui.subSize}>
+                                기도회·말씀 멘트 배경에 깔아두는 1-5-8 오픈 5도 워십 드론 패드입니다. <b>[TONIC DRONE PAD ON]</b>을 켜두면 메이저·마이너 어떤 코드를 쳐도 100% 어울리며, 상단 <code>KEY</code>를 바꿀 때마다 <b>1.8초 이퀄파워 크로스페이드</b>로 끊김 없이 자연스럽게 이조됩니다. (<code>VOL</code>·<code>TONE</code>·<code>SHIM</code> 쉬머 실시간 조절)
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13px] font-black">3. 정통 교회 워십 프리셋 6종 (v5 보이스리딩 &amp; 하프타임 그루브)</div>
+                            <div className="overflow-x-auto">
+                              <table className={`w-full text-left border-collapse text-[11.5px] border ${ui.border}`}>
+                                <thead>
+                                  <tr className={isDark ? 'bg-white/5' : 'bg-slate-100'}>
+                                    <th className={`p-2 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>프리셋</th>
+                                    <th className={`p-2 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>BPM / KEY</th>
+                                    <th className={`p-2 font-bold border-b ${ui.border}`}>편곡 특징 및 추천 용도</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {[
+                                    ['기도회 · 딥 앰비언트', '66 / Key D', '웜 펠트 피아노 + 힐송 쉬머 패드 + 볼륨 스웰 기타 (Bethel 스타일 · 통성/묵상 기도)'],
+                                    ['주일 찬양 · 모던 워십 발라드', '72 / Key G', 'Salamander 그랜드 서정 아르페지오 + 공간감 있는 6인조 풀밴드 (마커스·어노인팅 스타일)'],
+                                    ['청년 2030 · 모던 워십 앤섬', '116 / Key E', '하프타임 백비트 + 8비트 플로어탐 드라이브 + 힐송 점8분 딜레이 기타 (Elevation·제이어스 스타일)'],
+                                    ['하나바이블 · 밝은 어쿠스틱', '98 / Key F', '화사한 그랜드 + 스틸 통기타 스트럼 + 담백한 어쿠스틱 그루브 (유치부·유초등부 찬양)'],
+                                    ['초청장 · 따뜻한 어쿠스틱 EP', '76 / Key D', '빈티지 로즈 EP + 나일론 핑거피킹 + 로파이 드럼 (모바일 초청장·대기 배경음)'],
+                                    ['새벽예배 · 순수 그랜드 묵상', '62 / Key F', '드럼 없이 Salamander C5 그랜드 서정 반주 + 은은한 홀 패드 (새벽기도회·성찬식)']
+                                  ].map(([name, bk, desc]) => (
+                                    <tr key={name} className={`border-b last:border-b-0 ${ui.border}`}>
+                                      <td className={`p-2 font-bold border-r whitespace-nowrap ${ui.border}`}>{name}</td>
+                                      <td className={`p-2 font-mono border-r whitespace-nowrap ${ui.border}`}>{bk}</td>
+                                      <td className={`p-2 ${ui.textSub}`}>{desc}</td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 3: PRO 연주 · 6현 기타 지판 · 커스텀 패턴 랩 v5 */}
+                      {demoMusicTab === 'pro' && (
+                        <div className="space-y-3.5">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black">1. PRO 연주 · 6현 기타 지판 · USB MIDI 건반 &amp; DSP 랙</div>
+                            <p className={ui.subSize}>
+                              • <b>직접 연주</b>: 피아노·신스 선택 시 2옥타브 건반(PC 키보드 <code>A~K</code> · 드럼 패드 <code>1~8</code> · <b>USB MIDI 건반 자동 인식</b>), 통기타·일렉·베이스 선택 시 <b>6현/4현 인터랙티브 기타 지판</b>(코드 폼 표시 + 다운/업 스트럼 버튼)이 자동으로 열립니다.<br />
+                              • <b>4마디 코드 진행 &amp; 16-Step 드럼 시퀀서</b>: 마디별 코드를 자유롭게 바꾸고 드럼 스텝을 찍은 뒤 우측 <b>DSP 랙(ADSR · Cutoff · Tube Drive · Hall Reverb · Dotted-8 Delay · 3-Band EQ)</b>에서 음색을 다듬어 나만의 템플릿으로 저장할 수 있습니다.
+                            </p>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13.5px] font-black text-[#2F5233] dark:text-emerald-400">
+                              2. 알고리즘 패턴 랩 v5.0 — 풀 커스텀 편집 · 그루브 튜닝 · 내 패턴 저장
+                            </div>
+                            <p className={ui.subSize}>
+                              고정 프리셋에 머무르지 않고 직접 뜯어고쳐 나만의 예배 인트로·아르페지오·리듬 패턴을 만드는 제너레이티브 시퀀서입니다. 기본값인 <b>[화음 퀀타이즈 (불협 0%)]</b>로 현재 곡 코드에 100% 어울리는 협화음만 발음합니다.
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-1">Star Patterns (7×7)</b>
+                                <span className={ui.textSub}>셀 클릭 토글 + 좌측 <code>-/+</code> 행별 반음 튜닝 + <b>좌우/상하 반전 · 90° 회전 · 랜덤 생성</b> 원클릭 변형</span>
+                              </div>
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-1">Number Patterns</b>
+                                <span className={ui.textSub}><b>행 수(3~6행)</b> 조절 · 셀 좌클릭 <code>+1</code> / 우클릭 <code>0(쉼표)</code> · <b>Custom Sequence</b>로 <code>1 3 5 3 0 5</code> 숫자열 직접 입력</span>
+                              </div>
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block mb-1">Tree Traversal</b>
+                                <span className={ui.textSub}><b>[경로 추가]</b>로 노드(A~G)를 클릭해 나만의 순회 멜로디 생성 + 노드별 반음 튜닝 &amp; 건너뛰기(Mute)</span>
+                              </div>
+                            </div>
+                            <p className={ui.subSize}>
+                              • <b>공통 그루브 랙</b>: <code>FLOW</code>(정방향 → / ← 역방향 / ↔ 왕복 / 랜덤) · <code>옥타브(-1~+2)</code> · <code>음 길이 Gate(15~180%)</code> · <code>스윙(0~60%)</code> · <code>강약</code>을 실시간 조절하고 하단 <b>[내 패턴 저장]</b>으로 영구 보관하거나 <b>[드럼 시퀀서 전송]</b>으로 바로 보낼 수 있습니다.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 4: 콘티 분석 · Moises급 MR 연습 데크 · A4 악보 단 자동 분리 */}
+                      {demoMusicTab === 'conti' && (
+                        <div className="space-y-3.5">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black">1. 찬양 음원(MP3/WAV) DSP 자동 분석 &amp; Moises 스타일 연습 데크</div>
+                            <p className={ui.subSize}>
+                              <b>[콘티 · 악보]</b> 탭에서 <b>[음원(MP3/WAV) 분석]</b>으로 찬양 음원을 올리면 서버 비용 0원으로 브라우저 DSP가 즉시 분석합니다:
+                              <br />• <b>자동 추출 항목</b>: Novelty 에너지 변화 기반 <b>송폼 구간 분할(Intro/V1/V2/C/Inst/B/O) · BPM · 원곡 키 · 구간별 4코드 진행(Chromagram)</b>.
+                              <br />• <b>팀 키 자동 이조</b>: <code>원곡 키 → 팀 악보 키</code>를 바꾸면 모든 구간의 코드 칩이 반음 수에 맞춰 즉시 자동 이조됩니다.
+                              <br />• <b>실시간 연습 데크</b>: 재생 속도(<code>0.75x / 0.85x / 1.0x / 1.15x</code> 음정 보존) · 구간별 <b>[루프]</b> A-B 무한 반복 · <b>실시간 <code>MR (보컬감쇄)</code> / <code>보컬 집중</code> / <code>리듬·베이스</code> 필터</b> 전환 · 각 구간 <b>[믹서 연동]</b> 1클릭 합주!
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black text-[#2F5233] dark:text-emerald-400">
+                                2. A4 악보 오선 단(System) 자동 분리 → 예배 자막 전송
+                              </div>
+                              <p className={ui.subSize}>
+                                <b>[악보 자동 분리]</b>로 찬양 악보 이미지(PNG/JPG)를 올리면 <b>수평 잉크 투영 알고리즘</b>이 오선 단별로 자동 절단합니다. 민감도 슬라이더로 단 경계를 미세 조정하고 각 단에 송폼 배지·세션 메모를 적은 뒤 <b>[예배 자막으로 전송]</b>을 누르면 <b>예배 자막·송출</b> 큐시트에 슬라이드로 바로 들어갑니다.
+                              </p>
+                            </div>
+                            <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                              <div className="text-[13px] font-black">3. 찬양팀 카톡 공유 &amp; 고화질 콘티 카드 PNG</div>
+                              <p className={ui.subSize}>
+                                편집을 마친 콘티는 상단 <b>[단톡방 복사]</b>(이조된 코드·강약 그래프·세션 메모 포함 텍스트)로 찬양팀 방에 바로 공유하거나, <b>[PNG 카드]</b> 버튼으로 1080px 인쇄·모바일용 콘티 이미지를 내려받을 수 있습니다.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* TAB 5: 시네마틱 VJ 스테이지 & 44.1kHz WAV 앱 4대 라우팅 */}
+                      {demoMusicTab === 'vj' && (
+                        <div className="space-y-3.5">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black">1. 오디오 반응형 시네마틱 VJ 스테이지</div>
+                            <p className={ui.subSize}>
+                              <b>[VJ 스테이지]</b> 탭은 현재 재생 중인 반주·드론 패드의 저음/중음/고음 주파수에 실시간 반응하는 무대 비주얼을 60fps로 렌더링합니다. 하단 바에서 무대 중앙 타이틀과 성경 말씀 오버레이를 수정하고, <code>REACT</code> 반응 민감도·<code>킥펄스</code>·6대 악기 라이브 토글을 조작하며 전체화면으로 띄울 수 있습니다.
+                            </p>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13.5px] font-black">2. 44.1kHz 마스터 WAV 렌더링 &amp; 해성교회 앱 4대 원클릭 라우팅 ([연동 · WAV])</div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
+                              {[
+                                { t: '① 예배 자막 BGM 전송', d: 'BroadcastChannel로 [예배 자막·송출] 오디오 믹서에 즉시 장착되어 기도·헌금 배경음으로 바로 재생됩니다.' },
+                                { t: '② 모바일 초청장 BGM 연결', d: '렌더링한 44.1kHz WAV를 [모바일 초청장 OS]의 전용 배경음악으로 자동 연동 저장합니다.' },
+                                { t: '③ 하나바이블 공과 BGM 저장', d: '유치부 공과·율동 전용 보관함에 영구 저장해 주일 공과 활동 시간에 반복 활용합니다.' },
+                                { t: '④ 44.1kHz WAV 파일 저장', d: 'PC 로컬로 스테레오 WAV 파일을 내려받아 다빈치 리졸브 영상 편집이나 방송실 PC에 보관합니다.' }
+                              ].map((rt) => (
+                                <div key={rt.t} className={`p-3 rounded-lg border ${ui.card}`}>
+                                  <b className="block mb-0.5">{rt.t}</b>
+                                  <span className={ui.textSub}>{rt.d}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </section>
                   </div>
                 )}
