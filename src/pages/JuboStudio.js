@@ -48,7 +48,10 @@ import {
   Link2,
   LayoutGrid,
   ExternalLink,
-  Sparkles
+  Sparkles,
+  AlertTriangle,
+  MousePointerClick,
+  Share2
 } from 'lucide-react';
 import {
   JUBO_SKIN_LIST,
@@ -5422,6 +5425,10 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
   const [isPrintingNow, setIsPrintingNow] = useState(false);
   const printFrontRef = useRef(null);
   const printBackRef = useRef(null);
+  const [clickToEditOn, setClickToEditOn] = useState(true);
+  const [activeTetrisSide, setActiveTetrisSide] = useState('front');
+  const [showPreflightPop, setShowPreflightPop] = useState(false);
+  const [exportingPng, setExportingPng] = useState('');
   const [showAssetModal, setShowAssetModal] = useState(false);
   const [pendingPhotoName, setPendingPhotoName] = useState('');
   const [pasteBoxText, setPasteBoxText] = useState('');
@@ -6284,6 +6291,165 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
     }
   };
 
+  // 인쇄 전 자동 검수 (Preflight Check) — 누락 항목 · 정답 노출 · 빈 면 자동 진단
+  const preflightIssues = useMemo(() => {
+    const issues = [];
+    if (!String(data.sermonTitle || '').trim()) {
+      issues.push({ id: 'title', severity: 'error', msg: '설교 제목이 비어 있습니다.', tab: 'weekly' });
+    }
+    if (!String(data.sermonVerse || '').trim()) {
+      issues.push({ id: 'verse', severity: 'warn', msg: '오늘의 말씀(성경 본문)이 비어 있습니다.', tab: 'weekly' });
+    }
+    if (!String(data.prayerPerson || '').trim() || !String(data.offeringKid || '').trim()) {
+      issues.push({ id: 'order', severity: 'warn', msg: '기도 또는 헌금 담당자가 비어 있습니다.', tab: 'weekly' });
+    }
+    if (!String(data.birthdays || '').trim()) {
+      issues.push({ id: 'bday', severity: 'info', msg: `${data.month}월 생일자가 비어 있습니다.`, tab: 'news' });
+    }
+    if (data.showActivityAnswer || modular.showAnswerKey) {
+      issues.push({ id: 'ans', severity: 'warn', msg: '활동지 정답 보기가 켜져 있습니다 (인쇄 시 자동 숨김 권장).', tab: 'activity' });
+    }
+    if (modular.skin !== 'original') {
+      if (Array.isArray(modular.frontBlocks) && !modular.frontBlocks.some((b) => b.enabled)) {
+        issues.push({ id: 'f0', severity: 'error', msg: '1면 표지의 모듈이 모두 꺼져 있습니다.', tab: 'modular', side: 'front' });
+      }
+      if (Array.isArray(modular.backBlocks) && !modular.backBlocks.some((b) => b.enabled)) {
+        issues.push({ id: 'b0', severity: 'error', msg: '4면 소식의 모듈이 모두 꺼져 있습니다.', tab: 'modular', side: 'back' });
+      }
+    }
+    return issues;
+  }, [data.sermonTitle, data.sermonVerse, data.prayerPerson, data.offeringKid, data.birthdays, data.month, data.showActivityAnswer, modular.showAnswerKey, modular.skin, modular.frontBlocks, modular.backBlocks]);
+
+  // 우측 미리보기 블록 클릭 -> 좌측 해당 편집 탭 + 테트리스 면으로 즉시 점프!
+  const handleDirectSelectBlock = (info) => {
+    if (!clickToEditOn || !info) return;
+    if (info.side) setActiveTetrisSide(info.side);
+    if (info.tab) setEditorTab(info.tab);
+    setMobilePane('editor');
+    showToast(`[${info.label || info.blockId}] 편집 위치로 이동했습니다.`);
+  };
+
+  // 학부모 단톡방 카톡 안내문 1클릭 복사
+  const handleCopyKakaoParentNotice = async () => {
+    const cleanText = (t) => String(t || '').replace(/\[[a-z]:([^\]]+)\]/g, '$1').trim();
+    const lines = [
+      `[해성교회 유치부 주일 예배 주보 안내]`,
+      `일시: ${data.dateStr} 주일 오전 10:50 (2층 유치부실)`,
+      ``,
+      `■ 오늘의 말씀: ${data.sermonTitle || ''}`,
+      `■ 성경 본문: ${data.sermonVerse || ''} (${data.preacher || '전도사님'})`,
+      data.verseText ? `■ ${data.month}월 암송 말씀 (${data.verseRef || data.chantVerse || ''})\n${data.verseText}` : '',
+      modular.familyQuestion ? `\n■ 가정 대화 질문\n"${modular.familyQuestion}"` : '',
+      modular.homePrayer ? `■ 잠자리 기도\n"${modular.homePrayer}"` : '',
+      data.birthdays ? `\n■ ${data.month}월 생일 축하해요!\n${data.birthdays}` : '',
+      (data.news || []).filter(Boolean).length
+        ? `\n■ 유치부 소식\n${(data.news || []).filter(Boolean).slice(0, 4).map((n, i) => `${i + 1}. ${cleanText(n)}`).join('\n')}`
+        : '',
+      data.songQrUrl ? `\n▶ 주제 찬양 듣기: ${data.songQrUrl}` : '',
+      data.verseQrUrl ? `▶ 말씀 챈트 듣기: ${data.verseQrUrl}` : ''
+    ].filter(Boolean);
+
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      showToast('학부모 단톡방용 카톡 주보 안내문을 클립보드에 복사했습니다!');
+    } catch (_) {
+      showToast('클립보드 복사를 지원하지 않는 환경입니다.');
+    }
+  };
+
+  // 고화질 카톡 공유용 PNG 저장 (1면 표지 / 4면 소식 / 겉면 전체 / 속면 전체)
+  const handleExportSheetPng = async (target = 'cover') => {
+    if (exportingPng) return;
+    setExportingPng(target);
+    try {
+      const sourceNode = target === 'inner' ? printBackRef.current : printFrontRef.current;
+      if (!sourceNode) throw new Error('렌더링 영역을 찾을 수 없습니다.');
+
+      const fullW = 1024;
+      const fullH = 724;
+      const cropX = target === 'cover' ? 512 : 0;
+      const cropW = target === 'cover' || target === 'back' ? 512 : 1024;
+      const scale = 2;
+
+      // 인라인 스타일 직렬화 + 외부 이미지 dataURL 변환 시도
+      const clone = sourceNode.cloneNode(true);
+      clone.style.transform = 'none';
+      clone.style.width = `${fullW}px`;
+      clone.style.height = `${fullH}px`;
+
+      const imgs = Array.from(clone.querySelectorAll('img'));
+      await Promise.all(
+        imgs.map(async (img) => {
+          const s = img.getAttribute('src') || '';
+          if (!s || s.startsWith('data:')) return;
+          try {
+            const resp = await fetch(s);
+            const blob = await resp.blob();
+            const b64 = await new Promise((res) => {
+              const r = new FileReader();
+              r.onload = () => res(r.result);
+              r.onerror = () => res(s);
+              r.readAsDataURL(blob);
+            });
+            img.setAttribute('src', String(b64));
+          } catch (_) {}
+        })
+      );
+
+      let cssText = '';
+      Array.from(document.styleSheets).forEach((sheet) => {
+        try {
+          Array.from(sheet.cssRules || []).forEach((rule) => {
+            cssText += `${rule.cssText}\n`;
+          });
+        } catch (_) {}
+      });
+
+      const serializer = new XMLSerializer();
+      const xhtml = serializer.serializeToString(clone);
+      const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${fullW}" height="${fullH}">
+        <foreignObject width="100%" height="100%">
+          <div xmlns="http://www.w3.org/1999/xhtml" style="width:${fullW}px;height:${fullH}px;overflow:hidden;background:#FFFFFF;">
+            <style>${cssText}</style>
+            ${xhtml}
+          </div>
+        </foreignObject>
+      </svg>`;
+
+      const svgBlob = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+      const svgUrl = URL.createObjectURL(svgBlob);
+      const imgObj = new Image();
+      imgObj.crossOrigin = 'anonymous';
+
+      await new Promise((resolve, reject) => {
+        imgObj.onload = resolve;
+        imgObj.onerror = reject;
+        imgObj.src = svgUrl;
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = cropW * scale;
+      canvas.height = fullH * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(imgObj, cropX, 0, cropW, fullH, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(svgUrl);
+
+      const pngUrl = canvas.toDataURL('image/png', 1.0);
+      const labelMap = { cover: '1면표지', back: '4면소식', outer: '겉면전체', inner: '속면전체' };
+      const a = document.createElement('a');
+      a.href = pngUrl;
+      a.download = `해성유치부_주보_${String(data.dateStr || '').replace(/[^\d]/g, '')}_${labelMap[target] || target}.png`;
+      a.click();
+      showToast(`[${labelMap[target] || target}] 고화질 PNG 저장 완료! 카톡에 바로 공유하세요.`);
+    } catch (_) {
+      showToast('브라우저 보안 정책으로 직접 PNG 변환이 제한되었습니다. [양면 인쇄 / PDF] 저장을 이용해 주세요.');
+    } finally {
+      setExportingPng('');
+    }
+  };
+
   const handlePrint = () => {
     setShowPrintModal(true);
   };
@@ -6621,10 +6787,13 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
             {editorTab === 'modular' && (
               <ModularStudioControlPanel
                 data={data}
+                setData={setData}
                 modular={modular}
                 setModular={setModular}
                 geminiApiKey={geminiApiKey}
                 onToast={showToast}
+                activeTetrisSide={activeTetrisSide}
+                onChangeTetrisSide={setActiveTetrisSide}
               />
             )}
 
@@ -7231,9 +7400,105 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
               >
                 {showFoldGuides ? '접지·여백선 ON' : '접지·여백선'}
               </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setClickToEditOn((v) => !v);
+                  showToast(!clickToEditOn ? '클릭 편집 ON: 미리보기 블록 클릭 시 해당 입력칸으로 즉시 이동!' : '클릭 편집 OFF');
+                }}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  clickToEditOn ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+                title="우측 주보 미리보기 영역을 클릭하면 좌측 편집 탭으로 즉시 이동"
+              >
+                <MousePointerClick className="w-3 h-3" />
+                <span className="hidden sm:inline">{clickToEditOn ? '클릭편집 ON' : '클릭편집'}</span>
+              </button>
+
+              {/* 인쇄 전 자동 검수 (Preflight) 배지 */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowPreflightPop((v) => !v)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                    preflightIssues.length === 0
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-300'
+                  }`}
+                  title="인쇄 전 누락 항목 · 정답 노출 자동 검수"
+                >
+                  {preflightIssues.length === 0 ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                  <span>{preflightIssues.length === 0 ? '검수 OK' : `검수 ${preflightIssues.length}건`}</span>
+                </button>
+                {showPreflightPop && (
+                  <div className="absolute left-0 top-9 z-[150] w-72 p-3 rounded-xl bg-white border border-slate-200 shadow-2xl space-y-2">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                      <span className="text-[11.5px] font-black text-slate-900">인쇄 전 자동 검수 (Preflight)</span>
+                      <button type="button" onClick={() => setShowPreflightPop(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                    {preflightIssues.length === 0 ? (
+                      <div className="py-2 text-[11px] font-bold text-emerald-700">모든 필수 항목이 완벽하게 채워졌습니다! 바로 인쇄하셔도 좋습니다.</div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {preflightIssues.map((iss) => (
+                          <button
+                            key={iss.id}
+                            type="button"
+                            onClick={() => {
+                              setEditorTab(iss.tab);
+                              if (iss.side) setActiveTetrisSide(iss.side);
+                              setMobilePane('editor');
+                              setShowPreflightPop(false);
+                            }}
+                            className={`w-full text-left p-2 rounded-lg border text-[10.5px] font-bold cursor-pointer transition-colors ${
+                              iss.severity === 'error'
+                                ? 'bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100'
+                                : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                            }`}
+                          >
+                            {iss.msg} <span className="underline ml-1">수정 →</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* 카톡 안내문 복사 & 고화질 PNG 저장 */}
+              <button
+                type="button"
+                onClick={handleCopyKakaoParentNotice}
+                className="px-2 py-1 rounded-md text-[11px] font-bold border border-amber-300 bg-[#FEF08A]/70 hover:bg-[#FEF08A] text-amber-950 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                title="학부모 단톡방 공유용 주보 안내문 텍스트 복사"
+              >
+                <Share2 className="w-3 h-3" />
+                <span className="hidden md:inline">카톡 안내문</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(exportingPng)}
+                onClick={() => handleExportSheetPng('cover')}
+                className="px-2 py-1 rounded-md text-[11px] font-bold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                title="1면 표지를 카톡 공유용 고화질 PNG 이미지로 저장"
+              >
+                {exportingPng === 'cover' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                <span className="hidden lg:inline">표지 PNG</span>
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(exportingPng)}
+                onClick={() => handleExportSheetPng('back')}
+                className="px-2 py-1 rounded-md text-[11px] font-bold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                title="4면 소식지를 카톡 공유용 고화질 PNG 이미지로 저장"
+              >
+                {exportingPng === 'back' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                <span className="hidden xl:inline">소식 PNG</span>
+              </button>
             </div>
 
-            {/* 6종 스킨 1클릭 전환 바 */}
+            {/* 7종 스킨 1클릭 전환 바 */}
             <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar">
               {JUBO_SKIN_LIST.map((sk) => {
                 const act = modular.skin === sk.id;
@@ -7241,7 +7506,13 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                   <button
                     key={sk.id}
                     type="button"
-                    onClick={() => setModular((prev) => ({ ...prev, skin: sk.id, tetrisCustom: false }))}
+                    onClick={() =>
+                      setModular((prev) =>
+                        prev.lockTetrisOnSkinChange
+                          ? { ...prev, skin: sk.id }
+                          : { ...prev, skin: sk.id, frontBlocks: null, backBlocks: null }
+                      )
+                    }
                     className={`px-2.5 py-1 rounded-md text-[11px] font-bold border whitespace-nowrap cursor-pointer transition-colors ${
                       act
                         ? 'text-white border-transparent shadow-sm'
@@ -7371,6 +7642,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       data={data}
                       modular={modular}
                       logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
+                      onSelectBlock={clickToEditOn ? handleDirectSelectBlock : null}
                     />
                   )}
                   {showFoldGuides && (
@@ -7401,6 +7673,7 @@ export default function JuboStudio({ isDarkMode, setActiveScreen, onBack, setIsS
                       modular={modular}
                       logoSrc={artOverrides.haesung_official_logo || OFFICIAL_HAESUNG_LOGO_URL}
                       activitySlot={studioActivityNode}
+                      onSelectBlock={clickToEditOn ? handleDirectSelectBlock : null}
                     />
                   )}
                   {showFoldGuides && (

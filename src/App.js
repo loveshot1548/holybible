@@ -489,18 +489,126 @@ function useAutoQRAttendance(authUser, onSuccess) {
   }, [authUser, onSuccess]);
 }
 
-// 활동 로그 수집 엔진
+// 화면 ID -> 한글 페이지명 전체 매핑 (실시간 제어 센터 발자취 가독성 100% 보장)
+export const SCREEN_LABEL_MAP = {
+  home: '홈 화면',
+  fiveSetMenu: '영적 5종 세트',
+  dailyRoutine: '하루 신앙 루틴',
+  meditationPilgrimage: '오늘의 묵상 여정',
+  qt: '매일 큐티 (QT)',
+  mcheyne: '맥체인 성경읽기',
+  sermon: '예배 노트',
+  pastorSermonVault: '목회자 설교 서재',
+  cell: '목장 나눔',
+  familySelect: '가정 예배',
+  familyPrivateLogin: '가정 예배 (비공개)',
+  familyPublic: '가정 예배 (공개)',
+  familyPrivate: '가정 예배 (가족방)',
+  bible: '365 성경통독',
+  bibleReadNote: '성경 읽기 노트',
+  bibleMap: '성경 지도',
+  interlinear: '원어성경',
+  interlinear_kids: '어린이 원어성경',
+  interlinearKids: '어린이 원어성경',
+  galaxy: '성경 지식 은하계',
+  bibleKnowledgeGalaxy: '성경 지식 은하계',
+  bibleSecondBrain: '성경 세컨드 브레인',
+  bibleWiki: '성경 위키',
+  bibleWikiAdvanced: '성경 위키',
+  qtArchiveDetail: '큐티 심층 분석',
+  sermonAnalysis: '설교 분석',
+  sermonAnalytics: '설교 분석',
+  sermonArchive: '설교 보관함',
+  sermonArchiveAdvanced: '삶의 적용과 실천',
+  applyTracker: '적용 질문 트래커',
+  trainingCurriculum: '양육 커리큘럼',
+  trainingSubPages: '4주 심화 워크북',
+  generalNote: '자유 노트',
+  board: '공동체 감사/기도',
+  diary: '나의 감사/간증',
+  thanksDiaryBook: '감사 다이어리 북',
+  prayer: '기도 보관함',
+  jericho: '여리고 땅밟기',
+  jerusalem_tycoon: '예루살렘 타이쿤',
+  jerusalemTycoon: '예루살렘 타이쿤',
+  virtualChurch: '가상 교회',
+  reelsStudio: '릴스 스튜디오',
+  directChannel: '관리자 호출 (다이렉트 채널)',
+  haesungNextGen: '해성 교회학교 통합 허브',
+  haesungPlatform: '해성유치부 포탈',
+  haesungActivity: '주간 활동내역 앨범',
+  juboStudio: '주보 스튜디오',
+  haesungCurriculum: '하나바이블 공과',
+  haesungParentReport: '학부모 알림장',
+  kindergartenAttendance: '유치부 출석부',
+  christmasInvite: '모바일 초청장',
+  haesungWorshipLive: '예배 자막·송출',
+  haesungMusicStudio: '뮤직·VJ 스튜디오',
+  haesungAdminHub: '회의록·일정·보고선',
+  haesungLounge: '학생·청년 라운지',
+  haesungComms: '해성 소통',
+  haesungArt: '해성 디자인',
+  haesungOps: '해성 운영',
+  youthCurriculum: '청소년 공과',
+  adminConsole: '관리자 페이지',
+  guidebook: '가이드북',
+  appGuidebook: '가이드북'
+};
+
+export const getReadablePageLabel = (page) => {
+  const key = String(page || '').trim();
+  if (!key) return '홈 화면';
+  return SCREEN_LABEL_MAP[key] || key;
+};
+
+// 단시간 동일 페이지 view 중복 스팸 방지 (예: 초기 로드 시 home 2회 중복 차단)
+let __lastViewLogMeta = { key: '', ts: 0 };
+
+const upsertUserActivitySafe = async (finalName, finalPage, nowIso) => {
+  if (!supabase || !finalName) return;
+  try {
+    const { error } = await supabase.from('user_activity').upsert(
+      {
+        user_name: finalName,
+        last_page: finalPage || 'home',
+        updated_at: nowIso
+      },
+      { onConflict: 'user_name' }
+    );
+    if (error) {
+      // onConflict 제약 불일치 시 update -> insert 안전 폴백
+      const { data: updatedRows } = await supabase
+        .from('user_activity')
+        .update({ last_page: finalPage || 'home', updated_at: nowIso })
+        .eq('user_name', finalName)
+        .select('user_name');
+      if (!updatedRows || updatedRows.length === 0) {
+        await supabase.from('user_activity').insert([
+          { user_name: finalName, last_page: finalPage || 'home', updated_at: nowIso }
+        ]);
+      }
+    }
+  } catch (_) {}
+};
+
+// 활동 로그 수집 엔진 (중복 방지 · 한글 페이지명 병기 · user_activity 안전 폴백)
 export const logUserAction = async (userName, page, actionType = 'view', detailText = '') => {
   if (!supabase) return;
 
-  let deviceId = localStorage.getItem('gt_device_fingerprint');
-  if (!deviceId) {
-    deviceId = 'dev_' + Math.random().toString(36).substring(2, 9);
-    localStorage.setItem('gt_device_fingerprint', deviceId);
+  let deviceId = '';
+  try {
+    deviceId = localStorage.getItem('gt_device_fingerprint') || '';
+    if (!deviceId) {
+      deviceId = 'dev_' + Math.random().toString(36).substring(2, 9);
+      localStorage.setItem('gt_device_fingerprint', deviceId);
+    }
+  } catch (_) {
+    deviceId = 'dev_anon';
   }
 
   let finalName = typeof userName === 'object' ? userName?.name : userName;
-  let finalPage = page;
+  let finalPage = String(page || 'home').trim() || 'home';
+  if (finalPage === 'login') return;
 
   if (!finalName) {
     try {
@@ -510,29 +618,46 @@ export const logUserAction = async (userName, page, actionType = 'view', detailT
       finalName = `게스트_${deviceId.slice(-4)}`;
     }
   }
+  finalName = String(finalName || '').trim();
+  if (!finalName) return;
 
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+
+  // 'heartbeat'는 발자취 로그(user_activity_log)를 어지럽히지 않고 온라인 상태(user_activity)만 갱신
+  if (actionType === 'heartbeat') {
+    await upsertUserActivitySafe(finalName, finalPage, nowIso);
+    return;
+  }
+
+  // 15초 이내 동일 사용자 + 동일 페이지 view 중복 삽입 차단 (초기 로드 2중 기록 원천 해결)
+  if ((actionType || 'view') === 'view') {
+    const dedupeKey = `${finalName}::${finalPage}`;
+    if (__lastViewLogMeta.key === dedupeKey && nowMs - __lastViewLogMeta.ts < 15000) {
+      await upsertUserActivitySafe(finalName, finalPage, nowIso);
+      return;
+    }
+    __lastViewLogMeta = { key: dedupeKey, ts: nowMs };
+  }
+
+  const koLabel = getReadablePageLabel(finalPage);
+  const formattedDetail = detailText
+    ? String(detailText).substring(0, 300)
+    : `${koLabel} (${finalPage}) 화면 열람`;
 
   try {
     await supabase.from('user_activity_log').insert([
       {
         user_name: finalName,
-        page_visited: finalPage || 'home',
+        page_visited: finalPage,
         action_type: actionType || 'view',
-        action_detail: detailText ? String(detailText).substring(0, 300) : `${finalPage || 'home'} 열람`,
+        action_detail: formattedDetail,
         created_at: nowIso
       }
     ]);
+  } catch (_) {}
 
-    await supabase.from('user_activity').upsert(
-      {
-        user_name: finalName,
-        last_page: finalPage || 'home',
-        updated_at: nowIso
-      },
-      { onConflict: 'user_name' }
-    );
-  } catch (e) {}
+  await upsertUserActivitySafe(finalName, finalPage, nowIso);
 };
 
 // =====================================================================
@@ -2650,10 +2775,11 @@ const AppMaintenanceNoticeOverlay = ({ supabase, authUser, isVaultAuthorized, is
   const targetName = '모하나';
   const ACTIVE_WINDOW_MS = 10 * 60 * 1000; // 10분 기준 (실시간 제어 센터와 동일)
 
+  const isSelfTarget = String(authUser?.name || '').trim().startsWith(targetName);
   const canMonitor = Boolean(
     supabase &&
     authUser?.name &&
-    authUser.name !== targetName &&
+    !isSelfTarget &&
     (isVaultAuthorized || authUser?.role === '운영자')
   );
 
@@ -2693,12 +2819,25 @@ const AppMaintenanceNoticeOverlay = ({ supabase, authUser, isVaultAuthorized, is
     const checkStatus = async () => {
       if (document.hidden) return;
       try {
-        const { data } = await supabase
-          .from('user_activity')
-          .select('updated_at')
-          .eq('user_name', targetName)
-          .maybeSingle();
-        if (alive) evaluateTimestamp(data?.updated_at);
+        // user_activity + user_activity_log 이중 교차 검증 (모하나 / 모하나(A) 등 접미사·공백 포함 감지)
+        const [actRes, logRes] = await Promise.all([
+          supabase
+            .from('user_activity')
+            .select('user_name, updated_at')
+            .ilike('user_name', `${targetName}%`)
+            .order('updated_at', { ascending: false })
+            .limit(1),
+          supabase
+            .from('user_activity_log')
+            .select('user_name, created_at')
+            .ilike('user_name', `${targetName}%`)
+            .order('created_at', { ascending: false })
+            .limit(1)
+        ]);
+        const ts1 = actRes?.data?.[0]?.updated_at ? new Date(actRes.data[0].updated_at).getTime() : 0;
+        const ts2 = logRes?.data?.[0]?.created_at ? new Date(logRes.data[0].created_at).getTime() : 0;
+        const latestMs = Math.max(Number.isFinite(ts1) ? ts1 : 0, Number.isFinite(ts2) ? ts2 : 0);
+        if (alive) evaluateTimestamp(latestMs > 0 ? new Date(latestMs).toISOString() : null);
       } catch (_) {}
     };
 
@@ -2712,18 +2851,31 @@ const AppMaintenanceNoticeOverlay = ({ supabase, authUser, isVaultAuthorized, is
     let rtCh = null;
     try {
       rtCh = supabase
-        .channel('sys_diag_health_monitor_v1')
+        .channel('sys_diag_health_monitor_v2')
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
-            table: 'user_activity',
-            filter: `user_name=eq.${targetName}`
+            table: 'user_activity'
           },
           (payload) => {
+            const uName = String(payload?.new?.user_name || '').trim();
             const nextTs = payload?.new?.updated_at;
-            if (alive && nextTs) evaluateTimestamp(nextTs);
+            if (alive && uName.startsWith(targetName) && nextTs) evaluateTimestamp(nextTs);
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'user_activity_log'
+          },
+          (payload) => {
+            const uName = String(payload?.new?.user_name || '').trim();
+            const nextTs = payload?.new?.created_at;
+            if (alive && uName.startsWith(targetName) && nextTs) evaluateTimestamp(nextTs);
           }
         )
         .subscribe();
@@ -2917,15 +3069,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             );
           }
 
-          const nowIso = new Date().toISOString();
-          await supabase.from('user_activity').upsert(
-            {
-              user_name: currentUserObj.name,
-              last_page: activeScreen || 'home',
-              updated_at: nowIso
-            },
-            { onConflict: 'user_name' }
-          );
+          // activeScreen 추적 전용 effect에서 최신 페이지와 함께 안전하게 upsert하므로 여기서 'home'으로 덮어쓰지 않음
         } catch (err) {}
       };
       fetchLatestUserData();
@@ -2935,15 +3079,67 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
   useAutoQRAttendance(authUser);
 
   const [globalDrawer, setGlobalDrawer] = useState({ isOpen: false, type: null });
-  const openGlobalDrawer = (type) => setGlobalDrawer({ isOpen: true, type });
+  const openGlobalDrawer = (type) => {
+    setGlobalDrawer({ isOpen: true, type });
+    const uName = typeof authUser === 'object' ? authUser?.name : authUser;
+    if (uName) {
+      const targetPage = type === 'prayerBox' ? 'prayer' : 'applyTracker';
+      logUserAction(uName, targetPage, 'view', `${getReadablePageLabel(targetPage)} 사이드시트 열람`);
+    }
+  };
   const closeGlobalDrawer = () => setGlobalDrawer({ isOpen: false, type: null });
 
+  const currentAuthName = typeof authUser === 'object' ? String(authUser?.name || '').trim() : String(authUser || '').trim();
+  const activeScreenRef = useRef(activeScreen);
+  useEffect(() => { activeScreenRef.current = activeScreen; }, [activeScreen]);
+
+  // 1) 페이지 전환 발자취 추적 (authUser 객체 재생성으로 인한 home 2중 기록 완전 차단 + 한글 페이지명 병기)
   useEffect(() => {
-    const currentName = typeof authUser === 'object' ? authUser?.name : authUser;
-    if (currentName) {
-      logUserAction(currentName, activeScreen, 'view', `${activeScreen} 화면 열람`);
-    }
-  }, [activeScreen, authUser]);
+    if (!currentAuthName || !activeScreen || activeScreen === 'login') return;
+    const koLabel = getReadablePageLabel(activeScreen);
+    logUserAction(currentAuthName, activeScreen, 'view', `${koLabel} (${activeScreen}) 화면 진입`);
+  }, [activeScreen, currentAuthName]);
+
+  // 2) 감사 다이어리 북 모달 오픈 추적 (home 위 오버레이라 activeScreen이 바뀌지 않던 누락 보완)
+  useEffect(() => {
+    if (!currentAuthName || !isThanksBookOpen) return;
+    logUserAction(currentAuthName, 'thanksDiaryBook', 'view', '감사 다이어리 북 열람');
+  }, [isThanksBookOpen, currentAuthName]);
+
+  // 3) 활성 사용자 2분 하트비트 + 모바일 백그라운드 복귀 추적 (장시간 체류 오프라인 오탐 방지)
+  useEffect(() => {
+    if (!currentAuthName) return undefined;
+    let lastHiddenAt = 0;
+
+    const sendHeartbeat = () => {
+      if (document.hidden) return;
+      const curPage = activeScreenRef.current || 'home';
+      if (curPage === 'login') return;
+      logUserAction(currentAuthName, curPage, 'heartbeat');
+    };
+
+    const hbTimer = setInterval(sendHeartbeat, 120000);
+    const onVisChange = () => {
+      if (document.hidden) {
+        lastHiddenAt = Date.now();
+      } else {
+        const curPage = activeScreenRef.current || 'home';
+        if (curPage === 'login') return;
+        const awayMs = lastHiddenAt > 0 ? Date.now() - lastHiddenAt : 0;
+        if (awayMs >= 180000) {
+          const koLabel = getReadablePageLabel(curPage);
+          logUserAction(currentAuthName, curPage, 'view', `${koLabel} (${curPage}) 재접속`);
+        } else {
+          logUserAction(currentAuthName, curPage, 'heartbeat');
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      clearInterval(hbTimer);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [currentAuthName]);
 
   const setIsDarkMode = toggleDarkMode;
   const setDailyData = (updater) => {
@@ -3737,7 +3933,9 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
         );
       
       case 'haesungPlatform':
-        return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
+        return <HaesungPlatform initialModule="overview" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} authUser={authUser} />;
+      case 'haesungActivity':
+        return <HaesungPlatform initialModule="activity" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} authUser={authUser} />;
       case 'haesungCurriculum':
         return (
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">하나바이블 공과 로딩 중...</div>}>
@@ -3749,11 +3947,11 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           </Suspense>
         );
       case 'haesungComms':
-        return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
+        return <HaesungPlatform initialModule="comms" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} authUser={authUser} />;
       case 'haesungArt':
-        return <HaesungPlatform initialModule="art" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
+        return <HaesungPlatform initialModule="art" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} authUser={authUser} />;
       case 'haesungOps':
-        return <HaesungPlatform initialModule="people" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} />;
+        return <HaesungPlatform initialModule="people" isDarkMode={isDarkMode} setActiveScreen={setActiveScreen} setIsSidebarOpen={setIsSidebarOpen} authUser={authUser} />;
 
       case 'sermonArchiveAdvanced':
         return (
@@ -3987,6 +4185,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             <HaesungParentReport
               standalone={false}
               isDarkMode={isDarkMode}
+              authUser={authUser}
               setIsSidebarOpen={setIsSidebarOpen}
               onBack={() => setActiveScreen('haesungPlatform')}
             />
@@ -4674,7 +4873,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'trainingCurriculum',
               'trainingSubPages',
               'QTArchiveDetail',
-              'haesungPlatform', 'haesungCurriculum', 'haesungComms', 'haesungOps', 'haesungArt',
+              'haesungPlatform', 'haesungActivity', 'haesungCurriculum', 'haesungComms', 'haesungOps', 'haesungArt',
               'interlinear_kids',
               'kindergartenAttendance',
               'directChannel',

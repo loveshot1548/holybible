@@ -16,7 +16,9 @@ import {
   Headphones,
   Keyboard,
   Loader2,
+  Maximize2,
   Menu,
+  Minimize2,
   Monitor,
   Moon,
   Pause,
@@ -500,6 +502,197 @@ function MasterBusStrip({ masterCfg, onUpdateMaster, isMuted, onToggleMute, leve
 // =====================================================================
 // 메인 컴포넌트: HaesungMusicStudio (Pro v4.0)
 // =====================================================================
+
+// =====================================================================
+// 10손가락 멀티터치 + 글리산도(드르르릉) + Y축 벨로시티 + 풀스크린 겸용 프로 건반
+// =====================================================================
+const PIANO_QUICK_VOICES = [
+  { id: 'basic', label: '기본 피아노' },
+  { id: 'grand', label: '그랜드' },
+  { id: 'felt', label: '펠트' },
+  { id: 'rhodes', label: '로즈 EP' },
+  { id: 'pipe_organ', label: '오르간' }
+];
+
+function ProTouchPianoKeyboard({
+  startOctave = 4,
+  octaveCount = 2,
+  selectedInst = 'piano',
+  pressedMidis = {},
+  smartArrangerOn = false,
+  playInCMode = false,
+  keyOffset = 0,
+  glissandoOn = true,
+  heightClass = 'h-44 sm:h-48',
+  theme,
+  onNoteOn,
+  onNoteOff
+}) {
+  const activePointersRef = useRef(new Map()); // pointerId -> midi
+
+  const keys = useMemo(() => {
+    const base = 12 * (startOctave + 1);
+    const blacks = new Set([1, 3, 6, 8, 10]);
+    const total = Math.max(1, octaveCount) * 12;
+    const list = [];
+    for (let i = 0; i < total; i++) {
+      const semi = i % 12;
+      const pcKey = Object.entries(PC_KEY_TO_SEMITONE).find(([, v]) => v === i)?.[0]?.toUpperCase() || '';
+      list.push({
+        midi: base + i,
+        name: NOTE_NAMES[semi],
+        octave: startOctave + Math.floor(i / 12),
+        isBlack: blacks.has(semi),
+        pcKey
+      });
+    }
+    return list;
+  }, [startOctave, octaveCount]);
+
+  // 옥타브·악기 변경 또는 탭 이탈 시 남은 포인터 정리 (걸린 음 0%)
+  const releaseAllPointers = useCallback(() => {
+    const entries = Array.from(activePointersRef.current.entries());
+    activePointersRef.current.clear();
+    entries.forEach(([, midi]) => {
+      onNoteOff?.(midi);
+    });
+  }, [onNoteOff]);
+
+  useEffect(() => {
+    window.addEventListener('blur', releaseAllPointers);
+    return () => {
+      window.removeEventListener('blur', releaseAllPointers);
+      releaseAllPointers();
+    };
+  }, [releaseAllPointers, startOctave, octaveCount, selectedInst]);
+
+  const resolveKeyFromPoint = (x, y) => {
+    if (typeof document === 'undefined') return null;
+    const el = document.elementFromPoint(x, y)?.closest?.('[data-piano-midi]');
+    if (!el) return null;
+    const midi = Number(el.getAttribute('data-piano-midi'));
+    if (!Number.isFinite(midi)) return null;
+    const rect = el.getBoundingClientRect();
+    const relY = Math.max(0, Math.min(1, (y - rect.top) / Math.max(1, rect.height)));
+    // 실제 피아노 건반 지렛대 원리: 아래쪽(끝부분) 터치할수록 세고 밝게, 위쪽일수록 여리게
+    const velocity = +(0.52 + relY * 0.46).toFixed(2);
+    return { midi, velocity };
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    const hit = resolveKeyFromPoint(e.clientX, e.clientY);
+    if (!hit) return;
+    activePointersRef.current.set(e.pointerId, hit.midi);
+    onNoteOn?.(hit.midi, hit.velocity);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!glissandoOn) return;
+    const prevMidi = activePointersRef.current.get(e.pointerId);
+    if (prevMidi === undefined) return;
+    e.preventDefault();
+    const hit = resolveKeyFromPoint(e.clientX, e.clientY);
+    if (!hit || hit.midi === prevMidi) return;
+
+    // 이전 건반에 다른 손가락이 남아있지 않을 때만 noteOff -> 매끄러운 드르르릉 글리산도!
+    activePointersRef.current.set(e.pointerId, hit.midi);
+    const prevStillHeld = Array.from(activePointersRef.current.values()).includes(prevMidi);
+    if (!prevStillHeld) onNoteOff?.(prevMidi);
+    onNoteOn?.(hit.midi, Math.max(0.46, +(hit.velocity * 0.92).toFixed(2)));
+  };
+
+  const handlePointerEnd = (e) => {
+    const prevMidi = activePointersRef.current.get(e.pointerId);
+    if (prevMidi === undefined) return;
+    activePointersRef.current.delete(e.pointerId);
+    const stillHeld = Array.from(activePointersRef.current.values()).includes(prevMidi);
+    if (!stillHeld) onNoteOff?.(prevMidi);
+  };
+
+  const whiteKeys = useMemo(() => keys.filter((k) => !k.isBlack), [keys]);
+
+  return (
+    <div
+      style={{ touchAction: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerEnd}
+      onPointerCancel={handlePointerEnd}
+      onContextMenu={(e) => e.preventDefault()}
+      className={`relative flex w-full ${heightClass} select-none rounded-xl overflow-hidden border border-black/45 shadow-inner`}
+    >
+      {whiteKeys.map((wk) => {
+        const pressed = Boolean(pressedMidis[wk.midi]);
+        return (
+          <div
+            key={wk.midi}
+            data-piano-midi={wk.midi}
+            style={
+              pressed
+                ? {
+                    background: `linear-gradient(180deg, ${theme.accentHex}dd 0%, ${theme.accentHex} 100%)`,
+                    color: '#FFFFFF',
+                    transform: 'translateY(2px)'
+                  }
+                : undefined
+            }
+            className={`flex-1 h-full border-r border-zinc-300/90 last:border-r-0 flex flex-col justify-end items-center pb-2 cursor-pointer transition-transform duration-75 ${
+              pressed ? 'shadow-inner' : 'bg-gradient-to-b from-[#FFFFFF] via-[#F9F9F6] to-[#EFEFEA] text-zinc-700'
+            }`}
+          >
+            {smartArrangerOn && selectedInst === 'piano' && (
+              <span className={`text-[9px] sm:text-[9.5px] font-mono font-black mb-0.5 pointer-events-none ${pressed ? 'text-white' : 'text-amber-600'}`}>
+                {formatChordName(mapMidiToDiatonicDegree(wk.midi, keyOffset, playInCMode), keyOffset)}
+              </span>
+            )}
+            {wk.pcKey && octaveCount <= 2 && (
+              <span className="hidden sm:inline text-[8.5px] font-mono opacity-50 pointer-events-none">{wk.pcKey}</span>
+            )}
+            <span className={`text-[9.5px] sm:text-[10.5px] font-mono font-bold pointer-events-none ${wk.name === 'C' ? 'font-black' : 'opacity-80'}`}>
+              {wk.name}{wk.name === 'C' ? wk.octave : ''}
+            </span>
+          </div>
+        );
+      })}
+
+      {/* 검은 건반 레이어 (터치 히트 영역 최적화 · 멀티터치 + 글리산도 완벽 대응) */}
+      <div className="absolute inset-x-0 top-0 h-[58%] pointer-events-none flex">
+        {whiteKeys.map((wk, wIdx) => {
+          const nextKey = keys.find((k) => k.midi === wk.midi + 1 && k.isBlack);
+          return (
+            <div key={`slot_${wIdx}`} className="flex-1 relative">
+              {nextKey && (
+                <div
+                  data-piano-midi={nextKey.midi}
+                  style={
+                    pressedMidis[nextKey.midi]
+                      ? {
+                          background: `linear-gradient(180deg, ${theme.accentHex} 0%, #B45309 100%)`,
+                          transform: 'translateY(2px)'
+                        }
+                      : undefined
+                  }
+                  className={`pointer-events-auto absolute right-[-34%] top-0 w-[68%] h-full rounded-b-[6px] border border-black z-10 flex flex-col justify-end items-center pb-1.5 cursor-pointer shadow-lg transition-transform duration-75 ${
+                    pressedMidis[nextKey.midi]
+                      ? 'text-white'
+                      : 'bg-gradient-to-b from-[#2A2D36] via-[#17191E] to-[#0D0E12] text-zinc-400'
+                  }`}
+                >
+                  {nextKey.pcKey && octaveCount <= 2 && (
+                    <span className="hidden sm:inline text-[8px] font-mono pointer-events-none">{nextKey.pcKey}</span>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const engineRef = useRef(null);
   if (!engineRef.current) {
@@ -563,9 +756,16 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const [pressedMidis, setPressedMidis] = useState({});
   const [hitDrums, setHitDrums] = useState({});
   const [midiStatus, setMidiStatus] = useState('');
-  // v6.0 스마트 어레인저 (피아노 1건반 자동 합주 · Play-in-C · 밴드 조합 · 라이브 섹션 · 가이드 큐)
-  const [smartArrangerOn, setSmartArrangerOn] = useState(true);
-  const [playInCMode, setPlayInCMode] = useState(true);
+  // v7.0 프로 터치 피아노 & 스마트 어레인저 (자유 다중화음 피아노 기본 · 글리산도 · 서스테인 페달 · 풀스크린 양손 연주)
+  const [smartArrangerOn, setSmartArrangerOn] = useState(false);
+  const [playInCMode, setPlayInCMode] = useState(false);
+  const [sustainPedalOn, setSustainPedalOn] = useState(true);
+  const [momentHoldPedal, setMomentHoldPedal] = useState(false);
+  const [glissandoOn, setGlissandoOn] = useState(true);
+  const [pianoFullscreen, setPianoFullscreen] = useState(false);
+  const [pianoFsOctaves, setPianoFsOctaves] = useState(() => (typeof window !== 'undefined' && window.innerWidth >= 740 ? 3 : 2));
+  const [pianoOsFs, setPianoOsFs] = useState(false);
+  const pianoFsWrapRef = useRef(null);
   const [activeComboId, setActiveComboId] = useState('modern_band');
   const [activeSectionId, setActiveSectionId] = useState('chorus');
   const [guideCueOn, setGuideCueOn] = useState(false);
@@ -731,10 +931,18 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   }, []);
 
   useEffect(() => {
-    const onFs = () => setVjFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => {
+      const el = document.fullscreenElement;
+      setVjFullscreen(Boolean(el && el === vjStageWrapRef.current));
+      setPianoOsFs(Boolean(el && el === pianoFsWrapRef.current));
+    };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
+
+  useEffect(() => {
+    engineRef.current?.setSustainPedal?.(sustainPedalOn || momentHoldPedal);
+  }, [sustainPedalOn, momentHoldPedal]);
 
   // 독립 정밀 메트로놈 엔진 (재생 중이 아닐 때도 단독 연습 · 합주 클릭으로 100% 동작)
   const metroCfgRef = useRef({ bpm, metronomeCfg, isPlaying });
@@ -838,7 +1046,8 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     notify('4카운트 예비박 후 풀밴드 반주를 시작합니다.');
   }, [bpm, guideCueOn, metronomeCfg, notify]);
 
-  const playLiveNote = useCallback(
+  // 진짜 피아노 실시간 Note-On (멀티터치 다중 화음 · 글리산도 · 서스테인 · 벨로시티)
+  const noteOnLive = useCallback(
     (midi, velocity = 0.84, instOverride = null) => {
       ensureSamplesBooted();
       const targetInst = instOverride || selectedInst;
@@ -850,7 +1059,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
         const laneId = DRUM_LANES[Math.abs(midi) % DRUM_LANES.length].id;
         engine.triggerDrum(laneId, null, velocity, null, true);
         setHitDrums((p) => ({ ...p, [laneId]: true }));
-        setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 140);
+        setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 120);
         return;
       }
 
@@ -868,17 +1077,43 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
           setTimeout(() => setLiveChordOverride((cur) => (cur === deg ? '' : cur)), (60 / bpm) * 4000);
         }
         setPressedMidis((p) => ({ ...p, [midi]: true }));
-        setTimeout(() => setPressedMidis((p) => ({ ...p, [midi]: false })), 280);
         return;
       }
 
       const transposeShift = playInCMode && !instOverride && targetInst === 'piano' ? keyOffset : 0;
       const playMidi = (targetInst === 'bass' && midi >= 48 ? midi - 12 : midi) + transposeShift;
-      engine.triggerInstrumentNote(targetInst, playMidi, null, targetInst === 'synth' ? 1.2 : 1.0, velocity, null, true);
+      engine.noteOn(targetInst, playMidi, velocity, true);
       setPressedMidis((p) => ({ ...p, [midi]: true }));
-      setTimeout(() => setPressedMidis((p) => ({ ...p, [midi]: false })), 240);
     },
     [ensureSamplesBooted, selectedInst, tracks, isMuted, masterCfg.volume, bpm, smartArrangerOn, keyOffset, playInCMode, isPlaying]
+  );
+
+  // 건반에서 손 뗄 때 (Note-Off)
+  const noteOffLive = useCallback(
+    (midi, instOverride = null) => {
+      const targetInst = instOverride || selectedInst;
+      const transposeShift = playInCMode && !instOverride && targetInst === 'piano' ? keyOffset : 0;
+      const playMidi = (targetInst === 'bass' && midi >= 48 ? midi - 12 : midi) + transposeShift;
+      if (!smartArrangerOn || targetInst !== 'piano' || instOverride) {
+        engineRef.current?.noteOff(targetInst, playMidi);
+      }
+      setPressedMidis((p) => {
+        if (!p[midi]) return p;
+        const next = { ...p };
+        delete next[midi];
+        return next;
+      });
+    },
+    [selectedInst, playInCMode, keyOffset, smartArrangerOn]
+  );
+
+  // 기타 지판·단발성 호환 래퍼
+  const playLiveNote = useCallback(
+    (midi, velocity = 0.84, instOverride = null) => {
+      noteOnLive(midi, velocity, instOverride);
+      setTimeout(() => noteOffLive(midi, instOverride), 360);
+    },
+    [noteOnLive, noteOffLive]
   );
 
   const playLiveDrumPad = useCallback(
@@ -889,7 +1124,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
       engine.triggerDrum(laneId, null, velocity, null, true);
       setHitDrums((p) => ({ ...p, [laneId]: true }));
-      setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 140);
+      setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 120);
       if (laneId === 'kick' && vjAutoFlashKick) setVjFlashNonce((n) => n + 1);
     },
     [ensureSamplesBooted, tracks, isMuted, masterCfg.volume, bpm, vjAutoFlashKick]
@@ -928,22 +1163,58 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     [ensureSamplesBooted, tracks, isMuted, masterCfg.volume, bpm, keyOffset, isPlaying]
   );
 
+  // PC 키보드 실시간 Note-On / Note-Off + Shift 순간 서스테인 페달
+  const pcHeldMidisRef = useRef(new Map());
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.repeat) return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Shift') {
+        setMomentHoldPedal(true);
+        return;
+      }
+      if (e.key === 'Escape' && pianoFullscreen) {
+        setPianoFullscreen(false);
+        return;
+      }
       if (e.key === ' ') { e.preventDefault(); setIsPlaying((v) => !v); return; }
-      if (studioMode !== 'pro') return;
+      if (studioMode !== 'pro' && !pianoFullscreen) return;
       const drumIdx = Number(e.key) - 1;
-      if (drumIdx >= 0 && drumIdx < DRUM_LANES.length) { playLiveDrumPad(DRUM_LANES[drumIdx].id); return; }
-      const semi = PC_KEY_TO_SEMITONE[e.key.toLowerCase()];
-      if (typeof semi === 'number') playLiveNote(12 * (keyboardOctave + 1) + semi, 0.84);
+      if (!pianoFullscreen && drumIdx >= 0 && drumIdx < DRUM_LANES.length) {
+        playLiveDrumPad(DRUM_LANES[drumIdx].id);
+        return;
+      }
+      const k = e.key.toLowerCase();
+      const semi = PC_KEY_TO_SEMITONE[k];
+      if (typeof semi === 'number') {
+        const baseOct = pianoFullscreen && pianoFsOctaves === 3 ? Math.max(2, keyboardOctave - 1) : keyboardOctave;
+        const midi = 12 * (baseOct + 1) + semi;
+        pcHeldMidisRef.current.set(k, midi);
+        noteOnLive(midi, 0.86);
+      }
+    };
+    const onKeyUp = (e) => {
+      if (e.key === 'Shift') {
+        setMomentHoldPedal(false);
+        return;
+      }
+      const k = e.key.toLowerCase();
+      const heldMidi = pcHeldMidisRef.current.get(k);
+      if (typeof heldMidi === 'number') {
+        pcHeldMidisRef.current.delete(k);
+        noteOffLive(heldMidi);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [studioMode, keyboardOctave, playLiveNote, playLiveDrumPad]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [studioMode, pianoFullscreen, pianoFsOctaves, keyboardOctave, noteOnLive, noteOffLive, playLiveDrumPad]);
 
+  // Web MIDI (하드웨어 건반 Note-On / Note-Off / CC64 서스테인 페달 완벽 지원)
   useEffect(() => {
     if (typeof navigator === 'undefined' || typeof navigator.requestMIDIAccess !== 'function') return undefined;
     let accessObj = null;
@@ -955,7 +1226,14 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
           names.push(inp.name || 'MIDI');
           inp.onmidimessage = (msg) => {
             const [status, data1, data2] = msg.data || [];
-            if ((status & 0xf0) === 0x90 && data2 > 0) playLiveNote(data1, Math.max(0.2, data2 / 127));
+            const cmd = status & 0xf0;
+            if (cmd === 0x90 && data2 > 0) {
+              noteOnLive(data1, Math.max(0.2, data2 / 127));
+            } else if (cmd === 0x80 || (cmd === 0x90 && data2 === 0)) {
+              noteOffLive(data1);
+            } else if (cmd === 0xb0 && data1 === 64) {
+              setMomentHoldPedal(data2 >= 64);
+            }
           };
         });
         setMidiStatus(names[0] || '');
@@ -964,7 +1242,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       access.onstatechange = bindInputs;
     }).catch(() => {});
     return () => { if (accessObj) accessObj.onstatechange = null; };
-  }, [playLiveNote]);
+  }, [noteOnLive, noteOffLive]);
 
   const applyPreset = (preset) => {
     setActivePresetId(preset.id);
@@ -1089,17 +1367,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const activeInstMeta = INSTRUMENT_META.find((m) => m.id === selectedInst) || INSTRUMENT_META[0];
   const activeTrackCfg = tracks[selectedInst] || tracks.piano;
 
-  const keyboardKeys = useMemo(() => {
-    const base = 12 * (keyboardOctave + 1);
-    const blacks = new Set([1, 3, 6, 8, 10]);
-    const list = [];
-    for (let i = 0; i < 24; i++) {
-      const semi = i % 12;
-      const pcKey = Object.entries(PC_KEY_TO_SEMITONE).find(([, v]) => v === i)?.[0]?.toUpperCase() || '';
-      list.push({ midi: base + i, name: NOTE_NAMES[semi], octave: keyboardOctave + Math.floor(i / 12), isBlack: blacks.has(semi), pcKey });
-    }
-    return list;
-  }, [keyboardOctave]);
+
 
   const toggleVjFullscreen = () => {
     const el = vjStageWrapRef.current;
@@ -1419,8 +1687,9 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                       <button
                         key={deg}
                         type="button"
-                        onMouseDown={() => triggerOneTapChord(deg)}
-                        className={`h-13 py-2 rounded-xl border flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-all ${
+                        style={{ touchAction: 'none' }}
+                        onPointerDown={(e) => { e.preventDefault(); triggerOneTapChord(deg); }}
+                        className={`h-13 py-2 rounded-xl border flex flex-col items-center justify-center cursor-pointer active:scale-95 transition-all select-none ${
                           isCur ? th.btnAccent : th.btnNeutral
                         }`}
                       >
@@ -1717,6 +1986,14 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                           <button type="button" onClick={() => setKeyboardOctave((o) => Math.max(2, o - 1))} className={`h-6 px-2 rounded border font-bold cursor-pointer ${th.btnNeutral}`}>OCT -</button>
                           <span className={`font-black ${th.accentText}`}>C{keyboardOctave}–B{keyboardOctave + 1}</span>
                           <button type="button" onClick={() => setKeyboardOctave((o) => Math.min(6, o + 1))} className={`h-6 px-2 rounded border font-bold cursor-pointer ${th.btnNeutral}`}>OCT +</button>
+                          <button
+                            type="button"
+                            onClick={() => setPianoFullscreen(true)}
+                            className={`h-6 px-2.5 rounded border font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${th.btnAccent}`}
+                            title="태블릿·폰 가로모드 양손 3옥타브 풀스크린 피아노 열기"
+                          >
+                            <Maximize2 className="w-3 h-3" /> 풀스크린 건반
+                          </button>
                         </>
                       )}
                     </div>
@@ -1728,7 +2005,8 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                         <button
                           key={lane.id}
                           type="button"
-                          onMouseDown={() => playLiveDrumPad(lane.id)}
+                          style={{ touchAction: 'none' }}
+                          onPointerDown={(e) => { e.preventDefault(); playLiveDrumPad(lane.id); }}
                           className={`h-20 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all select-none ${hitDrums[lane.id] ? th.btnAccent : th.btnNeutral}`}
                         >
                           <span className="text-[12px] font-mono font-black">{lane.label}</span>
@@ -1752,47 +2030,90 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                       }}
                     />
                   ) : (
-                    <div className="overflow-x-auto pb-1">
-                      <div className="relative flex min-w-[540px] h-36 select-none rounded-lg overflow-hidden border border-black/30">
-                        {keyboardKeys.filter((k) => !k.isBlack).map((wk) => {
-                          const pressed = pressedMidis[wk.midi];
-                          return (
-                            <button
-                              key={wk.midi}
-                              type="button"
-                              onMouseDown={() => playLiveNote(wk.midi)}
-                              style={pressed ? { backgroundColor: th.accentHex, color: '#FFFFFF' } : undefined}
-                              className={`flex-1 h-full border-r border-zinc-300 last:border-r-0 flex flex-col justify-end items-center pb-2 cursor-pointer transition-colors ${pressed ? '' : 'bg-[#F8F8F5] hover:bg-white text-zinc-700'}`}
-                            >
-                              {smartArrangerOn && selectedInst === 'piano' && (
-                                <span className="text-[9.5px] font-mono font-black text-amber-600 mb-0.5">
-                                  {formatChordName(mapMidiToDiatonicDegree(wk.midi, keyOffset, playInCMode), keyOffset)}
-                                </span>
-                              )}
-                              {wk.pcKey && <span className="text-[8.5px] font-mono opacity-55">{wk.pcKey}</span>}
-                              <span className="text-[10px] font-mono font-bold">{wk.name}{wk.name === 'C' ? wk.octave : ''}</span>
-                            </button>
-                          );
-                        })}
-                        <div className="absolute inset-x-0 top-0 h-[58%] pointer-events-none flex">
-                          {keyboardKeys.filter((k) => !k.isBlack).map((wk, wIdx) => {
-                            const nextKey = keyboardKeys.find((k) => k.midi === wk.midi + 1 && k.isBlack);
-                            return (
-                              <div key={`slot_${wIdx}`} className="flex-1 relative">
-                                {nextKey && (
-                                  <button
-                                    type="button"
-                                    onMouseDown={(e) => { e.stopPropagation(); playLiveNote(nextKey.midi); }}
-                                    style={pressedMidis[nextKey.midi] ? { backgroundColor: th.accentHex } : undefined}
-                                    className={`pointer-events-auto absolute right-[-33%] top-0 w-[66%] h-full rounded-b-[5px] border border-black z-10 flex flex-col justify-end items-center pb-1.5 cursor-pointer shadow-md ${pressedMidis[nextKey.midi] ? 'text-white' : 'bg-[#17181C] hover:bg-[#24262C] text-zinc-400'}`}
-                                  >
-                                    {nextKey.pcKey && <span className="text-[8px] font-mono">{nextKey.pcKey}</span>}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
+                    <div className="space-y-2">
+                      {/* 기본 피아노 즉시 선택 · 글리산도 · 서스테인 페달 퀵 바 */}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        {selectedInst === 'piano' ? (
+                          <div className="flex items-center gap-1 flex-wrap">
+                            {PIANO_QUICK_VOICES.map((pv) => (
+                              <button
+                                key={pv.id}
+                                type="button"
+                                onClick={() => updateTrack('piano', { variant: pv.id })}
+                                className={`h-6 px-2 rounded-md border text-[10px] font-bold cursor-pointer whitespace-nowrap ${
+                                  tracks.piano?.variant === pv.id ? th.btnAccent : th.btnNeutral
+                                }`}
+                              >
+                                {pv.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className={`text-[10px] font-mono ${th.textMuted}`}>
+                            10손가락 멀티터치 · 슬라이드 글리산도 지원
+                          </span>
+                        )}
+
+                        <div className="flex items-center gap-1.5 flex-wrap ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => setGlissandoOn((v) => !v)}
+                            className={`h-6 px-2 rounded-md border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                              glissandoOn ? 'bg-sky-500/20 border-sky-400/50 text-sky-400' : th.btnNeutral
+                            }`}
+                            title="손가락을 건반 위로 밀어서 드르르릉 연주"
+                          >
+                            글리산도 {glissandoOn ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSustainPedalOn((v) => !v)}
+                            className={`h-6 px-2 rounded-md border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                              sustainPedalOn ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400' : th.btnNeutral
+                            }`}
+                            title="피아노 댐퍼(서스테인) 페달 유지"
+                          >
+                            서스테인 {sustainPedalOn ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            style={{ touchAction: 'none' }}
+                            onPointerDown={(e) => { e.preventDefault(); setMomentHoldPedal(true); }}
+                            onPointerUp={() => setMomentHoldPedal(false)}
+                            onPointerLeave={() => setMomentHoldPedal(false)}
+                            onPointerCancel={() => setMomentHoldPedal(false)}
+                            className={`h-6 px-2 rounded-md border text-[10px] font-mono font-black cursor-pointer select-none whitespace-nowrap ${
+                              momentHoldPedal ? th.btnAccent : th.btnNeutral
+                            }`}
+                            title="누르는 동안만 서스테인 페달 작동 (PC: Shift)"
+                          >
+                            HOLD 페달
+                          </button>
                         </div>
+                      </div>
+
+                      <ProTouchPianoKeyboard
+                        startOctave={keyboardOctave}
+                        octaveCount={2}
+                        selectedInst={selectedInst}
+                        pressedMidis={pressedMidis}
+                        smartArrangerOn={smartArrangerOn}
+                        playInCMode={playInCMode}
+                        keyOffset={keyOffset}
+                        glissandoOn={glissandoOn}
+                        heightClass="h-44 sm:h-48"
+                        theme={th}
+                        onNoteOn={(m, vel) => noteOnLive(m, vel)}
+                        onNoteOff={(m) => noteOffLive(m)}
+                      />
+
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                        <span className={th.textMuted}>
+                          {Object.keys(pressedMidis).length > 0
+                            ? `연주중: ${Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')}`
+                            : '멀티터치 화음 · 슬라이드 글리산도(드르르릉) · 아래쪽 터치 시 강하게 발음'}
+                        </span>
+                        <span className={th.textFaint}>64-VOICE POLY</span>
                       </div>
                     </div>
                   )}
@@ -1818,7 +2139,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                     <div className="min-w-[540px] space-y-1">
                       {DRUM_LANES.map((lane) => (
                         <div key={lane.id} className="flex items-center gap-1.5">
-                          <button type="button" onMouseDown={() => playLiveDrumPad(lane.id)} className={`w-15 h-6 px-1.5 rounded border text-[9.5px] font-mono font-bold text-left truncate shrink-0 cursor-pointer ${th.btnNeutral}`}>
+                          <button type="button" style={{ touchAction: 'none' }} onPointerDown={(e) => { e.preventDefault(); playLiveDrumPad(lane.id); }} className={`w-15 h-6 px-1.5 rounded border text-[9.5px] font-mono font-bold text-left truncate shrink-0 cursor-pointer select-none ${th.btnNeutral}`}>
                             {lane.label}
                           </button>
                           <div className="flex-1 grid gap-1" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
@@ -2147,6 +2468,204 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* ===================================================================== */}
+      {/* 5. 태블릿 · 폰 가로모드 양손 3옥타브 풀스크린 프로 피아노 스테이지 */}
+      {/* ===================================================================== */}
+      {pianoFullscreen && (
+        <div
+          ref={pianoFsWrapRef}
+          style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
+          className={`fixed inset-0 z-[360] flex flex-col overflow-hidden select-none ${th.rootBg}`}
+        >
+          {/* 상단 라이브 연주 툴바 */}
+          <header className={`shrink-0 border-b px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${th.headerBg}`}>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.releaseAllLiveVoices?.();
+                  setPianoFullscreen(false);
+                  if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+                }}
+                className={`h-8 px-2.5 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+              >
+                <Minimize2 className="w-3.5 h-3.5" /> 닫기
+              </button>
+
+              {/* 음색 원터치 스위처 */}
+              <div className="flex items-center gap-1 overflow-x-auto no-sb">
+                {PIANO_QUICK_VOICES.map((pv) => (
+                  <button
+                    key={pv.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedInst('piano');
+                      updateTrack('piano', { variant: pv.id });
+                    }}
+                    className={`h-7 px-2.5 rounded-md border text-[10.5px] font-black cursor-pointer whitespace-nowrap ${
+                      selectedInst === 'piano' && tracks.piano?.variant === pv.id ? th.btnAccent : th.btnNeutral
+                    }`}
+                  >
+                    {pv.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setSelectedInst('synth')}
+                  className={`h-7 px-2.5 rounded-md border text-[10.5px] font-bold cursor-pointer whitespace-nowrap ${
+                    selectedInst === 'synth' ? th.btnAccent : th.btnNeutral
+                  }`}
+                >
+                  워십패드
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* 2옥타브 / 3옥타브(양손) 전환 */}
+              <div className={`inline-flex p-0.5 rounded-lg border text-[10px] font-mono font-bold ${th.subPanelBg}`}>
+                <button
+                  type="button"
+                  onClick={() => setPianoFsOctaves(2)}
+                  className={`h-6 px-2 rounded cursor-pointer ${pianoFsOctaves === 2 ? th.btnAccent : th.textMuted}`}
+                >
+                  2옥타브
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPianoFsOctaves(3)}
+                  className={`h-6 px-2 rounded cursor-pointer ${pianoFsOctaves === 3 ? th.btnAccent : th.textMuted}`}
+                >
+                  3옥타브(양손)
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setKeyboardOctave((o) => Math.max(2, o - 1))}
+                className={`h-7 px-2 rounded-md border text-[10.5px] font-mono font-bold cursor-pointer ${th.btnNeutral}`}
+              >
+                OCT -
+              </button>
+              <span className={`text-[10.5px] font-mono font-black ${th.accentText}`}>
+                C{pianoFsOctaves === 3 ? Math.max(2, keyboardOctave - 1) : keyboardOctave}–B{(pianoFsOctaves === 3 ? Math.max(2, keyboardOctave - 1) : keyboardOctave) + pianoFsOctaves - 1}
+              </span>
+              <button
+                type="button"
+                onClick={() => setKeyboardOctave((o) => Math.min(5, o + 1))}
+                className={`h-7 px-2 rounded-md border text-[10.5px] font-mono font-bold cursor-pointer ${th.btnNeutral}`}
+              >
+                OCT +
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setGlissandoOn((v) => !v)}
+                className={`h-7 px-2 rounded-md border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                  glissandoOn ? 'bg-sky-500/20 border-sky-400/50 text-sky-400' : th.btnNeutral
+                }`}
+              >
+                글리산도 {glissandoOn ? 'ON' : 'OFF'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSustainPedalOn((v) => !v)}
+                className={`h-7 px-2 rounded-md border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                  sustainPedalOn ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400' : th.btnNeutral
+                }`}
+              >
+                서스테인 {sustainPedalOn ? 'ON' : 'OFF'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSmartArrangerOn((v) => !v)}
+                className={`h-7 px-2 rounded-md border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                  smartArrangerOn ? th.btnAccent : th.btnNeutral
+                }`}
+              >
+                1-FINGER {smartArrangerOn ? 'ON' : 'OFF'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsPlaying((v) => !v)}
+                className={`h-7 px-2.5 rounded-md border text-[10.5px] font-mono font-black inline-flex items-center gap-1 cursor-pointer ${
+                  isPlaying ? 'bg-[#EF4444] border-[#DC2626] text-white' : 'bg-[#22C55E] border-[#16A34A] text-black'
+                }`}
+              >
+                {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3 fill-current" />}
+                <span>{isPlaying ? 'STOP' : 'PLAY'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const el = pianoFsWrapRef.current;
+                  if (!el) return;
+                  if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+                  else document.exitFullscreen?.().catch(() => {});
+                }}
+                className={`h-7 px-2 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}
+              >
+                <Maximize2 className="w-3 h-3" />
+                <span className="hidden sm:inline">{pianoOsFs ? '축소' : 'OS 전체화면'}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* 풀스크린 건반 메인 영역 */}
+          <div className="flex-1 min-h-0 p-2 sm:p-3 flex flex-col gap-2">
+            <div className="flex-1 min-h-0">
+              <ProTouchPianoKeyboard
+                startOctave={pianoFsOctaves === 3 ? Math.max(2, keyboardOctave - 1) : keyboardOctave}
+                octaveCount={pianoFsOctaves}
+                selectedInst={selectedInst}
+                pressedMidis={pressedMidis}
+                smartArrangerOn={smartArrangerOn}
+                playInCMode={playInCMode}
+                keyOffset={keyOffset}
+                glissandoOn={glissandoOn}
+                heightClass="h-full"
+                theme={th}
+                onNoteOn={(m, vel) => noteOnLive(m, vel)}
+                onNoteOff={(m) => noteOffLive(m)}
+              />
+            </div>
+
+            {/* 하단 서스테인 댐퍼 페달 & 실시간 화음 텔레메트리 */}
+            <div className="shrink-0 flex items-center justify-between gap-2 pb-[env(safe-area-inset-bottom)]">
+              <div className={`px-3 h-11 rounded-xl border flex items-center gap-2 min-w-0 flex-1 ${th.oledBg}`}>
+                <span className={`text-[10px] font-mono font-black shrink-0 ${th.accentText}`}>LIVE</span>
+                <span className="text-[12px] font-mono font-bold truncate">
+                  {Object.keys(pressedMidis).length > 0
+                    ? Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')
+                    : `Key ${NOTE_NAMES[keyOffset]} · 10손가락 멀티터치 & 드르르릉 글리산도 대기중`}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                style={{ touchAction: 'none' }}
+                onPointerDown={(e) => { e.preventDefault(); setMomentHoldPedal(true); }}
+                onPointerUp={() => setMomentHoldPedal(false)}
+                onPointerLeave={() => setMomentHoldPedal(false)}
+                onPointerCancel={() => setMomentHoldPedal(false)}
+                className={`h-11 px-5 sm:px-8 rounded-xl border text-[12px] font-mono font-black cursor-pointer select-none shrink-0 transition-all ${
+                  momentHoldPedal || sustainPedalOn
+                    ? 'bg-emerald-500 border-emerald-400 text-black shadow-lg'
+                    : th.btnNeutral
+                }`}
+              >
+                SUSTAIN PEDAL {momentHoldPedal ? '(HOLDING)' : sustainPedalOn ? '(ON)' : '(누르고 유지)'}
+              </button>
             </div>
           </div>
         </div>

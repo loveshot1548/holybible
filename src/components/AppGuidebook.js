@@ -1,5 +1,8 @@
 // src/components/AppGuidebook.js
-// 해성교회 · 좋은나무교회 상용 SaaS급 통합 가이드북 & 초기 세팅 센터 (22대 챕터 · 예배 자막·송출 Pro v10.5 · 뮤직·VJ 스튜디오 Pro v5 · 로컬 폴더/PPTX/4K 초기 세팅 · 실시간 통합 검색 · 이모지 0개)
+// 해성교회 · 좋은나무교회 통합 실전 가이드북 & 초기 세팅 센터 (25대 챕터)
+// - 초기 세팅 & PC 폴더 1클릭 생성 · 주간 활동앨범 & PC 동기화 · 예배 자막·송출 Pro v10.5
+// - 뮤직·VJ 스튜디오 Pro v5 · 목회자 설교 서재(암호화 금고) · 모바일 초청장 OS v7
+// - 주보 스튜디오 완전 자동화 · 학부모 알림장 Pro (4중 자동채움 · 2트랙 발송) · 해성유치부 포탈 7대 메뉴
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ArrowLeft,
@@ -12,6 +15,8 @@ import {
   Compass,
   FileText,
   Film,
+  FolderCheck,
+  FolderOpen,
   FolderUp,
   Globe,
   GraduationCap,
@@ -21,6 +26,7 @@ import {
   LayoutGrid,
   Lightbulb,
   ListChecks,
+  Lock,
   Menu,
   MessageSquare,
   Mic,
@@ -36,7 +42,6 @@ import {
   Users,
   Volume2,
   VolumeX,
-  Wand2,
   X,
   KeyRound,
   Database,
@@ -53,27 +58,32 @@ import {
   Music,
   Copy,
   HardDrive,
+  HardDriveDownload,
   Scissors,
   Headphones,
-  Terminal
+  Terminal,
+  Wrench
 } from 'lucide-react';
 
 // =====================================================================
-// 1. 가이드북 대메뉴(카테고리) & 16대 챕터 마스터 데이터 (이모지 0개 · 기존 15대 챕터 100% 보존 + 주보 스튜디오 신규)
+// 1. 가이드북 대메뉴(카테고리) & 25대 챕터 마스터 데이터
 // =====================================================================
 const GUIDE_GROUPS = [
   {
     id: 'haesung',
-    title: '해성교회 · 송출 · 뮤직 · 포탈',
-    subtitle: '송출 초기세팅 · 뮤직 · 포탈 · 알림장 · 주보',
+    title: '해성교회 · 초기세팅 · 앨범 · 송출',
+    subtitle: '폴더생성 · 앨범동기화 · 자막 · 뮤직 · 설교서재',
     tabIds: [
+      'quickSetupGuide',
+      'weeklyActivityGuide',
       'worshipLiveGuide',
       'musicStudioGuide',
-      'haesungPortalGuide',
-      'parentReportGuide',
+      'pastorSermonVaultGuide',
       'christmasInviteGuide',
-      'haesungLoungeGuide',
       'juboStudioGuide',
+      'parentReportGuide',
+      'haesungPortalGuide',
+      'haesungLoungeGuide',
       'haesungEcosystemGuide'
     ]
   },
@@ -99,79 +109,174 @@ const GUIDE_GROUPS = [
 
 const GUIDE_TABS = [
   {
-    id: 'haesungPortalGuide',
+    id: 'quickSetupGuide',
     groupId: 'haesung',
-    shortLabel: '해성유치부 포탈',
-    label: '해성유치부 통합 운영 포탈 — 6대 통합 메뉴 · 실시간 관제 · 행사 칸반 완벽 매뉴얼',
-    badge: 'PORTAL · 6-IN-1',
-    icon: Cpu,
+    shortLabel: '초기 세팅 · PC 폴더',
+    label: '처음 시작 3분 초기 세팅 — 필수 요건 · PC 폴더 1줄 생성 · 오프라인 음원/배경 · 무료 API',
+    badge: 'START HERE · SETUP',
+    icon: Wrench,
     isFeatured: true,
     targetScreen: 'haesungPlatform',
     targetBtnLabel: '해성유치부 포탈 열기',
-    keywords: ['포탈', '해성유치부 포탈', '통합 관제', '하나바이블 공과', '교사STT', '알림장', 'QR 허브', '시각자료', '작화', '교사', '직분', '달란트', '연간 행사', '칸반', 'Ctrl+K', '백업'],
-    easySummary: '흩어져 있던 공과·교사STT·학부모 알림장·QR 허브·시각자료 작화·교사/달란트·연간 행사 관리를 단 하나의 통합 화면에 모은 부서 운영 컨트롤타워입니다. 각 탭의 역할과 처음 맡은 선생님도 바로 따라 할 수 있는 실전 조작 순서를 안내합니다.',
-    ttsScript: '해성유치부 통합 운영 포탈 가이드입니다. 통합 관제 화면에서 출석률과 달란트, 헌금 추이를 한눈에 보고, 하나바이블 공과와 시각자료 작화를 주보와 송출창으로 바로 보낼 수 있습니다. 교사 음성 요약과 학부모 알림장 카드, 연간 행사 칸반 보드까지 포탈 한 곳에서 모두 처리하세요.',
+    keywords: ['초기 세팅', '폴더 생성', 'PowerShell', '요건', '준비물', 'Chrome', 'Edge', '해성예배미디어', '해성유치부_활동앨범', 'API', 'SQL', 'Supabase', '오프라인'],
+    easySummary: '복잡한 설명 없이 "무엇이 필요하고, PC에 어떤 폴더를 만들어야 하는지" 딱 한 페이지로 모았습니다. 아래 PowerShell 1줄만 복사해 실행하면 예배 자막용 폴더와 주간 활동앨범 백업 폴더가 한 번에 만들어집니다.',
+    ttsScript: '처음 시작 3분 초기 세팅 가이드입니다. 피씨 폴더 연결과 앨범 자동 백업은 피씨용 크롬이나 엣지 브라우저를 권장합니다. 화면의 파워쉘 명령어 한 줄만 복사해 실행하면 예배 미디어 5개 폴더와 유치부 활동앨범 백업 폴더가 1초 만에 자동으로 생성됩니다.',
     missions: [
-      { id: 'm_pt_1', text: '해성유치부 포탈 [통합 관제]에서 월별 출결·헌금 그래프를 터치해 전월 대비 증가분 확인하기', screen: 'haesungPlatform' },
-      { id: 'm_pt_2', text: '[교사STT·알림장·QR] 탭에서 [빠른 작성] 칩을 눌러 주일예배 교사 브리핑 자동 생성해 보기', screen: 'haesungPlatform' },
-      { id: 'm_pt_3', text: '[연간 행사] 칸반 보드에서 행사 카드를 옮기고 담당 선생님 알림 버튼 눌러보기', screen: 'haesungPlatform' }
+      { id: 'm_qs_1', text: '아래 PowerShell 1줄 명령어로 PC 폴더(예배미디어 + 활동앨범) 생성하기', screen: 'guidebook' },
+      { id: 'm_qs_2', text: '해성유치부 포탈 [주간 활동내역]에서 [폴더 지정하기]로 활동앨범 폴더 연결하기', screen: 'haesungActivity' },
+      { id: 'm_qs_3', text: '무료 API 센터에 Gemini 키 저장 및 연결 테스트 확인하기 (선택)', screen: 'guidebook' }
     ]
   },
   {
-    id: 'parentReportGuide',
+    id: 'weeklyActivityGuide',
     groupId: 'haesung',
-    shortLabel: '학부모 알림장 카드',
-    label: '학부모 알림장 카드 스튜디오 Pro — 1클릭 자동 채움 · 포토 콜라주 · 카톡/문자 발송',
-    badge: 'KIDS NOTE PRO',
-    icon: Heart,
+    shortLabel: '주간 활동앨범 · PC동기화',
+    label: '주간 활동내역 앨범 & PC 폴더 자동 동기화 — 모바일 업로드 · 영구 폴더 매핑 · 알림장 자동 첨부',
+    badge: 'ALBUM · PC SYNC',
+    icon: FolderCheck,
     isFeatured: true,
-    targetScreen: 'haesungPlatform',
-    targetBtnLabel: '포탈에서 알림장 열기',
-    keywords: ['부모알림장', '학부모 알림장', '키즈노트', '알림장 카드', '콜라주', '챈트', '찬양 영상', '단체 일괄', '개별 사진', '칭찬 칩', '자동 파기', '카톡 복사', '문자 발송'],
-    easySummary: '주일예배 후 학부모님께 우리 아이의 예배 사진, 선생님 칭찬 한마디, 이달의 챈트·찬양 영상을 모바일 카드 형태로 보내주는 전용 스튜디오입니다. [주보·공과·출석부 자동 채움] 버튼 1번으로 공통 내용을 채우고, 아이별 칭찬 칩만 눌러 카톡·문자로 즉시 발송할 수 있습니다.',
-    ttsScript: '학부모 알림장 카드 스튜디오 가이드입니다. 상단 자동 채움 버튼을 누르면 이번 주 말씀과 찬양 영상, 출결 상태가 자동으로 들어옵니다. 단체 사진만 일괄로 보내거나 아이별 개별 사진과 칭찬 문구를 더해 카카오톡과 문자로 바로 발송할 수 있으며, 개인정보 보호를 위해 다음 주일 오전 7시에 자동 정리됩니다.',
+    targetScreen: 'haesungActivity',
+    targetBtnLabel: '주간 활동앨범 열기',
+    keywords: ['주간 활동내역', '활동앨범', '앨범', '사진', 'PC 동기화', '폴더 지정하기', '폴더 생성', '자동 백업', '주차별', '반별', '학부모 알림장 자동 첨부', 'IndexedDB', 'Realtime', 'SQL', '모바일 업로드'],
+    easySummary: '선생님들이 주일 현장에서 핸드폰으로 찍어 올린 반별 활동 사진을 클라우드에 모아두고, 학부모 알림장에 자동 첨부하며, 교회/개인 PC에서는 지정해 둔 고정 폴더로 1클릭 중복 없이 백업하는 주간 사진 앨범입니다.',
+    ttsScript: '주간 활동내역 앨범과 피씨 동기화 가이드입니다. 선생님이 핸드폰으로 로그인해 사진을 찍어 올리면 담당 반이 자동 선택되어 클라우드에 저장되고 학부모 알림장에도 자동으로 첨부됩니다. 피씨에서는 폴더 지정하기 버튼으로 백업 폴더를 한 번만 지정해 두면 다음부터는 피씨 동기화 버튼 하나로 새 사진만 주차별 반별 폴더에 자동 저장됩니다.',
     missions: [
-      { id: 'm_pr_1', text: '포탈 [교사STT·알림장·QR] → [학부모 알림장 카드]에서 [주보·공과·출석부 자동 채움] 누르기', screen: 'haesungPlatform' },
-      { id: 'm_pr_2', text: '1단계에서 카드 테마(햇살 크림 등)와 사진 콜라주 스타일 6종 중 원하는 디자인 고르기', screen: 'haesungPlatform' },
-      { id: 'm_pr_3', text: '2단계에서 원아를 선택해 칭찬 칩을 추가하고 [카톡 문구+링크] 또는 [새 창에서 열기] 확인하기', screen: 'haesungPlatform' }
+      { id: 'm_wa_1', text: 'PC Chrome/Edge에서 [해성유치부 포탈 → 주간 활동내역] 열고 [폴더 지정하기] 1회 매핑하기', screen: 'haesungActivity' },
+      { id: 'm_wa_2', text: '핸드폰(또는 PC)으로 담당 반 활동 사진 1장 올리고 학부모 알림장 자동 첨부 확인하기', screen: 'haesungActivity' },
+      { id: 'm_wa_3', text: '상단 [PC 동기화] 버튼을 눌러 지정 폴더에 주차/반별 하위 폴더로 자동 저장되는지 확인하기', screen: 'haesungActivity' }
     ]
   },
   {
     id: 'worshipLiveGuide',
     groupId: 'haesung',
-    shortLabel: '예배 자막·송출 (초기세팅)',
-    label: '예배 자막·송출 스튜디오 Pro v10.5 — PC 로컬 폴더 초기 세팅 · PPTX/PDF/악보 · 4K 모션 · 4화면 송출',
+    shortLabel: '예배 자막·송출 (v10.5)',
+    label: '예배 자막·송출 스튜디오 Pro v10.5 — PC 로컬 폴더 · PPTX/PDF/악보 · 4K 모션 · 4화면/OBS 송출',
     badge: 'LIVE v10.5 · 4K',
     icon: Monitor,
     isFeatured: true,
     targetScreen: 'haesungWorshipLive',
     targetBtnLabel: '예배 자막·송출 열기',
     keywords: ['예배 송출', '자막', '로컬 폴더', 'PC폴더', '폴더 생성', '초기 세팅', 'PPTX', 'PPT', 'PDF', '악보', '악보 분할', '4K 배경', '은혜의 파도', '경량프리뷰', 'OBS', '크로마키', '장면구성', '회중 송출창', '무대 모니터', '폰 리모컨', '큰버튼', '간편모드', '긴급자막', '목요일 자동정리', '단축키'],
-    easySummary: '방송실 PC 초기 세팅(로컬 미디어 폴더 0B 연결 · 4K 실사 배경 16종 오프라인 설치)부터 PPTX/PDF/악보 넣는 법, 콘솔 버벅임 0% 경량프리뷰(송출 4K 60fps 유지), 본당=악보/OBS=하단자막 장면구성, 무선 폰 리모컨과 새벽예배 간편모드까지 방송실 처음 맡은 분도 그대로 따라 할 수 있는 완벽 세팅 매뉴얼입니다.',
-    ttsScript: '예배 자막 송출 스튜디오 프로 버전 10.5 초기 세팅 및 운영 가이드입니다. 먼저 방송실 피씨에 해성예배미디어 폴더를 만들고 하단 피씨폴더 버튼으로 연결하면 브라우저 용량 부담 없이 4K 영상과 악보, 피피티엑스 파일을 바로 송출할 수 있습니다. 편집 화면은 경량프리뷰로 부드럽게 유지하면서도 실제 회중 송출창은 4K 60프레임 실사 파도와 십자가 빛으로 선명하게 송출됩니다.',
+    easySummary: '방송실 PC 로컬 폴더(0B 용량 부담) 연결부터 PPTX·PDF·A4 악보 자동 분할, 콘솔 버벅임 0% [경량프리뷰(송출4K)], 본당=악보/OBS=하단자막 동시 송출, 무선 폰 리모컨과 새벽예배 간편모드까지 꼭 필요한 요건만 정리했습니다.',
+    ttsScript: '예배 자막 송출 스튜디오 프로 버전 10.5 가이드입니다. 방송실 피씨에 해성예배미디어 폴더를 만들고 하단 피씨폴더 버튼으로 연결하면 브라우저 용량 부담 없이 4K 영상과 악보, 피피티엑스 파일을 바로 송출할 수 있습니다. 편집 화면은 경량프리뷰로 가볍게 유지하고 실제 회중 송출창은 4K 60프레임으로 선명하게 송출됩니다.',
     missions: [
-      { id: 'm_wl_1', text: '아래 PowerShell 명령어로 PC 로컬 폴더(악보·영상·사진·음악)를 만들고 하단 서랍 [PC폴더 연결] 완료하기', screen: 'haesungWorshipLive' },
-      { id: 'm_wl_2', text: '좌측 [+ PDF·PPTX]로 PPTX/PDF를 올리거나 [악보 폴더]에서 A4 악보 16:9 자동 분할 테스트하기', screen: 'haesungWorshipLive' },
-      { id: 'm_wl_3', text: '우측 PROGRAM 상단 [경량프리뷰(송출4K)] 확인 후 F4 회중 송출창·폰 리모컨 동기화 점검하기', screen: 'haesungWorshipLive' }
+      { id: 'm_wl_1', text: 'PowerShell 1줄로 PC 폴더(악보·영상·사진·음악·presets) 만들고 하단 [PC폴더 연결] 완료하기', screen: 'haesungWorshipLive' },
+      { id: 'm_wl_2', text: '좌측 [+ PDF·PPTX]로 문서 올리기 또는 [악보 폴더]에서 A4 악보 16:9 자동 분할 해보기', screen: 'haesungWorshipLive' },
+      { id: 'm_wl_3', text: '우측 PROGRAM 상단 [경량프리뷰(송출4K)] 확인 후 F4 회중 송출창·폰 리모컨 점검하기', screen: 'haesungWorshipLive' }
     ]
   },
   {
     id: 'musicStudioGuide',
     groupId: 'haesung',
-    shortLabel: '뮤직·VJ 스튜디오 (신설)',
-    label: '해성교회 뮤직 & VJ 스튜디오 Pro v5 — 초기 HD 음원 세팅 · 7채널 콘솔 · 드론 패드 · 패턴 랩 · 콘티/악보',
+    shortLabel: '뮤직·VJ 스튜디오 (v5)',
+    label: '해성교회 뮤직 & VJ 스튜디오 Pro v5 — HD 75샘플 세팅 · 7채널 콘솔 · 드론 패드 · MR/악보 · WAV 연동',
     badge: 'MUSIC PRO v5 · WAV',
     icon: Music,
     isFeatured: true,
     targetScreen: 'haesungMusicStudio',
     targetBtnLabel: '뮤직·VJ 스튜디오 열기',
     keywords: ['뮤직 스튜디오', '음악', '반주', 'WAV', '로컬 샘플', 'HD 음원', '초기 세팅', '7채널', '믹서', 'MASTER BUS', 'LUFS', '드론 패드', 'Tonic Drone', '워십', '기타 지판', 'MIDI', '패턴 랩', '커스텀 패턴', '화음 퀀타이즈', '콘티', '송폼', 'MR', '보컬 감쇄', '악보 단 분리', 'VJ 스테이지'],
-    easySummary: '교회 예배와 찬양팀 연습을 위한 5대 통합 DAW(7채널 MIX 콘솔 · PRO 지판/건반 연주 · 커스텀 패턴 랩 · Moises급 콘티/악보 분리 · 오디오 반응형 VJ 스테이지)입니다. 75개 HD 멀티샘플 초기 로컬 세팅부터 Sunday Keys 스타일 무한 지속 드론 패드, 정통 모던 워십 반주, MR 보컬 감쇄 연습, 44.1kHz WAV 예배 자막 직결 전송까지 완벽하게 안내합니다.',
-    ttsScript: '해성교회 뮤직 앤 브이제이 스튜디오 프로 버전 5 가이드입니다. 먼저 파이썬 스크립트 한 줄로 75개 고화질 멀티샘플을 로컬에 설치하면 오프라인에서도 그랜드 피아노와 어쿠스틱 드럼, 기타 소리가 지연 없이 재생됩니다. 7채널 믹서와 무한 지속 워십 드론 패드, 커스텀 패턴 랩, 엠알 보컬 감쇄와 악보 오선 단 분리 기능으로 주일 예배 반주와 연습을 한 번에 준비해 보세요.',
+    easySummary: '예배 반주와 찬양팀 연습을 한 번에 끝내는 5대 통합 스튜디오입니다. 75개 HD 실제 악기 음원 1회 세팅, 기도회 무한 지속 드론 패드, 커스텀 패턴 랩, MP3 MR 보컬 감쇄·악보 단 분리, 44.1kHz WAV 예배 자막 직결 전송까지 핵심만 담았습니다.',
+    ttsScript: '해성교회 뮤직 앤 브이제이 스튜디오 프로 버전 5 가이드입니다. 파이썬 스크립트 한 줄로 75개 고화질 멀티샘플을 로컬에 설치하면 오프라인에서도 그랜드 피아노와 드럼, 기타 소리가 지연 없이 재생됩니다. 7채널 믹서와 무한 지속 워십 드론 패드, 엠알 보컬 감쇄와 악보 단 분리로 예배 반주와 연습을 쉽게 준비해 보세요.',
     missions: [
-      { id: 'm_ms_1', text: '초기 세팅 스크립트로 75개 HD 멀티샘플을 받고 상단 [LOCAL HD (75)] 초록 배지 점등 확인하기', screen: 'haesungMusicStudio' },
-      { id: 'm_ms_2', text: 'MIX 콘솔에서 [주일 찬양 · 모던 워십 발라드] 재생 및 [TONIC DRONE PAD ON] 키 크로스페이드 들어보기', screen: 'haesungMusicStudio' },
-      { id: 'm_ms_3', text: '[콘티 · 악보] 탭에서 찬양 MP3 MR 보컬 감쇄·루프 연습 또는 A4 악보 단 분리 후 예배 자막 전송해 보기', screen: 'haesungMusicStudio' }
+      { id: 'm_ms_1', text: '초기 세팅 스크립트로 75개 HD 멀티샘플 받고 상단 [LOCAL HD (75)] 초록 배지 확인하기', screen: 'haesungMusicStudio' },
+      { id: 'm_ms_2', text: 'MIX 콘솔에서 워십 프리셋 재생 및 [TONIC DRONE PAD ON] 키 크로스페이드 들어보기', screen: 'haesungMusicStudio' },
+      { id: 'm_ms_3', text: '[콘티 · 악보]에서 MR 보컬 감쇄·루프 연습 또는 A4 악보 분리 후 예배 자막으로 전송하기', screen: 'haesungMusicStudio' }
+    ]
+  },
+  {
+    id: 'pastorSermonVaultGuide',
+    groupId: 'haesung',
+    shortLabel: '목회자 설교 서재',
+    label: '목회자 개인 설교 서재 (암호화 금고) — 설교 원고 · 시리즈 아카이브 · 강단 뷰어 · 안전 백업',
+    badge: 'PASTOR VAULT',
+    icon: Lock,
+    isFeatured: true,
+    targetScreen: 'pastorSermonVault',
+    targetBtnLabel: '목회자 설교 서재 열기',
+    keywords: ['목회자', '설교 서재', '설교 금고', '원고', '암호화', '강단', '시리즈', '본문 검색', '예화', '백업', 'pastorSermonVault'],
+    easySummary: '목회자 개인의 설교 원고·강해 시리즈·예화·적용 노트를 타인이 볼 수 없도록 안전하게 보관하고, 주일 강단 태블릿에서 바로 설교하며, 예배 자막·주보 스튜디오와 연계할 수 있는 개인 암호화 설교 금고입니다.',
+    ttsScript: '목회자 개인 설교 서재 가이드입니다. 개인 전용 잠금으로 보호되는 설교 원고 금고에 주일, 수요, 새벽 설교 원고와 시리즈를 체계적으로 쌓아두고, 본문과 키워드로 즉시 찾아 재활용하거나 강단 뷰어로 편하게 설교할 수 있습니다.',
+    missions: [
+      { id: 'm_pv_1', text: '목회자 설교 서재에 입장해 개인 금고 잠금 설정(비밀번호/PIN) 확인하기', screen: 'pastorSermonVault' },
+      { id: 'm_pv_2', text: '새 설교 원고 1편을 생성하고 성경 본문·시리즈 태그 입력해 저장하기', screen: 'pastorSermonVault' },
+      { id: 'm_pv_3', text: '작성한 원고의 백업 내보내기 위치와 강단 읽기 화면 확인하기', screen: 'pastorSermonVault' }
+    ]
+  },
+  {
+    id: 'christmasInviteGuide',
+    groupId: 'haesung',
+    shortLabel: '모바일 초청장 OS v7',
+    label: '해성교회 전 부서 모바일 초청장 OS v7 — 원클릭 6종 · 원-비디오 · 포토 6종 · 노로그인 링크/QR',
+    badge: 'INVITE OS v7',
+    icon: Sparkles,
+    isFeatured: true,
+    targetScreen: 'christmasInvite',
+    targetBtnLabel: '모바일 초청장 열기',
+    keywords: ['초청장', '모바일 초청장', '성탄', '발표회', '전도', '친구초청', '원비디오', '릴스형', '포토 6종', '포스트잇', '필름스트립', '카드스택', '매거진 콜라주', '켄번즈', '폴라로이드', 'PNG 프레임', 'QR', 'RSVP', '카톡 공유'],
+    easySummary: '성탄 발표회·친구 초청 주일·수련회 등 모든 행사를 카카오톡으로 보내는 움직이는 모바일 초청장으로 3분 만에 제작합니다. 받는 사람은 로그인 없이 링크(`?invite=슬러그`)만 눌러 바로 보고 참석 응답(RSVP)까지 남길 수 있습니다.',
+    ttsScript: '해성교회 모바일 초청장 가이드입니다. 추천 모드 6종이나 영상 1개로 끝내는 원비디오를 고르고 행사 일시와 사진만 넣은 뒤 공유 링크를 복사해 카카오톡에 보내거나 주보 큐알코드에 연결해 보세요. 받는 분은 로그인 없이 바로 열람할 수 있습니다.',
+    missions: [
+      { id: 'm_inv_1', text: '모바일 초청장 OS v7에서 원클릭 추천 모드 6종 또는 원-비디오 모드 미리보기 확인하기', screen: 'christmasInvite' },
+      { id: 'm_inv_2', text: '행사 제목·일시·장소와 사진(포토 6종 중 1개) 적용 후 공유 링크 복사해 보기', screen: 'christmasInvite' },
+      { id: 'm_inv_3', text: '복사한 초대 링크(?invite=...)를 주보 스튜디오 QR 또는 카톡방에 연결 확인하기', screen: 'christmasInvite' }
+    ]
+  },
+  {
+    id: 'juboStudioGuide',
+    groupId: 'haesung',
+    shortLabel: '주보 스튜디오 · 자동화',
+    label: '해성 유치부 주보 완전 자동화 — 4계층 파이프라인 · 52주 CSV · 30초 STT · 15종 활동지 · 300DPI',
+    badge: 'AUTO · 300DPI',
+    icon: Printer,
+    isFeatured: true,
+    targetScreen: 'juboStudio',
+    targetBtnLabel: '주보 스튜디오 열기',
+    keywords: ['주보', '자동화', '유치부', '해성', '52주', 'CSV', 'STT', '음성', '오버라이드', 'Supabase', 'Gemini', 'API', '무료', '하나바이블', '6과정', 'HWP', '인쇄', 'PDF', '양면', '캘리그라피', '생일', '엽서', '활동지', '학습지', 'QR'],
+    easySummary: '주일 날짜 선택 1클릭과 30초 음성(STT) 지시만으로 주보를 완성하는 4계층 자동화 스튜디오입니다. 52주 마스터 CSV, 출석부 생일·교사 결석 경보, 6종 스킨, 15종 활동지, A4 가로 300DPI 양면 인쇄까지 한 번에 끝납니다.',
+    ttsScript: '주보 스튜디오 완전 자동화 가이드입니다. 연 1회 52주 엑셀을 올리고 출석부 생일과 결석을 자동 연동합니다. 급한 공지나 대타만 30초 음성으로 말하면 이번 주 주보에만 반영되며, 학부모 카톡 안내와 300디피아이 양면 인쇄까지 한 번에 끝납니다.',
+    missions: [
+      { id: 'm_jubo_1', text: '주보 스튜디오 [완전자동화 · STT]에서 52주 양식 확인 및 이번 주 [자동 조립] 눌러보기', screen: 'juboStudio' },
+      { id: 'm_jubo_2', text: '30초 음성(STT) 창에 변경 지시를 말하거나 입력해 [주보에 즉시 반영] 체험하기', screen: 'juboStudio' },
+      { id: 'm_jubo_3', text: 'A4 가로 · 짧은 쪽 양면 · 여백 없음 · 배경 그래픽 ON 4대 인쇄 옵션 확인하기', screen: 'juboStudio' }
+    ]
+  },
+  {
+    id: 'parentReportGuide',
+    groupId: 'haesung',
+    shortLabel: '학부모 알림장 카드',
+    label: '학부모 알림장 카드 스튜디오 Pro — 4중 자동채움 · 앨범 자동첨부 · 개별/일괄 2트랙 발송',
+    badge: 'KIDS NOTE PRO',
+    icon: Heart,
+    isFeatured: true,
+    targetScreen: 'haesungParentReport',
+    targetBtnLabel: '학부모 알림장 열기',
+    keywords: ['부모알림장', '학부모 알림장', '키즈노트', '알림장 카드', '콜라주', '챈트', '찬양 영상', '단체 일괄', '개별 발송', '전체 일괄 전송', '단체 문자', '일괄 발행', '주간 활동앨범 자동 첨부', '칭찬 칩', '답장', '자동 파기', '카톡 복사'],
+    easySummary: '[주보·공과·출석부 자동 채움] 1클릭으로 설교·광고·출결·주간 활동앨범 사진까지 자동으로 불러오고, [개별 발송(1:1)] 또는 [전체 일괄 전송(단톡·단체문자·개별링크 배치발행)] 중 원하는 방식으로 즉시 보내는 알림장입니다.',
+    ttsScript: '학부모 알림장 카드 스튜디오 가이드입니다. 자동 채움 버튼을 누르면 주보, 공과, 출석부, 그리고 주간 활동앨범에 올린 반별 사진까지 자동으로 첨부됩니다. 아이별 일대일 발송과 반 전체 일괄 전송을 버튼 하나로 전환할 수 있으며, 개인정보 보호를 위해 다음 주일 오전 7시에 자동 파기됩니다.',
+    missions: [
+      { id: 'm_pr_1', text: '학부모 알림장에서 [주보·공과·출석부 자동 채움] 누르고 [주간 활동앨범 자동 첨부] 확인하기', screen: 'haesungParentReport' },
+      { id: 'm_pr_2', text: '2단계에서 [개별 발송 (1:1)] vs [전체 일괄 전송] 모드 전환 및 칭찬 칩 확인하기', screen: 'haesungParentReport' },
+      { id: 'm_pr_3', text: '[새 창에서 열기]로 학부모 모바일 카드 확인 및 상단 [답장] 수신함 확인하기', screen: 'haesungParentReport' }
+    ]
+  },
+  {
+    id: 'haesungPortalGuide',
+    groupId: 'haesung',
+    shortLabel: '해성유치부 포탈',
+    label: '해성유치부 통합 운영 포탈 — 7대 통합 메뉴 · 실시간 관제 · 주간 활동앨범 · 행사 칸반',
+    badge: 'PORTAL · 7-IN-1',
+    icon: Cpu,
+    isFeatured: true,
+    targetScreen: 'haesungPlatform',
+    targetBtnLabel: '해성유치부 포탈 열기',
+    keywords: ['포탈', '해성유치부 포탈', '통합 관제', '하나바이블 공과', '교사STT', '알림장', 'QR 허브', '시각자료', '작화', '주간 활동내역', '활동앨범', '교사', '직분', '달란트', '연간 행사', '칸반', 'Ctrl+K', '백업'],
+    easySummary: '공과·교사STT·학부모 알림장·QR 허브·시각자료 작화·주간 활동내역 앨범·교사/달란트·연간 행사 7대 메뉴를 한 화면에 모은 유치부 컨트롤타워입니다. 관제 화면의 STEP 01~06만 따라가면 주일 사역이 빠짐없이 끝납니다.',
+    ttsScript: '해성유치부 통합 운영 포탈 가이드입니다. 통합 관제에서 출석률과 달란트, 헌금 추이를 보고, 하나바이블 공과, 교사 음성 요약, 학부모 알림장, 시각자료 작화, 새로 추가된 주간 활동내역 앨범, 교사 달란트, 연간 행사 칸반까지 7개 탭에서 모두 관리할 수 있습니다.',
+    missions: [
+      { id: 'm_pt_1', text: '포탈 [통합 관제]에서 STEP 01~06 워크플로우와 월별 출결·헌금 그래프 확인하기', screen: 'haesungPlatform' },
+      { id: 'm_pt_2', text: '[주간 활동내역] 탭에서 반별 사진 업로드 및 PC 폴더 동기화 확인하기', screen: 'haesungActivity' },
+      { id: 'm_pt_3', text: '[연간 행사] 칸반 보드에서 행사 카드 이동 및 담당 선생님 알림 버튼 눌러보기', screen: 'haesungPlatform' }
     ]
   },
   {
@@ -185,69 +290,31 @@ const GUIDE_TABS = [
     targetScreen: 'haesungLounge',
     targetBtnLabel: '학생·청년 라운지 열기',
     keywords: ['청년 대화장', '학생 청년 라운지', '청년부', '학생부', '라운지', '대화장', '소그룹', '기도 나눔', '수련회', '공지', '댓글', '질문'],
-    easySummary: '해성교회 학생부와 청년부 지체들이 주중에도 말씀 묵상, 일상 고민, 중보기도 제목, 수련회·소모임 일정을 자유롭고 따뜻하게 나누는 전용 대화 광장입니다. 임원단 공지 고정부터 소그룹별 대화 스레드, 기도 응답 체크까지 한눈에 익혀보세요.',
-    ttsScript: '학생 청년 라운지, 청년 대화장 가이드입니다. 주일 예배 후 흩어지는 청년들과 학생들이 주중에도 서로의 기도제목과 은혜를 나누고, 수련회와 소모임 공지를 놓치지 않도록 돕는 전용 소통 공간입니다. 대화방 글쓰기와 공지 확인, 중보기도 참여 방법을 안내합니다.',
+    easySummary: '해성교회 학생부와 청년부 지체들이 주중에도 말씀 묵상, 일상 고민, 중보기도 제목, 수련회·소모임 일정을 자유롭고 따뜻하게 나누는 전용 대화 광장입니다.',
+    ttsScript: '학생 청년 라운지, 청년 대화장 가이드입니다. 주일 예배 후에도 청년들과 학생들이 서로의 기도제목과 은혜를 나누고 수련회와 소모임 공지를 놓치지 않도록 돕는 전용 소통 공간입니다.',
     missions: [
-      { id: 'm_lg_1', text: '학생·청년 라운지에 입장해 상단 고정 공지와 최신 청년 대화 스레드 읽어보기', screen: 'haesungLounge' },
-      { id: 'm_lg_2', text: '지체의 나눔이나 기도제목 글에 격려 댓글과 공감 반응 남기기', screen: 'haesungLounge' },
-      { id: 'm_lg_3', text: '이번 주 내 삶에서 감사한 일이나 함께 기도할 제목 1건 대화장에 올려보기', screen: 'haesungLounge' }
+      { id: 'm_lg_1', text: '학생·청년 라운지에 입장해 상단 고정 공지와 최신 대화 스레드 읽어보기', screen: 'haesungLounge' },
+      { id: 'm_lg_2', text: '지체의 나눔이나 기도제목 글에 격려 댓글과 공감 남기기', screen: 'haesungLounge' },
+      { id: 'm_lg_3', text: '이번 주 감사한 일이나 함께 기도할 제목 1건 대화장에 올려보기', screen: 'haesungLounge' }
     ]
   },
   {
     id: 'haesungEcosystemGuide',
     groupId: 'haesung',
-    shortLabel: '해성교회 전체 ',
-    label: '해성교회 9대 전용 페이지 전체 서 — 주간 운영 루틴 & 데이터 연동 지도',
-    badge: 'HANDOVER · 9 PAGES',
-    icon: Cpu,
+    shortLabel: '해성교회 전체 연동 지도',
+    label: '해성교회 12대 전용 모듈 전체 운영 안내서 — 요일별 루틴 & 실시간 데이터 연동 지도',
+    badge: 'HANDOVER · 12 MODULES',
+    icon: Layers,
     isFeatured: true,
     targetScreen: 'haesungPlatform',
     targetBtnLabel: '해성유치부 포탈 열기',
-    keywords: ['해성교회', '', '유치부', '포탈', '출석부', '모바일 현장뷰', '하나바이블', '공과', 'STT', 'QR', '시각자료', '작화', '달란트', '행사', '칸반', '알림', '협업', '초청장', '회의록', '결재', '보고선', 'API', 'Supabase', '로직', '구조'],
-    easySummary: '처음 해성교회 부서 운영을 맡으신 선생님도 당장 이번 주일부터 막힘없이 진행하실 수 있도록 9대 전용 페이지(유치부 포탈 · 주보 스튜디오 · 모바일 초청장 · 출석부 · 하나바이블 공과 · 교사 음성/QR · 시각자료 작화 · 교사/달란트/행사 · 회의/보고 허브)의 역할, 요일별 루틴, 실시간 데이터 연동 구조를 서 형식으로 정리했습니다.',
-    ttsScript: '해성교회 9대 전용 페이지 전체  가이드입니다. 출석부에 입력한 원아 생일과 교사 결석이 주보 스튜디오로 자동 전달되고, 하나바이블 공과와 시각자료 작화가 주보 표지와 큐알코드로 직결됩니다. 모바일 초청장과 회의 보고 허브까지 한 곳에서 이어지므로 요일별 루틴만 따라오시면 누구나 쉽게 운영하실 수 있습니다.',
+    keywords: ['해성교회', '인수인계', '연동 지도', '유치부', '포탈', '출석부', '주간 활동앨범', '예배 자막', '뮤직', '목회자 설교 서재', '하나바이블', '공과', 'STT', 'QR', '시각자료', '달란트', '행사', '초청장', '회의록', 'API', 'Supabase'],
+    easySummary: '처음 부서 운영을 맡은 분도 당장 이번 주일부터 막힘없이 진행할 수 있도록 해성교회 12대 핵심 모듈의 역할, 요일별 20분 루틴, 서로 어떤 데이터가 자동 연결되는지 한눈에 정리한 운영 안내서입니다.',
+    ttsScript: '해성교회 12대 전용 모듈 전체 운영 안내서입니다. 출석부의 생일과 결석이 주보로 전달되고, 주간 활동앨범의 사진이 학부모 알림장에 자동 첨부되며, 뮤직 스튜디오 음원이 예배 자막과 초청장으로 직결되는 전체 연동 지도를 확인해 보세요.',
     missions: [
       { id: 'm_hs_1', text: '아래 무료 API 통합 센터에서 무료 Gemini API 키를 1회 등록하고 연결 테스트 통과하기', screen: 'guidebook' },
-      { id: 'm_hs_2', text: '유치부 출석부에서 이번 주 주일 출결·생일을 확인하고 주보 스튜디오 자동 연동 점검하기', screen: 'kindergartenAttendance' },
-      { id: 'm_hs_3', text: '교사·달란트·행사 칸반 보드 및 회의·보고 허브(haesungAdminHub) 둘러보기', screen: 'haesungAdminHub' }
-    ]
-  },
-  {
-    id: 'juboStudioGuide',
-    groupId: 'haesung',
-    shortLabel: '주보 완전 자동화 · API',
-    label: '해성 유치부 주보 완전 자동화 파이프라인 — 4계층 시청각 가이드 & 무료 API 연동',
-    badge: 'AUTO · 300DPI',
-    icon: Printer,
-    isFeatured: true,
-    targetScreen: 'juboStudio',
-    targetBtnLabel: '주보 스튜디오 열기',
-    keywords: ['주보', '자동화', '유치부', '해성', '52주', 'CSV', 'STT', '음성', '오버라이드', 'Supabase', 'Gemini', 'API', '무료', '하나바이블', '6과정', 'HWP', '인쇄', 'PDF', '양면', '캘리그라피', '생일', '엽서', '활동지', '학습지', 'QR', '테트리스'],
-    easySummary: '매주 칸을 직접 채우지 않고 주일 날짜 선택 1클릭과 30초 음성(STT) 지시만으로 주보를 완성하는 4계층 Zero-Touch 자동화 스튜디오입니다. 52주 연간 마스터 CSV, 출석부 생일·교사 결석 경보, 30초 음성 오버라이드, 인원수 적응형 수채화 생일 엽서, 6종 스킨 및 무료 API 자동 매핑까지 시청각 시뮬레이터로 완벽히 익힐 수 있습니다.',
-    ttsScript: '주보 완전 자동화 가이드입니다. 첫째, 52주 연간 마스터 엑셀을 연 1회 적재합니다. 둘째, 유치부 출석부의 생일자와 교사 결석 정보가 실시간 동기화됩니다. 셋째, 갑작스러운 공지나 대타 변경은 30초 음성 녹음으로 말하면 원본을 훼손하지 않고 해당 주차만 자동 반영됩니다. 넷째, 확정 발행과 동시에 학부모 카톡 안내문과 300디피아이 양면 인쇄까지 완료됩니다.',
-    missions: [
-      { id: 'm_jubo_1', text: '주보 스튜디오 [모듈] -> [완전자동화 · STT] 탭에서 52주 양식 받기 및 이번 주 [자동 조립] 눌러보기', screen: 'juboStudio' },
-      { id: 'm_jubo_2', text: '30초 음성(STT) 창에 변경 지시를 말하거나 입력해 [변경사항 추출] -> [주보에 즉시 반영] 체험하기', screen: 'juboStudio' },
-      { id: 'm_jubo_3', text: '이 가이드 하단의 무료 API 센터에 Gemini 키를 저장해 모든 AI 기능 자동 매핑 확인하기', screen: 'guidebook' }
-    ]
-  },
-  {
-    id: 'christmasInviteGuide',
-    groupId: 'haesung',
-    shortLabel: '모바일 초청장 OS v7',
-    label: '해성교회 전 부서 모바일 초청장 OS v7 — 원클릭 6종 · 원-비디오 · 포토 6종 ',
-    badge: 'INVITE OS v7',
-    icon: Sparkles,
-    isFeatured: true,
-    targetScreen: 'christmasInvite',
-    targetBtnLabel: '모바일 초청장 열기',
-    keywords: ['초청장', '모바일 초청장', '성탄', '발표회', '전도', '친구초청', '원비디오', '릴스형', '포토 6종', '포스트잇', '필름스트립', '카드스택', '매거진 콜라주', '켄번즈', '폴라로이드', 'PNG 프레임', 'QR', '카톡 공유'],
-    easySummary: '성탄절 발표회, 친구 초청 주일, 부활절·여름성경학교 등 해성교회 모든 부서 행사를 카카오톡으로 보낼 움직이는 모바일 초청장으로 3분 만에 제작하는 스튜디오입니다. 원클릭 추천 모드 6종, 영상 1개로 끝내는 원-비디오, 캔바·캡컷급 포토 6종, 커스텀 투명 PNG 프레임, 한글·영문 11종 폰트와 주보 QR 연계까지  순서대로 안내합니다.',
-    ttsScript: '해성교회 모바일 초청장  가이드입니다. 성탄절이나 친구 초청 주일에 학부모님과 이웃에게 보낼 움직이는 모바일 초청장을 쉽게 만들 수 있습니다. 추천 모드 6종이나 영상 1개로 끝내는 원비디오를 고르고, 행사 일시와 사진만 넣은 뒤 링크를 복사해 카톡방에 공유하거나 주보 큐알코드에 연결해 보세요.',
-    missions: [
-      { id: 'm_inv_1', text: '모바일 초청장 OS v7에서 원클릭 추천 모드 6종 또는 원-비디오 모드 눌러 미리보기 확인하기', screen: 'christmasInvite' },
-      { id: 'm_inv_2', text: '행사 제목·일시·장소를 입력하고 포토 6종(필름스트립·폴라로이드 등) 중 1개 적용해 보기', screen: 'christmasInvite' },
-      { id: 'm_inv_3', text: '완성된 초청장 링크를 복사해 카톡 공유 또는 주보 스튜디오 QR에 연결해 보기', screen: 'christmasInvite' }
+      { id: 'm_hs_2', text: '유치부 출석부에서 이번 주 주일 출결·생일 확인 후 주보·알림장 자동 연동 점검하기', screen: 'kindergartenAttendance' },
+      { id: 'm_hs_3', text: '회의·보고·일정 허브(haesungAdminHub)와 주간 활동앨범 둘러보기', screen: 'haesungAdminHub' }
     ]
   },
   {
@@ -527,13 +594,16 @@ const GUIDE_TABS = [
 
 // 전체 앱 바로가기 디렉토리 (바로가기 찾기 모달 & 검색 결과 직행용)
 const QUICK_LAUNCH_DIRECTORY = [
-  { screen: 'haesungPlatform', label: '해성유치부 포탈', cat: '해성교회', desc: '통합 관제 · 공과 · 교사STT · 학부모 알림장 · 작화 · 행사 칸반 통합', icon: Cpu, guideId: 'haesungPortalGuide' },
+  { screen: 'haesungActivity', label: '주간 활동내역 앨범', cat: '해성교회', desc: '모바일 현장 사진 업로드 · PC 고정 폴더 영구 매핑 1클릭 동기화 · 알림장 자동 첨부', icon: FolderCheck, guideId: 'weeklyActivityGuide' },
+  { screen: 'haesungParentReport', label: '학부모 알림장 카드', cat: '해성교회', desc: '주보·공과·출석부·앨범 4중 자동채움 · 1:1 개별 / 전체 일괄 2트랙 발송', icon: Heart, guideId: 'parentReportGuide' },
   { screen: 'haesungWorshipLive', label: '예배 자막·송출', cat: '해성교회', desc: 'PC 로컬 폴더 · PPTX/PDF/악보 분할 · 4K 실사 모션 · 4화면·OBS 송출', icon: Monitor, guideId: 'worshipLiveGuide' },
-  { screen: 'haesungMusicStudio', label: '뮤직·VJ 스튜디오', cat: '해성교회', desc: '7채널 콘솔 · Tonic 드론 패드 · 커스텀 패턴 랩 · MR/악보 분리 · WAV 전송', icon: Music, guideId: 'musicStudioGuide' },
-  { screen: 'christmasInvite', label: '모바일 초청장 OS', cat: '해성교회', desc: '원클릭 6종 · 원-비디오 · 포토 6종 · 커스텀 PNG 프레임 · 카톡/QR 공유', icon: Sparkles, guideId: 'christmasInviteGuide' },
-  { screen: 'haesungLounge', label: '청년 대화장 · 라운지', cat: '해성교회', desc: '학생·청년부 소통 광장 · 기도 나눔 · 소그룹 대화 · 수련회 공지', icon: MessageSquare, guideId: 'haesungLoungeGuide' },
-  { screen: 'juboStudio', label: '주보 스튜디오', cat: '해성교회', desc: '4계층 주보 완전 자동화 · 6종 스킨 · 30초 STT · 15종 활동지', icon: Printer, guideId: 'juboStudioGuide' },
+  { screen: 'haesungMusicStudio', label: '뮤직·VJ 스튜디오', cat: '해성교회', desc: '75개 HD 음원 · 7채널 콘솔 · Tonic 드론 패드 · MR/악보 분리 · WAV 전송', icon: Music, guideId: 'musicStudioGuide' },
+  { screen: 'pastorSermonVault', label: '목회자 설교 서재', cat: '해성교회', desc: '개인 암호화 설교 금고 · 원고/시리즈 아카이브 · 강단 뷰어 · 백업', icon: Lock, guideId: 'pastorSermonVaultGuide' },
+  { screen: 'christmasInvite', label: '모바일 초청장 OS', cat: '해성교회', desc: '원클릭 6종 · 원-비디오 · 포토 6종 · 투명 PNG 프레임 · 노로그인 링크/QR', icon: Sparkles, guideId: 'christmasInviteGuide' },
+  { screen: 'juboStudio', label: '주보 스튜디오', cat: '해성교회', desc: '4계층 주보 완전 자동화 · 6종 스킨 · 30초 STT · 15종 활동지 · 300DPI', icon: Printer, guideId: 'juboStudioGuide' },
+  { screen: 'haesungPlatform', label: '해성유치부 포탈', cat: '해성교회', desc: '7대 통합 메뉴 · 실시간 관제 · 공과 · 교사STT · 작화 · 앨범 · 행사 칸반', icon: Cpu, guideId: 'haesungPortalGuide' },
   { screen: 'kindergartenAttendance', label: '유치부 출석부', cat: '해성교회', desc: '1-Tap 출결 · 모바일 현장뷰 · 생일 주보/알림장 자동 연동 · 달란트 은행', icon: ClipboardList, guideId: 'haesungPortalGuide' },
+  { screen: 'haesungLounge', label: '청년 대화장 · 라운지', cat: '해성교회', desc: '학생·청년부 소통 광장 · 기도 나눔 · 소그룹 대화 · 수련회 공지', icon: MessageSquare, guideId: 'haesungLoungeGuide' },
   { screen: 'haesungAdminHub', label: '회의·보고·일정 허브', cat: '해성교회', desc: '회의록 STT · 통합 사역 일정표 · 공식 결재 보고선 · 딥리서치 v2', icon: FileText, guideId: 'haesungEcosystemGuide' },
   { screen: 'diary', label: '감사 다이어리 Pro', cat: '주보·다이어리', desc: '5년 기록 · 커스텀 분류 · 스티커북 다꾸 · 3D 그림일기', icon: NotebookPen, guideId: 'thanksDiaryGuide' },
   { screen: 'sermon', label: '예배노트 Pro', cat: '예배·묵상', desc: '설교 필기 · 마인드맵 자동 구조화 · 원클릭 PNG 캡쳐', icon: Network, guideId: 'sermonNotePro' },
@@ -553,7 +623,6 @@ const QUICK_LAUNCH_DIRECTORY = [
   { screen: 'home', label: '홈 화면', cat: '공동체·소통', desc: '대시보드 메인 & 메뉴 카드 꾹 눌러 순서 편집', icon: Home, guideId: 'tips' }
 ];
 
-// 대메뉴 삼각형 토글 SVG (Sidebar와 디자인 언어 통일)
 function GroupTriangle({ open, hasActive, isDark }) {
   return (
     <svg
@@ -576,13 +645,21 @@ function GroupTriangle({ open, hasActive, isDark }) {
   );
 }
 
-// =====================================================================
-// 2. 메인 가이드북 컴포넌트
-// =====================================================================
+// 3초 만에 이해하는 챕터별 [필수 요건 · 준비물 · 핵심 결과] 3칸 요약 카드
+function ReqSummaryGrid({ items = [], ui }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      {items.map((it) => (
+        <div key={it.label} className={`p-3 rounded-xl border ${ui.subCard} space-y-0.5`}>
+          <div className={`text-[10px] font-mono font-black uppercase ${ui.textMuted}`}>{it.label}</div>
+          <div className="text-[12.5px] font-black">{it.value}</div>
+          {it.desc && <div className={`text-[11px] leading-snug ${ui.textSub}`}>{it.desc}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
 
-// =====================================================================
-// 1-A. 원클릭 복사 코드·명령어 박스 (PowerShell 초기 세팅 · 폴더 구조용)
-// =====================================================================
 function CopyCodeBox({ title, badge = 'PowerShell', code, note = '', isDark }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
@@ -628,9 +705,7 @@ function CopyCodeBox({ title, badge = 'PowerShell', code, note = '', isDark }) {
 }
 
 // =====================================================================
-// 1-B. 해성교회 무료 API 통합 설정 · 테스트 · 전체 페이지 자동 매핑 허브
-//      - Gemini 무료 API 키 -> localStorage('haesung_jubo_gemini_key_v1') 자동 매핑
-//      - Supabase 무료 클라우드 -> localStorage('haesung_supabase_config_v1') 자동 매핑
+// 1-B. 해성교회 무료 API 통합 설정 · 테스트 · 실시간 상태 레이더
 // =====================================================================
 const HS_GEMINI_KEY = 'haesung_jubo_gemini_key_v1';
 const HS_SUPABASE_KEY = 'haesung_supabase_config_v1';
@@ -649,6 +724,8 @@ function readLiveHaesungStatus() {
   const bdays = safeParse('haesung_shared_birthdays_v1', []);
   const master = safeParse('haesung_jubo_annual_master_v1', {});
   const snaps = safeParse('haesung_jubo_weekly_snapshots_v1', {});
+  const weeklyPhotos = safeParse('haesung_weekly_activity_photos_v1', []);
+  const pcFolderPrefs = safeParse('haesung_weekly_pc_folder_prefs_v1', {});
   const sb = safeParse(HS_SUPABASE_KEY, null);
   let gem = '';
   try {
@@ -661,7 +738,9 @@ function readLiveHaesungStatus() {
     teacherCount: Array.isArray(att?.teachers) ? att.teachers.length : 0,
     birthdayCount: Array.isArray(bdays) ? bdays.filter((b) => b?.birthday).length : 0,
     annualWeeks: Object.keys(master || {}).length,
-    snapshotCount: Object.keys(snaps || {}).length
+    snapshotCount: Object.keys(snaps || {}).length,
+    weeklyPhotoCount: Array.isArray(weeklyPhotos) ? weeklyPhotos.length : 0,
+    pcAlbumFolder: String(pcFolderPrefs?.folderName || '').trim()
   };
 }
 
@@ -675,25 +754,6 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
   });
   const [showGemKey, setShowGemKey] = useState(false);
   const [gemState, setGemState] = useState({ status: 'idle', msg: '' });
-
-  const [sbUrl, setSbUrl] = useState(() => {
-    try {
-      const s = JSON.parse(localStorage.getItem(HS_SUPABASE_KEY) || 'null');
-      return s?.url || '';
-    } catch (_) {
-      return '';
-    }
-  });
-  const [sbAnon, setSbAnon] = useState(() => {
-    try {
-      const s = JSON.parse(localStorage.getItem(HS_SUPABASE_KEY) || 'null');
-      return s?.anonKey || '';
-    } catch (_) {
-      return '';
-    }
-  });
-  const [showSbKey, setShowSbKey] = useState(false);
-  const [sbState, setSbState] = useState({ status: 'idle', msg: '' });
   const [liveStats, setLiveStats] = useState(readLiveHaesungStatus);
 
   const broadcastAll = useCallback(() => {
@@ -739,57 +799,6 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
     }
   };
 
-  const handleSaveSupabase = (clear = false) => {
-    const cleanUrl = clear ? '' : sbUrl.trim().replace(/\/+$/, '');
-    const cleanAnon = clear ? '' : sbAnon.trim();
-    try {
-      if (cleanUrl && cleanAnon) {
-        localStorage.setItem(HS_SUPABASE_KEY, JSON.stringify({ url: cleanUrl, anonKey: cleanAnon }));
-      } else {
-        localStorage.removeItem(HS_SUPABASE_KEY);
-      }
-    } catch (_) {}
-    if (clear) {
-      setSbUrl('');
-      setSbAnon('');
-    }
-    setSbState({
-      status: cleanUrl && cleanAnon ? 'saved' : 'idle',
-      msg:
-        cleanUrl && cleanAnon
-          ? '저장 완료 — 주보 완전자동화 다중 기기 동기화에 자동 매핑되었습니다.'
-          : '클라우드 연동 해제됨 (로컬 오프라인 모드로 안전 작동)'
-    });
-    broadcastAll();
-  };
-
-  const handleTestSupabase = async () => {
-    const cleanUrl = sbUrl.trim().replace(/\/+$/, '');
-    const cleanAnon = sbAnon.trim();
-    if (!cleanUrl || !cleanAnon) {
-      setSbState({ status: 'err', msg: 'Supabase Project URL과 Anon Public Key를 모두 입력해 주세요.' });
-      return;
-    }
-    handleSaveSupabase(false);
-    setSbState({ status: 'busy', msg: 'Supabase 주보 테이블 연결 테스트 중...' });
-    try {
-      const resp = await fetch(`${cleanUrl}/rest/v1/haesung_weekly_bulletins?select=sunday_date&limit=1`, {
-        headers: { apikey: cleanAnon, Authorization: `Bearer ${cleanAnon}` }
-      });
-      if (!resp.ok) {
-        throw new Error(
-          resp.status === 404
-            ? '테이블 미생성 — Supabase SQL Editor에서 haesung_supabase_schema.sql을 1회 실행하세요.'
-            : `HTTP ${resp.status} 인증 오류 (URL 또는 Anon Key 확인)`
-        );
-      }
-      setSbState({ status: 'ok', msg: '클라우드 연결 성공! PC·모바일·인쇄PC 실시간 동기화 준비 완료' });
-      broadcastAll();
-    } catch (err) {
-      setSbState({ status: 'err', msg: err.message });
-    }
-  };
-
   const inputCls = isDark
     ? 'w-full px-3 py-2 rounded-lg text-[12px] font-mono bg-[#0C1018] border border-white/15 text-white placeholder:text-slate-500 outline-none focus:border-emerald-400'
     : 'w-full px-3 py-2 rounded-lg text-[12px] font-mono bg-white border border-slate-300 text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#2F5233]';
@@ -802,9 +811,9 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
             <KeyRound className="w-4 h-4" />
           </div>
           <div>
-            <div className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>ZERO-COST API AUTO-MAPPING CENTER</div>
+            <div className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>LIVE STATUS &amp; ZERO-COST API CENTER</div>
             <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-              무료 API 1회 등록 → 해성교회 전 페이지 자동 매핑 센터
+              실시간 연동 상태 레이더 &amp; 무료 API 1회 자동 매핑
             </h3>
           </div>
         </div>
@@ -817,11 +826,12 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
         </button>
       </div>
 
-      {/* 실시간 로컬 데이터 & API 연동 상태 레이더 */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center">
+      {/* 실시간 로컬 데이터 & 폴더 & API 연동 상태 레이더 */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-center">
         {[
           { label: 'Gemini 무료 API', val: liveStats.hasGemini ? '연동됨' : '미설정', ok: liveStats.hasGemini },
-          { label: 'Supabase 클라우드', val: liveStats.hasSupabase ? '연동됨' : '로컬모드', ok: liveStats.hasSupabase },
+          { label: '앨범 PC 백업폴더', val: liveStats.pcAlbumFolder ? liveStats.pcAlbumFolder : '미지정', ok: Boolean(liveStats.pcAlbumFolder) },
+          { label: '활동앨범 사진', val: `${liveStats.weeklyPhotoCount}장`, ok: liveStats.weeklyPhotoCount > 0 },
           { label: '52주 연간마스터', val: `${liveStats.annualWeeks}주`, ok: liveStats.annualWeeks > 0 },
           { label: '출석부 원아·교사', val: `${liveStats.studentCount}/${liveStats.teacherCount}`, ok: liveStats.studentCount > 0 },
           { label: '주보 생일 연동', val: `${liveStats.birthdayCount}명`, ok: liveStats.birthdayCount > 0 },
@@ -829,25 +839,24 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
         ].map((st) => (
           <div key={st.label} className={`p-2.5 rounded-lg border ${ui.subCard}`}>
             <div className={`text-[10px] font-bold truncate ${ui.textMuted}`}>{st.label}</div>
-            <div className={`text-[12.5px] font-mono font-black mt-0.5 ${st.ok ? 'text-[#2F5233] dark:text-emerald-400' : ui.textSub}`}>
+            <div className={`text-[12px] font-mono font-black mt-0.5 truncate ${st.ok ? 'text-[#2F5233] dark:text-emerald-400' : ui.textSub}`}>
               {st.val}
             </div>
           </div>
         ))}
       </div>
 
-      {/* 2단 무료 API 설정 카드: 좌 Gemini / 우 Supabase */}
+      {/* 2단 무료 API 설정 카드 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {/* 1. Google Gemini 무료 API 키 */}
         <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
-                <span className="text-[13px] font-black">1. Google Gemini 무료 API 키 (추천)</span>
+                <span className="text-[13px] font-black">1. Google Gemini 무료 API 키 (선택·추천)</span>
               </div>
               <p className={`text-[11px] mt-0.5 ${ui.textSub}`}>
-                저장 키: <code>haesung_jubo_gemini_key_v1</code> · 입력 즉시 전 페이지 공유
+                1회 입력 시 주보·포탈·작화·STT 전체에 자동 적용
               </p>
             </div>
             <a
@@ -861,9 +870,9 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
           </div>
 
           <ol className={`text-[11.5px] space-y-1 pl-4 list-decimal ${ui.textSub}`}>
-            <li>위 <b>[무료 발급]</b> 클릭 → 구글 계정 로그인 (신용카드 등록 불필요)</li>
-            <li><b>[Create API key]</b> 클릭 후 <code>AIza...</code> 로 시작하는 키 복사</li>
-            <li>아래 입력창에 붙여넣고 <b>[저장 · 테스트]</b> 클릭 → 끝!</li>
+            <li><b>[무료 발급]</b> 클릭 → 구글 로그인 (카드 등록 불필요)</li>
+            <li><b>[Create API key]</b> 눌러 <code>AIza...</code> 키 복사</li>
+            <li>아래 붙여넣고 <b>[저장 · 테스트]</b> 클릭하면 끝!</li>
           </ol>
 
           <div className="relative">
@@ -892,7 +901,7 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
               className={`flex-1 py-2 px-3 rounded-lg text-[11.5px] font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${ui.accentBtn}`}
             >
               {gemState.status === 'busy' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-              저장 · 연결 테스트 &amp; 자동 매핑
+              저장 · 연결 테스트
             </button>
             {geminiKey && (
               <button
@@ -923,30 +932,8 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
               <span>{gemState.msg}</span>
             </div>
           )}
-
-          {/* 자동 매핑되는 6개 기능 표시 */}
-          <div className="flex flex-wrap gap-1 pt-0.5">
-            {[
-              '주보 공과사진 OCR',
-              '주보 30초 STT JSON 파싱',
-              '나노바나나 표지·색칠·소품',
-              '교사 회의 m4a 음성 STT',
-              '유튜브 공과 자동 분석',
-              '행사 공지·계획서 AI 파싱'
-            ].map((feat) => (
-              <span
-                key={feat}
-                className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
-                  liveStats.hasGemini ? ui.pillActive : ui.card + ' ' + ui.textMuted
-                }`}
-              >
-                {liveStats.hasGemini ? '✓ ' : '· '}{feat}
-              </span>
-            ))}
-          </div>
         </div>
 
-        {/* 2. Supabase 클라우드 DB (src/lib/supabase.js 기본 연동 완료) */}
         <div className={`p-4 rounded-xl border ${ui.subCard} flex flex-col justify-between gap-3`}>
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -959,49 +946,23 @@ function FreeApiAutoMapHub({ isDark, ui, onStatusRefresh, navigateToScreen }) {
               </span>
             </div>
             <p className={`text-[12px] leading-relaxed ${ui.textSub}`}>
-              앱에 이미 연결된 <code>src/lib/supabase.js</code> 클라이언트를 통해 별도 키 입력 없이 주보 스냅샷·52주 연간 마스터·출석부·목장 나눔이 자동으로 동기화됩니다.
+              앱에 이미 연결된 <code>src/lib/supabase.js</code>를 통해 별도 키 입력 없이 <b>주간 활동앨범(사진)·학부모 알림장·모바일 초청장·주보·출석부</b>가 핸드폰과 PC 간 자동 동기화됩니다.
             </p>
           </div>
           <div className="flex flex-wrap gap-1">
-            {['52주 연간 마스터', '주일 스냅샷 아카이브', '원아·생일 동기화', 'STT 오버라이드 로그'].map((item) => (
+            {['주간 활동앨범 클라우드', '학부모 알림장 링크/답장', '모바일 초청장 링크/RSVP', '주보 스냅샷·출석부'].map((item) => (
               <span key={item} className={`px-2 py-0.5 rounded text-[10px] font-bold border ${ui.pillActive}`}>
                 ✓ {item}
               </span>
             ))}
           </div>
-        </div>
-      </div>
-
-      {/* 무료 모드 vs 무료 API 연동 비교 띠 */}
-      <div className={`p-3 rounded-lg border ${ui.subCard} grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11.5px]`}>
-        <div>
-          <span className="font-black text-[#2F5233] dark:text-emerald-400">API 키 없이 0원 기본 동작 기능</span>
-          <p className={`mt-0.5 ${ui.textSub}`}>
-            52주 CSV 적재 · 출석부 생일/결석 실시간 연동 · 브라우저 마이크 실시간 STT + 로컬 NLP 패치 · 15종 활동지 · 정식 ISO QR · A4 300DPI 인쇄 · 로컬 백업
-          </p>
-        </div>
-        <div className="flex flex-col justify-between gap-1.5">
-          <div>
-            <span className="font-black">무료 API 등록 시 추가 활성화</span>
-            <p className={`mt-0.5 ${ui.textSub}`}>
-              공과 사진 자동 인식 · 아이폰 m4a 음성파일 STT · 나노바나나 AI 동화/클레이 일러스트 · Supabase 다중 기기 실시간 동기화
-            </p>
-          </div>
           {typeof navigateToScreen === 'function' && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => navigateToScreen('juboStudio')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${ui.card}`}
-              >
-                주보 스튜디오에서 확인 →
+            <div className="flex items-center gap-1.5 flex-wrap pt-1">
+              <button type="button" onClick={() => navigateToScreen('haesungActivity')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${ui.card}`}>
+                주간 활동앨범 열기 →
               </button>
-              <button
-                type="button"
-                onClick={() => navigateToScreen('haesungPlatform')}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${ui.card}`}
-              >
-                해성유치부 포탈 열기 →
+              <button type="button" onClick={() => navigateToScreen('juboStudio')} className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer ${ui.card}`}>
+                주보 스튜디오 열기 →
               </button>
             </div>
           )}
@@ -1266,52 +1227,107 @@ function JuboAutomationVisual({ isDark, ui, onSpeak }) {
 }
 
 // =====================================================================
-// 1-D. 시청각 자료 2: 해성교회 7대 페이지 통합 로직 & 데이터 버스 다이어그램
+// 1-D. 해성교회 12대 전체 모듈 연동 지도 & 요일별 운영 루틴
 // =====================================================================
 const HAESUNG_MODULES = [
   {
-    id: 'portal',
-    screen: 'haesungPlatform',
-    title: '해성유치부 포탈',
-    short: '통합 관제 허브',
-    when: '토요일 저녁 최종 점검 · 주일 아침',
-    handoverTip: '부서 전체 상황을 한눈에 보는 상황판입니다. 당번 결석이나 누락된 준비 항목을 빨간 경보로 먼저 알려주니 토요일 밤에 딱 한 번만 열어보세요.',
-    logic: '출석부·주보·공과·행사·달란트 전체 데이터를 실시간 집계(computeLiveTelemetry)하여 주일 준비 5단계 파이프라인과 능동 리스크 경보를 한눈에 관제합니다.',
-    reads: 'att_v2 · jubo_v1 · platform_v4',
-    writes: '전역 검색 · 백업 JSON · Sync 브로드캐스트'
+    id: 'activity',
+    screen: 'haesungActivity',
+    title: '주간 활동내역 앨범',
+    short: '모바일 업로드 · PC 동기화',
+    when: '주일 현장 촬영 · 주일 오후 PC 백업',
+    handoverTip: '선생님들이 핸드폰으로 찍어 올리면 학부모 알림장에 자동 첨부됩니다. PC에서는 [폴더 지정하기] 1회 후 [PC 동기화]만 누르면 주차/반별 폴더에 새 사진만 자동 백업됩니다.',
+    logic: 'Supabase Storage + DB 실시간 동기화로 반별 활동 사진을 수집하고, PC Chrome/Edge의 File System Access API + IndexedDB 영구 매핑으로 중복 없이 로컬 폴더에 백업합니다.',
+    reads: 'church_auth_user · att_v2(담당반) · Supabase',
+    writes: 'haesung_weekly_activity_photos · PC 지정 폴더 · 학부모 알림장 자동 첨부'
   },
   {
-    id: 'jubo',
-    screen: 'juboStudio',
-    title: '주보 스튜디오',
-    short: '4계층 자동 주보',
-    when: '금~토요일 (매주 5분 완성)',
-    handoverTip: '일요일 날짜만 고르면 52주 마스터와 출석부 생일·결석이 자동 조립됩니다. 급한 공지나 대타만 30초 음성(STT)으로 말하고 [양면 인쇄 / PDF]를 누르세요.',
-    logic: '52주 연간 마스터 + 출석부 생일/결석 + 30초 STT 오버라이드를 무손상 병합해 6종 스킨(기존+A~E안), 15종 활동지, 정식 ISO QR, A4 300DPI 양면 인쇄까지 생성합니다.',
-    reads: 'annual_master · att_v2 · shared_birthdays · gemini_key',
-    writes: 'jubo_v1 · modular_v1 · weekly_snapshots · Supabase'
+    id: 'parentReport',
+    screen: 'haesungParentReport',
+    title: '학부모 알림장 카드',
+    short: '4중 자동채움 · 2트랙 발송',
+    when: '주일 예배 직후 (5분 컷)',
+    handoverTip: '[주보·공과·출석부 자동 채움]을 누르면 설교·광고·출결·주간 활동앨범 사진이 한 번에 들어옵니다. [개별 발송(1:1)] 또는 [전체 일괄 전송]으로 카톡·문자를 바로 보내세요.',
+    logic: '주보·하나바이블 공과·출석부·주간 활동앨범을 자동 통합하고, 6종 테마·6종 콜라주·챈트 영상·칭찬 칩을 조합해 개별/단체 카드를 발행하며 다음 주일 오전 7시 자동 파기합니다.',
+    reads: 'jubo_v1 · curriculum_v3 · att_v2 · weekly_activity_photos',
+    writes: 'parent_card 공개 링크 · 학부모 답장 수신함'
+  },
+  {
+    id: 'worshipLive',
+    screen: 'haesungWorshipLive',
+    title: '예배 자막·송출',
+    short: 'PC폴더 · PPTX/악보 · 4K',
+    when: '주일 예배 10분 전 최종 세팅',
+    handoverTip: '방송실 PC에 C:\\해성예배미디어 폴더를 연결하고 [경량프리뷰(송출4K)]를 켜두면 콘솔은 가볍고 회중창(F4)·OBS 하단자막은 4K 60fps로 선명하게 송출됩니다.',
+    logic: 'PC 로컬 폴더(0B 부담)에서 PPTX·PDF·A4 악보·4K 영상·BGM을 읽어 회중 송출창·무대 프롬프터·OBS 크로마키·무선 폰 리모컨 4화면을 실시간 동기화합니다.',
+    reads: 'C:\\해성예배미디어 · 하나바이블 공과 · 뮤직 WAV',
+    writes: '4화면 실시간 송출 · presets JSON 백업'
+  },
+  {
+    id: 'musicStudio',
+    screen: 'haesungMusicStudio',
+    title: '뮤직·VJ 스튜디오',
+    short: 'HD 75샘플 · 드론 · MR/악보',
+    when: '찬양팀 연습 · 기도회 · BGM 제작',
+    handoverTip: 'Python 1줄로 75개 HD 음원을 받아두면 오프라인에서도 0ms 연주됩니다. 기도 중 Tonic 드론 패드를 켜거나, MR 보컬 감쇄·악보 분리 후 WAV를 예배 자막으로 바로 보내세요.',
+    logic: '7채널 콘솔·무한 지속 드론 패드·커스텀 패턴 랩·MP3 MR 보컬 감쇄 및 A4 악보 단 분리·오디오 반응형 VJ 스테이지를 제공하며 44.1kHz WAV를 4개 모듈로 직결 전송합니다.',
+    reads: 'public/samples(75 HD) · 커스텀 WAV 폴더 · MP3/악보',
+    writes: '예배 자막 BGM · 초청장 BGM · 공과 BGM · 44.1kHz WAV'
+  },
+  {
+    id: 'pastorVault',
+    screen: 'pastorSermonVault',
+    title: '목회자 설교 서재',
+    short: '개인 암호화 설교 금고',
+    when: '평일 설교 준비 · 주일 강단 설교',
+    handoverTip: '목회자 본인만 열어보는 암호화 설교 원고 서재입니다. 시리즈·성경 본문별로 원고와 예화를 쌓아두고 강단 태블릿에서 크게 보며 설교할 수 있습니다.',
+    logic: '설교 원고·주해·예화·적용을 개인 보안 잠금으로 보호하며, 본문/키워드 검색·강단 프롬프터 보기·정기 안전 백업을 제공합니다.',
+    reads: '개인 인증 세션 · 설교 암호화 저장소',
+    writes: '설교 원고 아카이브 · 백업 파일'
   },
   {
     id: 'invite',
     screen: 'christmasInvite',
     title: '모바일 초청장 OS',
-    short: '전 부서 움직이는 초청장',
-    when: '성탄 · 절기 · 친구초청 주일 1~2주 전',
-    handoverTip: '원클릭 추천 모드 6종이나 영상 1개(원-비디오)로 3분 만에 움직이는 초청장을 만들고, 링크를 카톡에 뿌리거나 주보 QR에 연결하세요.',
-    logic: '원클릭 추천 모드 6종, 원-비디오, 상하 스크롤/좌우 릴스형, 실사급 멀티레이어 테두리 6종 + 커스텀 투명 PNG, 캔바·캡컷급 포토 6종, 11종 폰트와 iOS 다크모드를 지원합니다.',
-    reads: '행사 일시·장소 · 클라우드/로컬 사진·영상 · 투명 PNG 프레임',
-    writes: '모바일 초청장 공유 링크 · 주보 QR 연계 · PNG 캡쳐'
+    short: '원클릭 6종 · 원-비디오 · QR',
+    when: '성탄 · 절기 · 친구초청 1~2주 전',
+    handoverTip: '원클릭 추천 모드 6종이나 영상 1개(원-비디오)로 3분 만에 만들고, 노로그인 링크(?invite=...)를 카톡방이나 주보 QR에 연결해 참석 응답(RSVP)을 받으세요.',
+    logic: '원클릭 6종·원-비디오·포토 6종·투명 PNG 프레임·11종 폰트로 모바일 초청장을 발행하며, 받는 분은 로그인 없이 바로 열람·응답합니다.',
+    reads: '행사 사진·영상 · 투명 PNG 프레임 · 뮤직 BGM',
+    writes: '노로그인 공유 링크 · RSVP 응답 · 주보 QR 연계'
+  },
+  {
+    id: 'jubo',
+    screen: 'juboStudio',
+    title: '주보 스튜디오',
+    short: '4계층 자동 주보 · 300DPI',
+    when: '금~토요일 (매주 5분 완성)',
+    handoverTip: '일요일 날짜만 고르면 52주 마스터와 출석부 생일·결석이 자동 조립됩니다. 급한 공지나 대타만 30초 음성(STT)으로 말하고 A4 가로 양면 인쇄하세요.',
+    logic: '52주 연간 마스터 + 출석부 생일/결석 + 30초 STT 오버라이드를 무손상 병합해 6종 스킨·15종 활동지·정식 ISO QR·300DPI 양면 PDF를 생성합니다.',
+    reads: 'annual_master · att_v2 · shared_birthdays · gemini_key',
+    writes: 'jubo_v1 · weekly_snapshots · 학부모 알림장 연동'
+  },
+  {
+    id: 'portal',
+    screen: 'haesungPlatform',
+    title: '해성유치부 포탈',
+    short: '7대 메뉴 통합 관제',
+    when: '토요일 저녁 최종 점검 · 주일 아침',
+    handoverTip: 'STEP 01~06 진행 표시등과 출결·달란트·헌금 추이를 한눈에 보고, 공과·교사STT·작화·활동앨범·행사 칸반까지 한 곳에서 관리합니다.',
+    logic: '출석부·주보·공과·활동앨범·행사를 실시간 집계(computeLiveTelemetry)하여 주일 준비 파이프라인과 능동 리스크 경보를 관제합니다.',
+    reads: 'att_v2 · jubo_v1 · weekly_activity_photos · platform_v4',
+    writes: '전역 검색(Ctrl+K) · 백업 JSON · Sync 브로드캐스트'
   },
   {
     id: 'attendance',
     screen: 'kindergartenAttendance',
     title: '유치부 출석부',
-    short: 'PC + 모바일 현장뷰',
+    short: '1-Tap 출결 · 달란트 은행',
     when: '주일 오전 예배 현장 (3분)',
-    handoverTip: 'KST 기준 이번 주 주일이 자동 선택됩니다. 새 친구 생일을 여기에 한 번만 등록해 두시면 주보 생일 엽서에 자동으로 반영됩니다.',
-    logic: 'KST 로컬 기준 항상 이번 주 주일(월~일)을 자동 선택하며 1-Tap 출결, 결석사유, 헌금, 달란트 은행을 관리합니다. 원아 생일을 등록하면 주보 스튜디오 생일 엽서에 즉시 동기화됩니다.',
+    handoverTip: '원아 출결과 새 친구 생일을 여기에 1번만 입력해 두면 주보 생일 엽서·학부모 알림장 출결 배지·활동앨범 담당 반에 자동 반영됩니다.',
+    logic: 'KST 기준 주일 출결·결석 사유·헌금·달란트 은행을 관리하고 원아 생일 및 교사 결석 정보를 주보·포탈·알림장으로 실시간 송출합니다.',
     reads: 'att_v2 · shared_birthdays',
-    writes: 'att_v2 · shared_birthdays · Sync 브로드캐스트'
+    writes: 'att_v2 · shared_birthdays · 주보/알림장 자동 동기화'
   },
   {
     id: 'curriculum',
@@ -1319,59 +1335,37 @@ const HAESUNG_MODULES = [
     title: '하나바이블 공과',
     short: '유튜브·공과 자동 매핑',
     when: '수~목요일 설교·공과 준비',
-    handoverTip: '이번 주 과를 고르거나 유튜브 찬양 링크만 넣으면 단원·본문·암송·준비물이 정리되고, 버튼 1개로 주보 스튜디오에 바로 전송됩니다.',
-    logic: '하나바이블 공식 카탈로그 매핑 및 유튜브 URL 파싱(oEmbed/AI)으로 단원·본문·암송·주제곡·준비물을 자동 정리하고 버튼 1개로 주보 스튜디오 설교·QR에 직결 전송합니다.',
+    handoverTip: '이번 주 과를 고르거나 유튜브 링크만 넣으면 단원·본문·암송·준비물이 정리되고, 버튼 1개로 주보·알림장·자막 송출에 바로 보냅니다.',
+    logic: '공식 카탈로그 매핑 및 유튜브 파싱으로 본문·암송·주제곡·준비물을 정리하고 주보와 알림장, 예배 자막으로 직결 전송합니다.',
     reads: 'hana6_presets · gemini_key',
-    writes: 'jubo_v1 (설교·암송·찬양 QR 자동 주입)'
+    writes: 'jubo_v1 · 학부모 알림장 · 예배 자막 큐시트'
   },
   {
-    id: 'comms',
-    screen: 'haesungComms',
-    title: '교사 음성·부모·큐알',
-    short: '회의 STT · 카톡 · QR',
-    when: '주일 오후 교사 회의 직후',
-    handoverTip: '교사 회의 녹음(.m4a)을 올리면 카톡 공지·실행 할 일·주보 2줄 광고로 3단 자동 요약해 줍니다. 정식 ISO QR PNG 발급도 여기서 합니다.',
-    logic: '교사 회의 실시간 마이크/음성파일(.m4a)을 한국어 교회 용어 교정 후 카톡 공지·실행 태스크·주보 2줄 광고로 3단 요약하고, ISO/IEC 18004 정식 QR 카드를 PNG로 발급합니다.',
-    reads: 'att_v2 (실명 교정) · jubo_v1 · gemini_key',
-    writes: '주보 소식란 직결 · 행사 Jira 이슈 자동 전송'
-  },
-  {
-    id: 'art',
-    screen: 'haesungArt',
-    title: '시각자료·작화',
-    short: 'AI 동화·클레이·색칠',
-    when: '목~금요일 표지·활동지 그림 필요 시',
-    handoverTip: '설교 주제만 넣으면 한국 동화 수채화·3D 클레이·색칠 라인아트가 생성되고, 버튼 1개로 주보 표지나 색칠공부 칸에 꽂힙니다.',
-    logic: '설교 주제에 맞춰 한국 동화 수채화·3D 클레이·색칠 라인아트를 생성·갤러리 보관(IndexedDB)하고, 버튼 1개로 주보 표지(hero_art) 또는 속면 색칠(coloring_art) 슬롯에 꽂아줍니다.',
-    reads: 'jubo_v1 · gemini_key',
-    writes: 'IndexedDB(haesung_jubo_modular_art_db_v1)'
-  },
-  {
-    id: 'ops',
-    screen: 'haesungOps',
-    title: '교사·달란트·행사',
-    short: '칸반 드래그 · 협업 알림',
-    when: '월간·절기 행사 & 달란트 시장 준비',
-    handoverTip: '행사 카드를 드래그해 진행 단계를 옮기고 담당 선생님을 지정하면 인앱 알림과 카톡 공유로 협업이 이어집니다.',
-    logic: '연간 행사를 4컬럼 드래그앤드롭 칸반(모바일 스와이프)으로 관리하고, 담당 선생님 배정 시 인앱 알림함·브라우저 푸시·카톡/문자 공유로 즉시 알람을 띄워 댓글로 협업합니다.',
-    reads: 'att_v2 (교사/연락처) · platform_v4',
-    writes: 'teacher_alerts · 행사 이슈/예산/협업 댓글'
+    id: 'lounge',
+    screen: 'haesungLounge',
+    title: '청년 대화장 · 라운지',
+    short: '학생·청년 소통 광장',
+    when: '주중 상시 나눔 · 수련회 공지',
+    handoverTip: '청년부와 학생부 지체들이 주중 기도제목·말씀 질문·소모임 일정을 안전하게 나누는 전용 광장입니다.',
+    logic: '상단 공지 고정, 기도 나눔, 자유 스레드와 모바일 초청장·예배노트 캡쳐 공유를 지원합니다.',
+    reads: '라운지 피드 · 공지',
+    writes: '청년·학생 소통 스레드 · 중보 댓글'
   },
   {
     id: 'adminHub',
     screen: 'haesungAdminHub',
     title: '회의·보고·일정 허브',
-    short: '회의록 · 결재 · 딥리서치',
-    when: '월례회 · 제직회 보고 · 연간 일정 정리',
-    handoverTip: '주보 스튜디오 상단 [회의·보고] 버튼으로도 바로 열립니다. 회의록 STT, 통합 사역 일정표, 공식 결재 보고선, 딥리서치를 한곳에서 관리합니다.',
-    logic: '회의록 STT 자동 정리, 출석부·52주 연간마스터·주보와 연동되는 통합 사역 일정표, 공식 결재 보고선 및 딥리서치 스튜디오 v2를 제공합니다.',
+    short: '회의록 STT · 일정 · 결재',
+    when: '월례회 · 제직회 보고 · 연간 일정',
+    handoverTip: '회의록 음성 정리, 출석부·주보와 연동되는 통합 사역 일정표, 공식 결재 보고선을 한곳에서 관리합니다.',
+    logic: '회의록 STT 자동 정리, 통합 사역 일정표, 공식 결재 보고선 및 딥리서치 스튜디오 v2를 제공합니다.',
     reads: 'att_v2 · annual_master · jubo_v1 · Supabase',
-    writes: '공식 회의록 · 통합 일정표 · 결재 보고서 아카이브'
+    writes: '공식 회의록 · 통합 일정표 · 결재 보고서'
   }
 ];
 
 function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
-  const [selectedModId, setSelectedModId] = useState('jubo');
+  const [selectedModId, setSelectedModId] = useState('activity');
   const cur = HAESUNG_MODULES.find((m) => m.id === selectedModId) || HAESUNG_MODULES[0];
 
   return (
@@ -1382,20 +1376,20 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
             HAESUNG ECOSYSTEM · SINGLE SOURCE OF TRUTH (SSOT)
           </span>
           <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
-            해성교회 9대 페이지  지도 &amp; 실시간 데이터 연동 구조
+            해성교회 12대 모듈 연동 지도 &amp; 실무 인수인계 안내
           </h3>
         </div>
         <button
           type="button"
-          onClick={() => onSpeak(`${cur.title} 안내입니다. ${cur.logic}`)}
+          onClick={() => onSpeak(`${cur.title} 안내입니다. ${cur.handoverTip}`)}
           className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold border inline-flex items-center gap-1.5 cursor-pointer ${ui.pillActive}`}
         >
           <Volume2 className="w-3.5 h-3.5" /> 선택 모듈 음성 듣기
         </button>
       </div>
 
-      {/* 상단: 9개 모듈 클릭형 노드 맵 */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+      {/* 12개 모듈 클릭형 노드 맵 */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
         {HAESUNG_MODULES.map((m, idx) => {
           const isSel = selectedModId === m.id;
           return (
@@ -1412,7 +1406,7 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
               }`}
             >
               <div className={`text-[9.5px] font-mono font-bold ${isSel ? 'opacity-80' : ui.textMuted}`}>
-                0{idx + 1}
+                {String(idx + 1).padStart(2, '0')}
               </div>
               <div className="text-[11.5px] font-black mt-0.5 leading-tight break-keep">{m.title}</div>
               <div className={`text-[10px] mt-0.5 truncate ${isSel ? 'opacity-85' : ui.textSub}`}>{m.short}</div>
@@ -1421,18 +1415,12 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
         })}
       </div>
 
-      {/* 중앙 SSOT 데이터 버스 시각화 바 */}
-      <div className={`px-3.5 py-2.5 rounded-xl border border-dashed flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${isDark ? 'bg-[#0C1018] border-emerald-500/40 text-emerald-300' : 'bg-[#F2F7F2] border-[#2F5233]/40 text-[#1E3A18]'}`}>
-        <span className="font-black">중앙 실시간 동기화 버스 (SSOT)</span>
-        <span>localStorage (즉시 동기화) · IndexedDB (고화질 작화) · Supabase (다중 기기) · CustomEvent (실시간 반영)</span>
-      </div>
-
-      {/* 선택 모듈 상세 로직 카드 */}
+      {/* 선택 모듈 상세 카드 */}
       <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className={`text-[10.5px] font-mono font-bold ${ui.textMuted}`}>{cur.short}</span>
-            <h4 className="text-[14.5px] font-black">{cur.title} — 내부 동작 로직</h4>
+            <h4 className="text-[14.5px] font-black">{cur.title} — 핵심 활용법 &amp; 연동 구조</h4>
           </div>
           <button
             type="button"
@@ -1446,60 +1434,34 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
         <div className={`p-3 rounded-lg border-l-[3px] text-[12px] leading-relaxed ${
           isDark ? 'bg-emerald-950/30 border-l-emerald-400 text-emerald-100' : 'bg-[#F2F7F2] border-l-[#2F5233] text-slate-800'
         }`}>
-          <span className="font-black mr-1.5">[ 팁 · {cur.when}]</span>
+          <span className="font-black mr-1.5">[실무 팁 · {cur.when}]</span>
           <span>{cur.handoverTip}</span>
         </div>
         <p className={ui.bodySize}>{cur.logic}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px] font-mono">
           <div className={`p-2.5 rounded-lg border ${ui.card}`}>
-            <span className={`block text-[10px] font-sans font-bold mb-0.5 ${ui.textMuted}`}>읽어오는 데이터 (Inbound)</span>
+            <span className={`block text-[10px] font-sans font-bold mb-0.5 ${ui.textMuted}`}>읽어오는 데이터</span>
             <span className="font-bold break-all">{cur.reads}</span>
           </div>
           <div className={`p-2.5 rounded-lg border ${ui.card}`}>
-            <span className={`block text-[10px] font-sans font-bold mb-0.5 text-[#2F5233] dark:text-emerald-400`}>내보내는 데이터 (Outbound)</span>
+            <span className={`block text-[10px] font-sans font-bold mb-0.5 text-[#2F5233] dark:text-emerald-400`}>자동 연동되는 곳</span>
             <span className="font-bold break-all">{cur.writes}</span>
           </div>
         </div>
       </div>
 
-      {/* 7대 페이지 전체 연동 요약표 */}
-      <div className="overflow-x-auto">
-        <table className={`w-full text-left border-collapse text-[12px] border ${ui.border}`}>
-          <thead>
-            <tr className={isDark ? 'bg-white/5' : 'bg-slate-50'}>
-              <th className={`p-2.5 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>페이지</th>
-              <th className={`p-2.5 font-bold border-b border-r ${ui.border}`}>핵심 업무 로직</th>
-              <th className={`p-2.5 font-bold border-b ${ui.border} whitespace-nowrap`}>자동 연동 대상</th>
-            </tr>
-          </thead>
-          <tbody>
-            {HAESUNG_MODULES.map((m) => (
-              <tr
-                key={m.id}
-                onClick={() => setSelectedModId(m.id)}
-                className={`border-b last:border-b-0 cursor-pointer ${ui.border} ${selectedModId === m.id ? (isDark ? 'bg-emerald-500/10' : 'bg-[#F2F7F2]') : ''}`}
-              >
-                <td className={`p-2.5 font-bold border-r whitespace-nowrap ${ui.border}`}>{m.title}</td>
-                <td className={`p-2.5 border-r ${ui.border} ${ui.textSub}`}>{m.short} · {m.logic.slice(0, 62)}...</td>
-                <td className={`p-2.5 font-mono text-[11px] ${ui.textSub}`}>{m.writes}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      {/* 처음 맡은 선생님을 위한 요일별 주간 운영  루틴 */}
+      {/* 요일별 초간단 1주일 운영 루틴 */}
       <div className={`p-3.5 rounded-xl border ${ui.subCard} space-y-2.5`}>
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <span className="text-[12.5px] font-black">처음 맡은 선생님을 위한 1주일 운영 루틴 (총 18분 컷)</span>
-          <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>WEEKLY HANDOVER TIMETABLE</span>
+          <span className="text-[12.5px] font-black">처음 맡은 분도 그대로 따라하는 1주일 운영 루틴</span>
+          <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>WEEKLY ROUTINE</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11.5px]">
           {[
-            { day: '수~목요일 (5분)', pages: '하나바이블 공과 → 시각자료·작화', todo: '이번 주 공과 확인 후 버튼 1개로 주보 전송, 필요 시 표지/색칠 그림 1장 생성' },
-            { day: '금~토요일 (5분)', pages: '주보 스튜디오 → 모바일 초청장', todo: '30초 음성(STT)으로 주간 공지·대타 반영 → 확정 발행 → A4 양면 인쇄 · 학부모 카톡 발송' },
-            { day: '주일 오전 (3분)', pages: '유치부 출석부 (모바일 현장뷰)', todo: '원아 1-Tap 출결 체크 · 결석 사유 · 헌금 · 새 친구 생일 입력 (주보 자동 연동)' },
-            { day: '주일 오후 (5분)', pages: '교사 음성·QR → 행사·회의 허브', todo: '교사 회의 녹음 3단 요약 → 다음 주 주보 소식·행사 칸반·회의록 아카이브 반영' }
+            { day: '수~목요일 (5분)', pages: '공과 · 설교 서재 · 뮤직', todo: '이번 주 공과 주보 전송, 필요 시 설교 원고 정리 및 기도회/찬양 BGM 준비' },
+            { day: '금~토요일 (5분)', pages: '주보 · 자막송출 · 초청장', todo: '30초 STT로 주보 확정·양면 인쇄, 방송실 PC폴더 새로고침(F4 점검), 행사 시 초청장 배포' },
+            { day: '주일 오전 (3분)', pages: '출석부 · 주간 활동앨범', todo: '현장 1-Tap 출결 체크 & 핸드폰으로 반별 예배 활동 사진 즉시 업로드' },
+            { day: '주일 오후 (5분)', pages: '알림장 · PC 동기화 · 회의', todo: '학부모 알림장 자동채움 발송 + PC에서 [PC 동기화] 1클릭 백업 + 교사 STT 요약' }
           ].map((r) => (
             <div key={r.day} className={`p-3 rounded-lg border ${ui.card} space-y-1`}>
               <div className="font-mono text-[10.5px] font-black text-[#2F5233] dark:text-emerald-400">{r.day}</div>
@@ -1513,6 +1475,9 @@ function HaesungEcosystemVisual({ isDark, ui, navigateToScreen, onSpeak }) {
   );
 }
 
+// =====================================================================
+// 2. 메인 가이드북 컴포넌트
+// =====================================================================
 export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -1529,7 +1494,9 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
 
   const isDark = typeof isDarkMode === 'boolean' ? isDarkMode : systemDark;
 
-  const [activeTab, setActiveTab] = useState('haesungPortalGuide');
+  const [activeTab, setActiveTab] = useState('quickSetupGuide');
+  const [demoAlbumTab, setDemoAlbumTab] = useState('folder');
+  const [demoVaultTab, setDemoVaultTab] = useState('security');
   const [demoPortalTab, setDemoPortalTab] = useState('overview');
   const [demoParentStep, setDemoParentStep] = useState('auto');
   const [demoLiveTab, setDemoLiveTab] = useState('setup');
@@ -1575,7 +1542,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
   const searchInputRef = useRef(null);
   const mainScrollRef = useRef(null);
 
-  // 앱 화면 이동 헬퍼 (setActiveScreen 미전달 시 Sidebar 이벤트 브릿지 자동 폴백)
   const navigateToScreen = useCallback(
     (screenId) => {
       if (!screenId) return;
@@ -1588,7 +1554,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     [setActiveScreen]
   );
 
-  // Ctrl+K / Cmd+K / '/' 단축키로 즉시 검색 포커스
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -1641,7 +1606,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     if (mainScrollRef.current) mainScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // 음성 안내 TTS
   const handleToggleSpeech = useCallback(
     (textToRead) => {
       if (typeof window === 'undefined' || !window.speechSynthesis) {
@@ -1673,7 +1637,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     };
   }, [activeTab]);
 
-  // 전체 미션 달성률 계산
   const missionStats = useMemo(() => {
     const allMissions = GUIDE_TABS.flatMap((t) => t.missions || []);
     const total = allMissions.length || 1;
@@ -1681,7 +1644,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     return { total, done, rate: Math.round((done / total) * 100) };
   }, [completedMissions]);
 
-  // 영적 성장 파이프라인 데이터 (기존 100% 보존 + 주보 스튜디오 연계)
   const roadmapSteps = useMemo(
     () => [
       {
@@ -1714,40 +1676,51 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
         step: 'PHASE 03',
         title: '공동체 나눔과 은혜의 선순환 (Share & Edify)',
         subtitle: '나의 치유와 회복을 지체들과 나누며 연합',
-        desc: '해석된 삶의 간증과 감사, 예배노트 캡쳐본, 주일학교 양면 주보와 기도제목은 GTC GRAM과 목장 모임지, 공동체 QT 나눔터로 흘러가 서로를 살리는 통로가 됩니다.',
+        desc: '해석된 삶의 간증과 감사, 예배노트 캡쳐본, 주일학교 양면 주보·활동앨범·학부모 알림장은 공동체로 흘러가 서로를 살리는 통로가 됩니다.',
         icon: Users,
         pipeline: [
           { name: 'GTC GRAM', role: '사진·예배노트 캡쳐·그림일기 은혜 피드 교제', link: 'gtcGram' },
-          { name: '주보 스튜디오', role: '유치부 양면 주보·15종 가정 활동지·찬양 QR 제작', link: 'juboStudio' },
+          { name: '주보 · 학부모 알림장', role: '양면 주보·활동앨범 자동 첨부·카톡/문자 발송', link: 'juboStudio' },
           { name: '공동체 QT 나눔터', role: '그날의 본문 아래 전교인 묵상·질문·대댓글 나눔', link: 'qt' },
-          { name: '목장 나눔 모임지', role: '7일 자동요약 및 리더십 자동 보고', link: 'cell' },
-          { name: '실시간 감사 피드', role: '오늘의 감사를 목장 식구들에게 즉시 공유', link: 'board' }
+          { name: '목장 나눔 모임지', role: '7일 자동요약 및 리더십 자동 보고', link: 'cell' }
         ]
       }
     ],
     []
   );
 
-  // 상황별 처방 데이터 (기존 4개 100% 보존 + 주보 스튜디오 처방 추가)
   const contextCurations = useMemo(
     () => [
       {
+        situation: '주일 활동 사진을 핸드폰으로 찍어 모으고 PC에 깔끔히 백업해야 할 때',
+        subtitle: '현장 촬영 업로드 -> 알림장 자동 첨부 -> PC 고정 폴더 1클릭 동기화',
+        prescription: '단톡방에서 사진을 일일이 다운받을 필요가 없습니다. [주간 활동내역 앨범]에 핸드폰으로 바로 올리면 학부모 알림장에 자동 첨부되고, PC에서는 [PC 동기화] 1번으로 주차/반별 폴더에 새 사진만 정리됩니다.',
+        targetFeature: '주간 활동내역 앨범',
+        id: 'haesungActivity',
+        tag: '앨범 · PC동기화',
+        steps: [
+          'PC Chrome/Edge에서 [폴더 지정하기]로 백업 폴더 1회 영구 연결',
+          '주일 현장에서 핸드폰으로 [사진 찍기] 또는 [사진 여러 장 올리기]',
+          '집/교회 PC에서 [PC 동기화] 클릭 → 미백업 사진만 자동 저장'
+        ]
+      },
+      {
         situation: '매주 유치부 양면 주보와 가정 활동지를 빠르게 완성해 인쇄해야 할 때',
-        subtitle: '하나바이블 불러오기 -> 주일 캘린더 -> 학습지 15종 -> 양면 PDF',
-        prescription: '한글 파일에서 표가 깨질 걱정 없이 [주보 스튜디오]에서 공과 사진을 올리거나 프리셋을 고르세요. 300DPI 벡터 표와 캘리그라피 생일 카드, 15종 활동지가 자동 배치되어 바로 A4 양면 인쇄할 수 있습니다.',
+        subtitle: '52주 마스터 -> 출석부 생일·결석 연동 -> 30초 STT -> 양면 PDF',
+        prescription: '[주보 스튜디오]에서 주일 날짜만 선택하면 설교·순서·생일자가 자동 채워지고, 급한 변경만 30초 음성으로 말한 뒤 300DPI 양면 PDF로 출력할 수 있습니다.',
         targetFeature: '주보 스튜디오 (300DPI 양면 제작)',
         id: 'juboStudio',
         tag: '주보 · 활동지',
         steps: [
-          '[주간] 탭에서 하나바이블 6과정 선택 또는 공과 사진 업로드',
-          '주일 캘린더로 표지 날짜 설정 및 [월간·QR] 주차별 1클릭 반영',
-          '[활동지]에서 15종 학습지 선택 후 [양면 인쇄 / PDF] 출력'
+          '[완전자동화 · STT]에서 이번 주일 날짜 [자동 조립] 클릭',
+          '갑작스러운 공지·대타만 30초 음성(STT)으로 즉시 반영',
+          '[활동지] 확인 후 A4 가로·짧은 쪽 양면·여백 없음으로 인쇄'
         ]
       },
       {
         situation: '주일 설교가 월요일만 되면 기억이 안 나고 정리가 안 될 때',
         subtitle: '예배노트 작성 -> 마인드맵 자동 구조화 -> 1-클릭 이미지 캡쳐',
-        prescription: '글로만 길게 적지 마세요. [예배노트 Pro]에서 핵심 대지를 적고 마인드맵으로 펼친 뒤 캡쳐해 배경화면이나 GTC GRAM에 올려두면 일주일 내내 말씀이 살아 움직입니다.',
+        prescription: '[예배노트 Pro]에서 핵심 대지를 적고 마인드맵으로 펼친 뒤 캡쳐해 배경화면이나 GTC GRAM에 올려두면 일주일 내내 말씀이 살아 움직입니다.',
         targetFeature: '예배노트 Pro (마인드맵 · 캡쳐)',
         id: 'sermon',
         tag: '설교 정리 & 공유',
@@ -1758,22 +1731,9 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
         ]
       },
       {
-        situation: '오늘 본문 말씀이 잘 해석되지 않고 궁금한 점이 생길 때',
-        subtitle: '공동체 QT 나눔터 -> 성경 자동완성 질문 -> 지체·목사님 피드백',
-        prescription: '혼자 끙끙 앓지 마세요. 매일 QT 내 [공동체 QT 나눔터]에 들어가 구절을 쓰고 질문을 남기면 지체들과 목사님의 해석 가이드를 마주할 수 있습니다.',
-        targetFeature: '매일 QT 내 공동체 나눔터',
-        id: 'qt',
-        tag: '본문 질의응답',
-        steps: [
-          '매일 QT 상단 탭에서 [공동체 QT 나눔터] 선택',
-          '우측 상단 [나의 묵상 올리기] 클릭',
-          '[이 부분이 어려워요]에 성경 구절 입력 후 질문 등록'
-        ]
-      },
-      {
         situation: '시험이나 고난을 만나 마음이 답답하고 기도가 막힐 때',
         subtitle: '침묵 정돈 -> 랜덤 말씀 직면 -> 골방 기도 봉헌',
-        prescription: '상황을 바꾸려 애쓰기 전에 [오늘의 묵상 여정]을 열어보세요. 60초의 침묵, 주시는 말씀, 골방의 기도를 통해 하나님의 시선을 회복할 수 있습니다.',
+        prescription: '[오늘의 묵상 여정]에서 60초의 침묵, 주시는 말씀, 골방의 기도를 통해 하나님의 시선을 회복할 수 있습니다.',
         targetFeature: '오늘의 묵상 여정 (5단계 리터지)',
         id: 'meditationPilgrimage',
         tag: '회복 & 기도',
@@ -1786,7 +1746,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
       {
         situation: '매일의 소소한 감사와 기도 응답을 5년 동안 예쁘게 모으고 싶을 때',
         subtitle: '감사 다이어리 -> 커스텀 분류 & 실천 체크 -> 5년 기록 회고',
-        prescription: '바쁜 일상 속에서도 모바일 첫 화면에서 1분 만에 오늘의 감사와 날씨, 실천 루틴을 체크하고, 내년 오늘 과거의 응답을 다시 열어보며 감격할 수 있습니다.',
+        prescription: '모바일 첫 화면에서 1분 만에 오늘의 감사와 실천 루틴을 체크하고, 내년 오늘 과거의 응답을 다시 열어보며 감격할 수 있습니다.',
         targetFeature: '감사 다이어리 Pro',
         id: 'diary',
         tag: '감사 & 기록',
@@ -1800,31 +1760,27 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     []
   );
 
-  // 스마트 꿀팁 데이터 (기존 13개 100% 보존 + 주보 스튜디오 꿀팁 2종 추가)
   const smartTips = useMemo(
     () => [
-      { title: '예배 자막·송출 PC 로컬 폴더 & 경량프리뷰(송출 4K)', desc: '방송실 PC에 C:\\해성예배미디어\\악보·영상·사진·음악 폴더를 만들어 [PC폴더 연결]로 마운트하면 localStorage 부담 0B로 4K 영상과 PPTX/PDF 악보를 즉시 송출합니다. 편집 콘솔은 [경량프리뷰(송출4K)]로 가볍게 유지됩니다.', icon: HardDrive, link: 'haesungWorshipLive' },
-      { title: '뮤직 스튜디오 75개 HD 음원 캐싱 & Tonic 드론 패드', desc: 'scripts/download_studio_samples.py를 1회 실행하면 75개 멀티샘플이 오프라인 로컬로 장착됩니다. 기도·멘트 중 [TONIC DRONE PAD ON]을 켜두면 키를 바꿀 때마다 1.8초 스무스 크로스페이드로 자동 이조됩니다.', icon: Music, link: 'haesungMusicStudio' },
-      { title: '주보 스튜디오 HWP/HWPX 원본 자동 추출', desc: '상단 [원본 업로드]에서 교회 한글(.hwp/.hwpx) 파일을 올리면 내장된 고화질 원본 이미지와 텍스트를 자동 추출해 겉면 마스터·공식 로고·마스코트에 1클릭 적용하고 IndexedDB에 영구 보관합니다.', icon: FolderUp, link: 'juboStudio' },
-      { title: '월간 섬김 명단 -> 예배 순서 1클릭 동기화', desc: '주보 스튜디오 [월간·QR] 탭에서 각 주차 옆 [예배 순서 반영] 버튼을 누르면 사회·찬양·기도·헌금 어린이 이름이 1부 예배 순서에 자동으로 채워져 매주 재입력할 필요가 없습니다.', icon: Calendar, link: 'juboStudio' },
+      { title: '주간 활동앨범 PC 폴더 영구 매핑 & 1클릭 동기화', desc: 'PC Chrome/Edge에서 [폴더 지정하기]를 한 번만 해두면 브라우저(IndexedDB)가 폴더를 영구 기억합니다. 다음부터는 [PC 동기화]만 누르면 미백업 사진만 주차/반별 폴더에 자동 정리됩니다.', icon: FolderCheck, link: 'haesungActivity' },
+      { title: '학부모 알림장 2트랙 발송 (개별 1:1 vs 전체 일괄)', desc: '2단계 상단 스위치로 [개별 발송]과 [전체 일괄 전송]을 자유롭게 오갑니다. 단톡방 공통 링크 1회 발송, 단체 문자(SMS), 대상 원아 전원 개별 카드 일괄 배치 발행까지 1클릭으로 끝납니다.', icon: Heart, link: 'haesungParentReport' },
+      { title: '목회자 설교 서재 암호화 금고 & 정기 백업', desc: '개인 설교 원고를 암호화 금고에 안전하게 보관하고 시리즈·성경 본문으로 빠르게 검색할 수 있습니다. 중요한 원고는 주기적으로 백업 내보내기 해두세요.', icon: Lock, link: 'pastorSermonVault' },
+      { title: '예배 자막·송출 PC 로컬 폴더 & 경량프리뷰(송출 4K)', desc: '방송실 PC에 C:\\해성예배미디어\\악보·영상·사진·음악 폴더를 만들어 [PC폴더 연결]로 마운트하면 localStorage 부담 0B로 4K 영상과 PPTX/PDF 악보를 즉시 송출합니다.', icon: HardDrive, link: 'haesungWorshipLive' },
+      { title: '뮤직 스튜디오 75개 HD 음원 캐싱 & Tonic 드론 패드', desc: 'scripts/download_studio_samples.py를 1회 실행하면 75개 멀티샘플이 오프라인 로컬로 장착됩니다. 기도·멘트 중 [TONIC DRONE PAD ON]을 켜두면 키 전환 시 1.8초 자동 이조됩니다.', icon: Music, link: 'haesungMusicStudio' },
+      { title: '주보 스튜디오 HWP/HWPX 원본 자동 추출', desc: '상단 [원본 업로드]에서 교회 한글(.hwp/.hwpx) 파일을 올리면 내장된 고화질 원본 이미지와 텍스트를 자동 추출해 겉면 마스터·공식 로고·마스코트에 1클릭 적용합니다.', icon: FolderUp, link: 'juboStudio' },
+      { title: '월간 섬김 명단 -> 예배 순서 1클릭 동기화', desc: '주보 스튜디오 [월간·QR] 탭에서 각 주차 옆 [예배 순서 반영] 버튼을 누르면 사회·찬양·기도·헌금 어린이 이름이 1부 예배 순서에 자동으로 채워집니다.', icon: Calendar, link: 'juboStudio' },
       { title: '예배노트 마인드맵 & 원클릭 캡쳐', desc: '주일 설교 노트를 [마인드맵] 뷰로 전환하면 중심 주제와 세부 대지가 한눈에 펼쳐지며, [캡쳐] 버튼 한 번으로 고화질 이미지 카드로 저장됩니다.', icon: Network, link: 'sermon' },
       { title: 'GTC GRAM으로 은혜 10초 공유', desc: '예배노트 캡쳐본, 감사 다이어리 그림일기, 일상 감사 사진을 GTC GRAM에 올려 성도님들과 아멘·댓글로 따뜻한 교제를 나눠보세요.', icon: Camera, link: 'gtcGram' },
-      { title: '감사 다이어리 커스텀 분류 & 미니 브러시', desc: '감사·기도 분류(가정·교회 등)를 분류 관리 버튼으로 직접 추가·수정할 수 있으며, 모바일 직접 그리기 시 1줄 초슬림 미니 브러시 바로 편하게 다꾸할 수 있습니다.', icon: NotebookPen, link: 'diary' },
-      { title: '3D 레고 좋은나무교회 (1F 로비 & 7F 브릭월드)', desc: '1층 레고 로비에서 성도님들과 실시간으로 만나 인사·축도를 나누고, 7층 브릭월드에서는 126종 3D 에셋과 레고 브릭으로 나만의 마을을 꾸며보세요.', icon: Sparkles, link: 'metaverse' },
-      { title: '아이폰식 홈화면 메뉴 꾹 눌러 순서 변경', desc: '홈 화면 하단 [성경 연구 & 추가 메뉴] 카드를 손가락으로 0.5초간 꾹 누르면 카드들이 흔들리며 내가 자주 쓰는 메뉴를 맨 앞으로 옮길 수 있습니다.', icon: LayoutGrid, link: 'home' },
-      { title: '구속사 아크에서 성경 본문 0.1초 직행', desc: '지식 은하계 하단 양피지 카드에서 [열기]를 누르면 66권 목록을 거치지 않고 곧바로 해당 성경 장·절 본문으로 들어가며, [팝업]으로 장 전체를 읽을 수 있습니다.', icon: Compass, link: 'galaxy' },
-      { title: '종이 상담카드 사진 찍어 OCR 자동 입력', desc: '신앙 상담실에서 표준 상담카드를 A4로 인쇄해 수기로 적은 뒤, 휴대폰 카메라로 찍거나 아이폰 [텍스트 스캔]을 쓰면 성도명·위험도·기도제목이 자동 입력됩니다.', icon: Shield, link: 'adminConsole' },
-      { title: '2.5D 예루살렘 성읍 건설 타이쿤', desc: '시온산 고지대 대성전과 갈릴리 호수 절벽이 입체 디오라마로 구현된 예루살렘 타이쿤에서 마태복음 퀘스트를 따라 성읍을 건설해 보세요.', icon: Wand2, link: 'jerusalem_tycoon' },
-      { title: '원어 묵상 1-클릭 QT & 설교 삽입', desc: "단어 카드 모달 하단의 [QT 묵상에 삽입] 또는 [설교노트에 삽입]을 누르면 원어 표제어, Strongs 번호, 형태론, 구속사 문법 주석이 오늘 일지에 자동 기록됩니다.", icon: GraduationCap, link: 'interlinear' },
-      { title: '성경 본문 스페이스바 자동완성', desc: 'QT 질문란, 감사 다이어리, 말씀 노트에서 [요3:16]이나 [신명기 22:13]을 적고 스페이스바를 누르면 개역개정 4판 성경 본문이 그 자리에 자동으로 쏙 들어옵니다.', icon: FileText, link: 'generalNote' },
-      { title: '공동체 QT 대댓글 토론', desc: '지체들의 나눔 글 아래 [답글] 버튼을 누르면 해당 성도에게 직접 연결되는 대댓글이 생성되어 깊은 영적 나눔이 가능합니다.', icon: MessageSquare, link: 'qt' },
-      { title: '음성으로 설교 필기하기', desc: '예배 노트와 자유 노트에서 마이크 아이콘을 누르면, 스마트폰이 설교 음성을 듣고 자동으로 텍스트 변환해 줍니다.', icon: Mic, link: 'sermon' },
-      { title: '자동 간증문 맵핑', desc: '기록한 일상의 예배를 "간증문으로 피워내기" 버튼만 누르면, 8단계 구속사 서식에 맞게 내용이 스스로 정렬됩니다.', icon: BookOpen, link: 'diary' }
+      { title: '감사 다이어리 커스텀 분류 & 미니 브러시', desc: '감사·기도 분류를 분류 관리 버튼으로 직접 추가·수정할 수 있으며, 모바일 직접 그리기 시 1줄 초슬림 미니 브러시 바로 편하게 다꾸할 수 있습니다.', icon: NotebookPen, link: 'diary' },
+      { title: '구속사 아크에서 성경 본문 0.1초 직행', desc: '지식 은하계 하단 양피지 카드에서 [열기]를 누르면 곧바로 해당 성경 장·절 본문으로 들어가며, [팝업]으로 장 전체를 읽을 수 있습니다.', icon: Compass, link: 'galaxy' },
+      { title: '종이 상담카드 사진 찍어 OCR 자동 입력', desc: '신앙 상담실에서 표준 상담카드를 A4로 인쇄해 수기로 적은 뒤, 휴대폰 카메라로 찍으면 성도명·위험도·기도제목이 자동 입력됩니다.', icon: Shield, link: 'adminConsole' },
+      { title: '원어 묵상 1-클릭 QT & 설교 삽입', desc: '단어 카드 모달 하단의 [QT 묵상에 삽입] 또는 [설교노트에 삽입]을 누르면 원어 표제어, Strongs 번호, 문법 주석이 오늘 일지에 자동 기록됩니다.', icon: GraduationCap, link: 'interlinear' },
+      { title: '성경 본문 스페이스바 자동완성', desc: 'QT 질문란, 감사 다이어리, 말씀 노트에서 [요3:16]이나 [신명기 22:13]을 적고 스페이스바를 누르면 개역개정 4판 성경 본문이 자동으로 삽입됩니다.', icon: FileText, link: 'generalNote' },
+      { title: '음성으로 설교 필기하기', desc: '예배 노트와 자유 노트에서 마이크 아이콘을 누르면 스마트폰이 설교 음성을 듣고 자동으로 텍스트 변환해 줍니다.', icon: Mic, link: 'sermon' }
     ],
     []
   );
 
-  // 은하계 시청각 시뮬레이터용 샘플 아크 (100% 보존)
   const DEMO_ARCS = useMemo(
     () => [
       {
@@ -1862,7 +1818,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     apply: { title: '삶의 적용 & 결단', desc: '오늘 아침 감사 다이어리에 일용할 은혜 3가지를 적고, 염려 대신 기도로 하루를 시작하겠습니다.' }
   };
 
-  // 통합 실시간 검색 결과 (16대 챕터 + 꿀팁 + 바로가기 동시 인덱싱)
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return null;
@@ -1897,7 +1852,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
     return QUICK_LAUNCH_DIRECTORY.filter((it) => it.cat === quickCat);
   }, [quickCat]);
 
-  // 상용 SaaS급 절제된 컬러 시스템 (라이트/다크/iOS 다크모드 완벽 대응)
   const ui = {
     canvas: isDark ? 'bg-[#0C0F14] text-[#F3F4F6]' : 'bg-[#F7F8FA] text-[#111827]',
     header: isDark ? 'bg-[#10141C]/95 border-white/10' : 'bg-white/95 border-slate-200/80',
@@ -1938,12 +1892,9 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
         }
       `}</style>
 
-      {/* ===================================================================== */}
-      {/* 1. 상단 SaaS 문서 헤더 (뒤로가기 · 실시간 통합 검색 · 바로가기 찾기 · TTS · 큰글씨) */}
-      {/* ===================================================================== */}
+      {/* 1. 상단 헤더 */}
       <header className={`guide-safe-top shrink-0 w-full px-3 sm:px-5 py-2.5 border-b ${ui.header} backdrop-blur-md z-30`}>
         <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
-          {/* 좌측: 뒤로가기 + 모바일 목차 + 타이틀 */}
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1967,19 +1918,18 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className={`text-[14px] sm:text-[15.5px] font-black tracking-tight truncate ${ui.textMain}`}>
-                  가이드북
+                  실전 통합 가이드북
                 </h1>
                 <span className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${ui.pillActive}`}>
                   {GUIDE_TABS.length} Chapters · {missionStats.rate}%
                 </span>
               </div>
               <p className={`hidden md:block text-[11px] truncate ${ui.textSub}`}>
-                예배 자막·송출 초기 세팅 · 뮤직·VJ 스튜디오 · 해성유치부 포탈 · 주보 · 알림장 통합 매뉴얼
+                초기 폴더 생성 · 활동앨범 PC동기화 · 예배자막 · 뮤직 · 설교서재 · 초청장 · 주보 · 학부모알림장
               </p>
             </div>
           </div>
 
-          {/* 중앙: 실시간 통합 검색바 (전체 16챕터 + 바로가기 + 꿀팁) */}
           <div className="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 sm:max-w-[380px] relative">
             <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${ui.textMuted}`} />
             <input
@@ -1987,7 +1937,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="기능·단어 검색 (예: 주보, HWP, 다꾸, 5년, 마인드맵)"
+              placeholder="검색 (예: 폴더 생성, 앨범 동기화, 설교 서재, 자막, 알림장)"
               className={`w-full pl-8 pr-14 py-1.5 rounded-lg text-[12px] font-medium border outline-none transition-colors ${
                 isDark
                   ? 'bg-[#161B26] border-white/10 focus:border-emerald-500 text-white placeholder:text-slate-500'
@@ -2012,23 +1962,22 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             )}
           </div>
 
-          {/* 우측: 무료 API 연동 + 바로가기 찾기 + 음성 듣기 + 큰글씨 */}
           <div className="order-2 sm:order-3 flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => {
-                if (activeTab !== 'juboStudioGuide' && activeTab !== 'haesungEcosystemGuide') {
-                  selectChapter('juboStudioGuide');
+                if (!['quickSetupGuide', 'juboStudioGuide', 'haesungEcosystemGuide'].includes(activeTab)) {
+                  selectChapter('quickSetupGuide');
                 }
                 setTimeout(() => apiHubRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
               }}
               className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1.5 border cursor-pointer transition-colors ${
                 apiStatusSummary.hasGemini ? ui.pillActive : ui.ghostBtn
               }`}
-              title="무료 Gemini · Supabase API 자동 매핑 센터"
+              title="실시간 연동 상태 & 무료 API 센터"
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{apiStatusSummary.hasGemini ? 'API 연동됨' : '무료 API'}</span>
+              <span className="hidden sm:inline">{apiStatusSummary.hasGemini ? 'API 연동됨' : 'API·상태'}</span>
               <span className={`w-1.5 h-1.5 rounded-full ${apiStatusSummary.hasGemini ? 'bg-emerald-500' : 'bg-amber-500'}`} />
             </button>
 
@@ -2046,9 +1995,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
               type="button"
               onClick={() => handleToggleSpeech(currentTabMeta.ttsScript)}
               className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold flex items-center gap-1 border cursor-pointer transition-colors ${
-                isSpeaking
-                  ? 'bg-rose-600 text-white border-rose-600'
-                  : ui.ghostBtn
+                isSpeaking ? 'bg-rose-600 text-white border-rose-600' : ui.ghostBtn
               }`}
               title="현재 챕터 음성 안내 듣기"
             >
@@ -2066,7 +2013,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                     : 'bg-slate-900 text-white border-slate-900'
                   : ui.ghostBtn
               }`}
-              title="어르신을 위한 큰글씨 모드 전환"
+              title="큰글씨 모드 전환"
             >
               {isLargeText ? '큰글씨 ON' : '가+'}
             </button>
@@ -2074,9 +2021,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
         </div>
       </header>
 
-      {/* ===================================================================== */}
-      {/* 2. 모바일 빠른 챕터 전환 스트립 (lg 미만)                               */}
-      {/* ===================================================================== */}
+      {/* 2. 모바일 빠른 챕터 전환 스트립 */}
       <div className={`lg:hidden shrink-0 border-b ${ui.border} ${isDark ? 'bg-[#0E1219]' : 'bg-white'} px-3 py-1.5 overflow-x-auto hide-scrollbar flex items-center gap-1.5`}>
         {GUIDE_TABS.map((tab) => {
           const isAct = activeTab === tab.id && !searchResults;
@@ -2101,13 +2046,10 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
         })}
       </div>
 
-      {/* ===================================================================== */}
-      {/* 3. 메인 2단 문서 워크스페이스 (좌측 대·중메뉴 트리 + 우측 본문 뷰포트)     */}
-      {/* ===================================================================== */}
+      {/* 3. 메인 2단 문서 워크스페이스 */}
       <div className="flex-1 flex min-h-0 overflow-hidden max-w-[1440px] w-full mx-auto">
-        {/* 좌측 고정 목차 사이드바 (PC/태블릿) */}
+        {/* 좌측 고정 목차 사이드바 */}
         <aside className={`hidden lg:flex w-[272px] shrink-0 border-r ${ui.sidebar} flex-col overflow-hidden`}>
-          {/* 실천 달성률 콤팩트 바 */}
           <div className={`p-3.5 border-b ${ui.border} space-y-2`}>
             <div className="flex items-center justify-between text-[11px]">
               <span className={`font-bold ${ui.textSub}`}>가이드 실천 진도</span>
@@ -2123,7 +2065,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
             </div>
           </div>
 
-          {/* 대메뉴 / 중메뉴 트리 목차 */}
           <div className="flex-1 overflow-y-auto p-2.5 space-y-2 hide-scrollbar">
             {GUIDE_GROUPS.map((group) => {
               const isOpen = Boolean(expandedGroups[group.id]);
@@ -2209,9 +2150,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
         {/* 우측 본문 뷰포트 */}
         <main ref={mainScrollRef} className="guide-safe-bottom flex-1 overflow-y-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 hide-scrollbar">
           <div className="max-w-[920px] mx-auto space-y-5">
-            {/* ================================================================= */}
-            {/* [검색 결과 뷰] 검색어 입력 시 전체 16챕터·바로가기·꿀팁 실시간 표시 */}
-            {/* ================================================================= */}
             {searchResults ? (
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-white/10">
@@ -2232,7 +2170,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   </button>
                 </div>
 
-                {/* 바로가기 매칭 */}
                 {searchResults.shortcuts.length > 0 && (
                   <div className="space-y-2">
                     <div className={`text-[11px] font-black uppercase tracking-wider ${ui.textSub}`}>기능 바로가기</div>
@@ -2264,7 +2201,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   </div>
                 )}
 
-                {/* 챕터 매칭 */}
                 {searchResults.chapters.length > 0 && (
                   <div className="space-y-2">
                     <div className={`text-[11px] font-black uppercase tracking-wider ${ui.textSub}`}>관련 가이드 챕터</div>
@@ -2294,7 +2230,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   </div>
                 )}
 
-                {/* 꿀팁 매칭 */}
                 {searchResults.tips.length > 0 && (
                   <div className="space-y-2">
                     <div className={`text-[11px] font-black uppercase tracking-wider ${ui.textSub}`}>관련 스마트 꿀팁</div>
@@ -2317,24 +2252,24 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   <div className={`p-8 rounded-xl border text-center space-y-2 ${ui.card}`}>
                     <div className="text-[13.5px] font-bold">일치하는 항목을 찾지 못했습니다.</div>
                     <p className={`text-[12px] ${ui.textSub}`}>
-                      주보, 다이어리, 5년 기록, 마인드맵, GTC GRAM, 원어, 릴스, 목장, 상담실 등으로 검색해 보세요.
+                      폴더 생성, 앨범 동기화, 예배 자막, 뮤직, 설교 서재, 초청장, 주보, 알림장 등으로 검색해 보세요.
                     </p>
                   </div>
                 )}
               </div>
             ) : (
               <>
-                {/* ================================================================= */}
-                {/* [핵심 바로가기 4대 카드] 주보 스튜디오 · 감사 다이어리 · 예배노트 · GTC GRAM */}
-                {/* ================================================================= */}
-                <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                {/* 핵심 8대 빠른 점프 카드 (2×4 깔끔 배열) */}
+                <section className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {[
-                    { tabId: 'worshipLiveGuide', tag: '초기세팅 · 4K송출', title: '예배 자막·송출', desc: 'PC폴더 · PPTX/악보 · OBS', icon: Monitor },
-                    { tabId: 'musicStudioGuide', tag: 'NEW · 7채널 DAW', title: '뮤직·VJ 스튜디오', desc: 'HD음원 · 드론패드 · MR/악보', icon: Music },
-                    { tabId: 'haesungPortalGuide', tag: '통합 컨트롤타워', title: '해성유치부 포탈', desc: '관제 · 공과 · 교사STT · 행사', icon: Cpu },
-                    { tabId: 'parentReportGuide', tag: '키즈노트 Pro', title: '학부모 알림장', desc: '1클릭 자동채움 · 카톡/문자', icon: Heart },
-                    { tabId: 'christmasInviteGuide', tag: '초청장 OS v7', title: '모바일 초청장', desc: '원클릭 6종 · 원-비디오 · QR', icon: Sparkles },
-                    { tabId: 'haesungLoungeGuide', tag: '청년·학생 광장', title: '청년 대화장', desc: '기도 나눔 · 소그룹 · 모임공지', icon: MessageSquare }
+                    { tabId: 'quickSetupGuide', tag: 'START · 1줄 생성', title: '초기 세팅 · 폴더', desc: 'PC 폴더 · 필수 요건 · API', icon: Wrench },
+                    { tabId: 'weeklyActivityGuide', tag: 'NEW · PC 자동백업', title: '주간 활동앨범', desc: '모바일 업로드 · 폴더 매핑', icon: FolderCheck },
+                    { tabId: 'worshipLiveGuide', tag: 'LIVE v10.5 · 4K', title: '예배 자막·송출', desc: '로컬폴더 · PPTX/악보 · OBS', icon: Monitor },
+                    { tabId: 'musicStudioGuide', tag: 'DAW v5 · 75 HD', title: '뮤직·VJ 스튜디오', desc: '드론패드 · MR/악보 · WAV', icon: Music },
+                    { tabId: 'pastorSermonVaultGuide', tag: '암호화 금고', title: '목회자 설교 서재', desc: '원고 · 시리즈 · 강단 뷰어', icon: Lock },
+                    { tabId: 'christmasInviteGuide', tag: 'INVITE OS v7', title: '모바일 초청장', desc: '원클릭 6종 · 원-비디오 · QR', icon: Sparkles },
+                    { tabId: 'juboStudioGuide', tag: '4계층 · 300DPI', title: '주보 스튜디오', desc: '52주 CSV · 30초 STT · 양면', icon: Printer },
+                    { tabId: 'parentReportGuide', tag: '4중 자동 · 2트랙', title: '학부모 알림장', desc: '앨범 자동첨부 · 개별/일괄', icon: Heart }
                   ].map((item) => {
                     const Icon = item.icon;
                     const isSel = activeTab === item.tabId;
@@ -2364,9 +2299,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                   })}
                 </section>
 
-                {/* ================================================================= */}
-                {/* [공통 챕터 헤더 카드] 쉬운 요약 + 바로가기 버튼 + 3단계 실천 체크리스트 */}
-                {/* ================================================================= */}
+                {/* 공통 챕터 헤더 + 3단계 따라하기 체크리스트 */}
                 <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
                   <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b ${ui.border}`}>
                     <div className="flex items-start gap-3 min-w-0">
@@ -2398,7 +2331,6 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                     </button>
                   </div>
 
-                  {/* 핵심 요약 콜아웃 */}
                   <div className={`p-3.5 rounded-lg border-l-[3px] ${
                     isDark
                       ? 'bg-[#171E2B] border-l-emerald-400 text-slate-100'
@@ -2407,15 +2339,14 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                     {currentTabMeta.easySummary}
                   </div>
 
-                  {/* 따라하기 실천 미션 체크리스트 */}
                   {currentTabMeta.missions && currentTabMeta.missions.length > 0 && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <span className={`text-[11.5px] font-bold flex items-center gap-1.5 ${ui.textMain}`}>
                           <ListChecks className="w-3.5 h-3.5 text-[#2F5233] dark:text-emerald-400" />
-                          <span>지금 바로 따라하기 (실천 체크리스트)</span>
+                          <span>지금 바로 따라하기 (체크리스트)</span>
                         </span>
-                        <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>항목 클릭 시 완료 표시</span>
+                        <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>클릭하여 완료 체크</span>
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
@@ -2448,7 +2379,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                                   {isDone && <Check className="w-3 h-3 stroke-[3]" />}
                                 </div>
                                 <span className={`${ui.subSize} font-medium break-keep ${isDone ? 'line-through opacity-70' : ''}`}>
-                                  <strong className="font-bold mr-1">실천 {idx + 1}.</strong>
+                                  <strong className="font-bold mr-1">단계 {idx + 1}.</strong>
                                   {m.text}
                                 </span>
                               </div>
@@ -2462,7 +2393,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                                   }}
                                   className={`px-2 py-0.5 rounded text-[11px] font-bold border cursor-pointer transition-colors ${ui.ghostBtn}`}
                                 >
-                                  지금 해보기
+                                  바로 이동
                                 </button>
                               </div>
                             </div>
@@ -2474,7 +2405,376 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 </section>
 
                 {/* ================================================================= */}
-                {/* [신규 챕터 A] 해성유치부 통합 운영 포탈 완벽 매뉴얼                 */}
+                {/* [신규 챕터 0] 초기 세팅 · PC 폴더 1클릭 생성 & 필수 요건 총정리     */}
+                {/* ================================================================= */}
+                {activeTab === 'quickSetupGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`pb-3 border-b ${ui.border}`}>
+                        <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                          QUICK START · REQUIREMENTS &amp; ONE-LINE FOLDER SETUP
+                        </div>
+                        <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
+                          1. 꼭 필요한 환경 요건 (어렵지 않게 3가지만 기억하세요)
+                        </h3>
+                      </div>
+
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: 'PC 필수 브라우저', value: 'Chrome 또는 Edge', desc: '예배 자막 로컬폴더 · 앨범 [폴더 지정하기/PC 동기화] 지원 (Safari 불가)' },
+                          { label: '모바일 (현장용)', value: '아이폰 · 갤럭시 그대로', desc: '별도 설치 없이 활동 사진 찍기, 출석 체크, 예배 폰 리모컨 즉시 사용' },
+                          { label: '선택 준비 (최초 1회)', value: 'Python 3 · 무료 Gemini 키', desc: '4K 배경 16종·뮤직 75음원 오프라인 설치 & AI 사진인식/작화용 (없어도 기본 동작)' }
+                        ]}
+                      />
+
+                      <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                        <div className="text-[13.5px] font-black flex items-center gap-1.5">
+                          <FolderOpen className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                          <span>2. PC 필수 폴더 한 번에 다 만들기 (PowerShell 1줄 복사)</span>
+                        </div>
+                        <p className={ui.subSize}>
+                          방송실 PC나 담당 선생님 PC에서 PowerShell을 열고 아래 1줄을 붙여넣으면 <b>예배 자막용 5개 폴더</b>와 <b>주간 활동앨범 백업 폴더</b>가 동시에 자동 생성됩니다.
+                        </p>
+                        <CopyCodeBox
+                          title="예배 자막 미디어 폴더(5종) + 주간 활동앨범 백업 폴더 동시 생성"
+                          badge="PowerShell 1줄"
+                          code={'New-Item -ItemType Directory -Force -Path "C:\\해성예배미디어\\악보","C:\\해성예배미디어\\영상","C:\\해성예배미디어\\사진","C:\\해성예배미디어\\음악","C:\\해성예배미디어\\presets","C:\\해성유치부_활동앨범"'}
+                          note="드라이브가 D:라면 C:\\만 D:\\로 바꿔 실행하시면 됩니다. 이미 폴더가 있어도 기존 파일은 절대 지워지지 않습니다."
+                          isDark={isDark}
+                        />
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
+                          <div className={`p-3 rounded-lg border ${ui.card}`}>
+                            <div className="font-mono font-black text-[#2F5233] dark:text-emerald-400">C:\해성예배미디어\</div>
+                            <div className={`mt-1 ${ui.textSub}`}>
+                              <b>예배 자막·송출</b> 하단 서랍 → <b>[PC폴더 연결]</b>에서 선택.<br />
+                              <code>악보</code>(JPG/PDF/PPTX) · <code>영상</code>(MP4) · <code>사진</code> · <code>음악</code>(MP3/WAV) · <code>presets</code>
+                            </div>
+                          </div>
+                          <div className={`p-3 rounded-lg border ${ui.card}`}>
+                            <div className="font-mono font-black text-[#2F5233] dark:text-emerald-400">C:\해성유치부_활동앨범\</div>
+                            <div className={`mt-1 ${ui.textSub}`}>
+                              <b>해성유치부 포탈 → 주간 활동내역</b> → <b>[폴더 지정하기]</b>에서 선택.<br />
+                              이후 <b>[PC 동기화]</b>만 누르면 <code>2026-12-20_주일\믿음반\사진.jpg</code> 형태로 자동 백업!
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                        <div className="text-[13.5px] font-black">3. 오프라인 고화질 리소스 1회 다운로드 (예배 4K 배경 16종 + 뮤직 HD 75음원)</div>
+                        <p className={ui.subSize}>
+                          교회 인터넷이 느리거나 끊겨도 0ms 지연으로 송출·연주하려면 <code>QT_App</code> 폴더에서 최초 1회만 실행하세요.
+                        </p>
+                        <CopyCodeBox
+                          title="4K 예배 배경(16종) + 뮤직 스튜디오 HD 실제 악기 음원(75개) 일괄 설치"
+                          badge="최초 1회 · 약 25초"
+                          code={'cd "$HOME\\Desktop\\QT_App"\npython scripts/download_worship_backgrounds.py\npython scripts/download_studio_samples.py'}
+                          note="Windows에서 스크립트 실행 권한 오류가 나면: Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned -Force"
+                          isDark={isDark}
+                        />
+                      </div>
+
+                      {/* 기능별 필수 요건 한눈에 비교표 */}
+                      <div className="overflow-x-auto">
+                        <table className={`w-full text-left border-collapse text-[11.5px] border ${ui.border}`}>
+                          <thead>
+                            <tr className={isDark ? 'bg-white/5' : 'bg-slate-50'}>
+                              <th className={`p-2.5 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>메뉴</th>
+                              <th className={`p-2.5 font-bold border-b border-r ${ui.border} whitespace-nowrap`}>필요 폴더 / 준비물</th>
+                              <th className={`p-2.5 font-bold border-b ${ui.border}`}>초기 1회 연결 위치</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {[
+                              ['주간 활동앨범', 'C:\\해성유치부_활동앨범 (선택: SQL 1회)', '포탈 [주간 활동내역] → [폴더 지정하기] (영구 기억)'],
+                              ['예배 자막·송출', 'C:\\해성예배미디어 5개 폴더 · 4K 배경', '자막 콘솔 하단 서랍 [PC폴더 연결] · [경량프리뷰] ON'],
+                              ['뮤직·VJ 스튜디오', '75개 HD 음원 (선택: 커스텀 WAV 폴더)', '상단 [LOCAL HD (75)] 초록 배지 확인 · 필요시 [폴더]'],
+                              ['목회자 설교 서재', '개인 잠금 비밀번호(PIN) 기억', '서재 첫 진입 시 보안 잠금 설정 + 주기적 백업'],
+                              ['모바일 초청장 OS', '행사 사진/영상 · 선택 투명 PNG 프레임', '원클릭 6종 선택 → 링크(?invite=...) 복사·주보 QR'],
+                              ['주보 스튜디오', '52주 연간 마스터 CSV (연 1회)', '[완전자동화 · STT] → 양식 적재 · 인쇄 4옵션 확인'],
+                              ['학부모 알림장', '별도 준비 없음 (자동 채움 1클릭)', '[주보·공과·출석부 자동 채움] → 개별/일괄 선택 발송']
+                            ].map(([m, req, where]) => (
+                              <tr key={m} className={`border-b last:border-b-0 ${ui.border}`}>
+                                <td className={`p-2.5 font-black border-r whitespace-nowrap ${ui.border}`}>{m}</td>
+                                <td className={`p-2.5 border-r ${ui.border}`}>{req}</td>
+                                <td className={`p-2.5 ${ui.textSub}`}>{where}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </section>
+
+                    <div ref={apiHubRef} className="scroll-mt-4">
+                      <FreeApiAutoMapHub
+                        isDark={isDark}
+                        ui={ui}
+                        onStatusRefresh={() => setApiBadgeTick((n) => n + 1)}
+                        navigateToScreen={navigateToScreen}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [신규 챕터 1] 주간 활동내역 앨범 & PC 폴더 자동 동기화 완벽 매뉴얼  */}
+                {/* ================================================================= */}
+                {activeTab === 'weeklyActivityGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            WEEKLY ACTIVITY ALBUM · MOBILE UPLOAD + PC FOLDER PERMANENT SYNC
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
+                            주간 활동내역 앨범 &amp; PC 동기화 — 4단계로 완벽히 끝내기
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'folder', label: '1. PC폴더 생성·매핑' },
+                            { id: 'mobile', label: '2. 핸드폰 업로드' },
+                            { id: 'sync', label: '3. PC동기화·알림장' },
+                            { id: 'sql', label: '4. 클라우드SQL·Q&A' }
+                          ].map((tb) => (
+                            <button
+                              key={tb.id}
+                              type="button"
+                              onClick={() => setDemoAlbumTab(tb.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                                demoAlbumTab === tb.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {tb.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: '업로드 기기', value: '핸드폰 · PC 모두 가능', desc: '로그인 계정 + 출석부 담당반 자동 매칭 · 1600px 자동 최적화' },
+                          { label: 'PC 동기화 요건', value: 'PC용 Chrome / Edge', desc: '고정 폴더 1회 지정(IndexedDB 영구 기억) · 중복 파일 자동 스킵' },
+                          { label: '자동 연계', value: '학부모 알림장 즉시 첨부', desc: '같은 주일·반별 사진이 알림장에 자동 로드 (개별 제외/포함 가능)' }
+                        ]}
+                      />
+
+                      {demoAlbumTab === 'folder' && (
+                        <div className="space-y-3">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                            <div className="text-[13.5px] font-black flex items-center gap-1.5">
+                              <FolderOpen className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                              <span>STEP 1. PC에 활동 사진 백업용 고정 폴더 만들기</span>
+                            </div>
+                            <p className={ui.subSize}>
+                              사진이 자동으로 내려받아질 폴더를 PC에 하나만 만들어 두세요. (바탕화면이나 D드라이브 등 원하시는 어디든 가능합니다)
+                            </p>
+                            <CopyCodeBox
+                              title="주간 활동앨범 PC 백업 폴더 1줄 생성"
+                              badge="PowerShell"
+                              code={'New-Item -ItemType Directory -Force -Path "C:\\해성유치부_활동앨범"'}
+                              note="하위 폴더(주차별·반별)는 [PC 동기화] 시 자동으로 생성되므로 루트 폴더 1개만 만드시면 됩니다."
+                              isDark={isDark}
+                            />
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2`}>
+                            <div className="text-[13.5px] font-black flex items-center gap-1.5">
+                              <FolderCheck className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                              <span>STEP 2. [폴더 지정하기] 1회 영구 매핑 (다음부턴 자동 연결)</span>
+                            </div>
+                            <ol className={`pl-4 list-decimal space-y-1.5 ${ui.subSize}`}>
+                              <li>PC <b>Chrome 또는 Edge</b>에서 <b>[해성유치부 포탈 → 주간 활동내역]</b> 탭을 엽니다.</li>
+                              <li>상단의 <b>[폴더 지정하기]</b> 버튼을 클릭하고 방금 만든 <code>C:\해성유치부_활동앨범</code> 폴더를 선택합니다.</li>
+                              <li>브라우저 상단 팝업에서 <b>[파일 보기/편집 허용]</b>을 클릭하면 버튼이 초록색 <b><code>폴더: 해성유치부_활동앨범</code></b>으로 바뀝니다.</li>
+                              <li>폴더 핸들이 브라우저 <b>IndexedDB에 영구 저장</b>되므로, 내일 컴퓨터를 껐다 켜도 지정한 폴더가 그대로 유지됩니다.</li>
+                            </ol>
+                          </div>
+                        </div>
+                      )}
+
+                      {demoAlbumTab === 'mobile' && (
+                        <div className={`p-4 rounded-xl border ${ui.subCard} space-y-3`}>
+                          <div className="text-[13.5px] font-black">주일 현장 모바일 즉시 업로드 &amp; 반별·계정별 관리</div>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[12px]">
+                            <div className={`p-3 rounded-lg border ${ui.card} space-y-1`}>
+                              <b className="block">1. 로그인 계정 &amp; 담당 반 자동 인식</b>
+                              <p className={ui.subSize}>로그인한 선생님 이름과 출석부 교사 명단이 자동 매칭되어 <b>본인 담당 반</b>과 <b>이번 주일 날짜</b>가 기본 선택됩니다.</p>
+                            </div>
+                            <div className={`p-3 rounded-lg border ${ui.card} space-y-1`}>
+                              <b className="block">2. [사진 찍기] &amp; [사진 여러 장 올리기]</b>
+                              <p className={ui.subSize}><b>[사진 찍기]</b>는 핸드폰 후면 카메라를 즉시 열고, <b>[사진 여러 장 올리기]</b>는 앨범에서 수십 장을 한 번에 올려 1600px 고화질 JPEG로 자동 최적화합니다.</p>
+                            </div>
+                            <div className={`p-3 rounded-lg border ${ui.card} space-y-1`}>
+                              <b className="block">3. 주차·반·내 업로드·PC 미백업 필터</b>
+                              <p className={ui.subSize}>상단 필터에서 원하는 주일·반·<code>내 업로드만</code>·<code>PC 미백업만</code>만 골라보고, 사진 클릭 시 풀스크린 라이트박스로 크게 봅니다.</p>
+                            </div>
+                            <div className={`p-3 rounded-lg border ${ui.card} space-y-1`}>
+                              <b className="block">4. 설명 인라인 수정 &amp; 알림장 공개 토글</b>
+                              <p className={ui.subSize}>사진 우측 상단 <b>[알림장 / 비공개]</b> 배지를 눌러 학부모 공개 여부를 즉시 바꾸고, 연필 아이콘으로 한 줄 설명을 바로 수정할 수 있습니다.</p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {demoAlbumTab === 'sync' && (
+                        <div className="space-y-3">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13.5px] font-black flex items-center gap-1.5">
+                              <HardDriveDownload className="w-4 h-4 text-[#2F5233] dark:text-emerald-400" />
+                              <span>[PC 동기화] 1클릭 백업 &amp; 자동 폴더 정리 구조</span>
+                            </div>
+                            <p className={ui.subSize}>
+                              상단 <b>[PC 동기화]</b> 버튼 옆 숫자 배지는 <b>아직 이 PC에 백업되지 않은 새 사진 수</b>입니다. 버튼을 누르면 기존에 받은 사진은 건너뛰고 새 사진만 지정 폴더에 저장합니다.
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11.5px]">
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block text-[#2F5233] dark:text-emerald-400">① 주차/반별 (기본 추천)</b>
+                                <code className="block mt-1 text-[10.5px] break-all">해성유치부_활동앨범\2026-12-20_주일\믿음반\사진.jpg</code>
+                              </div>
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block">② 주차별만</b>
+                                <code className="block mt-1 text-[10.5px] break-all">해성유치부_활동앨범\2026-12-20_주일\사진.jpg</code>
+                              </div>
+                              <div className={`p-3 rounded-lg border ${ui.card}`}>
+                                <b className="block">③ 폴더에 바로</b>
+                                <code className="block mt-1 text-[10.5px] break-all">해성유치부_활동앨범\사진.jpg</code>
+                              </div>
+                            </div>
+                            <p className={ui.subSize}>
+                              • 톱니바퀴(설정) 버튼에서 정리 방식 변경, <b>[폴더 변경]</b>, <b>[전체 다시 받기]</b>, <b>[선택한 주차만]</b> 동기화를 언제든 바꿀 수 있습니다.
+                            </p>
+                          </div>
+
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-1.5`}>
+                            <div className="text-[13.5px] font-black">학부모 알림장 자동 첨부 연동 흐름</div>
+                            <p className={ui.subSize}>
+                              업로드 시 <b>[업로드 즉시 해당 주 학부모 알림장 사진 목록에 자동 첨부]</b>가 기본 ON입니다.
+                              이후 <b>[학부모 알림장 카드]</b>를 열면 같은 주일 날짜와 반에 맞는 사진이 1단계 <b>[주간 활동앨범 자동 첨부]</b> 칸에 자동으로 나타납니다.
+                              특정 사진만 빼고 싶다면 알림장 안에서 그 사진 썸네일을 한 번 클릭해 <b>[제외]</b>로 바꾸면 끝입니다.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {demoAlbumTab === 'sql' && (
+                        <div className="space-y-3">
+                          <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                            <div className="text-[13.5px] font-black">클라우드 동작 방식 &amp; 선택 전용 테이블 SQL</div>
+                            <p className={ui.subSize}>
+                              <b>중요:</b> 별도 SQL을 실행하지 않아도 기존 Supabase 테이블 자동 폴백으로 <b>핸드폰 ↔ PC 클라우드 동기화가 바로 동작</b>합니다.
+                              다만 사진이 수백 장 이상 쌓일 경우 더 빠른 조회와 실시간 자동 새로고침(Realtime)을 위해 아래 SQL을 Supabase SQL Editor에서 1회 실행해 두시는 것을 권장합니다.
+                            </p>
+                            <CopyCodeBox
+                              title="Supabase SQL Editor 1회 실행 (권장 선택 사항)"
+                              badge="SQL"
+                              code={`create table if not exists public.haesung_weekly_activity_photos (\n  id text primary key,\n  week_date text not null,\n  class_name text not null default '유치부 전체',\n  uploader_name text not null default '교사',\n  uploader_role text default '',\n  caption text default '',\n  image_url text not null,\n  storage_path text default '',\n  file_name text default '',\n  include_in_parent_notice boolean not null default true,\n  created_at timestamptz not null default now()\n);\nalter table public.haesung_weekly_activity_photos enable row level security;\ncreate policy "allow_all_weekly_activity_photos" on public.haesung_weekly_activity_photos for all using (true) with check (true);\nalter publication supabase_realtime add table public.haesung_weekly_activity_photos;`}
+                              isDark={isDark}
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11.5px]">
+                            <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                              <b className="block mb-1">Q. PC를 껐다 켠 뒤 [PC 동기화]를 누르면 권한 팝업이 떠요</b>
+                              <p className={ui.textSub}>정상입니다. 지정한 폴더 위치는 영구 기억되지만, 브라우저 보안 정책상 새 탭에서 처음 저장할 때 [편집 허용] 1번만 확인을 받습니다.</p>
+                            </div>
+                            <div className={`p-3 rounded-lg border ${ui.subCard}`}>
+                              <b className="block mb-1">Q. 모바일이나 Safari에서 [PC 동기화]를 누르면요?</b>
+                              <p className={ui.textSub}>직접 폴더 매핑이 제한된 브라우저에서는 자동으로 일반 파일 다운로드 폴더로 안전하게 내려받기 됩니다.</p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [신규 챕터 2] 목회자 개인 설교 서재 (암호화 금고) 매뉴얼            */}
+                {/* ================================================================= */}
+                {activeTab === 'pastorSermonVaultGuide' && (
+                  <div className="space-y-4">
+                    <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
+                      <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
+                        <div>
+                          <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
+                            PASTOR SERMON VAULT · ENCRYPTED ARCHIVE &amp; PULPIT VIEWER
+                          </div>
+                          <h3 className={`font-black ${ui.titleSize} ${ui.textMain} mt-0.5`}>
+                            목회자 개인 설교 서재 — 보안 금고 · 원고 정리 · 강단 활용 3단계
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {[
+                            { id: 'security', label: '1. 금고 보안·요건' },
+                            { id: 'archive', label: '2. 원고·시리즈 정리' },
+                            { id: 'pulpit', label: '3. 강단 뷰어·연계·백업' }
+                          ].map((tb) => (
+                            <button
+                              key={tb.id}
+                              type="button"
+                              onClick={() => setDemoVaultTab(tb.id)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                                demoVaultTab === tb.id ? ui.pillActive : ui.ghostBtn
+                              }`}
+                            >
+                              {tb.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: '보안 요건', value: '목회자 개인 전용 금고', desc: '비밀번호/암호화 잠금으로 타인 열람 차단 (분실 주의)' },
+                          { label: '추천 기기', value: 'PC 작성 · 태블릿 설교', desc: '평일 PC에서 원고 작성 후 주일 강단 태블릿에서 크게 열람' },
+                          { label: '연계 활용', value: '예배 자막 · 주보 연동', desc: '확정된 설교 제목·성경 본문을 주보와 자막 송출에 그대로 활용' }
+                        ]}
+                      />
+
+                      <div className={`p-4 rounded-xl border ${ui.subCard} space-y-2.5`}>
+                        {demoVaultTab === 'security' && (
+                          <>
+                            <div className="text-[13.5px] font-black">1단계. 암호화 금고 잠금 설정 &amp; 보안 수칙</div>
+                            <p className={ui.subSize}>
+                              • <b>개인 전용 보호</b>: 목회자 설교 서재(<code>pastorSermonVault</code>)는 공동체 게시판이나 일반 설교 아카이브와 완전히 분리된 <b>개인 암호화 금고</b>입니다.<br />
+                              • <b>잠금 해제</b>: 처음 입장 시 개인 비밀번호(또는 PIN)를 설정하며, 자리를 비울 때는 상단 잠금 버튼으로 즉시 화면을 잠글 수 있습니다.<br />
+                              • <b>필수 수칙</b>: 암호화 특성상 비밀번호를 분실하면 복구가 어려우므로 안전한 곳에 따로 메모해 두시고, 월 1회 백업 파일로 내보내 보관하세요.
+                            </p>
+                          </>
+                        )}
+                        {demoVaultTab === 'archive' && (
+                          <>
+                            <div className="text-[13.5px] font-black">2단계. 예배별·시리즈별 원고 작성 및 본문 빠른 검색</div>
+                            <p className={ui.subSize}>
+                              • <b>체계적 분류</b>: 주일 오전·오후·수요·금요·새벽·절기 예배별로 태그를 달고, 강해 시리즈(예: 창세기 강해, 로마서 시리즈)로 묶어 관리합니다.<br />
+                              • <b>본문·키워드 검색</b>: 성경 구절(예: <code>시편 23편</code>)이나 예화 키워드만 입력하면 몇 년 전 설교 원고도 1초 만에 찾아 참고·재구성할 수 있습니다.<br />
+                              • <b>구조화 작성</b>: 서론 · 본론(대지 1·2·3) · 예화 · 결론 및 적용 질문 순으로 깔끔하게 정리해 두면 강단에서 흐름을 놓치지 않습니다.
+                            </p>
+                          </>
+                        )}
+                        {demoVaultTab === 'pulpit' && (
+                          <>
+                            <div className="text-[13.5px] font-black">3단계. 강단 태블릿 뷰어 · 정기 백업 · 예배 자막/주보 연계</div>
+                            <p className={ui.subSize}>
+                              • <b>강단 설교 뷰어</b>: 불필요한 메뉴를 숨기고 글자 크기와 줄 간격을 넉넉히 키워 아이패드/갤럭시탭에서 시선을 빼앗기지 않고 설교에 집중할 수 있습니다.<br />
+                              • <b>예배 자막·주보 연계</b>: 설교 제목, 핵심 성경 본문, 적용 질문을 복사해 <b>[예배 자막·송출]</b> 슬라이드와 <b>[주보 스튜디오]</b> 설교 칸에 그대로 붙여넣으면 방송실과의 오타 소통이 사라집니다.<br />
+                              • <b>안전 백업</b>: 중요 설교 원고는 서재 내 내보내기/백업 기능으로 PC나 클라우드 드라이브에 정기 보관해 두세요.
+                            </p>
+                          </>
+                        )}
+                      </div>
+                    </section>
+                  </div>
+                )}
+
+                {/* ================================================================= */}
+                {/* [고도화 챕터 3] 해성유치부 통합 운영 포탈 (7대 메뉴 반영)           */}
                 {/* ================================================================= */}
                 {activeTab === 'haesungPortalGuide' && (
                   <div className="space-y-4">
@@ -2482,20 +2782,21 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                       <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
                         <div>
                           <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
-                            ALL-IN-ONE MINISTRY PORTAL · 6 INTEGRATED TABS
+                            ALL-IN-ONE MINISTRY PORTAL · 7 INTEGRATED TABS
                           </div>
                           <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-                            해성유치부 포탈 6대 통합 메뉴 — 클릭해서 사용법 확인하기
+                            해성유치부 포탈 7대 통합 메뉴 — 클릭해서 사용법 확인하기
                           </h3>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
                             { id: 'overview', label: '1. 통합 관제' },
-                            { id: 'curriculum', label: '2. 하나바이블 공과' },
+                            { id: 'curriculum', label: '2. 공과' },
                             { id: 'comms', label: '3. 교사STT·알림·QR' },
                             { id: 'art', label: '4. 시각자료·작화' },
-                            { id: 'people', label: '5. 교사·달란트' },
-                            { id: 'events', label: '6. 연간 행사' }
+                            { id: 'activity', label: '5. 주간 활동내역' },
+                            { id: 'people', label: '6. 교사·달란트' },
+                            { id: 'events', label: '7. 연간 행사' }
                           ].map((pt) => (
                             <button
                               key={pt.id}
@@ -2514,10 +2815,10 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                       <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
                         {demoPortalTab === 'overview' && (
                           <>
-                            <div className="text-[13.5px] font-black">1. 통합 관제 — 주일 준비 5단계 파이프라인 &amp; 인터랙티브 추이 그래프</div>
+                            <div className="text-[13.5px] font-black">1. 통합 관제 — 주일 준비 6단계 파이프라인 &amp; 인터랙티브 추이 그래프</div>
                             <p className={ui.subSize}>
-                              포탈 첫 화면에서는 <b>주간 사역 워크플로우 5단계</b>(공과·영상 → 시각자료·작화 → 주보 스튜디오 → 교사STT·QR → 출결·달란트)의 준비 상태를 신호등 점으로 한눈에 점검하고 클릭 한 번으로 해당 작업 화면으로 이동합니다.
-                              하단 <b>월별 출결·헌금 추이 그래프</b>에 마우스를 올리거나 손가락으로 터치하면 해당 월 포인트가 확장되며 <b>전월 대비 증가분(▲/▼)</b>이 즉시 계산됩니다. 우측 <b>반별 출석률·누적 달란트</b> 바를 누르면 해당 반의 달란트 원장으로 바로 필터링됩니다.
+                              포탈 첫 화면에서는 <b>주간 사역 워크플로우 6단계</b>(공과·영상 → 시각자료·작화 → 주보 스튜디오 → 교사STT·QR → 출결·달란트 → <b>주간 활동앨범</b>)의 준비 상태를 한눈에 점검하고 클릭 한 번으로 해당 작업 화면으로 이동합니다.
+                              하단 <b>월별 출결·헌금 그래프</b>와 <b>반별 출석률·누적 달란트</b>를 터치하면 전월 대비 증가분과 반별 상세 내역이 즉시 열립니다.
                             </p>
                           </>
                         )}
@@ -2525,8 +2826,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                           <>
                             <div className="text-[13.5px] font-black">2. 하나바이블 공과 — 공식 유튜브 자동 매핑 &amp; 주보 직결 전송</div>
                             <p className={ui.subSize}>
-                              이번 주 공과를 선택하거나 유튜브 찬양·스토리 링크를 붙여넣으면 <b>단원·성경 본문·암송 말씀·주제곡·준비물·4단계 지도안</b>이 자동으로 정리됩니다.
-                              설정이 끝나면 <b>[주보로 전송]</b> 버튼 한 번으로 주보 스튜디오의 설교 제목·암송 구절·찬양 QR코드까지 한 번에 꽂아 넣을 수 있습니다.
+                              이번 주 공과를 고르거나 유튜브 링크를 넣으면 <b>단원·본문·암송·주제곡·준비물·4단계 지도안</b>이 자동 정리되고, <b>[주보로 전송]</b> 1클릭으로 주보 스튜디오 설교·암송·찬양 QR에 바로 들어갑니다.
                             </p>
                           </>
                         )}
@@ -2534,36 +2834,41 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                           <>
                             <div className="text-[13.5px] font-black">3. 교사STT · 학부모 알림장 · ISO QR 허브</div>
                             <p className={ui.subSize}>
-                              <b>교사공지 (초정밀 STT)</b>: 회의 중 녹음을 누르거나 <b>[빠른 작성]</b> 칩(주일예배 브리핑·긴급 심방 요청·행사 준비 점검·교사 기도회)을 누르면 실시간 출결·심방·생일 데이터가 반영된 교사 공지문과 <b>브리핑 카드</b>가 완성됩니다.
-                              <br /><b>학부모 알림장 카드</b>: 고도화된 키즈노트 스튜디오가 내장되어 주일 활동 사진과 칭찬 카드를 학부모님께 바로 보냅니다.
-                              <br /><b>QR 허브</b>: 주보에 들어가는 QR코드의 유효성을 자동 검사하고, 확대 스캔 테스트 및 라벨 카드형 PNG 다운로드·A4 시트 인쇄를 지원합니다.
+                              <b>교사공지(STT)</b>: 회의 녹음 또는 [빠른 작성] 칩으로 교사 브리핑 카드와 실행 할 일을 자동 생성합니다.<br />
+                              <b>학부모 알림장 카드</b>: 주보·공과·출석부·주간 활동앨범을 1클릭 채워 개별/일괄 발송합니다.<br />
+                              <b>QR 허브</b>: 주보 QR 유효성 검사, 확대 스캔 테스트, 라벨 PNG 저장 및 A4 인쇄를 지원합니다.
                             </p>
                           </>
                         )}
                         {demoPortalTab === 'art' && (
                           <>
-                            <div className="text-[13.5px] font-black">4. 시각자료·작화 스튜디오 — AI 배경 생성 · 색칠 도안 · 주보/송출창 1클릭 전송</div>
+                            <div className="text-[13.5px] font-black">4. 시각자료·작화 스튜디오 — AI 배경 · 색칠 도안 · 주보/송출창 전송</div>
                             <p className={ui.subSize}>
-                              <b>16:9 예배 PPT 타이틀 · A4 색칠 활동지 · 1:1 카톡 말씀카드 · 4:5 생일·환영 카드</b> 4종 템플릿을 실시간 캔버스로 제작합니다.
-                              <b>[AI 배경 생성]</b>으로 동화풍 일러스트를 만들거나 사진을 올려 <b>흑백 색칠 도안(선화)</b>으로 자동 변환한 뒤, 우측 상단의 <b>[주보 전송]</b> 또는 <b>[송출창 전송]</b>을 누르면 주보와 예배 자막·송출 큐시트로 즉시 전송됩니다.
+                              16:9 예배 타이틀 · A4 색칠 활동지 · 1:1 말씀카드 · 4:5 생일카드 4종을 제작하고 <b>[주보 전송]</b> / <b>[송출창 전송]</b>으로 즉시 연결합니다.
+                            </p>
+                          </>
+                        )}
+                        {demoPortalTab === 'activity' && (
+                          <>
+                            <div className="text-[13.5px] font-black">5. 주간 활동내역 — 모바일 사진 업로드 · PC 고정 폴더 영구 동기화</div>
+                            <p className={ui.subSize}>
+                              로그인 교사 계정과 담당 반이 자동 선택되어 현장에서 바로 사진을 올리고, <b>[학부모 알림장 자동 첨부]</b>되며, PC에서는 <b>[폴더 지정하기]</b> 후 <b>[PC 동기화]</b> 1클릭으로 새 사진만 주차/반별 폴더에 자동 저장합니다.
                             </p>
                           </>
                         )}
                         {demoPortalTab === 'people' && (
                           <>
-                            <div className="text-[13.5px] font-black">5. 교사·출결·달란트 — 직분/직책 마스터 · 실시간 달란트 은행 · 3주 결석 심방</div>
+                            <div className="text-[13.5px] font-black">6. 교사·출결·달란트 — 직분/직책 마스터 · 달란트 은행 · 3주 결석 심방</div>
                             <p className={ui.subSize}>
-                              교사의 <b>교회 직분(전도사·집사·권사 등)</b>과 <b>부서 직책(부장·총무·서기·담임교사 등)</b>, 담당반을 수정하면 유치부 출석부에 실시간 반영됩니다.
-                              <b>달란트 원장</b>에서는 암송(+T)·보너스(+10T)·달란트 사용(-10T)을 1탭으로 기록하며, <b>심방·생일 탭</b>에서는 3주 연속 결석 어린이 안부 문자와 이달 생일 달란트를 즉시 처리합니다.
+                              교사 직분·직책·담당반 수정이 출석부에 실시간 동기화되며, 달란트 지급/차감과 3주 결석 심방 안부·생일 관리를 1탭으로 처리합니다.
                             </p>
                           </>
                         )}
                         {demoPortalTab === 'events' && (
                           <>
-                            <div className="text-[13.5px] font-black">6. 연간 행사 — Notion · Confluence · Jira 하이브리드 행사 보드</div>
+                            <div className="text-[13.5px] font-black">7. 연간 행사 — 드래그앤드롭 칸반 보드 &amp; 교사 협업 알림</div>
                             <p className={ui.subSize}>
-                              상단 <b>행사 점검 요약</b>에서 일정 임박·담당자 미지정 등 긴급/주의 항목을 한눈에 확인하고, <b>칸반 보드(드래그앤드롭 / 모바일 좌우 스와이프)</b>로 행사 단계를 관리합니다.
-                              <b>[공지·계획서 파싱]</b>에 카톡 행사 안내문을 붙여넣으면 일정·장소·예산·준비 태스크가 자동 생성되며, 담당 선생님 배정 시 <b>교사 알림함 &amp; 카톡 공유</b>로 즉시 협업할 수 있습니다.
+                              행사 점검 요약, 칸반 보드(모바일 좌우 스와이프), <b>[공지·계획서 파싱]</b>, 담당 선생님 알림함·카톡 공유로 행사 준비를 누락 없이 관리합니다.
                             </p>
                           </>
                         )}
@@ -2571,16 +2876,16 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11.5px]">
                         <div className={`p-3 rounded-lg border ${ui.subCard}`}>
-                          <b className="block mb-1">통합 검색 단축키 (Ctrl + K)</b>
-                          <p className={ui.textSub}>상단 [통합 검색]을 누르면 원아 이름, 반, 교사 직분, 공과, 행사를 0.1초 만에 찾아 해당 탭으로 점프합니다.</p>
+                          <b className="block mb-1">통합 검색 (Ctrl + K)</b>
+                          <p className={ui.textSub}>원아 이름, 반, 교사 직분, 공과, 행사를 0.1초 만에 찾아 해당 탭으로 바로 이동합니다.</p>
                         </div>
                         <div className={`p-3 rounded-lg border ${ui.subCard}`}>
-                          <b className="block mb-1">사이드바 핵심 7대 허브 정리</b>
-                          <p className={ui.textSub}>중복 메뉴를 포탈 내부로 통합하여 사이드바에서는 포탈·주보·출석부·초청장·송출·회의·청년라운지 7개만 깔끔하게 사용합니다.</p>
+                          <b className="block mb-1">모바일 하단 7탭 바</b>
+                          <p className={ui.textSub}>모바일에서도 관제·공과·알림/QR·작화·활동앨범·교사/달란트·행사를 엄지손가락으로 바로 전환합니다.</p>
                         </div>
                         <div className={`p-3 rounded-lg border ${ui.subCard}`}>
                           <b className="block mb-1">JSON 전체 백업 및 복원</b>
-                          <p className={ui.textSub}>우측 상단 톱니바퀴(설정)에서 API 키 등록은 물론 포탈 전체 데이터를 JSON 파일로 백업·복원할 수 있습니다.</p>
+                          <p className={ui.textSub}>우측 상단 톱니바퀴(설정)에서 API 키 등록 및 포탈 데이터 JSON 백업·복원이 가능합니다.</p>
                         </div>
                       </div>
                     </section>
@@ -2588,7 +2893,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [신규 챕터 B] 학부모 알림장 카드 스튜디오 Pro 실무 가이드            */}
+                {/* [고도화 챕터 4] 학부모 알림장 카드 스튜디오 Pro (최신 2트랙 반영)    */}
                 {/* ================================================================= */}
                 {activeTab === 'parentReportGuide' && (
                   <div className="space-y-4">
@@ -2596,17 +2901,17 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                       <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
                         <div>
                           <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
-                            HAESUNG KIDS NOTE STUDIO PRO · 3-STEP WORKFLOW
+                            HAESUNG KIDS NOTE STUDIO PRO · 4-WAY AUTO SYNC &amp; 2-TRACK SEND
                           </div>
                           <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-                            학부모 알림장 카드 — 누구나 3분 만에 보내는 3단계 사용법
+                            학부모 알림장 카드 — 3분 만에 끝내는 3단계 실전 사용법
                           </h3>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
                           {[
-                            { id: 'auto', label: '1단계. 공통 자동채움' },
-                            { id: 'kids', label: '2단계. 아이별 커스텀' },
-                            { id: 'send', label: '3단계. 발송·자동파기' }
+                            { id: 'auto', label: '1단계. 4중 자동채움·앨범' },
+                            { id: 'kids', label: '2단계. 개별 vs 전체일괄' },
+                            { id: 'send', label: '3단계. 답장함·자동파기' }
                           ].map((st) => (
                             <button
                               key={st.id}
@@ -2622,37 +2927,43 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                         </div>
                       </div>
 
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: '사전 준비', value: '없음 (자동 채움 1클릭)', desc: '주보 + 공과 + 출석부 + 주간 활동앨범 사진 자동 로드' },
+                          { label: '발송 방식 2트랙', value: '개별 1:1 / 전체 일괄', desc: '단톡방 공통 1회 발송, 단체 문자, 개인 카드 배치 발행 지원' },
+                          { label: '개인정보 보호', value: '다음 주일 오전 7시 자동 파기', desc: '아이 사진·영상 보호 및 서버 용량 자동 정리' }
+                        ]}
+                      />
+
                       <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
                         {demoParentStep === 'auto' && (
                           <>
-                            <div className="text-[13.5px] font-black">1단계. [주보·공과·출석부 자동 채움] &amp; 공통 사진·챈트 영상 세팅</div>
+                            <div className="text-[13.5px] font-black">1단계. [주보·공과·출석부 자동 채움] &amp; 주간 활동앨범 자동 첨부</div>
                             <p className={ui.subSize}>
-                              우측 상단 <b>[주보·공과·출석부 자동 채움]</b> 버튼을 누르면 이번 주 설교 제목, 성경 본문, 암송 구절, 주간 광고, 원아별 출석/결석 상태가 한 번에 들어옵니다.
-                              <br />• <b>카드 테마 6종</b>: 햇살 크림 · 하늘 솜사탕 · 새싹 초원 · 딸기 우유 · 포레스트 · 별빛 다크 중 선택합니다.
-                              <br />• <b>사진 콜라주 6종</b>: 스크랩북 · 3분할 화보 · 35mm 필름 · 스와이프 카드 · 폴라로이드 · 매거진 콜라주로 예배 사진을 잡지처럼 예쁘게 배치합니다.
-                              <br />• <b>챈트·찬양 영상 수록</b>: 유튜브 링크, 구글 드라이브 영상 링크, 또는 휴대폰의 MP4/MOV 파일을 올리면 학부모 카드 안에서 바로 재생됩니다.
+                              우측 상단 <b>[주보·공과·출석부 자동 채움]</b>을 누르면 이번 주 설교, 본문, 암송, 광고, 출결 상태와 함께 <b>[주간 활동내역 앨범]에 올린 해당 주일·반별 사진까지 자동 연동</b>됩니다.<br />
+                              • <b>주간 활동앨범 자동 첨부</b>: 1단계 사진 영역 하단에 자동 연동 사진이 썸네일로 뜨며, 특정 사진만 빼고 싶을 때는 썸네일을 한 번 클릭해 <b>[제외]</b>로 전환하면 됩니다.<br />
+                              • <b>테마 6종 · 콜라주 6종 · 챈트 영상</b>: 햇살 크림 등 6종 테마와 스크랩북·필름스트립·폴라로이드 등 6종 콜라주, 유튜브/구글드라이브/MP4 챈트 영상을 넣으면 학부모 카드 안에서 바로 재생됩니다.
                             </p>
                           </>
                         )}
                         {demoParentStep === 'kids' && (
                           <>
-                            <div className="text-[13.5px] font-black">2단계. 사진 구성 모드 선택 &amp; 아이별 개별 사진·칭찬 칩 입력</div>
+                            <div className="text-[13.5px] font-black">2단계. [개별 발송 (1:1)] vs [전체 일괄 전송] 2트랙 선택</div>
                             <p className={ui.subSize}>
-                              상황에 맞게 사진 구성 방식을 3가지 중 하나로 고르세요:
-                              <br />• <b>단체 일괄</b>: 1:1 매핑 없이 반 단체 사진만으로 빠르게 보낼 때 (단톡방용 <b>[단체 카톡 복사]</b>도 지원)
-                              <br />• <b>단체+1:1 혼합</b>: 반 전체 활동 사진과 우리 아이 단독 사진을 함께 보여줄 때
-                              <br />• <b>1:1 개별 전용</b>: 각 아이의 단독 사진만 프라이빗하게 보낼 때
-                              <br />2단계 패널에서 아이 이름을 누르고 <b>출결 배지(출석 완료/결석 안부/생일 축하/새친구 환영)</b>와 아래 <b>칭찬 칩</b>을 클릭하면 따뜻한 선생님 편지가 자동 완성됩니다. 같은 문구를 전체 반에 보내려면 <b>[전체 일괄 적용]</b>을 누르세요.
+                              2단계 상단 스위치에서 상황에 맞는 발송 모드를 고르세요:<br />
+                              • <b>트랙 A · [개별 발송 (1:1)]</b>: 아이 이름을 고르고 출결 배지·개별 사진·칭찬 칩을 눌러 <b>[카톡 문구+링크]</b> 또는 <b>[문자 바로 열기]</b>로 보냅니다. 우측 <b>[다음]</b> 버튼을 누르면 아직 안 보낸 다음 원아로 바로 넘어갑니다.<br />
+                              • <b>트랙 B · [전체 일괄 전송]</b>: <b>① 전체 공통 알림장 1회 일괄 발송</b>(단톡 카톡 복사 · 등록 연락처 단체 문자 SMS · 일괄 완료 체크) 또는 <b>② 아이별 개인 카드 전체 일괄 발행</b>(대상 원아 전원 고유 링크를 클라우드에 한 번에 발행 → 전체 링크 목록 복사 및 릴레이 발송)을 지원합니다.
                             </p>
                           </>
                         )}
                         {demoParentStep === 'send' && (
                           <>
-                            <div className="text-[13.5px] font-black">3단계. 카톡·문자 1클릭 발송 &amp; 학부모 답장 · 자동 파기 보호</div>
+                            <div className="text-[13.5px] font-black">3단계. 학부모 답장 수신함 &amp; 다음 주일 오전 7시 자동 파기</div>
                             <p className={ui.subSize}>
-                              각 아이 카드 하단의 <b>[카톡 문구+링크]</b>를 누르면 학부모님 성함이 들어간 안내 문구와 전용 카드 URL이 복사되어 카카오톡에 바로 붙여넣을 수 있습니다. <b>[문자 바로 열기]</b>를 누르면 등록된 보호자 연락처로 문자 앱이 즉시 열립니다.
-                              <br />• <b>학부모 화면 편의 기능</b>: 학부모님은 별도 앱 설치 없이 링크만 눌러 사진 <b>[전체 저장]</b>, 챈트 영상 재생, 하단 <b>[선생님께 한마디 · 기도제목]</b> 답장 전달이 가능합니다.
-                              <br />• <b>개인정보 자동 보호</b>: 아이들 사진 보호와 용량 관리를 위해 발행된 카드는 <b>돌아오는 다음 주일 오전 7시(KST)에 자동 파기</b>됩니다.
+                              • <b>학부모 화면</b>: 학부모님은 로그인 없이 링크만 눌러 사진 <b>[전체 저장]</b>, 챈트 영상 재생, 야간 다크모드 전환, 하단 <b>[선생님께 한마디 · 기도제목]</b> 답장을 보낼 수 있습니다.<br />
+                              • <b>답장 모아보기</b>: 스튜디오 2단계 우측 상단의 <b>[답장]</b> 버튼을 누르면 학부모님들이 보내신 답장과 기도제목이 한곳에 모입니다.<br />
+                              • <b>자동 파기 보호</b>: 발행된 카드의 사진과 영상은 <b>돌아오는 다음 주일 오전 7시(KST)</b>에 자동 정리되어 아이들 초상권과 저장 용량을 안전하게 지킵니다.
                             </p>
                           </>
                         )}
@@ -2662,7 +2973,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [고도화 챕터 C] 예배 자막·송출 스튜디오 Pro v10.5 초기 세팅 & 운영 매뉴얼 */}
+                {/* [고도화 챕터 5] 예배 자막·송출 스튜디오 Pro v10.5                  */}
                 {/* ================================================================= */}
                 {activeTab === 'worshipLiveGuide' && (
                   <div className="space-y-4">
@@ -2673,7 +2984,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                             HAESUNG WORSHIP BROADCAST CONSOLE v10.5 · SETUP &amp; OPERATION
                           </div>
                           <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-                            예배 자막·송출 스튜디오 — 초기 세팅 · 로컬 폴더 · PPTX/악보 · 4K 송출 완벽 가이드
+                            예배 자막·송출 스튜디오 — PC 폴더 · PPTX/악보 · 4K 송출 가이드
                           </h3>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
@@ -2697,6 +3008,15 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                           ))}
                         </div>
                       </div>
+
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: '필수 브라우저', value: 'PC용 Chrome / Edge', desc: '방송실 로컬 폴더 직접 읽기 및 듀얼 모니터 F4 송출용' },
+                          { label: '필수 로컬 폴더', value: 'C:\\해성예배미디어', desc: '악보 · 영상 · 사진 · 음악 · presets 5개 폴더 (용량 부담 0B)' },
+                          { label: '추천 설정', value: '경량프리뷰(송출4K) ON', desc: '편집 콘솔 버벅임 0% · 실제 회중 송출창은 4K 60fps 풀화질' }
+                        ]}
+                      />
 
                       {/* TAB 1: 초기 세팅 & PC 로컬 폴더 생성 (localStorage 0B) */}
                       {demoLiveTab === 'setup' && (
@@ -2989,7 +3309,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [신설 챕터 C-2] 해성교회 뮤직 & VJ 스튜디오 Pro v5 완벽 매뉴얼     */}
+                {/* [고도화 챕터 6] 해성교회 뮤직 & VJ 스튜디오 Pro v5                 */}
                 {/* ================================================================= */}
                 {activeTab === 'musicStudioGuide' && (
                   <div className="space-y-4">
@@ -3000,7 +3320,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                             HAESUNG MUSIC &amp; VJ STUDIO PRO v5 · WORSHIP DAW MANUAL
                           </div>
                           <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-                            해성교회 뮤직 &amp; VJ 스튜디오 — 초기 HD 음원 세팅 · 7채널 콘솔 · 콘티/악보 완벽 가이드
+                            해성교회 뮤직 &amp; VJ 스튜디오 — HD 음원 세팅 · 7채널 콘솔 · 콘티/악보
                           </h3>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
@@ -3024,6 +3344,15 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                           ))}
                         </div>
                       </div>
+
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: '초기 오프라인 음원', value: 'Python 1줄 (75 HD샘플)', desc: '실행 후 상단 [LOCAL HD (75)] 초록 배지 확인' },
+                          { label: '커스텀 샘플 폴더', value: 'PC Chrome / Edge', desc: 'piano_grand, drums 등 폴더명 규칙으로 보유 WAV 장착' },
+                          { label: '원클릭 출력', value: '44.1kHz WAV 4대 라우팅', desc: '예배 자막 BGM · 초청장 BGM · 공과 BGM · PC 파일 저장' }
+                        ]}
+                      />
 
                       {/* TAB 1: 초기 HD 음원 세팅 & 커스텀 로컬 샘플 폴더 */}
                       {demoMusicTab === 'setup' && (
@@ -3312,7 +3641,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [챕터 0 · 신규] 해성교회 7대 페이지 전체 로직 & 무료 API 연동 센터  */}
+                {/* [고도화 챕터 8] 해성교회 12대 모듈 전체 연동 지도 & API 센터        */}
                 {/* ================================================================= */}
                 {activeTab === 'haesungEcosystemGuide' && (
                   <div className="space-y-4">
@@ -3334,18 +3663,25 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [챕터 1 · 초고도화] 주보 완전 자동화 시청각 가이드 & 무료 API 허브   */}
+                {/* [고도화 챕터 9] 주보 스튜디오 완전 자동화                          */}
                 {/* ================================================================= */}
                 {activeTab === 'juboStudioGuide' && (
                   <div className="space-y-4">
-                    {/* 시청각 4계층 자동화 흐름도 & 생일 엽서 시뮬레이터 */}
+                    <ReqSummaryGrid
+                      ui={ui}
+                      items={[
+                        { label: '연 1회 준비', value: '52주 연간 마스터 CSV', desc: '한 번 올려두면 매주 주일 날짜 선택만으로 자동 조립' },
+                        { label: 'API 요건', value: '0원 기본 동작 (Gemini 선택)', desc: '무료 Gemini 키 등록 시 공과 사진 OCR · m4a STT 활성화' },
+                        { label: '인쇄 필수 옵션', value: '가로 · 짧은쪽 양면 · 여백없음', desc: '배경 그래픽 ON 설정 시 300DPI 종이 주보 완벽 출력' }
+                      ]}
+                    />
+
                     <JuboAutomationVisual
                       isDark={isDark}
                       ui={ui}
                       onSpeak={handleToggleSpeech}
                     />
 
-                    {/* 무료 Gemini · Supabase API 입력 & 전 페이지 자동 매핑 센터 */}
                     <div ref={apiHubRef} className="scroll-mt-4">
                       <FreeApiAutoMapHub
                         isDark={isDark}
@@ -3466,9 +3802,9 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                       </div>
                     </section>
 
-                    {/* 처음 주보를 맡으신 선생님을 위한  자주 묻는 질문 (Q&A) */}
+                    {/* 처음 주보를 맡으신 선생님을 위한 실무 자주 묻는 질문 (Q&A) */}
                     <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-3`}>
-                      <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>주보  실무 Q&amp;A (실수 방지 체크포인트)</h3>
+                      <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>주보 실무 Q&amp;A (실수 방지 체크포인트)</h3>
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                         {[
                           {
@@ -3499,19 +3835,18 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                 )}
 
                 {/* ================================================================= */}
-                {/* [챕터 1-B · 신규] 해성교회 전 부서 모바일 초청장 OS v7      */}
+                {/* [고도화 챕터 10] 해성교회 전 부서 모바일 초청장 OS v7               */}
                 {/* ================================================================= */}
                 {activeTab === 'christmasInviteGuide' && (
                   <div className="space-y-4">
-                    {/* 4단계 초청장 제작  워크플로우 */}
                     <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-4`}>
                       <div className={`flex flex-wrap items-center justify-between gap-2 pb-3 border-b ${ui.border}`}>
                         <div>
                           <div className={`text-[10.5px] font-mono font-bold uppercase ${ui.textMuted}`}>
-                            HAESUNG MOBILE INVITE OS v7 · 3-MINUTE HANDOVER
+                            HAESUNG MOBILE INVITE OS v7 · 3-MINUTE GUIDE
                           </div>
                           <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>
-                            움직이는 모바일 초청장 — 4단계  실무 가이드
+                            움직이는 모바일 초청장 — 4단계 실무 가이드
                           </h3>
                         </div>
                         <div className="flex items-center gap-1 flex-wrap">
@@ -3519,7 +3854,7 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                             { id: 'mode', label: '1. 모드·원비디오' },
                             { id: 'photo', label: '2. 포토 6종·프레임' },
                             { id: 'style', label: '3. 폰트·다크모드' },
-                            { id: 'share', label: '4. 카톡·주보 QR' }
+                            { id: 'share', label: '4. 카톡·RSVP·주보QR' }
                           ].map((st) => (
                             <button
                               key={st.id}
@@ -3535,72 +3870,59 @@ export default function AppGuidebook({ isDarkMode, setActiveScreen }) {
                         </div>
                       </div>
 
+                      <ReqSummaryGrid
+                        ui={ui}
+                        items={[
+                          { label: '준비물', value: '행사 사진·영상 (선택: 투명 PNG)', desc: '사진 1~6장 또는 짧은 초대 영상 1개면 3분 완성' },
+                          { label: '받는 분 접속', value: '노로그인 링크 (?invite=...)', desc: '앱 설치·로그인 없이 카톡에서 눌러 즉시 열람' },
+                          { label: '연동 기능', value: 'RSVP 참석응답 · 주보 QR', desc: '참석 인원 자동 집계 & 뮤직 스튜디오 BGM 연동 가능' }
+                        ]}
+                      />
+
                       <div className={`p-4 rounded-lg border ${ui.subCard} space-y-2.5`}>
                         {demoInviteStep === 'mode' && (
                           <>
                             <div className="text-[13.5px] font-black">1단계. 원클릭 추천 모드 6종 &amp; 원-비디오(영상 1개로 끝내기)</div>
                             <p className={ui.subSize}>
-                              디자인이 막막할 때는 상단의 <b>원클릭 추천 모드 6종</b> 중 행사 분위기에 맞는 프리셋을 고르세요.
-                              이미 촬영한 홍보 영상이나 AI 영상이 1개 있다면 <b>[원-비디오]</b> 모드를 켜면 영상 1개만으로 모바일 전체 화면 초청장이 즉시 완성됩니다.
-                              열람 방식도 어르신들이 편한 <b>상하 스크롤형</b>과 젊은 부모님·청년부가 좋아하는 <b>좌우 스토리(릴스형)</b>를 1클릭으로 전환할 수 있습니다.
+                              상단의 <b>원클릭 추천 모드 6종</b> 중 행사 분위기에 맞는 프리셋을 고르거나, 홍보 영상 1개가 있다면 <b>[원-비디오]</b> 모드로 전체 화면 초청장을 즉시 완성합니다. 어르신용 <b>상하 스크롤형</b>과 젊은 부모님·청년용 <b>좌우 스토리(릴스형)</b>를 1클릭 전환합니다.
                             </p>
                           </>
                         )}
                         {demoInviteStep === 'photo' && (
                           <>
-                            <div className="text-[13.5px] font-black">2단계. 캔바·캡컷급 포토 6종 &amp; 멀티레이어 투명 PNG 프레임</div>
+                            <div className="text-[13.5px] font-black">2단계. 포토 6종 &amp; 멀티레이어 투명 PNG 프레임</div>
                             <p className={ui.subSize}>
-                              단순 사진 나열이 아니라 <b>포토 6종</b>(포스트잇 스크랩북 · 35mm 필름스트립 · 인터랙티브 카드스택 · 매거진 콜라주 · 켄번즈 슬라이드 · 폴라로이드)을 선택해 사진에 생동감을 더합니다.
-                              여기에 <b>실사급 멀티레이어 테두리 프레임 6종</b>을 얹거나, 미리 만들어둔 <b>커스텀 투명 PNG 프레임</b>을 업로드해 투명도·맞춤모드를 즉시 검증하며 적용할 수 있습니다.
+                              <b>포토 6종</b>(포스트잇 스크랩북 · 35mm 필름스트립 · 인터랙티브 카드스택 · 매거진 콜라주 · 켄번즈 슬라이드 · 폴라로이드)에 <b>실사급 테두리 6종</b>이나 직접 만든 <b>커스텀 투명 PNG 프레임</b>을 얹어 완성도를 높입니다.
                             </p>
                           </>
                         )}
                         {demoInviteStep === 'style' && (
                           <>
-                            <div className="text-[13.5px] font-black">3단계. 한글·영문 스타일리쉬 폰트 11종 &amp; PC/모바일 실시간 프리뷰</div>
+                            <div className="text-[13.5px] font-black">3단계. 한글·영문 폰트 11종 &amp; iOS 다크모드 자동 최적화</div>
                             <p className={ui.subSize}>
-                              성탄·부활절·수련회 무드에 맞는 <b>한글·영문 폰트 11종</b>과 글자 색상·배경 투명도를 슬라이더로 미세 조정합니다.
-                              PC와 태블릿에서는 우측 <b>실시간 9:16 캔버스 프리뷰</b>를 보며 바로 수정할 수 있고, 받는 분의 휴대폰이 <b>라이트 모드든 아이폰(iOS) 다크모드든</b> 글자가 깨지거나 안 보이지 않도록 자동 최적화됩니다.
+                              <b>폰트 11종</b>과 글자 색·투명도를 우측 9:16 실시간 프리뷰로 보며 미세 조정합니다. 받는 분의 휴대폰이 라이트 모드든 아이폰 다크모드든 글자가 깨지지 않도록 자동 최적화됩니다.
                             </p>
                           </>
                         )}
                         {demoInviteStep === 'share' && (
                           <>
-                            <div className="text-[13.5px] font-black">4단계. 학부모 카톡 배포 &amp; 주보 스튜디오 QR 코드 동시 연계</div>
+                            <div className="text-[13.5px] font-black">4단계. 카톡 배포 · RSVP 참석 응답 · 주보 QR 동시 연계</div>
                             <p className={ui.subSize}>
-                              초청장을 저장·발행한 뒤 <b>공유 링크를 복사</b>해 학부모 단체 카톡방이나 반별 카톡방에 바로 보내세요.
-                              종이 주보에도 함께 실으려면 복사한 초청장 링크를 <b>[교사 음성·부모·큐알]</b> 또는 <b>[주보 스튜디오 → 월간·QR]</b>에 붙여넣어 정식 ISO QR 코드로 인쇄하면 현장 학부모님들이 휴대폰으로 찍어 지인에게 바로 전달할 수 있습니다.
+                              발행 후 <b>공유 링크(<code>?invite=슬러그</code>)</b>를 복사해 카톡방에 배포하면 받는 분이 로그인 없이 바로 보고 참석 여부(RSVP)를 남길 수 있습니다. 링크를 <b>[주보 스튜디오 → 월간·QR]</b>에 넣으면 종이 주보에서도 즉시 스캔됩니다.
                             </p>
                           </>
                         )}
                       </div>
                     </section>
 
-                    {/* 부서별 초청장 추천 세팅표 */}
                     <section className={`p-4 sm:p-5 rounded-xl border ${ui.card} space-y-3`}>
                       <h3 className={`font-black ${ui.titleSize} ${ui.textMain}`}>해성교회 행사별 추천 초청장 조합표</h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {[
-                          {
-                            event: '성탄 축하 발표회 (유치부 · 유초등부)',
-                            combo: '상하 스크롤 + 폴라로이드 / 35mm 필름스트립 + 멀티레이어 프레임',
-                            tip: '아이들 연습 사진 4~6장을 넣고 일시·장소·준비물을 하단 카드로 정리한 뒤 주보 4면 QR에도 함께 실어주세요.'
-                          },
-                          {
-                            event: '친구 초청 주일 · 전도 축제',
-                            combo: '좌우 스토리(릴스형) + 원-비디오 + 인터랙티브 카드스택',
-                            tip: '15초 짧은 초대 영상을 첫 장에 배치하면 이웃 엄마들이 카톡에서 눌렀을 때 이탈 없이 끝까지 확인합니다.'
-                          },
-                          {
-                            event: '여름 성경학교 · 수련회 안내',
-                            combo: '상하 스크롤 + 포스트잇 스크랩북 / 매거진 콜라주',
-                            tip: '일정표와 준비물, 장소 안내를 카드별로 깔끔하게 나누고 커스텀 투명 PNG 로고 프레임을 얹어 통일감을 주세요.'
-                          },
-                          {
-                            event: '장년부 · 전교인 절기 특별예배',
-                            combo: '상하 스크롤 + 켄번즈 슬라이드 + 명조 세리프 폰트',
-                            tip: '어르신도 읽기 편하도록 글자 크기를 넉넉히 키우고 대비가 뚜렷한 컬러 조합으로 설정하세요.'
-                          }
+                          { event: '성탄 축하 발표회 (유치부 · 유초등부)', combo: '상하 스크롤 + 폴라로이드 / 35mm 필름스트립', tip: '연습 사진 4~6장과 일시·장소를 정리하고 주보 4면 QR에도 함께 실어주세요.' },
+                          { event: '친구 초청 주일 · 전도 축제', combo: '좌우 스토리(릴스형) + 원-비디오 + 카드스택', tip: '15초 짧은 초대 영상을 첫 장에 두면 카톡에서 눌렀을 때 끝까지 확인합니다.' },
+                          { event: '여름 성경학교 · 수련회 안내', combo: '상하 스크롤 + 포스트잇 스크랩북 / 매거진 콜라주', tip: '일정표와 준비물을 카드별로 나누고 커스텀 투명 PNG 로고 프레임을 얹어주세요.' },
+                          { event: '장년부 · 전교인 절기 특별예배', combo: '상하 스크롤 + 켄번즈 슬라이드 + 명조 세리프', tip: '어르신도 읽기 편하도록 글자 크기를 넉넉히 키우고 대비를 높여주세요.' }
                         ].map((row) => (
                           <div key={row.event} className={`p-3.5 rounded-lg border ${ui.subCard} space-y-1`}>
                             <div className="text-[12.5px] font-black">{row.event}</div>

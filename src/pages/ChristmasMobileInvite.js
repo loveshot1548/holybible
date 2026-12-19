@@ -520,56 +520,166 @@ export const DEPARTMENT_PRESETS = [
     id: 'kids',
     label: '유치부',
     defaultSlug: 'christmas',
+    themeId: 'christmas',
+    seasonBadge: 'MERRY CHRISTMAS · 2026',
+    heroHook: '올겨울, 가장 따뜻한 초대',
     place: '해성교회 본당',
+    timeLabel: '오전 10시 50분',
     author: '해성교회 유치부 교역자 · 교사 일동',
     title: '해성교회 유치부\n성탄 감사 예배',
+    subTitle: '아기 예수님의 탄생을 함께 기뻐하며 축복을 나눠요',
+    greetingTitle: '사랑하는 유치부 가정과 친구들을 초대합니다',
+    greetingBody:
+      '하늘에는 영광, 땅에는 평화가 가득한 기쁜 성탄절입니다.\n우리 유치부 아이들이 정성껏 준비한 찬양과 율동, 따뜻한 축복의 자리에 온 가족을 정중히 초대합니다.\n예수님의 사랑을 함께 누리는 복된 시간이 되길 소망합니다.',
+    verseRef: '누가복음 2장 14절',
+    verseText: '지극히 높은 곳에서는 하나님께 영광이요\n땅에서는 하나님이 기뻐하신 사람들 중에 평화로다 하니라',
+    galleryTitle: '유치부 친구들의 기쁜 순간',
+    youtubeTitle: '유치부 찬양 · 초대 영상',
+    heroMediaType: 'video',
+    heroVideoUrl: '/jubo/haesung_christmas_sample.mp4',
+    heroPosterUrl: '/jubo/christmas_cover.png',
     shareTitle: '해성교회 유치부 성탄절 초청장',
+    shareDesc: '12/25(금) 오전 10:50 · 해성교회 본당',
     rsvpDesc: '원활한 자리와 어린이 성탄 선물 준비를 위해 참석 여부를 가볍게 남겨주세요.',
-    closingMessage: '우리 아이의 손을 잡고 꼭 함께해 주세요!'
+    closingMessage: '우리 아이의 손을 잡고 꼭 함께해 주세요!',
+    programs: [
+      { id: 'k1', time: '10:50', title: '환영 & 포토존', tag: '도착', desc: '유치부 포토존 가족 사진 촬영 및 안내' },
+      { id: 'k2', time: '11:00', title: '성탄 감사 예배', tag: '1부', desc: '기쁜 성탄 찬양과 아기 예수님 말씀 듣기' },
+      { id: 'k3', time: '11:40', title: '유치부 특별 발표회', tag: '하이라이트', desc: '아이들이 정성껏 준비한 찬양 · 율동 무대' },
+      { id: 'k4', time: '12:05', title: '선물 나눔 & 다과', tag: '축복', desc: '성탄 선물 증정 및 가족 교제' }
+    ]
   },
   {
     id: 'elem',
     label: '초등부',
     defaultSlug: 'elem-invite',
+    themeId: 'summer',
+    seasonBadge: 'HAESUNG ELEMENTARY · SPECIAL',
+    heroHook: '친구야, 같이 가자!',
     place: '해성교회 3층 초등부실',
+    timeLabel: '오전 11시 00분',
     author: '해성교회 초등부 교역자 · 교사 일동',
     title: '해성교회 초등부\n특별 초청 예배',
+    subTitle: '신나는 찬양과 말씀, 웃음이 넘치는 초등부 잔치에 초대해요',
+    greetingTitle: '사랑하는 초등부 친구들과 가정을 초대합니다',
+    greetingBody:
+      '반가운 친구들과 함께 웃고 찬양하며 하나님 말씀을 만나는 초등부 특별 초청 예배를 준비했습니다.\n즐거운 레크리에이션과 정성껏 마련한 간식·선물이 기다리고 있으니 친구의 손을 잡고 꼭 함께해 주세요.',
+    verseRef: '시편 118편 24절',
+    verseText: '이날은 여호와께서 정하신 것이라\n이 날에 우리가 즐거워하고 기뻐하리로다',
+    galleryTitle: '초등부 활동 갤러리',
+    youtubeTitle: '초등부 소개 · 찬양 영상',
+    heroMediaType: 'image',
+    heroVideoUrl: '',
+    heroPosterUrl: '',
     shareTitle: '해성교회 초등부 특별 초청장',
-    rsvpDesc: '즐거운 예배와 간식·선물 준비를 위해 참석 여부를 알려주세요.',
-    closingMessage: '사랑하는 친구들, 가족과 함께 기쁨으로 만나요!'
+    shareDesc: '오전 11:00 · 해성교회 3층 초등부실',
+    rsvpDesc: '즐거운 예배와 초등부 간식·선물 준비를 위해 참석 여부를 알려주세요.',
+    closingMessage: '사랑하는 초등부 친구들, 가족과 함께 기쁨으로 만나요!',
+    programs: [
+      { id: 'e1', time: '10:45', title: '등록 & 친구 환영', tag: '웰컴', desc: '이름표 배부 및 웰컴 포토타임' },
+      { id: 'e2', time: '11:00', title: '신나는 찬양 & 말씀', tag: '예배', desc: '초등부 워십과 어린이 눈높이 설교' },
+      { id: 'e3', time: '11:45', title: '팀별 미션 & 퀴즈쇼', tag: '축제', desc: '친구와 함께하는 협동 게임 및 시상' },
+      { id: 'e4', time: '12:15', title: '간식 나눔 & 선물 증정', tag: '교제', desc: '초청 친구 선물 전달 및 즐거운 교제' }
+    ]
   },
   {
     id: 'youth',
     label: '학생부',
     defaultSlug: 'youth-invite',
+    themeId: 'youthModern',
+    seasonBadge: 'HAESUNG YOUTH · SPECIAL NIGHT',
+    heroHook: 'OUR NIGHT, HIS GRACE',
     place: '해성교회 비전홀',
+    timeLabel: '오후 2시 00분',
     author: '해성교회 학생부 교역자 · 임원 일동',
     title: 'HAESUNG YOUTH\nSPECIAL NIGHT',
+    subTitle: '뜨거운 찬양과 깊은 위로가 있는 학생부 특별한 밤',
+    greetingTitle: '해성교회 학생부 스페셜 나잇에 초대합니다',
+    greetingBody:
+      '바쁜 학업과 일상 속에서 잠시 숨을 고르고, 뜨거운 찬양과 진솔한 나눔으로 마음을 채우는 시간을 준비했습니다.\n친구들과 함께 잊지 못할 은혜와 웃음의 자리에 꼭 함께해 주세요.',
+    verseRef: '디모데전서 4장 12절',
+    verseText: '누구든지 네 연소함을 업신여기지 못하게 하고\n오직 말과 행실과 사랑과 믿음과 정절에 있어서 믿는 자에게 본이 되어',
+    galleryTitle: '학생부 하이라이트 순간',
+    youtubeTitle: '학생부 티저 · 워십 영상',
+    heroMediaType: 'image',
+    heroVideoUrl: '',
+    heroPosterUrl: '',
     shareTitle: '해성교회 학생부 스페셜 나잇 초청장',
-    rsvpDesc: '원활한 자리와 다과 준비를 위해 참석 여부를 가볍게 남겨주세요.',
-    closingMessage: '친구들과 함께 잊지 못할 은혜의 밤을 만들어가요!'
+    shareDesc: '오후 2:00 · 해성교회 비전홀',
+    rsvpDesc: '원활한 자리와 학생부 다과 준비를 위해 참석 여부를 가볍게 남겨주세요.',
+    closingMessage: '친구들과 함께 잊지 못할 은혜의 밤을 만들어가요!',
+    programs: [
+      { id: 'y1', time: '13:45', title: '오프닝 라운지', tag: '체크인', desc: '포토월 & 웰컴 드링크' },
+      { id: 'y2', time: '14:00', title: '라이브 워십 & 메시지', tag: '워십', desc: '학생부 찬양팀 라이브 및 스페셜 메시지' },
+      { id: 'y3', time: '15:00', title: '토크 콘서트 & 퀴즈', tag: '나눔', desc: '공감 Q&A와 경품 이벤트' },
+      { id: 'y4', time: '15:40', title: '애프터 파티 & 다과', tag: '교제', desc: '따뜻한 다과 및 친구 초청 교제' }
+    ]
   },
   {
     id: 'young',
     label: '청년부',
     defaultSlug: 'young-invite',
+    themeId: 'blessing',
+    seasonBadge: 'WORSHIP & FELLOWSHIP',
+    heroHook: '당신의 쉼과 회복을 위한 밤',
     place: '해성교회 본당 / 카페',
+    timeLabel: '오후 4시 00분',
     author: '해성교회 청년부 목양팀 일동',
     title: 'WORSHIP &\nBLESSING NIGHT',
+    subTitle: '깊은 찬양과 따뜻한 교제로 채우는 청년부 초청 예배',
+    greetingTitle: '소중한 당신을 청년부 예배에 초대합니다',
+    greetingBody:
+      '치열한 하루를 살아가는 청년들을 위해 따뜻한 음악과 진심 어린 말씀, 편안한 교제의 자리를 마련했습니다.\n혼자 오셔도, 소중한 지인과 함께 오셔도 좋습니다. 은혜와 쉼이 있는 자리에 함께해 주세요.',
+    verseRef: '마태복음 11장 28절',
+    verseText: '수고하고 무거운 짐 진 자들아 다 내게로 오라\n내가 너희를 쉬게 하리라',
+    galleryTitle: '청년부 공동체 순간',
+    youtubeTitle: '청년부 워십 · 초청 영상',
+    heroMediaType: 'image',
+    heroVideoUrl: '',
+    heroPosterUrl: '',
     shareTitle: '해성교회 청년부 초청장',
+    shareDesc: '오후 4:00 · 해성교회 본당 / 카페',
     rsvpDesc: '함께 나눌 따뜻한 교제와 다과 준비를 위해 참석 여부를 남겨주세요.',
-    closingMessage: '소중한 분들과 함께 은혜와 쉼의 자리에 꼭 함께해 주세요!'
+    closingMessage: '소중한 분들과 함께 은혜와 쉼의 자리에 꼭 함께해 주세요!',
+    programs: [
+      { id: 'g1', time: '15:45', title: '카페 웰컴 티타임', tag: '웰컴', desc: '핸드드립 커피 & 다과' },
+      { id: 'g2', time: '16:00', title: '찬양과 말씀 예배', tag: '예배', desc: '청년부 워십 & 복음 메시지' },
+      { id: 'g3', time: '17:10', title: '소그룹 테이블 토크', tag: '교제', desc: '부담 없는 자기소개와 따뜻한 대화' },
+      { id: 'g4', time: '17:50', title: '저녁 식사 & 축복', tag: '식사', desc: '정성껏 준비한 저녁 식사 교제' }
+    ]
   },
   {
     id: 'adult',
     label: '장년부',
     defaultSlug: 'adult-invite',
+    themeId: 'autumn',
+    seasonBadge: 'ALL GENERATIONS · WORSHIP',
+    heroHook: '온 가족이 함께 누리는 은혜의 자리',
     place: '해성교회 대예배실',
+    timeLabel: '오전 11시 00분',
     author: '해성교회 교역자 · 장년부 일동',
     title: '해성교회 온세대\n감사 초청 예배',
+    subTitle: '사랑하는 가족과 이웃을 은혜와 평강의 예배로 모십니다',
+    greetingTitle: '사랑하는 가족과 이웃 여러분을 정중히 초대합니다',
+    greetingBody:
+      '바쁜 걸음을 잠시 멈추고 하나님께서 예비하신 평안과 위로를 함께 나누는 감사 초청 예배를 드립니다.\n소중한 가족과 이웃의 손을 잡고 오셔서 기쁨과 축복이 넘치는 시간을 함께해 주시기 바랍니다.',
+    verseRef: '여호수아 24장 15절',
+    verseText: '오직 나와 내 집은 여호와를 섬기겠노라',
+    galleryTitle: '함께 걸어온 은혜의 발자취',
+    youtubeTitle: '교회 소개 · 찬양대 영상',
+    heroMediaType: 'image',
+    heroVideoUrl: '',
+    heroPosterUrl: '',
     shareTitle: '해성교회 온세대 감사 예배 초청장',
+    shareDesc: '오전 11:00 · 해성교회 대예배실',
     rsvpDesc: '정성껏 자리를 준비할 수 있도록 참석 여부를 가볍게 남겨주세요.',
-    closingMessage: '사랑하는 가족·이웃과 함께 은혜의 자리에 꼭 함께해 주세요!'
+    closingMessage: '사랑하는 가족·이웃과 함께 은혜의 자리에 꼭 함께해 주세요!',
+    programs: [
+      { id: 'a1', time: '10:40', title: '환영 및 안내', tag: '안내', desc: '로비 안내 및 가족 기념 촬영' },
+      { id: 'a2', time: '11:00', title: '온세대 감사 예배', tag: '예배', desc: '찬양대 특송 및 담임목사님 말씀 선포' },
+      { id: 'a3', time: '12:10', title: '축복의 시간', tag: '축복', desc: '초청 가정 환영 및 감사 선물 증정' },
+      { id: 'a4', time: '12:30', title: '애찬 및 성도의 교제', tag: '애찬', desc: '따뜻한 점심 식사 나눔' }
+    ]
   }
 ];
 
@@ -697,6 +807,7 @@ export const DEFAULT_INVITE_CONFIG = {
   heroVideoUrl: '/jubo/haesung_christmas_sample.mp4',
   heroPosterUrl: '/jubo/christmas_cover.png',
   bgmUrl: '',
+  bgmDataUrl: '',
   bgmTitle: '',
   heroOverlay: 34,
   heroGlow: 44,
@@ -738,6 +849,70 @@ export const DEFAULT_INVITE_CONFIG = {
   closingMessage: '소중한 분들과 꼭 함께해 주세요!',
   sectionModules: DEFAULT_SECTION_MODULES
 };
+
+// 부서·슬러그별 완전 독립 기본 설정 생성기 (부서 전환 시 사진·영상·멘트·음원 섞임 원천 차단)
+function buildDepartmentDefaultConfig(deptOrSlug) {
+  const dept =
+    typeof deptOrSlug === 'object' && deptOrSlug
+      ? deptOrSlug
+      : DEPARTMENT_PRESETS.find((d) => d.defaultSlug === deptOrSlug || d.id === deptOrSlug) || null;
+  const targetSlug = dept ? dept.defaultSlug : String(deptOrSlug || 'christmas').trim() || 'christmas';
+
+  if (!dept) {
+    return {
+      ...DEFAULT_INVITE_CONFIG,
+      slug: targetSlug,
+      heroMediaType: targetSlug === 'christmas' ? 'video' : 'image',
+      heroVideoUrl: targetSlug === 'christmas' ? DEFAULT_INVITE_CONFIG.heroVideoUrl : '',
+      heroPosterUrl: targetSlug === 'christmas' ? DEFAULT_INVITE_CONFIG.heroPosterUrl : '',
+      bgmUrl: '',
+      bgmDataUrl: '',
+      bgmTitle: '',
+      customFrameUrl: '',
+      customMapImageUrl: '',
+      youtubeUrl: '',
+      photos: [],
+      programs: DEFAULT_INVITE_CONFIG.programs.map((p) => ({ ...p })),
+      sectionModules: DEFAULT_SECTION_MODULES.map((m) => ({ ...m }))
+    };
+  }
+
+  return {
+    ...DEFAULT_INVITE_CONFIG,
+    slug: targetSlug,
+    themeId: dept.themeId || DEFAULT_INVITE_CONFIG.themeId,
+    seasonBadge: dept.seasonBadge || DEFAULT_INVITE_CONFIG.seasonBadge,
+    departmentLabel: dept.label,
+    heroHook: dept.heroHook || DEFAULT_INVITE_CONFIG.heroHook,
+    mainTitle: dept.title,
+    subTitle: dept.subTitle || DEFAULT_INVITE_CONFIG.subTitle,
+    timeLabel: dept.timeLabel || DEFAULT_INVITE_CONFIG.timeLabel,
+    placeName: dept.place,
+    greetingTitle: dept.greetingTitle || `사랑하는 ${dept.label} 가정과 친구들을 초대합니다`,
+    greetingBody: dept.greetingBody || DEFAULT_INVITE_CONFIG.greetingBody,
+    greetingAuthor: dept.author,
+    verseRef: dept.verseRef || DEFAULT_INVITE_CONFIG.verseRef,
+    verseText: dept.verseText || DEFAULT_INVITE_CONFIG.verseText,
+    galleryTitle: dept.galleryTitle || `${dept.label} 활동 갤러리`,
+    youtubeTitle: dept.youtubeTitle || `${dept.label} 초대 영상`,
+    heroMediaType: dept.heroMediaType || 'image',
+    heroVideoUrl: dept.heroVideoUrl || '',
+    heroPosterUrl: dept.heroPosterUrl || '',
+    bgmUrl: '',
+    bgmDataUrl: '',
+    bgmTitle: '',
+    customFrameUrl: '',
+    customMapImageUrl: '',
+    youtubeUrl: '',
+    photos: [],
+    shareTitle: dept.shareTitle || `해성교회 ${dept.label} 초청장`,
+    shareDesc: dept.shareDesc || `${dept.timeLabel || DEFAULT_INVITE_CONFIG.timeLabel} · ${dept.place}`,
+    rsvpDesc: dept.rsvpDesc || DEFAULT_INVITE_CONFIG.rsvpDesc,
+    closingMessage: dept.closingMessage || DEFAULT_INVITE_CONFIG.closingMessage,
+    programs: (dept.programs || DEFAULT_INVITE_CONFIG.programs).map((p) => ({ ...p })),
+    sectionModules: DEFAULT_SECTION_MODULES.map((m) => ({ ...m }))
+  };
+}
 
 function getFontFamily(fontId, fallback = "'MaruBuri', serif") {
   const f = FONT_OPTIONS.find((x) => x.id === fontId);
@@ -839,17 +1014,111 @@ function playInviteHarpChime() {
   } catch (_) {}
 }
 
+// iOS Safari / 모바일 완벽 호환용 DataURL -> Blob URL 변환기 (Base64 오디오 직접 재생 실패 원천 해결)
+function dataUrlToBlobObjectUrl(dataUrl) {
+  try {
+    const str = String(dataUrl || '');
+    const commaIdx = str.indexOf(',');
+    if (commaIdx < 0) return '';
+    const header = str.slice(0, commaIdx);
+    const mimeMatch = header.match(/data:([^;]+);/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'audio/mpeg';
+    const b64 = str.slice(commaIdx + 1);
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
+  } catch (_) {
+    return '';
+  }
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => reject(new Error('오디오 파일 읽기 실패'));
+    r.readAsDataURL(file);
+  });
+}
+
+// 기본 내장 캐롤 오르골 16-bit PCM WAV Blob 생성기 (iPhone 무음 스위치 / Safari에서도 <audio>로 선명하게 재생)
+let __cachedBuiltInCarolUrl = '';
+function getBuiltInCarolWavUrl() {
+  if (__cachedBuiltInCarolUrl) return __cachedBuiltInCarolUrl;
+  try {
+    const sampleRate = 22050;
+    // 고요한 밤 거룩한 밤 (Silent Night) 따뜻한 오르골 멜로디 + 화음
+    const notes = [
+      [392.0, 0.72, 261.63], [440.0, 0.28, 261.63], [392.0, 0.5, 261.63], [329.63, 1.35, 196.0],
+      [392.0, 0.72, 261.63], [440.0, 0.28, 261.63], [392.0, 0.5, 261.63], [329.63, 1.35, 196.0],
+      [587.33, 0.95, 293.66], [587.33, 0.48, 293.66], [493.88, 1.35, 246.94],
+      [523.25, 0.95, 261.63], [523.25, 0.48, 261.63], [392.0, 1.45, 196.0]
+    ];
+    const totalSec = notes.reduce((s, n) => s + n[1], 0) + 0.6;
+    const totalSamples = Math.floor(sampleRate * totalSec);
+    const pcm = new Float32Array(totalSamples);
+
+    let cursor = 0;
+    notes.forEach(([freq, dur, bass]) => {
+      const startIdx = Math.floor(cursor * sampleRate);
+      const decayLen = Math.floor(Math.min(totalSec - cursor, dur + 0.55) * sampleRate);
+      for (let i = 0; i < decayLen; i++) {
+        const idx = startIdx + i;
+        if (idx >= totalSamples) break;
+        const t = i / sampleRate;
+        const env = Math.min(1, t / 0.015) * Math.exp(-t * 2.55);
+        const bassEnv = Math.min(1, t / 0.025) * Math.exp(-t * 1.9);
+        const tone =
+          Math.sin(2 * Math.PI * freq * t) * 0.56 +
+          Math.sin(2 * Math.PI * freq * 2 * t) * 0.19 * Math.exp(-t * 4.2) +
+          Math.sin(2 * Math.PI * freq * 3 * t) * 0.06 * Math.exp(-t * 7.5);
+        const pad = Math.sin(2 * Math.PI * bass * t) * 0.22 * bassEnv;
+        pcm[idx] += (tone * env + pad) * 0.48;
+      }
+      cursor += dur;
+    });
+
+    const buffer = new ArrayBuffer(44 + totalSamples * 2);
+    const view = new DataView(buffer);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + totalSamples * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, totalSamples * 2, true);
+    for (let i = 0; i < totalSamples; i++) {
+      const clamped = Math.max(-0.98, Math.min(0.98, pcm[i]));
+      view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+    }
+    __cachedBuiltInCarolUrl = URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+    return __cachedBuiltInCarolUrl;
+  } catch (_) {
+    return '';
+  }
+}
+
 function createProceduralInviteBgm() {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   const ctx = new AC();
+  if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   const master = ctx.createGain();
-  master.gain.value = 0.16;
+  master.gain.value = 0.42;
   master.connect(ctx.destination);
   const melody = [392.0, 440.0, 392.0, 329.63, 392.0, 440.0, 392.0, 329.63, 587.33, 587.33, 493.88, 523.25, 523.25, 392.0];
   let step = 0;
   const playStep = () => {
     if (ctx.state === 'closed') return;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     const freq = melody[step % melody.length];
     step += 1;
     const osc = ctx.createOscillator();
@@ -858,7 +1127,7 @@ function createProceduralInviteBgm() {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.35, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.42, t + 0.03);
     g.gain.exponentialRampToValueAtTime(0.0008, t + 1.15);
     osc.connect(g);
     g.connect(master);
@@ -2163,7 +2432,28 @@ export function ChristmasMobileInviteView({
 
   const effectiveVideoSrc = localVideoUrl || config.heroVideoUrl || '';
   const effectivePosterSrc = localPosterUrl || config.heroPosterUrl || '';
-  const effectiveBgmSrc = localBgmUrl || config.bgmUrl || '';
+  const rawCustomBgmSrc = localBgmUrl || config.bgmUrl || config.bgmDataUrl || '';
+  const [resolvedCustomBgmUrl, setResolvedCustomBgmUrl] = useState('');
+  const [bgmLoadError, setBgmLoadError] = useState(false);
+
+  useEffect(() => {
+    setBgmLoadError(false);
+    if (!rawCustomBgmSrc) {
+      setResolvedCustomBgmUrl('');
+      return undefined;
+    }
+    if (rawCustomBgmSrc.startsWith('data:')) {
+      const objUrl = dataUrlToBlobObjectUrl(rawCustomBgmSrc);
+      setResolvedCustomBgmUrl(objUrl || rawCustomBgmSrc);
+      return () => { if (objUrl) URL.revokeObjectURL(objUrl); };
+    }
+    setResolvedCustomBgmUrl(rawCustomBgmSrc);
+    return undefined;
+  }, [rawCustomBgmSrc]);
+
+  const builtInCarolUrl = useMemo(() => getBuiltInCarolWavUrl(), []);
+  const effectiveBgmSrc = (!bgmLoadError && resolvedCustomBgmUrl) ? resolvedCustomBgmUrl : builtInCarolUrl;
+  const hasCustomBgm = Boolean(!bgmLoadError && resolvedCustomBgmUrl);
   const effectiveFrameSrc = localFrameUrl || config.customFrameUrl || '';
   const showVideo = config.heroMediaType !== 'image' && Boolean(effectiveVideoSrc) && !videoFailed;
   const dDay = useMemo(() => calcDDay(config.eventDate), [config.eventDate]);
@@ -2207,24 +2497,67 @@ export function ChristmasMobileInviteView({
 
   const notify = (msg) => { if (typeof onToast === 'function') onToast(msg); };
 
-  const toggleAudio = () => {
-    if (effectiveBgmSrc && bgmRef.current) {
-      if (isBgmPlaying) {
-        bgmRef.current.pause();
-        setIsBgmPlaying(false);
-      } else {
-        const p = bgmRef.current.play?.();
-        if (p && typeof p.then === 'function') p.then(() => setIsBgmPlaying(true)).catch(() => notify('화면 터치 후 음악을 재생해 주세요.'));
-        else setIsBgmPlaying(true);
-      }
-      return;
+  useEffect(() => {
+    const audioEl = bgmRef.current;
+    if (!audioEl) return;
+    audioEl.pause();
+    audioEl.currentTime = 0;
+    try { audioEl.load(); } catch (_) {}
+    setIsBgmPlaying(false);
+  }, [effectiveBgmSrc]);
+
+  useEffect(() => () => {
+    if (bgmRef.current) {
+      try { bgmRef.current.pause(); } catch (_) {}
     }
+  }, []);
+
+  const toggleAudio = () => {
+    // 1) 진행 중이던 폴백 신스가 있으면 먼저 정지
     if (synthBgmRef.current) {
       synthBgmRef.current.stop();
       synthBgmRef.current = null;
       setIsBgmPlaying(false);
       return;
     }
+
+    const audioEl = bgmRef.current;
+    if (effectiveBgmSrc && audioEl) {
+      if (!audioEl.paused && !audioEl.ended) {
+        audioEl.pause();
+        setIsBgmPlaying(false);
+        return;
+      }
+      try {
+        audioEl.muted = false;
+        audioEl.volume = 1.0;
+        if (audioEl.readyState === 0) audioEl.load();
+        const p = audioEl.play?.();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            setIsBgmPlaying(true);
+          }).catch(() => {
+            // 첨부 음원이 차단/실패하면 내장 신스로 안전 폴백 후 안내
+            const synth = createProceduralInviteBgm();
+            if (synth) {
+              synthBgmRef.current = synth;
+              setIsBgmPlaying(true);
+              notify(hasCustomBgm ? '첨부 음원 재생이 차단되어 기본 오르골로 재생합니다. (아이폰 무음모드 해제 확인)' : '기본 캐롤을 재생합니다.');
+            } else {
+              setIsBgmPlaying(false);
+              notify('화면을 한 번 더 터치하거나 기기 소리/무음 스위치를 확인해 주세요.');
+            }
+          });
+        } else {
+          setIsBgmPlaying(true);
+        }
+      } catch (_) {
+        setIsBgmPlaying(false);
+        notify('음악 재생을 시작할 수 없습니다. 기기 음량을 확인해 주세요.');
+      }
+      return;
+    }
+
     const synth = createProceduralInviteBgm();
     if (synth) {
       synthBgmRef.current = synth;
@@ -2489,7 +2822,7 @@ export function ChristmasMobileInviteView({
               className="h-7 px-2.5 rounded-full bg-black/60 hover:bg-black/80 border border-white/30 text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
               {isBgmPlaying ? <Pause className="w-3 h-3 text-[#FDE68A]" /> : <Music className="w-3 h-3 text-[#FDE68A]" />}
-              <span>{isBgmPlaying ? '음악끔' : '캐롤켜기'}</span>
+              <span>{isBgmPlaying ? '음악끔' : hasCustomBgm ? '음악켜기' : '캐롤켜기'}</span>
             </button>
           )}
           {isDirectEdit && typeof onTriggerHeroUpload === 'function' && (
@@ -3218,7 +3551,25 @@ export function ChristmasMobileInviteView({
         WebkitTextSizeAdjust: '100%'
       }}
     >
-      {effectiveBgmSrc && <audio ref={bgmRef} src={effectiveBgmSrc} loop preload="auto" onEnded={() => setIsBgmPlaying(false)} />}
+      {effectiveBgmSrc && (
+        <audio
+          ref={bgmRef}
+          src={effectiveBgmSrc}
+          loop
+          playsInline
+          preload="auto"
+          onPlaying={() => setIsBgmPlaying(true)}
+          onPause={() => setIsBgmPlaying(false)}
+          onEnded={() => setIsBgmPlaying(false)}
+          onError={() => {
+            setIsBgmPlaying(false);
+            if (hasCustomBgm) {
+              setBgmLoadError(true);
+              notify('첨부된 음원 링크/파일을 재생할 수 없어 기본 캐롤로 전환합니다.');
+            }
+          }}
+        />
+      )}
 
       <style>{`
         @keyframes haesungSnowFall {
@@ -3474,17 +3825,19 @@ export default function ChristmasMobileInvite({
 }) {
   const [slug, setSlug] = useState(initialSlug || 'christmas');
   const [config, setConfig] = useState(() => {
+    const startSlug = initialSlug || 'christmas';
+    const baseDefault = buildDepartmentDefaultConfig(startSlug);
     try {
-      const saved = JSON.parse(localStorage.getItem(`${LOCAL_CONFIG_PREFIX}${initialSlug || 'christmas'}`) || 'null');
+      const saved = JSON.parse(localStorage.getItem(`${LOCAL_CONFIG_PREFIX}${startSlug}`) || 'null');
       if (saved && typeof saved === 'object') {
-        const merged = { ...DEFAULT_INVITE_CONFIG, ...saved, slug: initialSlug || 'christmas' };
-        if (!saved.heroVideoUrl || saved.heroVideoUrl === '/jubo/christmas_hero.mp4') {
+        const merged = { ...baseDefault, ...saved, slug: startSlug };
+        if (startSlug === 'christmas' && (!saved.heroVideoUrl || saved.heroVideoUrl === '/jubo/christmas_hero.mp4')) {
           merged.heroVideoUrl = '/jubo/haesung_christmas_sample.mp4';
         }
         return merged;
       }
     } catch (_) {}
-    return { ...DEFAULT_INVITE_CONFIG, slug: initialSlug || 'christmas' };
+    return baseDefault;
   });
 
   const [rsvps, setRsvps] = useState([]);
@@ -3522,6 +3875,9 @@ export default function ChristmasMobileInvite({
   const mapImgInputRef = useRef(null);
 
   const hasUserEditedRef = useRef(false);
+  const loadedSlugRef = useRef('');
+  const editorBgmTestRef = useRef(null);
+  const [editorBgmTesting, setEditorBgmTesting] = useState(false);
   const configRef = useRef(config);
   useEffect(() => {
     configRef.current = config;
@@ -3551,8 +3907,20 @@ export default function ChristmasMobileInvite({
 
   useEffect(() => {
     let alive = true;
+    loadedSlugRef.current = '';
     hasUserEditedRef.current = false;
     setLoadingCloud(true);
+    setSelectedPhotoId('');
+    setEditorBgmTesting(false);
+    if (editorBgmTestRef.current) {
+      try { editorBgmTestRef.current.pause(); } catch (_) {}
+    }
+
+    if (!standalone) {
+      try { localStorage.setItem('haesung_active_invite_slug', slug); } catch (_) {}
+    }
+
+    const baseDefault = buildDepartmentDefaultConfig(slug);
 
     const loadAll = async () => {
       const [vBlob, pBlob, bBlob, fBlob, idbCfg] = await Promise.all([
@@ -3568,20 +3936,31 @@ export default function ChristmasMobileInvite({
           setLocalVideoUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return u; });
           setLocalVideoFile(vBlob);
           setLocalVideoMeta(`${vBlob.name || '로컬 영상'} (${(vBlob.size / 1024 / 1024).toFixed(1)}MB)`);
-        } else { setLocalVideoUrl(''); setLocalVideoFile(null); setLocalVideoMeta(''); }
+        } else {
+          setLocalVideoUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+          setLocalVideoFile(null);
+          setLocalVideoMeta('');
+        }
         if (pBlob) {
           const pu = URL.createObjectURL(pBlob);
           setLocalPosterUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return pu; });
-        } else setLocalPosterUrl('');
+        } else {
+          setLocalPosterUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+        }
         if (bBlob) {
           const bu = URL.createObjectURL(bBlob);
           setLocalBgmUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return bu; });
           setLocalBgmMeta(`${bBlob.name || '배경음악'} (${(bBlob.size / 1024 / 1024).toFixed(1)}MB)`);
-        } else { setLocalBgmUrl(''); setLocalBgmMeta(''); }
+        } else {
+          setLocalBgmUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+          setLocalBgmMeta('');
+        }
         if (fBlob) {
           const fu = URL.createObjectURL(fBlob);
           setLocalFrameUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return fu; });
-        } else setLocalFrameUrl('');
+        } else {
+          setLocalFrameUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+        }
       }
 
       let localCfg = null;
@@ -3589,14 +3968,22 @@ export default function ChristmasMobileInvite({
       if (idbCfg && typeof idbCfg === 'object') {
         if (!localCfg || (Number(idbCfg.updatedAt) || 0) >= (Number(localCfg.updatedAt) || 0)) localCfg = idbCfg;
       }
-      if (alive && localCfg && !hasUserEditedRef.current) {
-        setConfig((prev) => ({ ...DEFAULT_INVITE_CONFIG, ...prev, ...localCfg, slug }));
+
+      // ★ 부서별 완전 격리: 이전 부서(prev)를 절대 스프레드하지 않고 해당 슬러그 기본값 + 저장값만 합성
+      if (alive && !hasUserEditedRef.current) {
+        if (localCfg && typeof localCfg === 'object') {
+          setConfig({ ...baseDefault, ...localCfg, slug });
+        } else {
+          setConfig(baseDefault);
+        }
       }
 
       try {
         const localR = JSON.parse(localStorage.getItem(`${LOCAL_RSVP_PREFIX}${slug}`) || '[]');
-        if (alive && Array.isArray(localR)) setRsvps(localR);
-      } catch (_) {}
+        if (alive) setRsvps(Array.isArray(localR) ? localR : []);
+      } catch (_) {
+        if (alive) setRsvps([]);
+      }
 
       if (supabase) {
         try {
@@ -3605,7 +3992,9 @@ export default function ChristmasMobileInvite({
             const cloudTs = Number(row.config_json.updatedAt) || (row.updated_at ? new Date(row.updated_at).getTime() : 0);
             const localTs = Number(localCfg?.updatedAt) || 0;
             const shouldApplyCloud = standalone ? (cloudTs >= localTs || !localCfg) : (!localCfg || cloudTs > localTs);
-            if (shouldApplyCloud) setConfig((prev) => ({ ...DEFAULT_INVITE_CONFIG, ...prev, ...row.config_json, slug }));
+            if (shouldApplyCloud) {
+              setConfig({ ...baseDefault, ...row.config_json, slug });
+            }
           }
         } catch (_) {}
         try {
@@ -3614,18 +4003,23 @@ export default function ChristmasMobileInvite({
         } catch (_) {}
       }
 
-      if (alive) setLoadingCloud(false);
+      if (alive) {
+        loadedSlugRef.current = slug;
+        setLoadingCloud(false);
+      }
     };
 
     loadAll();
     return () => { alive = false; };
   }, [slug, standalone]);
 
+  // ★ 부서 오염 원천 차단 가드: 현재 로드 완료된 slug와 config.slug가 정확히 일치할 때만 자동 저장
   useEffect(() => {
-    if (standalone) return;
+    if (standalone || loadingCloud) return;
+    if (loadedSlugRef.current !== slug || config.slug !== slug) return;
     try { localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(config)); } catch (_) {}
     saveMediaBlob(`config_json_${slug}`, config);
-  }, [config, slug, standalone]);
+  }, [config, slug, standalone, loadingCloud]);
 
   const updateConfig = (patch) => {
     hasUserEditedRef.current = true;
@@ -3650,11 +4044,22 @@ export default function ChristmasMobileInvite({
   });
   const [newPresetLabel, setNewPresetLabel] = useState('');
 
+  const flushCurrentSlugConfig = () => {
+    const cur = configRef.current;
+    if (!cur || !slug || cur.slug !== slug || loadedSlugRef.current !== slug) return;
+    try { localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(cur)); } catch (_) {}
+    saveMediaBlob(`config_json_${slug}`, cur);
+  };
+
   const handleApplySeasonPreset = (pr) => {
-    if (pr.slug) setSlug(pr.slug);
-    updateConfig({ ...pr.patch, ...(pr.slug ? { slug: pr.slug } : {}) });
+    // 부서별 콘텐츠(사진·영상·멘트)는 유지하고 시즌 테마·배지·컬러모드만 적용 (슬러그 강제 덮어쓰기 방지)
+    updateConfig({
+      themeId: pr.patch.themeId,
+      seasonBadge: pr.patch.seasonBadge,
+      colorMode: pr.patch.colorMode
+    });
     setReplayKey((k) => k + 1);
-    showToast(`[${pr.label}] 초청장 프리셋이 적용되었습니다! (?invite=${pr.slug || slug})`);
+    showToast(`[${pr.label}] 시즌 분위기가 현재 부서(${config.departmentLabel || slug})에 적용되었습니다!`);
   };
 
   const handleSaveCustomPreset = () => {
@@ -3696,22 +4101,68 @@ export default function ChristmasMobileInvite({
   };
 
   const handleApplyDepartment = (dept) => {
-    setSlug(dept.defaultSlug);
+    const nextSlug = dept.defaultSlug;
+    if (nextSlug === slug) {
+      showToast(`현재 [${dept.label}] 초대장을 편집 중입니다.`);
+      return;
+    }
+    // 1) 현재 부서 작업물 먼저 안전 저장
+    flushCurrentSlugConfig();
+
+    // 2) 자동 저장 가드 잠금 + 이전 부서 미디어 프리뷰 즉시 비움
+    loadedSlugRef.current = '';
+    hasUserEditedRef.current = false;
+    setLocalVideoUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalPosterUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalBgmUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalFrameUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalVideoFile(null);
+    setLocalVideoMeta('');
+    setLocalBgmMeta('');
+    setSelectedPhotoId('');
+
+    // 3) 대상 부서의 독립 저장 데이터 로드 (없으면 해당 부서 전용 깔끔한 기본값으로 시작 — 사진·영상·멘트 100% 분리)
+    const freshDeptDefault = buildDepartmentDefaultConfig(dept);
+    let savedNext = null;
+    try {
+      savedNext = JSON.parse(localStorage.getItem(`${LOCAL_CONFIG_PREFIX}${nextSlug}`) || 'null');
+    } catch (_) {}
+
+    if (savedNext && typeof savedNext === 'object') {
+      setConfig({ ...freshDeptDefault, ...savedNext, slug: nextSlug });
+    } else {
+      setConfig(freshDeptDefault);
+    }
+
+    setSlug(nextSlug);
+    setReplayKey((k) => k + 1);
+    showToast(`[${dept.label}] 전용 초대장으로 전환되었습니다! (사진·영상·멘트·음원 독립 관리)`);
+  };
+
+  const handleResetDepartmentClean = async () => {
+    const dept = DEPARTMENT_PRESETS.find((d) => d.defaultSlug === slug || d.label === config.departmentLabel);
+    const label = dept?.label || config.departmentLabel || slug;
+    if (!window.confirm(`[${label}] 초대장의 사진·영상·음원·멘트를 기본값으로 깨끗하게 초기화할까요?\n(다른 부서 초대장은 영향받지 않습니다.)`)) return;
+    await Promise.all([
+      deleteMediaBlob(`hero_video_${slug}`),
+      deleteMediaBlob(`hero_poster_${slug}`),
+      deleteMediaBlob(`bgm_audio_${slug}`),
+      deleteMediaBlob(`custom_frame_${slug}`),
+      deleteMediaBlob(`config_json_${slug}`)
+    ]);
+    try { localStorage.removeItem(`${LOCAL_CONFIG_PREFIX}${slug}`); } catch (_) {}
+    setLocalVideoUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalPosterUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalBgmUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalFrameUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+    setLocalVideoFile(null);
+    setLocalVideoMeta('');
+    setLocalBgmMeta('');
+    const cleanCfg = { ...buildDepartmentDefaultConfig(dept || slug), slug, updatedAt: Date.now() };
     hasUserEditedRef.current = true;
-    setConfig((prev) => ({
-      ...prev,
-      slug: dept.defaultSlug,
-      departmentLabel: dept.label,
-      placeName: dept.place,
-      greetingAuthor: dept.author,
-      mainTitle: dept.title,
-      shareTitle: dept.shareTitle || `해성교회 ${dept.label} 초청장`,
-      rsvpDesc: dept.rsvpDesc || prev.rsvpDesc,
-      closingMessage: dept.closingMessage || prev.closingMessage,
-      greetingTitle: `사랑하는 ${dept.label} 가정과 친구들을 초대합니다`,
-      updatedAt: Date.now()
-    }));
-    showToast(`[${dept.label}] 맞춤 문구·링크 적용 완료!`);
+    loadedSlugRef.current = slug;
+    setConfig(cleanCfg);
+    showToast(`[${label}] 초대장이 깨끗하게 초기화되었습니다.`);
   };
 
   const handleSyncFromJubo = () => {
@@ -3773,29 +4224,68 @@ export default function ChristmasMobileInvite({
 
   const handleBgmFile = async (file) => {
     if (!file) return;
-    if (!file.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg)$/i.test(file.name)) return showToast('MP3, M4A, WAV 오디오 파일을 선택해 주세요.');
-    await saveMediaBlob(`bgm_audio_${slug}`, file);
+    if (!file.type.startsWith('audio/') && !/\.(mp3|m4a|wav|ogg|aac|mp4)$/i.test(file.name)) {
+      return showToast('MP3, M4A, WAV, AAC 오디오 파일을 선택해 주세요.');
+    }
+    const targetSlug = slug;
+    await saveMediaBlob(`bgm_audio_${targetSlug}`, file);
     const bu = URL.createObjectURL(file);
     setLocalBgmUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return bu; });
     setLocalBgmMeta(`${file.name} (${(file.size / 1024 / 1024).toFixed(1)}MB)`);
-    updateConfig({ bgmTitle: file.name });
+
+    const ext = (file.name?.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const mimeByExt = {
+      mp3: 'audio/mpeg',
+      m4a: 'audio/mp4',
+      aac: 'audio/aac',
+      wav: 'audio/wav',
+      ogg: 'audio/ogg',
+      mp4: 'audio/mp4'
+    };
+    const resolvedMime = file.type || mimeByExt[ext] || 'audio/mpeg';
+
+    setUploadingBgm(true);
+    let uploadedPublicUrl = '';
     if (supabase) {
-      setUploadingBgm(true);
       try {
-        const ext = (file.name?.split('.').pop() || 'mp3').toLowerCase().replace(/[^a-z0-9]/g, '');
-        const path = `${slug}/bgm_${Date.now()}.${ext}`;
-        const { error } = await supabase.storage.from(STORAGE_BUCKET).upload(path, file, { cacheControl: '3600', upsert: true, contentType: file.type || 'audio/mpeg' });
-        if (!error) {
-          const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-          if (pub?.publicUrl) updateConfig({ bgmUrl: pub.publicUrl, bgmTitle: file.name });
+        const path = `${targetSlug}/bgm_${Date.now()}.${ext || 'mp3'}`;
+        let upRes = await supabase.storage
+          .from(STORAGE_BUCKET)
+          .upload(path, file, { cacheControl: '3600', upsert: true, contentType: resolvedMime });
+        // 일부 버킷이 audio/* MIME을 제한할 경우 octet-stream으로 1회 재시도
+        if (upRes.error) {
+          upRes = await supabase.storage
+            .from(STORAGE_BUCKET)
+            .upload(path, file, { cacheControl: '3600', upsert: true, contentType: 'application/octet-stream' });
         }
-        showToast('배경음악 클라우드 업로드 완료!');
-      } catch (_) {
-        showToast('로컬 배경음악 적용 완료!');
-      } finally {
+        if (!upRes.error) {
+          const { data: pub } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
+          if (pub?.publicUrl) uploadedPublicUrl = pub.publicUrl;
+        }
+      } catch (_) {}
+    }
+
+    if (uploadedPublicUrl) {
+      updateConfig({ bgmUrl: uploadedPublicUrl, bgmDataUrl: '', bgmTitle: file.name });
+      setUploadingBgm(false);
+      showToast('배경음악 클라우드 업로드 완료! 발행 후 모든 휴대폰에서 재생됩니다.');
+      return;
+    }
+
+    // 클라우드 스토리지 업로드 실패 시: 4MB 이하 음원은 초대장 JSON에 직접 내장(모바일·타인 기기에서도 100% 재생!)
+    if (file.size <= 4 * 1024 * 1024) {
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        updateConfig({ bgmUrl: '', bgmDataUrl: dataUrl, bgmTitle: file.name });
         setUploadingBgm(false);
-      }
-    } else showToast('배경음악이 적용되었습니다!');
+        showToast('배경음악이 초대장에 직접 내장 저장되었습니다! (발행 시 모바일에서도 바로 재생)');
+        return;
+      } catch (_) {}
+    }
+
+    updateConfig({ bgmTitle: file.name });
+    setUploadingBgm(false);
+    showToast('로컬 적용됨 · 4MB 초과 파일은 MP3 링크 입력 또는 4MB 이하로 압축해 올려주세요.');
   };
 
   // 투명 PNG 테두리 업로드 (투명 알파 100% 보존 + Supabase PNG 호스팅 + 즉시 검증)
@@ -3928,18 +4418,26 @@ export default function ChristmasMobileInvite({
     };
     setConfig(payloadConfig);
     try {
-      try { localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${slug}`, JSON.stringify(payloadConfig)); } catch (_) {}
-      await saveMediaBlob(`config_json_${slug}`, payloadConfig);
+      try {
+        localStorage.setItem(`${LOCAL_CONFIG_PREFIX}${targetSlug}`, JSON.stringify(payloadConfig));
+        localStorage.setItem('haesung_active_invite_slug', targetSlug);
+      } catch (_) {}
+      await saveMediaBlob(`config_json_${targetSlug}`, payloadConfig);
+
+      const finalShareUrl =
+        typeof window !== 'undefined'
+          ? `${window.location.origin}/api/invite?slug=${encodeURIComponent(targetSlug)}&v=${Math.floor(payloadConfig.updatedAt / 1000)}`
+          : shareUrl;
 
       if (!supabase) {
-        await copyToClipboard(shareUrl);
+        await copyToClipboard(finalShareUrl);
         setJustPublished(true);
         showToast('로컬 저장 완료 · 링크 복사됨');
         return;
       }
       const { error } = await supabase.from('haesung_mobile_invites').upsert(
         {
-          slug,
+          slug: targetSlug,
           title: String(payloadConfig.mainTitle || '').replace(/\n/g, ' '),
           config_json: payloadConfig,
           published: true,
@@ -4276,15 +4774,20 @@ export default function ChristmasMobileInvite({
                 </section>
 
                 <section className="p-3.5 rounded-2xl bg-[#FDF7F2] border border-[#E6C578] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[12px] font-black text-[#9E1B24]">1. 부서 선택 &amp; 독립 배포 링크</span>
-                    <button type="button" onClick={handleSyncFromJubo} className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer">
-                      <RefreshCw className="w-3 h-3" /> 주보 연동
-                    </button>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[12px] font-black text-[#9E1B24]">1. 부서 선택 (부서별 사진·영상·멘트·음원 완전 분리)</span>
+                    <div className="flex items-center gap-1">
+                      <button type="button" onClick={handleResetDepartmentClean} className="px-2 py-1 rounded-lg bg-white border border-rose-200 text-[10px] font-bold text-rose-600 inline-flex items-center gap-1 cursor-pointer" title="현재 선택된 부서의 사진·영상·멘트만 기본값으로 초기화">
+                        <RotateCcw className="w-3 h-3" /> 이 부서 초기화
+                      </button>
+                      <button type="button" onClick={handleSyncFromJubo} className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer">
+                        <RefreshCw className="w-3 h-3" /> 주보 연동
+                      </button>
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {DEPARTMENT_PRESETS.map((dept) => (
-                      <button key={dept.id} type="button" onClick={() => handleApplyDepartment(dept)} className={`px-3 py-1.5 rounded-xl text-[11.5px] font-black border cursor-pointer ${config.departmentLabel === dept.label ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}`}>
+                      <button key={dept.id} type="button" onClick={() => handleApplyDepartment(dept)} className={`px-3 py-1.5 rounded-xl text-[11.5px] font-black border cursor-pointer ${slug === dept.defaultSlug ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}`}>
                         {dept.label}
                       </button>
                     ))}
@@ -4546,18 +5049,68 @@ export default function ChristmasMobileInvite({
                 <section className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] font-black text-indigo-900 flex items-center gap-1.5"><Headphones className="w-4 h-4" /> 별도 배경음악(BGM) 업로드 (선택)</span>
-                    {(config.bgmUrl || localBgmUrl) && (
-                      <button type="button" onClick={async () => { await deleteMediaBlob(`bgm_audio_${slug}`); setLocalBgmUrl(''); setLocalBgmMeta(''); updateConfig({ bgmUrl: '', bgmTitle: '' }); }} className="text-[10.5px] font-bold text-rose-600 cursor-pointer">제거</button>
+                    {(config.bgmUrl || config.bgmDataUrl || localBgmUrl) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (editorBgmTestRef.current) { try { editorBgmTestRef.current.pause(); } catch (_) {} }
+                          setEditorBgmTesting(false);
+                          await deleteMediaBlob(`bgm_audio_${slug}`);
+                          setLocalBgmUrl((prev) => { if (prev) URL.revokeObjectURL(prev); return ''; });
+                          setLocalBgmMeta('');
+                          updateConfig({ bgmUrl: '', bgmDataUrl: '', bgmTitle: '' });
+                        }}
+                        className="text-[10.5px] font-bold text-rose-600 cursor-pointer"
+                      >
+                        제거
+                      </button>
                     )}
                   </div>
-                  <input ref={bgmInputRef} type="file" accept="audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleBgmFile(f); e.target.value = ''; }} />
+                  <input ref={bgmInputRef} type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) handleBgmFile(f); e.target.value = ''; }} />
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                     <button type="button" disabled={uploadingBgm} onClick={() => bgmInputRef.current?.click()} className="sm:col-span-5 h-9 px-3 rounded-xl bg-indigo-600 text-white text-[11px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
                       {uploadingBgm ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Music className="w-3.5 h-3.5" />} 음악 파일 올리기
                     </button>
-                    <input type="text" value={config.bgmUrl || ''} onChange={(e) => updateConfig({ bgmUrl: e.target.value })} placeholder="또는 MP3 URL" className={`sm:col-span-7 ${inputCls} font-mono text-[11px]`} />
+                    <input type="text" value={config.bgmUrl || ''} onChange={(e) => updateConfig({ bgmUrl: e.target.value, bgmDataUrl: '' })} placeholder="또는 MP3/M4A URL" className={`sm:col-span-7 ${inputCls} font-mono text-[11px]`} />
                   </div>
-                  {(localBgmMeta || config.bgmTitle) && <div className="text-[11px] font-bold text-indigo-800">적용됨: {localBgmMeta || config.bgmTitle}</div>}
+                  {(localBgmMeta || config.bgmTitle || config.bgmUrl || config.bgmDataUrl) && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5 flex-wrap">
+                      <div className="text-[11px] font-bold text-indigo-800 truncate min-w-0 flex-1">
+                        적용됨: {localBgmMeta || config.bgmTitle || '외부 음원 URL'}
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700 text-[9.5px] font-mono">
+                          {config.bgmUrl ? '클라우드 연동' : config.bgmDataUrl ? '초대장 내장됨' : '로컬 전용'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const testSrc = localBgmUrl || config.bgmUrl || (config.bgmDataUrl ? dataUrlToBlobObjectUrl(config.bgmDataUrl) : '');
+                          if (!testSrc) return showToast('재생할 음원 파일이 없습니다.');
+                          if (editorBgmTesting && editorBgmTestRef.current) {
+                            editorBgmTestRef.current.pause();
+                            setEditorBgmTesting(false);
+                            return;
+                          }
+                          if (!editorBgmTestRef.current) editorBgmTestRef.current = new Audio();
+                          const a = editorBgmTestRef.current;
+                          a.src = testSrc;
+                          a.loop = true;
+                          a.volume = 1.0;
+                          a.onended = () => setEditorBgmTesting(false);
+                          a.play()
+                            .then(() => setEditorBgmTesting(true))
+                            .catch(() => showToast('음원 재생에 실패했습니다. MP3/M4A 파일인지 확인해 주세요.'));
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-white border border-indigo-300 text-indigo-800 text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        {editorBgmTesting ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                        <span>{editorBgmTesting ? '정지' : '바로 듣기'}</span>
+                      </button>
+                    </div>
+                  )}
+                  <p className="text-[10px] text-indigo-700/80 leading-relaxed">
+                    • MP3/M4A 첨부 후 상단 [발행]을 누르면 모바일·아이폰에서도 첨부 음원이 바로 재생됩니다. (미첨부 시 기본 캐롤 오르골 자동 재생)
+                  </p>
                 </section>
 
                 <section className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">

@@ -606,6 +606,9 @@ export default function Sidebar({
               type="button"
               onClick={() => {
                 setIsAdminChatOpen(true);
+                if (typeof logUserAction === 'function' && currentUserName) {
+                  logUserAction(currentUserName, 'directChannel', 'view', '관리자 호출 (다이렉트 채널) 열람');
+                }
                 if (window.innerWidth < 768) setIsSidebarOpen(false);
               }}
               title={isSlim ? '관리자 호출' : undefined}

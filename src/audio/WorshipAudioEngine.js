@@ -18,6 +18,7 @@ export const INSTRUMENT_META = [
     short: 'PIANO',
     koShort: '피아노',
     variants: [
+      { id: 'basic', label: '기본 피아노 (스탠다드)', bankKey: 'piano_grand' },
       { id: 'grand', label: 'Salamander 그랜드', bankKey: 'piano_grand' },
       { id: 'felt', label: '웜 펠트 피아노', bankKey: 'piano_grand' },
       { id: 'rhodes', label: '빈티지 로즈 EP', bankKey: 'piano_rhodes' },
@@ -920,9 +921,12 @@ export class WorshipAudioEngine {
     this.channels = {};
     this.ksCache = new Map();
 
-    // 안정성 핵심: 동시발음 보이스 가드 + 패드/코드 크로스페이드 그룹
+    // 프로 연주 코어: 64동시발음 + Graceful Voice Stealing + 실시간 건반(noteOn/noteOff) + 서스테인 페달
     this.activeVoiceCount = 0;
-    this.maxPolyphony = 28;
+    this.maxPolyphony = 64;
+    this.voicePool = [];
+    this.liveHeldVoices = new Map();
+    this.sustainPedalDown = true;
     this.activePadVoices = []; // 이전 패드 화음 스무스 크로스페이드 정리용
     this.activeChordPadVoices = []; // 코드 패드 연타 시 이전 화음 스무스 정리용
     this.droneState = { enabled: false, keyOffset: 7, volume: 0.38, brightness: 1300, shimmer: 0.35 };
@@ -1616,16 +1620,17 @@ export class WorshipAudioEngine {
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
+    const isBasic = instId === 'piano' && cfg.variant === 'basic';
     const isFelt = instId === 'piano' && cfg.variant === 'felt';
     const isSwell = instId === 'electric' && cfg.variant === 'swell';
-    const cut = isFelt ? Math.min(2800, cfg.cutoff || 2800) : cfg.cutoff || 9000;
+    const cut = isBasic ? Math.max(6800, cfg.cutoff || 7400) : isFelt ? Math.min(2800, cfg.cutoff || 2800) : cfg.cutoff || 9000;
     filter.frequency.setValueAtTime(Math.max(250, cut), t);
-    filter.Q.value = cfg.resonance ?? 1.0;
+    filter.Q.value = isBasic ? 0.72 : (cfg.resonance ?? 1.0);
 
     const env = ctx.createGain();
-    const atk = isSwell ? Math.min(0.42, Math.max(0.18, cfg.attack ?? 0.28)) : Math.max(0.004, cfg.attack ?? 0.008);
-    const rel = Math.max(0.15, Math.min(2.2, cfg.release ?? 1.1));
-    const boost = instId === 'piano' ? 0.66 : instId === 'bass' ? 0.86 : instId === 'acoustic' ? 0.74 : instId === 'electric' ? 0.88 : 0.6;
+    const atk = isBasic ? 0.003 : isSwell ? Math.min(0.42, Math.max(0.18, cfg.attack ?? 0.28)) : Math.max(0.004, cfg.attack ?? 0.008);
+    const rel = Math.max(0.15, Math.min(2.4, isBasic ? Math.min(1.1, cfg.release ?? 0.85) : (cfg.release ?? 1.1)));
+    const boost = instId === 'piano' ? (isBasic ? 0.74 : 0.66) : instId === 'bass' ? 0.86 : instId === 'acoustic' ? 0.74 : instId === 'electric' ? 0.88 : 0.6;
     const peak = Math.max(0.02, boost * velocity);
 
     env.gain.setValueAtTime(0.0001, t);
@@ -1658,10 +1663,268 @@ export class WorshipAudioEngine {
     src.stop(stopAt);
   }
 
-  triggerInstrumentNote(instId, midi, time = null, duration = 0.85, velocity = 0.8, graphOverride = null, bypassMute = false, trackGroup = null) {
-    // Voice Guard: 실시간 연주 시 과부하 원천 차단
-    if (!graphOverride && this.activeVoiceCount >= this.maxPolyphony) {
+  _stealOldestVoiceIfNeeded(now) {
+    while (this.voicePool.length >= this.maxPolyphony) {
+      const oldest = this.voicePool.shift();
+      if (oldest && typeof oldest.quickFade === 'function') {
+        oldest.quickFade(now, 0.025);
+      }
+    }
+  }
+
+  // 진짜 피아노 실시간 터치 엔진 (Note-On): 다중 화음 · 글리산도 · 벨로시티 밝기 · 서스테인 완벽 지원
+  noteOn(instId, midi, velocity = 0.84, bypassMute = true) {
+    const g = this.ensureContext();
+    const { ctx, channels, decodedBanks, liveMonitorBus } = g;
+    const ch = channels[instId];
+    if (!ch) return;
+
+    const cfg = this.tracksConfig[instId] || {};
+    const anySolo = Object.values(this.tracksConfig || {}).some((x) => x?.solo);
+    const channelMuted = !cfg.enabled || (anySolo && !cfg.solo);
+    const destNode = bypassMute && channelMuted && liveMonitorBus ? liveMonitorBus : ch.input;
+    const now = ctx.currentTime;
+    const vel = Math.max(0.18, Math.min(1.15, Number(velocity) || 0.82));
+    const voiceKey = `${instId}:${midi}`;
+
+    // 동일 건반 빠른 연타 시 클릭 없이 기존 보이스만 22ms 크로스페이드
+    const existing = this.liveHeldVoices.get(voiceKey);
+    if (existing) {
+      existing.quickFade(now, 0.022);
+      this.liveHeldVoices.delete(voiceKey);
+    }
+
+    this._stealOldestVoiceIfNeeded(now);
+
+    const meta = INSTRUMENT_META.find((m) => m.id === instId);
+    const vObj = meta?.variants?.find((v) => v.id === cfg.variant) || meta?.variants?.[0];
+    const allowSample =
+      !(instId === 'bass' && cfg.variant === 'sub') &&
+      !(instId === 'synth' && !['strings', 'choir'].includes(cfg.variant));
+    const sampleObj = allowSample && vObj?.bankKey ? this._findNearestSample(decodedBanks, vObj.bankKey, midi) : null;
+
+    const env = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+
+    const isBasicPiano = instId === 'piano' && cfg.variant === 'basic';
+    const isFelt = instId === 'piano' && cfg.variant === 'felt';
+    const isOrgan = instId === 'piano' && ['pipe_organ', 'hammond'].includes(cfg.variant);
+    const isSwell = instId === 'electric' && cfg.variant === 'swell';
+    const isPad = instId === 'synth';
+
+    const baseCut = isBasicPiano
+      ? Math.max(7200, cfg.cutoff || 7600)
+      : isFelt
+      ? Math.min(2800, cfg.cutoff || 2800)
+      : cfg.cutoff || (isPad ? 1800 : 9000);
+    const velCut = Math.min(15000, Math.max(360, baseCut * (0.62 + vel * 0.56)));
+    filter.frequency.setValueAtTime(velCut, now);
+    filter.Q.value = isBasicPiano ? 0.72 : (cfg.resonance ?? 1.0);
+
+    const atk = isBasicPiano
+      ? 0.0035
+      : isPad
+      ? Math.min(0.45, Math.max(0.06, cfg.attack ?? 0.28))
+      : isSwell
+      ? Math.min(0.32, Math.max(0.08, cfg.attack ?? 0.16))
+      : Math.max(0.004, Math.min(0.08, cfg.attack ?? 0.008));
+
+    const boost =
+      instId === 'piano'
+        ? (isBasicPiano ? 0.78 : isOrgan ? 0.58 : 0.7)
+        : instId === 'bass'
+        ? 0.88
+        : instId === 'acoustic'
+        ? 0.78
+        : instId === 'electric'
+        ? 0.84
+        : 0.58;
+    const peak = Math.max(0.04, boost * vel);
+
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(peak, now + atk);
+
+    // 실제 악기 물리 거동: 피아노·기타는 누르고 있어도 자연 감쇠, 오르간·패드는 끝까지 지속
+    const maxVoiceLifeSec = isOrgan || isPad ? 11.0 : 6.8;
+    if (isOrgan || isPad) {
+      env.gain.setTargetAtTime(peak * Math.max(0.45, cfg.sustain ?? 0.78), now + atk + 0.04, 0.22);
+    } else if (instId === 'bass') {
+      env.gain.exponentialRampToValueAtTime(Math.max(0.002, peak * 0.22), now + 4.2);
+    } else {
+      const decayTime = isBasicPiano ? 5.6 : 6.2;
+      env.gain.exponentialRampToValueAtTime(Math.max(0.0012, peak * 0.12), now + decayTime);
+    }
+
+    const sources = [];
+    if (sampleObj) {
+      const src = ctx.createBufferSource();
+      src.buffer = sampleObj.buffer;
+      src.playbackRate.setValueAtTime(Math.pow(2, (midi - sampleObj.midi) / 12), now);
+      if ((cfg.drive || 0) > 6) {
+        const pre = ctx.createGain();
+        pre.gain.value = 1 + cfg.drive / 28;
+        const shaper = ctx.createWaveShaper();
+        shaper.curve = makeTubeSaturationCurve(cfg.drive);
+        shaper.oversample = '2x';
+        src.connect(pre);
+        pre.connect(shaper);
+        shaper.connect(filter);
+      } else {
+        src.connect(filter);
+      }
+      sources.push(src);
+    } else {
+      // 샘플 로딩 전/오프라인/워십패드용 고품질 멀티하모닉 DSP (클릭·끊김 0%)
+      const freq = midiToFreq(midi);
+      const partials =
+        instId === 'piano' && isOrgan
+          ? [
+              { mul: 0.5, det: 0, type: 'sine', g: 0.32 },
+              { mul: 1, det: -1.5, type: 'triangle', g: 0.48 },
+              { mul: 2, det: 1.5, type: 'sine', g: 0.26 },
+              { mul: 3, det: 0, type: 'sine', g: 0.14 }
+            ]
+          : instId === 'piano'
+          ? [
+              { mul: 1, det: -1.4, type: 'triangle', g: 0.56 },
+              { mul: 1, det: 1.4, type: 'sine', g: 0.44 },
+              { mul: 2, det: 0.5, type: 'sine', g: isBasicPiano ? 0.24 : 0.16 },
+              { mul: 3, det: -0.7, type: 'sine', g: isBasicPiano ? 0.1 : 0.05 },
+              { mul: 4, det: 0.9, type: 'sine', g: isBasicPiano ? 0.04 : 0.02 }
+            ]
+          : instId === 'bass'
+          ? [
+              { mul: 1, det: 0, type: 'sine', g: 0.72 },
+              { mul: 1, det: 1.2, type: 'triangle', g: 0.36 }
+            ]
+          : instId === 'synth'
+          ? [
+              { mul: 0.5, det: 0, type: 'sine', g: 0.36 },
+              { mul: 1, det: -5.5, type: 'sawtooth', g: 0.24 },
+              { mul: 1, det: 5.5, type: 'sawtooth', g: 0.24 },
+              { mul: 2, det: 3.0, type: 'sine', g: cfg.variant === 'shimmer' ? 0.22 : 0.08 }
+            ]
+          : [
+              { mul: 1, det: -1.5, type: 'triangle', g: 0.58 },
+              { mul: 2, det: 1.2, type: 'sine', g: 0.24 }
+            ];
+
+      partials.forEach((p) => {
+        const osc = ctx.createOscillator();
+        const og = ctx.createGain();
+        osc.type = p.type;
+        osc.frequency.setValueAtTime(freq * p.mul, now);
+        osc.detune.setValueAtTime(p.det, now);
+        og.gain.value = p.g;
+        osc.connect(og);
+        og.connect(filter);
+        sources.push(osc);
+      });
+    }
+
+    if (instId === 'piano') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.42, Math.min(0.42, (midi - 60) / 36));
+      filter.connect(env);
+      env.connect(panner);
+      panner.connect(destNode);
+    } else {
+      filter.connect(env);
+      env.connect(destNode);
+    }
+
+    let stopped = false;
+    const cleanup = () => {
+      if (stopped) return;
+      stopped = true;
+      this.activeVoiceCount = Math.max(0, this.activeVoiceCount - 1);
+      const idx = this.voicePool.indexOf(voiceHandle);
+      if (idx >= 0) this.voicePool.splice(idx, 1);
+      if (this.liveHeldVoices.get(voiceKey) === voiceHandle) {
+        this.liveHeldVoices.delete(voiceKey);
+      }
+    };
+
+    const quickFade = (atTime, fadeSec = 0.18) => {
+      if (stopped) return;
+      try {
+        const tRel = Math.max(ctx.currentTime, atTime);
+        env.gain.cancelScheduledValues(tRel);
+        env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), tRel);
+        env.gain.exponentialRampToValueAtTime(0.0001, tRel + fadeSec);
+        sources.forEach((s) => {
+          try { s.stop(tRel + fadeSec + 0.03); } catch (_) {}
+        });
+      } catch (_) {}
+      setTimeout(cleanup, Math.round((fadeSec + 0.06) * 1000));
+    };
+
+    const voiceHandle = {
+      voiceKey,
+      instId,
+      midi,
+      sustained: false,
+      releaseSec: isBasicPiano ? 0.36 : isOrgan ? 0.14 : isPad ? 0.95 : Math.max(0.18, Math.min(2.2, cfg.release ?? 0.65)),
+      quickFade
+    };
+
+    this.activeVoiceCount += 1;
+    this.voicePool.push(voiceHandle);
+    this.liveHeldVoices.set(voiceKey, voiceHandle);
+
+    if (sources[0]) sources[0].onended = cleanup;
+    sources.forEach((s) => {
+      s.start(now);
+      try { s.stop(now + maxVoiceLifeSec); } catch (_) {}
+    });
+  }
+
+  // 건반에서 손 뗄 때 (Note-Off): 서스테인 페달 ON이면 여운 유지, OFF면 자연 댐퍼 감쇠
+  noteOff(instId, midi) {
+    if (!this.ctx) return;
+    const voiceKey = `${instId}:${midi}`;
+    const v = this.liveHeldVoices.get(voiceKey);
+    if (!v) return;
+    if (this.sustainPedalDown) {
+      v.sustained = true;
       return;
+    }
+    this.liveHeldVoices.delete(voiceKey);
+    v.quickFade(this.ctx.currentTime, Math.min(0.48, Math.max(0.15, v.releaseSec * 0.48)));
+  }
+
+  // 서스테인(댐퍼) 페달 제어 (토글 & 순간 홀드 페달 & 하드웨어 MIDI CC64 공통)
+  setSustainPedal(isDown) {
+    this.sustainPedalDown = Boolean(isDown);
+    if (!this.sustainPedalDown && this.ctx) {
+      const now = this.ctx.currentTime;
+      for (const [key, v] of Array.from(this.liveHeldVoices.entries())) {
+        if (v.sustained) {
+          this.liveHeldVoices.delete(key);
+          v.quickFade(now, 0.24);
+        }
+      }
+    }
+  }
+
+  releaseAllLiveVoices(fadeSec = 0.14) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const [key, v] of Array.from(this.liveHeldVoices.entries())) {
+      this.liveHeldVoices.delete(key);
+      v.quickFade(now, fadeSec);
+    }
+  }
+
+  triggerInstrumentNote(instId, midi, time = null, duration = 0.85, velocity = 0.8, graphOverride = null, bypassMute = false, trackGroup = null) {
+    // Graceful Voice Guard: 64보이스 도달 시 새 음을 버리지 않고 가장 오래된 라이브 보이스부터 양보
+    if (!graphOverride && this.activeVoiceCount >= this.maxPolyphony) {
+      if (this.voicePool.length > 0 && this.ctx) {
+        this._stealOldestVoiceIfNeeded(this.ctx.currentTime);
+      } else if (this.activeVoiceCount >= this.maxPolyphony + 12) {
+        return;
+      }
     }
     const g = graphOverride || this.ensureContext();
     const { ctx, channels, noiseBuffer, decodedBanks, liveMonitorBus } = g;
@@ -1890,7 +2153,15 @@ export class WorshipAudioEngine {
     voiceGain.gain.setValueAtTime(0.0001, t); voiceGain.gain.linearRampToValueAtTime(amp, t + atk);
     voiceGain.gain.exponentialRampToValueAtTime(0.0001, t + duration + rel);
     const stopAt = t + duration + rel + 0.04;
-    [{ mul: 1, det: -1.6, type: 'triangle', g: 0.6 }, { mul: 1, det: 1.6, type: 'sine', g: 0.5 }].forEach((p) => {
+    (cfg.variant === 'basic'
+      ? [
+          { mul: 1, det: -1.3, type: 'triangle', g: 0.56 },
+          { mul: 1, det: 1.3, type: 'sine', g: 0.44 },
+          { mul: 2, det: 0.4, type: 'sine', g: 0.22 },
+          { mul: 3, det: -0.6, type: 'sine', g: 0.08 }
+        ]
+      : [{ mul: 1, det: -1.6, type: 'triangle', g: 0.6 }, { mul: 1, det: 1.6, type: 'sine', g: 0.5 }]
+    ).forEach((p) => {
       const o = ctx.createOscillator(); const og = ctx.createGain();
       o.type = p.type; o.frequency.setValueAtTime(freq * p.mul, t); o.detune.setValueAtTime(p.det, t); og.gain.value = p.g;
       o.connect(og); og.connect(filter); o.start(t); o.stop(stopAt);

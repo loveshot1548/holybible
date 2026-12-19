@@ -123,8 +123,9 @@ export default function SyncConsole({
   const [partnerActivity, setPartnerActivity] = useState(null);
   const [watchActivity, setWatchActivity] = useState(null);
   const [activityLogs, setActivityLogs] = useState([]);
-  const [logFilter, setLogFilter] = useState('ALL');
+  const [logFilter, setLogFilter] = useState('NON_HOME');
   const [logUserFilter, setLogUserFilter] = useState('ALL'); // 'ALL' | target | watch
+  const [logsRefreshing, setLogsRefreshing] = useState(false);
 
   const [injectionType, setInjectionType] = useState('prayer');
   const [injectionSlot] = useState('all');
@@ -1451,82 +1452,176 @@ export default function SyncConsole({
     alert("🔥 통합 테마 프리셋이 활성화되었습니다.");
   };
 
-  // ★ 실시간 접속 확인
-  useEffect(() => {
-    if (!isOwner || !supabase) return;
-    let isMounted = true;
-    const WATCH_TARGET = WATCH_NAME;
+  const matchesUserPrefix = useCallback((rawName, baseName) => {
+    const cleanRaw = String(rawName || '').trim();
+    const cleanBase = String(baseName || '').trim();
+    if (!cleanRaw || !cleanBase || cleanBase === 'PARTNER') return false;
+    return cleanRaw === cleanBase || cleanRaw.startsWith(`${cleanBase}(`) || cleanRaw.startsWith(cleanBase);
+  }, []);
 
-    const toActivityObj = (row) => {
-      if (!row || !row.updated_at) return null;
-      const lastUpdated = new Date(row.updated_at).getTime();
-      if (Date.now() - lastUpdated >= 10 * 60 * 1000) return null;
+  // ★ 실시간 접속 확인 (user_activity + user_activity_log 이중 교차 검증 · 접미사/공백 포함 · 오프라인 시에도 마지막 기록 표시)
+  useEffect(() => {
+    if (!isOwner || !supabase) return undefined;
+    let isMounted = true;
+    const WATCH_TARGET = String(WATCH_NAME || '').trim();
+    const PRIMARY_TARGET = String(TARGET_NAME || '').trim();
+    if (!PRIMARY_TARGET || PRIMARY_TARGET === 'PARTNER') return undefined;
+
+    const buildPresence = (actRows, logRows, targetBase) => {
+      if (!targetBase) return null;
+      const myActs = (actRows || []).filter((r) => matchesUserPrefix(r.user_name, targetBase));
+      const myLogs = (logRows || []).filter((r) => matchesUserPrefix(r.user_name, targetBase));
+
+      const latestAct = myActs.sort((a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime())[0] || null;
+      const latestLog = myLogs.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime())[0] || null;
+
+      const tsAct = latestAct?.updated_at ? new Date(latestAct.updated_at).getTime() : 0;
+      const tsLog = latestLog?.created_at ? new Date(latestLog.created_at).getTime() : 0;
+      const bestTs = Math.max(Number.isFinite(tsAct) ? tsAct : 0, Number.isFinite(tsLog) ? tsLog : 0);
+      if (!bestTs) return null;
+
+      // 최근 방문한 실제 페이지 (home 외의 최근 페이지가 10분 이내 있으면 함께 제공)
+      const latestNonHomeLog = myLogs.find((l) => l.page_visited && l.page_visited !== 'home') || null;
+      const bestPage =
+        tsLog >= tsAct
+          ? (latestLog?.page_visited || latestAct?.last_page || 'home')
+          : (latestAct?.last_page || latestLog?.page_visited || 'home');
+
+      const diffMs = Math.max(0, Date.now() - bestTs);
+      const isOnline = diffMs < 10 * 60 * 1000;
+      const dObj = new Date(bestTs);
+      const isToday = dObj.toDateString() === new Date().toDateString();
+      const timeStr = dObj.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
+      const dateTimeStr = isToday
+        ? `오늘 ${timeStr}`
+        : `${dObj.getMonth() + 1}/${dObj.getDate()} ${timeStr}`;
+
       return {
-        lastPage: row.last_page || 'home',
-        lastSeen: new Date(row.updated_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+        isOnline,
+        matchedName: latestAct?.user_name || latestLog?.user_name || targetBase,
+        lastPage: bestPage,
+        lastNonHomePage: latestNonHomeLog?.page_visited || '',
+        lastSeen: timeStr,
+        lastSeenFull: dateTimeStr,
+        updatedMs: bestTs,
+        source: tsLog > tsAct ? 'log' : 'activity'
       };
     };
 
     const fetchActivity = async () => {
       if (document.hidden) return;
       try {
-        const { data: rows } = await supabase
-          .from('user_activity')
-          .select('*')
-          .in('user_name', [TARGET_NAME, WATCH_TARGET]);
+        const queries = [
+          supabase.from('user_activity').select('*').ilike('user_name', `${PRIMARY_TARGET}%`).order('updated_at', { ascending: false }).limit(5),
+          supabase.from('user_activity_log').select('user_name, page_visited, created_at').ilike('user_name', `${PRIMARY_TARGET}%`).order('created_at', { ascending: false }).limit(10)
+        ];
+        if (WATCH_TARGET) {
+          queries.push(
+            supabase.from('user_activity').select('*').ilike('user_name', `${WATCH_TARGET}%`).order('updated_at', { ascending: false }).limit(5),
+            supabase.from('user_activity_log').select('user_name, page_visited, created_at').ilike('user_name', `${WATCH_TARGET}%`).order('created_at', { ascending: false }).limit(10)
+          );
+        }
+        const results = await Promise.all(queries);
         if (!isMounted) return;
 
-        const list = Array.isArray(rows) ? rows : [];
-        const partnerRow = list.find((r) => r.user_name === TARGET_NAME);
-        const watchRow = list.find((r) => r.user_name === WATCH_TARGET);
+        const pAct = results[0]?.data || [];
+        const pLog = results[1]?.data || [];
+        const wAct = WATCH_TARGET ? (results[2]?.data || []) : [];
+        const wLog = WATCH_TARGET ? (results[3]?.data || []) : [];
 
-        setPartnerActivity(toActivityObj(partnerRow));
-        setWatchActivity(toActivityObj(watchRow));
+        setPartnerActivity(buildPresence(pAct, pLog, PRIMARY_TARGET));
+        setWatchActivity(WATCH_TARGET ? buildPresence(wAct, wLog, WATCH_TARGET) : null);
       } catch (err) {}
     };
 
     fetchActivity();
     const interval = setInterval(fetchActivity, 10000);
 
-    const actChan = supabase.channel('gtc_sync_ch_8')
+    const actChan = supabase.channel('gtc_sync_ch_8_v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'user_activity' }, (payload) => {
         const u = payload.new?.user_name || payload.old?.user_name;
-        if (u === TARGET_NAME || u === WATCH_TARGET) fetchActivity();
-      }).subscribe();
+        if (matchesUserPrefix(u, PRIMARY_TARGET) || (WATCH_TARGET && matchesUserPrefix(u, WATCH_TARGET))) fetchActivity();
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_activity_log' }, (payload) => {
+        const u = payload.new?.user_name;
+        if (matchesUserPrefix(u, PRIMARY_TARGET) || (WATCH_TARGET && matchesUserPrefix(u, WATCH_TARGET))) fetchActivity();
+      })
+      .subscribe();
 
     return () => {
       isMounted = false;
       clearInterval(interval);
       supabase.removeChannel(actChan);
     };
-  }, [isOwner]);
+  }, [isOwner, TARGET_NAME, WATCH_NAME, matchesUserPrefix]);
 
-  useEffect(() => {
-    if (!isOwner || !showAdminModal || !supabase) return;
-    let isMounted = true;
-    const fetchLogs = async () => {
-      if (document.hidden) return;
-      try {
-        const { data } = await supabase
+  const fetchActivityLogsNow = useCallback(async () => {
+    if (!isOwner || !supabase) return;
+    const PRIMARY_TARGET = String(TARGET_NAME || '').trim();
+    const WATCH_TARGET = String(WATCH_NAME || '').trim();
+    if (!PRIMARY_TARGET || PRIMARY_TARGET === 'PARTNER') return;
+    setLogsRefreshing(true);
+    try {
+      const reqs = [
+        supabase
           .from('user_activity_log')
           .select('*')
-          .in('user_name', [TARGET_NAME, WATCH_NAME].filter(Boolean))
+          .ilike('user_name', `${PRIMARY_TARGET}%`)
           .order('created_at', { ascending: false })
-          .limit(80);
-        if (data && isMounted) setActivityLogs(data);
-      } catch (e) {}
-    };
+          .limit(120)
+      ];
+      if (WATCH_TARGET) {
+        reqs.push(
+          supabase
+            .from('user_activity_log')
+            .select('*')
+            .ilike('user_name', `${WATCH_TARGET}%`)
+            .order('created_at', { ascending: false })
+            .limit(120)
+        );
+      }
+      const resArr = await Promise.all(reqs);
+      const merged = [];
+      const seenIds = new Set();
+      resArr.forEach((r) => {
+        (r?.data || []).forEach((item) => {
+          const k = item.id || `${item.user_name}_${item.created_at}_${item.page_visited}`;
+          if (!seenIds.has(k)) {
+            seenIds.add(k);
+            merged.push(item);
+          }
+        });
+      });
+      merged.sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+      setActivityLogs(merged.slice(0, 200));
+    } catch (_) {} finally {
+      setLogsRefreshing(false);
+    }
+  }, [isOwner, TARGET_NAME, WATCH_NAME]);
 
-    fetchLogs();
-    const interval = setInterval(fetchLogs, 8000);
+  useEffect(() => {
+    if (!isOwner || !showAdminModal || !supabase) return undefined;
+    fetchActivityLogsNow();
+    const interval = setInterval(() => {
+      if (!document.hidden) fetchActivityLogsNow();
+    }, 8000);
+    const logChan = supabase
+      .channel('gtc_sync_ch_logs_v2')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_activity_log' }, (payload) => {
+        const u = payload.new?.user_name;
+        if (matchesUserPrefix(u, TARGET_NAME) || (WATCH_NAME && matchesUserPrefix(u, WATCH_NAME))) {
+          fetchActivityLogsNow();
+        }
+      })
+      .subscribe();
     return () => {
-      isMounted = false;
       clearInterval(interval);
+      supabase.removeChannel(logChan);
     };
-  }, [isOwner, showAdminModal]);
+  }, [isOwner, showAdminModal, fetchActivityLogsNow, TARGET_NAME, WATCH_NAME, matchesUserPrefix]);
 
-  const isPartnerOnline = isOwner && !!partnerActivity;
-  const isWatchOnline = isOwner && !!watchActivity;
+  const isPartnerOnline = isOwner && Boolean(partnerActivity?.isOnline);
+  const isWatchOnline = isOwner && Boolean(watchActivity?.isOnline);
   const isBothOnline = isPartnerOnline && isWatchOnline;
   const isAnyWatchOnline = isPartnerOnline || isWatchOnline;
   const isEventSparkle = (isPartner && isEventOpen) || (isTestMode && isOwner);
@@ -2042,15 +2137,47 @@ export default function SyncConsole({
 
 
 
-  const scopedUserLogs = activityLogs.filter((log) => logUserFilter === 'ALL' || log.user_name === logUserFilter);
+  const scopedUserLogs = activityLogs.filter((log) => {
+    if (logUserFilter === 'ALL') return true;
+    return matchesUserPrefix(log.user_name, logUserFilter);
+  });
+
+  // 90초 이내 동일 사용자 + 동일 페이지 view 연속 중복 기록 병합 (Home 도배로 실제 페이지가 묻히는 현상 해결)
+  const dedupedScopedLogs = (() => {
+    const out = [];
+    scopedUserLogs.forEach((lg) => {
+      const prev = out[out.length - 1];
+      const pg = lg.page_visited || 'home';
+      const ts = lg.created_at ? new Date(lg.created_at).getTime() : 0;
+      if (
+        prev &&
+        prev.user_name === lg.user_name &&
+        (prev.page_visited || 'home') === pg &&
+        prev.action_type === 'view' &&
+        lg.action_type === 'view' &&
+        Math.abs((prev._ts || 0) - ts) <= 90 * 1000
+      ) {
+        prev._repeatCount = (prev._repeatCount || 1) + 1;
+      } else {
+        out.push({ ...lg, _ts: ts, _repeatCount: 1 });
+      }
+    });
+    return out;
+  })();
 
   const monitoringSummary = (() => {
     const pageCounts = {};
     const slotCounts = { dawn: 0, morning: 0, afternoon: 0, night: 0 };
     let writeCnt = 0;
-    scopedUserLogs.forEach((lg) => {
+    let homeCnt = 0;
+    let nonHomeCnt = 0;
+    dedupedScopedLogs.forEach((lg) => {
       const pg = lg.page_visited || 'home';
-      pageCounts[pg] = (pageCounts[pg] || 0) + 1;
+      if (pg === 'home') homeCnt += 1;
+      else {
+        nonHomeCnt += 1;
+        pageCounts[pg] = (pageCounts[pg] || 0) + 1;
+      }
       if (lg.action_type === 'write') writeCnt += 1;
       if (lg.created_at) {
         const h = new Date(lg.created_at).getHours();
@@ -2062,24 +2189,26 @@ export default function SyncConsole({
     });
     const topPages = Object.entries(pageCounts)
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 3);
-    const total = scopedUserLogs.length || 1;
-    return { topPages, slotCounts, writeCnt, totalRaw: scopedUserLogs.length, total };
+      .slice(0, 5);
+    const total = dedupedScopedLogs.length || 1;
+    const partnerLogCount = activityLogs.filter((l) => matchesUserPrefix(l.user_name, TARGET_NAME)).length;
+    const watchLogCount = WATCH_NAME ? activityLogs.filter((l) => matchesUserPrefix(l.user_name, WATCH_NAME)).length : 0;
+    return { topPages, slotCounts, writeCnt, homeCnt, nonHomeCnt, totalRaw: dedupedScopedLogs.length, total, partnerLogCount, watchLogCount };
   })();
 
-  const filteredLogs = activityLogs.filter(log => {
-    if (logUserFilter !== 'ALL' && log.user_name !== logUserFilter) return false;
+  const filteredLogs = dedupedScopedLogs.filter((log) => {
     if (logFilter === 'ALL') return true;
+    if (logFilter === 'NON_HOME') return (log.page_visited || 'home') !== 'home' || log.action_type === 'write';
     if (logFilter === 'WRITE') return log.action_type === 'write';
-    const content = (log.page_visited + ' ' + (log.action_detail || '')).toLowerCase();
+    const content = (String(log.page_visited || '') + ' ' + String(log.action_detail || '')).toLowerCase();
     if (logFilter === '목장') return content.includes('cell') || content.includes('목장');
-    if (logFilter === 'QT') return content.includes('qt') || content.includes('큐티');
-    if (logFilter === '예배') return content.includes('sermon') || content.includes('예배');
-    if (logFilter === '간증') return content.includes('diary') || content.includes('간증') || content.includes('감사');
+    if (logFilter === 'QT') return content.includes('qt') || content.includes('큐티') || content.includes('meditation');
+    if (logFilter === '예배') return content.includes('sermon') || content.includes('예배') || content.includes('family') || content.includes('worship');
+    if (logFilter === '간증') return content.includes('diary') || content.includes('간증') || content.includes('감사') || content.includes('thanks');
     return true;
   });
 
-  // ★ 현재 MENU_GROUPS 기준 전체 메뉴명 자동 현행화
+  // ★ 현재 MENU_GROUPS + 전체 서브화면 55종 한글 페이지명 완비
   const getPageName = (id) => {
     const map = {};
     (menuGroups || []).forEach((g) => {
@@ -2089,12 +2218,69 @@ export default function SyncConsole({
     });
     const extraMap = {
       home: 'Home (홈 화면)',
+      fiveSetMenu: '영적 5종 세트',
+      dailyRoutine: '하루 신앙 루틴',
+      meditationPilgrimage: '오늘의 묵상 여정',
+      qt: '매일 큐티 (QT)',
+      mcheyne: '맥체인 성경읽기',
+      sermon: '예배 노트',
+      pastorSermonVault: '목회자 설교 서재',
+      cell: '목장 나눔',
+      familySelect: '가정 예배',
+      familyPrivateLogin: '가정 예배 (비공개)',
+      familyPublic: '가정 예배 (공개)',
+      familyPrivate: '가정 예배 (가족방)',
+      bible: '365 성경통독',
+      bibleReadNote: '성경 읽기 노트',
+      bibleMap: '성경 지도',
+      interlinear: '원어성경',
+      interlinear_kids: '어린이 원어성경',
+      interlinearKids: '어린이 원어성경',
+      galaxy: '성경 지식 은하계',
+      bibleKnowledgeGalaxy: '성경 지식 은하계',
+      bibleSecondBrain: '성경 세컨드 브레인',
+      bibleWiki: '성경 위키',
+      bibleWikiAdvanced: '성경 위키',
+      qtArchiveDetail: '큐티 심층 분석',
+      sermonAnalysis: '설교 분석',
+      sermonAnalytics: '설교 분석',
+      sermonArchive: '설교 보관함',
+      sermonArchiveAdvanced: '삶의 적용과 실천',
+      applyTracker: '적용 질문 트래커',
+      trainingCurriculum: '양육 커리큘럼',
+      trainingSubPages: '4주 심화 워크북',
+      generalNote: '자유 노트',
+      board: '공동체 감사/기도',
+      diary: '나의 감사/간증',
+      thanksDiaryBook: '감사 다이어리 북',
+      prayer: '기도 보관함',
+      jericho: '여리고 땅밟기',
+      jerusalem_tycoon: '예루살렘 타이쿤',
+      jerusalemTycoon: '예루살렘 타이쿤',
+      virtualChurch: '가상 교회',
+      reelsStudio: '릴스 스튜디오',
+      haesungNextGen: '교회학교 통합 허브',
+      haesungPlatform: '해성유치부 포탈',
+      juboStudio: '주보 스튜디오',
+      haesungCurriculum: '하나바이블 공과',
+      haesungParentReport: '학부모 알림장',
+      kindergartenAttendance: '유치부 출석부',
+      christmasInvite: '모바일 초청장',
+      haesungWorshipLive: '예배 자막·송출',
+      haesungMusicStudio: '뮤직·VJ 스튜디오',
+      haesungAdminHub: '회의록·일정·보고선',
+      haesungLounge: '학생·청년 라운지',
+      youthCurriculum: '청소년 공과',
       adminConsole: '관리자 페이지',
       guidebook: '가이드북',
+      appGuidebook: '가이드북',
       directChannel: '1:1 다이렉트 채널',
-      sys_pulse: '실시간 응답'
+      sys_pulse: '실시간 응답',
+      가정예배: '가정 예배',
+      목장나눔: '목장 나눔',
+      '감사/간증': '나의 감사/간증'
     };
-    return extraMap[id] || map[id] || id;
+    return extraMap[id] || map[id] || id || '알 수 없는 화면';
   };
 
   const showAmbient = isPrivileged && (featureFlags.ambient_glow || (activeTest === 'ambient_glow' && isOwner));
@@ -2690,7 +2876,7 @@ export default function SyncConsole({
             <div className="shrink-0 px-3.5 sm:px-8 py-3 sm:py-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 relative z-10 bg-transparent">
               <div className="flex items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-sm ${partnerActivity ? 'bg-rose-500 animate-pulse shadow-[0_0_12px_rgba(244,63,94,0.9)]' : 'bg-slate-500'}`} />
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 shadow-sm ${partnerActivity?.isOnline ? 'bg-rose-500 animate-pulse shadow-[0_0_12px_rgba(244,63,94,0.9)]' : 'bg-slate-500'}`} />
                   <span className="text-[14px] sm:text-[17px] font-black tracking-wider text-white uppercase truncate">
                     System Console : 실시간 제어 센터
                   </span>
@@ -3346,54 +3532,113 @@ export default function SyncConsole({
               {adminTab === 'monitoring' && (
                 <div className="space-y-4 w-full animate-fade-in-up">
                   <div className="p-4 sm:p-5 rounded-2xl bg-rose-950/20 border border-rose-500/20 flex flex-col gap-2 w-full">
-                    <span className="text-[11px] font-black uppercase tracking-widest text-rose-400 flex items-center gap-1.5">
-                      💖 {TARGET_NAME} 실시간 접속 현황
-                    </span>
-                    {partnerActivity ? (
-                      <div className="mt-1">
-                        <div className="flex items-center gap-1.5 text-rose-400 font-bold text-[12.5px] mb-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-widest text-rose-400 flex items-center gap-1.5">
+                        💖 {TARGET_NAME} 실시간 접속 현황
+                      </span>
+                      <span className="text-[10px] font-mono text-rose-300/80">
+                        이중 감시 정상 · 수집 로그 {monitoringSummary.partnerLogCount}건
+                      </span>
+                    </div>
+                    {partnerActivity?.isOnline ? (
+                      <div className="mt-1 space-y-1">
+                        <div className="flex items-center gap-1.5 text-rose-400 font-bold text-[12.5px]">
                           <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shrink-0" />
-                          <span>실시간 접속 중 ({partnerActivity.lastSeen})</span>
+                          <span>실시간 접속 중 ({partnerActivity.lastSeenFull})</span>
                         </div>
-                        <p className="text-[15px] font-black text-white">현재 머무는 위치: <span className="text-rose-300">{getPageName(partnerActivity.lastPage)}</span></p>
+                        <p className="text-[15px] font-black text-white">
+                          현재 머무는 위치: <span className="text-rose-300">{getPageName(partnerActivity.lastPage)}</span>
+                        </p>
+                        {partnerActivity.lastPage === 'home' && partnerActivity.lastNonHomePage && (
+                          <p className="text-[11.5px] font-bold text-slate-400">
+                            직전 열람 페이지: <span className="text-rose-200">{getPageName(partnerActivity.lastNonHomePage)}</span>
+                          </p>
+                        )}
+                      </div>
+                    ) : partnerActivity ? (
+                      <div className="mt-1 space-y-1">
+                        <p className="text-[12.5px] font-bold text-slate-400">
+                          오프라인 · 마지막 접속: <span className="text-slate-200">{partnerActivity.lastSeenFull}</span>
+                        </p>
+                        <p className="text-[12px] font-bold text-slate-400">
+                          마지막 위치: <span className="text-rose-300">{getPageName(partnerActivity.lastPage)}</span>
+                          {partnerActivity.lastPage === 'home' && partnerActivity.lastNonHomePage && (
+                            <span className="text-slate-500 ml-1.5">(직전 메뉴: {getPageName(partnerActivity.lastNonHomePage)})</span>
+                          )}
+                        </p>
                       </div>
                     ) : (
-                      <p className="text-[12.5px] font-bold text-slate-500 mt-1">최근 10분간 활동이 없습니다.</p>
+                      <p className="text-[12.5px] font-bold text-slate-500 mt-1">
+                        아직 수집된 {TARGET_NAME} 활동 기록이 없습니다. (대상 계정 로그인 시 실시간 자동 연동)
+                      </p>
                     )}
                   </div>
 
                   {/* 보조 대상 실시간 접속 확인 카드 */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-sky-950/20 border border-sky-500/20 flex flex-col gap-2 w-full">
-                    <span className="text-[11px] font-black uppercase tracking-widest text-sky-400 flex items-center gap-1.5">
-                      📡 {WATCH_NAME || '보조 대상'} 실시간 접속 확인
-                    </span>
-                    {watchActivity ? (
-                      <div className="mt-1">
-                        <div className="flex items-center gap-1.5 text-sky-400 font-bold text-[12.5px] mb-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-widest text-sky-400 flex items-center gap-1.5">
+                        📡 {WATCH_NAME || '보조 대상'} 실시간 접속 확인
+                      </span>
+                      <span className="text-[10px] font-mono text-sky-300/80">
+                        수집 로그 {monitoringSummary.watchLogCount}건
+                      </span>
+                    </div>
+                    {watchActivity?.isOnline ? (
+                      <div className="mt-1 space-y-1">
+                        <div className="flex items-center gap-1.5 text-sky-400 font-bold text-[12.5px]">
                           <span className="w-2.5 h-2.5 rounded-full bg-sky-500 animate-ping shrink-0" />
-                          <span>실시간 접속 중 ({watchActivity.lastSeen})</span>
+                          <span>실시간 접속 중 ({watchActivity.lastSeenFull})</span>
                         </div>
                         <p className="text-[15px] font-black text-white">
                           현재 머무는 위치: <span className="text-sky-300">{getPageName(watchActivity.lastPage)}</span>
                         </p>
+                        {watchActivity.lastPage === 'home' && watchActivity.lastNonHomePage && (
+                          <p className="text-[11.5px] font-bold text-slate-400">
+                            직전 열람 페이지: <span className="text-sky-200">{getPageName(watchActivity.lastNonHomePage)}</span>
+                          </p>
+                        )}
+                      </div>
+                    ) : watchActivity ? (
+                      <div className="mt-1 space-y-1">
+                        <p className="text-[12.5px] font-bold text-slate-400">
+                          오프라인 · 마지막 접속: <span className="text-slate-200">{watchActivity.lastSeenFull}</span>
+                        </p>
+                        <p className="text-[12px] font-bold text-slate-400">
+                          마지막 위치: <span className="text-sky-300">{getPageName(watchActivity.lastPage)}</span>
+                          {watchActivity.lastPage === 'home' && watchActivity.lastNonHomePage && (
+                            <span className="text-slate-500 ml-1.5">(직전 메뉴: {getPageName(watchActivity.lastNonHomePage)})</span>
+                          )}
+                        </p>
                       </div>
                     ) : (
-                      <p className="text-[12.5px] font-bold text-slate-500 mt-1">최근 10분간 접속 기록이 없습니다.</p>
+                      <p className="text-[12.5px] font-bold text-slate-500 mt-1">최근 접속 기록이 없습니다.</p>
                     )}
                   </div>
 
-                  {/* 📊 접속 패턴 요약 카드 (자주 머문 메뉴 Top 3 · 시간대 분포) */}
+                  {/* 📊 접속 패턴 요약 카드 (실제 방문 페이지 TOP 5 · 시간대 분포) */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-slate-900/75 border border-white/10 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-black text-white">📊 최근 접속 패턴 요약 ({monitoringSummary.totalRaw}건 기준)</span>
-                      <span className="text-[10.5px] font-mono text-rose-300">작성/응답 {monitoringSummary.writeCnt}건</span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-[12px] font-black text-white">
+                        📊 접속 패턴 요약 (실제 페이지 {monitoringSummary.nonHomeCnt}건 · 홈 {monitoringSummary.homeCnt}건)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10.5px] font-mono text-rose-300">작성/응답 {monitoringSummary.writeCnt}건</span>
+                        <button
+                          type="button"
+                          onClick={fetchActivityLogsNow}
+                          className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-bold text-slate-200 cursor-pointer"
+                        >
+                          {logsRefreshing ? '갱신중...' : '새로고침 ⟳'}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="p-3 rounded-xl bg-black/40 border border-white/5 space-y-1.5">
-                        <span className="text-[10.5px] font-bold text-slate-400 block">자주 머문 메뉴 TOP 3</span>
+                        <span className="text-[10.5px] font-bold text-slate-400 block">실제 방문 메뉴 TOP 5 (홈 제외)</span>
                         {monitoringSummary.topPages.length === 0 ? (
-                          <span className="text-[11px] text-slate-500">데이터 없음</span>
+                          <span className="text-[11px] text-slate-500">아직 홈 화면 외 다른 메뉴 이동 기록이 없습니다</span>
                         ) : (
                           monitoringSummary.topPages.map(([pg, cnt], idx) => (
                             <div key={pg} className="flex items-center justify-between text-[11.5px] gap-2">
@@ -3435,15 +3680,15 @@ export default function SyncConsole({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {[
                         { id: 'ALL', label: '전체 대상' },
-                        { id: TARGET_NAME, label: `💋 ${TARGET_NAME}만` },
-                        { id: WATCH_NAME || 'WATCH', label: `📡 ${WATCH_NAME || '보조'}만` }
+                        { id: TARGET_NAME, label: `💋 ${TARGET_NAME}만 (${monitoringSummary.partnerLogCount})` },
+                        ...(WATCH_NAME ? [{ id: WATCH_NAME, label: `📡 ${WATCH_NAME}만 (${monitoringSummary.watchLogCount})` }] : [])
                       ].map(u => (
                         <button
                           key={u.id}
                           onClick={() => setLogUserFilter(u.id)}
                           className={`px-3 py-1.5 rounded-lg text-[11px] font-black transition-all cursor-pointer ${
                             logUserFilter === u.id
-                              ? u.id === (WATCH_NAME || 'WATCH')
+                              ? u.id === WATCH_NAME
                                 ? 'bg-sky-500 text-white'
                                 : 'bg-rose-500 text-white'
                               : 'border border-white/10 text-slate-400 bg-white/5'
@@ -3454,25 +3699,52 @@ export default function SyncConsole({
                       ))}
                     </div>
 
-                    {/* 활동 유형 필터 */}
+                    {/* 활동 유형 필터 (기본: 홈 제외 실제 페이지 이동 우선 표시) */}
                     <div className="flex flex-wrap gap-1.5">
-                      {['ALL', 'WRITE', '목장', 'QT', '예배', '간증'].map(f => (
-                        <button key={f} onClick={() => setLogFilter(f)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${logFilter === f ? 'bg-white text-black' : 'border border-white/10 text-slate-400 bg-white/5'}`}>
-                          {f === 'WRITE' ? '작성 기록만' : f}
+                      {[
+                        { id: 'NON_HOME', label: '실제 페이지만 (홈 제외)' },
+                        { id: 'ALL', label: '전체 (홈 포함)' },
+                        { id: 'WRITE', label: '작성 기록만' },
+                        { id: '목장', label: '목장' },
+                        { id: 'QT', label: 'QT' },
+                        { id: '예배', label: '예배' },
+                        { id: '간증', label: '간증' }
+                      ].map(f => (
+                        <button key={f.id} onClick={() => setLogFilter(f.id)} className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${logFilter === f.id ? 'bg-white text-black' : 'border border-white/10 text-slate-400 bg-white/5'}`}>
+                          {f.label}
                         </button>
                       ))}
                     </div>
 
-                    <div className="rounded-2xl border border-white/10 bg-slate-900/50 overflow-hidden max-h-[300px] overflow-y-auto hide-scrollbar">
+                    <div className="rounded-2xl border border-white/10 bg-slate-900/50 overflow-hidden max-h-[420px] overflow-y-auto hide-scrollbar">
                       <div className="divide-y divide-white/5">
                         {filteredLogs.length === 0 ? (
-                          <p className="py-10 text-center text-[12px] font-medium text-slate-500">기록된 활동이 없습니다.</p>
+                          <div className="py-10 px-4 text-center space-y-2">
+                            <p className="text-[12px] font-medium text-slate-400">
+                              {logFilter === 'NON_HOME'
+                                ? '선택된 대상의 홈 화면 외 페이지 이동 기록이 아직 없습니다.'
+                                : '기록된 활동이 없습니다.'}
+                            </p>
+                            {logFilter === 'NON_HOME' && monitoringSummary.homeCnt > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setLogFilter('ALL')}
+                                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 cursor-pointer"
+                              >
+                                홈 화면 접속 기록 {monitoringSummary.homeCnt}건 함께 보기
+                              </button>
+                            )}
+                          </div>
                         ) : (
-                          filteredLogs.map(log => {
+                          filteredLogs.map((log, idx) => {
                             const isWrite = log.action_type === 'write';
-                            const isWatchLog = Boolean(WATCH_NAME && log.user_name === WATCH_NAME);
+                            const isWatchLog = Boolean(WATCH_NAME && matchesUserPrefix(log.user_name, WATCH_NAME));
+                            const dObj = log.created_at ? new Date(log.created_at) : null;
+                            const timeBadge = dObj
+                              ? `${dObj.toDateString() === new Date().toDateString() ? '오늘' : `${dObj.getMonth() + 1}/${dObj.getDate()}`} ${dObj.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`
+                              : '';
                             return (
-                              <div key={log.id} className="p-3.5 flex flex-col gap-1.5 w-full hover:bg-white/5 transition-colors">
+                              <div key={log.id || idx} className="p-3.5 flex flex-col gap-1.5 w-full hover:bg-white/5 transition-colors">
                                 <div className="flex justify-between items-center gap-2 w-full">
                                   <div className="flex items-center gap-2 min-w-0">
                                     <span
@@ -3482,14 +3754,19 @@ export default function SyncConsole({
                                           : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
                                       }`}
                                     >
-                                      {isWatchLog ? `📡 ${WATCH_NAME || '보조'}` : `💋 ${TARGET_NAME}`}
+                                      {isWatchLog ? `📡 ${log.user_name || WATCH_NAME}` : `💋 ${log.user_name || TARGET_NAME}`}
                                     </span>
                                     <span className="text-[12.5px] font-black text-slate-200 truncate">
-                                      {isWrite ? '작성/응답 ✍️' : '머무름 ✨'} {getPageName(log.page_visited)}
+                                      {isWrite ? '작성/응답 ✍️' : '접속 ✨'} {getPageName(log.page_visited)}
                                     </span>
+                                    {log._repeatCount > 1 && (
+                                      <span className="px-1.5 py-0.5 rounded bg-white/10 text-[9.5px] font-mono text-slate-300 shrink-0">
+                                        ×{log._repeatCount}
+                                      </span>
+                                    )}
                                   </div>
                                   <span className="text-[10.5px] font-bold text-slate-500 shrink-0">
-                                    {log.created_at ? new Date(log.created_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }) : ''}
+                                    {timeBadge}
                                   </span>
                                 </div>
                                 {log.action_detail && (

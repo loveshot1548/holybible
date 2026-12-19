@@ -1,8 +1,8 @@
 {
   "version": "haesung_samples_v3",
-  "generatedAt": "2026-12-19 17:41:04",
-  "totalFiles": 107,
-  "totalBytes": 2690386,
+  "generatedAt": "2026-12-20 00:22:21",
+  "totalFiles": 108,
+  "totalBytes": 2715971,
   "banks": {
     "piano_grand": [
       "C2.mp3",
@@ -130,6 +130,7 @@
       "E3.mp3",
       "E4.mp3",
       "E5.mp3",
+      "G3.mp3",
       "G4.mp3"
     ],
     "drums": [

@@ -58,7 +58,8 @@ import {
   Bell,
   GripVertical,
   Share2,
-  ChevronLeft
+  ChevronLeft,
+  Camera
 } from 'lucide-react';
 import { RealScannableQr } from '../components/JuboModularEngine';
 import {
@@ -118,6 +119,8 @@ import {
 const HaesungCurriculum = lazy(() => import('./HaesungCurriculum'));
 const HaesungArtStudio = lazy(() => import('./HaesungArtStudio'));
 const HaesungParentReport = lazy(() => import('./HaesungParentReport'));
+const WeeklyActivityAlbum = lazy(() => import('../components/WeeklyActivityAlbum'));
+import { readLocalWeeklyPhotos, WEEKLY_ALBUM_EVENT } from '../lib/weeklyActivitySync';
 
 const VIDEO_CATEGORY_OPTIONS = ['공과시연', '성경스토리', '단원송(찬양)', '단원 챈트', '교사 참고'];
 
@@ -126,6 +129,7 @@ const PORTAL_TABS = [
   { id: 'curriculum', label: '하나바이블 공과', shortLabel: '공과', icon: BookOpen },
   { id: 'comms', label: '교사STT·알림장·QR', shortLabel: '알림·QR', icon: MessageSquare },
   { id: 'art', label: '시각자료·작화', shortLabel: '작화', icon: ImageIcon },
+  { id: 'activity', label: '주간 활동내역', shortLabel: '활동앨범', icon: Camera },
   { id: 'people', label: '교사·출결·달란트', shortLabel: '교사·달란트', icon: Users },
   { id: 'events', label: '연간 행사', shortLabel: '행사', icon: Calendar }
 ];
@@ -739,7 +743,8 @@ export default function HaesungPlatform({
   isDarkMode,
   setActiveScreen,
   onBack,
-  setIsSidebarOpen
+  setIsSidebarOpen,
+  authUser = null
 }) {
   const [sysDark, setSysDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)').matches : false
@@ -769,6 +774,7 @@ export default function HaesungPlatform({
   const [sharedBirthdays, setSharedBirthdays] = useState(() => loadJsonSafe(SHARED_BIRTHDAYS_KEY, []));
   const [liveLessonsV3, setLiveLessonsV3] = useState(() => loadJsonSafe('haesung_curriculum_lessons_v3', []));
   const [liveArtGallery, setLiveArtGallery] = useState(() => loadJsonSafe('haesung_art_studio_gallery_v1', []));
+  const [weeklyPhotoCount, setWeeklyPhotoCount] = useState(() => readLocalWeeklyPhotos().length);
   const [portal, setPortal] = useState(loadPortalState);
   const [geminiApiKey, setGeminiApiKey] = useState(() => localStorage.getItem(GEMINI_KEY_STORAGE) || ENV_GEMINI_KEY || '');
 
@@ -810,14 +816,17 @@ export default function HaesungPlatform({
     setSharedBirthdays(loadJsonSafe(SHARED_BIRTHDAYS_KEY, []));
     setLiveLessonsV3(loadJsonSafe('haesung_curriculum_lessons_v3', []));
     setLiveArtGallery(loadJsonSafe('haesung_art_studio_gallery_v1', []));
+    setWeeklyPhotoCount(readLocalWeeklyPhotos().length);
   }, []);
 
   useEffect(() => {
     window.addEventListener(SYNC_EVENT, refreshAllLinkedStores);
     window.addEventListener('storage', refreshAllLinkedStores);
+    window.addEventListener(WEEKLY_ALBUM_EVENT, refreshAllLinkedStores);
     return () => {
       window.removeEventListener(SYNC_EVENT, refreshAllLinkedStores);
       window.removeEventListener('storage', refreshAllLinkedStores);
+      window.removeEventListener(WEEKLY_ALBUM_EVENT, refreshAllLinkedStores);
     };
   }, [refreshAllLinkedStores]);
 
@@ -1120,6 +1129,7 @@ export default function HaesungPlatform({
   // TAB 3: 초정밀 교사 STT (연속 자동재연결 · 일시정지 · 구간태그 · 3단 요약) + 부모안내 + QR 허브
   // ===================================================================
   const [commTab, setCommTab] = useState('teacherStt'); // 'teacherStt' | 'parent' | 'qr'
+  const [parentReportTargetDate, setParentReportTargetDate] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -2327,7 +2337,8 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
     { step: '02', label: '시각자료 · 작화', status: totalLiveArtCount > 0 ? `갤러리 ${totalLiveArtCount}장` : '작화 생성', ready: totalLiveArtCount > 0, onClick: () => setActiveTab('art') },
     { step: '03', label: '주보 스튜디오', status: telemetry.jubo.sermonTitle ? '설교 연동됨' : '미연동', ready: Boolean(telemetry.jubo.sermonTitle), onClick: () => goScreen('juboStudio') },
     { step: '04', label: '교사STT · QR', status: warnQrCount > 0 ? `QR 점검 ${warnQrCount}건` : `STT ${portal.sttHistory.length}건`, ready: warnQrCount === 0 && portal.sttHistory.length > 0, onClick: () => { setCommTab(warnQrCount > 0 ? 'qr' : 'teacherStt'); setActiveTab('comms'); } },
-    { step: '05', label: '출결 · 달란트', status: telemetry.latestWeek ? `최근 ${telemetry.latestWeek.sP}명 (${telemetry.latestWeek.sRate}%)` : '출석부 열기', ready: Boolean(telemetry.latestWeek), onClick: () => goScreen('kindergartenAttendance') }
+    { step: '05', label: '출결 · 달란트', status: telemetry.latestWeek ? `최근 ${telemetry.latestWeek.sP}명 (${telemetry.latestWeek.sRate}%)` : '출석부 열기', ready: Boolean(telemetry.latestWeek), onClick: () => goScreen('kindergartenAttendance') },
+    { step: '06', label: '주간 활동앨범', status: weeklyPhotoCount > 0 ? `사진 ${weeklyPhotoCount}장 · PC동기화` : '사진 올리기', ready: weeklyPhotoCount > 0, onClick: () => setActiveTab('activity') }
   ];
 
   return (
@@ -2475,7 +2486,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                   </div>
                   <span className={`text-[11px] font-mono font-bold ${ui.textSub}`}>{nextSunday.label}</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                   {pipelineSteps.map((st, idx) => (
                     <button key={st.step} type="button" onClick={st.onClick} className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer group hover:border-slate-400 min-w-0 ${ui.inset}`}>
                       <div className="flex items-center justify-between gap-1 mb-2">
@@ -2928,7 +2939,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
               {/* --- 3-B. 학부모 알림장 카드 스튜디오 Pro (고도화 개별 페이지 통합) --- */}
               {commTab === 'parent' && (
                 <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">학부모 알림장 카드 스튜디오 불러오는 중...</div>}>
-                  <HaesungParentReport embedded={true} isDarkMode={isDark} onToast={showToast} />
+                  <HaesungParentReport embedded={true} isDarkMode={isDark} authUser={authUser} initialDate={parentReportTargetDate} onToast={showToast} />
                 </Suspense>
               )}
 
@@ -3055,6 +3066,26 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
           {activeTab === 'art' && (
             <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">시각자료 스튜디오 불러오는 중...</div>}>
               <HaesungArtStudio isDarkMode={isDark} onToast={showToast} />
+            </Suspense>
+          )}
+
+          {/* ================================================================= */}
+          {/* TAB 4.5: 주간 활동내역 (반별 모바일 업로드 · 클라우드 앨범 · PC 동기화) */}
+          {/* ================================================================= */}
+          {activeTab === 'activity' && (
+            <Suspense fallback={<div className="p-10 text-center text-sm opacity-70">주간 활동내역 앨범 불러오는 중...</div>}>
+              <WeeklyActivityAlbum
+                isDark={isDark}
+                authUser={authUser}
+                teacherRows={telemetry.teacherRows}
+                classList={telemetry.classStats.map((c) => c.className)}
+                onToast={showToast}
+                onOpenParentReport={(targetWeek) => {
+                  if (targetWeek) setParentReportTargetDate(targetWeek);
+                  setCommTab('parent');
+                  setActiveTab('comms');
+                }}
+              />
             </Suspense>
           )}
 
@@ -4292,7 +4323,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
 
       {/* 4. 모바일 하단 썸존 바 */}
       <nav className={`md:hidden hp4-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-1 pt-1.5`}>
-        <div className="grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-7 gap-0.5">
           {PORTAL_TABS.map((t) => {
             const Icon = t.icon;
             const act = activeTab === t.id;

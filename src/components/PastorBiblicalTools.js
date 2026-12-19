@@ -1,6 +1,6 @@
 // src/components/PastorBiblicalTools.js
 // 목회자 개인 설교 서재 v3.0 — 원어성경 사전 · 쉬운성경/영어성경 대조 · 성경 지식 은하계 · 예배 자막 실시간 브리지
-import { lookupBiblePassage, searchBibleKeyword } from './PastorSermonPresets';
+import { lookupBiblePassage, searchBibleKeyword, stripHighlightMarkup } from './PastorSermonPresets';
 
 export const WORSHIP_LIVE_BC = 'haesung_worship_live_bc_v4';
 export const WORSHIP_LIVE_CUES_KEY = 'haesung_worship_live_cues_v4';
@@ -754,7 +754,7 @@ export function buildSermonWorshipCue(sermon, ownerName = '') {
 
   // 3) 본문 · 대지 · 선포 말씀 · 적용 · 결단 기도 자동 슬라이드화 (긴 본문은 3줄씩 자동 분할!)
   (sermon.blocks || []).forEach((blk) => {
-    const content = String(blk.content || '').trim();
+    const content = stripHighlightMarkup(blk.content || '').trim();
     if (!content) return;
     if (blk.type === 'scripture') {
       const chunks = splitTextIntoSlideChunks(content, 3);
@@ -807,7 +807,7 @@ export function buildSermonWorshipCue(sermon, ownerName = '') {
 
 export function blockToWorshipSlide(blk, sermon) {
   if (!blk) return null;
-  const content = String(blk.content || '').trim();
+  const content = stripHighlightMarkup(blk.content || '').trim();
   if (!content) return null;
   const headerMap = {
     point: blk.title || '말씀 대지',

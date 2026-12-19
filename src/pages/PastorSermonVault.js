@@ -1,25 +1,32 @@
 // src/pages/PastorSermonVault.js
-// 목회자 개인 설교 서재 (Private Sermon Vault · Pro v3.0)
-// - 100% 로컬 전용 Zero-Knowledge AES-256-GCM 암호화 (설교 원고 클라우드 업로드 · 타인 공유 0%)
-// - 원어성경(히브리어·헬라어) 팝업 카드 & 1클릭 인용/자막 송출
-// - 다역본 병렬 대조 (개역개정 · 쉬운성경 현대어 · 영어성경 WEB/KJV/BBE)
-// - 인터랙티브 성경 지식 은하계 (구속사 · 대조 예시 성경 참조)
-// - 예배 자막·송출(HaesungWorshipLive) 완전 유기적 연동 (전체 덱 동기화 · 블록 즉시 송출 · 방송실 큐 사인 · 강단 자동 연동)
+// 목회자 개인 설교 서재 (Private Sermon Vault · Pro v4.0)
+// - IndexedDB 대용량 저장소 (iPhone Safari localStorage 5MB QuotaExceededError 원천 해결)
+// - 동일 계정 PC · 모바일 · 태블릿 종단간 AES-256-GCM 암호화(E2EE) 자동 동기화
+// - PC 로컬 폴더 자동 백업 권고 및 1클릭 연결 (File System Access API)
+// - 풀스크린 원고 집중 모드 · 4색 형광펜 하이라이트 · 설교 심층 분석 대시보드
+// - 원어성경 팝업 카드 · 쉬운/영어성경 병렬 대조 · 성경 지식 은하계 · 예배 자막 실시간 연동
 import React, { useState, useEffect, useRef, useMemo, useCallback, useLayoutEffect } from 'react';
 import {
   ArrowLeft,
+  BarChart3,
   BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
   Clock,
+  Cloud,
+  CloudOff,
   Copy,
   Download,
+  Eraser,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
+  FolderCheck,
+  FolderSync,
   Globe,
+  Highlighter,
   KeyRound,
   Layers,
   Lock,
@@ -29,10 +36,12 @@ import {
   Monitor,
   Moon,
   Pause,
+  Pin,
   Play,
   Plus,
   Printer,
   Radio,
+  RefreshCw,
   RotateCcw,
   Search,
   Send,
@@ -45,15 +54,23 @@ import {
   X
 } from 'lucide-react';
 import {
-  deleteEncryptedLocalVault,
-  exportEncryptedVaultEnvelope,
-  hasExistingVault,
-  openEncryptedLocalVault,
-  saveEncryptedLocalVault,
-  decryptVaultEnvelope
+  checkVaultAvailability,
+  clearBackupFolderHandle,
+  decryptVaultEnvelope,
+  deleteEncryptedVaultEverywhere,
+  exportEncryptedVaultEnvelopeAsync,
+  getAccountKey,
+  isPcLocalFolderBackupSupported,
+  loadBackupFolderHandle,
+  openEncryptedVault,
+  pickPcBackupDirectory,
+  saveEncryptedVault,
+  verifyDirWritePermission,
+  writeEncryptedBackupToPcFolder
 } from '../lib/pastorVaultCrypto';
 import {
   BLOCK_TYPES,
+  HIGHLIGHT_PALETTE,
   PULPIT_CUE_SNIPPETS,
   SERMON_STATUS_OPTIONS,
   SERMON_TEMPLATES,
@@ -64,12 +81,15 @@ import {
   createDefaultMinistryNotes,
   createInitialVaultData,
   estimateBlockSeconds,
+  extractHighlightsFromSermon,
   formatShortDuration,
   lookupBiblePassage,
   mkBlockId,
+  parseHighlightSegments,
   searchBibleKeyword,
   sermonToMarkdown,
-  sermonToSmallGroupSheet
+  sermonToSmallGroupSheet,
+  stripHighlightMarkup
 } from '../components/PastorSermonPresets';
 import {
   blockToWorshipSlide,
@@ -83,6 +103,7 @@ import {
   syncSermonDeckToWorshipLive,
   toEasyKoreanVerse
 } from '../components/PastorBiblicalTools';
+import PastorSermonAnalytics from '../components/PastorSermonAnalytics';
 
 const THEME_PREF_KEY = 'haesung_pastor_vault_theme_v1';
 
@@ -98,15 +119,36 @@ function formatTimerClock(secSigned) {
   return `${neg ? '+' : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function AutoGrowTextarea({ value, onChange, placeholder, className = '', minHeight = 32, onKeyDown }) {
-  const ref = useRef(null);
+function HighlightedTextRenderer({ text, isDark = true, themeOverride = '' }) {
+  const segments = useMemo(() => parseHighlightSegments(text), [text]);
+  const useLightStyle = themeOverride === 'light' || themeOverride === 'sepia' ? true : themeOverride === 'dark' ? false : !isDark;
+
+  return (
+    <>
+      {segments.map((seg, i) => {
+        if (!seg.color) return <React.Fragment key={i}>{seg.text}</React.Fragment>;
+        const pal = HIGHLIGHT_PALETTE.find((p) => p.id === seg.color) || HIGHLIGHT_PALETTE[0];
+        const cls = useLightStyle ? pal.lightBg : pal.darkBg;
+        return (
+          <mark key={i} className={`px-1 py-[1px] rounded-[4px] font-bold ${cls}`}>
+            {seg.text}
+          </mark>
+        );
+      })}
+    </>
+  );
+}
+
+function AutoGrowTextarea({ value, onChange, placeholder, className = '', minHeight = 32, onKeyDown, onFocus, onBlur, inputRef }) {
+  const localRef = useRef(null);
+  const elRef = inputRef || localRef;
 
   const syncHeight = useCallback(() => {
-    const el = ref.current;
+    const el = elRef.current;
     if (!el) return;
     el.style.height = '0px';
     el.style.height = `${Math.max(minHeight, el.scrollHeight)}px`;
-  }, [minHeight]);
+  }, [minHeight, elRef]);
 
   useLayoutEffect(() => {
     syncHeight();
@@ -119,11 +161,13 @@ function AutoGrowTextarea({ value, onChange, placeholder, className = '', minHei
 
   return (
     <textarea
-      ref={ref}
+      ref={elRef}
       rows={1}
       value={value}
       onChange={onChange}
       onKeyDown={onKeyDown}
+      onFocus={onFocus}
+      onBlur={onBlur}
       placeholder={placeholder}
       style={{ minHeight: `${minHeight}px` }}
       className={`w-full bg-transparent outline-none resize-none overflow-hidden ${className}`}
@@ -161,8 +205,10 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   }, []);
   const isDesktop = vw >= 1024;
 
-  // 2. 보안 잠금 게이트 상태
-  const defaultName = typeof authUser === 'object' ? (authUser?.name || '') : String(authUser || '');
+  // 2. 보안 잠금 게이트 & 동일 계정 E2EE 상태
+  const defaultName = typeof authUser === 'object' ? (authUser?.name || authUser?.user_name || '') : String(authUser || '');
+  const accountKey = useMemo(() => getAccountKey(authUser, defaultName), [authUser, defaultName]);
+
   const [unlocked, setUnlocked] = useState(false);
   const [loginName, setLoginName] = useState(defaultName);
   const [passphrase, setPassphrase] = useState('');
@@ -171,43 +217,64 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
   const [cryptoAlgLabel, setCryptoAlgLabel] = useState('AES-256-GCM');
+  const [vaultAvail, setVaultAvail] = useState({ checking: false, hasLocal: false, hasCloud: false, exists: false });
 
   const sessionCredRef = useRef({ name: '', pass: '' });
   const [vaultData, setVaultData] = useState(null);
   const [saveState, setSaveState] = useState('saved');
+  const [cloudSynced, setCloudSynced] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
   const [lastSavedTime, setLastSavedTime] = useState('');
   const saveTimerRef = useRef(null);
   const lastActivityRef = useRef(Date.now());
 
+  // PC 로컬 폴더 자동 백업 상태
+  const pcFolderSupported = useMemo(() => isPcLocalFolderBackupSupported(), []);
+  const [pcBackupDir, setPcBackupDir] = useState(null);
+  const [pcBackupDirName, setPcBackupDirName] = useState('');
+  const [pcBackupActive, setPcBackupActive] = useState(false);
+  const [lastPcBackupTime, setLastPcBackupTime] = useState('');
+  const [dismissPcNotice, setDismissPcNotice] = useState(false);
+  const pcBackupDirRef = useRef(null);
+  useEffect(() => { pcBackupDirRef.current = pcBackupDir; }, [pcBackupDir]);
+
   // 3. 워크스페이스 상태
-  const [activeView, setActiveView] = useState('editor'); // 'editor' | 'pulpit' | 'series' | 'vault'
-  const [mobileSubTab, setMobileSubTab] = useState('editor');
+  const [activeView, setActiveView] = useState('editor'); // 'editor' | 'pulpit' | 'analytics' | 'series' | 'vault'
+  const [mobileSubTab, setMobileSubTab] = useState('editor'); // 'list' | 'editor' | 'assist'
   const [selectedSermonId, setSelectedSermonId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [seriesFilter, setSeriesFilter] = useState('ALL');
   const [showNewMenu, setShowNewMenu] = useState(false);
-  const [zenMode, setZenMode] = useState(false);
   const [rightAssistOpen, setRightAssistOpen] = useState(true);
   const [assistTab, setAssistTab] = useState('bible'); // 'bible' | 'lexicon' | 'galaxy' | 'exegesis' | 'illustrations'
   const [tagDraft, setTagDraft] = useState('');
   const [ministryOpen, setMinistryOpen] = useState(false);
 
-  // 다역본 성경 대조 상태 (개역개정 · 쉬운성경 · 영어성경 WEB/KJV/BBE)
+  // 풀스크린 원고 집중 모드 & 4색 형광펜 상태
+  const [focusMode, setFocusMode] = useState(false);
+  const [focusWidth, setFocusWidth] = useState('standard'); // 'narrow' | 'standard' | 'wide'
+  const [focusFont, setFocusFont] = useState('sans'); // 'sans' | 'serif'
+  const [focusFontSize, setFocusFontSize] = useState(16);
+  const [osFullscreen, setOsFullscreen] = useState(false);
+  const [highlightPreviewAll, setHighlightPreviewAll] = useState(false);
+  const [focusedBlockId, setFocusedBlockId] = useState('');
+  const blockTextareaRefs = useRef({});
+  const focusWrapRef = useRef(null);
+
+  // 다역본 성경 대조 상태
   const [bibleInput, setBibleInput] = useState('시편 23:1-6');
   const [bibleResult, setBibleResult] = useState(() => lookupBiblePassage('시편 23:1-6'));
   const [bibleErr, setBibleErr] = useState('');
   const [showEasyKo, setShowEasyKo] = useState(true);
   const [showEnglish, setShowEnglish] = useState(false);
-  const [enTranslation, setEnTranslation] = useState('web'); // 'web' | 'kjv' | 'bbe'
+  const [enTranslation, setEnTranslation] = useState('web');
   const [enPassageData, setEnPassageData] = useState(null);
   const [enLoading, setEnLoading] = useState(false);
 
-  // 원어성경 검색 & 팝업 카드 상태
+  // 원어성경 & 은하계
   const [lexiconQuery, setLexiconQuery] = useState('');
-  const [lexiconLang, setLexiconLang] = useState('all'); // 'all' | 'hebrew' | 'greek'
+  const [lexiconLang, setLexiconLang] = useState('all');
   const [activeLexiconCard, setActiveLexiconCard] = useState(null);
-
-  // 성경 지식 은하계 상태
   const [galaxyClusterOverride, setGalaxyClusterOverride] = useState('');
   const [selectedGalaxyNodeIdx, setSelectedGalaxyNodeIdx] = useState(0);
 
@@ -219,7 +286,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   const [newIllCategory, setNewIllCategory] = useState('예화');
   const [newIllContent, setNewIllContent] = useState('');
 
-  // 강단 선포 (Pulpit Mode) & 예배 자막 연동 상태
+  // 강단 선포 상태
   const [pulpitRunning, setPulpitRunning] = useState(false);
   const [pulpitElapsedSec, setPulpitElapsedSec] = useState(0);
   const [pulpitFocusIdx, setPulpitFocusIdx] = useState(0);
@@ -239,10 +306,43 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
 
   const notify = useCallback((msg) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2500);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2600);
   }, []);
 
-  const existingForName = useMemo(() => hasExistingVault(loginName), [loginName, unlocked]);
+  // 잠금 화면: 로컬 IndexedDB + 동일 계정 E2EE 클라우드 금고 존재 여부 비동기 감지
+  useEffect(() => {
+    if (unlocked) return undefined;
+    const clean = loginName.trim();
+    if (!clean) {
+      setVaultAvail({ checking: false, hasLocal: false, hasCloud: false, exists: false });
+      return undefined;
+    }
+    let alive = true;
+    setVaultAvail((prev) => ({ ...prev, checking: true }));
+    const timer = setTimeout(() => {
+      checkVaultAvailability(accountKey || clean, clean).then((res) => {
+        if (!alive) return;
+        setVaultAvail({ checking: false, ...res });
+      });
+    }, 220);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [loginName, accountKey, unlocked]);
+
+  // PC 로컬 폴더 백업 핸들 복원 (잠금 해제 후)
+  useEffect(() => {
+    if (!unlocked || !pcFolderSupported) return undefined;
+    const owner = sessionCredRef.current.name;
+    if (!owner) return undefined;
+    let alive = true;
+    loadBackupFolderHandle(owner).then(async (handle) => {
+      if (!alive || !handle) return;
+      setPcBackupDir(handle);
+      setPcBackupDirName(handle.name || '백업 폴더');
+      const granted = await verifyDirWritePermission(handle, false);
+      if (alive) setPcBackupActive(granted);
+    });
+    return () => { alive = false; };
+  }, [unlocked, pcFolderSupported]);
 
   const lockVaultImmediately = useCallback((reasonMsg = '개인 설교 서재가 잠겼습니다.') => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -252,9 +352,10 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     setConfirmPass('');
     setUnlocked(false);
     setPulpitRunning(false);
-    setZenMode(false);
+    setFocusMode(false);
     setActiveLexiconCard(null);
     setActiveView('editor');
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     if (reasonMsg) notify(reasonMsg);
   }, [notify]);
 
@@ -297,12 +398,15 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   }, [pulpitRunning]);
 
   useEffect(() => {
-    const onFs = () => setPulpitFullscreen(Boolean(document.fullscreenElement));
+    const onFs = () => {
+      const active = Boolean(document.fullscreenElement);
+      setPulpitFullscreen(active);
+      setOsFullscreen(active);
+    };
     document.addEventListener('fullscreenchange', onFs);
     return () => document.removeEventListener('fullscreenchange', onFs);
   }, []);
 
-  // 영어성경 토글/본문 변경 시 자동 조회 (공개 성경 구절 참조만 요청 · 개인 원고 0% 전송)
   useEffect(() => {
     if (!showEnglish || !bibleResult || bibleResult.mode !== 'passage') {
       setEnPassageData(null);
@@ -317,71 +421,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     });
     return () => { alive = false; };
   }, [showEnglish, bibleResult, enTranslation]);
-
-  const commitVaultUpdate = useCallback((updater) => {
-    setVaultData((prev) => {
-      if (!prev) return prev;
-      const next = typeof updater === 'function' ? updater(prev) : updater;
-      setSaveState('saving');
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(async () => {
-        const { name, pass } = sessionCredRef.current;
-        if (!name || !pass) return;
-        try {
-          const env = await saveEncryptedLocalVault(name, pass, next);
-          setCryptoAlgLabel(env.alg || 'AES-256-GCM');
-          setSaveState('saved');
-          setLastSavedTime(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }));
-        } catch (_) {
-          setSaveState('error');
-        }
-      }, 450);
-      return next;
-    });
-  }, []);
-
-  const handleUnlockOrCreate = async (e) => {
-    e.preventDefault();
-    setAuthError('');
-    const cleanName = loginName.trim();
-    const cleanPass = passphrase;
-
-    if (!cleanName) return setAuthError('로그인 이름을 입력해 주세요.');
-    if (!cleanPass || cleanPass.length < 4) return setAuthError('개인 암호는 최소 4자 이상 입력해 주세요.');
-
-    setAuthLoading(true);
-    try {
-      if (hasExistingVault(cleanName)) {
-        const opened = await openEncryptedLocalVault(cleanName, cleanPass);
-        sessionCredRef.current = { name: cleanName, pass: cleanPass };
-        setVaultData(opened.payload);
-        setCryptoAlgLabel(opened.alg || 'AES-256-GCM');
-        setSelectedSermonId(opened.payload?.sermons?.[0]?.id || '');
-        setUnlocked(true);
-        lastActivityRef.current = Date.now();
-        setLastSavedTime(new Date(opened.savedAt || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }));
-        notify(`${cleanName} 님의 개인 설교 금고가 열렸습니다.`);
-      } else {
-        if (cleanPass !== confirmPass) {
-          setAuthLoading(false);
-          return setAuthError('암호 확인이 일치하지 않습니다.');
-        }
-        const initial = createInitialVaultData(cleanName);
-        const env = await saveEncryptedLocalVault(cleanName, cleanPass, initial);
-        sessionCredRef.current = { name: cleanName, pass: cleanPass };
-        setVaultData(initial);
-        setCryptoAlgLabel(env.alg || 'AES-256-GCM');
-        setSelectedSermonId(initial.sermons[0].id);
-        setUnlocked(true);
-        lastActivityRef.current = Date.now();
-        notify(`${cleanName} 님 전용 로컬 암호화 금고가 생성되었습니다.`);
-      }
-    } catch (err) {
-      setAuthError(err?.message || '인증에 실패했습니다. 이름과 암호를 다시 확인해 주세요.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
 
   const sermons = vaultData?.sermons || [];
   const illustrations = vaultData?.illustrations || [];
@@ -399,6 +438,176 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     [sermons, selectedSermonId]
   );
 
+  const activeSermonRef = useRef(activeSermon);
+  useEffect(() => { activeSermonRef.current = activeSermon; }, [activeSermon]);
+
+  // 암호화 저장 + 동일 계정 E2EE 동기화 + PC 로컬 폴더 자동 백업
+  const commitVaultUpdate = useCallback((updater) => {
+    setVaultData((prev) => {
+      if (!prev) return prev;
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      setSaveState('saving');
+      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = setTimeout(async () => {
+        const { name, pass } = sessionCredRef.current;
+        if (!name || !pass) return;
+        try {
+          const env = await saveEncryptedVault(accountKey || name, name, pass, next, { syncCloud: true });
+          setCryptoAlgLabel(env.alg || 'AES-256-GCM');
+          setCloudSynced(Boolean(env.cloudSynced));
+          setSaveState('saved');
+          const tStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+          setLastSavedTime(tStr);
+
+          // PC 로컬 폴더 연결 시 자동 암호화 백업 실행
+          if (pcBackupDirRef.current) {
+            const curS = activeSermonRef.current;
+            const wrote = await writeEncryptedBackupToPcFolder(
+              pcBackupDirRef.current,
+              name,
+              env,
+              curS ? sermonToMarkdown(curS) : '',
+              curS?.title || ''
+            );
+            if (wrote) {
+              setPcBackupActive(true);
+              setLastPcBackupTime(tStr);
+            }
+          }
+        } catch (_) {
+          setSaveState('error');
+        }
+      }, 500);
+      return next;
+    });
+  }, [accountKey]);
+
+  // 로그인 / 금고 개설 (IndexedDB + E2EE 클라우드 자동 감지 — 모바일 용량 초과 오류 0%)
+  const handleUnlockOrCreate = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const cleanName = loginName.trim();
+    const cleanPass = passphrase;
+
+    if (!cleanName) return setAuthError('로그인 이름을 입력해 주세요.');
+    if (!cleanPass || cleanPass.length < 4) return setAuthError('개인 암호는 최소 4자 이상 입력해 주세요.');
+
+    setAuthLoading(true);
+    try {
+      const avail = await checkVaultAvailability(accountKey || cleanName, cleanName);
+      if (avail.exists) {
+        const opened = await openEncryptedVault(accountKey || cleanName, cleanName, cleanPass);
+        sessionCredRef.current = { name: cleanName, pass: cleanPass };
+        setVaultData(opened.payload);
+        setCryptoAlgLabel(opened.alg || 'AES-256-GCM');
+        setCloudSynced(Boolean(opened.cloudSynced));
+        setSelectedSermonId(opened.payload?.sermons?.[0]?.id || '');
+        setUnlocked(true);
+        lastActivityRef.current = Date.now();
+        setLastSavedTime(new Date(opened.savedAt || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }));
+        notify(
+          opened.wasLegacyV1
+            ? `${cleanName} 님의 기존 설교 금고가 최신 v4 암호화·동기화 포맷으로 안전하게 업그레이드되었습니다.`
+            : opened.source === 'cloud'
+            ? `${cleanName} 님의 설교 금고를 동일 계정 클라우드에서 불러왔습니다.`
+            : `${cleanName} 님의 개인 설교 금고가 열렸습니다.`
+        );
+      } else {
+        if (cleanPass !== confirmPass) {
+          setAuthLoading(false);
+          return setAuthError('암호 확인이 일치하지 않습니다.');
+        }
+        const initial = createInitialVaultData(cleanName);
+        const env = await saveEncryptedVault(accountKey || cleanName, cleanName, cleanPass, initial, { syncCloud: true });
+        sessionCredRef.current = { name: cleanName, pass: cleanPass };
+        setVaultData(initial);
+        setCryptoAlgLabel(env.alg || 'AES-256-GCM');
+        setCloudSynced(Boolean(env.cloudSynced));
+        setSelectedSermonId(initial.sermons[0].id);
+        setUnlocked(true);
+        lastActivityRef.current = Date.now();
+        notify(`${cleanName} 님 전용 암호화 금고가 생성되었습니다.${env.cloudSynced ? ' (동일 계정 멀티기기 동기화 ON)' : ''}`);
+      }
+    } catch (err) {
+      setAuthError(err?.message || '인증에 실패했습니다. 이름과 암호를 다시 확인해 주세요.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  // 수동 클라우드 동기화 (PC ↔ 모바일 ↔ 태블릿 최신 반영)
+  const handleManualCloudSync = async () => {
+    const { name, pass } = sessionCredRef.current;
+    if (!name || !pass || !vaultData) return;
+    setSyncingNow(true);
+    try {
+      const opened = await openEncryptedVault(accountKey || name, name, pass);
+      if (opened.source === 'cloud' && opened.payload) {
+        setVaultData(opened.payload);
+        if (!opened.payload.sermons?.some((s) => s.id === selectedSermonId)) {
+          setSelectedSermonId(opened.payload.sermons?.[0]?.id || '');
+        }
+        setCloudSynced(true);
+        notify('다른 기기(PC/모바일)의 최신 암호화 원고를 불러왔습니다.');
+      } else {
+        const env = await saveEncryptedVault(accountKey || name, name, pass, vaultData, { syncCloud: true });
+        setCloudSynced(Boolean(env.cloudSynced));
+        notify(env.cloudSynced ? '동일 계정(PC·모바일·태블릿) 암호화 동기화 완료!' : '오프라인 상태입니다. 로컬 IndexedDB에 안전 저장되었습니다.');
+      }
+      setLastSavedTime(new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }));
+    } catch (_) {
+      notify('동기화 중 네트워크 상태를 확인해 주세요.');
+    } finally {
+      setSyncingNow(false);
+    }
+  };
+
+  // PC 로컬 폴더 자동 백업 연결 / 즉시 실행
+  const handleConnectPcBackupFolder = async () => {
+    const { name, pass } = sessionCredRef.current;
+    if (!name || !pass) return;
+    try {
+      let handle = pcBackupDir;
+      if (handle) {
+        const ok = await verifyDirWritePermission(handle, true);
+        if (!ok) handle = await pickPcBackupDirectory(name);
+      } else {
+        handle = await pickPcBackupDirectory(name);
+      }
+      if (!handle) return;
+      setPcBackupDir(handle);
+      setPcBackupDirName(handle.name || '백업 폴더');
+      setPcBackupActive(true);
+
+      const env = await saveEncryptedVault(accountKey || name, name, pass, vaultData, { syncCloud: true });
+      const wrote = await writeEncryptedBackupToPcFolder(
+        handle,
+        name,
+        env,
+        activeSermon ? sermonToMarkdown(activeSermon) : '',
+        activeSermon?.title || ''
+      );
+      if (wrote) {
+        const tStr = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+        setLastPcBackupTime(tStr);
+        notify(`PC 폴더 [${handle.name}] 자동 백업 연결 및 즉시 백업 완료!`);
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        notify(err?.message || 'PC Chrome/Edge에서 로컬 폴더 백업을 사용할 수 있습니다.');
+      }
+    }
+  };
+
+  const handleDisconnectPcBackupFolder = async () => {
+    const { name } = sessionCredRef.current;
+    await clearBackupFolderHandle(name);
+    setPcBackupDir(null);
+    setPcBackupDirName('');
+    setPcBackupActive(false);
+    notify('PC 로컬 폴더 자동 백업 연결을 해제했습니다.');
+  };
+
   const activeExegesis = useMemo(
     () => ({ ...createDefaultExegesis(), ...(activeSermon?.exegesis || {}) }),
     [activeSermon?.exegesis]
@@ -415,7 +624,11 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     [activeSermon?.ministry]
   );
 
-  // 현재 본문에 자동 매칭되는 히브리어/헬라어 원어 칩
+  const activeSermonHighlights = useMemo(
+    () => extractHighlightsFromSermon(activeSermon),
+    [activeSermon]
+  );
+
   const matchedPassageLexicon = useMemo(() => {
     const sampleTxt =
       bibleResult?.mode === 'passage'
@@ -424,7 +637,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     return findOriginalWordsForText(sampleTxt);
   }, [bibleResult, activeSermon?.passage, activeSermon?.title, activeSermon?.bigIdea]);
 
-  // 성경 지식 은하계 데이터 (자동 매칭 또는 선택한 성좌)
   const galaxyData = useMemo(() => {
     if (galaxyClusterOverride) {
       return getGalaxyClusterById(galaxyClusterOverride, activeSermon?.passage || '');
@@ -521,7 +733,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
 
   const handleDeleteSermon = (sId) => {
     if (sermons.length <= 1) return notify('최소 1편의 설교 노트는 유지되어야 합니다.');
-    if (!window.confirm('이 설교 원고를 로컬 금고에서 영구 삭제할까요?')) return;
+    if (!window.confirm('이 설교 원고를 금고에서 영구 삭제할까요?')) return;
     const remaining = sermons.filter((s) => s.id !== sId);
     commitVaultUpdate((prev) => ({ ...prev, sermons: remaining }));
     if (selectedSermonId === sId) setSelectedSermonId(remaining[0]?.id || '');
@@ -555,12 +767,15 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     updateActiveSermon({ blocks: arr });
   };
 
-  const updateBlock = (blkId, patch) => {
-    if (!activeSermon) return;
-    updateActiveSermon({
-      blocks: (activeSermon.blocks || []).map((b) => (b.id === blkId ? { ...b, ...patch } : b))
-    });
-  };
+  const updateBlock = useCallback(
+    (blkId, patch) => {
+      if (!activeSermon) return;
+      updateActiveSermon({
+        blocks: (activeSermon.blocks || []).map((b) => (b.id === blkId ? { ...b, ...patch } : b))
+      });
+    },
+    [activeSermon, updateActiveSermon]
+  );
 
   const moveBlock = (idx, delta) => {
     if (!activeSermon) return;
@@ -578,7 +793,52 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     updateActiveSermon({ blocks: next.length ? next : [{ id: mkBlockId(), type: 'body', title: '원고', content: '' }] });
   };
 
-  // 본문/키워드 검색
+  // 4색 형광펜 적용 / 지우기 (선택 영역 드래그 후 클릭 OR 블록 전체 강조)
+  const applyHighlighterPen = (colorId) => {
+    if (!activeSermon) return;
+    const blkId = focusedBlockId;
+    const el = blkId ? blockTextareaRefs.current[blkId] : null;
+    const blk = (activeSermon.blocks || []).find((b) => b.id === blkId);
+
+    if (!el || !blk) {
+      return notify('먼저 원고 블록 안에서 강조할 문장을 드래그해 선택해 주세요.');
+    }
+
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? 0;
+    const raw = String(blk.content || '');
+
+    if (end <= start) {
+      // 텍스트를 선택하지 않은 상태면 블록 전체 요점 핀 토글
+      if (colorId === 'clear') {
+        updateBlock(blk.id, { content: stripHighlightMarkup(raw), pinnedHighlight: '' });
+        notify('이 블록의 형광펜 표시를 모두 지웠습니다.');
+      } else {
+        const nextPin = blk.pinnedHighlight === colorId ? '' : colorId;
+        updateBlock(blk.id, { pinnedHighlight: nextPin });
+        const pal = HIGHLIGHT_PALETTE.find((p) => p.id === colorId);
+        notify(nextPin ? `블록 전체에 [${pal?.label}] 형광펜 강조를 적용했습니다.` : '블록 강조를 해제했습니다.');
+      }
+      return;
+    }
+
+    const selected = raw.slice(start, end);
+    const cleanedSel = stripHighlightMarkup(selected);
+    const replacement = colorId === 'clear' ? cleanedSel : `[[${colorId}|${cleanedSel}]]`;
+    const nextContent = raw.slice(0, start) + replacement + raw.slice(end);
+    updateBlock(blk.id, { content: nextContent });
+
+    const pal = HIGHLIGHT_PALETTE.find((p) => p.id === colorId);
+    notify(colorId === 'clear' ? '선택 영역의 형광펜을 지웠습니다.' : `[${pal?.label}] 형광펜으로 하이라이트했습니다.`);
+
+    requestAnimationFrame(() => {
+      try {
+        el.focus();
+        el.setSelectionRange(start, start + replacement.length);
+      } catch (_) {}
+    });
+  };
+
   const handleLookupBible = (e) => {
     e?.preventDefault?.();
     const q = bibleInput.trim();
@@ -598,19 +858,14 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     }
   };
 
-  // 다역본 병렬 텍스트 포맷터 (개역개정 + 쉬운성경 + 영어성경)
   const formatParallelVersesText = (pObj, singleVerse = null) => {
     if (!pObj || pObj.mode !== 'passage') return '';
     const list = singleVerse ? [singleVerse] : pObj.verses;
     const lines = [singleVerse ? singleVerse.refLabel : pObj.refLabel];
     list.forEach((v) => {
       lines.push(`${v.num} ${v.text}`);
-      if (showEasyKo) {
-        lines.push(`  [쉬운성경] ${toEasyKoreanVerse(v.refLabel, v.text)}`);
-      }
-      if (showEnglish && enPassageData?.versesByNum?.[v.num]) {
-        lines.push(`  [${enPassageData.translation}] ${enPassageData.versesByNum[v.num]}`);
-      }
+      if (showEasyKo) lines.push(`  [쉬운성경] ${toEasyKoreanVerse(v.refLabel, v.text)}`);
+      if (showEnglish && enPassageData?.versesByNum?.[v.num]) lines.push(`  [${enPassageData.translation}] ${enPassageData.versesByNum[v.num]}`);
     });
     return lines.join('\n');
   };
@@ -621,8 +876,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     const content = formatParallelVersesText(bibleResult, singleVerse);
     addBlock('scripture', title, content);
     if (!activeSermon.passage) updateActiveSermon({ passage: bibleResult.refLabel });
-    const tagList = ['개역개정', showEasyKo && '쉬운성경', showEnglish && (enPassageData?.translation || '영어')].filter(Boolean).join('+');
-    notify(`[${title}] (${tagList}) 본문을 원고에 삽입했습니다.`);
+    notify(`[${title}] 본문을 원고에 삽입했습니다.`);
   };
 
   const handleInsertVerseByVerse = () => {
@@ -636,7 +890,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     notify(`[${bibleResult.refLabel}] 절별 강해 블록 ${generated.length / 2}개 구절 자동 분해 완료`);
   };
 
-  // 원어 발음 듣기
   const speakOriginalWord = (w) => {
     if (!w || typeof window === 'undefined' || !window.speechSynthesis) return;
     try {
@@ -648,13 +901,12 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     } catch (_) {}
   };
 
-  // 예배 자막 전체 덱 연동 & 개별 블록 송출 & 큐 사인 전송
   const handleSyncFullDeckToWorshipLive = () => {
     if (!activeSermon) return;
     const res = syncSermonDeckToWorshipLive(activeSermon, vaultData?.ownerName || '');
     if (res.ok) {
-      setLastLiveSentLabel(`전체 덱 ${res.count}장 연동됨`);
-      notify(`[예배 자막 연동] "${activeSermon.title}" (${res.count}슬라이드) 예배 순서표 동기화 완료`);
+      setLastLiveSentLabel(`자막 ${res.count}장 연동됨`);
+      notify(`[예배 자막 연동] "${activeSermon.title}" (${res.count}슬라이드) 동기화 완료`);
     } else {
       notify('송출할 본문·대지·선포 말씀 블록을 먼저 작성해 주세요.');
     }
@@ -664,9 +916,9 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     (blk, nextBlk = null) => {
       if (!blk || !activeSermon) return;
       if (blk.type === 'cue') {
-        const cueTxt = String(blk.content || '').trim();
+        const cueTxt = stripHighlightMarkup(blk.content || '').trim();
         sendStageCueToWorship(cueTxt);
-        setLastLiveSentLabel(`큐 사인: ${cueTxt.slice(0, 18)}`);
+        setLastLiveSentLabel(`큐: ${cueTxt.slice(0, 14)}`);
         notify(`[방송실 큐 전송] ${cueTxt}`);
         return;
       }
@@ -712,20 +964,20 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     if (!newPassChange || newPassChange.length < 4) return notify('새 암호는 4자 이상 입력해 주세요.');
     if (newPassChange !== confirmPassChange) return notify('새 암호 확인이 일치하지 않습니다.');
     try {
-      await saveEncryptedLocalVault(name, newPassChange, vaultData);
+      await saveEncryptedVault(accountKey || name, name, newPassChange, vaultData, { syncCloud: true });
       sessionCredRef.current = { name, pass: newPassChange };
       setCurPassChange('');
       setNewPassChange('');
       setConfirmPassChange('');
-      notify('개인 암호가 변경되고 전체 금고가 새 키로 재암호화되었습니다.');
+      notify('개인 암호가 변경되고 로컬+클라우드 전체 금고가 새 키로 재암호화되었습니다.');
     } catch (_) {
       notify('암호 변경 중 오류가 발생했습니다.');
     }
   };
 
-  const handleDownloadEncryptedBackup = () => {
+  const handleDownloadEncryptedBackup = async () => {
     const { name } = sessionCredRef.current;
-    const env = exportEncryptedVaultEnvelope(name);
+    const env = await exportEncryptedVaultEnvelopeAsync(name);
     if (!env) return notify('백업할 암호화 데이터가 없습니다.');
     const blob = new Blob([JSON.stringify(env, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -744,10 +996,10 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       const env = JSON.parse(txt);
       const { name, pass } = sessionCredRef.current;
       const opened = await decryptVaultEnvelope(name, pass, env);
-      await saveEncryptedLocalVault(name, pass, opened.payload);
+      await saveEncryptedVault(accountKey || name, name, pass, opened.payload, { syncCloud: true });
       setVaultData(opened.payload);
       setSelectedSermonId(opened.payload?.sermons?.[0]?.id || '');
-      notify('암호화 백업 파일 복원 완료');
+      notify('암호화 백업 파일 복원 및 동기화 완료');
     } catch (err) {
       notify(err?.message || '현재 로그인한 이름·암호와 일치하는 백업 파일이 아닙니다.');
     }
@@ -776,7 +1028,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     }
   };
 
-  // 강단 모드 단락 포커스 + 자동 자막 연동
   const pulpitBlocksMemo = useMemo(() => {
     return (activeSermon?.blocks || []).filter((b) =>
       pulpitDisplayMode === 'outline'
@@ -866,38 +1117,49 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   };
 
   // =====================================================================
-  // A. 최초 진입 보안 잠금 게이트
+  // A. 최초 진입 보안 잠금 게이트 (모바일 iOS Safari 완벽 대응 · 클라우드 금고 자동 감지)
   // =====================================================================
   if (!unlocked) {
+    const statusBadge = vaultAvail.checking
+      ? { label: '금고 확인중...', cls: 'border-white/20 text-zinc-400' }
+      : vaultAvail.hasCloud && vaultAvail.hasLocal
+      ? { label: 'LOCAL + CLOUD', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' }
+      : vaultAvail.hasCloud
+      ? { label: 'CLOUD SYNC', cls: 'border-sky-500/40 bg-sky-500/10 text-sky-400' }
+      : vaultAvail.hasLocal
+      ? { label: 'EXISTING VAULT', cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500' }
+      : { label: 'NEW VAULT', cls: 'border-amber-500/40 bg-amber-500/10 text-amber-500' };
+
     return (
       <div className={`h-[100dvh] w-full flex flex-col overflow-hidden font-sans antialiased ${ui.root}`}>
         <style>{`
           @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
           @import url('https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css');
+          input::-ms-reveal, input::-ms-clear { display: none; }
           @media (max-width: 767px) { input, textarea, select { font-size: 16px; } }
         `}</style>
 
-        <header className={`shrink-0 h-12 px-3 sm:px-4 border-b flex items-center justify-between ${ui.chrome} ${ui.border}`}>
-          <div className="flex items-center gap-2">
+        <header className={`shrink-0 h-12 px-3 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+          <div className="flex items-center gap-2 min-w-0">
             {typeof setIsSidebarOpen === 'function' && (
-              <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`}>
+              <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
                 <Menu className="w-4 h-4" />
               </button>
             )}
             {onBack && (
-              <button type="button" onClick={onBack} className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.btn}`}>
+              <button type="button" onClick={onBack} className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap ${ui.btn}`}>
                 <ArrowLeft className="w-3.5 h-3.5" /> 돌아가기
               </button>
             )}
-            <span className={`text-[11px] font-mono font-bold tracking-widest uppercase ${ui.textMuted}`}>
-              PASTOR PRIVATE SERMON VAULT
+            <span className={`text-[11px] font-mono font-bold tracking-widest uppercase truncate whitespace-nowrap ${ui.textMuted}`}>
+              SERMON VAULT
             </span>
           </div>
 
           <button
             type="button"
             onClick={() => setThemePref((p) => (p === 'system' ? 'dark' : p === 'dark' ? 'light' : 'system'))}
-            className={`h-8 px-2.5 rounded-lg border text-[10.5px] font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${ui.btn}`}
+            className={`h-8 px-2.5 rounded-lg border text-[10.5px] font-mono font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer whitespace-nowrap ${ui.btn}`}
           >
             {isDark ? <Moon className="w-3.5 h-3.5 text-[#D4A853]" /> : <Sun className="w-3.5 h-3.5 text-amber-600" />}
             <span>{themePref === 'system' ? 'AUTO' : themePref === 'dark' ? 'DARK' : 'LIGHT'}</span>
@@ -905,33 +1167,35 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         </header>
 
         <main className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center p-4 sm:p-6">
-          <div className="w-full max-w-[420px] space-y-6">
+          <div className="w-full max-w-[420px] space-y-5">
             <div className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 text-[10.5px] font-mono font-bold tracking-widest uppercase text-[#D4A853]">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold tracking-widest uppercase text-[#D4A853]">
                 <Shield className="w-3.5 h-3.5" />
-                <span>ZERO-CLOUD · AES-256 LOCAL ENCRYPTION</span>
+                <span>E2EE AES-256 · PC · MOBILE · TABLET SYNC</span>
               </div>
               <h1 className="text-[24px] font-black tracking-tight leading-tight">
                 목회자 개인 설교 서재
               </h1>
-              <p className={`text-[13px] leading-relaxed break-keep ${ui.textMuted}`}>
-                설교 원고는 외부 서버로 전송되거나 타인과 공유되지 않으며, 오직 이 기기의 암호화 금고에만 저장됩니다.
+              <p className={`text-[12.5px] leading-relaxed break-keep ${ui.textMuted}`}>
+                기기에서 AES-256으로 암호화된 원고만 동일 계정의 PC·모바일·태블릿 간 동기화됩니다. 안전한 영구 보관을 위해 PC 로컬 폴더 백업 사용을 권장합니다.
               </p>
             </div>
 
             <form onSubmit={handleUnlockOrCreate} className={`p-5 sm:p-6 rounded-xl border space-y-4 ${ui.chrome} ${ui.borderStrong}`}>
-              <div className="flex items-center justify-between pb-2.5 border-b border-dashed border-current/10">
-                <span className="text-[12px] font-bold">
-                  {existingForName ? '등록된 개인 금고 잠금 해제' : '새 개인 설교 금고 개설'}
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-dashed border-current/10">
+                <span className="text-[12px] font-bold truncate">
+                  {vaultAvail.exists ? '등록된 개인 금고 잠금 해제' : '새 개인 설교 금고 개설'}
                 </span>
-                <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                  existingForName
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500'
-                    : 'border-amber-500/40 bg-amber-500/10 text-amber-500'
-                }`}>
-                  {existingForName ? 'EXISTING VAULT' : 'NEW VAULT'}
+                <span className={`text-[9.5px] font-mono font-bold px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${statusBadge.cls}`}>
+                  {statusBadge.label}
                 </span>
               </div>
+
+              {vaultAvail.hasCloud && !vaultAvail.hasLocal && (
+                <div className="px-3 py-2 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-400 text-[11.5px] leading-relaxed">
+                  다른 기기(PC 등)에서 생성된 동일 계정 금고가 감지되었습니다. 기존 개인 암호를 입력하시면 그대로 이어서 열립니다.
+                </div>
+              )}
 
               <label className="block space-y-1.5">
                 <span className={`text-[11px] font-bold block ${ui.textMuted}`}>로그인 이름 (소유자 식별)</span>
@@ -946,7 +1210,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               </label>
 
               <label className="block space-y-1.5">
-                <span className={`text-[11px] font-bold block ${ui.textMuted}`}>개인 암호 (로컬 복호화 키)</span>
+                <span className={`text-[11px] font-bold block ${ui.textMuted}`}>개인 암호 (종단간 복호화 키)</span>
                 <div className="relative">
                   <input
                     type={showPass ? 'text' : 'password'}
@@ -967,7 +1231,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 </div>
               </label>
 
-              {!existingForName && loginName.trim().length > 0 && (
+              {!vaultAvail.exists && !vaultAvail.checking && loginName.trim().length > 0 && (
                 <label className="block space-y-1.5">
                   <span className={`text-[11px] font-bold block ${ui.textMuted}`}>개인 암호 확인</span>
                   <input
@@ -993,11 +1257,17 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 className={`w-full h-10 rounded-lg border text-[13px] font-black inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 ${ui.accentBtn}`}
               >
                 <Lock className="w-4 h-4" />
-                <span>{authLoading ? '암호화 검증 중...' : existingForName ? '이름 · 암호 인증 후 서재 열기' : '개인 암호화 금고 생성 및 시작'}</span>
+                <span>
+                  {authLoading
+                    ? '암호화 금고 검증 중...'
+                    : vaultAvail.exists
+                    ? '암호 인증 후 설교 서재 열기'
+                    : '개인 암호화 금고 생성 및 시작'}
+                </span>
               </button>
 
               <p className={`text-[11px] leading-relaxed ${ui.textFaint}`}>
-                서버에 암호가 저장되지 않으므로 암호 분실 시 복구가 불가능합니다. 중요 원고는 서재 내 [금고 · 보안]에서 암호화 백업(.hspvault)을 보관하세요.
+                서버에는 암호화된 데이터만 동기화되며 암호 평문은 절대 저장되지 않습니다. PC에서 [로컬 폴더 자동 백업]을 연결해 두시면 더욱 안전합니다.
               </p>
             </form>
           </div>
@@ -1007,7 +1277,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   }
 
   // =====================================================================
-  // B. 강단 선포 전용 화면 (PULPIT MODE v3.0 — 예배 자막 자동 연동 + 방송실 퀵 큐 사인)
+  // B. 강단 선포 전용 화면 (PULPIT MODE v4.0 — 형광펜 하이라이트 + 자막 자동 연동)
   // =====================================================================
   if (activeView === 'pulpit' && activeSermon) {
     const targetSec = Math.max(5, Number(activeSermon.targetMinutes) || 30) * 60;
@@ -1063,114 +1333,69 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               <ArrowLeft className="w-3.5 h-3.5" /> 편집으로
             </button>
             <div className="inline-flex rounded-lg border border-current/15 overflow-hidden text-[10.5px] font-bold">
-              <button
-                type="button"
-                onClick={() => { setPulpitDisplayMode('manuscript'); setPulpitFocusIdx(0); }}
-                className={`h-7 px-2.5 cursor-pointer whitespace-nowrap ${pulpitDisplayMode === 'manuscript' ? 'bg-[#D4A853] text-black font-black' : ''}`}
-              >
-                전체 원고
-              </button>
-              <button
-                type="button"
-                onClick={() => { setPulpitDisplayMode('outline'); setPulpitFocusIdx(0); }}
-                className={`h-7 px-2.5 cursor-pointer whitespace-nowrap ${pulpitDisplayMode === 'outline' ? 'bg-[#D4A853] text-black font-black' : ''}`}
-              >
-                핵심 대지 요약
-              </button>
+              <button type="button" onClick={() => { setPulpitDisplayMode('manuscript'); setPulpitFocusIdx(0); }} className={`h-7 px-2.5 cursor-pointer whitespace-nowrap ${pulpitDisplayMode === 'manuscript' ? 'bg-[#D4A853] text-black font-black' : ''}`}>전체 원고</button>
+              <button type="button" onClick={() => { setPulpitDisplayMode('outline'); setPulpitFocusIdx(0); }} className={`h-7 px-2.5 cursor-pointer whitespace-nowrap ${pulpitDisplayMode === 'outline' ? 'bg-[#D4A853] text-black font-black' : ''}`}>핵심 대지</button>
             </div>
             <button
               type="button"
               onClick={() => {
                 setPulpitAutoLiveSync((v) => !v);
-                notify(!pulpitAutoLiveSync ? '강단 자막 자동 연동 ON: 단락 이동 시 본문·대지·선포 말씀이 예배 자막으로 자동 송출됩니다.' : '강단 자막 자동 연동 OFF');
+                notify(!pulpitAutoLiveSync ? '강단 자막 자동 연동 ON' : '강단 자막 자동 연동 OFF');
               }}
               className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                 pulpitAutoLiveSync ? 'bg-emerald-500 border-emerald-400 text-black' : 'border-current/20'
               }`}
             >
               <Radio className="w-3 h-3" />
-              <span>자막 자동 연동 {pulpitAutoLiveSync ? 'ON' : 'OFF'}</span>
+              <span>자막 연동 {pulpitAutoLiveSync ? 'ON' : 'OFF'}</span>
             </button>
           </div>
 
           <div className="flex items-center gap-2">
             <div className={`px-3 py-1 rounded-lg border font-mono text-[18px] sm:text-[22px] font-black tabular-nums leading-none ${
-              isOvertime
-                ? 'bg-rose-600 border-rose-500 text-white animate-pulse'
-                : remainSec <= 180
-                ? 'bg-amber-500/20 border-amber-500 text-amber-400'
-                : 'border-current/15'
+              isOvertime ? 'bg-rose-600 border-rose-500 text-white animate-pulse' : remainSec <= 180 ? 'bg-amber-500/20 border-amber-500 text-amber-400' : 'border-current/15'
             }`}>
               {formatTimerClock(remainSec)}
               {isOvertime && <span className="text-[10px] ml-1.5">OVER</span>}
             </div>
-            <button
-              type="button"
-              onClick={() => setPulpitRunning((v) => !v)}
-              className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                pulpitRunning ? 'bg-amber-500 text-black' : 'bg-emerald-500 text-black'
-              }`}
-            >
+            <button type="button" onClick={() => setPulpitRunning((v) => !v)} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${pulpitRunning ? 'bg-amber-500 text-black' : 'bg-emerald-500 text-black'}`}>
               {pulpitRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-              <span>{pulpitRunning ? '일시정지' : '타이머 시작'}</span>
+              <span>{pulpitRunning ? '일시정지' : '시작'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => { setPulpitRunning(false); setPulpitElapsedSec(0); }}
-              className="h-8 w-8 rounded-lg border border-current/15 flex items-center justify-center cursor-pointer"
-              title="타이머 초기화"
-            >
+            <button type="button" onClick={() => { setPulpitRunning(false); setPulpitElapsedSec(0); }} className="h-8 w-8 rounded-lg border border-current/15 flex items-center justify-center cursor-pointer" title="초기화">
               <RotateCcw className="w-3.5 h-3.5" />
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className={`hidden xl:inline-block text-[10.5px] font-mono mr-1 ${pulpitPalette.muted}`}>
-              {clockNow} · {paceLabel}
-            </span>
+            <span className={`hidden xl:inline-block text-[10.5px] font-mono mr-1 ${pulpitPalette.muted}`}>{clockNow} · {paceLabel}</span>
             <button type="button" onClick={() => updateSettings({ pulpitFontSize: Math.max(18, settings.pulpitFontSize - 2) })} className="h-7 px-2 rounded border border-current/15 text-[11px] font-mono font-bold cursor-pointer">A-</button>
             <span className="text-[10.5px] font-mono font-bold w-6 text-center">{settings.pulpitFontSize}</span>
             <button type="button" onClick={() => updateSettings({ pulpitFontSize: Math.min(36, settings.pulpitFontSize + 2) })} className="h-7 px-2 rounded border border-current/15 text-[11px] font-mono font-bold cursor-pointer">A+</button>
-
-            <button
-              type="button"
-              onClick={() => updateSettings({ pulpitFont: settings.pulpitFont === 'serif' ? 'sans' : 'serif' })}
-              className="h-7 px-2 rounded border border-current/15 text-[10.5px] font-bold cursor-pointer whitespace-nowrap"
-            >
+            <button type="button" onClick={() => updateSettings({ pulpitFont: settings.pulpitFont === 'serif' ? 'sans' : 'serif' })} className="h-7 px-2 rounded border border-current/15 text-[10.5px] font-bold cursor-pointer whitespace-nowrap">
               {settings.pulpitFont === 'serif' ? '명조체' : '고딕체'}
             </button>
-
             <div className="inline-flex rounded border border-current/15 overflow-hidden text-[10px] font-bold">
               {[{ id: 'dark', l: '다크' }, { id: 'sepia', l: '세피아' }, { id: 'light', l: '화이트' }].map((pt) => (
-                <button
-                  key={pt.id}
-                  type="button"
-                  onClick={() => updateSettings({ pulpitTheme: pt.id })}
-                  className={`h-7 px-2 cursor-pointer ${settings.pulpitTheme === pt.id ? 'bg-[#D4A853] text-black font-black' : ''}`}
-                >
-                  {pt.l}
-                </button>
+                <button key={pt.id} type="button" onClick={() => updateSettings({ pulpitTheme: pt.id })} className={`h-7 px-2 cursor-pointer ${settings.pulpitTheme === pt.id ? 'bg-[#D4A853] text-black font-black' : ''}`}>{pt.l}</button>
               ))}
             </div>
-
             <button type="button" onClick={() => window.print()} className="h-7 px-2 rounded border border-current/15 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap">
               <Printer className="w-3.5 h-3.5" /> 인쇄
             </button>
-
             <button
               type="button"
               onClick={() => {
                 if (!document.fullscreenElement) pulpitWrapRef.current?.requestFullscreen?.().catch(() => {});
                 else document.exitFullscreen?.().catch(() => {});
               }}
-              className="h-7 px-2 rounded border border-current/15 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              className="h-7 px-2 rounded border border-current/15 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
               {pulpitFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
             </button>
           </div>
         </header>
 
-        {/* 방송실 · 찬양팀 실시간 퀵 큐 사인 스트립 */}
         <div className={`no-print shrink-0 border-b px-3 sm:px-5 py-1.5 flex items-center gap-1.5 overflow-x-auto no-sb text-[10.5px] ${pulpitPalette.chrome}`}>
           <span className={`font-mono font-bold uppercase tracking-wider shrink-0 mr-1 ${pulpitPalette.muted}`}>BOOTH CUE:</span>
           {[
@@ -1182,12 +1407,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             { label: '결단 찬양', text: `강단 큐: 결단 찬양(${activeMinistry.responseSong || '찬양팀'}) 준비`, mode: '' },
             { label: '호출 해제', text: '', mode: '' }
           ].map((qc) => (
-            <button
-              key={qc.label}
-              type="button"
-              onClick={() => handleSendQuickCue(qc.text, qc.mode)}
-              className="h-6 px-2.5 rounded border border-current/15 hover:bg-[#D4A853]/20 font-bold whitespace-nowrap shrink-0 cursor-pointer"
-            >
+            <button key={qc.label} type="button" onClick={() => handleSendQuickCue(qc.text, qc.mode)} className="h-6 px-2.5 rounded border border-current/15 hover:bg-[#D4A853]/20 font-bold whitespace-nowrap shrink-0 cursor-pointer">
               {qc.label}
             </button>
           ))}
@@ -1213,7 +1433,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     pulpitFocusIdx === pb.idx ? 'bg-[#D4A853]/20 text-[#D4A853] font-bold' : `${pulpitPalette.muted} hover:opacity-100`
                   }`}
                 >
-                  <div className="truncate">{pb.title || pb.content}</div>
+                  <div className="truncate">{stripHighlightMarkup(pb.title || pb.content)}</div>
                 </button>
               ))}
               {activeMinistry.responseSong && (
@@ -1233,12 +1453,8 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     {activeSermon.series} · {activeSermon.preachDate} · {activeSermon.serviceType}
                   </div>
                 )}
-                <h1 className="text-[30px] sm:text-[38px] font-black leading-tight break-keep">
-                  {activeSermon.title}
-                </h1>
-                {activeSermon.passage && (
-                  <div className="text-[18px] font-bold text-[#D4A853]">{activeSermon.passage}</div>
-                )}
+                <h1 className="text-[30px] sm:text-[38px] font-black leading-tight break-keep">{activeSermon.title}</h1>
+                {activeSermon.passage && <div className="text-[18px] font-bold text-[#D4A853]">{activeSermon.passage}</div>}
                 {activeSermon.bigIdea && (
                   <div className="mt-3 pl-4 border-l-[3px] border-[#D4A853] text-[17px] font-semibold opacity-90 break-keep">
                     {activeSermon.bigIdea}
@@ -1249,11 +1465,13 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               {pulpitBlocksMemo.map((blk, idx) => {
                 const isFocused = pulpitFocusIdx === idx;
                 const canPush = ['point', 'scripture', 'proclamation', 'application', 'prayer', 'cue'].includes(blk.type);
+                const pinPal = blk.pinnedHighlight ? HIGHLIGHT_PALETTE.find((p) => p.id === blk.pinnedHighlight) : null;
                 return (
                   <div
                     id={`pulpit_blk_${idx}`}
                     key={blk.id}
                     onClick={() => selectPulpitBlock(idx)}
+                    style={pinPal ? { boxShadow: `inset 4px 0 0 ${pinPal.dot}` } : undefined}
                     className={`pulpit-block relative rounded-xl px-5 py-4 transition-all cursor-pointer border ${
                       isFocused ? pulpitPalette.focusBg : 'border-transparent opacity-80 hover:opacity-100'
                     }`}
@@ -1261,10 +1479,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     {canPush && (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleBroadcastBlock(blk, pulpitBlocksMemo[idx + 1] || null);
-                        }}
+                        onClick={(e) => { e.stopPropagation(); handleBroadcastBlock(blk, pulpitBlocksMemo[idx + 1] || null); }}
                         className="no-print absolute top-3 right-3 h-6 px-2 rounded border border-current/20 hover:bg-[#D4A853] hover:text-black text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
                       >
                         <Send className="w-2.5 h-2.5" />
@@ -1274,31 +1489,27 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
 
                     {blk.type === 'cue' ? (
                       <div className="text-[15px] font-mono font-black text-rose-500 tracking-wide pr-20">
-                        {blk.content}
+                        {stripHighlightMarkup(blk.content)}
                       </div>
                     ) : blk.type === 'point' ? (
                       <div className="space-y-1 pr-20">
-                        <div className="text-[11px] font-mono font-bold tracking-widest uppercase text-[#D4A853]">
-                          {blk.title}
-                        </div>
+                        <div className="text-[11px] font-mono font-bold tracking-widest uppercase text-[#D4A853]">{blk.title}</div>
                         <div style={{ fontSize: `${settings.pulpitFontSize + 4}px`, lineHeight: 1.35 }} className="font-black break-keep">
-                          {blk.content}
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
                         </div>
                       </div>
                     ) : blk.type === 'proclamation' ? (
                       <div className="pl-4 border-l-[3px] border-indigo-500 space-y-1.5 pr-20">
-                        <div className="text-[11px] font-mono font-bold uppercase tracking-widest text-indigo-400">
-                          {blk.title || '선포 말씀 · 회중 합독'}
-                        </div>
+                        <div className="text-[11px] font-mono font-bold uppercase tracking-widest text-indigo-400">{blk.title || '선포 말씀 · 회중 합독'}</div>
                         <p style={{ fontSize: `${settings.pulpitFontSize + 2}px`, lineHeight: 1.5 }} className="font-black whitespace-pre-line break-keep">
-                          {blk.content}
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
                         </p>
                       </div>
                     ) : blk.type === 'scripture' ? (
                       <div className="pl-4 border-l-[3px] border-sky-500 space-y-1.5 pr-20">
                         <div className="text-[12px] font-mono font-bold uppercase text-sky-400">{blk.title || 'SCRIPTURE'}</div>
                         <p style={{ fontSize: `${settings.pulpitFontSize - 1}px`, lineHeight: settings.pulpitLineHeight }} className="whitespace-pre-line break-keep font-semibold">
-                          {blk.content}
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
                         </p>
                       </div>
                     ) : (
@@ -1311,7 +1522,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                           </div>
                         )}
                         <p style={{ fontSize: `${settings.pulpitFontSize}px`, lineHeight: settings.pulpitLineHeight }} className="whitespace-pre-line break-keep">
-                          {blk.content}
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
                         </p>
                       </div>
                     )}
@@ -1332,7 +1543,535 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   }
 
   // =====================================================================
-  // C. 메인 워크스페이스 (EDITOR | SERIES | VAULT)
+  // C. 원고 본문 에디터 렌더러 (일반 모드 & 풀스크린 원고 집중 모드 공용)
+  // =====================================================================
+  const renderManuscriptEditorBody = (isFocusOverlay = false) => {
+    if (!activeSermon) return null;
+    const widthCls = isFocusOverlay
+      ? focusWidth === 'narrow'
+        ? 'max-w-[640px]'
+        : focusWidth === 'wide'
+        ? 'max-w-[920px]'
+        : 'max-w-[760px]'
+      : 'max-w-[740px]';
+    const editorFontCss =
+      isFocusOverlay && focusFont === 'serif'
+        ? "'MaruBuri', 'Noto Serif KR', Georgia, serif"
+        : "'Pretendard', -apple-system, sans-serif";
+
+    return (
+      <div style={{ fontFamily: editorFontCss }} className={`${widthCls} mx-auto space-y-5 pb-28`}>
+        {/* PC 사용 권고 / PC 로컬 폴더 자동 백업 권고 컴팩트 배너 */}
+        {!isFocusOverlay && !dismissPcNotice && (
+          !isDesktop ? (
+            <div className={`px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-[11.5px] ${ui.panel} ${ui.border}`}>
+              <div className="min-w-0 leading-snug">
+                <span className="font-bold text-[#D4A853]">PC 사용 권장 · </span>
+                <span className={ui.textMuted}>
+                  동일 계정 간 자동 암호화 동기화 중입니다. 장문 집필 및 안전한 영구 로컬 폴더 백업은 PC에서 진행해 주세요.
+                </span>
+              </div>
+              <button type="button" onClick={() => setDismissPcNotice(true)} className="p-1 opacity-55 hover:opacity-100 shrink-0 cursor-pointer">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : pcFolderSupported && !pcBackupActive ? (
+            <div className={`px-3.5 py-2 rounded-xl border flex items-center justify-between gap-2 text-[11.5px] ${ui.panel} ${ui.border}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                <FolderSync className="w-4 h-4 text-[#D4A853] shrink-0" />
+                <span className="truncate">
+                  <strong className="font-bold">PC 로컬 폴더 자동 백업 권장:</strong>{' '}
+                  <span className={ui.textMuted}>
+                    {pcBackupDirName ? `[${pcBackupDirName}] 폴더 권한을 다시 연결하면` : 'PC 백업 폴더를 연결하면'} 저장할 때마다 암호화 백업(.hspvault)이 자동 저장됩니다.
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button type="button" onClick={handleConnectPcBackupFolder} className={`h-7 px-2.5 rounded-md border text-[11px] font-black whitespace-nowrap cursor-pointer ${ui.accentBtn}`}>
+                  {pcBackupDirName ? '폴더 재연결' : 'PC 폴더 연결'}
+                </button>
+                <button type="button" onClick={() => setDismissPcNotice(true)} className="p-1 opacity-55 hover:opacity-100 cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ) : null
+        )}
+
+        {/* 설교 헤더 메타 */}
+        <div className={`space-y-3.5 pb-5 border-b ${ui.border}`}>
+          {!isFocusOverlay && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <select
+                value={activeSermon.serviceType || '주일 대예배'}
+                onChange={(e) => updateActiveSermon({ serviceType: e.target.value })}
+                className={`h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
+              >
+                {SERVICE_TYPE_OPTIONS.map((sv) => <option key={sv} value={sv}>{sv}</option>)}
+              </select>
+              <input
+                type="date"
+                value={activeSermon.preachDate || ''}
+                onChange={(e) => updateActiveSermon({ preachDate: e.target.value })}
+                className={`h-7 px-2 rounded-md border font-mono outline-none ${ui.input}`}
+              />
+              <select
+                value={activeSermon.status || 'drafting'}
+                onChange={(e) => updateActiveSermon({ status: e.target.value })}
+                className={`h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
+              >
+                {SERMON_STATUS_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+
+              <div className="inline-flex items-center gap-1 ml-auto font-mono text-[11px]">
+                <Clock className="w-3.5 h-3.5 text-[#D4A853]" />
+                <span className="font-bold">예상 {draftAnalysis.estLabel}</span>
+                <span className={ui.textFaint}>/ 목표</span>
+                <input
+                  type="number"
+                  min={5}
+                  max={90}
+                  value={activeSermon.targetMinutes || 30}
+                  onChange={(e) => updateActiveSermon({ targetMinutes: Number(e.target.value) })}
+                  className={`w-12 h-6 px-1 rounded border text-center font-mono outline-none ${ui.input}`}
+                />
+                <span className={ui.textFaint}>분</span>
+              </div>
+            </div>
+          )}
+
+          <input
+            type="text"
+            value={activeSermon.title || ''}
+            onChange={(e) => updateActiveSermon({ title: e.target.value })}
+            placeholder="설교 제목을 입력하세요"
+            className="w-full bg-transparent text-[26px] sm:text-[32px] font-black tracking-tight outline-none placeholder:opacity-35"
+          />
+
+          {!isFocusOverlay && (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={activeSermon.passage || ''}
+                    onChange={(e) => updateActiveSermon({ passage: e.target.value })}
+                    placeholder="성경 본문 (예: 시편 23:1-6)"
+                    className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] font-semibold outline-none ${ui.input}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = lookupBiblePassage(activeSermon.passage);
+                      if (!res) return notify('본문 형식을 확인해 주세요. (예: 시편 23:1-6)');
+                      setBibleInput(activeSermon.passage);
+                      setBibleResult(res);
+                      addBlock('scripture', res.refLabel, res.formattedText);
+                      notify(`[${res.refLabel}] 본문 블록 추가 완료`);
+                    }}
+                    className={`h-8 px-2.5 rounded-md border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}
+                  >
+                    본문 불러오기
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={activeSermon.series || ''}
+                  onChange={(e) => updateActiveSermon({ series: e.target.value })}
+                  placeholder="시리즈명 (예: 시편 강해)"
+                  className={`h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {(activeSermon.tags || []).map((tg) => (
+                  <span key={tg} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${ui.panel} ${ui.border}`}>
+                    <span>#{tg}</span>
+                    <button type="button" onClick={() => updateActiveSermon({ tags: (activeSermon.tags || []).filter((x) => x !== tg) })} className="opacity-50 hover:opacity-100 cursor-pointer">
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  value={tagDraft}
+                  onChange={(e) => setTagDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && tagDraft.trim()) {
+                      e.preventDefault();
+                      const clean = tagDraft.trim().replace(/^#/, '');
+                      if (clean && !(activeSermon.tags || []).includes(clean)) {
+                        updateActiveSermon({ tags: [...(activeSermon.tags || []), clean] });
+                      }
+                      setTagDraft('');
+                    }
+                  }}
+                  placeholder="+ 주제 태그 (Enter)"
+                  className={`h-6 w-28 px-2 rounded border border-dashed text-[11px] bg-transparent outline-none ${ui.border} ${ui.textMuted}`}
+                />
+              </div>
+            </>
+          )}
+
+          <div className="space-y-1 pt-0.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">
+                BIG IDEA · 이 설교의 핵심 한 문장
+              </span>
+              {!isFocusOverlay && String(activeSermon.bigIdea || '').trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    pushLiveSlideToWorship({
+                      id: `bi_${Date.now()}`,
+                      header: '오늘의 핵심 말씀',
+                      text: activeSermon.bigIdea.trim(),
+                      sub: `${activeSermon.title || ''}${activeSermon.passage ? ` · ${activeSermon.passage}` : ''}`
+                    }, null, activeSermon.title);
+                    notify('핵심 한 문장을 예배 자막으로 송출했습니다.');
+                  }}
+                  className="text-[10px] font-mono font-bold text-[#D4A853] hover:underline cursor-pointer"
+                >
+                  자막 송출 →
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={activeSermon.bigIdea || ''}
+              onChange={(e) => updateActiveSermon({ bigIdea: e.target.value })}
+              placeholder="회중이 예배당 문을 나서며 반드시 기억해야 할 단 한 문장..."
+              className={`w-full h-9 px-3 rounded-md border text-[16px] md:text-[13px] font-semibold outline-none ${ui.input}`}
+            />
+          </div>
+        </div>
+
+        {/* Sticky 4색 형광펜(Highlighter Pen) & 읽기 뷰 툴바 */}
+        <div className={`sticky top-0 z-20 -mx-2 px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 backdrop-blur-md ${ui.panel} ${ui.borderStrong}`}>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className={`text-[10.5px] font-bold inline-flex items-center gap-1 mr-0.5 ${ui.textMuted}`}>
+              <Highlighter className="w-3.5 h-3.5 text-[#D4A853]" /> 형광펜
+            </span>
+            {HIGHLIGHT_PALETTE.map((hp) => (
+              <button
+                key={hp.id}
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyHighlighterPen(hp.id)}
+                className={`h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${ui.btn}`}
+                title={`문장 드래그 후 클릭하여 [${hp.label}] 형광펜 칠하기 (미선택 시 블록 전체 강조)`}
+              >
+                <span style={{ backgroundColor: hp.dot }} className="w-2.5 h-2.5 rounded-full shrink-0" />
+                <span>{hp.label}</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applyHighlighterPen('clear')}
+              className={`h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.btn}`}
+              title="선택 영역 또는 블록 형광펜 지우기"
+            >
+              <Eraser className="w-3 h-3" /> 지우기
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
+            className={`h-6 px-2.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${
+              highlightPreviewAll ? ui.accentBtn : ui.btn
+            }`}
+          >
+            {highlightPreviewAll ? '편집 모드' : '형광펜 읽기 뷰'}
+          </button>
+        </div>
+
+        {/* 현재 설교에서 형광펜으로 칠한 핵심 요점 칩 요약 */}
+        {activeSermonHighlights.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className={`text-[10px] font-mono font-bold uppercase ${ui.textFaint}`}>KEY POINTS:</span>
+            {activeSermonHighlights.slice(0, 8).map((hl, idx) => {
+              const pal = HIGHLIGHT_PALETTE.find((p) => p.id === hl.color) || HIGHLIGHT_PALETTE[0];
+              return (
+                <button
+                  key={`${hl.blockId}_${idx}`}
+                  type="button"
+                  onClick={() => {
+                    setHighlightPreviewAll(false);
+                    setFocusedBlockId(hl.blockId);
+                    setTimeout(() => blockTextareaRefs.current[hl.blockId]?.focus(), 30);
+                  }}
+                  className={`max-w-[240px] truncate px-2 py-0.5 rounded-md border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${ui.panel} ${ui.border}`}
+                >
+                  <span style={{ backgroundColor: pal.dot }} className="w-2 h-2 rounded-full shrink-0" />
+                  <span className="truncate">{hl.text}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 구조화 블록 에디터 */}
+        <div className="space-y-4">
+          {(activeSermon.blocks || []).map((blk, idx) => {
+            const blkSec = estimateBlockSeconds(blk, settings.readingCpm);
+            const btMeta = BLOCK_TYPES.find((bt) => bt.id === blk.type) || BLOCK_TYPES[2];
+            const canLiveSend = ['point', 'scripture', 'proclamation', 'application', 'prayer', 'cue'].includes(blk.type);
+            const hasInlineHl = /\[\[(y|b|g|p)\|/.test(String(blk.content || ''));
+            const isEditingThis = focusedBlockId === blk.id && !highlightPreviewAll;
+            const showHighlightedRender = (highlightPreviewAll || (hasInlineHl && !isEditingThis)) && String(blk.content || '').trim().length > 0;
+            const pinPal = blk.pinnedHighlight ? HIGHLIGHT_PALETTE.find((p) => p.id === blk.pinnedHighlight) : null;
+
+            const bodyTypographyCls =
+              blk.type === 'point'
+                ? 'text-[18px] font-black tracking-tight'
+                : blk.type === 'proclamation'
+                ? 'text-[16.5px] font-extrabold text-indigo-400'
+                : blk.type === 'cue'
+                ? 'text-[13px] font-mono font-bold text-rose-500'
+                : blk.type === 'scripture'
+                ? 'text-[14.5px] font-semibold'
+                : '';
+
+            return (
+              <div
+                key={blk.id}
+                style={pinPal ? { backgroundColor: isDark ? `${pinPal.dot}14` : `${pinPal.dot}24` } : undefined}
+                className={`group relative pl-4 pr-2 py-2.5 border-b rounded-r-lg space-y-1.5 transition-colors ${ui.border}`}
+              >
+                <span
+                  style={pinPal ? { backgroundColor: pinPal.dot } : undefined}
+                  className={`absolute left-0 top-2.5 bottom-3 w-[3px] rounded-full ${pinPal ? '' : blockBarColor(blk.type)}`}
+                />
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <select
+                      value={blk.type}
+                      onChange={(e) => updateBlock(blk.id, { type: e.target.value })}
+                      className={`h-6 px-1.5 rounded border text-[10px] font-mono font-bold uppercase outline-none shrink-0 cursor-pointer ${ui.panel} ${ui.border} ${ui.textMuted}`}
+                    >
+                      {BLOCK_TYPES.map((bt) => <option key={bt.id} value={bt.id}>{bt.short} · {bt.label}</option>)}
+                    </select>
+                    <input
+                      type="text"
+                      value={blk.title || ''}
+                      onChange={(e) => updateBlock(blk.id, { title: e.target.value })}
+                      placeholder="소제목"
+                      className={`flex-1 min-w-0 bg-transparent text-[12px] font-bold outline-none ${ui.textMuted}`}
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {blkSec > 0 && (
+                      <span className={`text-[10px] font-mono mr-0.5 ${ui.textFaint}`}>~{formatShortDuration(blkSec)}</span>
+                    )}
+                    {!isFocusOverlay && canLiveSend && (
+                      <button
+                        type="button"
+                        onClick={() => handleBroadcastBlock(blk, activeSermon.blocks[idx + 1] || null)}
+                        className={`h-5 px-2 rounded border text-[9.5px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                          blk.type === 'cue' ? ui.dangerBtn : ui.btn
+                        }`}
+                      >
+                        <Send className="w-2.5 h-2.5" />
+                        <span>{blk.type === 'cue' ? '큐' : '송출'}</span>
+                      </button>
+                    )}
+                    <div className="flex items-center gap-0.5 opacity-55 group-hover:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        onClick={() => updateBlock(blk.id, { pinnedHighlight: blk.pinnedHighlight ? '' : 'y' })}
+                        className={`p-1 cursor-pointer ${blk.pinnedHighlight ? 'text-[#D4A853]' : 'hover:text-[#D4A853]'}`}
+                        title="블록 전체 핵심 요점 강조"
+                      >
+                        <Pin className="w-3 h-3" />
+                      </button>
+                      <button type="button" onClick={() => addBlock('body', '', '', idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="아래에 블록 삽입"><Plus className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => duplicateBlock(idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="복제"><Copy className="w-3 h-3" /></button>
+                      <button type="button" disabled={idx === 0} onClick={() => moveBlock(idx, -1)} className="p-1 disabled:opacity-20 cursor-pointer" title="위로"><ChevronUp className="w-3.5 h-3.5" /></button>
+                      <button type="button" disabled={idx === activeSermon.blocks.length - 1} onClick={() => moveBlock(idx, 1)} className="p-1 disabled:opacity-20 cursor-pointer" title="아래로"><ChevronDown className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => deleteBlock(blk.id)} className="p-1 hover:text-rose-400 cursor-pointer" title="삭제"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                </div>
+
+                {showHighlightedRender ? (
+                  <div
+                    onClick={() => {
+                      setHighlightPreviewAll(false);
+                      setFocusedBlockId(blk.id);
+                      setTimeout(() => blockTextareaRefs.current[blk.id]?.focus(), 25);
+                    }}
+                    style={blk.type === 'body' && isFocusOverlay ? { fontSize: `${focusFontSize}px` } : undefined}
+                    className={`w-full min-h-[36px] py-0.5 whitespace-pre-line leading-[1.8] break-keep cursor-text ${bodyTypographyCls || 'text-[15px]'}`}
+                    title="클릭하여 편집"
+                  >
+                    <HighlightedTextRenderer text={blk.content} isDark={isDark} />
+                  </div>
+                ) : (
+                  <AutoGrowTextarea
+                    inputRef={{
+                      get current() { return blockTextareaRefs.current[blk.id]; },
+                      set current(el) { blockTextareaRefs.current[blk.id] = el; }
+                    }}
+                    value={blk.content || ''}
+                    onChange={(e) => updateBlock(blk.id, { content: e.target.value })}
+                    onFocus={() => setFocusedBlockId(blk.id)}
+                    placeholder={btMeta.placeholder}
+                    minHeight={blk.type === 'point' || blk.type === 'cue' ? 30 : 48}
+                    className={`leading-[1.8] break-keep ${bodyTypographyCls || (isFocusOverlay ? '' : 'text-[15px]')}`}
+                  />
+                )}
+
+                {blk.type === 'cue' && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    {PULPIT_CUE_SNIPPETS.map((sn) => (
+                      <button key={sn} type="button" onClick={() => updateBlock(blk.id, { content: sn })} className={`px-2 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${ui.btn}`}>
+                        {sn}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* + 블록 추가 스트립 */}
+        <div className="pt-1 space-y-2">
+          <span className={`text-[10px] font-mono font-bold uppercase tracking-widest block ${ui.textFaint}`}>+ ADD SERMON BLOCK</span>
+          <div className="flex flex-wrap gap-1.5">
+            {BLOCK_TYPES.map((bt) => (
+              <button key={bt.id} type="button" onClick={() => addBlock(bt.id)} className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`}>
+                <Plus className="w-3 h-3 text-[#D4A853]" />
+                <span>{bt.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 예배 연계 · 찬양 추천 · 목장 나눔 질문지 부속 카드 */}
+        {!isFocusOverlay && (
+          <div className={`rounded-xl border overflow-hidden ${ui.panel} ${ui.border}`}>
+            <button type="button" onClick={() => setMinistryOpen((v) => !v)} className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer">
+              <div>
+                <div className="text-[12px] font-bold">예배 연계 · 찬양 추천 · 목장 나눔 질문지</div>
+                <div className={`text-[10.5px] mt-0.5 ${ui.textMuted}`}>결단 찬양, 축도 메모, 소그룹 나눔 질문 3문항을 함께 보관합니다.</div>
+              </div>
+              {ministryOpen ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+            </button>
+
+            {ministryOpen && (
+              <div className={`px-4 pb-4 pt-3 border-t space-y-3 ${ui.border}`}>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>설교 전 찬양 / 찬송</span>
+                    <input type="text" value={activeMinistry.openingHymn || ''} onChange={(e) => updateActiveSermon({ ministry: { ...activeMinistry, openingHymn: e.target.value } })} placeholder="예: 찬송가 569장" className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
+                  </label>
+                  <label className="space-y-1">
+                    <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>설교 후 결단 찬양</span>
+                    <input type="text" value={activeMinistry.responseSong || ''} onChange={(e) => updateActiveSermon({ ministry: { ...activeMinistry, responseSong: e.target.value } })} placeholder="예: 주의 은혜라" className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
+                  </label>
+                </div>
+                <label className="block space-y-1">
+                  <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>강단 축도 · 파송 안내 메모</span>
+                  <input type="text" value={activeMinistry.benedictionNote || ''} onChange={(e) => updateActiveSermon({ ministry: { ...activeMinistry, benedictionNote: e.target.value } })} placeholder="예: 축도 전 성도들과 오늘의 암송 구절 합독" className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
+                </label>
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>소그룹 · 목장 나눔 질문 (3문항)</span>
+                    <button type="button" onClick={handleCopySmallGroupSheet} className={`h-6 px-2 rounded border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+                      <Copy className="w-3 h-3" /> 나눔지 복사
+                    </button>
+                  </div>
+                  {activeMinistry.smallGroupQuestions.map((q, qIdx) => (
+                    <input
+                      key={qIdx}
+                      type="text"
+                      value={q}
+                      onChange={(e) => {
+                        const nextQs = [...activeMinistry.smallGroupQuestions];
+                        nextQs[qIdx] = e.target.value;
+                        updateActiveSermon({ ministry: { ...activeMinistry, smallGroupQuestions: nextQs } });
+                      }}
+                      placeholder={`나눔 질문 ${qIdx + 1}`}
+                      className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // =====================================================================
+  // D. 풀스크린 원고 집중 모드 (Full-Screen Distraction-Free Focus Overlay)
+  // =====================================================================
+  if (focusMode && activeSermon) {
+    return (
+      <div ref={focusWrapRef} className={`fixed inset-0 z-[320] flex flex-col overflow-hidden antialiased ${ui.canvas} ${isDark ? 'text-[#ECEEF2]' : 'text-[#15161A]'}`}>
+        <header className={`shrink-0 h-11 px-3 sm:px-5 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setFocusMode(false);
+                if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+              }}
+              className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap ${ui.btn}`}
+            >
+              <Minimize2 className="w-3.5 h-3.5" /> 집중 모드 종료
+            </button>
+            <span className={`hidden sm:inline text-[11px] font-mono truncate ${ui.textMuted}`}>
+              {activeSermon.passage || '원고 집중 집필'} · 예상 {draftAnalysis.estLabel} · {draftAnalysis.totalChars.toLocaleString()}자
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <div className={`hidden md:inline-flex rounded-md border overflow-hidden text-[10px] font-bold ${ui.border}`}>
+              {[{ id: 'narrow', l: '좁게' }, { id: 'standard', l: '표준' }, { id: 'wide', l: '넓게' }].map((w) => (
+                <button key={w.id} type="button" onClick={() => setFocusWidth(w.id)} className={`h-7 px-2 cursor-pointer ${focusWidth === w.id ? ui.btnActive : ui.textMuted}`}>{w.l}</button>
+              ))}
+            </div>
+
+            <button type="button" onClick={() => setFocusFont((f) => (f === 'serif' ? 'sans' : 'serif'))} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>
+              {focusFont === 'serif' ? '명조체' : '고딕체'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!document.fullscreenElement) focusWrapRef.current?.requestFullscreen?.().catch(() => {});
+                else document.exitFullscreen?.().catch(() => {});
+              }}
+              className={`h-7 px-2.5 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${osFullscreen ? ui.accentBtn : ui.btn}`}
+            >
+              <Maximize2 className="w-3 h-3" />
+              <span className="hidden sm:inline">{osFullscreen ? '전체화면 해제' : 'OS 전체화면'}</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-10 py-8 sm:py-10">
+          {renderManuscriptEditorBody(true)}
+        </main>
+
+        {toast && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[999] px-4 py-2 rounded-lg bg-[#14161D] border border-white/15 text-white text-[11.5px] font-bold shadow-2xl whitespace-nowrap max-w-[92vw] truncate">
+            {toast}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =====================================================================
+  // E. 메인 워크스페이스 (EDITOR | ANALYTICS | SERIES | VAULT)
   // =====================================================================
   const renderSermonListRail = () => (
     <div className="h-full flex flex-col overflow-hidden">
@@ -1342,25 +2081,14 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             SERMONS ({filteredSermons.length})
           </span>
           <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowNewMenu((v) => !v)}
-              className={`h-7 px-2.5 rounded-md border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.accentBtn}`}
-            >
+            <button type="button" onClick={() => setShowNewMenu((v) => !v)} className={`h-7 px-2.5 rounded-md border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.accentBtn}`}>
               <Plus className="w-3.5 h-3.5" /> 새 설교
             </button>
             {showNewMenu && (
               <div className={`absolute right-0 top-9 z-[120] w-64 rounded-xl border shadow-2xl p-1.5 space-y-0.5 ${ui.chrome} ${ui.borderStrong}`}>
-                <div className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>
-                  설교학 템플릿 선택
-                </div>
+                <div className={`px-2.5 py-1 text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>설교학 템플릿 선택</div>
                 {SERMON_TEMPLATES.map((tpl) => (
-                  <button
-                    key={tpl.id}
-                    type="button"
-                    onClick={() => handleCreateSermonFromTemplate(tpl)}
-                    className={`w-full px-2.5 py-2 rounded-lg text-left cursor-pointer ${ui.rowHover}`}
-                  >
+                  <button key={tpl.id} type="button" onClick={() => handleCreateSermonFromTemplate(tpl)} className={`w-full px-2.5 py-2 rounded-lg text-left cursor-pointer ${ui.rowHover}`}>
                     <div className="text-[12px] font-bold">{tpl.label}</div>
                     <div className={`text-[10px] mt-0.5 leading-snug ${ui.textMuted}`}>{tpl.desc}</div>
                   </button>
@@ -1372,21 +2100,11 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
 
         <div className="relative">
           <Search className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${ui.textFaint}`} />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="제목 · 본문 · 태그 검색"
-            className={`w-full h-8 pl-8 pr-2.5 rounded-md border text-[16px] md:text-[11.5px] outline-none ${ui.input}`}
-          />
+          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="제목 · 본문 · 태그 검색" className={`w-full h-8 pl-8 pr-2.5 rounded-md border text-[16px] md:text-[11.5px] outline-none ${ui.input}`} />
         </div>
 
         {seriesList.length > 0 && (
-          <select
-            value={seriesFilter}
-            onChange={(e) => setSeriesFilter(e.target.value)}
-            className={`w-full h-7 px-2 rounded-md border text-[11px] font-semibold outline-none ${ui.input}`}
-          >
+          <select value={seriesFilter} onChange={(e) => setSeriesFilter(e.target.value)} className={`w-full h-7 px-2 rounded-md border text-[11px] font-semibold outline-none ${ui.input}`}>
             <option value="ALL">전체 시리즈 보기</option>
             {seriesList.map((sr) => <option key={sr} value={sr}>{sr}</option>)}
           </select>
@@ -1401,34 +2119,20 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           return (
             <div
               key={s.id}
-              onClick={() => {
-                setSelectedSermonId(s.id);
-                if (!isDesktop) setMobileSubTab('editor');
-              }}
+              onClick={() => { setSelectedSermonId(s.id); if (!isDesktop) setMobileSubTab('editor'); }}
               className={`px-3 py-2.5 cursor-pointer transition-colors space-y-1 ${sel ? ui.rowActive : ui.rowHover}`}
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[12.5px] font-bold truncate">{s.title || '제목 없는 설교'}</span>
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); handleDeleteSermon(s.id); }}
-                  className="p-1 opacity-35 hover:opacity-100 hover:text-rose-400 cursor-pointer shrink-0"
-                  title="삭제"
-                >
+                <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteSermon(s.id); }} className="p-1 opacity-35 hover:opacity-100 hover:text-rose-400 cursor-pointer shrink-0" title="삭제">
                   <Trash2 className="w-3 h-3" />
                 </button>
               </div>
-              <div className={`text-[11px] truncate ${ui.textMuted}`}>
-                {s.passage || '본문 미지정'} {s.series ? `· ${s.series}` : ''}
-              </div>
+              <div className={`text-[11px] truncate ${ui.textMuted}`}>{s.passage || '본문 미지정'} {s.series ? `· ${s.series}` : ''}</div>
               <div className="flex items-center justify-between text-[10px] font-mono pt-0.5">
                 <span className={ui.textFaint}>{s.preachDate} · {brief.estLabel}</span>
                 <span className={`px-1.5 py-[1px] rounded border font-bold ${
-                  s.status === 'ready'
-                    ? 'border-emerald-500/40 text-emerald-500'
-                    : s.status === 'preached'
-                    ? 'border-sky-500/40 text-sky-400'
-                    : `${ui.border} ${ui.textMuted}`
+                  s.status === 'ready' ? 'border-emerald-500/40 text-emerald-500' : s.status === 'preached' ? 'border-sky-500/40 text-sky-400' : `${ui.border} ${ui.textMuted}`
                 }`}>
                   {stMeta.label}
                 </span>
@@ -1450,63 +2154,28 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           { id: 'exegesis', label: '주해·코치' },
           { id: 'illustrations', label: '예화' }
         ].map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            onClick={() => setAssistTab(tb.id)}
-            className={`h-7 rounded text-[10px] font-bold whitespace-nowrap cursor-pointer ${
-              assistTab === tb.id ? ui.btnActive : ui.textMuted
-            }`}
-          >
+          <button key={tb.id} type="button" onClick={() => setAssistTab(tb.id)} className={`h-7 rounded text-[10px] font-bold whitespace-nowrap cursor-pointer ${assistTab === tb.id ? ui.btnActive : ui.textMuted}`}>
             {tb.label}
           </button>
         ))}
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-        {/* (1) 다역본 성경 대조 (개역개정 · 쉬운성경 · 영어성경 WEB/KJV/BBE) + 본문 원어 칩 */}
         {assistTab === 'bible' && (
           <div className="space-y-3">
             <form onSubmit={handleLookupBible} className="space-y-2">
               <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={bibleInput}
-                  onChange={(e) => setBibleInput(e.target.value)}
-                  placeholder="구절(시편 23:1-6) 또는 단어(목자)"
-                  className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                />
-                <button type="submit" className={`h-8 px-3 rounded-md border text-[11px] font-black whitespace-nowrap shrink-0 cursor-pointer ${ui.accentBtn}`}>
-                  검색
-                </button>
+                <input type="text" value={bibleInput} onChange={(e) => setBibleInput(e.target.value)} placeholder="구절(시편 23:1-6) 또는 단어(목자)" className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
+                <button type="submit" className={`h-8 px-3 rounded-md border text-[11px] font-black whitespace-nowrap shrink-0 cursor-pointer ${ui.accentBtn}`}>검색</button>
               </div>
-
-              {/* 다역본 토글 바: 개역개정 | 쉬운성경 | 영어성경(WEB/KJV/BBE) */}
               <div className="flex items-center justify-between gap-1 flex-wrap text-[10px]">
                 <div className="flex items-center gap-1">
                   <span className={`px-2 py-0.5 rounded border font-bold ${ui.panel} ${ui.border}`}>개역개정</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowEasyKo((v) => !v)}
-                    className={`px-2 py-0.5 rounded border font-bold cursor-pointer whitespace-nowrap ${showEasyKo ? ui.btnActive : ui.btn}`}
-                  >
-                    쉬운성경
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowEnglish((v) => !v)}
-                    className={`px-2 py-0.5 rounded border font-bold cursor-pointer whitespace-nowrap ${showEnglish ? ui.btnActive : ui.btn}`}
-                  >
-                    영어성경
-                  </button>
+                  <button type="button" onClick={() => setShowEasyKo((v) => !v)} className={`px-2 py-0.5 rounded border font-bold cursor-pointer whitespace-nowrap ${showEasyKo ? ui.btnActive : ui.btn}`}>쉬운성경</button>
+                  <button type="button" onClick={() => setShowEnglish((v) => !v)} className={`px-2 py-0.5 rounded border font-bold cursor-pointer whitespace-nowrap ${showEnglish ? ui.btnActive : ui.btn}`}>영어성경</button>
                 </div>
-
                 {showEnglish && (
-                  <select
-                    value={enTranslation}
-                    onChange={(e) => setEnTranslation(e.target.value)}
-                    className={`h-5 px-1.5 rounded border text-[9.5px] font-mono font-bold outline-none ${ui.input}`}
-                  >
+                  <select value={enTranslation} onChange={(e) => setEnTranslation(e.target.value)} className={`h-5 px-1.5 rounded border text-[9.5px] font-mono font-bold outline-none ${ui.input}`}>
                     <option value="web">WEB</option>
                     <option value="kjv">KJV</option>
                     <option value="bbe">BBE(쉬운영어)</option>
@@ -1515,20 +2184,12 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               </div>
             </form>
 
-            {/* 현재 본문에 자동 감지된 히브리어/헬라어 원어 칩 (클릭 시 팝업 카드!) */}
             {matchedPassageLexicon.length > 0 && (
               <div className="space-y-1">
-                <span className={`text-[9.5px] font-mono font-bold uppercase block ${ui.textMuted}`}>
-                  본문 관련 원어 (클릭 시 팝업 카드)
-                </span>
+                <span className={`text-[9.5px] font-mono font-bold uppercase block ${ui.textMuted}`}>본문 관련 원어 (클릭 시 팝업 카드)</span>
                 <div className="flex items-center gap-1 flex-wrap">
                   {matchedPassageLexicon.slice(0, 6).map((w) => (
-                    <button
-                      key={w.code}
-                      type="button"
-                      onClick={() => setActiveLexiconCard(w)}
-                      className={`px-2 py-0.5 rounded border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
-                    >
+                    <button key={w.code} type="button" onClick={() => setActiveLexiconCard(w)} className={`px-2 py-0.5 rounded border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
                       <span className="text-[#D4A853] font-mono text-[9.5px]">{w.code}</span>
                       <span>{w.pron.split('/')[0].trim()}</span>
                     </button>
@@ -1544,70 +2205,28 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 <div className="flex items-center justify-between gap-1 flex-wrap">
                   <span className="text-[12px] font-black text-[#D4A853]">{bibleResult.refLabel}</span>
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleInsertBibleBlock(null)}
-                      className={`h-6 px-2 rounded border text-[10px] font-bold whitespace-nowrap cursor-pointer ${ui.btn}`}
-                    >
-                      + 대조 삽입
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleInsertVerseByVerse}
-                      className={`h-6 px-2 rounded border text-[10px] font-bold whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
-                    >
-                      + 절별 분해
-                    </button>
+                    <button type="button" onClick={() => handleInsertBibleBlock(null)} className={`h-6 px-2 rounded border text-[10px] font-bold whitespace-nowrap cursor-pointer ${ui.btn}`}>+ 대조 삽입</button>
+                    <button type="button" onClick={handleInsertVerseByVerse} className={`h-6 px-2 rounded border text-[10px] font-bold whitespace-nowrap cursor-pointer ${ui.accentBtn}`}>+ 절별 분해</button>
                     <button
                       type="button"
                       onClick={() => {
-                        pushLiveSlideToWorship({
-                          id: `bib_${Date.now()}`,
-                          header: bibleResult.refLabel,
-                          text: formatParallelVersesText(bibleResult, bibleResult.verses[0]),
-                          sub: activeSermon?.title || '성경 본문'
-                        }, null, `성경 본문 · ${bibleResult.refLabel}`);
+                        pushLiveSlideToWorship({ id: `bib_${Date.now()}`, header: bibleResult.refLabel, text: formatParallelVersesText(bibleResult, bibleResult.verses[0]), sub: activeSermon?.title || '성경 본문' }, null, `성경 본문 · ${bibleResult.refLabel}`);
                         notify(`[${bibleResult.refLabel}] 예배 자막 송출 완료`);
                       }}
                       className={`h-6 px-2 rounded border text-[10px] font-bold whitespace-nowrap cursor-pointer ${ui.btn}`}
-                      title="첫 구절 대조 자막 즉시 송출"
                     >
                       송출
                     </button>
                   </div>
                 </div>
-
-                {showEnglish && enLoading && (
-                  <div className={`text-[10.5px] font-mono ${ui.textMuted}`}>영어 성경({enTranslation.toUpperCase()}) 불러오는 중...</div>
-                )}
-                {showEnglish && enPassageData?.error && (
-                  <div className="text-[10.5px] text-amber-400">{enPassageData.error}</div>
-                )}
-
+                {showEnglish && enLoading && <div className={`text-[10.5px] font-mono ${ui.textMuted}`}>영어 성경 불러오는 중...</div>}
+                {showEnglish && enPassageData?.error && <div className="text-[10.5px] text-amber-400">{enPassageData.error}</div>}
                 <div className={`p-3 rounded-lg border space-y-2.5 text-[12.5px] leading-relaxed ${ui.panel} ${ui.border}`}>
                   {bibleResult.verses.map((v) => (
-                    <div
-                      key={v.num}
-                      onClick={() => handleInsertBibleBlock(v)}
-                      title="클릭하여 이 절(선택된 번역본 포함)만 원고에 삽입"
-                      className={`p-2 -mx-1.5 rounded-md cursor-pointer transition-colors space-y-1 break-keep ${ui.rowHover}`}
-                    >
-                      <div>
-                        <span className="font-mono text-[10.5px] font-bold text-[#D4A853] mr-1.5">{v.num}</span>
-                        <span className="font-medium">{v.text}</span>
-                      </div>
-                      {showEasyKo && (
-                        <div className={`pl-3 border-l-2 border-emerald-500/50 text-[11.5px] ${ui.textMuted}`}>
-                          <span className="text-[9.5px] font-mono font-bold text-emerald-500 mr-1">쉬운</span>
-                          {toEasyKoreanVerse(v.refLabel, v.text)}
-                        </div>
-                      )}
-                      {showEnglish && enPassageData?.versesByNum?.[v.num] && (
-                        <div className={`pl-3 border-l-2 border-sky-500/50 text-[11.5px] font-serif italic ${ui.textMuted}`}>
-                          <span className="text-[9.5px] font-mono not-italic font-bold text-sky-400 mr-1">{enPassageData.translation}</span>
-                          {enPassageData.versesByNum[v.num]}
-                        </div>
-                      )}
+                    <div key={v.num} onClick={() => handleInsertBibleBlock(v)} className={`p-2 -mx-1.5 rounded-md cursor-pointer transition-colors space-y-1 break-keep ${ui.rowHover}`}>
+                      <div><span className="font-mono text-[10.5px] font-bold text-[#D4A853] mr-1.5">{v.num}</span><span className="font-medium">{v.text}</span></div>
+                      {showEasyKo && <div className={`pl-3 border-l-2 border-emerald-500/50 text-[11.5px] ${ui.textMuted}`}><span className="text-[9.5px] font-mono font-bold text-emerald-500 mr-1">쉬운</span>{toEasyKoreanVerse(v.refLabel, v.text)}</div>}
+                      {showEnglish && enPassageData?.versesByNum?.[v.num] && <div className={`pl-3 border-l-2 border-sky-500/50 text-[11.5px] font-serif italic ${ui.textMuted}`}><span className="text-[9.5px] font-mono not-italic font-bold text-sky-400 mr-1">{enPassageData.translation}</span>{enPassageData.versesByNum[v.num]}</div>}
                     </div>
                   ))}
                 </div>
@@ -1625,17 +2244,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     <div key={`${mt.refLabel}_${idx}`} className={`p-2.5 rounded-lg border space-y-1 ${ui.panel} ${ui.border}`}>
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-mono font-bold text-[#D4A853]">{mt.refLabel}</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const txt = showEasyKo ? `${mt.refLabel}\n${mt.text}\n[쉬운성경] ${toEasyKoreanVerse(mt.refLabel, mt.text)}` : `${mt.refLabel}\n${mt.text}`;
-                            addBlock('scripture', mt.refLabel, txt);
-                            notify(`[${mt.refLabel}] 관주 본문을 원고에 삽입했습니다.`);
-                          }}
-                          className="text-[10.5px] font-bold hover:underline cursor-pointer text-sky-400"
-                        >
-                          + 삽입
-                        </button>
+                        <button type="button" onClick={() => { addBlock('scripture', mt.refLabel, showEasyKo ? `${mt.refLabel}\n${mt.text}\n[쉬운성경] ${toEasyKoreanVerse(mt.refLabel, mt.text)}` : `${mt.refLabel}\n${mt.text}`); notify(`[${mt.refLabel}] 관주 본문을 삽입했습니다.`); }} className="text-[10.5px] font-bold hover:underline cursor-pointer text-sky-400">+ 삽입</button>
                       </div>
                       <p className={`text-[12px] leading-relaxed break-keep ${ui.textMuted}`}>{mt.text}</p>
                     </div>
@@ -1646,56 +2255,27 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </div>
         )}
 
-        {/* (2) 원어성경 (히브리어 · 헬라어 사전 & 팝업 카드) */}
         {assistTab === 'lexicon' && (
           <div className="space-y-3">
             <div className="space-y-1.5">
               <div className="relative">
                 <Search className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${ui.textFaint}`} />
-                <input
-                  type="text"
-                  value={lexiconQuery}
-                  onChange={(e) => setLexiconQuery(e.target.value)}
-                  placeholder="원어 검색 (헤세드, 아가페, H7462, 은혜)"
-                  className={`w-full h-8 pl-8 pr-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                />
+                <input type="text" value={lexiconQuery} onChange={(e) => setLexiconQuery(e.target.value)} placeholder="원어 검색 (헤세드, 아가페, H7462)" className={`w-full h-8 pl-8 pr-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
               </div>
               <div className="grid grid-cols-3 gap-1 text-[10px]">
-                {[
-                  { id: 'all', l: '전체 원어' },
-                  { id: 'hebrew', l: '히브리어 (구약)' },
-                  { id: 'greek', l: '헬라어 (신약)' }
-                ].map((lg) => (
-                  <button
-                    key={lg.id}
-                    type="button"
-                    onClick={() => setLexiconLang(lg.id)}
-                    className={`h-6 rounded border font-bold cursor-pointer whitespace-nowrap ${lexiconLang === lg.id ? ui.btnActive : ui.btn}`}
-                  >
-                    {lg.l}
-                  </button>
+                {[{ id: 'all', l: '전체 원어' }, { id: 'hebrew', l: '히브리어 (구약)' }, { id: 'greek', l: '헬라어 (신약)' }].map((lg) => (
+                  <button key={lg.id} type="button" onClick={() => setLexiconLang(lg.id)} className={`h-6 rounded border font-bold cursor-pointer whitespace-nowrap ${lexiconLang === lg.id ? ui.btnActive : ui.btn}`}>{lg.l}</button>
                 ))}
               </div>
             </div>
-
             <div className="space-y-2">
               {searchOriginalLexicon(lexiconQuery, lexiconLang).map((w) => (
-                <div
-                  key={w.code}
-                  onClick={() => setActiveLexiconCard(w)}
-                  className={`p-2.5 rounded-lg border space-y-1 cursor-pointer transition-colors ${ui.panel} ${ui.border} ${ui.rowHover}`}
-                >
+                <div key={w.code} onClick={() => setActiveLexiconCard(w)} className={`p-2.5 rounded-lg border space-y-1 cursor-pointer transition-colors ${ui.panel} ${ui.border} ${ui.rowHover}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[15px] font-black tracking-wide" dir={w.lang === 'hebrew' ? 'rtl' : 'ltr'}>
-                      {w.original}
-                    </span>
-                    <span className="text-[9.5px] font-mono font-bold px-1.5 py-[1px] rounded border border-[#D4A853]/40 text-[#D4A853]">
-                      {w.code}
-                    </span>
+                    <span className="text-[15px] font-black tracking-wide" dir={w.lang === 'hebrew' ? 'rtl' : 'ltr'}>{w.original}</span>
+                    <span className="text-[9.5px] font-mono font-bold px-1.5 py-[1px] rounded border border-[#D4A853]/40 text-[#D4A853]">{w.code}</span>
                   </div>
-                  <div className="text-[11.5px] font-bold">
-                    {w.pron} <span className={`font-mono text-[10px] font-normal ${ui.textMuted}`}>({w.translit})</span>
-                  </div>
+                  <div className="text-[11.5px] font-bold">{w.pron} <span className={`font-mono text-[10px] font-normal ${ui.textMuted}`}>({w.translit})</span></div>
                   <p className={`text-[11px] leading-snug line-clamp-2 ${ui.textMuted}`}>{w.meaning}</p>
                 </div>
               ))}
@@ -1703,88 +2283,41 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </div>
         )}
 
-        {/* (3) 인터랙티브 성경 지식 은하계 (구속사 · 대조 예시 성경 참조) */}
         {assistTab === 'galaxy' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-[11px] font-mono font-black text-[#D4A853] inline-flex items-center gap-1">
-                <Globe className="w-3.5 h-3.5" /> {galaxyData.clusterTitle}
-              </span>
-              {galaxyClusterOverride && (
-                <button
-                  type="button"
-                  onClick={() => { setGalaxyClusterOverride(''); setSelectedGalaxyNodeIdx(0); }}
-                  className={`text-[10px] font-bold underline cursor-pointer ${ui.textMuted}`}
-                >
-                  본문 자동매칭
-                </button>
-              )}
+              <span className="text-[11px] font-mono font-black text-[#D4A853] inline-flex items-center gap-1"><Globe className="w-3.5 h-3.5" /> {galaxyData.clusterTitle}</span>
+              {galaxyClusterOverride && <button type="button" onClick={() => { setGalaxyClusterOverride(''); setSelectedGalaxyNodeIdx(0); }} className={`text-[10px] font-bold underline cursor-pointer ${ui.textMuted}`}>본문 자동매칭</button>}
             </div>
-
-            {/* 성좌 프리셋 칩 */}
             <div className="flex items-center gap-1 overflow-x-auto no-sb text-[10px]">
               {galaxyData.allClusters.map((cl) => (
-                <button
-                  key={cl.id}
-                  type="button"
-                  onClick={() => { setGalaxyClusterOverride(cl.id); setSelectedGalaxyNodeIdx(0); }}
-                  className={`h-6 px-2 rounded border font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                    galaxyData.activeClusterId === cl.id ? ui.btnActive : ui.btn
-                  }`}
-                >
-                  {cl.title.split(' ')[0]}
-                </button>
+                <button key={cl.id} type="button" onClick={() => { setGalaxyClusterOverride(cl.id); setSelectedGalaxyNodeIdx(0); }} className={`h-6 px-2 rounded border font-bold whitespace-nowrap shrink-0 cursor-pointer ${galaxyData.activeClusterId === cl.id ? ui.btnActive : ui.btn}`}>{cl.title.split(' ')[0]}</button>
               ))}
             </div>
-
-            {/* 인터랙티브 SVG 성경 지식 은하계 그래프 */}
             <div className="relative rounded-xl border border-white/10 bg-[#070910] overflow-hidden p-2">
               <svg viewBox="0 0 100 100" className="w-full h-[210px] select-none">
                 <circle cx="50" cy="50" r="36" fill="none" stroke="rgba(212,168,83,0.16)" strokeWidth="0.4" strokeDasharray="1.5 1.5" />
                 <circle cx="50" cy="50" r="21" fill="none" stroke="rgba(148,163,184,0.12)" strokeWidth="0.3" />
-
                 {galaxyData.nodes.map((nd, idx) => {
                   const sel = selectedGalaxyNodeIdx === idx;
                   const nodeCol = nd.group === 'ot' ? '#F59E0B' : '#38BDF8';
                   return (
                     <g key={nd.id} onClick={() => setSelectedGalaxyNodeIdx(idx)} className="cursor-pointer">
-                      <line
-                        x1="50"
-                        y1="50"
-                        x2={nd.x}
-                        y2={nd.y}
-                        stroke={sel ? nodeCol : 'rgba(255,255,255,0.18)'}
-                        strokeWidth={sel ? '0.9' : '0.45'}
-                      />
+                      <line x1="50" y1="50" x2={nd.x} y2={nd.y} stroke={sel ? nodeCol : 'rgba(255,255,255,0.18)'} strokeWidth={sel ? '0.9' : '0.45'} />
                       <circle cx={nd.x} cy={nd.y} r={sel ? '5.2' : '3.8'} fill={nodeCol} fillOpacity={sel ? '0.95' : '0.65'} />
-                      <text
-                        x={nd.x}
-                        y={nd.y + (nd.y < 50 ? -6.5 : 8.5)}
-                        textAnchor="middle"
-                        fill={sel ? '#FFFFFF' : '#CBD5E1'}
-                        fontSize="3.8"
-                        fontWeight={sel ? '700' : '500'}
-                      >
-                        {nd.ref}
-                      </text>
+                      <text x={nd.x} y={nd.y + (nd.y < 50 ? -6.5 : 8.5)} textAnchor="middle" fill={sel ? '#FFFFFF' : '#CBD5E1'} fontSize="3.8" fontWeight={sel ? '700' : '500'}>{nd.ref}</text>
                     </g>
                   );
                 })}
-
-                {/* 중앙 본문 태양 노드 */}
                 <circle cx="50" cy="50" r="9.5" fill="#D4A853" fillOpacity="0.22" />
                 <circle cx="50" cy="50" r="6.2" fill="#D4A853" />
-                <text x="50" y="51.2" textAnchor="middle" fill="#0A0B0E" fontSize="3.4" fontWeight="800">
-                  {String(galaxyData.centerTitle || '본문').slice(0, 8)}
-                </text>
+                <text x="50" y="51.2" textAnchor="middle" fill="#0A0B0E" fontSize="3.4" fontWeight="800">{String(galaxyData.centerTitle || '본문').slice(0, 8)}</text>
               </svg>
               <div className="flex items-center justify-between px-1.5 pt-1 text-[9.5px] font-mono text-zinc-400">
                 <span><span className="inline-block w-2 h-2 rounded-full bg-amber-400 mr-1" />구약 예표·평행</span>
                 <span><span className="inline-block w-2 h-2 rounded-full bg-sky-400 mr-1" />신약 성취·확장</span>
               </div>
             </div>
-
-            {/* 선택된 은하계 노드의 대조 예시 본문 카드 */}
             {activeGalaxyNode && (
               <div className={`p-3 rounded-lg border space-y-2 ${ui.panel} ${ui.borderStrong}`}>
                 <div className="flex items-center justify-between gap-2">
@@ -1793,45 +2326,14 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     <span className="text-[12.5px] font-black">{activeGalaxyNode.ref}</span>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const p = activeGalaxyNode.passageObj;
-                        const content = p
-                          ? `${p.refLabel} (${activeGalaxyNode.relation}: ${activeGalaxyNode.label})\n${p.verses.map((v) => `${v.num} ${v.text}`).join('\n')}`
-                          : `${activeGalaxyNode.ref} (${activeGalaxyNode.label})`;
-                        addBlock('scripture', `대조 본문 · ${activeGalaxyNode.ref}`, content);
-                        notify(`[${activeGalaxyNode.ref}] 은하계 대조 본문을 원고에 삽입했습니다.`);
-                      }}
-                      className={`h-6 px-2 rounded border text-[10px] font-bold cursor-pointer ${ui.accentBtn}`}
-                    >
-                      + 원고 삽입
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const p = activeGalaxyNode.passageObj;
-                        pushLiveSlideToWorship({
-                          id: `gal_${Date.now()}`,
-                          header: `${activeGalaxyNode.relation} · ${activeGalaxyNode.ref}`,
-                          text: p ? p.verses.slice(0, 3).map((v) => `${v.num} ${v.text}`).join('\n') : activeGalaxyNode.label,
-                          sub: activeGalaxyNode.label
-                        }, null, `은하계 대조 · ${activeGalaxyNode.ref}`);
-                        notify(`[${activeGalaxyNode.ref}] 대조 본문 자막 송출 완료`);
-                      }}
-                      className={`h-6 px-2 rounded border text-[10px] font-bold cursor-pointer ${ui.btn}`}
-                    >
-                      송출
-                    </button>
+                    <button type="button" onClick={() => { const p = activeGalaxyNode.passageObj; addBlock('scripture', `대조 본문 · ${activeGalaxyNode.ref}`, p ? `${p.refLabel} (${activeGalaxyNode.relation}: ${activeGalaxyNode.label})\n${p.verses.map((v) => `${v.num} ${v.text}`).join('\n')}` : `${activeGalaxyNode.ref} (${activeGalaxyNode.label})`); notify(`[${activeGalaxyNode.ref}] 대조 본문을 원고에 삽입했습니다.`); }} className={`h-6 px-2 rounded border text-[10px] font-bold cursor-pointer ${ui.accentBtn}`}>+ 삽입</button>
+                    <button type="button" onClick={() => { const p = activeGalaxyNode.passageObj; pushLiveSlideToWorship({ id: `gal_${Date.now()}`, header: `${activeGalaxyNode.relation} · ${activeGalaxyNode.ref}`, text: p ? p.verses.slice(0, 3).map((v) => `${v.num} ${v.text}`).join('\n') : activeGalaxyNode.label, sub: activeGalaxyNode.label }, null, `은하계 대조 · ${activeGalaxyNode.ref}`); notify(`[${activeGalaxyNode.ref}] 자막 송출 완료`); }} className={`h-6 px-2 rounded border text-[10px] font-bold cursor-pointer ${ui.btn}`}>송출</button>
                   </div>
                 </div>
                 {activeGalaxyNode.passageObj?.verses?.length > 0 && (
                   <div className={`text-[12px] leading-relaxed space-y-1.5 ${ui.textMuted}`}>
                     {activeGalaxyNode.passageObj.verses.slice(0, 4).map((v) => (
-                      <p key={v.num} className="break-keep">
-                        <span className="font-mono text-[10px] font-bold text-[#D4A853] mr-1">{v.num}</span>
-                        {v.text}
-                      </p>
+                      <p key={v.num} className="break-keep"><span className="font-mono text-[10px] font-bold text-[#D4A853] mr-1">{v.num}</span>{v.text}</p>
                     ))}
                   </div>
                 )}
@@ -1840,7 +2342,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </div>
         )}
 
-        {/* (4) 목회자 4대 주해 연구 + 로컬 설교 코치 통합 탭 */}
         {assistTab === 'exegesis' && (
           <div className="space-y-4">
             <div className={`p-3 rounded-lg border space-y-2 ${ui.panel} ${ui.border}`}>
@@ -1850,9 +2351,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               </div>
               <div className="flex items-baseline justify-between">
                 <span className="text-[22px] font-mono font-black tabular-nums">{draftAnalysis.estLabel}</span>
-                <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>
-                  목표 {activeSermon?.targetMinutes || 30}분 · {draftAnalysis.totalChars.toLocaleString()}자
-                </span>
+                <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>목표 {activeSermon?.targetMinutes || 30}분 · {draftAnalysis.totalChars.toLocaleString()}자</span>
               </div>
               <div className="h-2 rounded-full overflow-hidden flex bg-current/10">
                 <div style={{ width: `${draftAnalysis.ratios.exegesis}%` }} className="bg-sky-500 h-full" />
@@ -1865,23 +2364,11 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 <span className="text-emerald-500">적용 {draftAnalysis.ratios.apply}%</span>
               </div>
               <label className="block pt-1">
-                <span className={`text-[9.5px] font-mono flex justify-between ${ui.textMuted}`}>
-                  <span>낭독 속도 보정</span>
-                  <span>{settings.readingCpm}자/분</span>
-                </span>
-                <input
-                  type="range"
-                  min={220}
-                  max={440}
-                  step={10}
-                  value={settings.readingCpm}
-                  onChange={(e) => updateSettings({ readingCpm: Number(e.target.value) })}
-                  className="w-full accent-[#D4A853]"
-                />
+                <span className={`text-[9.5px] font-mono flex justify-between ${ui.textMuted}`}><span>낭독 속도 보정</span><span>{settings.readingCpm}자/분</span></span>
+                <input type="range" min={220} max={440} step={10} value={settings.readingCpm} onChange={(e) => updateSettings({ readingCpm: Number(e.target.value) })} className="w-full accent-[#D4A853]" />
               </label>
             </div>
 
-            {/* 4대 주해 연구 노트 */}
             <div className="space-y-2.5">
               <span className={`text-[10px] font-mono font-bold uppercase block ${ui.textMuted}`}>4-PILLAR EXEGESIS NOTES</span>
               {[
@@ -1894,37 +2381,19 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-bold">{fld.label}</span>
                     {String(activeExegesis[fld.key] || '').trim() && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addBlock(fld.targetType, fld.label.replace(/^\d+\.\s*/, ''), activeExegesis[fld.key]);
-                          notify('주해 연구 메모를 원고 블록으로 옮겼습니다.');
-                        }}
-                        className="text-[10px] font-bold text-[#D4A853] hover:underline cursor-pointer whitespace-nowrap"
-                      >
-                        원고로 →
-                      </button>
+                      <button type="button" onClick={() => { addBlock(fld.targetType, fld.label.replace(/^\d+\.\s*/, ''), activeExegesis[fld.key]); notify('주해 메모를 원고 블록으로 옮겼습니다.'); }} className="text-[10px] font-bold text-[#D4A853] hover:underline cursor-pointer whitespace-nowrap">원고로 →</button>
                     )}
                   </div>
-                  <AutoGrowTextarea
-                    value={activeExegesis[fld.key] || ''}
-                    onChange={(e) => updateActiveSermon({ exegesis: { ...activeExegesis, [fld.key]: e.target.value } })}
-                    placeholder={fld.ph}
-                    minHeight={44}
-                    className="text-[11.5px] leading-relaxed"
-                  />
+                  <AutoGrowTextarea value={activeExegesis[fld.key] || ''} onChange={(e) => updateActiveSermon({ exegesis: { ...activeExegesis, [fld.key]: e.target.value } })} placeholder={fld.ph} minHeight={44} className="text-[11.5px] leading-relaxed" />
                 </div>
               ))}
             </div>
 
-            {/* 6대 자가점검 */}
             <div className="space-y-1.5">
               <span className={`text-[10px] font-mono font-bold uppercase block ${ui.textMuted}`}>HOMILETIC CHECKLIST</span>
               {draftAnalysis.checks.map((ck) => (
                 <div key={ck.id} className={`px-2.5 py-2 rounded-lg border flex items-start gap-2 ${ui.panel} ${ui.border}`}>
-                  <span className={`w-4 h-4 mt-0.5 rounded-full flex items-center justify-center shrink-0 ${
-                    ck.ok ? 'bg-emerald-500/20 text-emerald-500' : 'bg-amber-500/20 text-amber-500'
-                  }`}>
+                  <span className={`w-4 h-4 mt-0.5 rounded-full flex items-center justify-center shrink-0 ${ck.ok ? 'bg-emerald-500/20 text-emerald-500' : 'bg-amber-500/20 text-amber-500'}`}>
                     {ck.ok ? <Check className="w-3 h-3" /> : <Sliders className="w-2.5 h-2.5" />}
                   </span>
                   <div className="min-w-0">
@@ -1937,92 +2406,40 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </div>
         )}
 
-        {/* (5) 개인 예화 · 인용구 서랍 */}
         {assistTab === 'illustrations' && (
           <div className="space-y-3">
             <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={illSearch}
-                onChange={(e) => setIllSearch(e.target.value)}
-                placeholder="예화 · 인용구 검색"
-                className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-              />
-              <button
-                type="button"
-                onClick={() => setNewIllOpen((v) => !v)}
-                className={`h-8 px-2.5 rounded-md border text-[11px] font-bold whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
-              >
-                + 저장
-              </button>
+              <input type="text" value={illSearch} onChange={(e) => setIllSearch(e.target.value)} placeholder="예화 · 인용구 검색" className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
+              <button type="button" onClick={() => setNewIllOpen((v) => !v)} className={`h-8 px-2.5 rounded-md border text-[11px] font-bold whitespace-nowrap cursor-pointer ${ui.accentBtn}`}>+ 저장</button>
             </div>
-
             <div className="flex items-center gap-1 overflow-x-auto no-sb text-[10px]">
               {['전체', '예화', '인용구', '배경지식', '목회일화'].map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setIllCatFilter(cat)}
-                  className={`h-6 px-2 rounded border font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                    illCatFilter === cat ? ui.btnActive : ui.btn
-                  }`}
-                >
-                  {cat}
-                </button>
+                <button key={cat} type="button" onClick={() => setIllCatFilter(cat)} className={`h-6 px-2 rounded border font-bold whitespace-nowrap shrink-0 cursor-pointer ${illCatFilter === cat ? ui.btnActive : ui.btn}`}>{cat}</button>
               ))}
             </div>
-
             {newIllOpen && (
               <form onSubmit={handleSaveNewIllustration} className={`p-2.5 rounded-lg border space-y-2 ${ui.panel} ${ui.borderStrong}`}>
                 <input type="text" value={newIllTitle} onChange={(e) => setNewIllTitle(e.target.value)} placeholder="예화 제목" className={`w-full h-8 px-2.5 rounded border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
                 <select value={newIllCategory} onChange={(e) => setNewIllCategory(e.target.value)} className={`w-full h-8 px-2 rounded border text-[11.5px] font-bold outline-none ${ui.input}`}>
-                  <option value="예화">예화</option>
-                  <option value="인용구">인용구</option>
-                  <option value="배경지식">배경지식</option>
-                  <option value="목회일화">목회일화</option>
+                  <option value="예화">예화</option><option value="인용구">인용구</option><option value="배경지식">배경지식</option><option value="목회일화">목회일화</option>
                 </select>
                 <textarea rows={3} value={newIllContent} onChange={(e) => setNewIllContent(e.target.value)} placeholder="개인 예화 내용을 입력하세요..." className={`w-full p-2 rounded border text-[16px] md:text-[12px] outline-none resize-none ${ui.input}`} />
-                <button type="submit" className={`w-full h-8 rounded border text-[11.5px] font-black cursor-pointer ${ui.accentBtn}`}>
-                  암호화 서랍에 추가
-                </button>
+                <button type="submit" className={`w-full h-8 rounded border text-[11.5px] font-black cursor-pointer ${ui.accentBtn}`}>암호화 서랍에 추가</button>
               </form>
             )}
-
             <div className="space-y-2">
               {illustrations
-                .filter((it) => {
-                  if (illCatFilter !== '전체' && it.category !== illCatFilter) return false;
-                  const q = illSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return it.title.toLowerCase().includes(q) || it.content.toLowerCase().includes(q);
-                })
+                .filter((it) => (illCatFilter === '전체' || it.category === illCatFilter) && (!illSearch.trim() || it.title.toLowerCase().includes(illSearch.trim().toLowerCase()) || it.content.toLowerCase().includes(illSearch.trim().toLowerCase())))
                 .map((it) => (
                   <div key={it.id} className={`p-2.5 rounded-lg border space-y-1.5 ${ui.panel} ${ui.border}`}>
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[12px] font-bold truncate">{it.title}</span>
-                      <span className={`text-[9.5px] font-mono px-1.5 py-[1px] rounded border shrink-0 ${ui.border} ${ui.textMuted}`}>
-                        {it.category}
-                      </span>
+                      <span className={`text-[9.5px] font-mono px-1.5 py-[1px] rounded border shrink-0 ${ui.border} ${ui.textMuted}`}>{it.category}</span>
                     </div>
                     <p className={`text-[11.5px] leading-relaxed line-clamp-3 break-keep ${ui.textMuted}`}>{it.content}</p>
                     <div className="flex items-center justify-between pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addBlock('illustration', it.title, it.content);
-                          notify(`[${it.title}] 예화를 원고에 삽입했습니다.`);
-                        }}
-                        className="text-[11px] font-bold text-[#D4A853] hover:underline cursor-pointer"
-                      >
-                        + 현재 설교에 삽입
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => commitVaultUpdate((prev) => ({ ...prev, illustrations: prev.illustrations.filter((x) => x.id !== it.id) }))}
-                        className="text-[10.5px] opacity-45 hover:opacity-100 hover:text-rose-400 cursor-pointer"
-                      >
-                        삭제
-                      </button>
+                      <button type="button" onClick={() => { addBlock('illustration', it.title, it.content); notify(`[${it.title}] 예화를 삽입했습니다.`); }} className="text-[11px] font-bold text-[#D4A853] hover:underline cursor-pointer">+ 현재 설교에 삽입</button>
+                      <button type="button" onClick={() => commitVaultUpdate((prev) => ({ ...prev, illustrations: prev.illustrations.filter((x) => x.id !== it.id) }))} className="text-[10.5px] opacity-45 hover:opacity-100 hover:text-rose-400 cursor-pointer">삭제</button>
                     </div>
                   </div>
                 ))}
@@ -2043,7 +2460,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         @media (max-width: 767px) { input, textarea, select { font-size: 16px; } }
       `}</style>
 
-      {/* 1. 상단 1px 헤어라인 커맨드 바 */}
+      {/* 1. 정돈된 상단 커맨드 바 */}
       <header className={`shrink-0 h-11 px-2.5 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           {typeof setIsSidebarOpen === 'function' && (
@@ -2065,19 +2482,13 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           {isDesktop && (
             <div className={`ml-2 inline-flex p-0.5 rounded-lg border text-[11px] font-bold ${ui.panel} ${ui.border}`}>
               {[
-                { id: 'editor', label: '원고 집필' },
-                { id: 'pulpit', label: '강단 선포' },
-                { id: 'series', label: '시리즈 · 일정' },
-                { id: 'vault', label: '금고 · 보안' }
+                { id: 'editor', label: '집필' },
+                { id: 'pulpit', label: '강단' },
+                { id: 'analytics', label: '설교 분석' },
+                { id: 'series', label: '일정' },
+                { id: 'vault', label: '금고·백업' }
               ].map((v) => (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setActiveView(v.id)}
-                  className={`h-6 px-2.5 rounded-md whitespace-nowrap cursor-pointer ${
-                    activeView === v.id ? ui.btnActive : ui.textMuted
-                  }`}
-                >
+                <button key={v.id} type="button" onClick={() => setActiveView(v.id)} className={`h-6 px-2.5 rounded-md whitespace-nowrap cursor-pointer ${activeView === v.id ? ui.btnActive : ui.textMuted}`}>
                   {v.label}
                 </button>
               ))}
@@ -2086,456 +2497,109 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className={`hidden xl:inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded border whitespace-nowrap ${ui.border} ${
-            saveState === 'saving' ? 'text-amber-400' : saveState === 'error' ? 'text-rose-400' : 'text-emerald-500'
-          }`}>
-            <Shield className="w-3 h-3" />
-            {saveState === 'saving' ? '저장중...' : lastLiveSentLabel || `${cryptoAlgLabel} · ${lastSavedTime || 'LOCAL'}`}
-          </span>
-
-          {/* 예배 자막·송출 전체 덱 1클릭 동기화 + 프로젝터 열기 */}
+          {/* E2EE 멀티기기 동기화 버튼 */}
           <button
             type="button"
-            onClick={handleSyncFullDeckToWorshipLive}
-            className={`h-7 px-2.5 rounded-md border text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
-            title="현재 설교의 본문·대지·선포 말씀·기도를 예배 자막 순서표에 자동 동기화합니다"
+            onClick={handleManualCloudSync}
+            disabled={syncingNow}
+            className={`h-7 px-2 rounded-md border text-[10px] font-mono font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn} ${
+              saveState === 'saving' ? 'text-amber-400' : cloudSynced ? 'text-emerald-500' : ''
+            }`}
+            title="동일 계정(PC·모바일·태블릿) 간 AES-256 암호화 동기화"
           >
-            <Monitor className="w-3.5 h-3.5" />
-            <span>자막 덱 연동</span>
+            {syncingNow ? <RefreshCw className="w-3 h-3 animate-spin" /> : cloudSynced ? <Cloud className="w-3 h-3" /> : <CloudOff className="w-3 h-3" />}
+            <span className="hidden xl:inline">
+              {saveState === 'saving' ? '저장중...' : lastLiveSentLabel || (cloudSynced ? `E2EE 동기화 · ${lastSavedTime || 'ON'}` : '로컬 저장')}
+            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => window.open(`${window.location.origin}${window.location.pathname}?worship_live=audience`, '_blank', 'noopener,noreferrer')}
-            className={`hidden lg:inline-flex h-7 px-2 rounded-md border text-[10.5px] font-bold items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`}
-            title="회중 예배 자막 송출 창 새 탭으로 열기"
-          >
-            <ExternalLink className="w-3 h-3" />
-            <span>송출창</span>
-          </button>
-
-          {isDesktop && activeView === 'editor' && (
-            <>
-              <button
-                type="button"
-                onClick={() => setZenMode((v) => !v)}
-                className={`h-7 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${zenMode ? ui.btnActive : ui.btn}`}
-                title="집중 집필 모드"
-              >
-                {zenMode ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
-                <span>집중</span>
-              </button>
-              {!zenMode && (
-                <button
-                  type="button"
-                  onClick={() => setRightAssistOpen((v) => !v)}
-                  className={`h-7 px-2 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${rightAssistOpen ? ui.btnActive : ui.btn}`}
-                >
-                  도구패널
-                </button>
-              )}
-            </>
+          {activeView === 'editor' && (
+            <button
+              type="button"
+              onClick={() => setFocusMode(true)}
+              className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`}
+              title="양쪽 패널을 닫고 풀스크린 원고 집중 모드로 전환"
+            >
+              <Maximize2 className="w-3 h-3 text-[#D4A853]" />
+              <span>집중 모드</span>
+            </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setThemePref((p) => (p === 'system' ? 'dark' : p === 'dark' ? 'light' : 'system'))}
-            className={`h-7 px-2 rounded-md border text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.btn}`}
-          >
-            {isDark ? <Moon className="w-3 h-3 text-[#D4A853]" /> : <Sun className="w-3 h-3 text-amber-600" />}
-            <span className="hidden sm:inline">{themePref === 'system' ? 'AUTO' : themePref === 'dark' ? 'DARK' : 'LIGHT'}</span>
+          {isDesktop && activeView === 'editor' && (
+            <button type="button" onClick={() => setRightAssistOpen((v) => !v)} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${rightAssistOpen ? ui.btnActive : ui.btn}`}>
+              성경·도구
+            </button>
+          )}
+
+          <button type="button" onClick={handleSyncFullDeckToWorshipLive} className={`h-7 px-2.5 rounded-md border text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`} title="예배 자막 순서표 동기화">
+            <Monitor className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">자막 연동</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => lockVaultImmediately('개인 설교 금고를 즉시 잠갔습니다.')}
-            className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.dangerBtn}`}
-          >
+          {isDesktop && (
+            <button type="button" onClick={() => window.open(`${window.location.origin}${window.location.pathname}?worship_live=audience`, '_blank', 'noopener,noreferrer')} className={`h-7 w-7 rounded-md border flex items-center justify-center cursor-pointer ${ui.btn}`} title="회중 예배 자막 송출창 열기">
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {!isDesktop && (
+            <button type="button" onClick={() => setActiveView((v) => (v === 'vault' ? 'editor' : 'vault'))} className={`h-7 w-7 rounded-md border flex items-center justify-center cursor-pointer ${activeView === 'vault' ? ui.btnActive : ui.btn}`} title="금고·보안">
+              <Shield className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button type="button" onClick={() => setThemePref((p) => (p === 'system' ? 'dark' : p === 'dark' ? 'light' : 'system'))} className={`h-7 w-7 sm:w-auto sm:px-2 rounded-md border text-[10px] font-mono font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btn}`}>
+            {isDark ? <Moon className="w-3 h-3 text-[#D4A853]" /> : <Sun className="w-3 h-3 text-amber-600" />}
+            <span className="hidden md:inline">{themePref === 'system' ? 'AUTO' : themePref === 'dark' ? 'DARK' : 'LIGHT'}</span>
+          </button>
+
+          <button type="button" onClick={() => lockVaultImmediately('개인 설교 금고를 즉시 잠갔습니다.')} className={`h-7 px-2 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.dangerBtn}`}>
             <Lock className="w-3 h-3" />
-            <span>잠금</span>
+            <span className="hidden sm:inline">잠금</span>
           </button>
         </div>
       </header>
 
       {/* 2. 메인 컨텐츠 영역 */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* VIEW 1: 원고 집필 (EDITOR) */}
-        {(activeView === 'editor' && (isDesktop || ['list', 'editor', 'assist'].includes(mobileSubTab))) && (
+        {activeView === 'editor' && (
           <>
-            {((isDesktop && !zenMode) || (!isDesktop && mobileSubTab === 'list')) && (
-              <aside className={`${isDesktop ? 'w-[252px] border-r' : 'w-full'} shrink-0 overflow-hidden ${ui.panel} ${ui.border}`}>
+            {(isDesktop || mobileSubTab === 'list') && (
+              <aside className={`${isDesktop ? 'w-[248px] border-r' : 'w-full'} shrink-0 overflow-hidden ${ui.panel} ${ui.border}`}>
                 {renderSermonListRail()}
               </aside>
             )}
 
-            {(isDesktop || mobileSubTab === 'editor') && activeSermon && (
-              <main className={`flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-8 ${ui.canvas}`}>
-                <div className="max-w-[760px] mx-auto space-y-6 pb-24">
-                  {/* 설교 헤더 메타 */}
-                  <div className={`space-y-3.5 pb-5 border-b ${ui.border}`}>
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <select
-                        value={activeSermon.serviceType || '주일 대예배'}
-                        onChange={(e) => updateActiveSermon({ serviceType: e.target.value })}
-                        className={`h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
-                      >
-                        {SERVICE_TYPE_OPTIONS.map((sv) => <option key={sv} value={sv}>{sv}</option>)}
-                      </select>
-                      <input
-                        type="date"
-                        value={activeSermon.preachDate || ''}
-                        onChange={(e) => updateActiveSermon({ preachDate: e.target.value })}
-                        className={`h-7 px-2 rounded-md border font-mono outline-none ${ui.input}`}
-                      />
-                      <select
-                        value={activeSermon.status || 'drafting'}
-                        onChange={(e) => updateActiveSermon({ status: e.target.value })}
-                        className={`h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
-                      >
-                        {SERMON_STATUS_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                      </select>
-
-                      <div className="inline-flex items-center gap-1 ml-auto font-mono text-[11px]">
-                        <Clock className="w-3.5 h-3.5 text-[#D4A853]" />
-                        <span className="font-bold">예상 {draftAnalysis.estLabel}</span>
-                        <span className={ui.textFaint}>/ 목표</span>
-                        <input
-                          type="number"
-                          min={5}
-                          max={90}
-                          value={activeSermon.targetMinutes || 30}
-                          onChange={(e) => updateActiveSermon({ targetMinutes: Number(e.target.value) })}
-                          className={`w-12 h-6 px-1 rounded border text-center font-mono outline-none ${ui.input}`}
-                        />
-                        <span className={ui.textFaint}>분</span>
-                      </div>
-                    </div>
-
-                    <input
-                      type="text"
-                      value={activeSermon.title || ''}
-                      onChange={(e) => updateActiveSermon({ title: e.target.value })}
-                      placeholder="설교 제목을 입력하세요"
-                      className="w-full bg-transparent text-[26px] sm:text-[32px] font-black tracking-tight outline-none placeholder:opacity-35"
-                    />
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          value={activeSermon.passage || ''}
-                          onChange={(e) => updateActiveSermon({ passage: e.target.value })}
-                          placeholder="성경 본문 (예: 시편 23:1-6)"
-                          className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] font-semibold outline-none ${ui.input}`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const res = lookupBiblePassage(activeSermon.passage);
-                            if (!res) return notify('본문 형식을 확인해 주세요. (예: 시편 23:1-6)');
-                            setBibleInput(activeSermon.passage);
-                            setBibleResult(res);
-                            addBlock('scripture', res.refLabel, res.formattedText);
-                            notify(`[${res.refLabel}] 본문 블록 추가 완료`);
-                          }}
-                          className={`h-8 px-2.5 rounded-md border text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}
-                        >
-                          본문 불러오기
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        value={activeSermon.series || ''}
-                        onChange={(e) => updateActiveSermon({ series: e.target.value })}
-                        placeholder="시리즈명 (예: 시편 강해)"
-                        className={`h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                      />
-                    </div>
-
-                    {/* 주제 태그 칩 */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {(activeSermon.tags || []).map((tg) => (
-                        <span key={tg} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${ui.panel} ${ui.border}`}>
-                          <span>#{tg}</span>
-                          <button
-                            type="button"
-                            onClick={() => updateActiveSermon({ tags: (activeSermon.tags || []).filter((x) => x !== tg) })}
-                            className="opacity-50 hover:opacity-100 cursor-pointer"
-                          >
-                            <X className="w-2.5 h-2.5" />
-                          </button>
-                        </span>
-                      ))}
-                      <input
-                        type="text"
-                        value={tagDraft}
-                        onChange={(e) => setTagDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && tagDraft.trim()) {
-                            e.preventDefault();
-                            const clean = tagDraft.trim().replace(/^#/, '');
-                            if (clean && !(activeSermon.tags || []).includes(clean)) {
-                              updateActiveSermon({ tags: [...(activeSermon.tags || []), clean] });
-                            }
-                            setTagDraft('');
-                          }
-                        }}
-                        placeholder="+ 주제 태그 (Enter)"
-                        className={`h-6 w-28 px-2 rounded border border-dashed text-[11px] bg-transparent outline-none ${ui.border} ${ui.textMuted}`}
-                      />
-                    </div>
-
-                    <div className="space-y-1 pt-0.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">
-                          BIG IDEA · 이 설교의 핵심 한 문장
-                        </span>
-                        {String(activeSermon.bigIdea || '').trim() && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              pushLiveSlideToWorship({
-                                id: `bi_${Date.now()}`,
-                                header: '오늘의 핵심 말씀',
-                                text: activeSermon.bigIdea.trim(),
-                                sub: `${activeSermon.title || ''}${activeSermon.passage ? ` · ${activeSermon.passage}` : ''}`
-                              }, null, activeSermon.title);
-                              notify('핵심 한 문장(Big Idea)을 예배 자막으로 송출했습니다.');
-                            }}
-                            className="text-[10px] font-mono font-bold text-[#D4A853] hover:underline cursor-pointer"
-                          >
-                            자막 송출 →
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        value={activeSermon.bigIdea || ''}
-                        onChange={(e) => updateActiveSermon({ bigIdea: e.target.value })}
-                        placeholder="회중이 예배당 문을 나서며 반드시 기억해야 할 단 한 문장..."
-                        className={`w-full h-9 px-3 rounded-md border text-[16px] md:text-[13px] font-semibold outline-none ${ui.input}`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 구조화 블록 에디터 (Auto-Grow + 블록별 예배 자막 송출 / 방송 큐 전송) */}
-                  <div className="space-y-4">
-                    {(activeSermon.blocks || []).map((blk, idx) => {
-                      const blkSec = estimateBlockSeconds(blk, settings.readingCpm);
-                      const btMeta = BLOCK_TYPES.find((bt) => bt.id === blk.type) || BLOCK_TYPES[2];
-                      const canLiveSend = ['point', 'scripture', 'proclamation', 'application', 'prayer', 'cue'].includes(blk.type);
-                      return (
-                        <div key={blk.id} className={`group relative pl-4 py-2 border-b space-y-1.5 ${ui.border}`}>
-                          <span className={`absolute left-0 top-2.5 bottom-3 w-[3px] rounded-full ${blockBarColor(blk.type)}`} />
-
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                              <select
-                                value={blk.type}
-                                onChange={(e) => updateBlock(blk.id, { type: e.target.value })}
-                                className={`h-6 px-1.5 rounded border text-[10px] font-mono font-bold uppercase outline-none shrink-0 cursor-pointer ${ui.panel} ${ui.border} ${ui.textMuted}`}
-                              >
-                                {BLOCK_TYPES.map((bt) => <option key={bt.id} value={bt.id}>{bt.short} · {bt.label}</option>)}
-                              </select>
-                              <input
-                                type="text"
-                                value={blk.title || ''}
-                                onChange={(e) => updateBlock(blk.id, { title: e.target.value })}
-                                placeholder="소제목"
-                                className={`flex-1 min-w-0 bg-transparent text-[12px] font-bold outline-none ${ui.textMuted}`}
-                              />
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              {blkSec > 0 && (
-                                <span className={`text-[10px] font-mono mr-0.5 ${ui.textFaint}`}>
-                                  ~{formatShortDuration(blkSec)}
-                                </span>
-                              )}
-                              {canLiveSend && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleBroadcastBlock(blk, activeSermon.blocks[idx + 1] || null)}
-                                  className={`h-5 px-2 rounded border text-[9.5px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                                    blk.type === 'cue' ? ui.dangerBtn : ui.btn
-                                  }`}
-                                  title={blk.type === 'cue' ? '방송실 호출 큐 사인 전송' : '이 블록을 예배 자막 화면으로 즉시 송출'}
-                                >
-                                  <Send className="w-2.5 h-2.5" />
-                                  <span>{blk.type === 'cue' ? '큐 전송' : '송출'}</span>
-                                </button>
-                              )}
-                              <div className="flex items-center gap-0.5 opacity-55 group-hover:opacity-100 transition-opacity">
-                                <button type="button" onClick={() => addBlock('body', '', '', idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="아래에 새 블록 삽입">
-                                  <Plus className="w-3.5 h-3.5" />
-                                </button>
-                                <button type="button" onClick={() => duplicateBlock(idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="블록 복제">
-                                  <Copy className="w-3 h-3" />
-                                </button>
-                                <button type="button" disabled={idx === 0} onClick={() => moveBlock(idx, -1)} className="p-1 disabled:opacity-20 cursor-pointer" title="위로">
-                                  <ChevronUp className="w-3.5 h-3.5" />
-                                </button>
-                                <button type="button" disabled={idx === activeSermon.blocks.length - 1} onClick={() => moveBlock(idx, 1)} className="p-1 disabled:opacity-20 cursor-pointer" title="아래로">
-                                  <ChevronDown className="w-3.5 h-3.5" />
-                                </button>
-                                <button type="button" onClick={() => deleteBlock(blk.id)} className="p-1 hover:text-rose-400 cursor-pointer" title="삭제">
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-
-                          <AutoGrowTextarea
-                            value={blk.content || ''}
-                            onChange={(e) => updateBlock(blk.id, { content: e.target.value })}
-                            placeholder={btMeta.placeholder}
-                            minHeight={blk.type === 'point' || blk.type === 'cue' ? 30 : 48}
-                            className={`leading-[1.75] break-keep ${
-                              blk.type === 'point'
-                                ? 'text-[18px] font-black tracking-tight'
-                                : blk.type === 'proclamation'
-                                ? 'text-[16.5px] font-extrabold text-indigo-400'
-                                : blk.type === 'cue'
-                                ? 'text-[13px] font-mono font-bold text-rose-500'
-                                : blk.type === 'scripture'
-                                ? 'text-[14.5px] font-semibold'
-                                : 'text-[15px]'
-                            }`}
-                          />
-
-                          {blk.type === 'cue' && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {PULPIT_CUE_SNIPPETS.map((sn) => (
-                                <button
-                                  key={sn}
-                                  type="button"
-                                  onClick={() => updateBlock(blk.id, { content: sn })}
-                                  className={`px-2 py-0.5 rounded border text-[10px] font-mono cursor-pointer ${ui.btn}`}
-                                >
-                                  {sn}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {/* 하단 + 블록 추가 스트립 */}
-                  <div className="pt-1 space-y-2">
-                    <span className={`text-[10px] font-mono font-bold uppercase tracking-widest block ${ui.textFaint}`}>
-                      + ADD SERMON BLOCK
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {BLOCK_TYPES.map((bt) => (
-                        <button
-                          key={bt.id}
-                          type="button"
-                          onClick={() => addBlock(bt.id)}
-                          className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`}
-                        >
-                          <Plus className="w-3 h-3 text-[#D4A853]" />
-                          <span>{bt.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* 예배 연계 · 찬양 추천 · 목장 나눔 질문지 부속 카드 */}
-                  <div className={`rounded-xl border overflow-hidden ${ui.panel} ${ui.border}`}>
-                    <button
-                      type="button"
-                      onClick={() => setMinistryOpen((v) => !v)}
-                      className="w-full px-4 py-3 flex items-center justify-between text-left cursor-pointer"
-                    >
-                      <div>
-                        <div className="text-[12px] font-bold">예배 연계 · 찬양 추천 · 목장 나눔 질문지</div>
-                        <div className={`text-[10.5px] mt-0.5 ${ui.textMuted}`}>
-                          결단 찬양, 축도 메모, 예배 후 소그룹 나눔 질문 3문항을 설교와 함께 로컬에 보관합니다.
-                        </div>
-                      </div>
-                      {ministryOpen ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
-                    </button>
-
-                    {ministryOpen && (
-                      <div className={`px-4 pb-4 pt-3 border-t space-y-3 ${ui.border}`}>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          <label className="space-y-1">
-                            <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>설교 전 찬양 / 찬송</span>
-                            <input
-                              type="text"
-                              value={activeMinistry.openingHymn || ''}
-                              onChange={(e) => updateActiveSermon({ ministry: { ...activeMinistry, openingHymn: e.target.value } })}
-                              placeholder="예: 찬송가 569장"
-                              className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                            />
-                          </label>
-                          <label className="space-y-1">
-                            <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>설교 후 결단 찬양</span>
-                            <input
-                              type="text"
-                              value={activeMinistry.responseSong || ''}
-                              onChange={(e) => updateActiveSermon({ ministry: { ...activeMinistry, responseSong: e.target.value } })}
-                              placeholder="예: 주의 은혜라"
-                              className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                            />
-                          </label>
-                        </div>
-
-                        <label className="block space-y-1">
-                          <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>강단 축도 · 파송 안내 메모</span>
-                          <input
-                            type="text"
-                            value={activeMinistry.benedictionNote || ''}
-                            onChange={(e) => updateActiveSermon({ ministry: { ...activeMinistry, benedictionNote: e.target.value } })}
-                            placeholder="예: 축도 전 성도들과 오늘의 암송 구절 합독"
-                            className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                          />
-                        </label>
-
-                        <div className="space-y-1.5 pt-1">
-                          <div className="flex items-center justify-between">
-                            <span className={`text-[10px] font-mono font-bold uppercase ${ui.textMuted}`}>소그룹 · 목장 나눔 질문 (3문항)</span>
-                            <button
-                              type="button"
-                              onClick={handleCopySmallGroupSheet}
-                              className={`h-6 px-2 rounded border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
-                            >
-                              <Copy className="w-3 h-3" /> 나눔지 복사
-                            </button>
-                          </div>
-                          {activeMinistry.smallGroupQuestions.map((q, qIdx) => (
-                            <input
-                              key={qIdx}
-                              type="text"
-                              value={q}
-                              onChange={(e) => {
-                                const nextQs = [...activeMinistry.smallGroupQuestions];
-                                nextQs[qIdx] = e.target.value;
-                                updateActiveSermon({ ministry: { ...activeMinistry, smallGroupQuestions: nextQs } });
-                              }}
-                              placeholder={`나눔 질문 ${qIdx + 1}`}
-                              className={`w-full h-8 px-2.5 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
+            {(isDesktop || mobileSubTab === 'editor') && (
+              <main className={`flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-7 ${ui.canvas}`}>
+                {renderManuscriptEditorBody(false)}
               </main>
             )}
 
-            {((isDesktop && !zenMode && rightAssistOpen) || (!isDesktop && mobileSubTab === 'assist')) && (
-              <aside className={`${isDesktop ? 'w-[348px] border-l' : 'w-full'} shrink-0 overflow-hidden ${ui.chrome} ${ui.border}`}>
+            {((isDesktop && rightAssistOpen) || (!isDesktop && mobileSubTab === 'assist')) && (
+              <aside className={`${isDesktop ? 'w-[344px] border-l' : 'w-full'} shrink-0 overflow-hidden ${ui.chrome} ${ui.border}`}>
                 {renderAssistRail()}
               </aside>
             )}
           </>
         )}
 
-        {/* VIEW 2: 시리즈 · 연간 설교 일정 */}
+        {/* 설교 심층 분석 대시보드 */}
+        {activeView === 'analytics' && (
+          <PastorSermonAnalytics
+            sermons={sermons}
+            readingCpm={settings.readingCpm}
+            isDark={isDark}
+            ui={ui}
+            onOpenSermon={(sId) => {
+              setSelectedSermonId(sId);
+              setActiveView('editor');
+              if (!isDesktop) setMobileSubTab('editor');
+            }}
+          />
+        )}
+
+        {/* 시리즈 · 연간 설교 일정 */}
         {activeView === 'series' && (
           <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-7">
             <div className="max-w-[1040px] mx-auto space-y-6 pb-16">
@@ -2544,25 +2608,18 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                   <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">SERMON CALENDAR & SERIES PLANNER</span>
                   <h2 className="text-[20px] font-black mt-0.5">설교 시리즈 · 강단 일정 아카이브</h2>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleCreateSermonFromTemplate(SERMON_TEMPLATES[0])}
-                  className={`h-8 px-3 rounded-md border text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.accentBtn}`}
-                >
+                <button type="button" onClick={() => handleCreateSermonFromTemplate(SERMON_TEMPLATES[0])} className={`h-8 px-3 rounded-md border text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.accentBtn}`}>
                   <Plus className="w-3.5 h-3.5" /> 새 강해 설교 추가
                 </button>
               </div>
 
               <div className={`grid grid-cols-2 sm:grid-cols-4 border rounded-xl divide-x divide-y sm:divide-y-0 overflow-hidden ${ui.panel} ${ui.border} ${isDark ? 'divide-white/[0.08]' : 'divide-slate-900/[0.08]'}`}>
-                {SERMON_STATUS_OPTIONS.map((st) => {
-                  const cnt = sermons.filter((s) => s.status === st.id).length;
-                  return (
-                    <div key={st.id} className="p-4">
-                      <div className={`text-[10.5px] font-mono uppercase ${ui.textMuted}`}>{st.label}</div>
-                      <div className="text-[24px] font-mono font-black mt-1">{cnt}</div>
-                    </div>
-                  );
-                })}
+                {SERMON_STATUS_OPTIONS.map((st) => (
+                  <div key={st.id} className="p-4">
+                    <div className={`text-[10.5px] font-mono uppercase ${ui.textMuted}`}>{st.label}</div>
+                    <div className="text-[24px] font-mono font-black mt-1">{sermons.filter((s) => s.status === st.id).length}</div>
+                  </div>
+                ))}
               </div>
 
               <div className={`rounded-xl border overflow-hidden ${ui.chrome} ${ui.border}`}>
@@ -2570,12 +2627,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                   <table className="w-full text-left text-[12px] border-collapse">
                     <thead>
                       <tr className={`border-b text-[10px] font-mono uppercase ${ui.panel} ${ui.border} ${ui.textMuted}`}>
-                        <th className="py-2.5 px-3">예배일</th>
-                        <th className="py-2.5 px-3">설교 제목</th>
-                        <th className="py-2.5 px-3">본문</th>
-                        <th className="py-2.5 px-3">시리즈</th>
-                        <th className="py-2.5 px-3">상태</th>
-                        <th className="py-2.5 px-3 text-right">열기</th>
+                        <th className="py-2.5 px-3">예배일</th><th className="py-2.5 px-3">설교 제목</th><th className="py-2.5 px-3">본문</th><th className="py-2.5 px-3">시리즈</th><th className="py-2.5 px-3">상태</th><th className="py-2.5 px-3 text-right">열기</th>
                       </tr>
                     </thead>
                     <tbody className={`divide-y ${isDark ? 'divide-white/[0.06]' : 'divide-slate-900/[0.06]'}`}>
@@ -2589,22 +2641,12 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                             <td className="py-2.5 px-3 font-bold">{s.title}</td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
                               <span>{s.passage || '-'}</span>
-                              {dupCount > 1 && (
-                                <span className="ml-1.5 text-[9.5px] font-mono px-1.5 py-[1px] rounded bg-amber-500/15 text-amber-500">
-                                  중복 {dupCount}회
-                                </span>
-                              )}
+                              {dupCount > 1 && <span className="ml-1.5 text-[9.5px] font-mono px-1.5 py-[1px] rounded bg-amber-500/15 text-amber-500">중복 {dupCount}회</span>}
                             </td>
                             <td className={`py-2.5 px-3 ${ui.textMuted}`}>{s.series || '-'}</td>
                             <td className="py-2.5 px-3 whitespace-nowrap font-mono text-[11px]">{stMeta.label}</td>
                             <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={() => { setSelectedSermonId(s.id); setActiveView('editor'); }}
-                                className={`h-6 px-2.5 rounded border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}
-                              >
-                                편집
-                              </button>
+                              <button type="button" onClick={() => { setSelectedSermonId(s.id); setActiveView('editor'); }} className={`h-6 px-2.5 rounded border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>편집</button>
                             </td>
                           </tr>
                         );
@@ -2617,13 +2659,13 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </main>
         )}
 
-        {/* VIEW 3: 금고 · 보안 · 암호화 백업 */}
-        {(activeView === 'vault' || (!isDesktop && mobileSubTab === 'vault')) && (
+        {/* 금고 · E2EE 멀티기기 동기화 · PC 로컬 폴더 자동 백업 관리 */}
+        {activeView === 'vault' && (
           <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-7">
-            <div className="max-w-[760px] mx-auto space-y-6 pb-20">
+            <div className="max-w-[780px] mx-auto space-y-6 pb-20">
               <div>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">ZERO-KNOWLEDGE LOCAL SECURITY</span>
-                <h2 className="text-[20px] font-black mt-0.5">개인 설교 금고 · 보안 관리</h2>
+                <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">E2EE MULTI-DEVICE SYNC & PC LOCAL BACKUP</span>
+                <h2 className="text-[20px] font-black mt-0.5">개인 설교 금고 · PC 백업 · 보안 관리</h2>
               </div>
 
               <div className={`p-4 rounded-xl border grid grid-cols-1 sm:grid-cols-3 gap-3 ${ui.panel} ${ui.border}`}>
@@ -2632,53 +2674,61 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                   <div className="text-[14px] font-mono font-black text-emerald-500 mt-1">{cryptoAlgLabel}</div>
                 </div>
                 <div>
-                  <div className={`text-[10px] font-mono uppercase ${ui.textMuted}`}>CLOUD / SHARING</div>
-                  <div className="text-[14px] font-mono font-black mt-1">0B · 완전 차단</div>
+                  <div className={`text-[10px] font-mono uppercase ${ui.textMuted}`}>SAME-ACCOUNT SYNC</div>
+                  <div className="text-[14px] font-mono font-black mt-1">{cloudSynced ? 'PC·모바일·태블릿 연결됨' : '로컬 IndexedDB 전용'}</div>
                 </div>
                 <div>
                   <div className={`text-[10px] font-mono uppercase ${ui.textMuted}`}>VAULT OWNER</div>
-                  <div className="text-[14px] font-bold mt-1">{vaultData?.ownerName} (로컬 단독)</div>
+                  <div className="text-[14px] font-bold mt-1">{vaultData?.ownerName} (동일 계정 전용)</div>
                 </div>
               </div>
 
-              <div className={`p-4 rounded-xl border space-y-3 ${ui.chrome} ${ui.border}`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-[13px] font-bold">미사용 시 자동 잠금 타이머</span>
-                  <span className="text-[11px] font-mono text-[#D4A853]">
-                    {settings.autoLockMinutes > 0 ? `${settings.autoLockMinutes}분 후 잠금` : '수동 잠금만 사용'}
-                  </span>
+              {/* PC 로컬 폴더 자동 백업 권고 및 연결 카드 */}
+              <div className={`p-5 rounded-xl border space-y-3 ${ui.chrome} ${ui.borderStrong}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-[13.5px] font-black inline-flex items-center gap-1.5">
+                      {pcBackupActive ? <FolderCheck className="w-4 h-4 text-emerald-500" /> : <FolderSync className="w-4 h-4 text-[#D4A853]" />}
+                      <span>PC 로컬 폴더 자동 백업 (영구 보관 권장)</span>
+                    </div>
+                    <p className={`text-[11.5px] leading-relaxed break-keep ${ui.textMuted}`}>
+                      모바일·태블릿은 빠른 확인과 수정용으로 사용하시고, 중요한 설교 원고의 영구 보관을 위해 PC에서 로컬 백업 폴더를 지정해 두시길 권장합니다. 저장 시마다 암호화 백업(.hspvault)과 일별 스냅샷·원고(.md)가 내 PC 폴더에 자동 저장됩니다.
+                    </p>
+                  </div>
+                  {pcBackupActive && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-500 text-[10px] font-mono font-bold whitespace-nowrap shrink-0">
+                      연결됨 · {pcBackupDirName}
+                    </span>
+                  )}
                 </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[{ m: 5, l: '5분' }, { m: 15, l: '15분 (권장)' }, { m: 30, l: '30분' }, { m: 0, l: '끄기' }].map((opt) => (
-                    <button
-                      key={opt.m}
-                      type="button"
-                      onClick={() => updateSettings({ autoLockMinutes: opt.m })}
-                      className={`h-8 rounded-md border text-[11.5px] font-bold cursor-pointer ${
-                        settings.autoLockMinutes === opt.m ? ui.btnActive : ui.btn
-                      }`}
-                    >
-                      {opt.l}
+
+                {pcFolderSupported ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button type="button" onClick={handleConnectPcBackupFolder} className={`h-9 px-3.5 rounded-lg border text-[11.5px] font-black inline-flex items-center gap-1.5 cursor-pointer ${ui.accentBtn}`}>
+                      <FolderSync className="w-4 h-4" />
+                      <span>{pcBackupActive ? `[${pcBackupDirName}] 지금 즉시 폴더 백업` : 'PC 로컬 백업 폴더 선택 및 자동 백업 켜기'}</span>
                     </button>
-                  ))}
-                </div>
+                    {pcBackupDir && (
+                      <button type="button" onClick={handleDisconnectPcBackupFolder} className={`h-9 px-3 rounded-lg border text-[11.5px] font-bold cursor-pointer ${ui.btn}`}>
+                        폴더 연결 해제
+                      </button>
+                    )}
+                    {lastPcBackupTime && <span className={`text-[10.5px] font-mono ${ui.textMuted}`}>최근 PC 폴더 백업: {lastPcBackupTime}</span>}
+                  </div>
+                ) : (
+                  <div className={`px-3 py-2 rounded-lg border text-[11.5px] ${ui.panel} ${ui.border} ${ui.textMuted}`}>
+                    현재 기기는 모바일/태블릿 또는 미지원 브라우저입니다. PC(Chrome/Edge)에서 접속하시면 로컬 폴더 자동 백업을 연결할 수 있습니다.
+                  </div>
+                )}
               </div>
 
+              {/* 수동 파일 백업 / 복원 */}
               <div className={`p-4 rounded-xl border space-y-3 ${ui.chrome} ${ui.border}`}>
-                <div className="text-[13px] font-bold">로컬 백업 및 개인 문서 저장 (외부 전송 없음)</div>
-                <p className={`text-[11.5px] leading-relaxed ${ui.textMuted}`}>
-                  PC 교체나 브라우저 정리에 대비해 암호화된 금고 파일(.hspvault)을 USB나 개인 폴더에 안전하게 보관할 수 있습니다.
-                </p>
-                <input
-                  ref={importBackupRef}
-                  type="file"
-                  accept=".hspvault,application/json"
-                  className="hidden"
-                  onChange={(e) => { handleImportEncryptedBackup(e.target.files?.[0]); e.target.value = ''; }}
-                />
+                <div className="text-[13px] font-bold">수동 백업 파일(.hspvault) 저장 · 복원 · 문서 내보내기</div>
+                <input ref={importBackupRef} type="file" accept=".hspvault,application/json" className="hidden" onChange={(e) => { handleImportEncryptedBackup(e.target.files?.[0]); e.target.value = ''; }} />
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button type="button" onClick={handleDownloadEncryptedBackup} className={`h-9 px-3 rounded-lg border text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.accentBtn}`}>
-                    <Download className="w-3.5 h-3.5" /> 암호화 백업 저장
+                  <button type="button" onClick={handleDownloadEncryptedBackup} className={`h-9 px-3 rounded-lg border text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnActive}`}>
+                    <Download className="w-3.5 h-3.5" /> 암호화 백업 다운로드
                   </button>
                   <button type="button" onClick={() => importBackupRef.current?.click()} className={`h-9 px-3 rounded-lg border text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
                     <Upload className="w-3.5 h-3.5" /> 백업 파일 복원
@@ -2689,32 +2739,40 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 </div>
               </div>
 
-              <form onSubmit={handleChangePassphrase} className={`p-4 rounded-xl border space-y-3 ${ui.chrome} ${ui.border}`}>
-                <div className="flex items-center gap-1.5 text-[13px] font-bold">
-                  <KeyRound className="w-4 h-4 text-[#D4A853]" />
-                  <span>개인 암호 변경 (전체 원고 재암호화)</span>
+              <div className={`p-4 rounded-xl border space-y-3 ${ui.chrome} ${ui.border}`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-bold">미사용 시 자동 잠금 타이머</span>
+                  <span className="text-[11px] font-mono text-[#D4A853]">{settings.autoLockMinutes > 0 ? `${settings.autoLockMinutes}분 후 잠금` : '수동 잠금만 사용'}</span>
                 </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[{ m: 5, l: '5분' }, { m: 15, l: '15분 (권장)' }, { m: 30, l: '30분' }, { m: 0, l: '끄기' }].map((opt) => (
+                    <button key={opt.m} type="button" onClick={() => updateSettings({ autoLockMinutes: opt.m })} className={`h-8 rounded-md border text-[11.5px] font-bold cursor-pointer ${settings.autoLockMinutes === opt.m ? ui.btnActive : ui.btn}`}>{opt.l}</button>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={handleChangePassphrase} className={`p-4 rounded-xl border space-y-3 ${ui.chrome} ${ui.border}`}>
+                <div className="flex items-center gap-1.5 text-[13px] font-bold"><KeyRound className="w-4 h-4 text-[#D4A853]" /><span>개인 암호 변경 (로컬+클라우드 재암호화)</span></div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <input type="password" value={curPassChange} onChange={(e) => setCurPassChange(e.target.value)} placeholder="현재 암호" className={`h-9 px-3 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
                   <input type="password" value={newPassChange} onChange={(e) => setNewPassChange(e.target.value)} placeholder="새 암호 (4자 이상)" className={`h-9 px-3 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
                   <input type="password" value={confirmPassChange} onChange={(e) => setConfirmPassChange(e.target.value)} placeholder="새 암호 확인" className={`h-9 px-3 rounded-md border text-[16px] md:text-[12px] outline-none ${ui.input}`} />
                 </div>
-                <button type="submit" className={`h-8 px-4 rounded-md border text-[11.5px] font-bold cursor-pointer ${ui.btnActive}`}>
-                  새 암호로 재암호화 저장
-                </button>
+                <button type="submit" className={`h-8 px-4 rounded-md border text-[11.5px] font-bold cursor-pointer ${ui.btnActive}`}>새 암호로 재암호화 저장</button>
               </form>
 
-              <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 border-rose-500/30 bg-rose-500/[0.04]`}>
+              <div className="p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 border-rose-500/30 bg-rose-500/[0.04]">
                 <div>
-                  <div className="text-[12.5px] font-bold text-rose-400">이 기기에서 개인 금고 영구 삭제</div>
-                  <div className={`text-[11px] mt-0.5 ${ui.textMuted}`}>삭제 전 반드시 암호화 백업(.hspvault)을 저장해 두세요.</div>
+                  <div className="text-[12.5px] font-bold text-rose-400">이 기기 및 동기화 금고 영구 삭제</div>
+                  <div className={`text-[11px] mt-0.5 ${ui.textMuted}`}>삭제 전 반드시 PC 로컬 백업(.hspvault)을 저장해 두세요.</div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!window.confirm('정말 이 기기에서 현재 개인 설교 금고를 영구 삭제하시겠습니까?')) return;
-                    deleteEncryptedLocalVault(sessionCredRef.current.name);
-                    lockVaultImmediately('로컬 개인 설교 금고가 영구 삭제되었습니다.');
+                  onClick={async () => {
+                    if (!window.confirm('정말 개인 설교 금고를 영구 삭제하시겠습니까?')) return;
+                    const includeCloud = window.confirm('동일 계정 클라우드 동기화 데이터도 함께 삭제할까요?');
+                    await deleteEncryptedVaultEverywhere(accountKey || sessionCredRef.current.name, sessionCredRef.current.name, includeCloud);
+                    lockVaultImmediately('개인 설교 금고가 삭제되었습니다.');
                   }}
                   className={`h-8 px-3 rounded-md border text-[11px] font-bold cursor-pointer ${ui.dangerBtn}`}
                 >
@@ -2726,159 +2784,63 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         )}
       </div>
 
-      {/* 3. 원어성경 상세 팝업 카드 (Modal Card — 발음 듣기 · 원고 인용 · 주해 추가 · 자막 송출) */}
+      {/* 3. 원어성경 상세 팝업 카드 */}
       {activeLexiconCard && (
-        <div
-          onClick={() => setActiveLexiconCard(null)}
-          className="fixed inset-0 z-[960] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-[460px] rounded-2xl border shadow-2xl overflow-hidden ${ui.chrome} ${ui.borderStrong}`}
-          >
+        <div onClick={() => setActiveLexiconCard(null)} className="fixed inset-0 z-[960] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[460px] rounded-2xl border shadow-2xl overflow-hidden ${ui.chrome} ${ui.borderStrong}`}>
             <div className={`px-4 py-3 border-b flex items-center justify-between ${ui.panel} ${ui.border}`}>
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-[#D4A853]/20 text-[#D4A853] font-mono text-[10.5px] font-black">
-                  {activeLexiconCard.code}
-                </span>
-                <span className={`text-[11px] font-bold ${ui.textMuted}`}>
-                  {activeLexiconCard.lang === 'hebrew' ? '구약 히브리어 원어 카드' : '신약 헬라어 원어 카드'}
-                </span>
+                <span className="px-2 py-0.5 rounded bg-[#D4A853]/20 text-[#D4A853] font-mono text-[10.5px] font-black">{activeLexiconCard.code}</span>
+                <span className={`text-[11px] font-bold ${ui.textMuted}`}>{activeLexiconCard.lang === 'hebrew' ? '구약 히브리어 원어 카드' : '신약 헬라어 원어 카드'}</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveLexiconCard(null)}
-                className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${ui.btn}`}
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <button type="button" onClick={() => setActiveLexiconCard(null)} className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${ui.btn}`}><X className="w-4 h-4" /></button>
             </div>
-
             <div className="p-5 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-[32px] font-black leading-tight" dir={activeLexiconCard.lang === 'hebrew' ? 'rtl' : 'ltr'}>
-                    {activeLexiconCard.original}
-                  </div>
-                  <div className="text-[14px] font-bold text-[#D4A853] mt-1">
-                    {activeLexiconCard.pron}{' '}
-                    <span className={`font-mono text-[12px] font-normal ${ui.textMuted}`}>
-                      ({activeLexiconCard.translit} · {activeLexiconCard.pos})
-                    </span>
-                  </div>
+                  <div className="text-[32px] font-black leading-tight" dir={activeLexiconCard.lang === 'hebrew' ? 'rtl' : 'ltr'}>{activeLexiconCard.original}</div>
+                  <div className="text-[14px] font-bold text-[#D4A853] mt-1">{activeLexiconCard.pron} <span className={`font-mono text-[12px] font-normal ${ui.textMuted}`}>({activeLexiconCard.translit} · {activeLexiconCard.pos})</span></div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => speakOriginalWord(activeLexiconCard)}
-                  className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.btn}`}
-                >
-                  <Volume2 className="w-3.5 h-3.5" /> 발음
-                </button>
+                <button type="button" onClick={() => speakOriginalWord(activeLexiconCard)} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.btn}`}><Volume2 className="w-3.5 h-3.5" /> 발음</button>
               </div>
-
               <div className={`p-3 rounded-xl border space-y-1.5 ${ui.panel} ${ui.border}`}>
                 <div className="text-[12.5px] font-black">{activeLexiconCard.meaning}</div>
-                <p className={`text-[12px] leading-relaxed break-keep ${ui.textMuted}`}>
-                  {activeLexiconCard.insight}
-                </p>
+                <p className={`text-[12px] leading-relaxed break-keep ${ui.textMuted}`}>{activeLexiconCard.insight}</p>
               </div>
-
               {activeLexiconCard.refs?.length > 0 && (
                 <div className="space-y-1.5">
-                  <span className={`text-[10px] font-mono font-bold uppercase block ${ui.textMuted}`}>관련 성경 구절 (클릭 시 본문 대조)</span>
+                  <span className={`text-[10px] font-mono font-bold uppercase block ${ui.textMuted}`}>관련 성경 구절</span>
                   <div className="flex flex-wrap gap-1.5">
                     {activeLexiconCard.refs.map((rf) => (
-                      <button
-                        key={rf}
-                        type="button"
-                        onClick={() => {
-                          const p = lookupBiblePassage(rf);
-                          if (p) {
-                            setBibleInput(rf);
-                            setBibleResult(p);
-                            setAssistTab('bible');
-                            setActiveLexiconCard(null);
-                            notify(`[${rf}] 본문을 대조 패널에 열었습니다.`);
-                          }
-                        }}
-                        className={`h-6 px-2.5 rounded border text-[11px] font-bold cursor-pointer ${ui.btn}`}
-                      >
-                        {rf}
-                      </button>
+                      <button key={rf} type="button" onClick={() => { const p = lookupBiblePassage(rf); if (p) { setBibleInput(rf); setBibleResult(p); setAssistTab('bible'); setActiveLexiconCard(null); notify(`[${rf}] 본문을 대조 패널에 열었습니다.`); } }} className={`h-6 px-2.5 rounded border text-[11px] font-bold cursor-pointer ${ui.btn}`}>{rf}</button>
                     ))}
                   </div>
                 </div>
               )}
-
               <div className="grid grid-cols-3 gap-1.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const quote = `[원어 인용 · ${activeLexiconCard.code}] ${activeLexiconCard.original} (${activeLexiconCard.pron})\n뜻: ${activeLexiconCard.meaning}\n해설: ${activeLexiconCard.insight}`;
-                    addBlock('body', `원어 주해 · ${activeLexiconCard.pron} (${activeLexiconCard.code})`, quote);
-                    setActiveLexiconCard(null);
-                    notify(`[${activeLexiconCard.pron}] 원어 카드를 설교 원고에 인용 삽입했습니다.`);
-                  }}
-                  className={`h-9 px-2 rounded-lg border text-[11px] font-black cursor-pointer ${ui.accentBtn}`}
-                >
-                  원고 인용
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const line = `${activeLexiconCard.pron}(${activeLexiconCard.original}, ${activeLexiconCard.code}): ${activeLexiconCard.meaning}`;
-                    const nextKw = activeExegesis.keywords ? `${activeExegesis.keywords}\n${line}` : line;
-                    updateActiveSermon({ exegesis: { ...activeExegesis, keywords: nextKw } });
-                    setActiveLexiconCard(null);
-                    notify('주해 연구 [핵심 원어] 노트에 추가했습니다.');
-                  }}
-                  className={`h-9 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}
-                >
-                  주해 기록
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    pushLiveSlideToWorship({
-                      id: `lex_${activeLexiconCard.code}_${Date.now()}`,
-                      header: `${activeLexiconCard.lang === 'hebrew' ? '히브리어 원어' : '헬라어 원어'} · ${activeLexiconCard.code}`,
-                      text: `${activeLexiconCard.original}\n${activeLexiconCard.pron} — ${activeLexiconCard.meaning}`,
-                      sub: activeLexiconCard.insight
-                    }, null, `원어 해설 · ${activeLexiconCard.pron}`);
-                    setActiveLexiconCard(null);
-                    notify(`[${activeLexiconCard.pron}] 원어 카드를 예배 자막으로 송출했습니다.`);
-                  }}
-                  className={`h-9 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}
-                >
-                  자막 송출
-                </button>
+                <button type="button" onClick={() => { addBlock('body', `원어 주해 · ${activeLexiconCard.pron} (${activeLexiconCard.code})`, `[원어 인용 · ${activeLexiconCard.code}] [[b|${activeLexiconCard.original} (${activeLexiconCard.pron})]]\n뜻: ${activeLexiconCard.meaning}\n해설: ${activeLexiconCard.insight}`); setActiveLexiconCard(null); notify(`[${activeLexiconCard.pron}] 원어 카드를 인용 삽입했습니다.`); }} className={`h-9 px-2 rounded-lg border text-[11px] font-black cursor-pointer ${ui.accentBtn}`}>원고 인용</button>
+                <button type="button" onClick={() => { const line = `${activeLexiconCard.pron}(${activeLexiconCard.original}, ${activeLexiconCard.code}): ${activeLexiconCard.meaning}`; updateActiveSermon({ exegesis: { ...activeExegesis, keywords: activeExegesis.keywords ? `${activeExegesis.keywords}\n${line}` : line } }); setActiveLexiconCard(null); notify('주해 연구 노트에 추가했습니다.'); }} className={`h-9 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>주해 기록</button>
+                <button type="button" onClick={() => { pushLiveSlideToWorship({ id: `lex_${activeLexiconCard.code}_${Date.now()}`, header: `${activeLexiconCard.lang === 'hebrew' ? '히브리어 원어' : '헬라어 원어'} · ${activeLexiconCard.code}`, text: `${activeLexiconCard.original}\n${activeLexiconCard.pron} — ${activeLexiconCard.meaning}`, sub: activeLexiconCard.insight }, null, `원어 해설 · ${activeLexiconCard.pron}`); setActiveLexiconCard(null); notify(`[${activeLexiconCard.pron}] 원어 카드를 자막 송출했습니다.`); }} className={`h-9 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>자막 송출</button>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* 4. 모바일 / iPhone 전용 하단 5탭 바 */}
+      {/* 4. 모바일 / 태블릿 하단 5탭 바 */}
       {!isDesktop && (
         <nav className={`shrink-0 border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 ${ui.chrome} ${ui.border}`}>
           {[
             { id: 'list', label: '목록', icon: Layers, action: () => { setActiveView('editor'); setMobileSubTab('list'); } },
             { id: 'editor', label: '집필', icon: FileText, action: () => { setActiveView('editor'); setMobileSubTab('editor'); } },
-            { id: 'assist', label: '원어·은하계', icon: BookOpen, action: () => { setActiveView('editor'); setMobileSubTab('assist'); } },
-            { id: 'pulpit', label: '강단', icon: Play, action: () => setActiveView('pulpit') },
-            { id: 'vault', label: '금고', icon: Shield, action: () => { setActiveView('vault'); setMobileSubTab('vault'); } }
+            { id: 'assist', label: '성경·원어', icon: BookOpen, action: () => { setActiveView('editor'); setMobileSubTab('assist'); } },
+            { id: 'analytics', label: '분석', icon: BarChart3, action: () => setActiveView('analytics') },
+            { id: 'pulpit', label: '강단', icon: Play, action: () => setActiveView('pulpit') }
           ].map((tb) => {
             const IC = tb.icon;
-            const isAct = (tb.id === 'vault' && activeView === 'vault') || (activeView === 'editor' && mobileSubTab === tb.id);
+            const isAct = (tb.id === 'analytics' && activeView === 'analytics') || (activeView === 'editor' && mobileSubTab === tb.id);
             return (
-              <button
-                key={tb.id}
-                type="button"
-                onClick={tb.action}
-                className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold whitespace-nowrap cursor-pointer ${
-                  isAct ? ui.btnActive : ui.textMuted
-                }`}
-              >
+              <button key={tb.id} type="button" onClick={tb.action} className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold whitespace-nowrap cursor-pointer ${isAct ? ui.btnActive : ui.textMuted}`}>
                 <IC className="w-4 h-4" />
                 <span>{tb.label}</span>
               </button>

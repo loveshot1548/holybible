@@ -155,7 +155,7 @@ export function createInitialVaultData(ownerName) {
   const today = new Date().toISOString().slice(0, 10);
   const sampleBlocks = SERMON_TEMPLATES[0].buildBlocks();
   sampleBlocks[0].content = '시편 23:1-3\n1 여호와는 나의 목자시니 내게 부족함이 없으리로다\n2 그가 나를 푸른 풀밭에 누이시며 쉴 만한 물 가로 인도하시는도다\n3 내 영혼을 소생시키시고 자기 이름을 위하여 의의 길로 인도하시는도다';
-  sampleBlocks[1].content = '분주함과 불안이 일상이 된 시대에, 다윗이 광야의 한복판에서 고백한 "내게 부족함이 없으리로다"라는 선언은 단순한 낙관이 아니라 목자 되신 주님과의 인격적 신뢰에서 흘러나온 고백입니다.';
+  sampleBlocks[1].content = '분주함과 불안이 일상이 된 시대에, 다윗이 광야의 한복판에서 고백한 [[y|"내게 부족함이 없으리로다"]]라는 선언은 단순한 낙관이 아니라 [[p|목자 되신 주님과의 인격적 신뢰]]에서 흘러나온 고백입니다.';
   sampleBlocks[2].content = '1. 목자의 임재가 곧 참된 만족의 근원입니다';
 
   return {
@@ -225,7 +225,7 @@ export function createInitialVaultData(ownerName) {
 export function estimateBlockSeconds(blk, readingCpm = 320) {
   if (!blk || blk.type === 'cue') return 0;
   const cpm = Math.max(180, Math.min(500, Number(readingCpm) || 320));
-  const txt = `${blk.title || ''} ${blk.content || ''}`.replace(/\s+/g, ' ').trim();
+  const txt = stripHighlightMarkup(`${blk.title || ''} ${blk.content || ''}`).replace(/\s+/g, ' ').trim();
   if (!txt) return 0;
   return Math.max(3, Math.round((txt.length / cpm) * 60));
 }
@@ -255,7 +255,7 @@ export function analyzeSermonDraft(sermon, readingCpm = 320) {
   let currentSection = { title: '도입 · 서론', sec: 0, idx: 0 };
 
   blocks.forEach((b, idx) => {
-    const txt = `${b.title || ''} ${b.content || ''}`.replace(/\s+/g, ' ').trim();
+    const txt = stripHighlightMarkup(`${b.title || ''} ${b.content || ''}`).replace(/\s+/g, ' ').trim();
     const len = txt.length;
     const bSec = estimateBlockSeconds(b, cpm);
 
@@ -527,17 +527,17 @@ export function sermonToMarkdown(sermon) {
 
   (sermon.blocks || []).forEach((b) => {
     if (b.type === 'point') {
-      lines.push(`## ${b.title || ''} — ${b.content || ''}`.trim());
+      lines.push(`## ${b.title || ''} — ${stripHighlightMarkup(b.content || '')}`.trim());
     } else if (b.type === 'scripture') {
       lines.push(`### ${b.title || '성경 본문'}`);
-      lines.push(...String(b.content || '').split('\n').map((l) => `> ${l}`));
+      lines.push(...stripHighlightMarkup(b.content || '').split('\n').map((l) => `> ${l}`));
     } else if (b.type === 'proclamation') {
-      lines.push(`> **${b.title || '선포 말씀'}**: ${b.content || ''}`);
+      lines.push(`> **${b.title || '선포 말씀'}**: ${highlightMarkupToMarkdown(b.content || '')}`);
     } else if (b.type === 'cue') {
       lines.push(`*${b.content || ''}*`);
     } else {
       if (b.title) lines.push(`### ${b.title}`);
-      lines.push(b.content || '');
+      lines.push(highlightMarkupToMarkdown(b.content || ''));
     }
     lines.push('');
   });
@@ -549,4 +549,79 @@ export function sermonToMarkdown(sermon) {
     lines.push('');
   }
   return lines.join('\n');
+}
+
+
+// =====================================================================
+// 4색 형광펜(Highlighter Pen) 유틸리티 (한글 IME 100% 무충돌 마크업)
+// =====================================================================
+export const HIGHLIGHT_PALETTE = [
+  { id: 'y', label: '핵심 요점', dot: '#FACC15', lightBg: 'bg-yellow-200/85 text-slate-900', darkBg: 'bg-yellow-400/30 text-yellow-100 border-b-2 border-yellow-400/80' },
+  { id: 'b', label: '성경·원어', dot: '#38BDF8', lightBg: 'bg-sky-200/85 text-slate-900', darkBg: 'bg-sky-400/25 text-sky-100 border-b-2 border-sky-400/80' },
+  { id: 'g', label: '삶의 적용', dot: '#34D399', lightBg: 'bg-emerald-200/85 text-slate-900', darkBg: 'bg-emerald-400/25 text-emerald-100 border-b-2 border-emerald-400/80' },
+  { id: 'p', label: '강단 강조', dot: '#FB7185', lightBg: 'bg-rose-200/85 text-slate-900', darkBg: 'bg-rose-400/30 text-rose-100 border-b-2 border-rose-400/80' }
+];
+
+const HL_REGEX = /\[\[(y|b|g|p)\|([\s\S]*?)\]\]/g;
+
+export function stripHighlightMarkup(text) {
+  return String(text || '').replace(HL_REGEX, '$2');
+}
+
+export function highlightMarkupToMarkdown(text) {
+  return String(text || '').replace(HL_REGEX, '**$2**');
+}
+
+export function parseHighlightSegments(text) {
+  const s = String(text || '');
+  const out = [];
+  let lastIdx = 0;
+  let m;
+  HL_REGEX.lastIndex = 0;
+  while ((m = HL_REGEX.exec(s)) !== null) {
+    if (m.index > lastIdx) {
+      out.push({ color: null, text: s.slice(lastIdx, m.index) });
+    }
+    out.push({ color: m[1], text: m[2] });
+    lastIdx = m.index + m[0].length;
+  }
+  if (lastIdx < s.length) {
+    out.push({ color: null, text: s.slice(lastIdx) });
+  }
+  return out;
+}
+
+export function extractHighlightsFromSermon(sermon) {
+  const items = [];
+  if (!sermon) return items;
+  (sermon.blocks || []).forEach((blk) => {
+    const raw = String(blk.content || '');
+    let m;
+    HL_REGEX.lastIndex = 0;
+    while ((m = HL_REGEX.exec(raw)) !== null) {
+      const clean = m[2].trim();
+      if (clean) {
+        items.push({
+          color: m[1],
+          text: clean,
+          blockId: blk.id,
+          blockTitle: blk.title || '',
+          sermonId: sermon.id,
+          sermonTitle: sermon.title || ''
+        });
+      }
+    }
+    if (blk.pinnedHighlight && stripHighlightMarkup(raw).trim()) {
+      items.push({
+        color: blk.pinnedHighlight,
+        text: stripHighlightMarkup(raw).trim().slice(0, 120),
+        blockId: blk.id,
+        blockTitle: blk.title || '강조 블록',
+        sermonId: sermon.id,
+        sermonTitle: sermon.title || '',
+        isWholeBlock: true
+      });
+    }
+  });
+  return items;
 }
