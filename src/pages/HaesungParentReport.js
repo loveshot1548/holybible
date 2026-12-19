@@ -547,7 +547,7 @@ function SmartParentPhotoGallery({ photos, layout, theme, isCardDark, onOpenLigh
   const [expandedAll, setExpandedAll] = useState(false);
   const [activeFilter, setActiveFilter] = useState('전체');
   const [slideIdx, setSlideIdx] = useState(0);
-  const touchStartX = useRef(0);
+  const touchStartPos = useRef({ x: 0, y: 0 });
 
   // 반별 / 우리 아이 자동 필터 칩 생성
   const filterTabs = useMemo(() => {
@@ -645,10 +645,15 @@ function SmartParentPhotoGallery({ photos, layout, theme, isCardDark, onOpenLigh
       {viewMode === 'carousel' && curSlide && (
         <div className="space-y-2">
           <div
-            onTouchStart={(e) => { touchStartX.current = e.touches[0]?.clientX || 0; }}
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              touchStartPos.current = { x: t?.clientX || 0, y: t?.clientY || 0 };
+            }}
             onTouchEnd={(e) => {
-              const dx = (e.changedTouches[0]?.clientX || 0) - touchStartX.current;
-              if (Math.abs(dx) > 40 && visiblePhotos.length > 1) {
+              const t = e.changedTouches[0];
+              const dx = (t?.clientX || 0) - touchStartPos.current.x;
+              const dy = (t?.clientY || 0) - touchStartPos.current.y;
+              if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.2 && visiblePhotos.length > 1) {
                 setSlideIdx((i) => (dx < 0 ? (i + 1) % visiblePhotos.length : (i - 1 + visiblePhotos.length) % visiblePhotos.length));
               }
             }}
@@ -829,6 +834,7 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
 
   const [lightboxIdx, setLightboxIdx] = useState(-1);
   const [activeVideoIdx, setActiveVideoIdx] = useState(0);
+  const lbTouchStart = useRef({ x: 0, y: 0 });
   const [replyText, setReplyText] = useState('');
   const [replySent, setReplySent] = useState(false);
 
@@ -893,13 +899,50 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
         backgroundColor: theme.pageBg,
         color: theme.textMain,
         colorScheme: isCardDark ? 'dark' : 'light',
-        WebkitTextSizeAdjust: '100%'
+        WebkitTextSizeAdjust: '100%',
+        ...(isPreview
+          ? {}
+          : {
+              position: 'fixed',
+              inset: 0,
+              width: '100%',
+              height: '100dvh',
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: 'pan-y',
+              overscrollBehaviorY: 'contain',
+              zIndex: 50
+            })
       }}
-      className={`w-full max-w-full overflow-x-hidden ${isPreview ? '' : 'min-h-[100dvh]'} font-sans antialiased`}
+      className={`w-full max-w-full ${isPreview ? 'overflow-x-hidden' : 'hpr-standalone-scroll'} font-sans antialiased`}
     >
-      <style>{`@import url('https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap'); .no-sb::-webkit-scrollbar{display:none;} .no-sb{-ms-overflow-style:none;scrollbar-width:none;}`}</style>
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap');
+        .no-sb::-webkit-scrollbar{display:none;}
+        .no-sb{-ms-overflow-style:none;scrollbar-width:none;}
+        ${
+          isPreview
+            ? ''
+            : `
+        html, body, #root {
+          position: static !important;
+          width: 100% !important;
+          height: 100% !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          overflow: hidden !important;
+          background-color: ${theme.pageBg} !important;
+        }
+        .hpr-standalone-scroll {
+          -webkit-overflow-scrolling: touch !important;
+          touch-action: pan-y !important;
+        }
+        `
+        }
+      `}</style>
 
-      <div className="max-w-[460px] mx-auto pb-[calc(3rem+env(safe-area-inset-bottom))]">
+      <div className="max-w-[460px] mx-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
         {/* 1. 상단 히어로 배너 (네거티브 마진 겹침 제거 · iOS Safe Area 상단 대응) */}
         <header
           className="px-5 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-6 rounded-b-[28px] shadow-sm space-y-3"
@@ -1204,7 +1247,22 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
             </div>
           </div>
 
-          <div onClick={(e) => e.stopPropagation()} className="relative flex items-center justify-center w-full max-w-[680px]">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              lbTouchStart.current = { x: t?.clientX || 0, y: t?.clientY || 0 };
+            }}
+            onTouchEnd={(e) => {
+              const t = e.changedTouches[0];
+              const dx = (t?.clientX || 0) - lbTouchStart.current.x;
+              const dy = (t?.clientY || 0) - lbTouchStart.current.y;
+              if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) && allPhotos.length > 1) {
+                setLightboxIdx((i) => (dx < 0 ? (i + 1) % allPhotos.length : (i - 1 + allPhotos.length) % allPhotos.length));
+              }
+            }}
+            className="relative flex items-center justify-center w-full max-w-[680px]"
+          >
             {allPhotos.length > 1 && (
               <button
                 type="button"
@@ -2006,7 +2064,7 @@ export default function HaesungParentReport({
   return (
     <div
       style={{ colorScheme: isDark ? 'dark' : 'light', WebkitTextSizeAdjust: '100%' }}
-      className={`${embedded ? 'min-h-[780px] rounded-2xl border ' + ui.divider : 'h-full'} w-full max-w-full flex flex-col overflow-hidden ${isDark ? 'dark' : ''} ${ui.page} font-sans antialiased`}
+      className={`${embedded ? 'lg:h-[780px] rounded-2xl border ' + ui.divider + ' lg:overflow-hidden' : 'h-full overflow-hidden'} w-full max-w-full flex flex-col ${isDark ? 'dark' : ''} ${ui.page} font-sans antialiased`}
     >
       <style>{`
         .no-sb::-webkit-scrollbar{display:none;}
@@ -2084,9 +2142,9 @@ export default function HaesungParentReport({
       </header>
 
       {/* 2. 메인 3단 워크스페이스 (PC: 좌 공통 + 중 개별 + 우 실시간 폰 프리뷰 / 모바일: 탭별 독립 스크롤) */}
-      <main className="flex-1 min-h-0 overflow-hidden max-w-[1320px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12">
+      <main className={`flex-1 min-h-0 ${embedded ? 'lg:overflow-hidden' : 'overflow-hidden'} max-w-[1320px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12`}>
         {/* [좌측 4열] STEP 1: 전체 공통 · 자동화 영역 */}
-        <section className={`${studioTab === 'common' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3.5 lg:border-r ${ui.divider} pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
+        <section className={`${studioTab === 'common' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto touch-pan-y p-3 sm:p-4 space-y-3.5 lg:border-r ${ui.divider} pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
           <div className="flex items-center justify-between">
             <span className="text-[12.5px] font-black inline-flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" /> 1단계 · 이번 주 공통 내용 (일괄 자동)
@@ -2445,7 +2503,7 @@ export default function HaesungParentReport({
         </section>
 
         {/* [중앙 4열] STEP 2: 개별 맞춤 발송 + 전체·반별 일괄 전송 통합 보드 */}
-        <section className={`${studioTab === 'kids' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-3 lg:border-r ${ui.divider} pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-8`}>
+        <section className={`${studioTab === 'kids' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto touch-pan-y p-3 sm:p-4 space-y-3 lg:border-r ${ui.divider} pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-8`}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] font-black inline-flex items-center gap-1.5">
               <Users className="w-4 h-4 text-sky-500 shrink-0" /> 2단계 · 개별 &amp; 전체 일괄 전송
@@ -2907,7 +2965,7 @@ export default function HaesungParentReport({
         </section>
 
         {/* [우측 4열] STEP 3: 능동형 미리보기 (모바일: 풀폭 자연 스크롤 / PC: 스마트폰 프레임) */}
-        <section className={`${studioTab === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-4 h-full min-h-0 flex-col items-center overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
+        <section className={`${studioTab === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-4 h-full min-h-0 flex-col items-center overflow-y-auto touch-pan-y p-3 sm:p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
           <div className="w-full max-w-[380px] flex items-center justify-between gap-2 mb-2.5">
             <span className="text-[12px] font-black truncate">
               {previewCardMode === 'group'

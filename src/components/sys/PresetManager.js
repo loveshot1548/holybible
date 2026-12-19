@@ -705,7 +705,7 @@ export default function PresetManager() {
         }]);
       }
 
-      await saveMissionNegotiation(null);
+      try { await saveMissionNegotiation(null); } catch (_) {}
       setNegotiation(null);
 
       const { error: sessionError } = await supabase.from(tbl.missionSession).upsert({
@@ -722,11 +722,11 @@ export default function PresetManager() {
       if (sessionError) throw sessionError;
       setIsMissionActiveOnPartnerPhone(true);
       setPartnerStatus('reading');
-      appendVaultAuditLog({
+      Promise.resolve(appendVaultAuditLog({
         type: 'mission_dispatch',
         severity: 'info',
         detail: `미션 발동: ${targetMission.title}`
-      }).catch(() => {});
+      })).catch(() => {});
       if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 발동되었습니다!`);
       return true;
     } catch (e) {
@@ -1000,7 +1000,7 @@ export default function PresetManager() {
       await dispatchMissionObject(targetMission, false);
     } else if (supabase) {
       try {
-        await supabase.from(tbl.missionSession).upsert({
+        const { error: revokeError } = await supabase.from(tbl.missionSession).upsert({
           id: 1,
           is_active: false,
           current_mission_id: null,
@@ -1010,15 +1010,20 @@ export default function PresetManager() {
           expires_at: null,
           updated_at: new Date().toISOString()
         }, { onConflict: 'id' });
+        if (revokeError) throw revokeError;
         if (tbl.missionStatus) {
-          await supabase.from(tbl.missionStatus).upsert({
-            id: 1,
-            partner_status: 'idle',
-            partner_quick_reply: null,
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'id' }).catch(() => {});
+          try {
+            await supabase.from(tbl.missionStatus).upsert({
+              id: 1,
+              partner_status: 'idle',
+              partner_quick_reply: null,
+              updated_at: new Date().toISOString()
+            }, { onConflict: 'id' });
+          } catch (_) {}
         }
-        await saveMissionNegotiation(null);
+        try {
+          await saveMissionNegotiation(null);
+        } catch (_) {}
         setIsMissionActiveOnPartnerPhone(false);
         setPartnerStatus('unread');
         setPartnerQuickReply('');
@@ -1108,7 +1113,7 @@ export default function PresetManager() {
   const handleApprovePhoto = async (isApproved) => {
     if (!supabase) return;
     try {
-      const { data: session } = await supabase.from(tbl.missionSession).select('*').eq('id', 1).single();
+      const { data: session } = await supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle();
       if (!session) return;
 
       const rawUuid = String(session.current_mission_id || '');
