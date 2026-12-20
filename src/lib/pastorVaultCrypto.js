@@ -203,23 +203,6 @@ function fallbackStreamCrypt(dataBytes, keyStr, saltBytes) {
   return out;
 }
 
-// v1 비-HTTPS 레거시 폴백 스트림 암호 호환 (LOCAL-STREAM-FALLBACK)
-function legacyV1FallbackTransform(dataBytes, secretStr, saltBytes) {
-  const enc = new TextEncoder();
-  const keyBytes = enc.encode(`${secretStr}::${bytesToBase64(saltBytes)}`);
-  let state = 0x9e3779b9;
-  for (let i = 0; i < keyBytes.length; i++) {
-    state = Math.imul(state ^ keyBytes[i], 0x85ebca6b) >>> 0;
-  }
-  const out = new Uint8Array(dataBytes.length);
-  for (let i = 0; i < dataBytes.length; i++) {
-    state = (Math.imul(state ^ (i + 1), 0xc2b2ae35) + keyBytes[i % keyBytes.length]) >>> 0;
-    const mask = ((state >>> 16) ^ (state & 0xff)) & 0xff;
-    out[i] = dataBytes[i] ^ mask;
-  }
-  return out;
-}
-
 export async function encryptVaultPayload(ownerName, passphrase, payload) {
   const cleanName = normalizeText(ownerName);
   const cleanPass = String(passphrase || '');
@@ -276,77 +259,53 @@ export async function encryptVaultPayload(ownerName, passphrase, payload) {
 
 export async function decryptVaultEnvelope(ownerName, passphrase, envelope) {
   const cleanName = normalizeText(ownerName);
-  const rawPass = String(passphrase || '');
-  const trimmedPass = rawPass.trim();
-  const passCandidates = trimmedPass && trimmedPass !== rawPass ? [rawPass, trimmedPass] : [rawPass];
-
+  const cleanPass = String(passphrase || '');
   if (!envelope || !envelope.ct || !envelope.salt) {
     throw new Error('암호화된 금고 데이터가 손상되었거나 비어 있습니다.');
   }
 
   const salt = base64ToBytes(envelope.salt);
   const ctBytes = base64ToBytes(envelope.ct);
+  let plainStr = '';
 
-  const tryDecryptWithPass = async (passCandidate) => {
-    let plainStr = '';
-    if (envelope.alg === 'AES-256-GCM') {
-      if (!hasWebCryptoSubtle()) {
-        throw new Error('HTTPS 보안 연결 환경에서만 AES-256 금고를 복호화할 수 있습니다.');
-      }
+  if (envelope.alg === 'AES-256-GCM') {
+    if (!hasWebCryptoSubtle()) {
+      throw new Error('HTTPS 보안 연결 환경에서만 AES-256 금고를 복호화할 수 있습니다.');
+    }
+    try {
       const iv = base64ToBytes(envelope.iv);
-      const key = await deriveAesKey(cleanName, passCandidate, salt);
+      const key = await deriveAesKey(cleanName, cleanPass, salt);
       const plainBuf = await window.crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ctBytes);
       plainStr = new TextDecoder().decode(plainBuf);
-    } else if (envelope.alg === 'LOCAL-STREAM-FALLBACK' || envelope.v === 1) {
-      // v1 레거시 폴백 암호문 우선 시도 후 v2 XOR 폴백도 교차 시도
-      const p1 = new TextDecoder().decode(legacyV1FallbackTransform(ctBytes, `${cleanName}::${passCandidate}`, salt));
-      try {
-        JSON.parse(p1);
-        plainStr = p1;
-      } catch (_) {
-        plainStr = new TextDecoder().decode(fallbackStreamCrypt(ctBytes, `${cleanName}::${passCandidate}`, salt));
-      }
-    } else {
-      const p2 = new TextDecoder().decode(fallbackStreamCrypt(ctBytes, `${cleanName}::${passCandidate}`, salt));
-      try {
-        JSON.parse(p2);
-        plainStr = p2;
-      } catch (_) {
-        plainStr = new TextDecoder().decode(legacyV1FallbackTransform(ctBytes, `${cleanName}::${passCandidate}`, salt));
-      }
+    } catch (_) {
+      throw new Error('로그인 이름 또는 개인 암호가 일치하지 않습니다.');
     }
-
-    const parsed = JSON.parse(plainStr);
-    const isValidV2 = Boolean(parsed && ['HAESUNG_PASTOR_VAULT_V1', 'HAESUNG_PASTOR_VAULT_V2'].includes(parsed.__magic));
-    const isValidV1 = Boolean(parsed && parsed.__vaultCheck === 'HAESUNG_PASTOR_VAULT_OK_V1');
-    if (!parsed || (!isValidV2 && !isValidV1) || parsed.ownerNorm !== cleanName) {
-      throw new Error('MISMATCH');
-    }
-
-    const rawSavedAt = parsed.savedAt || envelope.savedAt || envelope.updatedAt;
-    const savedAtIso = typeof rawSavedAt === 'number' ? new Date(rawSavedAt).toISOString() : rawSavedAt || new Date().toISOString();
-    const updatedAtMs =
-      envelope.updatedAtMs ||
-      (typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.parse(savedAtIso) || Date.now());
-
-    return {
-      payload: parsed.payload,
-      savedAt: savedAtIso,
-      updatedAtMs,
-      alg: envelope.alg,
-      wasLegacyV1: isValidV1
-    };
-  };
-
-  for (const passCandidate of passCandidates) {
-    try {
-      return await tryDecryptWithPass(passCandidate);
-    } catch (err) {
-      if (err?.message && err.message.includes('HTTPS')) throw err;
-    }
+  } else {
+    const plainBytes = fallbackStreamCrypt(ctBytes, `${cleanName}::${cleanPass}`, salt);
+    plainStr = new TextDecoder().decode(plainBytes);
   }
 
-  throw new Error('로그인 이름 또는 개인 암호가 일치하지 않습니다.');
+  let parsed = null;
+  try {
+    parsed = JSON.parse(plainStr);
+  } catch (_) {
+    throw new Error('로그인 이름 또는 개인 암호가 일치하지 않습니다.');
+  }
+
+  if (
+    !parsed ||
+    !['HAESUNG_PASTOR_VAULT_V1', 'HAESUNG_PASTOR_VAULT_V2'].includes(parsed.__magic) ||
+    parsed.ownerNorm !== cleanName
+  ) {
+    throw new Error('로그인 이름 또는 개인 암호가 일치하지 않습니다.');
+  }
+
+  return {
+    payload: parsed.payload,
+    savedAt: parsed.savedAt || envelope.savedAt,
+    updatedAtMs: envelope.updatedAtMs || Date.parse(parsed.savedAt || envelope.savedAt || '') || Date.now(),
+    alg: envelope.alg
+  };
 }
 
 // =====================================================================
@@ -444,61 +403,41 @@ export async function openEncryptedVault(accountKey, ownerName, passphrase) {
 
   const idbEnv = await idbGetVaultEnvelope(slotId);
   const lsEnv = readLegacyLocalStorageEnvelope(slotId);
+  const localEnv =
+    idbEnv && lsEnv
+      ? (idbEnv.updatedAtMs || Date.parse(idbEnv.savedAt || '') || 0) >= (lsEnv.updatedAtMs || Date.parse(lsEnv.savedAt || '') || 0)
+        ? idbEnv
+        : lsEnv
+      : idbEnv || lsEnv;
+
   const cloudEnv = await fetchCloudEncryptedEnvelope(accountKey, ownerName);
 
-  const getTs = (env) =>
-    env ? Number(env.updatedAtMs) || Date.parse(env.savedAt || env.updatedAt || '') || 0 : 0;
-
-  // 사용 가능한 모든 후보 금고(클라우드 · IndexedDB · 구버전 localStorage)를 최신순으로 정렬해 순차 검증
-  const candidates = [
-    cloudEnv ? { env: cloudEnv, source: 'cloud', ts: getTs(cloudEnv) } : null,
-    idbEnv ? { env: idbEnv, source: 'local', ts: getTs(idbEnv) } : null,
-    lsEnv ? { env: lsEnv, source: 'local', ts: getTs(lsEnv) } : null
-  ]
-    .filter(Boolean)
-    .sort((a, b) => b.ts - a.ts);
-
-  if (!candidates.length) {
+  if (!localEnv && !cloudEnv) {
     throw new Error('등록된 개인 설교 금고가 없습니다.');
   }
 
-  let opened = null;
-  let chosen = null;
-  let lastErr = null;
-  for (const cand of candidates) {
-    try {
-      opened = await decryptVaultEnvelope(ownerName, passphrase, cand.env);
-      chosen = cand;
-      break;
-    } catch (err) {
-      lastErr = err;
-    }
+  const localTs = localEnv ? localEnv.updatedAtMs || Date.parse(localEnv.savedAt || '') || 0 : 0;
+  const cloudTs = cloudEnv ? cloudEnv.updatedAtMs || Date.parse(cloudEnv.savedAt || '') || 0 : 0;
+
+  let chosenEnv = localEnv;
+  let source = 'local';
+  if (cloudEnv && (!localEnv || cloudTs > localTs)) {
+    chosenEnv = cloudEnv;
+    source = 'cloud';
   }
 
-  if (!opened || !chosen) {
-    throw lastErr || new Error('로그인 이름 또는 개인 암호가 일치하지 않습니다.');
-  }
+  const opened = await decryptVaultEnvelope(ownerName, passphrase, chosenEnv);
 
-  // 구버전 v1 금고가 열렸을 경우 자동으로 v2(AES-256-GCM + IndexedDB + E2EE 클라우드)로 무손실 업그레이드!
-  let finalEnv = chosen.env;
-  if (opened.wasLegacyV1) {
-    try {
-      finalEnv = await encryptVaultPayload(ownerName, passphrase, opened.payload);
-    } catch (_) {
-      finalEnv = chosen.env;
-    }
-  }
-
-  await idbPutVaultEnvelope(slotId, finalEnv);
-  tryMirrorLocalStorage(slotId, finalEnv);
-  const cloudTs = getTs(cloudEnv);
+  // 자동 마이그레이션 및 양방향 정합성 맞춤
+  await idbPutVaultEnvelope(slotId, chosenEnv);
+  tryMirrorLocalStorage(slotId, chosenEnv);
   let cloudSynced = Boolean(cloudEnv);
-  if (opened.wasLegacyV1 || (chosen.source === 'local' && chosen.ts > cloudTs)) {
-    const pushRes = await pushCloudEncryptedEnvelope(accountKey, ownerName, finalEnv);
+  if (source === 'local' && localEnv && localTs > cloudTs) {
+    const pushRes = await pushCloudEncryptedEnvelope(accountKey, ownerName, localEnv);
     cloudSynced = pushRes.ok;
   }
 
-  return { ...opened, source: chosen.source, cloudSynced, envelope: finalEnv };
+  return { ...opened, source, cloudSynced, envelope: chosenEnv };
 }
 
 export async function exportEncryptedVaultEnvelopeAsync(ownerName) {

@@ -60,6 +60,8 @@ import GuitarFretboard from '../components/GuitarFretboard';
 import AlgorithmicPatternLab from '../components/AlgorithmicPatternLab';
 import WorshipContiAnalyzer from '../components/WorshipContiAnalyzer';
 import WorshipTunerAndPracticeRack from '../components/WorshipTunerAndPracticeRack';
+import MusicMediaSheetDeck from '../components/MusicMediaSheetDeck';
+import MusicBroadcastSyncPanel from '../components/MusicBroadcastSyncPanel';
 
 const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
 const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
@@ -783,6 +785,33 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const [vjOverlayTitle, setVjOverlayTitle] = useState('HAESUNG WORSHIP');
   const [vjOverlaySub, setVjOverlaySub] = useState('여호와께 감사하라 그는 선하시며 그 인자하심이 영원함이로다');
   const [vjFullscreen, setVjFullscreen] = useState(false);
+  const [followBroadcast, setFollowBroadcast] = useState(false);
+  const [vjTuningOpen, setVjTuningOpen] = useState(true);
+  const [vjTuning, setVjTuning] = useState({
+    speed: 1.0,
+    glow: 1.05,
+    blur: 0,
+    vignette: 0.45,
+    hue: 0,
+    dimmer: 1.0,
+    customColors: false,
+    color1: '#E8A54B',
+    color2: '#B85D27',
+    bgMediaType: 'none',
+    bgMediaSrc: '',
+    bgMediaOpacity: 0.65,
+    posY: 'center',
+    fontSize: 40,
+    subFontSize: 18,
+    subtitleBar: false,
+    cleanTextOff: false,
+    logoOnly: false,
+    blackout: false,
+    whiteFlash: false,
+    kidsMode: false,
+    starBurstSeed: 0
+  });
+  const vjLedWinRef = useRef(null);
 
   // WAV 내보내기 모달
   const [exportOpen, setExportOpen] = useState(false);
@@ -1376,6 +1405,129 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     else document.exitFullscreen?.().catch(() => {});
   };
 
+  // 방송방(HaesungWorshipLive) 자막 실시간 자동 추종
+  useEffect(() => {
+    if (!followBroadcast || typeof BroadcastChannel === 'undefined') return undefined;
+    const bc = new BroadcastChannel(WORSHIP_LIVE_BC);
+    bc.onmessage = (ev) => {
+      const msg = ev.data || {};
+      if (msg.type === 'SYNC_STATE' && msg.payload?.slide) {
+        const sl = msg.payload.slide;
+        setVjOverlayTitle(sl.header || msg.payload.cueTitle || 'HAESUNG WORSHIP');
+        setVjOverlaySub(sl.text || sl.sub || '');
+      }
+    };
+    return () => { try { bc.close(); } catch (_) {} };
+  }, [followBroadcast]);
+
+  // 2번 모니터 클린 LED 출력창 (별도 라우트 없이 즉시 독립 팝업 + 실시간 동기화)
+  const syncLedPopup = useCallback(() => {
+    const w = vjLedWinRef.current;
+    if (!w || w.closed) return;
+    try {
+      w.postMessage({
+        type: 'VJ_LED_SYNC',
+        title: vjTuning.logoOnly ? 'HAESUNG WORSHIP' : (vjTuning.cleanTextOff ? '' : vjOverlayTitle),
+        sub: vjTuning.logoOnly ? 'LIVE BROADCAST & WORSHIP STUDIO' : (vjTuning.cleanTextOff ? '' : vjOverlaySub),
+        palette: vjPalette,
+        tuning: vjTuning,
+        bpm,
+        chord: activeChordLabel
+      }, '*');
+    } catch (_) {}
+  }, [vjOverlayTitle, vjOverlaySub, vjPalette, vjTuning, bpm, activeChordLabel]);
+
+  useEffect(() => {
+    syncLedPopup();
+  }, [syncLedPopup]);
+
+  const openCleanLedWindow = useCallback(() => {
+    const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>HAESUNG LED OUTPUT</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#08080a;font-family:-apple-system,BlinkMacSystemFont,'Malgun Gothic',sans-serif;color:#fff;}
+#wrap{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;transition:filter .2s;}
+#bg{position:absolute;inset:0;background:radial-gradient(circle at 50% 30%,#241b0f,#080705);animation:breathe 9s ease-in-out infinite;}
+@keyframes breathe{0%,100%{transform:scale(1);}50%{transform:scale(1.06);}}
+#box{position:relative;z-index:2;max-width:88%;padding:24px 36px;border-radius:20px;}
+#t{font-size:48px;font-weight:900;line-height:1.25;text-shadow:0 6px 28px rgba(0,0,0,.8);white-space:pre-line;}
+#s{font-size:22px;font-weight:600;margin-top:14px;opacity:.88;text-shadow:0 3px 16px rgba(0,0,0,.85);white-space:pre-line;}
+#blk{position:fixed;inset:0;background:#000;z-index:10;opacity:0;pointer-events:none;transition:opacity .2s;}
+#fls{position:fixed;inset:0;background:#fff;z-index:11;opacity:0;pointer-events:none;transition:opacity .12s;}
+</style></head><body><div id="wrap"><div id="bg"></div><div id="box"><div id="t">HAESUNG WORSHIP</div><div id="s"></div></div></div><div id="blk"></div><div id="fls"></div>
+<script>
+const PALS={tungsten:['#080705','#261b0e'],ivory_dawn:['#12100E','#30261b'],royal_cobalt:['#060A14','#14294f'],cedar_rose:['#120A0D','#331922'],sage_olive:['#080E0B','#193024'],monochrome:['#08080A','#1e2026'],kids_pastel:['#FFF7DC','#FDE68A']};
+window.addEventListener('message',(e)=>{const d=e.data||{};if(d.type!=='VJ_LED_SYNC')return;
+const pal=PALS[d.palette]||PALS.tungsten;const isL=d.palette==='kids_pastel'||d.tuning?.kidsMode;
+document.getElementById('bg').style.background='radial-gradient(circle at 50% 30%,'+pal[1]+','+pal[0]+')';
+const w=document.getElementById('wrap');w.style.color=isL?'#2D1E14':'#FFFFFF';
+w.style.alignItems=d.tuning?.posY==='top'?'flex-start':d.tuning?.posY==='bottom'?'flex-end':'center';
+w.style.padding=d.tuning?.posY==='center'?'0':'8vh 0';
+w.style.filter='hue-rotate('+(d.tuning?.hue||0)+'deg) brightness('+(d.tuning?.dimmer||1)+') saturate('+(d.tuning?.glow||1)+')';
+const bx=document.getElementById('box');bx.style.background=d.tuning?.subtitleBar?(isL?'rgba(255,255,255,.8)':'rgba(8,10,16,.62)'):'transparent';
+const t=document.getElementById('t');const s=document.getElementById('s');
+t.textContent=d.title||'';s.textContent=d.sub||'';
+if(d.tuning?.fontSize)t.style.fontSize=d.tuning.fontSize+'px';
+if(d.tuning?.subFontSize)s.style.fontSize=d.tuning.subFontSize+'px';
+document.getElementById('blk').style.opacity=d.tuning?.blackout?'1':'0';
+document.getElementById('fls').style.opacity=d.tuning?.whiteFlash?'0.9':'0';
+});
+document.body.addEventListener('dblclick',()=>{document.documentElement.requestFullscreen?.();});
+</script></body></html>`;
+    const popup = window.open('', 'haesung_vj_led_out', 'width=1280,height=720');
+    if (!popup) return notify('팝업 차단을 해제해 주세요.');
+    popup.document.open();
+    popup.document.write(html);
+    popup.document.close();
+    vjLedWinRef.current = popup;
+    setTimeout(syncLedPopup, 250);
+    notify('2번 모니터 클린 LED 출력창이 열렸습니다 (더블클릭 전체화면)');
+  }, [notify, syncLedPopup]);
+
+  const handlePushCurrentVjToBroadcast = useCallback(() => {
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel(WORSHIP_LIVE_BC);
+        bc.postMessage({
+          type: 'PASTOR_LIVE_SLIDE',
+          payload: {
+            slide: {
+              id: `vj_push_${Date.now()}`,
+              header: vjOverlayTitle || 'HAESUNG WORSHIP',
+              text: vjOverlaySub || vjOverlayTitle || '',
+              sub: `${bpm} BPM · Key ${NOTE_NAMES[keyOffset]}`
+            },
+            nextSlide: null,
+            cueTitle: `뮤직·VJ 연동 · ${vjOverlayTitle || '예배'}`
+          }
+        });
+        setTimeout(() => bc.close(), 250);
+        notify('현재 VJ 자막을 예배 방송 자막(HaesungWorshipLive)으로 즉시 송출했습니다!');
+      } catch (_) {}
+    }
+  }, [vjOverlayTitle, vjOverlaySub, bpm, keyOffset, notify]);
+
+  const handleActivateKidsWorship = useCallback(() => {
+    const kidsPreset = STUDIO_PRESETS.find((p) => p.id === 'hana_kids');
+    if (kidsPreset) {
+      setActivePresetId(kidsPreset.id);
+      setProgression([...kidsPreset.progression]);
+      setDrumGrid(kidsPreset.drumGrid);
+      setTracks(mergePresetTracks(createDefaultTracksConfig(), kidsPreset.tracksOverride));
+    }
+    setBpm(120);
+    setKeyOffset(5); // Key F
+    setVjScene('amber_bokeh');
+    setVjPalette('kids_pastel');
+    setVjTuning((p) => ({
+      ...p,
+      kidsMode: true,
+      vignette: 0.08,
+      speed: 1.35,
+      starBurstSeed: Date.now()
+    }));
+    setStudioMode('vj');
+    notify('유치부 예배 원터치 ON! (파스텔 햇살 VJ · 120 BPM · 별빛 폭죽 FX)');
+  }, [notify]);
+
   return (
     <div className={`h-full w-full max-w-full flex flex-col overflow-hidden font-sans antialiased transition-colors duration-200 ${th.rootBg}`}>
       {/* 커스텀 하드웨어 정밀 슬라이더 CSS (기본 파란 브라우저 슬라이더 100% 제거!) */}
@@ -1423,7 +1575,9 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                 { id: 'pattern', label: '패턴 랩' },
                 { id: 'tuner', label: '튜닝 · 검증' },
                 { id: 'conti', label: '콘티 · 악보' },
-                { id: 'vj', label: 'VJ 스테이지' }
+                { id: 'media_sheet', label: '미디어 · 악보연주' },
+                { id: 'vj', label: 'VJ 스테이지' },
+                { id: 'sync', label: '방송 · 유치부 연동' }
               ].map((md) => (
                 <button
                   key={md.id}
@@ -1758,6 +1912,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
                     isPlaying={isPlaying}
                     onTriggerFlash={() => setVjFlashNonce((n) => n + 1)}
                     onToggleFullscreen={() => setStudioMode('vj')}
+                    vjTuning={vjTuning}
                     compact
                   />
                 </div>
@@ -2306,10 +2461,61 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       )}
 
       {/* ===================================================================== */}
-      {/* 4. 모드 C: 시네마틱 VJ 스테이지 */}
+      {/* 3-D. 모드 F: 유튜브 · 로컬 음원 DSP 데크 · 악보 704샘플 밴드 연주 */}
+      {/* ===================================================================== */}
+      {studioMode === 'media_sheet' && (
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
+          <MusicMediaSheetDeck
+            engineRef={engineRef}
+            bpm={bpm}
+            setBpm={setBpm}
+            keyOffset={keyOffset}
+            setKeyOffset={setKeyOffset}
+            tracks={tracks}
+            drumGrid={drumGrid}
+            onApplyProgressionToMixer={({ progression: nextProg, bpm: nextBpm, keyOffset: nextKey, title }) => {
+              if (Array.isArray(nextProg) && nextProg.length >= 4) setProgression(nextProg.slice(0, 4));
+              if (nextBpm) setBpm(nextBpm);
+              if (typeof nextKey === 'number') setKeyOffset(nextKey);
+              if (title) setExportTitle(title);
+              setStudioMode('easy');
+              setIsPlaying(true);
+              notify(`[${title || '악보'}] 코드 진행(${nextBpm} BPM · Key ${NOTE_NAMES[nextKey]})을 MIX 콘솔에 반영하고 재생합니다!`);
+            }}
+            onSendYoutubeToVj={(url) => {
+              setVjTuning((p) => ({ ...p, bgMediaType: 'youtube', bgMediaSrc: url }));
+              setStudioMode('vj');
+              notify('유튜브 영상을 VJ 스테이지 배경 레이어에 합성했습니다!');
+            }}
+            onPushToBroadcast={(item) => {
+              if (typeof BroadcastChannel !== 'undefined') {
+                try {
+                  const bc = new BroadcastChannel(WORSHIP_LIVE_BC);
+                  bc.postMessage({
+                    type: 'UPSERT_SERMON_DECK',
+                    cue: {
+                      id: `cue_music_yt_${Date.now()}`,
+                      type: 'video',
+                      title: `영상 · ${item.title || '유튜브 찬양'}`,
+                      slides: [{ id: `s_yt_${Date.now()}`, header: item.title || '유튜브 찬양', text: '', sub: '', videoType: 'youtube', videoUrl: item.url }]
+                    }
+                  });
+                  setTimeout(() => bc.close(), 250);
+                  notify(`[${item.title}] 예배 자막 콘솔 영상 큐로 전송 완료!`);
+                } catch (_) {}
+              }
+            }}
+            theme={th}
+            notify={notify}
+          />
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 4. 모드 C: 시네마틱 VJ 스테이지 (원본 8씬 + 능동형 8대 튜닝 + 배경합성 + FX) */}
       {/* ===================================================================== */}
       {studioMode === 'vj' && (
-        <main className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 gap-3">
+        <main className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 gap-2.5">
           <div ref={vjStageWrapRef} className="flex-1 min-h-0 w-full">
             <MusicVJCanvas
               engineRef={engineRef}
@@ -2327,35 +2533,156 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
               onTriggerFlash={() => setVjFlashNonce((n) => n + 1)}
               onChangeScene={setVjScene}
               onChangePalette={setVjPalette}
+              vjTuning={vjTuning}
             />
           </div>
 
-          <div className={`shrink-0 p-3 rounded-2xl border grid grid-cols-1 lg:grid-cols-12 gap-3 items-center ${th.panelBg}`}>
-            <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input type="text" value={vjOverlayTitle} onChange={(e) => setVjOverlayTitle(e.target.value)} placeholder="무대 중앙 타이틀" className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-bold outline-none ${th.inputBg}`} />
-              <input type="text" value={vjOverlaySub} onChange={(e) => setVjOverlaySub(e.target.value)} placeholder="하단 성경 말씀 · 가사" className={`h-8 px-2.5 rounded-lg border text-[11.5px] outline-none ${th.inputBg}`} />
+          <div className={`shrink-0 p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
+              <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <input type="text" value={vjOverlayTitle} onChange={(e) => setVjOverlayTitle(e.target.value)} placeholder="무대 중앙 타이틀" className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-bold outline-none ${th.inputBg}`} />
+                <input type="text" value={vjOverlaySub} onChange={(e) => setVjOverlaySub(e.target.value)} placeholder="하단 성경 말씀 · 가사" className={`h-8 px-2.5 rounded-lg border text-[11.5px] outline-none ${th.inputBg}`} />
+              </div>
+
+              <div className="lg:col-span-4 flex items-center gap-1.5 flex-wrap text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={() => setVjTuning((p) => ({ ...p, blackout: !p.blackout }))}
+                  className={`h-7 px-2.5 rounded-lg border font-black cursor-pointer ${vjTuning.blackout ? 'bg-red-600 border-red-500 text-white' : th.btnNeutral}`}
+                >
+                  암전
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={() => setVjTuning((p) => ({ ...p, whiteFlash: true }))}
+                  onPointerUp={() => setVjTuning((p) => ({ ...p, whiteFlash: false }))}
+                  onPointerLeave={() => setVjTuning((p) => ({ ...p, whiteFlash: false }))}
+                  className={`h-7 px-2.5 rounded-lg border font-black cursor-pointer ${th.btnNeutral}`}
+                >
+                  빛 FLASH
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVjTuning((p) => ({ ...p, starBurstSeed: Date.now() }))}
+                  className={`h-7 px-2.5 rounded-lg border font-black cursor-pointer ${th.btnAccent}`}
+                >
+                  별빛폭죽
+                </button>
+                <button
+                  type="button"
+                  onClick={openCleanLedWindow}
+                  className={`h-7 px-2.5 rounded-lg border font-bold cursor-pointer ${th.btnNeutral}`}
+                >
+                  LED 출력창
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVjTuningOpen((v) => !v)}
+                  className={`h-7 px-2.5 rounded-lg border font-bold cursor-pointer ${vjTuningOpen ? th.btnActiveTab : th.btnNeutral}`}
+                >
+                  세부 튜닝 {vjTuningOpen ? '▲' : '▼'}
+                </button>
+              </div>
+
+              <div className="lg:col-span-4 flex items-center gap-1.5 overflow-x-auto no-sb">
+                {INSTRUMENT_META.map((inst) => {
+                  const on = tracks[inst.id]?.enabled;
+                  return (
+                    <button key={inst.id} type="button" onClick={() => updateTrack(inst.id, { enabled: !on })} className={`h-7 px-2 rounded-lg border text-[10px] font-mono font-black whitespace-nowrap shrink-0 cursor-pointer ${on ? th.btnAccent : th.btnNeutral}`}>
+                      {inst.short}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="lg:col-span-3 flex items-center gap-2 text-[11px]">
-              <span className={`font-mono font-bold whitespace-nowrap ${th.textMuted}`}>REACT</span>
-              <input type="range" min={50} max={180} value={Math.round(vjReactivity * 100)} onChange={(e) => setVjReactivity(Number(e.target.value) / 100)} className="hms-slider flex-1" />
-              <label className={`inline-flex items-center gap-1 font-bold cursor-pointer whitespace-nowrap ${th.accentText}`}>
-                <input type="checkbox" checked={vjAutoFlashKick} onChange={(e) => setVjAutoFlashKick(e.target.checked)} className="accent-[#E89B3C]" />
-                <Zap className="w-3 h-3" /> 킥펄스
-              </label>
-            </div>
+            {vjTuningOpen && (
+              <div className={`pt-2.5 border-t grid grid-cols-1 xl:grid-cols-12 gap-2.5 items-center text-[10px] font-mono ${th.border}`}>
+                <div className="xl:col-span-6 grid grid-cols-3 sm:grid-cols-6 gap-2">
+                  <label className="space-y-0.5"><span className="flex justify-between"><span>REACT</span><span>{Math.round(vjReactivity * 100)}%</span></span><input type="range" min={40} max={200} value={Math.round(vjReactivity * 100)} onChange={(e) => setVjReactivity(Number(e.target.value) / 100)} className="hms-slider w-full" /></label>
+                  <label className="space-y-0.5"><span className="flex justify-between"><span>SPEED</span><span>{vjTuning.speed.toFixed(1)}x</span></span><input type="range" min={20} max={250} value={Math.round(vjTuning.speed * 100)} onChange={(e) => setVjTuning((p) => ({ ...p, speed: Number(e.target.value) / 100 }))} className="hms-slider w-full" /></label>
+                  <label className="space-y-0.5"><span className="flex justify-between"><span>GLOW</span><span>{Math.round(vjTuning.glow * 100)}%</span></span><input type="range" min={40} max={200} value={Math.round(vjTuning.glow * 100)} onChange={(e) => setVjTuning((p) => ({ ...p, glow: Number(e.target.value) / 100 }))} className="hms-slider w-full" /></label>
+                  <label className="space-y-0.5"><span className="flex justify-between"><span>BLUR</span><span>{vjTuning.blur}px</span></span><input type="range" min={0} max={14} value={vjTuning.blur} onChange={(e) => setVjTuning((p) => ({ ...p, blur: Number(e.target.value) }))} className="hms-slider w-full" /></label>
+                  <label className="space-y-0.5"><span className="flex justify-between"><span>HUE</span><span>{vjTuning.hue}°</span></span><input type="range" min={-180} max={180} value={vjTuning.hue} onChange={(e) => setVjTuning((p) => ({ ...p, hue: Number(e.target.value) }))} className="hms-slider w-full" /></label>
+                  <label className="space-y-0.5"><span className="flex justify-between"><span>DIM</span><span>{Math.round(vjTuning.dimmer * 100)}%</span></span><input type="range" min={25} max={150} value={Math.round(vjTuning.dimmer * 100)} onChange={(e) => setVjTuning((p) => ({ ...p, dimmer: Number(e.target.value) / 100 }))} className="hms-slider w-full" /></label>
+                </div>
 
-            <div className="lg:col-span-4 flex items-center gap-1.5 overflow-x-auto no-sb">
-              {INSTRUMENT_META.map((inst) => {
-                const on = tracks[inst.id]?.enabled;
-                return (
-                  <button key={inst.id} type="button" onClick={() => updateTrack(inst.id, { enabled: !on })} className={`h-8 px-2.5 rounded-lg border text-[10px] font-mono font-black whitespace-nowrap shrink-0 cursor-pointer ${on ? th.btnAccent : th.btnNeutral}`}>
-                    {inst.short}
+                <div className="xl:col-span-6 flex items-center gap-1.5 flex-wrap">
+                  <label className={`h-7 px-2 rounded-lg border inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}>
+                    <input type="checkbox" checked={vjAutoFlashKick} onChange={(e) => setVjAutoFlashKick(e.target.checked)} className="accent-[#E89B3C]" />
+                    <Zap className="w-3 h-3" /> 킥펄스
+                  </label>
+                  <label className={`h-7 px-2 rounded-lg border inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}>
+                    <input type="checkbox" checked={vjTuning.subtitleBar} onChange={(e) => setVjTuning((p) => ({ ...p, subtitleBar: e.target.checked }))} className="accent-[#E89B3C]" />
+                    자막바
+                  </label>
+                  <button type="button" onClick={() => setVjTuning((p) => ({ ...p, posY: p.posY === 'center' ? 'bottom' : p.posY === 'bottom' ? 'top' : 'center' }))} className={`h-7 px-2 rounded-lg border font-bold cursor-pointer ${th.btnNeutral}`}>
+                    위치:{vjTuning.posY === 'top' ? '상' : vjTuning.posY === 'bottom' ? '하' : '중'}
                   </button>
-                );
-              })}
-            </div>
+                  <button type="button" onClick={() => setVjTuning((p) => ({ ...p, cleanTextOff: !p.cleanTextOff }))} className={`h-7 px-2 rounded-lg border font-bold cursor-pointer ${vjTuning.cleanTextOff ? th.btnAccent : th.btnNeutral}`}>
+                    {vjTuning.cleanTextOff ? '글자숨김' : '글자표시'}
+                  </button>
+                  <button type="button" onClick={() => setVjTuning((p) => ({ ...p, logoOnly: !p.logoOnly }))} className={`h-7 px-2 rounded-lg border font-bold cursor-pointer ${vjTuning.logoOnly ? th.btnAccent : th.btnNeutral}`}>
+                    로고
+                  </button>
+                  <label className={`h-7 px-2 rounded-lg border inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}>
+                    사진/MP4 배경
+                    <input
+                      type="file"
+                      accept="image/*,video/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        const isVid = f.type.startsWith('video/');
+                        setVjTuning((p) => ({ ...p, bgMediaType: isVid ? 'video' : 'image', bgMediaSrc: URL.createObjectURL(f) }));
+                        notify(`[${f.name}] VJ 배경 레이어에 합성 완료`);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {vjTuning.bgMediaType !== 'none' && (
+                    <button type="button" onClick={() => setVjTuning((p) => ({ ...p, bgMediaType: 'none', bgMediaSrc: '' }))} className={`h-7 px-2 rounded-lg border font-bold cursor-pointer ${th.btnNeutral}`}>
+                      배경해제
+                    </button>
+                  )}
+                  <label className="inline-flex items-center gap-1 cursor-pointer" title="커스텀 듀얼 색상">
+                    <input type="checkbox" checked={vjTuning.customColors} onChange={(e) => setVjTuning((p) => ({ ...p, customColors: e.target.checked }))} className="accent-[#E89B3C]" />
+                    <input type="color" value={vjTuning.color1} onChange={(e) => setVjTuning((p) => ({ ...p, customColors: true, color1: e.target.value }))} className="w-5 h-5 bg-transparent border-0 cursor-pointer" />
+                    <input type="color" value={vjTuning.color2} onChange={(e) => setVjTuning((p) => ({ ...p, customColors: true, color2: e.target.value }))} className="w-5 h-5 bg-transparent border-0 cursor-pointer" />
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
+        </main>
+      )}
+
+      {/* ===================================================================== */}
+      {/* 4-B. 모드 G: 예배 방송 자막 콘솔 & 유치부 플랫폼 실시간 연동 */}
+      {/* ===================================================================== */}
+      {studioMode === 'sync' && (
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
+          <MusicBroadcastSyncPanel
+            vjOverlayTitle={vjOverlayTitle}
+            vjOverlaySub={vjOverlaySub}
+            onSetVjText={(t, s) => {
+              setVjOverlayTitle(t);
+              setVjOverlaySub(s);
+            }}
+            followBroadcast={followBroadcast}
+            onToggleFollowBroadcast={() => {
+              setFollowBroadcast((v) => {
+                notify(!v ? '방송방 자막 자동 추종 ON (예배 자막이 바뀔 때마다 VJ가 자동 동기화됩니다)' : '방송방 자막 자동 추종 OFF');
+                return !v;
+              });
+            }}
+            onActivateKidsWorship={handleActivateKidsWorship}
+            onOpenCleanLedWindow={openCleanLedWindow}
+            onPushCurrentToBroadcast={handlePushCurrentVjToBroadcast}
+            theme={th}
+            notify={notify}
+          />
         </main>
       )}
 

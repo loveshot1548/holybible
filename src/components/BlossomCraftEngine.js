@@ -31,10 +31,10 @@ export const BOARD_SIZE_PRESETS = [
 ];
 
 export const SKETCH_BRUSHES = [
-  { id: 'pencil', label: '연필 스케치', desc: '부드러운 흑연 질감의 밑그림·스케치선', defaultWidth: 1.0, opacity: 0.85 },
-  { id: 'calligraphy', label: '만년필 · 캘리', desc: '매끈하고 선명한 일러스트 외곽선·손글씨', defaultWidth: 1.6, opacity: 1.0 },
-  { id: 'marker', label: '네임펜 · 마카', desc: '균일하고 또렷한 컬러링·도안 선', defaultWidth: 2.8, opacity: 0.92 },
-  { id: 'watercolor', label: '수채화 브러시', desc: '은은하게 겹쳐지는 반투명 수채화 터치', defaultWidth: 5.5, opacity: 0.42 }
+  { id: 'calligraphy', label: '정밀 벡터선', desc: '균일하고 매끈한 일러스트·커팅 외곽 패스', defaultWidth: 1.4, opacity: 1.0 },
+  { id: 'marker', label: '납선 · 테두리', desc: '글라스아트 납선 및 굵은 도안 외곽선', defaultWidth: 2.6, opacity: 0.96 },
+  { id: 'pencil', label: '밑그림 보조선', desc: '가벼운 도안 스케치·배치 가이드 라인', defaultWidth: 0.9, opacity: 0.78 },
+  { id: 'watercolor', label: '리본 · 하이라이트', desc: '반투명 포인트 채색 및 두께 강조선', defaultWidth: 4.5, opacity: 0.48 }
 ];
 
 export const MIRROR_MODES = [
@@ -187,7 +187,7 @@ export function mkBlossomId(prefix = 'ba') {
 export function BlossomDefaultLogo({ dark = false, size = 'md', brandName = 'BLOSSOM TOPPER' }) {
   const hCls = size === 'lg' ? 'h-8' : size === 'sm' ? 'h-5' : 'h-6';
   const ink = dark ? '#F5F5F7' : '#1C1917';
-  const accent = dark ? '#6E95F5' : '#2563EB';
+  const accent = dark ? '#E0A494' : '#C47B6A';
   return (
     <div className="inline-flex items-center gap-2 select-none shrink-0">
       <svg viewBox="0 0 36 36" className={`${hCls} w-auto shrink-0`}>
@@ -959,6 +959,201 @@ export function getElementBounds(el) {
   return { x: el.x || 0, y: el.y || 0, w: el.w || 30, h: el.h || 20 };
 }
 
+
+// =====================================================================
+// 일러스트레이터(CAD) 전문 유틸리티: 8방향 정렬·균등분배 · 앵커 최적화 · 다중 오프셋 · 토퍼 막대 브릿지 · 대량 타일링
+// =====================================================================
+export function chaikinSmoothPoints(pts, passes = 1) {
+  let cur = pts || [];
+  for (let p = 0; p < passes; p++) {
+    if (cur.length < 3) break;
+    const next = [cur[0]];
+    for (let i = 0; i < cur.length - 1; i++) {
+      const a = cur[i], b = cur[i + 1];
+      next.push({
+        x: Number((a.x * 0.75 + b.x * 0.25).toFixed(2)),
+        y: Number((a.y * 0.75 + b.y * 0.25).toFixed(2))
+      });
+      next.push({
+        x: Number((a.x * 0.25 + b.x * 0.75).toFixed(2)),
+        y: Number((a.y * 0.25 + b.y * 0.75).toFixed(2))
+      });
+    }
+    next.push(cur[cur.length - 1]);
+    cur = next;
+  }
+  return cur;
+}
+
+export function optimizePathNodes(el, toleranceMm = 1.4) {
+  if (!el) return null;
+  if (el.type === 'freehand' && (el.points || []).length >= 3) {
+    const simp = simplifyPoints(el.points, Math.max(0.4, toleranceMm));
+    return { ...el, points: simp };
+  }
+  if (el.type === 'path' && (el.nodes || []).length >= 4) {
+    const rawPts = el.nodes.map((n) => ({ x: n.x, y: n.y }));
+    const simp = simplifyPoints(rawPts, Math.max(0.4, toleranceMm));
+    if (simp.length < 2) return el;
+    const smoothNodes = simp.map((p, i) => {
+      const prev = simp[i === 0 ? (el.closed ? simp.length - 1 : 0) : i - 1];
+      const next = simp[i === simp.length - 1 ? (el.closed ? 0 : simp.length - 1) : i + 1];
+      if (!el.closed && (i === 0 || i === simp.length - 1)) return { x: p.x, y: p.y };
+      const dx = (next.x - prev.x) * 0.18;
+      const dy = (next.y - prev.y) * 0.18;
+      return {
+        x: Number(p.x.toFixed(2)),
+        y: Number(p.y.toFixed(2)),
+        hx1: Number((p.x - dx).toFixed(2)),
+        hy1: Number((p.y - dy).toFixed(2)),
+        hx2: Number((p.x + dx).toFixed(2)),
+        hy2: Number((p.y + dy).toFixed(2))
+      };
+    });
+    return { ...el, nodes: smoothNodes };
+  }
+  return el;
+}
+
+export function buildAlignPatchesForElements(elements, mode, boardW = 200, boardH = 150) {
+  if (!elements || elements.length === 0) return {};
+  const list = elements.map((el) => ({ el, b: getElementBounds(el) }));
+  const patches = {};
+
+  const shiftEl = (el, dx, dy) => {
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return null;
+    if (el.type === 'line') {
+      return { x1: Number((el.x1 + dx).toFixed(2)), y1: Number((el.y1 + dy).toFixed(2)), x2: Number((el.x2 + dx).toFixed(2)), y2: Number((el.y2 + dy).toFixed(2)) };
+    }
+    if (el.type === 'curve') {
+      return { x1: Number((el.x1 + dx).toFixed(2)), y1: Number((el.y1 + dy).toFixed(2)), cx: Number((el.cx + dx).toFixed(2)), cy: Number((el.cy + dy).toFixed(2)), x2: Number((el.x2 + dx).toFixed(2)), y2: Number((el.y2 + dy).toFixed(2)) };
+    }
+    if (el.type === 'freehand') {
+      return { points: (el.points || []).map((p) => ({ x: Number((p.x + dx).toFixed(2)), y: Number((p.y + dy).toFixed(2)) })) };
+    }
+    if (el.type === 'path') {
+      return {
+        nodes: (el.nodes || []).map((n) => ({
+          ...n,
+          x: Number((n.x + dx).toFixed(2)),
+          y: Number((n.y + dy).toFixed(2)),
+          ...(n.hx1 !== undefined ? { hx1: Number((n.hx1 + dx).toFixed(2)), hy1: Number((n.hy1 + dy).toFixed(2)) } : {}),
+          ...(n.hx2 !== undefined ? { hx2: Number((n.hx2 + dx).toFixed(2)), hy2: Number((n.hy2 + dy).toFixed(2)) } : {})
+        }))
+      };
+    }
+    return { x: Number(((el.x || 0) + dx).toFixed(2)), y: Number(((el.y || 0) + dy).toFixed(2)) };
+  };
+
+  if (mode === 'distH' && list.length >= 3) {
+    const sorted = [...list].sort((a, b) => (a.b.x + a.b.w / 2) - (b.b.x + b.b.w / 2));
+    const minC = sorted[0].b.x + sorted[0].b.w / 2;
+    const maxC = sorted[sorted.length - 1].b.x + sorted[sorted.length - 1].b.w / 2;
+    const step = (maxC - minC) / (sorted.length - 1);
+    sorted.forEach((it, idx) => {
+      const targetC = minC + step * idx;
+      const dx = targetC - (it.b.x + it.b.w / 2);
+      const p = shiftEl(it.el, dx, 0);
+      if (p) patches[it.el.id] = p;
+    });
+    return patches;
+  }
+
+  if (mode === 'distV' && list.length >= 3) {
+    const sorted = [...list].sort((a, b) => (a.b.y + a.b.h / 2) - (b.b.y + b.b.h / 2));
+    const minC = sorted[0].b.y + sorted[0].b.h / 2;
+    const maxC = sorted[sorted.length - 1].b.y + sorted[sorted.length - 1].b.h / 2;
+    const step = (maxC - minC) / (sorted.length - 1);
+    sorted.forEach((it, idx) => {
+      const targetC = minC + step * idx;
+      const dy = targetC - (it.b.y + it.b.h / 2);
+      const p = shiftEl(it.el, 0, dy);
+      if (p) patches[it.el.id] = p;
+    });
+    return patches;
+  }
+
+  const refMinX = list.length === 1 ? 0 : Math.min(...list.map((i) => i.b.x));
+  const refMaxX = list.length === 1 ? boardW : Math.max(...list.map((i) => i.b.x + i.b.w));
+  const refMinY = list.length === 1 ? 0 : Math.min(...list.map((i) => i.b.y));
+  const refMaxY = list.length === 1 ? boardH : Math.max(...list.map((i) => i.b.y + i.b.h));
+  const refMidX = (refMinX + refMaxX) / 2;
+  const refMidY = (refMinY + refMaxY) / 2;
+
+  list.forEach(({ el, b }) => {
+    let dx = 0, dy = 0;
+    if (mode === 'left') dx = refMinX - b.x;
+    else if (mode === 'centerH') dx = refMidX - (b.x + b.w / 2);
+    else if (mode === 'right') dx = refMaxX - (b.x + b.w);
+    else if (mode === 'top') dy = refMinY - b.y;
+    else if (mode === 'centerV') dy = refMidY - (b.y + b.h / 2);
+    else if (mode === 'bottom') dy = refMaxY - (b.y + b.h);
+    const p = shiftEl(el, dx, dy);
+    if (p) patches[el.id] = p;
+  });
+  return patches;
+}
+
+export function createTopperStickBridgeElement(targetEl, stickW = 4.5, stickH = 65) {
+  const b = targetEl ? getElementBounds(targetEl) : { x: 80, y: 40, w: 40, h: 40 };
+  const x = Number((b.x + b.w / 2 - stickW / 2).toFixed(1));
+  const y = Number((b.y + b.h - 6).toFixed(1));
+  return {
+    id: mkBlossomId('stick'),
+    type: 'shape',
+    shapeId: 'rounded',
+    lineRole: 'cut',
+    name: `토퍼 막대 브릿지 (${stickW}×${stickH}mm)`,
+    partNo: '',
+    partSpec: '아크릴/종이 지지 막대',
+    x, y,
+    w: stickW,
+    h: stickH,
+    fill: '#E8DFD5',
+    fillOpacity: 0.85,
+    stroke: '#C84B31',
+    strokeWidth: 0.7,
+    material: 'paper_mermaid_350',
+    fillMaterial: 'paper_mermaid_350',
+    opacity: 0.95,
+    rotate: 0
+  };
+}
+
+export function createStepAndRepeatElements(sourceEl, cols = 2, rows = 2, gapMm = 6, boardW = 200, boardH = 150) {
+  if (!sourceEl) return [];
+  const b = getElementBounds(sourceEl);
+  const stepX = b.w + Math.max(1, Number(gapMm) || 6);
+  const stepY = b.h + Math.max(1, Number(gapMm) || 6);
+  const created = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (r === 0 && c === 0) continue;
+      const dx = c * stepX;
+      const dy = r * stepY;
+      if (b.x + dx > boardW + 40 || b.y + dy > boardH + 40) continue;
+      const clone = JSON.parse(JSON.stringify(sourceEl));
+      clone.id = mkBlossomId('tile');
+      clone.name = `${sourceEl.name || '복제'} (${r + 1}-${c + 1})`;
+      if (clone.type === 'line') { clone.x1 += dx; clone.x2 += dx; clone.y1 += dy; clone.y2 += dy; }
+      else if (clone.type === 'curve') { clone.x1 += dx; clone.x2 += dx; clone.cx += dx; clone.y1 += dy; clone.y2 += dy; clone.cy += dy; }
+      else if (clone.type === 'freehand') { clone.points = (clone.points || []).map((p) => ({ x: Number((p.x + dx).toFixed(2)), y: Number((p.y + dy).toFixed(2)) })); }
+      else if (clone.type === 'path') {
+        clone.nodes = (clone.nodes || []).map((n) => ({
+          ...n, x: Number((n.x + dx).toFixed(2)), y: Number((n.y + dy).toFixed(2)),
+          ...(n.hx1 !== undefined ? { hx1: Number((n.hx1 + dx).toFixed(2)), hy1: Number((n.hy1 + dy).toFixed(2)) } : {}),
+          ...(n.hx2 !== undefined ? { hx2: Number((n.hx2 + dx).toFixed(2)), hy2: Number((n.hy2 + dy).toFixed(2)) } : {})
+        }));
+      } else {
+        clone.x = Number(((clone.x || 0) + dx).toFixed(2));
+        clone.y = Number(((clone.y || 0) + dy).toFixed(2));
+      }
+      created.push(clone);
+    }
+  }
+  return created;
+}
+
 export function buildIllustratorSvgString(project, upToStepIdx = -1, showPartNumbers = false, options = {}) {
   if (!project) return '';
   const { blueprintOnly = false, visibleLineRoles = { cut: true, print: true, score: true, guide: true } } = options;
@@ -1054,7 +1249,8 @@ export function BlossomBlueprintCanvas({
   onConvertToPath,
   activeShapeId = 'arch',
   activeBrush = 'calligraphy', // pencil | calligraphy | marker | watercolor
-  brushStabilizer = 45, // 0~100
+  brushStabilizer = 55, // 0~100
+  autoVectorPath = true,
   mirrorMode = 'none', // none | vertical | horizontal | quad
   activeMaterial = 'glass_marble',
   activeLineRole = 'print',
@@ -1317,8 +1513,20 @@ export function BlossomBlueprintCanvas({
             let nx = (el.x || 0) + dx, ny = (el.y || 0) + dy;
             if (Object.keys(it.origMap).length === 1) {
               let gv = null, gh = null;
-              if (Math.abs(nx + (el.w || 0) / 2 - boardW / 2) < 2.0) { nx = boardW / 2 - (el.w || 0) / 2; gv = boardW / 2; }
-              if (Math.abs(ny + (el.h || 0) / 2 - boardH / 2) < 2.0) { ny = boardH / 2 - (el.h || 0) / 2; gh = boardH / 2; }
+              const elW = el.w || 0, elH = el.h || 0;
+              const cx = nx + elW / 2, cy = ny + elH / 2;
+              if (Math.abs(cx - boardW / 2) < 2.0) { nx = boardW / 2 - elW / 2; gv = boardW / 2; }
+              if (Math.abs(cy - boardH / 2) < 2.0) { ny = boardH / 2 - elH / 2; gh = boardH / 2; }
+              // 형제 오브젝트 중앙/가장자리 일러스트 스마트 가이드 스냅
+              const siblings = (steps[activeStepIdx]?.elements || []).filter((s) => s.id !== id && !s.hidden);
+              for (const sib of siblings) {
+                const sb = getElementBounds(sib);
+                const scx = sb.x + sb.w / 2, scy = sb.y + sb.h / 2;
+                if (gv === null && Math.abs(cx - scx) < 1.8) { nx = scx - elW / 2; gv = scx; }
+                else if (gv === null && Math.abs(nx - sb.x) < 1.5) { nx = sb.x; gv = sb.x; }
+                if (gh === null && Math.abs(cy - scy) < 1.8) { ny = scy - elH / 2; gh = scy; }
+                else if (gh === null && Math.abs(ny - sb.y) < 1.5) { ny = sb.y; gh = sb.y; }
+              }
               setSnapGuide({ v: gv, h: gh });
             }
             patches[id] = { x: snapVal(nx), y: snapVal(ny) };
@@ -1366,16 +1574,18 @@ export function BlossomBlueprintCanvas({
 
     if (!draftEl) return;
     if (draftEl.type === 'freehand') {
-      // 손떨림 보정 (Exponential Moving Average Stabilizer)
-      const alpha = Math.max(0.14, 1 - (Number(brushStabilizer) || 0) * 0.0082);
+      // 일러스트레이터급 강도 가변 손떨림 보정 (0% 원시 좌표 ~ 100% 강력 지연 안정화)
+      const stab = Math.max(0, Math.min(100, Number(brushStabilizer) || 0));
+      const alpha = stab === 0 ? 1.0 : Math.max(0.08, 1 - stab * 0.009);
       const prev = smoothPtRef.current || rawPt;
       const sp = {
         x: Number((prev.x + (rawPt.x - prev.x) * alpha).toFixed(2)),
         y: Number((prev.y + (rawPt.y - prev.y) * alpha).toFixed(2))
       };
       smoothPtRef.current = sp;
+      const minGap = 0.45 + (stab / 100) * 1.45;
       const last = draftEl.points[draftEl.points.length - 1];
-      if (!last || Math.hypot(sp.x - last.x, sp.y - last.y) > 0.85) {
+      if (!last || Math.hypot(sp.x - last.x, sp.y - last.y) > minGap) {
         setDraftEl((d) => ({ ...d, points: [...d.points, sp] }));
       }
     } else if (draftEl.type === 'line') {
@@ -1439,8 +1649,16 @@ export function BlossomBlueprintCanvas({
     delete finalized.originX; delete finalized.originY;
     setDraftEl(null);
     if (finalized.type === 'freehand') {
-      const simplified = simplifyPoints(finalized.points, 0.72);
-      if (simplified.length >= 2) emitWithMirror({ ...finalized, points: simplified });
+      const stab = Math.max(0, Math.min(100, Number(brushStabilizer) || 0));
+      const chaikinPasses = stab >= 70 ? 2 : stab >= 25 ? 1 : 0;
+      const eps = 0.25 + (stab / 100) * 1.35;
+      const smoothed = chaikinPasses > 0 ? chaikinSmoothPoints(finalized.points, chaikinPasses) : finalized.points;
+      const simplified = simplifyPoints(smoothed, eps);
+      if (simplified.length >= 2) {
+        const cleanFreehand = { ...finalized, points: simplified };
+        const outputEl = autoVectorPath ? convertElementToBezierPath(cleanFreehand) : cleanFreehand;
+        emitWithMirror(outputEl);
+      }
       return;
     }
     const valid = finalized.type === 'line' || finalized.type === 'curve'
@@ -1770,7 +1988,7 @@ export function BlossomBlueprintCanvas({
                       </svg>
                     );
                   })}
-                  {!isAssembled && <div style={{ position: 'absolute', left: '-86px', top: '4px', whiteSpace: 'nowrap' }} className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${isTop ? 'bg-[#18181B] text-white' : isDark ? 'bg-black/40 text-stone-300' : 'bg-white/85 text-stone-700 border border-[#DDD8CE]'}`}>L{String(sIdx + 1).padStart(2, '0')} · {st.thicknessMm || 2}mm</div>}
+                  {!isAssembled && <div style={{ position: 'absolute', left: '-86px', top: '4px', whiteSpace: 'nowrap' }} className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${isTop ? 'bg-[#3A322E] text-white' : isDark ? 'bg-black/40 text-stone-300' : 'bg-white/85 text-stone-700 border border-[#DDD8CE]'}`}>L{String(sIdx + 1).padStart(2, '0')} · {st.thicknessMm || 2}mm</div>}
                   <svg viewBox={`0 0 ${boardW} ${boardH}`} className="w-full h-full overflow-visible relative">
                     {renderSharedDefs(`iso_${sIdx}`)}
                     {(st.elements || []).map((el) => renderSingleElement(el, st.animation, isTop && animTriggerKey > 0, `iso_${sIdx}`, sIdx))}
@@ -1785,7 +2003,7 @@ export function BlossomBlueprintCanvas({
 
         {/* 우측 CAD Z-적층 단면 스펙 카드 */}
         <div className={`absolute top-3 right-3 rounded-xl border px-3 py-2 text-[10px] font-mono space-y-1 backdrop-blur-md ${isDark ? 'bg-[#181A1E]/88 border-white/10 text-slate-200' : 'bg-white/90 border-[#E2DDD4] text-[#1F2321]'}`}>
-          <div className="font-bold text-[#2563EB] dark:text-[#6E95F5]">Z-STACK CAD ({visibleSteps.reduce((s, st) => s + (Number(st.thicknessMm) || 2), 0).toFixed(1)}mm)</div>
+          <div className="font-bold text-[#C47B6A] dark:text-[#E0A494]">Z-STACK CAD ({visibleSteps.reduce((s, st) => s + (Number(st.thicknessMm) || 2), 0).toFixed(1)}mm)</div>
           {visibleSteps.map((st, idx) => (
             <div key={st.id} className="flex items-center justify-between gap-3">
               <span className="truncate max-w-[100px]">L{String(idx + 1).padStart(2, '0')} {st.title?.replace(/^\d+\s*·?\s*/, '')}</span>
@@ -1985,7 +2203,7 @@ export function BlossomBlueprintCanvas({
               <line x1="0" y1="5.2" x2="64.5" y2="5.2" stroke="#2F3A36" strokeWidth="0.18" />
               <line x1="36" y1="0" x2="36" y2="11" stroke="#2F3A36" strokeWidth="0.18" />
               <text x="2" y="3.7" fontSize="2.3" fontWeight="700" fontFamily="ui-monospace, monospace" fill="#1F2321">BLOSSOM CAD · 1:1</text>
-              <text x="38" y="3.7" fontSize="2.2" fontFamily="ui-monospace, monospace" fill="#2563EB">{boardW}×{boardH} mm</text>
+              <text x="38" y="3.7" fontSize="2.2" fontFamily="ui-monospace, monospace" fill="#C47B6A">{boardW}×{boardH} mm</text>
               <text x="2" y="9.0" fontSize="2.0" fontFamily="ui-monospace, monospace" fill="#57534E">LAYERS: {steps.length} · Z: {steps.reduce((s, st) => s + (Number(st.thicknessMm) || 2), 0).toFixed(1)}mm</text>
               <text x="38" y="9.0" fontSize="2.0" fontFamily="ui-monospace, monospace" fill="#57534E">{artworkBounds ? `ART ${artworkBounds.w}×${artworkBounds.h}` : 'READY'}</text>
             </g>
@@ -1994,12 +2212,12 @@ export function BlossomBlueprintCanvas({
 
         {/* 올가미(Lasso) 선택 경로 라이브 표시 */}
         {lassoPts.length > 1 && (
-          <path d={pointsToSmoothSvgPath(lassoPts, true)} fill="rgba(37,99,235,0.10)" stroke="#2563EB" strokeWidth={0.55 / safeZoom} strokeDasharray="2 1.2" pointerEvents="none" />
+          <path d={pointsToSmoothSvgPath(lassoPts, true)} fill="rgba(37,99,235,0.10)" stroke="#C47B6A" strokeWidth={0.55 / safeZoom} strokeDasharray="2 1.2" pointerEvents="none" />
         )}
 
         {/* 드래그 영역 선택(Marquee) 박스 */}
         {marqueeBox && (
-          <rect x={Math.min(marqueeBox.x1, marqueeBox.x2)} y={Math.min(marqueeBox.y1, marqueeBox.y2)} width={Math.abs(marqueeBox.x2 - marqueeBox.x1)} height={Math.abs(marqueeBox.y2 - marqueeBox.y1)} fill="rgba(37,99,235,0.08)" stroke="#2563EB" strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.2" pointerEvents="none" />
+          <rect x={Math.min(marqueeBox.x1, marqueeBox.x2)} y={Math.min(marqueeBox.y1, marqueeBox.y2)} width={Math.abs(marqueeBox.x2 - marqueeBox.x1)} height={Math.abs(marqueeBox.y2 - marqueeBox.y1)} fill="rgba(37,99,235,0.08)" stroke="#C47B6A" strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.2" pointerEvents="none" />
         )}
 
         {/* 펜 툴 미리보기 */}
@@ -2008,7 +2226,7 @@ export function BlossomBlueprintCanvas({
             <path d={nodesToSvgPath(penCursor && penDraggingIdx < 0 ? [...penNodes, penCursor] : penNodes, false)} fill="none" stroke="#9A7B56" strokeWidth={0.6 / safeZoom} strokeDasharray="1.6 1.0" />
             {penNodes.map((n, i) => (
               <g key={i}>
-                {n.hx1 !== undefined && (<><line x1={n.hx1} y1={n.hy1} x2={n.hx2} y2={n.hy2} stroke="#2563EB" strokeWidth={0.35 / safeZoom} /><circle cx={n.hx1} cy={n.hy1} r={1.0 / safeZoom} fill="#2563EB" /><circle cx={n.hx2} cy={n.hy2} r={1.0 / safeZoom} fill="#2563EB" /></>)}
+                {n.hx1 !== undefined && (<><line x1={n.hx1} y1={n.hy1} x2={n.hx2} y2={n.hy2} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} /><circle cx={n.hx1} cy={n.hy1} r={1.0 / safeZoom} fill="#C47B6A" /><circle cx={n.hx2} cy={n.hy2} r={1.0 / safeZoom} fill="#C47B6A" /></>)}
                 <rect x={n.x - 1.1 / safeZoom} y={n.y - 1.1 / safeZoom} width={2.2 / safeZoom} height={2.2 / safeZoom} fill={i === 0 ? '#9A7B56' : '#FFFFFF'} stroke="#1C1917" strokeWidth={0.4 / safeZoom} />
               </g>
             ))}
@@ -2021,33 +2239,33 @@ export function BlossomBlueprintCanvas({
         {/* 다중 선택 하이라이트 박스 */}
         {!readOnly && !isShrinklesBaked && selectedElIds.length > 1 && (activeStep?.elements || []).filter((e) => selectedElIds.includes(e.id)).map((el) => {
           const b = getElementBounds(el);
-          return <rect key={`ms_${el.id}`} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="#2563EB" strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.0" pointerEvents="none" />;
+          return <rect key={`ms_${el.id}`} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="#C47B6A" strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.0" pointerEvents="none" />;
         })}
 
         {/* 단일 선택 바운딩 박스 + 회전 핸들 + 크기 조절 핸들 + 베지어 핸들 */}
         {!readOnly && !isShrinklesBaked && selectedEl && selBounds && selectedElIds.length === 1 && (activeTool === 'select' || activeTool === 'node_edit') && (
           <g>
-            <rect x={selBounds.x} y={selBounds.y} width={selBounds.w} height={selBounds.h} fill="none" stroke="#2563EB" strokeWidth={0.4 / safeZoom} strokeDasharray="1.6 1.0" pointerEvents="none" />
-            <text x={selBounds.x + selBounds.w / 2} y={selBounds.y + selBounds.h + 3.4 / safeZoom} textAnchor="middle" fontSize={2.6 / safeZoom} fontFamily="ui-monospace, monospace" fontWeight="700" fill="#2563EB" pointerEvents="none">
+            <rect x={selBounds.x} y={selBounds.y} width={selBounds.w} height={selBounds.h} fill="none" stroke="#C47B6A" strokeWidth={0.4 / safeZoom} strokeDasharray="1.6 1.0" pointerEvents="none" />
+            <text x={selBounds.x + selBounds.w / 2} y={selBounds.y + selBounds.h + 3.4 / safeZoom} textAnchor="middle" fontSize={2.6 / safeZoom} fontFamily="ui-monospace, monospace" fontWeight="700" fill="#C47B6A" pointerEvents="none">
               {selBounds.w.toFixed(1)} × {selBounds.h.toFixed(1)} mm{selectedEl.rotate ? ` · ${selectedEl.rotate}°` : ''}
             </text>
 
             {/* 상단 직관 회전 핸들 */}
             {!selectedEl.locked && ['shape', 'png', 'text', 'raw_path', 'compound_path'].includes(selectedEl.type) && (
               <>
-                <line x1={selBounds.x + selBounds.w / 2} y1={selBounds.y} x2={selBounds.x + selBounds.w / 2} y2={selBounds.y - 6 / safeZoom} stroke="#2563EB" strokeWidth={0.35 / safeZoom} />
-                <circle cx={selBounds.x + selBounds.w / 2} cy={selBounds.y - 6.8 / safeZoom} r={1.6 / safeZoom} fill="#FFFFFF" stroke="#2563EB" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'rotate')} />
-                <rect x={selBounds.x + selBounds.w - 1.5 / safeZoom} y={selBounds.y + selBounds.h - 1.5 / safeZoom} width={3.0 / safeZoom} height={3.0 / safeZoom} fill="#FFFFFF" stroke="#2563EB" strokeWidth={0.5 / safeZoom} style={{ cursor: 'nwse-resize' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'resize')} />
+                <line x1={selBounds.x + selBounds.w / 2} y1={selBounds.y} x2={selBounds.x + selBounds.w / 2} y2={selBounds.y - 6 / safeZoom} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} />
+                <circle cx={selBounds.x + selBounds.w / 2} cy={selBounds.y - 6.8 / safeZoom} r={1.6 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'rotate')} />
+                <rect x={selBounds.x + selBounds.w - 1.5 / safeZoom} y={selBounds.y + selBounds.h - 1.5 / safeZoom} width={3.0 / safeZoom} height={3.0 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'nwse-resize' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'resize')} />
               </>
             )}
 
             {selectedEl.type === 'curve' && !selectedEl.locked && (
               <>
-                <line x1={selectedEl.x1} y1={selectedEl.y1} x2={selectedEl.cx} y2={selectedEl.cy} stroke="#2563EB" strokeWidth={0.35 / safeZoom} />
-                <line x1={selectedEl.x2} y1={selectedEl.y2} x2={selectedEl.cx} y2={selectedEl.cy} stroke="#2563EB" strokeWidth={0.35 / safeZoom} />
-                <rect x={selectedEl.x1 - 1.2 / safeZoom} y={selectedEl.y1 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke="#2563EB" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p1')} />
-                <rect x={selectedEl.x2 - 1.2 / safeZoom} y={selectedEl.y2 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke="#2563EB" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p2')} />
-                <circle cx={selectedEl.cx} cy={selectedEl.cy} r={1.6 / safeZoom} fill="#2563EB" stroke="#FFFFFF" strokeWidth={0.45 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_cp')} />
+                <line x1={selectedEl.x1} y1={selectedEl.y1} x2={selectedEl.cx} y2={selectedEl.cy} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} />
+                <line x1={selectedEl.x2} y1={selectedEl.y2} x2={selectedEl.cx} y2={selectedEl.cy} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} />
+                <rect x={selectedEl.x1 - 1.2 / safeZoom} y={selectedEl.y1 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p1')} />
+                <rect x={selectedEl.x2 - 1.2 / safeZoom} y={selectedEl.y2 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p2')} />
+                <circle cx={selectedEl.cx} cy={selectedEl.cy} r={1.6 / safeZoom} fill="#C47B6A" stroke="#FFFFFF" strokeWidth={0.45 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_cp')} />
               </>
             )}
 
@@ -2090,8 +2308,8 @@ export function BlossomBlueprintCanvas({
 
             {selectedEl.type === 'path' && !selectedEl.locked && (selectedEl.nodes || []).map((nd, ni) => (
               <g key={ni}>
-                {activeTool === 'node_edit' && nd.hx1 !== undefined && (<><line x1={nd.x} y1={nd.y} x2={nd.hx1} y2={nd.hy1} stroke="#2563EB" strokeWidth={0.34 / safeZoom} /><circle cx={nd.hx1} cy={nd.hy1} r={1.35 / safeZoom} fill="#A67C5B" stroke="#FFFFFF" strokeWidth={0.35 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'path_h1', { nodeIdx: ni })} /></>)}
-                {activeTool === 'node_edit' && nd.hx2 !== undefined && (<><line x1={nd.x} y1={nd.y} x2={nd.hx2} y2={nd.hy2} stroke="#2563EB" strokeWidth={0.34 / safeZoom} /><circle cx={nd.hx2} cy={nd.hy2} r={1.35 / safeZoom} fill="#A67C5B" stroke="#FFFFFF" strokeWidth={0.35 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'path_h2', { nodeIdx: ni })} /></>)}
+                {activeTool === 'node_edit' && nd.hx1 !== undefined && (<><line x1={nd.x} y1={nd.y} x2={nd.hx1} y2={nd.hy1} stroke="#C47B6A" strokeWidth={0.34 / safeZoom} /><circle cx={nd.hx1} cy={nd.hy1} r={1.35 / safeZoom} fill="#A67C5B" stroke="#FFFFFF" strokeWidth={0.35 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'path_h1', { nodeIdx: ni })} /></>)}
+                {activeTool === 'node_edit' && nd.hx2 !== undefined && (<><line x1={nd.x} y1={nd.y} x2={nd.hx2} y2={nd.hy2} stroke="#C47B6A" strokeWidth={0.34 / safeZoom} /><circle cx={nd.hx2} cy={nd.hy2} r={1.35 / safeZoom} fill="#A67C5B" stroke="#FFFFFF" strokeWidth={0.35 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'path_h2', { nodeIdx: ni })} /></>)}
                 <rect
                   x={nd.x - (activeTool === 'node_edit' ? 1.55 : 1.0) / safeZoom}
                   y={nd.y - (activeTool === 'node_edit' ? 1.55 : 1.0) / safeZoom}
@@ -2126,7 +2344,7 @@ export function BlossomBlueprintCanvas({
             ))}
 
             {selectedEl.type === 'freehand' && activeTool === 'node_edit' && !selectedEl.locked && (selectedEl.points || []).map((pt, pi) => (
-              <circle key={pi} cx={pt.x} cy={pt.y} r={1.3 / safeZoom} fill="#2563EB" stroke="#FFFFFF" strokeWidth={0.4 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'fh_node', { nodeIdx: pi })} />
+              <circle key={pi} cx={pt.x} cy={pt.y} r={1.3 / safeZoom} fill="#C47B6A" stroke="#FFFFFF" strokeWidth={0.4 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'fh_node', { nodeIdx: pi })} />
             ))}
           </g>
         )}
@@ -2135,19 +2353,19 @@ export function BlossomBlueprintCanvas({
       {/* 완전 백지 상태일 때 10대~60대 누구나 3초 만에 시작하는 친절한 첫걸음 가이드 (그리기 시작하면 즉시 사라짐) */}
       {!readOnly && viewMode === '2d' && totalElementCount === 0 && !draftEl && penNodes.length === 0 && !underlayImage && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-          <div className={`pointer-events-auto max-w-md w-full rounded-2xl border px-5 py-5 text-center shadow-lg backdrop-blur-md space-y-3 ${isDark ? 'bg-[#18181B]/90 border-white/10 text-[#F5F5F7]' : 'bg-white/92 border-[#1C1917]/10 text-[#1C1917]'}`}>
+          <div className={`pointer-events-auto max-w-md w-full rounded-2xl border px-5 py-5 text-center shadow-lg backdrop-blur-md space-y-3 ${isDark ? 'bg-[#3A322E]/90 border-white/10 text-[#F5F5F7]' : 'bg-white/92 border-[#1C1917]/10 text-[#1C1917]'}`}>
             <div className="text-[14px] font-bold">깨끗한 새 도안 캔버스입니다</div>
             <p className={`text-[12px] leading-relaxed ${isDark ? 'text-[#A1A1AA]' : 'text-[#57534E]'}`}>
               아래 버튼 중 하나를 누르거나, 종이에 그린 스케치·PDF를 올려 자동으로 일러스트 도안을 시작해 보세요.
             </p>
             <div className="grid grid-cols-3 gap-2 pt-1">
-              <button type="button" onClick={() => onQuickStartAction?.('sketch')} className="px-2.5 py-2.5 rounded-xl bg-[#1C1917] text-[#F5F3EF] dark:bg-[#3B6CE7] dark:text-[#111113] text-[11.5px] font-bold cursor-pointer hover:opacity-90">
+              <button type="button" onClick={() => onQuickStartAction?.('sketch')} className="px-2.5 py-2.5 rounded-xl bg-[#1C1917] text-[#F5F3EF] dark:bg-[#C47B6A] dark:text-[#111113] text-[11.5px] font-bold cursor-pointer hover:opacity-90">
                 손으로 스케치
               </button>
               <button type="button" onClick={() => onQuickStartAction?.('shape')} className={`px-2.5 py-2.5 rounded-xl border text-[11.5px] font-bold cursor-pointer ${isDark ? 'bg-white/5 border-white/15 hover:bg-white/10' : 'bg-[#F5F3EF] border-[#1C1917]/12 hover:bg-[#ECEFF4]'}`}>
                 도형 · 글자 놓기
               </button>
-              <button type="button" onClick={() => onQuickStartAction?.('trace')} className="px-2.5 py-2.5 rounded-xl bg-[#2563EB] text-white text-[11.5px] font-bold cursor-pointer hover:opacity-90">
+              <button type="button" onClick={() => onQuickStartAction?.('trace')} className="px-2.5 py-2.5 rounded-xl bg-[#C47B6A] text-white text-[11.5px] font-bold cursor-pointer hover:opacity-90">
                 스케치·PDF 인식
               </button>
             </div>
@@ -2160,7 +2378,7 @@ export function BlossomBlueprintCanvas({
         <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-[#1C1917]/95 text-[#F5F5F7] text-[11px] font-medium flex items-center gap-2 shadow-xl backdrop-blur-md">
           <span className="font-mono text-[10px] opacity-75">점 {penNodes.length}개</span>
           <button type="button" onClick={() => commitPenPath(false)} className="px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer">열린 선 완성</button>
-          {penNodes.length >= 3 && <button type="button" onClick={() => commitPenPath(true)} className="px-2.5 py-0.5 rounded-full bg-[#2563EB] text-white text-[#141311] font-semibold cursor-pointer">도형 닫기</button>}
+          {penNodes.length >= 3 && <button type="button" onClick={() => commitPenPath(true)} className="px-2.5 py-0.5 rounded-full bg-[#C47B6A] text-white text-[#141311] font-semibold cursor-pointer">도형 닫기</button>}
           <button type="button" onClick={() => { setPenNodes([]); setPenCursor(null); }} className="px-1.5 text-stone-400 hover:text-white cursor-pointer">취소</button>
         </div>
       )}

@@ -38,16 +38,18 @@ const BLOG_MASTER_FORM_KEY = 'blossom_naver_blog_master_form_v9';
 const BLOG_FORM_LOCKED_KEY = 'blossom_naver_blog_form_locked_v9';
 const BLOG_DRAFT_KEY = 'blossom_naver_blog_draft_v9';
 
+const BLOG_ARCHIVE_KEY = 'blossom_naver_blog_archive_v10';
+
 const BLOG_COLOR_THEMES = [
-  { id: 'slate_blue', label: '모던 블루', primary: '#2563EB', softBg: '#EFF6FF', border: '#BFDBFE', line: '#3B82F6', text: '#1E293B', muted: '#64748B' },
-  { id: 'noir_chic', label: '시크 차콜', primary: '#18181B', softBg: '#F4F4F5', border: '#D4D4D8', line: '#27272A', text: '#18181B', muted: '#71717A' },
-  { id: 'warm_oat', label: '웜 샌드', primary: '#9A6B4C', softBg: '#FAF5F0', border: '#E8D5C4', line: '#B68A6A', text: '#292524', muted: '#78716C' },
-  { id: 'rose_blush', label: '소프트 로즈', primary: '#BE4B6E', softBg: '#FFF1F4', border: '#FBCFE0', line: '#E07294', text: '#272125', muted: '#7A6B71' },
-  { id: 'lavender', label: '라벤더 그레이', primary: '#6355B8', softBg: '#F5F3FF', border: '#DDD6FE', line: '#7C6EE6', text: '#1F1E2E', muted: '#6E6B85' }
+  { id: 'warm_oat', label: '웜 테라코타', primary: '#C47B6A', softBg: '#FAF2EE', border: '#E9D3CA', line: '#D69180', text: '#2C2623', muted: '#786C65' },
+  { id: 'sage_calm', label: '세이지 그린', primary: '#6E8974', softBg: '#F2F6F2', border: '#D3E0D5', line: '#8AA490', text: '#242B26', muted: '#68736B' },
+  { id: 'warm_sand', label: '웜 샌드', primary: '#9A7456', softBg: '#FAF5F0', border: '#E6D6C7', line: '#B68E6F', text: '#2C2623', muted: '#7A6F67' },
+  { id: 'rose_blush', label: '소프트 로즈', primary: '#B86A7D', softBg: '#FDF3F5', border: '#F0D3DA', line: '#D48A9C', text: '#2B2225', muted: '#7A6B70' },
+  { id: 'espresso', label: '에스프레소', primary: '#3A322E', softBg: '#F4F0EB', border: '#DDD5CC', line: '#5E534D', text: '#2C2623', muted: '#786C65' }
 ];
 
-const TEXT_SWATCHES = ['#18181B', '#374151', '#2563EB', '#4F46E5', '#BE4B6E', '#9A6B4C', '#0F766E', '#B45309'];
-const HIGHLIGHT_SWATCHES = ['transparent', '#FEF9C3', '#EFF6FF', '#F3E8FF', '#FFE4E6', '#ECFDF5', '#F4F4F5'];
+const TEXT_SWATCHES = ['#2C2623', '#574C46', '#C47B6A', '#6E8974', '#B86A7D', '#9A7456', '#7A6F67', '#A66F42'];
+const HIGHLIGHT_SWATCHES = ['transparent', '#FDF5DF', '#FAF2EE', '#F2F6F2', '#FDF3F5', '#F4F0EB', '#F9EFE6'];
 
 const DIVIDER_STYLES = [
   { id: 'solid', label: '미니멀 실선' },
@@ -265,7 +267,16 @@ export default function BlossomNaverBlogStudio({
   isDark = false,
   onNotify
 }) {
-  const [themeId, setThemeId] = useState('slate_blue');
+  const [themeId, setThemeId] = useState('warm_oat');
+  const [seoKeyword, setSeoKeyword] = useState(() => `김포 ${categoryLabel} 원데이클래스`);
+  const [watermarkOn, setWatermarkOn] = useState(true);
+  const [savedPosts, setSavedPosts] = useState(() => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(BLOG_ARCHIVE_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  });
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [formLocked, setFormLocked] = useState(() => {
     try { return localStorage.getItem(BLOG_FORM_LOCKED_KEY) !== '0'; } catch (_) { return true; }
   });
@@ -301,6 +312,101 @@ export default function BlossomNaverBlogStudio({
   }, [formLocked]);
 
   const richHtml = useMemo(() => buildNaverSmartEditorHtml(blocks, theme), [blocks, theme]);
+
+  // 실시간 네이버 블로그 SEO · 키워드 밀도 분석 엔진
+  const seoReport = useMemo(() => {
+    const kw = seoKeyword.trim();
+    let titleText = '';
+    let bodyText = '';
+    let photoCount = 0;
+    let headingCount = 0;
+    let tagCount = 0;
+    blocks.forEach((b) => {
+      if (b.type === 'hero_header') titleText += ` ${b.title || ''} ${b.subtitle || ''}`;
+      if (b.type === 'heading') { headingCount += 1; bodyText += ` ${b.text || ''}`; }
+      if (b.type === 'paragraph' || b.type === 'quote') bodyText += ` ${b.text || ''}`;
+      if (b.type === 'info_table') (b.rows || []).forEach((r) => { bodyText += ` ${r.k || ''} ${r.v || ''}`; });
+      if (b.type === 'photo') photoCount += (b.images || []).length;
+      if (b.type === 'hashtags') tagCount += (String(b.tags || '').match(/#[^\s#]+/g) || []).length;
+    });
+    const cleanBody = bodyText.replace(/\s+/g, ' ').trim();
+    const charCount = cleanBody.length;
+    const titleHasKw = kw ? titleText.includes(kw) || kw.split(/\s+/).every((tk) => titleText.includes(tk)) : false;
+    const kwTokens = kw ? kw.split(/\s+/).filter(Boolean) : [];
+    const mainToken = kwTokens[0] || kw;
+    const kwHits = kw
+      ? (cleanBody.split(kw).length - 1) || (mainToken ? cleanBody.split(mainToken).length - 1 : 0)
+      : 0;
+    const kwStatus = kwHits >= 3 && kwHits <= 8 ? '적정' : kwHits > 8 ? '과다 주의' : '보강 필요';
+    let score = 0;
+    if (titleHasKw) score += 25;
+    if (charCount >= 400) score += 25;
+    else if (charCount >= 180) score += 15;
+    if (photoCount >= 3) score += 20;
+    else if (photoCount >= 1) score += 10;
+    if (kwHits >= 3 && kwHits <= 8) score += 15;
+    if (headingCount >= 2 && tagCount >= 5) score += 15;
+    else if (tagCount >= 3) score += 8;
+    return { charCount, photoCount, headingCount, tagCount, titleHasKw, kwHits, kwStatus, score: Math.min(100, score) };
+  }, [blocks, seoKeyword]);
+
+  const stampWatermarkOnCanvas = (ctx, w, h) => {
+    if (!watermarkOn) return;
+    ctx.save();
+    ctx.font = `700 ${Math.max(14, Math.round(w * 0.022))}px sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    ctx.fillStyle = 'rgba(44, 38, 35, 0.38)';
+    ctx.fillText('BLOSSOM TOPPER · @blossom_topper_', w - 18, h - 14);
+    ctx.restore();
+  };
+
+  const handleSavePostToArchive = () => {
+    const hero = blocks.find((b) => b.type === 'hero_header');
+    const title = (hero?.title || `${categoryLabel} 블로그 포스팅`).trim();
+    const lightBlocks = blocks.map((b) => (b.type === 'photo' ? { ...b, images: (b.images || []).slice(0, 4) } : b));
+    const entry = {
+      id: `post_${Date.now()}`,
+      title,
+      categoryLabel,
+      themeId,
+      seoKeyword,
+      updatedAt: new Date().toLocaleDateString('ko-KR'),
+      blocks: lightBlocks
+    };
+    const next = [entry, ...savedPosts.filter((p) => p.title !== title)].slice(0, 15);
+    try {
+      localStorage.setItem(BLOG_ARCHIVE_KEY, JSON.stringify(next));
+      setSavedPosts(next);
+      onNotify?.(`[${title}] 블로그 글 보관함에 저장되었습니다.`);
+    } catch (_) {
+      onNotify?.('사진 용량이 커서 보관함 저장에 실패했습니다. 사진 수를 줄이거나 HTML로 백업해 주세요.');
+    }
+  };
+
+  const handleInsertProjectSpecTable = () => {
+    const bw = project?.boardW || 180;
+    const bh = project?.boardH || 180;
+    const stepCnt = (project?.steps || []).length || 1;
+    const specBlk = {
+      id: mkBlockId(),
+      type: 'info_table',
+      lockedForm: false,
+      rows: [
+        { k: '작품명', v: project?.title || `${categoryLabel} 도안` },
+        { k: '공방 품목', v: `${categoryLabel} 원데이 · 주문제작` },
+        { k: '실측 규격', v: `${bw} × ${bh} mm (총 ${stepCnt}레이어 구성)` },
+        { k: '소요 시간', v: '약 90분 ~ 120분 (초보자 가능)' },
+        { k: '문의 · 예약', v: '인스타그램 @blossom_topper_ DM / 네이버 톡톡' }
+      ]
+    };
+    setBlocks((prev) => {
+      const idx = prev.findIndex((b) => b.type === 'cta_footer');
+      if (idx > 0) return [...prev.slice(0, idx), specBlk, ...prev.slice(idx)];
+      return [...prev, specBlk];
+    });
+    onNotify?.('현재 도안의 실측 규격·레이어 스펙 표를 자동 삽입했습니다.');
+  };
 
   // 기본 폼 저장 & 불러오기
   const handleSaveAsMasterForm = () => {
@@ -530,26 +636,26 @@ export default function BlossomNaverBlogStudio({
 
   const ui = isDark
     ? {
-        bg: 'bg-[#0C0D10] text-[#F4F4F5]',
-        card: 'bg-[#14161B] border-white/[0.08]',
-        panel: 'bg-[#1B1E25] border-white/[0.08]',
+        bg: 'bg-[#141210] text-[#F4EFEA]',
+        card: 'bg-[#1C1917] border-white/[0.08]',
+        panel: 'bg-[#24201D] border-white/[0.08]',
         border: 'border-white/[0.08]',
-        muted: 'text-[#9CA3AF]',
-        btn: 'bg-white/[0.05] hover:bg-white/[0.10] border-white/[0.09] text-[#E4E4E7]',
-        btnPri: 'bg-[#3B6CE7] hover:bg-[#2F5DD6] text-white border-transparent font-bold',
-        btnDark: 'bg-[#F4F4F5] text-[#111827] font-bold',
-        input: 'bg-[#1B1E25] border-white/[0.12] text-[#F4F4F5] placeholder:text-[#6B7280] focus:border-[#6E95F5]'
+        muted: 'text-[#A3978F]',
+        btn: 'bg-white/[0.05] hover:bg-white/[0.10] border-white/[0.09] text-[#EFEAE4]',
+        btnPri: 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold',
+        btnDark: 'bg-[#F4EFEA] text-[#2C2623] font-bold',
+        input: 'bg-[#24201D] border-white/[0.12] text-[#F4EFEA] placeholder:text-[#786C65] focus:border-[#D69180]'
       }
     : {
-        bg: 'bg-[#F8F9FB] text-[#111827]',
-        card: 'bg-[#FFFFFF] border-[#E5E7EB] shadow-[0_1px_4px_rgba(15,23,42,0.03)]',
-        panel: 'bg-[#F3F4F6] border-[#E5E7EB]',
-        border: 'border-[#E5E7EB]',
-        muted: 'text-[#6B7280]',
-        btn: 'bg-[#F9FAFB] hover:bg-[#F3F4F6] border-[#E5E7EB] text-[#374151]',
-        btnPri: 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border-transparent font-bold',
-        btnDark: 'bg-[#18181B] hover:bg-[#27272A] text-white font-bold',
-        input: 'bg-[#FFFFFF] border-[#D1D5DB] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB]'
+        bg: 'bg-[#F8F4EE] text-[#2C2623]',
+        card: 'bg-[#FFFDF9] border-[#E6DDD3] shadow-[0_1px_4px_rgba(44,38,35,0.04)]',
+        panel: 'bg-[#F2ECE4] border-[#E6DDD3]',
+        border: 'border-[#E6DDD3]',
+        muted: 'text-[#786C65]',
+        btn: 'bg-[#FAF6F0] hover:bg-[#F2ECE4] border-[#E6DDD3] text-[#4E443E]',
+        btnPri: 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold',
+        btnDark: 'bg-[#3A322E] hover:bg-[#4A403B] text-white font-bold',
+        input: 'bg-[#FFFFFF] border-[#D8CDC2] text-[#2C2623] placeholder:text-[#A3978F] focus:border-[#C47B6A]'
       };
 
   return (
@@ -563,7 +669,7 @@ export default function BlossomNaverBlogStudio({
           <button
             type="button"
             onClick={() => setFormLocked((v) => !v)}
-            className={`h-8 px-3 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${formLocked ? 'bg-[#18181B] text-white border-transparent dark:bg-[#F4F4F5] dark:text-[#111827]' : ui.btn}`}
+            className={`h-8 px-3 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${formLocked ? 'bg-[#3A322E] text-white border-transparent dark:bg-[#F4F4F5] dark:text-[#2C2623]' : ui.btn}`}
             title="켜두면 헤더/푸터/구분선 등 기본 폼 틀이 실수로 바뀌지 않습니다"
           >
             {formLocked ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
@@ -572,8 +678,14 @@ export default function BlossomNaverBlogStudio({
           <button type="button" onClick={handleSaveAsMasterForm} className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
             <Save className="w-3.5 h-3.5" /> 내 기본 폼 저장
           </button>
-          <button type="button" onClick={handleLoadMasterForm} className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+          <button type="button" onClick={handleLoadMasterForm} className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
             <RotateCcw className="w-3.5 h-3.5" /> 기본 폼 열기
+          </button>
+          <button type="button" onClick={handleSavePostToArchive} className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+            <Layers className="w-3.5 h-3.5" /> 글 보관
+          </button>
+          <button type="button" onClick={() => setArchiveOpen((v) => !v)} className={`h-8 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${archiveOpen ? ui.btnPri : ui.btn}`}>
+            보관함 ({savedPosts.length})
           </button>
           <select
             defaultValue=""
@@ -621,7 +733,7 @@ export default function BlossomNaverBlogStudio({
                     key={t.id}
                     type="button"
                     onClick={() => setThemeId(t.id)}
-                    className={`h-6.5 px-2.5 rounded-full border text-[10.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${themeId === t.id ? 'border-[#2563EB] ring-1 ring-[#2563EB]/30' : ''} ${ui.btn}`}
+                    className={`h-6.5 px-2.5 rounded-full border text-[10.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${themeId === t.id ? 'border-[#C47B6A] ring-1 ring-[#C47B6A]/30' : ''} ${ui.btn}`}
                   >
                     <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: t.primary }} />
                     <span>{t.label}</span>
@@ -643,12 +755,65 @@ export default function BlossomNaverBlogStudio({
               ].map((ab) => {
                 const IC = ab.ic;
                 return (
-                  <button key={ab.id} type="button" onClick={() => addNewBlock(ab.id)} className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+                  <button key={ab.id} type="button" onClick={() => addNewBlock(ab.id)} className={`h-7.5 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
                     <Plus className="w-3 h-3 opacity-60" /><IC className="w-3 h-3" /><span>{ab.l}</span>
                   </button>
                 );
               })}
+              <button type="button" onClick={handleInsertProjectSpecTable} className={`h-7.5 px-2.5 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnPri}`}>
+                <Table2 className="w-3 h-3" /> 도안 스펙표 자동삽입
+              </button>
+              <label className={`h-7.5 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                <input type="checkbox" checked={watermarkOn} onChange={(e) => setWatermarkOn(e.target.checked)} className="accent-[#C47B6A]" />
+                <span>사진 워터마크</span>
+              </label>
             </div>
+
+            {/* 실시간 네이버 SEO · 키워드 밀도 진단 바 */}
+            <div className={`p-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[11px] ${ui.panel}`}>
+              <div className="flex items-center gap-1.5 flex-1 min-w-[180px]">
+                <span className={`font-bold shrink-0 ${ui.muted}`}>타겟 키워드</span>
+                <input
+                  type="text"
+                  value={seoKeyword}
+                  onChange={(e) => setSeoKeyword(e.target.value)}
+                  placeholder="예: 김포 글라스아트 원데이클래스"
+                  className={`flex-1 min-w-0 h-7 px-2 rounded-lg border text-[11.5px] font-semibold outline-none ${ui.input}`}
+                />
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[10.5px] flex-wrap">
+                <span className={`px-2 py-0.5 rounded font-bold ${seoReport.score >= 75 ? 'bg-[#6E8974]/18 text-[#55705B]' : 'bg-[#C47B6A]/18 text-[#A65B4A]'}`}>
+                  SEO {seoReport.score}점
+                </span>
+                <span>제목 {seoReport.titleHasKw ? '일치' : '미포함'}</span>
+                <span>본문 {seoReport.charCount}자</span>
+                <span>키워드 {seoReport.kwHits}회({seoReport.kwStatus})</span>
+                <span>사진 {seoReport.photoCount}장</span>
+              </div>
+            </div>
+
+            {archiveOpen && (
+              <div className={`p-2.5 rounded-xl border space-y-1.5 ${ui.panel}`}>
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span>저장된 블로그 글 보관함 ({savedPosts.length})</span>
+                  <button type="button" onClick={() => setArchiveOpen(false)} className={`text-[10.5px] underline cursor-pointer ${ui.muted}`}>닫기</button>
+                </div>
+                {savedPosts.length === 0 ? (
+                  <p className={`text-[11px] py-1 ${ui.muted}`}>아직 보관된 글이 없습니다. 상단 [글 보관] 버튼으로 초안을 저장하세요.</p>
+                ) : (
+                  <div className="space-y-1 max-h-32 overflow-y-auto">
+                    {savedPosts.map((sp) => (
+                      <div key={sp.id} className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-[11px] ${ui.card}`}>
+                        <button type="button" onClick={() => { setBlocks(sp.blocks); setThemeId(sp.themeId || 'warm_oat'); if (sp.seoKeyword) setSeoKeyword(sp.seoKeyword); setArchiveOpen(false); onNotify?.(`[${sp.title}] 불러옴`); }} className="text-left font-bold truncate flex-1 cursor-pointer">
+                          {sp.title} <span className={`font-normal text-[10px] ml-1 ${ui.muted}`}>({sp.updatedAt})</span>
+                        </button>
+                        <button type="button" onClick={() => { const next = savedPosts.filter((x) => x.id !== sp.id); setSavedPosts(next); localStorage.setItem(BLOG_ARCHIVE_KEY, JSON.stringify(next)); }} className="opacity-55 hover:opacity-100 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 드래그 앤 드롭 블록 리스트 */}
@@ -664,7 +829,7 @@ export default function BlossomNaverBlogStudio({
                   onDragLeave={() => { if (dragOverIdx === idx) setDragOverIdx(-1); }}
                   onDrop={() => handleDropReorder(idx)}
                   className={`rounded-xl border p-3 space-y-2 transition-all ${ui.card} ${
-                    dragOverIdx === idx ? 'ring-2 ring-[#2563EB] border-[#2563EB]' : ''
+                    dragOverIdx === idx ? 'ring-2 ring-[#C47B6A] border-[#C47B6A]' : ''
                   } ${isLockedItem ? 'opacity-95' : ''}`}
                 >
                   {/* 블록 상단 컨트롤 헤더 */}
@@ -677,13 +842,13 @@ export default function BlossomNaverBlogStudio({
                         {blk.type === 'hero_header' ? '기본 헤더' : blk.type === 'heading' ? '소제목' : blk.type === 'paragraph' ? '본문' : blk.type === 'photo' ? '사진' : blk.type === 'video' ? '영상' : blk.type === 'divider' ? '구분선' : blk.type === 'quote' ? '인용구' : blk.type === 'info_table' ? '정보 표' : blk.type === 'cta_footer' ? '예약 푸터' : '해시태그'}
                       </span>
                       {blk.lockedForm && (
-                        <span className="inline-flex items-center gap-0.5 text-[9.5px] px-1.5 py-0.5 rounded bg-blue-500/10 text-[#2563EB] dark:text-[#6E95F5]">
+                        <span className="inline-flex items-center gap-0.5 text-[9.5px] px-1.5 py-0.5 rounded bg-[#C47B6A]/10 text-[#C47B6A] dark:text-[#6E95F5]">
                           <Lock className="w-2.5 h-2.5" /> 기본 폼 고정
                         </span>
                       )}
                     </div>
                     <div className="flex items-center gap-1">
-                      <button type="button" onClick={() => toggleBlockLock(blk.id)} title="기본 폼 고정 토글" className={`p-1 rounded hover:bg-black/5 cursor-pointer ${blk.lockedForm ? 'text-[#2563EB]' : ui.muted}`}>
+                      <button type="button" onClick={() => toggleBlockLock(blk.id)} title="기본 폼 고정 토글" className={`p-1 rounded hover:bg-black/5 cursor-pointer ${blk.lockedForm ? 'text-[#C47B6A]' : ui.muted}`}>
                         {blk.lockedForm ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
                       </button>
                       <button type="button" disabled={idx === 0 || isLockedItem} onClick={() => moveBlock(idx, -1)} className="p-1 rounded hover:bg-black/5 disabled:opacity-25 cursor-pointer"><ArrowUp className="w-3 h-3" /></button>
@@ -712,7 +877,7 @@ export default function BlossomNaverBlogStudio({
                         </div>
                         <div className="flex items-center gap-1">
                           {TEXT_SWATCHES.slice(0, 6).map((c) => (
-                            <button key={c} type="button" onClick={() => updateBlock(blk.id, { color: c })} className={`w-4 h-4 rounded-full border cursor-pointer ${blk.color === c ? 'ring-2 ring-[#2563EB]' : 'border-black/15'}`} style={{ backgroundColor: c }} />
+                            <button key={c} type="button" onClick={() => updateBlock(blk.id, { color: c })} className={`w-4 h-4 rounded-full border cursor-pointer ${blk.color === c ? 'ring-2 ring-[#C47B6A]' : 'border-black/15'}`} style={{ backgroundColor: c }} />
                           ))}
                         </div>
                       </div>
@@ -835,11 +1000,11 @@ export default function BlossomNaverBlogStudio({
         {/* 우측 6칸: 실시간 네이버 블로그 스마트에디터 ONE 미리보기 */}
         <section className={`lg:col-span-6 flex flex-col overflow-hidden ${mobileView === 'edit' ? 'hidden lg:flex' : 'flex'} ${isDark ? 'bg-[#101216]' : 'bg-[#F1F3F6]'}`}>
           <div className={`shrink-0 px-4 py-2 border-b flex items-center justify-between text-[11px] ${ui.card}`}>
-            <span className="font-bold inline-flex items-center gap-1.5"><Eye className="w-3.5 h-3.5 text-[#2563EB]" /> 네이버 블로그 스마트에디터 ONE 실시간 미리보기</span>
+            <span className="font-bold inline-flex items-center gap-1.5"><Eye className="w-3.5 h-3.5 text-[#C47B6A]" /> 네이버 블로그 스마트에디터 ONE 실시간 미리보기</span>
             <span className={ui.muted}>복사 후 블로그에 Ctrl+V 하면 아래 서식 그대로 붙습니다</span>
           </div>
           <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
-            <div className="max-w-[740px] mx-auto bg-white rounded-2xl shadow-sm border border-[#E5E7EB] p-5 sm:p-8 text-[#111827]">
+            <div className="max-w-[740px] mx-auto bg-white rounded-2xl shadow-sm border border-[#E5E7EB] p-5 sm:p-8 text-[#2C2623]">
               <div dangerouslySetInnerHTML={{ __html: richHtml }} />
             </div>
           </div>

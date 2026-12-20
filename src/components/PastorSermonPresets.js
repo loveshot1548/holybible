@@ -10,7 +10,8 @@ export const BLOCK_TYPES = [
   { id: 'proclamation', label: '선포 말씀 · 합독', short: 'CLAIM', placeholder: '회중과 함께 힘있게 선포하거나 자막으로 크게 띄울 핵심 선포 문장...' },
   { id: 'application', label: '적용 · 결단', short: 'APPLY', placeholder: '이번 한 주간 성도들이 삶에서 순종할 구체적 적용...' },
   { id: 'cue', label: '방송·강단 큐 사인', short: 'CUE', placeholder: '예: [반주 진입 · 다음 자막 대기 · 3초 침묵]' },
-  { id: 'prayer', label: '마무리 기도', short: 'PRAY', placeholder: '말씀을 붙들고 선포하는 결단 기도문...' }
+  { id: 'prayer', label: '마무리 기도', short: 'PRAY', placeholder: '말씀을 붙들고 선포하는 결단 기도문...' },
+  { id: 'broadcast', label: '송출 전용 자막', short: 'LIVE', placeholder: '예배당 프로젝터·LED 화면에만 송출할 핵심 자막 문장을 입력하세요...' }
 ];
 
 export const PULPIT_CUE_SNIPPETS = [

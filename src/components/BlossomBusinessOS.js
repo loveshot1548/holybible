@@ -1,6 +1,6 @@
 // src/components/BlossomBusinessOS.js
 // 블라썸토퍼 1인 공방 올인원 비즈니스 OS v9.0 (Linear · Jira · Confluence · Toss Business급 상용 SaaS)
-// - 주요 이벤트 ★ D-Day 핀 티커 바 + 커스텀 8색 컬러 태그 + 일정 확장(Expand) & Confluence 슬라이드 상세 드로어(체크리스트·멀티데이)
+// - 주요 이벤트 VIP D-Day 핀 티커 바 + 커스텀 8색 컬러 태그 + 일정 확장(Expand) & Confluence 슬라이드 상세 드로어(체크리스트·멀티데이)
 // - 달력 날짜 간 드래그 앤 드롭(Reschedule) + Jira 스타일 5단계 칸반 보드 드래그 앤 드롭(정산완료 드롭 시 수입 자동 연동)
 // - 모던 핀테크 가계부(수입·지출·정산상태·고정비 원터치·세무 CSV) + 주별/월별/분기별/연간 복합 차트(바+순수익 꺾은선) & 도넛 차트
 // - 재료 구매·재고 현황표(입고 시 지출 자동 연동) + 출강 기관 CRM + 출강 견적서/거래명세서 A4 원터치 인쇄
@@ -43,20 +43,20 @@ export const BUS_CRM_KEY = 'blossom_os_crm_v7';
 export const BUS_GOAL_KEY = 'blossom_os_monthly_goal_v7';
 
 const EVENT_COLORS = [
-  { id: 'blue', hex: '#2563EB', soft: '#EFF6FF', text: '#1D4ED8', label: '모던 블루' },
-  { id: 'indigo', hex: '#4F46E5', soft: '#EEF2FF', text: '#4338CA', label: '인디고' },
+  { id: 'blue', hex: '#C47B6A', soft: '#FAF2EE', text: '#B26A59', label: '모던 블루' },
+  { id: 'indigo', hex: '#7A9480', soft: '#EEF2FF', text: '#4338CA', label: '인디고' },
   { id: 'teal', hex: '#0F766E', soft: '#F0FDFA', text: '#0F766E', label: '에메랄드 틸' },
   { id: 'amber', hex: '#B45309', soft: '#FFFBEB', text: '#B45309', label: '웜 앰버' },
   { id: 'rose', hex: '#BE123C', soft: '#FFF1F2', text: '#BE123C', label: '소프트 로즈' },
-  { id: 'violet', hex: '#7C3AED', soft: '#F5F3FF', text: '#6D28D9', label: '바이올렛' },
+  { id: 'violet', hex: '#B88B58', soft: '#F5F3FF', text: '#6D28D9', label: '바이올렛' },
   { id: 'slate', hex: '#334155', soft: '#F1F5F9', text: '#334155', label: '슬레이트' },
   { id: 'orange', hex: '#C2410C', soft: '#FFF7ED', text: '#C2410C', label: '테라코타' }
 ];
 
 const EVENT_TYPES = [
-  { id: 'oneday', label: '원데이 클래스', defaultColor: '#2563EB' },
-  { id: 'outreach', label: '외부 출강', defaultColor: '#4F46E5' },
-  { id: 'cert', label: '자격증반', defaultColor: '#7C3AED' },
+  { id: 'oneday', label: '원데이 클래스', defaultColor: '#C47B6A' },
+  { id: 'outreach', label: '외부 출강', defaultColor: '#7A9480' },
+  { id: 'cert', label: '자격증반', defaultColor: '#B88B58' },
   { id: 'order', label: '주문제작 마감', defaultColor: '#B45309' },
   { id: 'milestone', label: '주요 이벤트 · 행사', defaultColor: '#BE123C' },
   { id: 'restock', label: '재료입고 · 휴무', defaultColor: '#334155' }
@@ -64,9 +64,9 @@ const EVENT_TYPES = [
 
 const KANBAN_STAGES = [
   { id: '문의·상담', label: '문의 · 상담', accent: '#64748B' },
-  { id: '예약확정', label: '예약 확정', accent: '#2563EB' },
+  { id: '예약확정', label: '예약 확정', accent: '#C47B6A' },
   { id: '재료준비중', label: '재료 · 도안 준비', accent: '#B45309' },
-  { id: '진행완료', label: '진행 · 출고 완료', accent: '#7C3AED' },
+  { id: '진행완료', label: '진행 · 출고 완료', accent: '#B88B58' },
   { id: '정산완료', label: '결제 · 정산 완료', accent: '#0F766E' }
 ];
 
@@ -195,23 +195,23 @@ function buildDemoBusinessData() {
   };
 
   const events = [
-    { id: 'ev_d1', date: dPlus(1), endDate: dPlus(1), time: '14:00', type: 'oneday', color: '#2563EB', isMajor: false, craft: '글라스아트', title: '아치 썬캐처 2인 원데이', client: '김서연 외 1명', headcount: 2, unitPrice: 55000, totalAmount: 110000, location: '블라썸 공방', status: '예약확정', syncedTx: false, notes: '브라스 납선 3mm 희망', checklist: DEFAULT_CHECKLIST.map((c, i) => ({ ...c, done: i < 2 })) },
-    { id: 'ev_d2', date: dPlus(3), endDate: dPlus(3), time: '10:30', type: 'outreach', color: '#4F46E5', isMajor: true, craft: '제스모나이트', title: '김포 양촌초 학부모회 단체 출강', client: '양촌초등학교', headcount: 24, unitPrice: 28000, totalAmount: 672000, location: '양촌초 다목적실', status: '재료준비중', syncedTx: false, notes: '웨이비 트레이 24세트 · 세금계산서 요청', checklist: DEFAULT_CHECKLIST.map((c, i) => ({ ...c, done: i === 0 })) },
+    { id: 'ev_d1', date: dPlus(1), endDate: dPlus(1), time: '14:00', type: 'oneday', color: '#C47B6A', isMajor: false, craft: '글라스아트', title: '아치 썬캐처 2인 원데이', client: '김서연 외 1명', headcount: 2, unitPrice: 55000, totalAmount: 110000, location: '블라썸 공방', status: '예약확정', syncedTx: false, notes: '브라스 납선 3mm 희망', checklist: DEFAULT_CHECKLIST.map((c, i) => ({ ...c, done: i < 2 })) },
+    { id: 'ev_d2', date: dPlus(3), endDate: dPlus(3), time: '10:30', type: 'outreach', color: '#7A9480', isMajor: true, craft: '제스모나이트', title: '김포 양촌초 학부모회 단체 출강', client: '양촌초등학교', headcount: 24, unitPrice: 28000, totalAmount: 672000, location: '양촌초 다목적실', status: '재료준비중', syncedTx: false, notes: '웨이비 트레이 24세트 · 세금계산서 요청', checklist: DEFAULT_CHECKLIST.map((c, i) => ({ ...c, done: i === 0 })) },
     { id: 'ev_d3', date: dPlus(5), endDate: dPlus(6), time: '11:00', type: 'milestone', color: '#BE123C', isMajor: true, craft: '토퍼', title: '김포 플리마켓 팝업 부스 참가', client: '라베니체 플리마켓', headcount: 1, unitPrice: 450000, totalAmount: 450000, location: '김포 라베니체 광장', status: '재료준비중', syncedTx: false, notes: '주말 2일간 신상 토퍼·글라스아트 전시 판매', checklist: DEFAULT_CHECKLIST.map((c) => ({ ...c })) },
     { id: 'ev_d4', date: dPlus(-2), endDate: dPlus(-2), time: '11:00', type: 'outreach', color: '#0F766E', isMajor: false, craft: '슈링클스', title: '청소년 수련관 키링 특강', client: '김포청소년수련관', headcount: 18, unitPrice: 22000, totalAmount: 396000, location: '수련관 2층', status: '정산완료', syncedTx: true, notes: 'UV레진 도밍 포함', checklist: DEFAULT_CHECKLIST.map((c) => ({ ...c, done: true })) },
     { id: 'ev_d5', date: dPlus(8), endDate: dPlus(8), time: '16:00', type: 'order', color: '#B45309', isMajor: false, craft: '생일토퍼', title: '아이디어스 맞춤 토퍼 6건 출고', client: '아이디어스 주문건', headcount: 6, unitPrice: 17000, totalAmount: 102000, location: '택배 발송', status: '문의·상담', syncedTx: false, notes: '샴페인 호일지 4건, 로즈골드 2건', checklist: DEFAULT_CHECKLIST.map((c) => ({ ...c })) }
   ];
 
   const txs = [
-    { id: 'tx_d1', date: dPlus(-2), type: 'income', category: '외부 출강', craft: '슈링클스', title: '김포청소년수련관 18명 출강', amount: 396000, payment: '세금계산서', settled: true, color: '#4F46E5', memo: '출강 정산 완료' },
+    { id: 'tx_d1', date: dPlus(-2), type: 'income', category: '외부 출강', craft: '슈링클스', title: '김포청소년수련관 18명 출강', amount: 396000, payment: '세금계산서', settled: true, color: '#7A9480', memo: '출강 정산 완료' },
     { id: 'tx_d2', date: dPlus(-1), type: 'income', category: '아이디어스', craft: '토퍼', title: '맞춤 토퍼 주간 정산', amount: 285000, payment: '플랫폼정산', settled: true, color: '#B45309', memo: '16건 판매' },
-    { id: 'tx_d3', date: `${y}-${pad(m)}-05`, type: 'income', category: '원데이 클래스', craft: '글라스아트', title: '주말 커플 썬캐처 클래스', amount: 220000, payment: '카드결제', settled: true, color: '#2563EB', memo: '4인' },
+    { id: 'tx_d3', date: `${y}-${pad(m)}-05`, type: 'income', category: '원데이 클래스', craft: '글라스아트', title: '주말 커플 썬캐처 클래스', amount: 220000, payment: '카드결제', settled: true, color: '#C47B6A', memo: '4인' },
     { id: 'tx_d4', date: `${y}-${pad(m)}-03`, type: 'expense', category: '재료 구매', craft: '글라스아트', title: '마블 글라스 시트지 20종 & 3mm 납선', amount: 145000, payment: '카드결제', settled: true, color: '#BE123C', memo: '출강 예비분 포함' },
     { id: 'tx_d5', date: `${y}-${pad(m)}-01`, type: 'expense', category: '임대·관리비', craft: '공통', title: '공방 월세 및 관리비', amount: 550000, payment: '계좌이체', settled: true, color: '#334155', memo: '고정비' },
-    { id: 'tx_d6', date: `${prevY}-${pad(prevM)}-18`, type: 'income', category: '외부 출강', craft: '글라스아트', title: '기업 사내 동호회 출강 20명', amount: 780000, payment: '세금계산서', settled: true, color: '#4F46E5', memo: '' },
+    { id: 'tx_d6', date: `${prevY}-${pad(prevM)}-18`, type: 'income', category: '외부 출강', craft: '글라스아트', title: '기업 사내 동호회 출강 20명', amount: 780000, payment: '세금계산서', settled: true, color: '#7A9480', memo: '' },
     { id: 'tx_d7', date: `${prevY}-${pad(prevM)}-12`, type: 'income', category: '스마트스토어', craft: '제스모나이트', title: '웨이비 트레이 온라인 매출', amount: 440000, payment: '플랫폼정산', settled: true, color: '#0F766E', memo: '' },
     { id: 'tx_d8', date: `${prevY}-${pad(prevM)}-08`, type: 'expense', category: '재료 구매', craft: '제스모나이트', title: 'AC100 베이스 5kg + 리퀴드 2kg', amount: 128000, payment: '카드결제', settled: true, color: '#BE123C', memo: '' },
-    { id: 'tx_d9', date: `${prev2Y}-${pad(prev2M)}-22`, type: 'income', category: '자격증반', craft: '토퍼', title: '토퍼 창업반 수강료', amount: 650000, payment: '계좌이체', settled: true, color: '#7C3AED', memo: '' },
+    { id: 'tx_d9', date: `${prev2Y}-${pad(prev2M)}-22`, type: 'income', category: '자격증반', craft: '토퍼', title: '토퍼 창업반 수강료', amount: 650000, payment: '계좌이체', settled: true, color: '#B88B58', memo: '' },
     { id: 'tx_d10', date: `${prev2Y}-${pad(prev2M)}-10`, type: 'expense', category: '포장·택배비', craft: '공통', title: '안전봉투·완충재·택배비', amount: 94000, payment: '카드결제', settled: true, color: '#334155', memo: '' }
   ];
 
@@ -239,33 +239,33 @@ function openQuoteInvoicePrint(ev, logoDataUrl = '') {
   const html = `<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"/><title>블라썸토퍼 견적서 - ${esc(ev.title)}</title>
   <style>
     @page{size:A4 portrait;margin:0;}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
-    body{margin:0;background:#F3F4F6;font-family:'Pretendard','Malgun Gothic',sans-serif;color:#111827;}
-    .bar{background:#18181B;color:#fff;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;font-size:12px;}
-    .bar button{background:#2563EB;color:#fff;border:0;padding:7px 16px;border-radius:8px;font-weight:700;cursor:pointer;}
+    body{margin:0;background:#F2ECE4;font-family:'Pretendard','Malgun Gothic',sans-serif;color:#2C2623;}
+    .bar{background:#3A322E;color:#fff;padding:10px 18px;display:flex;justify-content:space-between;align-items:center;font-size:12px;}
+    .bar button{background:#C47B6A;color:#fff;border:0;padding:7px 16px;border-radius:8px;font-weight:700;cursor:pointer;}
     .page{width:210mm;min-height:297mm;margin:14px auto;background:#fff;padding:18mm 16mm;box-shadow:0 12px 32px rgba(0,0,0,0.08);}
-    .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #18181B;padding-bottom:6mm;margin-bottom:8mm;}
-    h1{margin:0;font-size:22pt;letter-spacing:0.18em;color:#18181B;}
+    .top{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #3A322E;padding-bottom:6mm;margin-bottom:8mm;}
+    h1{margin:0;font-size:22pt;letter-spacing:0.18em;color:#3A322E;}
     .meta{display:grid;grid-template-columns:1fr 1fr;gap:8mm;margin-bottom:8mm;font-size:9.5pt;}
-    .box{border:1px solid #E5E7EB;border-radius:10px;padding:4mm 5mm;background:#F9FAFB;}
-    .box h3{margin:0 0 2.5mm;font-size:8.5pt;color:#2563EB;letter-spacing:0.08em;}
-    .row{display:flex;justify-content:space-between;padding:1mm 0;border-bottom:1px dashed #E5E7EB;}
+    .box{border:1px solid #E6DDD3;border-radius:10px;padding:4mm 5mm;background:#FAF6F0;}
+    .box h3{margin:0 0 2.5mm;font-size:8.5pt;color:#C47B6A;letter-spacing:0.08em;}
+    .row{display:flex;justify-content:space-between;padding:1mm 0;border-bottom:1px dashed #E6DDD3;}
     .row:last-child{border:0;}
     table{width:100%;border-collapse:collapse;font-size:9.5pt;margin-top:4mm;}
-    th{background:#EFF6FF;color:#1E3A8A;padding:3mm;border-top:1.5px solid #18181B;border-bottom:1px solid #18181B;text-align:left;}
-    td{padding:3.2mm;border-bottom:1px solid #E5E7EB;}
+    th{background:#FAF2EE;color:#1E3A8A;padding:3mm;border-top:1.5px solid #3A322E;border-bottom:1px solid #3A322E;text-align:left;}
+    td{padding:3.2mm;border-bottom:1px solid #E6DDD3;}
     .right{text-align:right;}.mono{font-family:ui-monospace,monospace;}
-    .sum{margin-top:6mm;margin-left:auto;width:85mm;border:1.5px solid #18181B;border-radius:10px;padding:4mm 5mm;background:#F9FAFB;}
-    .sum-total{font-size:13pt;font-weight:800;color:#18181B;border-top:1px solid #D1D5DB;padding-top:2.5mm;margin-top:2mm;display:flex;justify-content:space-between;}
-    .foot{margin-top:14mm;font-size:8.5pt;color:#6B7280;line-height:1.7;border-top:1px solid #E5E7EB;padding-top:4mm;}
+    .sum{margin-top:6mm;margin-left:auto;width:85mm;border:1.5px solid #3A322E;border-radius:10px;padding:4mm 5mm;background:#FAF6F0;}
+    .sum-total{font-size:13pt;font-weight:800;color:#3A322E;border-top:1px solid #D8CDC2;padding-top:2.5mm;margin-top:2mm;display:flex;justify-content:space-between;}
+    .foot{margin-top:14mm;font-size:8.5pt;color:#786C65;line-height:1.7;border-top:1px solid #E6DDD3;padding-top:4mm;}
     @media print{.bar{display:none!important;}body{background:#fff;}.page{margin:0;box-shadow:none;}}
   </style></head><body>
   <div class="bar"><span><strong>블라썸토퍼 공방</strong> · 출강/클래스 견적서 & 거래명세서</span><button onclick="window.print()">인쇄 / PDF 저장</button></div>
   <div class="page">
     <div class="top">
-      <div><h1>견 적 서</h1><div style="font-size:9pt;color:#6B7280;margin-top:2mm;">QUOTATION / TRANSACTION STATEMENT</div></div>
+      <div><h1>견 적 서</h1><div style="font-size:9pt;color:#786C65;margin-top:2mm;">QUOTATION / TRANSACTION STATEMENT</div></div>
       <div style="text-align:right;">
         ${logoDataUrl ? `<img src="${logoDataUrl}" style="height:10mm;object-fit:contain;" />` : `<div style="font-weight:800;font-size:13pt;letter-spacing:0.12em;">BLOSSOM TOPPER</div>`}
-        <div style="font-size:8.5pt;color:#6B7280;margin-top:1mm;">경기도 김포시 · 블라썸토퍼 공방 (@blossom_topper_)</div>
+        <div style="font-size:8.5pt;color:#786C65;margin-top:1mm;">경기도 김포시 · 블라썸토퍼 공방 (@blossom_topper_)</div>
       </div>
     </div>
     <div class="meta">
@@ -286,7 +286,7 @@ function openQuoteInvoicePrint(ev, logoDataUrl = '') {
       <thead><tr><th>품목 / 클래스명</th><th>카테고리</th><th class="right">수량/인원</th><th class="right">단가</th><th class="right">합계금액</th></tr></thead>
       <tbody>
         <tr>
-          <td><strong>${esc(ev.title)}</strong>${ev.notes ? `<div style="font-size:8pt;color:#6B7280;margin-top:1mm;">${esc(ev.notes)}</div>` : ''}</td>
+          <td><strong>${esc(ev.title)}</strong>${ev.notes ? `<div style="font-size:8pt;color:#786C65;margin-top:1mm;">${esc(ev.notes)}</div>` : ''}</td>
           <td>${esc(ev.craft || '-')}</td>
           <td class="right mono">${Number(ev.headcount || 1)}명(건)</td>
           <td class="right mono">${Number(ev.unitPrice || total).toLocaleString()}원</td>
@@ -349,14 +349,14 @@ export default function BlossomBusinessOS({
 
   // 일정 등록 폼
   const [evForm, setEvForm] = useState({
-    date: todayIso(), endDate: todayIso(), time: '14:00', type: 'oneday', color: '#2563EB', isMajor: false,
+    date: todayIso(), endDate: todayIso(), time: '14:00', type: 'oneday', color: '#C47B6A', isMajor: false,
     craft: '글라스아트', title: '', client: '', headcount: 1, unitPrice: 50000, location: '블라썸 공방', status: '예약확정', notes: ''
   });
 
   // 가계부(수입·지출) 폼 & 필터
   const [txForm, setTxForm] = useState({
     date: todayIso(), type: 'income', category: '원데이 클래스', craft: '글라스아트',
-    title: '', amount: '', payment: '계좌이체', settled: true, color: '#2563EB', memo: ''
+    title: '', amount: '', payment: '계좌이체', settled: true, color: '#C47B6A', memo: ''
   });
   const [txFilterType, setTxFilterType] = useState('all');
   const [txSearch, setTxSearch] = useState('');
@@ -369,28 +369,28 @@ export default function BlossomBusinessOS({
   // 글로벌 모던 SaaS 디자인 시스템 (Linear · Notion · Toss Business 스타일 — 녹색 탈피, 맑고 세련된 뉴트럴 + 소프트 블루)
   const ui = isDark
     ? {
-        bg: 'bg-[#0C0D10] text-[#F4F4F5]',
-        card: 'bg-[#14161B] border-white/[0.08]',
-        panel: 'bg-[#1B1E25] border-white/[0.07]',
+        bg: 'bg-[#141210] text-[#F4F4F5]',
+        card: 'bg-[#1C1917] border-white/[0.08]',
+        panel: 'bg-[#24201D] border-white/[0.07]',
         border: 'border-white/[0.08]',
-        muted: 'text-[#9CA3AF]',
+        muted: 'text-[#A3978F]',
         btn: 'bg-white/[0.05] hover:bg-white/[0.10] border-white/[0.09] text-[#E4E4E7]',
-        btnPrimary: 'bg-[#3B6CE7] hover:bg-[#2F5DD6] text-white border-transparent font-bold',
-        btnDark: 'bg-[#F4F4F5] hover:bg-white text-[#111827] border-transparent font-bold',
+        btnPrimary: 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold',
+        btnDark: 'bg-[#F4F4F5] hover:bg-white text-[#2C2623] border-transparent font-bold',
         btnWarm: 'bg-[#D97706] hover:bg-[#B45309] text-white border-transparent font-bold',
-        input: 'bg-[#1B1E25] border-white/[0.12] text-[#F4F4F5] placeholder:text-[#6B7280] focus:border-[#6E95F5]'
+        input: 'bg-[#24201D] border-white/[0.12] text-[#F4F4F5] placeholder:text-[#786C65] focus:border-[#E0A494]'
       }
     : {
-        bg: 'bg-[#F8F9FB] text-[#111827]',
-        card: 'bg-[#FFFFFF] border-[#E5E7EB] shadow-[0_1px_6px_rgba(15,23,42,0.03)]',
-        panel: 'bg-[#F3F4F6] border-[#E5E7EB]',
-        border: 'border-[#E5E7EB]',
-        muted: 'text-[#6B7280]',
-        btn: 'bg-[#F9FAFB] hover:bg-[#F3F4F6] border-[#E5E7EB] text-[#374151]',
-        btnPrimary: 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border-transparent font-bold',
-        btnDark: 'bg-[#18181B] hover:bg-[#27272A] text-white border-transparent font-bold',
+        bg: 'bg-[#F8F4EE] text-[#2C2623]',
+        card: 'bg-[#FFFFFF] border-[#E6DDD3] shadow-[0_1px_6px_rgba(15,23,42,0.03)]',
+        panel: 'bg-[#F2ECE4] border-[#E6DDD3]',
+        border: 'border-[#E6DDD3]',
+        muted: 'text-[#786C65]',
+        btn: 'bg-[#FAF6F0] hover:bg-[#F2ECE4] border-[#E6DDD3] text-[#4E443E]',
+        btnPrimary: 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold',
+        btnDark: 'bg-[#3A322E] hover:bg-[#4A403B] text-white border-transparent font-bold',
         btnWarm: 'bg-[#B45309] hover:bg-[#92400E] text-white border-transparent font-bold',
-        input: 'bg-[#FFFFFF] border-[#D1D5DB] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#2563EB]'
+        input: 'bg-[#FFFFFF] border-[#D8CDC2] text-[#2C2623] placeholder:text-[#A3978F] focus:border-[#C47B6A]'
       };
 
   // 주요 이벤트 D-Day 리스트 (상단 핀 티커 바용)
@@ -470,7 +470,7 @@ export default function BlossomBusinessOS({
     yearTxs.forEach((t) => {
       if (t.type === 'income') channelMap[t.category] = (channelMap[t.category] || 0) + (Number(t.amount) || 0);
     });
-    const donutColors = ['#2563EB', '#4F46E5', '#0F766E', '#B45309', '#BE123C', '#7C3AED'];
+    const donutColors = ['#C47B6A', '#7A9480', '#0F766E', '#B45309', '#BE123C', '#B88B58'];
     const incomeChannels = Object.entries(channelMap)
       .map(([name, val]) => ({ name, val }))
       .sort((a, b) => b.val - a.val)
@@ -543,7 +543,7 @@ export default function BlossomBusinessOS({
     if (amt <= 0) return onNotify?.('금액이 0원입니다. 금액을 먼저 입력해 주세요.');
     setTxs((prev) => [{
       id: mkId('tx'), date: ev.date, type: 'income', category: chLabel, craft: ev.craft || '공통',
-      title: `${ev.title} (${ev.client || `${ev.headcount}명`})`, amount: amt, payment: '계좌이체', settled: true, color: ev.color || '#2563EB', memo: '일정표 자동 연동'
+      title: `${ev.title} (${ev.client || `${ev.headcount}명`})`, amount: amt, payment: '계좌이체', settled: true, color: ev.color || '#C47B6A', memo: '일정표 자동 연동'
     }, ...prev]);
     updateEvent(ev.id, { status: '정산완료', syncedTx: true });
     onNotify?.(`${amt.toLocaleString()}원이 수입 장부에 자동 기록되었습니다!`);
@@ -703,8 +703,8 @@ export default function BlossomBusinessOS({
 
       {/* 주요 이벤트 D-Day 핀 티커 바 (Milestone D-Day Bar) */}
       {pinnedMajorEvents.length > 0 && (
-        <div className={`shrink-0 px-3.5 sm:px-4 py-1.5 border-b flex items-center gap-2 overflow-x-auto no-sb ${isDark ? 'bg-[#111318] border-white/[0.06]' : 'bg-[#F3F5FA] border-[#E5E7EB]'}`}>
-          <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-[#2563EB] dark:text-[#6E95F5] inline-flex items-center gap-1">
+        <div className={`shrink-0 px-3.5 sm:px-4 py-1.5 border-b flex items-center gap-2 overflow-x-auto no-sb ${isDark ? 'bg-[#181513] border-white/[0.06]' : 'bg-[#F3F5FA] border-[#E6DDD3]'}`}>
+          <span className="shrink-0 text-[10px] font-extrabold uppercase tracking-wider text-[#C47B6A] dark:text-[#E0A494] inline-flex items-center gap-1">
             <Flag className="w-3 h-3" /> MAJOR D-DAY
           </span>
           {pinnedMajorEvents.map((ev) => (
@@ -714,8 +714,8 @@ export default function BlossomBusinessOS({
               onClick={() => { setSubTab('calendar'); setDetailEventId(ev.id); }}
               className={`shrink-0 h-7 px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all hover:scale-[1.01] ${ui.card}`}
             >
-              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ev.color || '#2563EB' }} />
-              <span className="font-mono font-extrabold text-[10.5px]" style={{ color: ev.dday.urgent ? '#BE123C' : (ev.color || '#2563EB') }}>{ev.dday.text}</span>
+              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: ev.color || '#C47B6A' }} />
+              <span className="font-mono font-extrabold text-[10.5px]" style={{ color: ev.dday.urgent ? '#BE123C' : (ev.color || '#C47B6A') }}>{ev.dday.text}</span>
               <span className="max-w-[160px] truncate">{ev.title}</span>
               <span className={`text-[9.5px] font-mono ${ui.muted}`}>{ev.date.slice(5)}</span>
             </button>
@@ -751,9 +751,9 @@ export default function BlossomBusinessOS({
                   <span className={ui.muted}>월 목표 매출</span>
                   <input type="number" step={500000} value={monthlyGoal} onChange={(e) => setMonthlyGoal(Math.max(100000, Number(e.target.value) || 0))} className={`w-24 h-6.5 px-2 rounded border font-mono text-right font-bold outline-none ${ui.input}`} />
                   <div className="w-24 h-2 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                    <div className="h-full bg-[#2563EB] transition-all" style={{ width: `${analytics.goalPct}%` }} />
+                    <div className="h-full bg-[#C47B6A] transition-all" style={{ width: `${analytics.goalPct}%` }} />
                   </div>
-                  <span className="font-mono font-extrabold text-[#2563EB] dark:text-[#6E95F5]">{analytics.goalPct}%</span>
+                  <span className="font-mono font-extrabold text-[#C47B6A] dark:text-[#E0A494]">{analytics.goalPct}%</span>
                 </div>
               </div>
 
@@ -762,8 +762,8 @@ export default function BlossomBusinessOS({
                 {[
                   { label: `${selectedYear}년 총 수입`, val: `${analytics.totalIncome.toLocaleString()}원`, sub: `이번 달 ${analytics.curMonthIncome.toLocaleString()}원${analytics.unsettledIncome > 0 ? ` · 미수 ${analytics.unsettledIncome.toLocaleString()}원` : ''}`, icon: TrendingUp, accent: '#0F766E' },
                   { label: `${selectedYear}년 총 지출`, val: `${analytics.totalExpense.toLocaleString()}원`, sub: `재료·고정비·운영비 합계`, icon: TrendingDown, accent: '#BE123C' },
-                  { label: `${selectedYear}년 순수익`, val: `${analytics.netProfit.toLocaleString()}원`, sub: `순이익률 ${analytics.marginPct}% · 부가세 적립 권장 ${analytics.vatReserve.toLocaleString()}원`, icon: Wallet, accent: '#2563EB' },
-                  { label: `클래스 · 외부 출강`, val: `${analytics.totalClassCount}회 (출강 ${analytics.outreachCount}회)`, sub: `누적 수강생 ${analytics.totalStudents}명 · 부족재고 ${lowStockList.length}건`, icon: Briefcase, accent: '#4F46E5' }
+                  { label: `${selectedYear}년 순수익`, val: `${analytics.netProfit.toLocaleString()}원`, sub: `순이익률 ${analytics.marginPct}% · 부가세 적립 권장 ${analytics.vatReserve.toLocaleString()}원`, icon: Wallet, accent: '#C47B6A' },
+                  { label: `클래스 · 외부 출강`, val: `${analytics.totalClassCount}회 (출강 ${analytics.outreachCount}회)`, sub: `누적 수강생 ${analytics.totalStudents}명 · 부족재고 ${lowStockList.length}건`, icon: Briefcase, accent: '#7A9480' }
                 ].map((k) => {
                   const IC = k.icon;
                   return (
@@ -788,7 +788,7 @@ export default function BlossomBusinessOS({
                       <p className={`text-[11px] ${ui.muted}`}>막대 위에 마우스를 올리면 상세 금액과 출강 횟수가 표시됩니다.</p>
                     </div>
                     <div className="flex items-center gap-3 text-[10.5px]">
-                      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#2563EB]" /> 수입</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#C47B6A]" /> 수입</span>
                       <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#E11D48]/65" /> 지출</span>
                       <span className="inline-flex items-center gap-1"><span className="w-3 h-0.5 bg-[#0F766E]" /> 순수익 추세</span>
                     </div>
@@ -799,7 +799,7 @@ export default function BlossomBusinessOS({
                     {hoveredBucketIdx >= 0 && analytics.buckets[hoveredBucketIdx] ? (
                       <div className="inline-flex items-center gap-3 px-2.5 py-0.5 rounded-md bg-black/[0.04] dark:bg-white/[0.07]">
                         <strong>{analytics.buckets[hoveredBucketIdx].label}</strong>
-                        <span className="text-[#2563EB]">수입 {analytics.buckets[hoveredBucketIdx].income.toLocaleString()}원</span>
+                        <span className="text-[#C47B6A]">수입 {analytics.buckets[hoveredBucketIdx].income.toLocaleString()}원</span>
                         <span className="text-[#BE123C]">지출 {analytics.buckets[hoveredBucketIdx].expense.toLocaleString()}원</span>
                         <span className="text-[#0F766E] font-bold">순수익 {analytics.buckets[hoveredBucketIdx].net.toLocaleString()}원</span>
                         <span>수업 {analytics.buckets[hoveredBucketIdx].classCnt}회</span>
@@ -812,7 +812,7 @@ export default function BlossomBusinessOS({
                       {[0, 0.25, 0.5, 0.75, 1].map((r) => (
                         <g key={r}>
                           <line x1="38" y1={174 - r * 144} x2="632" y2={174 - r * 144} stroke={isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9'} strokeWidth="1" />
-                          <text x="32" y={177 - r * 144} textAnchor="end" fontSize="9" fontFamily="monospace" fill={isDark ? '#6B7280' : '#94A3B8'}>
+                          <text x="32" y={177 - r * 144} textAnchor="end" fontSize="9" fontFamily="monospace" fill={isDark ? '#786C65' : '#94A3B8'}>
                             {Math.round((analytics.maxBucketVal * r) / 10000)}만
                           </text>
                         </g>
@@ -828,10 +828,10 @@ export default function BlossomBusinessOS({
                         return (
                           <g key={b.label} onMouseEnter={() => setHoveredBucketIdx(idx)} onMouseLeave={() => setHoveredBucketIdx(-1)} style={{ cursor: 'pointer' }}>
                             <rect x={cx - slotW / 2} y="24" width={slotW} height="156" fill={hoveredBucketIdx === idx ? (isDark ? 'rgba(255,255,255,0.03)' : 'rgba(37,99,235,0.04)') : 'transparent'} rx="6" />
-                            <rect x={cx - bw - 1.5} y={174 - incH} width={bw} height={Math.max(2, incH)} rx="4" fill="#2563EB" opacity={hoveredBucketIdx === idx ? 1 : 0.85} />
+                            <rect x={cx - bw - 1.5} y={174 - incH} width={bw} height={Math.max(2, incH)} rx="4" fill="#C47B6A" opacity={hoveredBucketIdx === idx ? 1 : 0.85} />
                             <rect x={cx + 1.5} y={174 - expH} width={bw} height={Math.max(2, expH)} rx="4" fill="#E11D48" opacity={hoveredBucketIdx === idx ? 0.85 : 0.55} />
-                            {b.classCnt > 0 && <text x={cx} y={Math.min(164, 174 - Math.max(incH, expH) - 7)} textAnchor="middle" fontSize="9" fontWeight="700" fill="#4F46E5">{b.classCnt}회</text>}
-                            <text x={cx} y="194" textAnchor="middle" fontSize="9.5" fill={isDark ? '#9CA3AF' : '#64748B'}>{b.label}</text>
+                            {b.classCnt > 0 && <text x={cx} y={Math.min(164, 174 - Math.max(incH, expH) - 7)} textAnchor="middle" fontSize="9" fontWeight="700" fill="#7A9480">{b.classCnt}회</text>}
+                            <text x={cx} y="194" textAnchor="middle" fontSize="9.5" fill={isDark ? '#A3978F' : '#64748B'}>{b.label}</text>
                           </g>
                         );
                       })}
@@ -901,7 +901,7 @@ export default function BlossomBusinessOS({
                     ) : analytics.craftRanking.map((cr) => (
                       <div key={cr.name} className={`px-3 py-2 rounded-xl border flex items-center justify-between text-[11.5px] ${ui.panel}`}>
                         <span className="font-bold">{cr.name}</span>
-                        <span className="font-mono text-[11px] font-bold text-[#2563EB] dark:text-[#6E95F5]">{cr.count}회 · {cr.students}명</span>
+                        <span className="font-mono text-[11px] font-bold text-[#C47B6A] dark:text-[#E0A494]">{cr.count}회 · {cr.students}명</span>
                       </div>
                     ))}
                   </div>
@@ -958,7 +958,7 @@ export default function BlossomBusinessOS({
 
                     <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-bold">
                       {['일', '월', '화', '수', '목', '금', '토'].map((w, i) => (
-                        <div key={w} className={`py-1 ${i === 0 ? 'text-[#BE123C]' : i === 6 ? 'text-[#2563EB]' : ui.muted}`}>{w}</div>
+                        <div key={w} className={`py-1 ${i === 0 ? 'text-[#BE123C]' : i === 6 ? 'text-[#C47B6A]' : ui.muted}`}>{w}</div>
                       ))}
                       {calendarDays.map((cell, idx) => {
                         if (!cell) return <div key={`empty_${idx}`} className={calendarExpanded ? 'h-[112px]' : 'h-[88px]'} />;
@@ -974,30 +974,30 @@ export default function BlossomBusinessOS({
                             onDrop={(e) => { e.preventDefault(); handleDropEventOnDate(cell.iso); }}
                             className={`${calendarExpanded ? 'h-[112px]' : 'h-[88px]'} p-1.5 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer overflow-hidden ${
                               isDropOver
-                                ? 'border-[#2563EB] bg-[#EFF6FF] dark:bg-[#2563EB]/20 ring-2 ring-[#2563EB]'
+                                ? 'border-[#C47B6A] bg-[#FAF2EE] dark:bg-[#C47B6A]/20 ring-2 ring-[#C47B6A]'
                                 : isSel
-                                ? 'border-[#18181B] dark:border-white/50 ring-1 ring-[#18181B]/30 bg-black/[0.02] dark:bg-white/[0.04]'
-                                : `${ui.panel} hover:border-[#2563EB]/40`
+                                ? 'border-[#3A322E] dark:border-white/50 ring-1 ring-[#3A322E]/30 bg-black/[0.02] dark:bg-white/[0.04]'
+                                : `${ui.panel} hover:border-[#C47B6A]/40`
                             }`}
                           >
                             <div className="flex items-center justify-between">
-                              <span className={`w-5.5 h-5.5 rounded-full inline-flex items-center justify-center text-[10.5px] font-mono font-bold ${isToday ? 'bg-[#2563EB] text-white' : ''}`}>{cell.day}</span>
+                              <span className={`w-5.5 h-5.5 rounded-full inline-flex items-center justify-center text-[10.5px] font-mono font-bold ${isToday ? 'bg-[#C47B6A] text-white' : ''}`}>{cell.day}</span>
                               {cell.items.some((x) => x.isMajor) && <Star className="w-3 h-3 text-[#B45309] fill-[#B45309]" />}
                             </div>
                             <div className="space-y-0.5 w-full overflow-hidden">
                               {cell.items.slice(0, calendarExpanded ? 3 : 2).map((ev) => {
-                                const col = ev.color || '#2563EB';
+                                const col = ev.color || '#C47B6A';
                                 return (
                                   <div
                                     key={ev.id}
                                     draggable
                                     onDragStart={(e) => { e.stopPropagation(); setDraggingEventId(ev.id); }}
                                     onClick={(e) => { e.stopPropagation(); setDetailEventId(ev.id); }}
-                                    style={{ backgroundColor: isDark ? `${col}33` : `${col}18`, borderLeft: `3px solid ${col}`, color: isDark ? '#F4F4F5' : '#111827' }}
+                                    style={{ backgroundColor: isDark ? `${col}33` : `${col}18`, borderLeft: `3px solid ${col}`, color: isDark ? '#F4F4F5' : '#2C2623' }}
                                     className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded truncate cursor-grab active:cursor-grabbing hover:brightness-95"
                                     title={`${ev.title} (드래그 이동 / 클릭 상세)`}
                                   >
-                                    {ev.isMajor ? '★ ' : ''}{ev.title}
+                                    {ev.isMajor ? 'VIP ' : ''}{ev.title}
                                   </div>
                                 );
                               })}
@@ -1017,7 +1017,7 @@ export default function BlossomBusinessOS({
                           <h4 className="text-[13px] font-extrabold">새 일정 · 출강 · 이벤트 등록</h4>
                           <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#B45309] cursor-pointer">
                             <input type="checkbox" checked={evForm.isMajor} onChange={(e) => setEvForm((p) => ({ ...p, isMajor: e.target.checked }))} className="accent-[#B45309]" />
-                            <span>★ 주요 D-Day</span>
+                            <span>VIP 주요 D-Day</span>
                           </label>
                         </div>
 
@@ -1048,7 +1048,7 @@ export default function BlossomBusinessOS({
                         <div className="flex items-center justify-between gap-2 pt-0.5">
                           <div className="flex items-center gap-1.5">
                             {EVENT_COLORS.map((ec) => (
-                              <button key={ec.id} type="button" onClick={() => setEvForm((p) => ({ ...p, color: ec.hex }))} title={ec.label} className={`w-4.5 h-4.5 rounded-full cursor-pointer transition-transform ${evForm.color === ec.hex ? 'ring-2 ring-offset-1 ring-[#18181B] dark:ring-white scale-110' : 'opacity-75 hover:opacity-100'}`} style={{ backgroundColor: ec.hex }} />
+                              <button key={ec.id} type="button" onClick={() => setEvForm((p) => ({ ...p, color: ec.hex }))} title={ec.label} className={`w-4.5 h-4.5 rounded-full cursor-pointer transition-transform ${evForm.color === ec.hex ? 'ring-2 ring-offset-1 ring-[#3A322E] dark:ring-white scale-110' : 'opacity-75 hover:opacity-100'}`} style={{ backgroundColor: ec.hex }} />
                             ))}
                           </div>
                           <button type="submit" className={`h-8 px-3.5 rounded-lg text-[11px] inline-flex items-center gap-1 cursor-pointer ${ui.btnPrimary}`}><Plus className="w-3.5 h-3.5" /> 저장</button>
@@ -1063,13 +1063,13 @@ export default function BlossomBusinessOS({
                         {(selectedDayEvents.length > 0 ? selectedDayEvents : events.slice(0, 4)).map((ev) => {
                           const dd = calcDDayInfo(ev.date);
                           return (
-                            <div key={ev.id} onClick={() => setDetailEventId(ev.id)} className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition-colors hover:border-[#2563EB]/50 ${ui.panel}`} style={{ borderLeft: `4px solid ${ev.color || '#2563EB'}` }}>
+                            <div key={ev.id} onClick={() => setDetailEventId(ev.id)} className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition-colors hover:border-[#C47B6A]/50 ${ui.panel}`} style={{ borderLeft: `4px solid ${ev.color || '#C47B6A'}` }}>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5 text-[10px]">
-                                  <span className="font-mono font-extrabold" style={{ color: dd.urgent ? '#BE123C' : (ev.color || '#2563EB') }}>{dd.text}</span>
+                                  <span className="font-mono font-extrabold" style={{ color: dd.urgent ? '#BE123C' : (ev.color || '#C47B6A') }}>{dd.text}</span>
                                   <span className={ui.muted}>{ev.date} · {normalizeKanbanStatus(ev.status)}</span>
                                 </div>
-                                <div className="text-[12px] font-bold truncate mt-0.5">{ev.isMajor ? '★ ' : ''}{ev.title}</div>
+                                <div className="text-[12px] font-bold truncate mt-0.5">{ev.isMajor ? 'VIP ' : ''}{ev.title}</div>
                               </div>
                               <span className="font-mono text-[11px] font-bold shrink-0">{Number(ev.totalAmount || 0).toLocaleString()}원</span>
                             </div>
@@ -1094,7 +1094,7 @@ export default function BlossomBusinessOS({
                         onDragOver={(e) => { e.preventDefault(); setDragOverTarget(`kb_${stage.id}`); }}
                         onDragLeave={() => { if (dragOverTarget === `kb_${stage.id}`) setDragOverTarget(''); }}
                         onDrop={(e) => { e.preventDefault(); handleDropEventOnKanban(stage.id); }}
-                        className={`rounded-2xl border p-3 min-h-[420px] flex flex-col gap-2.5 transition-all ${ui.panel} ${isOver ? 'ring-2 ring-[#2563EB] border-[#2563EB]' : ''}`}
+                        className={`rounded-2xl border p-3 min-h-[420px] flex flex-col gap-2.5 transition-all ${ui.panel} ${isOver ? 'ring-2 ring-[#C47B6A] border-[#C47B6A]' : ''}`}
                       >
                         <div className="flex items-center justify-between px-1">
                           <div className="flex items-center gap-1.5">
@@ -1115,14 +1115,14 @@ export default function BlossomBusinessOS({
                                 draggable
                                 onDragStart={() => setDraggingEventId(ev.id)}
                                 onClick={() => setDetailEventId(ev.id)}
-                                style={{ borderTop: `3px solid ${ev.color || '#2563EB'}` }}
+                                style={{ borderTop: `3px solid ${ev.color || '#C47B6A'}` }}
                                 className={`p-3 rounded-xl border space-y-2 cursor-grab active:cursor-grabbing hover:shadow-md transition-all ${ui.card}`}
                               >
                                 <div className="flex items-center justify-between gap-1 text-[10px]">
-                                  <span className="font-mono font-extrabold px-1.5 py-0.5 rounded" style={{ backgroundColor: `${ev.color || '#2563EB'}18`, color: ev.color || '#2563EB' }}>{dd.text}</span>
+                                  <span className="font-mono font-extrabold px-1.5 py-0.5 rounded" style={{ backgroundColor: `${ev.color || '#C47B6A'}18`, color: ev.color || '#C47B6A' }}>{dd.text}</span>
                                   <span className={`font-mono ${ui.muted}`}>{ev.date.slice(5)}</span>
                                 </div>
-                                <div className="text-[12px] font-bold leading-snug">{ev.isMajor ? '★ ' : ''}{ev.title}</div>
+                                <div className="text-[12px] font-bold leading-snug">{ev.isMajor ? 'VIP ' : ''}{ev.title}</div>
                                 <div className={`text-[10.5px] ${ui.muted}`}>{ev.craft} · {ev.client || '개인'} ({ev.headcount}명)</div>
                                 <div className="flex items-center justify-between pt-1 border-t border-black/[0.05] dark:border-white/[0.06] text-[10.5px] font-mono">
                                   <span className="font-bold">{Number(ev.totalAmount || 0).toLocaleString()}원</span>
@@ -1147,11 +1147,11 @@ export default function BlossomBusinessOS({
                   {[...events].sort((a, b) => String(a.date).localeCompare(String(b.date))).map((ev) => {
                     const dd = calcDDayInfo(ev.date);
                     return (
-                      <div key={ev.id} onClick={() => setDetailEventId(ev.id)} className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:border-[#2563EB]/50 ${ui.panel}`} style={{ borderLeft: `4px solid ${ev.color || '#2563EB'}` }}>
+                      <div key={ev.id} onClick={() => setDetailEventId(ev.id)} className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:border-[#C47B6A]/50 ${ui.panel}`} style={{ borderLeft: `4px solid ${ev.color || '#C47B6A'}` }}>
                         <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-14 py-1 rounded-lg text-center font-mono text-[11px] font-extrabold shrink-0" style={{ backgroundColor: `${ev.color || '#2563EB'}18`, color: ev.color || '#2563EB' }}>{dd.text}</span>
+                          <span className="w-14 py-1 rounded-lg text-center font-mono text-[11px] font-extrabold shrink-0" style={{ backgroundColor: `${ev.color || '#C47B6A'}18`, color: ev.color || '#C47B6A' }}>{dd.text}</span>
                           <div className="min-w-0">
-                            <div className="text-[13px] font-bold truncate">{ev.isMajor ? '★ ' : ''}{ev.title}</div>
+                            <div className="text-[13px] font-bold truncate">{ev.isMajor ? 'VIP ' : ''}{ev.title}</div>
                             <div className={`text-[11px] ${ui.muted}`}>{ev.date}{ev.endDate && ev.endDate !== ev.date ? ` ~ ${ev.endDate}` : ''} {ev.time} · {ev.craft} · {ev.client || '개인'} · {ev.headcount}명</div>
                           </div>
                         </div>
@@ -1185,8 +1185,8 @@ export default function BlossomBusinessOS({
                   <TrendingDown className="w-5 h-5 text-[#BE123C] opacity-75" />
                 </div>
                 <div className={`rounded-2xl border p-4 flex items-center justify-between ${ui.card}`}>
-                  <div><div className={`text-[11px] font-semibold ${ui.muted}`}>순수익 잔액</div><div className="text-[19px] font-extrabold font-mono text-[#2563EB] mt-0.5">{(txs.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0) - txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0)).toLocaleString()}원</div></div>
-                  <Wallet className="w-5 h-5 text-[#2563EB] opacity-75" />
+                  <div><div className={`text-[11px] font-semibold ${ui.muted}`}>순수익 잔액</div><div className="text-[19px] font-extrabold font-mono text-[#C47B6A] mt-0.5">{(txs.filter((t) => t.type === 'income').reduce((s, t) => s + (Number(t.amount) || 0), 0) - txs.filter((t) => t.type === 'expense').reduce((s, t) => s + (Number(t.amount) || 0), 0)).toLocaleString()}원</div></div>
+                  <Wallet className="w-5 h-5 text-[#C47B6A] opacity-75" />
                 </div>
               </div>
 
@@ -1203,7 +1203,7 @@ export default function BlossomBusinessOS({
                 </div>
                 <form onSubmit={handleAddTx} className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-12 gap-2 items-end">
                   <div className="lg:col-span-2 grid grid-cols-2 gap-1">
-                    <button type="button" onClick={() => setTxForm((p) => ({ ...p, type: 'income', category: INCOME_CHANNELS[0], color: '#2563EB' }))} className={`h-8.5 rounded-lg border text-[11px] font-bold cursor-pointer ${txForm.type === 'income' ? ui.btnPrimary : ui.btn}`}>수입</button>
+                    <button type="button" onClick={() => setTxForm((p) => ({ ...p, type: 'income', category: INCOME_CHANNELS[0], color: '#C47B6A' }))} className={`h-8.5 rounded-lg border text-[11px] font-bold cursor-pointer ${txForm.type === 'income' ? ui.btnPrimary : ui.btn}`}>수입</button>
                     <button type="button" onClick={() => setTxForm((p) => ({ ...p, type: 'expense', category: EXPENSE_CATEGORIES[0], color: '#BE123C' }))} className={`h-8.5 rounded-lg border text-[11px] font-bold cursor-pointer ${txForm.type === 'expense' ? 'bg-[#BE123C] text-white border-transparent' : ui.btn}`}>지출</button>
                   </div>
                   <input type="date" value={txForm.date} onChange={(e) => setTxForm((p) => ({ ...p, date: e.target.value }))} className={`lg:col-span-2 h-8.5 px-2 rounded-lg border text-[11px] font-mono outline-none ${ui.input}`} />
@@ -1353,7 +1353,7 @@ export default function BlossomBusinessOS({
                             </td>
                             <td className="py-2.5 px-2 text-right font-mono">{Number(it.unitCost || 0).toLocaleString()}원</td>
                             <td className="py-2.5 px-2">
-                              {it.url ? <a href={it.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#2563EB] font-semibold hover:underline">{it.supplier || '링크'} <ExternalLink className="w-3 h-3" /></a> : <span>{it.supplier || '-'}</span>}
+                              {it.url ? <a href={it.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#C47B6A] font-semibold hover:underline">{it.supplier || '링크'} <ExternalLink className="w-3 h-3" /></a> : <span>{it.supplier || '-'}</span>}
                             </td>
                             <td className="py-2.5 px-2 text-right">
                               <div className="inline-flex items-center gap-1">
@@ -1372,7 +1372,7 @@ export default function BlossomBusinessOS({
 
               <div className={`rounded-2xl border p-4 space-y-3 ${ui.card}`}>
                 <div className="flex items-center justify-between">
-                  <h3 className="text-[13.5px] font-extrabold inline-flex items-center gap-1.5"><Building2 className="w-4 h-4 text-[#2563EB]" /> 출강 기관 · 단골 고객 CRM</h3>
+                  <h3 className="text-[13.5px] font-extrabold inline-flex items-center gap-1.5"><Building2 className="w-4 h-4 text-[#C47B6A]" /> 출강 기관 · 단골 고객 CRM</h3>
                   <span className={`text-[10.5px] ${ui.muted}`}>학교·기업·복지관 담당자 및 출강 이력 관리</span>
                 </div>
                 <form onSubmit={handleAddCrm} className="grid grid-cols-2 sm:grid-cols-6 gap-2">
@@ -1407,9 +1407,9 @@ export default function BlossomBusinessOS({
       {detailEvent && (
         <div className="fixed inset-0 z-[520] bg-black/40 backdrop-blur-[1px] flex justify-end" onClick={() => setDetailEventId('')}>
           <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-md h-full border-l shadow-2xl flex flex-col overflow-hidden ${ui.card}`}>
-            <div className={`px-5 py-4 border-b flex items-center justify-between gap-2 ${ui.border}`} style={{ borderTop: `4px solid ${detailEvent.color || '#2563EB'}` }}>
+            <div className={`px-5 py-4 border-b flex items-center justify-between gap-2 ${ui.border}`} style={{ borderTop: `4px solid ${detailEvent.color || '#C47B6A'}` }}>
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-md font-mono text-[11px] font-extrabold" style={{ backgroundColor: `${detailEvent.color || '#2563EB'}18`, color: detailEvent.color || '#2563EB' }}>
+                <span className="px-2 py-0.5 rounded-md font-mono text-[11px] font-extrabold" style={{ backgroundColor: `${detailEvent.color || '#C47B6A'}18`, color: detailEvent.color || '#C47B6A' }}>
                   {calcDDayInfo(detailEvent.date).text}
                 </span>
                 <button
@@ -1431,7 +1431,7 @@ export default function BlossomBusinessOS({
                 <span className={`text-[10.5px] font-bold ${ui.muted}`}>일정 컬러 태그</span>
                 <div className="flex items-center gap-2">
                   {EVENT_COLORS.map((ec) => (
-                    <button key={ec.id} type="button" onClick={() => updateEvent(detailEvent.id, { color: ec.hex })} className={`w-5.5 h-5.5 rounded-full cursor-pointer ${detailEvent.color === ec.hex ? 'ring-2 ring-offset-2 ring-[#18181B] dark:ring-white' : ''}`} style={{ backgroundColor: ec.hex }} />
+                    <button key={ec.id} type="button" onClick={() => updateEvent(detailEvent.id, { color: ec.hex })} className={`w-5.5 h-5.5 rounded-full cursor-pointer ${detailEvent.color === ec.hex ? 'ring-2 ring-offset-2 ring-[#3A322E] dark:ring-white' : ''}`} style={{ backgroundColor: ec.hex }} />
                   ))}
                 </div>
               </div>
@@ -1464,9 +1464,9 @@ export default function BlossomBusinessOS({
                     <>
                       <div className="flex items-center justify-between text-[11px] font-bold">
                         <span>준비 체크리스트</span>
-                        <span className="font-mono text-[#2563EB]">{pct}% ({done}/{list.length})</span>
+                        <span className="font-mono text-[#C47B6A]">{pct}% ({done}/{list.length})</span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden"><div className="h-full bg-[#2563EB] transition-all" style={{ width: `${pct}%` }} /></div>
+                      <div className="h-1.5 rounded-full bg-black/10 dark:bg-white/10 overflow-hidden"><div className="h-full bg-[#C47B6A] transition-all" style={{ width: `${pct}%` }} /></div>
                       <div className="space-y-1.5">
                         {list.map((ck) => (
                           <label key={ck.id} className="flex items-center gap-2 text-[11.5px] cursor-pointer">
@@ -1474,7 +1474,7 @@ export default function BlossomBusinessOS({
                               type="checkbox"
                               checked={Boolean(ck.done)}
                               onChange={() => updateEvent(detailEvent.id, { checklist: list.map((x) => (x.id === ck.id ? { ...x, done: !x.done } : x)) })}
-                              className="accent-[#2563EB]"
+                              className="accent-[#C47B6A]"
                             />
                             <span className={ck.done ? `line-through ${ui.muted}` : ''}>{ck.text}</span>
                           </label>

@@ -82,11 +82,11 @@ export default function BlossomLaunchpad({
 
   // 글로벌 SaaS 6대 핵심 워크스페이스 카드 (세련된 멀티 소프트 컬러 — 녹색 일색 탈피!)
   const modeCards = [
-    { id: 'studio', title: '도안 · CAD 설계', sub: '벡터 · 3D · 제조스펙', icon: PenTool, iconBg: isDark ? 'bg-blue-500/20 text-blue-300' : 'bg-[#EFF6FF] text-[#2563EB]', onClick: () => onLaunchStudio?.() },
-    { id: 'business', title: '경영·달력·칸반', sub: '드래그일정 · 가계부 · 재고', icon: BarChart3, iconBg: isDark ? 'bg-indigo-500/20 text-indigo-300' : 'bg-[#EEF2FF] text-[#4F46E5]', onClick: () => onLaunchBusiness?.('dashboard') },
+    { id: 'studio', title: '도안 · CAD 설계', sub: '벡터 · 3D · 제조스펙', icon: PenTool, iconBg: isDark ? 'bg-[#C47B6A]/20 text-blue-300' : 'bg-[#FAF2EE] text-[#C47B6A]', onClick: () => onLaunchStudio?.() },
+    { id: 'business', title: '경영·달력·칸반', sub: '드래그일정 · 가계부 · 재고', icon: BarChart3, iconBg: isDark ? 'bg-[#C47B6A]/20 text-indigo-300' : 'bg-[#EEF2FF] text-[#7A9480]', onClick: () => onLaunchBusiness?.('dashboard') },
     { id: 'blog', title: '네이버 블로그', sub: '기본폼잠금 · 그대로복사', icon: BookOpen, iconBg: isDark ? 'bg-emerald-500/20 text-emerald-300' : 'bg-[#ECFDF5] text-[#059669]', onClick: () => onLaunchBlog?.() },
     { id: 'trace', title: '벡터인식 · 누끼', sub: '스케치·PDF · 사진배치', icon: ScanLine, iconBg: isDark ? 'bg-amber-500/20 text-amber-300' : 'bg-[#FFFBEB] text-[#B45309]', onClick: () => onLaunchTrace?.() },
-    { id: 'class_pt', title: '원데이 클래스', sub: 'PT 발표 · 영상 시네마', icon: Presentation, iconBg: isDark ? 'bg-violet-500/20 text-violet-300' : 'bg-[#F5F3FF] text-[#7C3AED]', onClick: () => (classPlayStyle === 'video' ? onLaunchPresentVideo?.() : onLaunchPresentPT?.()) },
+    { id: 'class_pt', title: '원데이 클래스', sub: 'PT 발표 · 영상 시네마', icon: Presentation, iconBg: isDark ? 'bg-[#C47B6A]/20 text-violet-300' : 'bg-[#F5F3FF] text-[#B88B58]', onClick: () => (classPlayStyle === 'video' ? onLaunchPresentVideo?.() : onLaunchPresentPT?.()) },
     { id: 'social', title: '인스타 릴스·피드', sub: '9:16 · 4:5 원터치 컷팅', icon: Film, iconBg: isDark ? 'bg-rose-500/20 text-rose-300' : 'bg-[#FFF1F2] text-[#BE123C]', onClick: () => onLaunchSocial?.() }
   ];
 
@@ -111,14 +111,14 @@ export default function BlossomLaunchpad({
     onLaunchStudio?.();
   };
 
-  const bgMain = isDark ? 'bg-[#0C0D10] text-[#F4F4F5]' : 'bg-[#F8F9FB] text-[#111827]';
-  const heroBg = isDark ? 'bg-[#14161B] border-white/[0.08]' : 'bg-[#FFFFFF] border-[#E5E7EB] shadow-[0_1px_8px_rgba(15,23,42,0.03)]';
-  const cardCls = isDark ? 'bg-[#1A1D24] border-white/[0.07] hover:border-[#3B6CE7]/60' : 'bg-[#F9FAFB] border-[#E5E7EB] hover:border-[#2563EB]/45 hover:bg-[#FFFFFF]';
-  const panelCls = isDark ? 'bg-[#14161B] border-white/[0.08]' : 'bg-[#FFFFFF] border-[#E5E7EB] shadow-[0_1px_6px_rgba(15,23,42,0.025)]';
-  const muted = isDark ? 'text-[#9CA3AF]' : 'text-[#6B7280]';
-  const activeDark = isDark ? 'bg-[#F4F4F5] text-[#111827] border-transparent font-bold' : 'bg-[#18181B] text-[#FFFFFF] border-transparent font-bold';
-  const activeBlue = 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white border-transparent font-bold';
-  const idlePill = isDark ? 'bg-[#1C1F26] text-[#D4D4D8] border-white/[0.08] hover:bg-[#242832]' : 'bg-[#F3F4F6] text-[#374151] border-[#E5E7EB] hover:bg-[#E5E7EB]/70';
+  const bgMain = isDark ? 'bg-[#141210] text-[#F4F4F5]' : 'bg-[#F8F4EE] text-[#2C2623]';
+  const heroBg = isDark ? 'bg-[#1C1917] border-white/[0.08]' : 'bg-[#FFFFFF] border-[#E6DDD3] shadow-[0_1px_8px_rgba(15,23,42,0.03)]';
+  const cardCls = isDark ? 'bg-[#1A1D24] border-white/[0.07] hover:border-[#C47B6A]/60' : 'bg-[#FAF6F0] border-[#E6DDD3] hover:border-[#C47B6A]/45 hover:bg-[#FFFFFF]';
+  const panelCls = isDark ? 'bg-[#1C1917] border-white/[0.08]' : 'bg-[#FFFFFF] border-[#E6DDD3] shadow-[0_1px_6px_rgba(15,23,42,0.025)]';
+  const muted = isDark ? 'text-[#A3978F]' : 'text-[#786C65]';
+  const activeDark = isDark ? 'bg-[#F4F4F5] text-[#2C2623] border-transparent font-bold' : 'bg-[#3A322E] text-[#FFFFFF] border-transparent font-bold';
+  const activeBlue = 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold';
+  const idlePill = isDark ? 'bg-[#1C1F26] text-[#D4D4D8] border-white/[0.08] hover:bg-[#242832]' : 'bg-[#F2ECE4] text-[#4E443E] border-[#E6DDD3] hover:bg-[#E6DDD3]/70';
 
   return (
     <div className={`h-full w-full overflow-y-auto lg:overflow-hidden flex flex-col ${bgMain}`}>
@@ -137,12 +137,12 @@ export default function BlossomLaunchpad({
 
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" onClick={() => onLaunchBusiness?.('dashboard')} className={`px-3 py-1.5 rounded-xl border text-[11px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${idlePill}`}>
-                <Wallet className="w-3.5 h-3.5 text-[#2563EB]" />
+                <Wallet className="w-3.5 h-3.5 text-[#C47B6A]" />
                 <span className={muted}>이달 순수익</span>
                 <strong className="font-mono">{snap.monthNet.toLocaleString()}원</strong>
               </button>
               <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`px-3 py-1.5 rounded-xl border text-[11px] inline-flex items-center gap-1.5 cursor-pointer transition-colors ${idlePill}`}>
-                <Calendar className="w-3.5 h-3.5 text-[#4F46E5]" />
+                <Calendar className="w-3.5 h-3.5 text-[#7A9480]" />
                 <span className={muted}>클래스·출강</span>
                 <strong className="font-mono">{snap.monthClassCount}회</strong>
               </button>
@@ -211,8 +211,8 @@ export default function BlossomLaunchpad({
               ].map((item) => {
                 const IC = item.icon;
                 return (
-                  <button key={item.label} type="button" onClick={item.onClick} className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-[11.5px] font-semibold transition-colors cursor-pointer ${isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-[#F3F4F6]'}`}>
-                    <span className="inline-flex items-center gap-2 truncate"><IC className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#6E95F5] shrink-0" /><span className="truncate">{item.label}</span></span>
+                  <button key={item.label} type="button" onClick={item.onClick} className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between text-[11.5px] font-semibold transition-colors cursor-pointer ${isDark ? 'hover:bg-white/[0.05]' : 'hover:bg-[#F2ECE4]'}`}>
+                    <span className="inline-flex items-center gap-2 truncate"><IC className="w-3.5 h-3.5 text-[#C47B6A] dark:text-[#E0A494] shrink-0" /><span className="truncate">{item.label}</span></span>
                     <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${muted}`} />
                   </button>
                 );
@@ -290,9 +290,9 @@ export default function BlossomLaunchpad({
             <div className="space-y-2 min-h-0">
               <div className="flex items-center justify-between">
                 <h2 className="text-[13px] font-extrabold inline-flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-[#2563EB]" /> 다가오는 공방 일정 · D-Day
+                  <Calendar className="w-3.5 h-3.5 text-[#C47B6A]" /> 다가오는 공방 일정 · D-Day
                 </h2>
-                <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className="text-[10.5px] font-bold text-[#2563EB] dark:text-[#6E95F5] hover:underline cursor-pointer">달력 · 칸반 →</button>
+                <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className="text-[10.5px] font-bold text-[#C47B6A] dark:text-[#E0A494] hover:underline cursor-pointer">달력 · 칸반 →</button>
               </div>
               {snap.upcomingTop.length === 0 ? (
                 <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`w-full py-4 px-3 rounded-xl border border-dashed text-center text-[11px] cursor-pointer ${idlePill}`}>
@@ -304,7 +304,7 @@ export default function BlossomLaunchpad({
                   {snap.upcomingTop.map((ev) => {
                     const dd = calcDDayInfo(ev.date);
                     return (
-                      <button key={ev.id} type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer ${idlePill}`} style={{ borderLeft: `3.5px solid ${ev.color || '#2563EB'}` }}>
+                      <button key={ev.id} type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`w-full px-3 py-2 rounded-xl border text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer ${idlePill}`} style={{ borderLeft: `3.5px solid ${ev.color || '#C47B6A'}` }}>
                         <div className="min-w-0">
                           <div className="font-bold truncate flex items-center gap-1">
                             {ev.isMajor && <Star className="w-3 h-3 text-[#B45309] fill-[#B45309] shrink-0" />}
@@ -312,7 +312,7 @@ export default function BlossomLaunchpad({
                           </div>
                           <div className={`text-[9.5px] font-mono ${muted}`}>{ev.date} · {ev.craft} · {ev.headcount}명</div>
                         </div>
-                        <span className="font-mono font-extrabold text-[10.5px] shrink-0 px-1.5 py-0.5 rounded" style={{ color: dd.urgent ? '#BE123C' : (ev.color || '#2563EB'), backgroundColor: `${ev.color || '#2563EB'}15` }}>{dd.text}</span>
+                        <span className="font-mono font-extrabold text-[10.5px] shrink-0 px-1.5 py-0.5 rounded" style={{ color: dd.urgent ? '#BE123C' : (ev.color || '#C47B6A'), backgroundColor: `${ev.color || '#C47B6A'}15` }}>{dd.text}</span>
                       </button>
                     );
                   })}
@@ -325,7 +325,7 @@ export default function BlossomLaunchpad({
                 <span className={`text-[10.5px] font-bold ${muted}`}>최근 작업 도안</span>
                 <div className="flex items-center gap-2.5 text-[10.5px] font-bold">
                   <button type="button" onClick={() => onLaunchBlog?.()} className="text-[#059669] hover:underline cursor-pointer">블로그 쓰기 →</button>
-                  <button type="button" onClick={() => onLaunchBusiness?.('ledger')} className="text-[#2563EB] dark:text-[#6E95F5] hover:underline cursor-pointer">가계부 →</button>
+                  <button type="button" onClick={() => onLaunchBusiness?.('ledger')} className="text-[#C47B6A] dark:text-[#E0A494] hover:underline cursor-pointer">가계부 →</button>
                 </div>
               </div>
               <div className="space-y-1">
@@ -338,7 +338,7 @@ export default function BlossomLaunchpad({
                         <span className="font-bold truncate">{p.title}</span>
                         <span className={`text-[9.5px] shrink-0 ${muted}`}>{cat?.label} · {elCnt}개</span>
                       </div>
-                      <Layers className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+                      <Layers className="w-3.5 h-3.5 text-[#C47B6A] shrink-0" />
                     </button>
                   );
                 })}

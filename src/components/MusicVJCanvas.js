@@ -65,6 +65,14 @@ export const VJ_PALETTES = {
     primary: '#D4D4D8',
     secondary: '#71717A',
     accent: '#FAFAFA'
+  },
+  kids_pastel: {
+    label: '유치부 햇살',
+    bg: ['#FFF9E6', '#FDE68A'],
+    primary: '#F59E0B',
+    secondary: '#38BDF8',
+    accent: '#FFFFFF',
+    isLight: true
   }
 };
 
@@ -114,7 +122,8 @@ export default function MusicVJCanvas({
   onTriggerFlash,
   onChangeScene,
   onChangePalette,
-  compact = false
+  compact = false,
+  vjTuning = null
 }) {
   const resolvedScene = LEGACY_SCENE_MAP[scene] || scene;
   const resolvedPalette = LEGACY_PALETTE_MAP[paletteId] || paletteId;
@@ -127,6 +136,30 @@ export default function MusicVJCanvas({
   const dustRef = useRef([]);
   const starsRef = useRef([]);
   const [cleanProjection, setCleanProjection] = useState(false);
+  const tuningRef = useRef(vjTuning || {});
+  tuningRef.current = vjTuning || {};
+  const burstRef = useRef([]);
+  const lastBurstRef = useRef(0);
+
+  useEffect(() => {
+    const seed = vjTuning?.starBurstSeed || 0;
+    if (seed > 0 && seed !== lastBurstRef.current) {
+      lastBurstRef.current = seed;
+      const parts = Array.from({ length: 48 }, (_, i) => {
+        const ang = (Math.PI * 2 * i) / 48 + Math.random() * 0.25;
+        const spd = 0.004 + Math.random() * 0.015;
+        return {
+          x: 0.5, y: 0.5,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.003,
+          size: 4 + Math.random() * 8,
+          life: 1.0,
+          hue: Math.floor(Math.random() * 360)
+        };
+      });
+      burstRef.current = [...burstRef.current.slice(-48), ...parts];
+    }
+  }, [vjTuning?.starBurstSeed]);
 
   useEffect(() => {
     if (flashNonce > 0) pulseRef.current = 1.0;
@@ -196,21 +229,32 @@ export default function MusicVJCanvas({
       const rect = wrap.getBoundingClientRect();
       const W = rect.width || 640;
       const H = rect.height || 360;
-      const pal = VJ_PALETTES[resolvedPalette] || VJ_PALETTES.tungsten;
+      const tn = tuningRef.current || {};
+      const basePal = VJ_PALETTES[resolvedPalette] || VJ_PALETTES.tungsten;
+      const pal = tn.customColors
+        ? { ...basePal, primary: tn.color1 || basePal.primary, secondary: tn.color2 || basePal.secondary }
+        : basePal;
       const audio = engineRef?.current?.getAnalyserData?.() || { freq: null, time: null, bass: 0, mid: 0, treble: 0, rms: 0 };
 
-      const mult = Math.max(0.4, Math.min(2.0, reactivity));
+      const mult = Math.max(0.2, Math.min(2.4, reactivity));
+      const speedMult = Math.max(0.1, Math.min(3.0, Number(tn.speed) || 1.0));
       smoothBass += (Math.min(1, audio.bass * mult) - smoothBass) * 0.12;
       smoothMid += (Math.min(1, audio.mid * mult) - smoothMid) * 0.12;
       smoothRms += (Math.min(1, audio.rms * mult) - smoothRms) * 0.14;
-      tick += 0.0075 + smoothBass * 0.01;
+      tick += (0.0075 + smoothBass * 0.01) * speedMult;
 
-      // 1) 깊은 성전 시네마틱 베이스 그라데이션
-      const bg = ctx.createRadialGradient(W * 0.5, H * 0.25, 0, W * 0.5, H * 0.55, Math.max(W, H) * 0.85);
-      bg.addColorStop(0, pal.bg[1]);
-      bg.addColorStop(1, pal.bg[0]);
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, W, H);
+      // 1) 깊은 성전 시네마틱 베이스 그라데이션 (배경 미디어 합성 시 반투명 블렌딩)
+      if (tn.bgMediaType && tn.bgMediaType !== 'none' && tn.bgMediaSrc) {
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = pal.isLight ? 'rgba(255,250,235,0.24)' : 'rgba(8,9,13,0.34)';
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        const bg = ctx.createRadialGradient(W * 0.5, H * 0.25, 0, W * 0.5, H * 0.55, Math.max(W, H) * 0.85);
+        bg.addColorStop(0, pal.bg[1]);
+        bg.addColorStop(1, pal.bg[0]);
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, W, H);
+      }
 
       // 2) 8종 하이엔드 예배당 LED 월 씬
       if (resolvedScene === 'cathedral_rays') {
@@ -499,10 +543,30 @@ export default function MusicVJCanvas({
         });
       }
 
-      // 4) 시네마틱 비네팅 + 35mm 미세 필름 그레인
+      // 3.5) 유치부 별빛 폭죽 FX 파티클
+      if (burstRef.current.length > 0) {
+        ctx.save();
+        burstRef.current = burstRef.current.filter((p) => {
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += 0.00024;
+          p.life -= 0.015;
+          if (p.life <= 0) return false;
+          ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+          ctx.fillStyle = `hsl(${p.hue}, 95%, 64%)`;
+          ctx.beginPath();
+          ctx.arc(p.x * W, p.y * H, Math.max(1, p.size * p.life), 0, Math.PI * 2);
+          ctx.fill();
+          return true;
+        });
+        ctx.restore();
+      }
+
+      // 4) 시네마틱 비네팅 (튜닝 슬라이더 실시간 연동) + 35mm 미세 필름 그레인
+      const vigStrength = tn.vignette !== undefined ? Math.max(0, Math.min(0.92, Number(tn.vignette))) : (pal.isLight ? 0.12 : 0.56);
       const vig = ctx.createRadialGradient(W * 0.5, H * 0.5, Math.min(W, H) * 0.26, W * 0.5, H * 0.5, Math.max(W, H) * 0.74);
       vig.addColorStop(0, 'transparent');
-      vig.addColorStop(1, 'rgba(0,0,0,0.56)');
+      vig.addColorStop(1, `rgba(0,0,0,${vigStrength})`);
       ctx.globalAlpha = 1;
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, W, H);
@@ -532,9 +596,57 @@ export default function MusicVJCanvas({
     };
   }, [engineRef, resolvedScene, resolvedPalette, reactivity]);
 
+  const tn = vjTuning || {};
+  const isLightPal = resolvedPalette === 'kids_pastel' || Boolean(tn.kidsMode);
+  const ytBgId = (() => {
+    if (tn.bgMediaType !== 'youtube' || !tn.bgMediaSrc) return '';
+    const m = String(tn.bgMediaSrc).match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : '';
+  })();
+  const posJustify = tn.posY === 'top' ? 'justify-start pt-[9%]' : tn.posY === 'bottom' ? 'justify-end pb-[11%]' : 'justify-center';
+
   return (
-    <div ref={wrapRef} className="relative w-full h-full min-h-[200px] rounded-xl overflow-hidden border border-black/25 bg-[#08080A] select-none">
-      <canvas ref={canvasRef} className="w-full h-full block" />
+    <div
+      ref={wrapRef}
+      style={{
+        filter: `hue-rotate(${tn.hue || 0}deg) brightness(${Math.max(0.15, Number(tn.dimmer) || 1)}) saturate(${Math.max(0.2, Number(tn.glow) || 1)})`
+      }}
+      className={`relative w-full h-full min-h-[200px] rounded-xl overflow-hidden border border-black/25 ${isLightPal ? 'bg-[#FFF9E6]' : 'bg-[#08080A]'} select-none`}
+    >
+      {/* 배경 미디어 합성 레이어 (사진 · MP4 영상 · 유튜브) */}
+      {tn.bgMediaType === 'image' && tn.bgMediaSrc && (
+        <img
+          src={tn.bgMediaSrc}
+          alt="VJ Background"
+          style={{ opacity: tn.bgMediaOpacity ?? 0.65, filter: tn.blur ? `blur(${tn.blur}px)` : undefined }}
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+        />
+      )}
+      {tn.bgMediaType === 'video' && tn.bgMediaSrc && (
+        <video
+          src={tn.bgMediaSrc}
+          autoPlay
+          loop
+          muted
+          playsInline
+          style={{ opacity: tn.bgMediaOpacity ?? 0.65, filter: tn.blur ? `blur(${tn.blur}px)` : undefined }}
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+        />
+      )}
+      {tn.bgMediaType === 'youtube' && ytBgId && (
+        <iframe
+          title="VJ YouTube BG"
+          src={`https://www.youtube-nocookie.com/embed/${ytBgId}?autoplay=1&mute=1&loop=1&playlist=${ytBgId}&controls=0&modestbranding=1&rel=0`}
+          style={{ opacity: tn.bgMediaOpacity ?? 0.6 }}
+          className="absolute inset-0 w-full h-full pointer-events-none scale-[1.18]"
+          allow="autoplay; encrypted-media"
+        />
+      )}
+      <canvas
+        ref={canvasRef}
+        style={{ filter: tn.blur ? `blur(${tn.blur}px)` : undefined }}
+        className="relative z-[1] w-full h-full block"
+      />
 
       {/* 상단 절제된 스튜디오 텔레메트리 오버레이 */}
       {!cleanProjection && (
@@ -597,21 +709,49 @@ export default function MusicVJCanvas({
         </button>
       )}
 
-      {/* 중앙 에디토리얼 타이틀 / 말씀 오버레이 */}
-      {(overlayTitle || overlaySubtitle) && (
-        <div className="absolute inset-0 z-[5] pointer-events-none flex flex-col items-center justify-center text-center px-6">
-          {overlayTitle && (
-            <div className={`${compact ? 'text-[16px] sm:text-[20px]' : 'text-[26px] sm:text-[42px]'} font-bold text-white/95 tracking-tight drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] whitespace-pre-line break-keep`}>
-              {overlayTitle}
-            </div>
-          )}
-          {overlaySubtitle && (
-            <div className={`${compact ? 'text-[10.5px]' : 'text-[14px] sm:text-[18px]'} mt-2 font-medium text-white/78 tracking-wide drop-shadow-[0_2px_14px_rgba(0,0,0,0.9)] max-w-[740px] break-keep`}>
-              {overlaySubtitle}
-            </div>
-          )}
+      {/* 중앙 에디토리얼 타이틀 / 말씀 오버레이 (위치·크기·자막바·로고모드 실시간 튜닝) */}
+      {!tn.cleanTextOff && (tn.logoOnly || overlayTitle || overlaySubtitle) && (
+        <div className={`absolute inset-0 z-[5] pointer-events-none flex flex-col items-center text-center px-6 ${posJustify}`}>
+          <div
+            style={
+              tn.subtitleBar
+                ? {
+                    padding: compact ? '8px 14px' : '16px 28px',
+                    borderRadius: '18px',
+                    backgroundColor: isLightPal ? 'rgba(255,255,255,0.8)' : 'rgba(8,10,16,0.62)',
+                    backdropFilter: 'blur(8px)'
+                  }
+                : undefined
+            }
+            className="max-w-[90%]"
+          >
+            {(tn.logoOnly ? 'HAESUNG WORSHIP' : overlayTitle) && (
+              <div
+                style={!compact && tn.fontSize ? { fontSize: `${tn.fontSize}px` } : undefined}
+                className={`${compact ? 'text-[16px] sm:text-[20px]' : tn.fontSize ? '' : 'text-[26px] sm:text-[42px]'} font-bold tracking-tight whitespace-pre-line break-keep ${
+                  isLightPal ? 'text-[#2D1E14]' : 'text-white/95 drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]'
+                }`}
+              >
+                {tn.logoOnly ? 'HAESUNG WORSHIP' : overlayTitle}
+              </div>
+            )}
+            {(tn.logoOnly ? 'LIVE BROADCAST & WORSHIP STUDIO' : overlaySubtitle) && (
+              <div
+                style={!compact && tn.subFontSize ? { fontSize: `${tn.subFontSize}px` } : undefined}
+                className={`${compact ? 'text-[10.5px]' : tn.subFontSize ? '' : 'text-[14px] sm:text-[18px]'} mt-2 font-medium tracking-wide max-w-[760px] whitespace-pre-line break-keep ${
+                  isLightPal ? 'text-[#573A26]' : 'text-white/82 drop-shadow-[0_2px_14px_rgba(0,0,0,0.9)]'
+                }`}
+              >
+                {tn.logoOnly ? 'LIVE BROADCAST & WORSHIP STUDIO' : overlaySubtitle}
+              </div>
+            )}
+          </div>
         </div>
       )}
+
+      {/* 암전(BLACKOUT) / 빛 FLASH 긴급 송출 FX */}
+      {tn.blackout && <div className="absolute inset-0 z-[25] bg-black transition-opacity duration-200 pointer-events-none" />}
+      {tn.whiteFlash && <div className="absolute inset-0 z-[26] bg-white/90 transition-opacity duration-100 pointer-events-none" />}
 
       {/* 하단 미니멀 씬/팔레트 전환 바 */}
       {!compact && !cleanProjection && typeof onChangeScene === 'function' && (

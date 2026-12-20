@@ -520,17 +520,17 @@ export default function BlossomPhotoCutout({
   if (!isOpen) return null;
 
   const ui = isDark
-    ? { modal: 'bg-[#14161B] border-white/[0.10] text-[#ECEEEB]', panel: 'bg-[#1B1E25] border-white/[0.08]', muted: 'text-[#929894]', btn: 'bg-white/[0.05] hover:bg-white/[0.11] border-white/[0.09] text-[#E2E6E3]', btnPri: 'bg-[#3B6CE7] text-white font-bold' }
-    : { modal: 'bg-[#FFFFFF] border-[#E5E7EB] text-[#1F2321]', panel: 'bg-[#F3F4F6] border-[#E5E7EB]', muted: 'text-[#737874]', btn: 'bg-[#F9FAFB] hover:bg-[#F3F4F6] border-[#E5E7EB] text-[#2F3532]', btnPri: 'bg-[#2563EB] text-white font-bold' };
+    ? { modal: 'bg-[#1C1917] border-white/[0.10] text-[#ECEEEB]', panel: 'bg-[#24201D] border-white/[0.08]', muted: 'text-[#929894]', btn: 'bg-white/[0.05] hover:bg-white/[0.11] border-white/[0.09] text-[#E2E6E3]', btnPri: 'bg-[#C47B6A] text-white font-bold' }
+    : { modal: 'bg-[#FFFFFF] border-[#E6DDD3] text-[#1F2321]', panel: 'bg-[#F2ECE4] border-[#E6DDD3]', muted: 'text-[#737874]', btn: 'bg-[#FAF6F0] hover:bg-[#F2ECE4] border-[#E6DDD3] text-[#2F3532]', btnPri: 'bg-[#C47B6A] text-white font-bold' };
 
   return (
     <div className="fixed inset-0 z-[540] bg-black/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5" onClick={onClose}>
       <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleFileLoad(e.target.files?.[0]); e.target.value = ''; }} />
       <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-5xl max-h-[92dvh] rounded-3xl border shadow-2xl flex flex-col overflow-hidden ${ui.modal}`}>
         {/* 상단 헤더 */}
-        <div className={`px-5 py-3.5 border-b flex items-center justify-between gap-2 ${isDark ? 'border-white/[0.08]' : 'border-[#E5E7EB]'}`}>
+        <div className={`px-5 py-3.5 border-b flex items-center justify-between gap-2 ${isDark ? 'border-white/[0.08]' : 'border-[#E6DDD3]'}`}>
           <div>
-            <h3 className="text-[15.5px] font-extrabold flex items-center gap-2 text-[#2563EB] dark:text-[#6E95F5]">
+            <h3 className="text-[15.5px] font-extrabold flex items-center gap-2 text-[#C47B6A] dark:text-[#E0A494]">
               <Scissors className="w-4.5 h-4.5" /> 포토샵급 누끼 따기 · 실측 배치 & 커팅선 자동 생성
             </h3>
             <p className={`text-[11px] mt-0.5 ${ui.muted}`}>사진 배경을 원클릭 제거하고, 브러시로 다듬어 공방 실측 mm 규격 + 실루엣 커팅 오프셋선까지 한 번에 배치합니다.</p>
@@ -546,14 +546,14 @@ export default function BlossomPhotoCutout({
         {/* 본문 2단 */}
         <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
           {/* 좌측: 투명 체크보드 라이브 편집 캔버스 */}
-          <div className={`lg:col-span-8 p-4 flex flex-col items-center justify-center relative overflow-hidden ${isDark ? 'bg-[#0C0D10]' : 'bg-[#F1F3F6]'}`}>
+          <div className={`lg:col-span-8 p-4 flex flex-col items-center justify-center relative overflow-hidden ${isDark ? 'bg-[#141210]' : 'bg-[#F1F3F6]'}`}>
             {!hasImage ? (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className={`w-full max-w-md py-14 px-6 rounded-2xl border-2 border-dashed flex flex-col items-center gap-3 cursor-pointer transition-colors ${ui.panel}`}
               >
-                <Upload className="w-9 h-9 text-[#2563EB] dark:text-[#6E95F5]" />
+                <Upload className="w-9 h-9 text-[#C47B6A] dark:text-[#E0A494]" />
                 <div className="text-[14px] font-extrabold">누끼 딸 사진 · 제품 · 캐릭터를 올려주세요</div>
                 <p className={`text-[11.5px] text-center ${ui.muted}`}>토퍼 얼굴 사진, 슈링클스 키링 캐릭터, 공방 작품 사진 모두 지원합니다.</p>
               </button>
@@ -597,8 +597,8 @@ export default function BlossomPhotoCutout({
                 <Sparkles className="w-4 h-4" /> 원클릭 자동 배경 제거 (누끼)
               </button>
               <div className="grid grid-cols-2 gap-2 text-[10.5px] font-mono">
-                <label className="space-y-0.5"><span className={ui.muted}>허용치 {tolerance}</span><input type="range" min={8} max={90} value={tolerance} onChange={(e) => setTolerance(Number(e.target.value))} className="w-full accent-[#2563EB]" /></label>
-                <label className="space-y-0.5"><span className={ui.muted}>경계 페더 {feather}px</span><input type="range" min={0} max={3} value={feather} onChange={(e) => setFeather(Number(e.target.value))} className="w-full accent-[#2563EB]" /></label>
+                <label className="space-y-0.5"><span className={ui.muted}>허용치 {tolerance}</span><input type="range" min={8} max={90} value={tolerance} onChange={(e) => setTolerance(Number(e.target.value))} className="w-full accent-[#C47B6A]" /></label>
+                <label className="space-y-0.5"><span className={ui.muted}>경계 페더 {feather}px</span><input type="range" min={0} max={3} value={feather} onChange={(e) => setFeather(Number(e.target.value))} className="w-full accent-[#C47B6A]" /></label>
               </div>
             </div>
 
@@ -622,12 +622,12 @@ export default function BlossomPhotoCutout({
               {tool === 'wand' ? (
                 <label className="flex items-center justify-between text-[11px] cursor-pointer">
                   <span>인접 영역만 제거 (연속 선택)</span>
-                  <input type="checkbox" checked={contiguous} onChange={(e) => setContiguous(e.target.checked)} className="accent-[#2563EB]" />
+                  <input type="checkbox" checked={contiguous} onChange={(e) => setContiguous(e.target.checked)} className="accent-[#C47B6A]" />
                 </label>
               ) : (
                 <label className="block space-y-0.5 text-[10.5px] font-mono">
                   <span className={ui.muted}>브러시 크기 {brushSize}px</span>
-                  <input type="range" min={4} max={64} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="w-full accent-[#2563EB]" />
+                  <input type="range" min={4} max={64} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="w-full accent-[#C47B6A]" />
                 </label>
               )}
             </div>
@@ -641,16 +641,16 @@ export default function BlossomPhotoCutout({
                 ))}
               </div>
               <div className="grid grid-cols-3 gap-2 text-[10px] font-mono pt-1">
-                <label><span className={ui.muted}>밝기 {brightness}%</span><input type="range" min={60} max={150} value={brightness} onChange={(e) => setBrightness(Number(e.target.value))} className="w-full accent-[#2563EB]" /></label>
-                <label><span className={ui.muted}>대비 {contrast}%</span><input type="range" min={60} max={150} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-[#2563EB]" /></label>
-                <label><span className={ui.muted}>채도 {saturate}%</span><input type="range" min={0} max={180} value={saturate} onChange={(e) => setSaturate(Number(e.target.value))} className="w-full accent-[#2563EB]" /></label>
+                <label><span className={ui.muted}>밝기 {brightness}%</span><input type="range" min={60} max={150} value={brightness} onChange={(e) => setBrightness(Number(e.target.value))} className="w-full accent-[#C47B6A]" /></label>
+                <label><span className={ui.muted}>대비 {contrast}%</span><input type="range" min={60} max={150} value={contrast} onChange={(e) => setContrast(Number(e.target.value))} className="w-full accent-[#C47B6A]" /></label>
+                <label><span className={ui.muted}>채도 {saturate}%</span><input type="range" min={0} max={180} value={saturate} onChange={(e) => setSaturate(Number(e.target.value))} className="w-full accent-[#C47B6A]" /></label>
               </div>
             </div>
 
             {/* 4. 공방 실측 mm 배치 & 실루엣 커팅 오프셋 자동 생성 */}
             <div className={`p-3 rounded-2xl border space-y-2.5 ${ui.panel}`}>
               <div className="flex items-center justify-between text-[11px] font-bold">
-                <span className="inline-flex items-center gap-1"><SlidersHorizontal className="w-3.5 h-3.5 text-[#2563EB] dark:text-[#6E95F5]" /> 실측 배치 규격 (mm)</span>
+                <span className="inline-flex items-center gap-1"><SlidersHorizontal className="w-3.5 h-3.5 text-[#C47B6A] dark:text-[#E0A494]" /> 실측 배치 규격 (mm)</span>
                 <span className="font-mono">{targetWidthMm} mm</span>
               </div>
               <div className="flex flex-wrap gap-1">
@@ -658,14 +658,14 @@ export default function BlossomPhotoCutout({
                   <button key={pr.label} type="button" onClick={() => setTargetWidthMm(pr.mm)} className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${targetWidthMm === pr.mm ? ui.btnPri : ui.btn}`}>{pr.label}</button>
                 ))}
               </div>
-              <input type="range" min={20} max={Math.round(boardW * 0.9)} value={targetWidthMm} onChange={(e) => setTargetWidthMm(Number(e.target.value))} className="w-full accent-[#2563EB]" />
+              <input type="range" min={20} max={Math.round(boardW * 0.9)} value={targetWidthMm} onChange={(e) => setTargetWidthMm(Number(e.target.value))} className="w-full accent-[#C47B6A]" />
 
               <label className="flex items-center justify-between text-[11px] font-semibold pt-1 cursor-pointer">
                 <span>실루엣 커팅 외곽선(+{cutOffsetMm}mm) 함께 생성</span>
-                <input type="checkbox" checked={generateCutOffset} onChange={(e) => setGenerateCutOffset(e.target.checked)} className="accent-[#2563EB]" />
+                <input type="checkbox" checked={generateCutOffset} onChange={(e) => setGenerateCutOffset(e.target.checked)} className="accent-[#C47B6A]" />
               </label>
               {generateCutOffset && (
-                <input type="range" min={1.0} max={8.0} step={0.5} value={cutOffsetMm} onChange={(e) => setCutOffsetMm(Number(e.target.value))} className="w-full accent-[#2563EB]" />
+                <input type="range" min={1.0} max={8.0} step={0.5} value={cutOffsetMm} onChange={(e) => setCutOffsetMm(Number(e.target.value))} className="w-full accent-[#C47B6A]" />
               )}
             </div>
 

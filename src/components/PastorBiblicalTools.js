@@ -752,11 +752,27 @@ export function buildSermonWorshipCue(sermon, ownerName = '') {
     });
   }
 
-  // 3) 본문 · 대지 · 선포 말씀 · 적용 · 결단 기도 자동 슬라이드화 (긴 본문은 3줄씩 자동 분할!)
+  // 3) 블록별 송출 ON/OFF 설정 반영 + 송출 전용 자막(broadcast) 포함 자동 슬라이드화
+  const defaultBroadcastTypes = new Set(['broadcast', 'scripture', 'point', 'proclamation', 'application', 'prayer']);
   (sermon.blocks || []).forEach((blk) => {
     const content = stripHighlightMarkup(blk.content || '').trim();
     if (!content) return;
-    if (blk.type === 'scripture') {
+    const isEnabled =
+      typeof blk.broadcastEnabled === 'boolean'
+        ? blk.broadcastEnabled
+        : defaultBroadcastTypes.has(blk.type);
+    if (!isEnabled) return;
+    if (blk.type === 'broadcast') {
+      const chunks = splitTextIntoSlideChunks(content, 3);
+      chunks.forEach((ch, ci) => {
+        slides.push({
+          id: `${cueId}_s_${sIdx++}`,
+          header: `${blk.title || sermon.title || '예배 자막'}${chunks.length > 1 ? ` (${ci + 1}/${chunks.length})` : ''}`,
+          text: ch,
+          sub: sermon.passage || ''
+        });
+      });
+    } else if (blk.type === 'scripture') {
       const chunks = splitTextIntoSlideChunks(content, 3);
       chunks.forEach((ch, ci) => {
         slides.push({
@@ -794,6 +810,16 @@ export function buildSermonWorshipCue(sermon, ownerName = '') {
         text: content,
         sub: '아멘'
       });
+    } else if (blk.broadcastEnabled === true && blk.type !== 'cue') {
+      const chunks = splitTextIntoSlideChunks(content, 3);
+      chunks.forEach((ch, ci) => {
+        slides.push({
+          id: `${cueId}_s_${sIdx++}`,
+          header: `${blk.title || sermon.title || '설교 말씀'}${chunks.length > 1 ? ` (${ci + 1}/${chunks.length})` : ''}`,
+          text: ch,
+          sub: sermon.passage || ''
+        });
+      });
     }
   });
 
@@ -816,7 +842,8 @@ export function blockToWorshipSlide(blk, sermon) {
     application: blk.title || '삶의 적용',
     prayer: blk.title || '결단 기도',
     illustration: blk.title || '말씀 인용',
-    body: blk.title || sermon?.title || '설교 말씀'
+    body: blk.title || sermon?.title || '설교 말씀',
+    broadcast: blk.title || sermon?.title || '예배 송출 자막'
   };
   return {
     id: `ps_${blk.id}_${Date.now()}`,

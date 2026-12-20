@@ -26,6 +26,7 @@ import {
   FolderCheck,
   FolderSync,
   Globe,
+  GripVertical,
   Highlighter,
   KeyRound,
   Layers,
@@ -104,6 +105,7 @@ import {
   toEasyKoreanVerse
 } from '../components/PastorBiblicalTools';
 import PastorSermonAnalytics from '../components/PastorSermonAnalytics';
+import PastorExportModal from '../components/PastorExportModal';
 
 const THEME_PREF_KEY = 'haesung_pastor_vault_theme_v1';
 
@@ -197,19 +199,33 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   }, []);
   const isDark = themePref === 'dark' ? true : themePref === 'light' ? false : systemDark;
 
-  const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
-  useEffect(() => {
-    const onR = () => setVw(window.innerWidth);
-    window.addEventListener('resize', onR);
-    return () => window.removeEventListener('resize', onR);
-  }, []);
-  const isDesktop = vw >= 1024;
-
   // 2. 보안 잠금 게이트 & 동일 계정 E2EE 상태
   const defaultName = typeof authUser === 'object' ? (authUser?.name || authUser?.user_name || '') : String(authUser || '');
   const accountKey = useMemo(() => getAccountKey(authUser, defaultName), [authUser, defaultName]);
 
   const [unlocked, setUnlocked] = useState(false);
+
+  const vaultRootRef = useRef(null);
+  const [vw, setVw] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
+  useEffect(() => {
+    const el = vaultRootRef.current;
+    const syncW = () => {
+      const w = el ? Math.round(el.getBoundingClientRect().width) : window.innerWidth;
+      if (w > 0) setVw(w);
+    };
+    syncW();
+    let ro = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncW);
+      ro.observe(el);
+    }
+    window.addEventListener('resize', syncW);
+    return () => {
+      window.removeEventListener('resize', syncW);
+      if (ro) ro.disconnect();
+    };
+  }, [unlocked]);
+  const isDesktop = vw >= 880;
   const [loginName, setLoginName] = useState(defaultName);
   const [passphrase, setPassphrase] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -245,7 +261,11 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   const [searchQuery, setSearchQuery] = useState('');
   const [seriesFilter, setSeriesFilter] = useState('ALL');
   const [showNewMenu, setShowNewMenu] = useState(false);
+  const [leftListOpen, setLeftListOpen] = useState(true);
   const [rightAssistOpen, setRightAssistOpen] = useState(true);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [dragBlockIdx, setDragBlockIdx] = useState(-1);
+  const [dropInsertIdx, setDropInsertIdx] = useState(null);
   const [assistTab, setAssistTab] = useState('bible'); // 'bible' | 'lexicon' | 'galaxy' | 'exegesis' | 'illustrations'
   const [tagDraft, setTagDraft] = useState('');
   const [ministryOpen, setMinistryOpen] = useState(false);
@@ -506,9 +526,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         lastActivityRef.current = Date.now();
         setLastSavedTime(new Date(opened.savedAt || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }));
         notify(
-          opened.wasLegacyV1
-            ? `${cleanName} 님의 기존 설교 금고가 최신 v4 암호화·동기화 포맷으로 안전하게 업그레이드되었습니다.`
-            : opened.source === 'cloud'
+          opened.source === 'cloud'
             ? `${cleanName} 님의 설교 금고를 동일 계정 클라우드에서 불러왔습니다.`
             : `${cleanName} 님의 개인 설교 금고가 열렸습니다.`
         );
@@ -740,22 +758,111 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     notify('설교 원고를 삭제했습니다.');
   };
 
-  const addBlock = (typeId, customTitle = '', customContent = '', insertAfterIdx = -1) => {
+  const updateBlock = useCallback(
+    (blkId, patch) => {
+      if (!activeSermon) return;
+      updateActiveSermon({
+        blocks: (activeSermon.blocks || []).map((b) => (b.id === blkId ? { ...b, ...patch } : b))
+      });
+    },
+    [activeSermon, updateActiveSermon]
+  );
+
+  const isBlockBroadcastOn = useCallback((blk) => {
+    if (!blk) return false;
+    if (typeof blk.broadcastEnabled === 'boolean') return blk.broadcastEnabled;
+    return ['broadcast', 'scripture', 'point', 'proclamation', 'application', 'prayer'].includes(blk.type);
+  }, []);
+
+  const addBlock = (typeId, customTitle = '', customContent = '', insertAfterIdx = null) => {
     if (!activeSermon) return;
     const meta = BLOCK_TYPES.find((b) => b.id === typeId) || BLOCK_TYPES[2];
+    const defBroadcast = ['broadcast', 'scripture', 'point', 'proclamation', 'application', 'prayer'].includes(meta.id);
     const blk = {
       id: mkBlockId(),
       type: meta.id,
       title: customTitle || meta.label,
-      content: customContent
+      content: customContent,
+      broadcastEnabled: defBroadcast
     };
     const arr = [...(activeSermon.blocks || [])];
-    if (insertAfterIdx >= 0 && insertAfterIdx < arr.length) {
-      arr.splice(insertAfterIdx + 1, 0, blk);
+    let targetAfter = insertAfterIdx;
+    // 명시적 위치가 없으면 현재 포인터(포커스된 블록) 바로 아래에 스마트 삽입!
+    if (targetAfter === null || targetAfter === undefined) {
+      const focIdx = focusedBlockId ? arr.findIndex((b) => b.id === focusedBlockId) : -1;
+      targetAfter = focIdx >= 0 ? focIdx : arr.length - 1;
+    }
+    if (targetAfter === -1) {
+      arr.unshift(blk);
+    } else if (targetAfter >= 0 && targetAfter < arr.length) {
+      arr.splice(targetAfter + 1, 0, blk);
     } else {
       arr.push(blk);
     }
     updateActiveSermon({ blocks: arr });
+    setFocusedBlockId(blk.id);
+    setTimeout(() => {
+      document.getElementById(`edit_blk_${blk.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 40);
+  };
+
+  // 현재 커서 위치에 텍스트 바로 삽입 (성경절 · 원어 · 예화 인라인 붙여넣기)
+  const insertTextAtCursor = useCallback(
+    (snippet, fallbackType = 'scripture', fallbackTitle = '') => {
+      if (!activeSermon || !snippet) return;
+      const blkId = focusedBlockId;
+      const el = blkId ? blockTextareaRefs.current[blkId] : null;
+      const blk = (activeSermon.blocks || []).find((b) => b.id === blkId);
+      if (!el || !blk) {
+        addBlock(fallbackType, fallbackTitle, snippet);
+        notify('선택된 커서가 없어 현재 포인터 아래 새 블록으로 삽입했습니다.');
+        return;
+      }
+      const start = el.selectionStart ?? String(blk.content || '').length;
+      const end = el.selectionEnd ?? start;
+      const raw = String(blk.content || '');
+      const prefix = start > 0 && !raw.slice(0, start).endsWith('\n') ? '\n' : '';
+      const inserted = `${prefix}${snippet}\n`;
+      const nextContent = raw.slice(0, start) + inserted + raw.slice(end);
+      updateBlock(blk.id, { content: nextContent });
+      notify('현재 커서 위치에 바로 삽입했습니다.');
+      requestAnimationFrame(() => {
+        try {
+          el.focus();
+          const pos = start + inserted.length;
+          el.setSelectionRange(pos, pos);
+        } catch (_) {}
+      });
+    },
+    [activeSermon, focusedBlockId, notify, updateBlock]
+  );
+
+  // 중간 드래그 앤 드롭 처리 (기존 블록 순서 이동 + 우측 성경/관주/예화/은하계 카드 바로 드롭)
+  const handleDropAtGap = (e, insertAtIndex) => {
+    e.preventDefault();
+    setDropInsertIdx(null);
+    if (!activeSermon) return;
+    const rawPayload = e.dataTransfer?.getData('application/x-sermon-insert');
+    if (rawPayload) {
+      try {
+        const item = JSON.parse(rawPayload);
+        addBlock(item.type || 'scripture', item.title || '', item.content || '', insertAtIndex - 1);
+        notify(`[${item.title || '자료'}] ${insertAtIndex + 1}번째 위치에 드롭 삽입 완료!`);
+      } catch (_) {}
+      setDragBlockIdx(-1);
+      return;
+    }
+    if (dragBlockIdx >= 0) {
+      const arr = [...(activeSermon.blocks || [])];
+      if (dragBlockIdx < arr.length) {
+        const [moved] = arr.splice(dragBlockIdx, 1);
+        const dest = dragBlockIdx < insertAtIndex ? Math.max(0, insertAtIndex - 1) : Math.min(arr.length, insertAtIndex);
+        arr.splice(dest, 0, moved);
+        updateActiveSermon({ blocks: arr });
+        notify('블록 위치를 이동했습니다.');
+      }
+    }
+    setDragBlockIdx(-1);
   };
 
   const duplicateBlock = (idx) => {
@@ -767,15 +874,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     updateActiveSermon({ blocks: arr });
   };
 
-  const updateBlock = useCallback(
-    (blkId, patch) => {
-      if (!activeSermon) return;
-      updateActiveSermon({
-        blocks: (activeSermon.blocks || []).map((b) => (b.id === blkId ? { ...b, ...patch } : b))
-      });
-    },
-    [activeSermon, updateActiveSermon]
-  );
 
   const moveBlock = (idx, delta) => {
     if (!activeSermon) return;
@@ -883,11 +981,15 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     if (!bibleResult || bibleResult.mode !== 'passage' || !activeSermon) return;
     const generated = buildVerseByVerseBlocks(bibleResult);
     if (!generated.length) return;
+    const arr = [...(activeSermon.blocks || [])];
+    const focIdx = focusedBlockId ? arr.findIndex((b) => b.id === focusedBlockId) : -1;
+    if (focIdx >= 0) arr.splice(focIdx + 1, 0, ...generated);
+    else arr.push(...generated);
     updateActiveSermon({
       passage: activeSermon.passage || bibleResult.refLabel,
-      blocks: [...(activeSermon.blocks || []), ...generated]
+      blocks: arr
     });
-    notify(`[${bibleResult.refLabel}] 절별 강해 블록 ${generated.length / 2}개 구절 자동 분해 완료`);
+    notify(`[${bibleResult.refLabel}] 절별 강해 블록 ${generated.length / 2}개 구절을 현재 위치 아래에 분해 삽입했습니다.`);
   };
 
   const speakOriginalWord = (w) => {
@@ -1113,6 +1215,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     if (type === 'application') return 'bg-emerald-500';
     if (type === 'cue') return 'bg-rose-500';
     if (type === 'prayer') return 'bg-amber-500';
+    if (type === 'broadcast') return 'bg-amber-400';
     return isDark ? 'bg-white/15' : 'bg-slate-300';
   };
 
@@ -1131,11 +1234,10 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       : { label: 'NEW VAULT', cls: 'border-amber-500/40 bg-amber-500/10 text-amber-500' };
 
     return (
-      <div className={`h-[100dvh] w-full flex flex-col overflow-hidden font-sans antialiased ${ui.root}`}>
+      <div ref={vaultRootRef} className={`h-[100dvh] w-full flex flex-col overflow-hidden font-sans antialiased ${ui.root}`}>
         <style>{`
           @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
           @import url('https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css');
-          input::-ms-reveal, input::-ms-clear { display: none; }
           @media (max-width: 767px) { input, textarea, select { font-size: 16px; } }
         `}</style>
 
@@ -1776,16 +1878,71 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
-            className={`h-6 px-2.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${
-              highlightPreviewAll ? ui.accentBtn : ui.btn
-            }`}
-          >
-            {highlightPreviewAll ? '편집 모드' : '형광펜 읽기 뷰'}
-          </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => { addBlock('broadcast', '송출 전용 자막', ''); notify('현재 포인터 아래에 [송출 전용 자막] 블록을 추가했습니다.'); }}
+              className={`h-6 px-2.5 rounded-md border text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
+              title="예배당 화면(프로젝터/LED)으로만 보낼 송출 전용 자막 블록 추가"
+            >
+              <Monitor className="w-3 h-3" /> + 송출자막
+            </button>
+            <button
+              type="button"
+              onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
+              className={`h-6 px-2.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${
+                highlightPreviewAll ? ui.accentBtn : ui.btn
+              }`}
+            >
+              {highlightPreviewAll ? '편집 모드' : '형광펜 읽기 뷰'}
+            </button>
+          </div>
         </div>
+
+        {/* 대지 목차 빠른 점프 + 현재 스마트 삽입 포인터 안내 */}
+        {!isFocusOverlay && (() => {
+          const blocksList = activeSermon.blocks || [];
+          const focIdx = focusedBlockId ? blocksList.findIndex((b) => b.id === focusedBlockId) : -1;
+          const jumpNodes = blocksList
+            .map((b, i) => ({ ...b, idx: i }))
+            .filter((b) => b.type === 'point' || b.type === 'scripture' || b.type === 'broadcast');
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+              <div className="flex items-center gap-1 overflow-x-auto no-sb max-w-full">
+                {jumpNodes.length > 0 && (
+                  <>
+                    <span className={`font-mono font-bold uppercase shrink-0 mr-0.5 ${ui.textFaint}`}>목차:</span>
+                    {jumpNodes.map((jn) => (
+                      <button
+                        key={jn.id}
+                        type="button"
+                        onClick={() => {
+                          setFocusedBlockId(jn.id);
+                          document.getElementById(`edit_blk_${jn.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }}
+                        className={`h-6 px-2 rounded border font-semibold max-w-[160px] truncate shrink-0 cursor-pointer ${
+                          focusedBlockId === jn.id ? ui.btnActive : ui.btn
+                        }`}
+                      >
+                        {jn.type === 'broadcast' ? '[자막] ' : ''}{stripHighlightMarkup(jn.title || jn.content || `#${jn.idx + 1}`)}
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0 font-mono">
+                <span className={`px-2 py-0.5 rounded border ${ui.panel} ${ui.border} ${ui.textMuted}`}>
+                  삽입 위치: {focIdx >= 0 ? `#${focIdx + 1} 블록 아래` : '맨 끝'}
+                </span>
+                {focIdx >= 0 && (
+                  <button type="button" onClick={() => setFocusedBlockId('')} className={`underline cursor-pointer ${ui.textFaint}`}>
+                    맨 끝으로
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 현재 설교에서 형광펜으로 칠한 핵심 요점 칩 요약 */}
         {activeSermonHighlights.length > 0 && (
@@ -1812,12 +1969,25 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </div>
         )}
 
-        {/* 구조화 블록 에디터 */}
-        <div className="space-y-4">
+        {/* 구조화 블록 에디터 (중간 드래그 앤 드롭 · 호버 +삽입 · 송출 ON/OFF · 성경구절 자동감지) */}
+        <div className="space-y-1.5">
+          {/* 최상단 드롭 존 (index 0) */}
+          <div
+            onDragOver={(e) => { e.preventDefault(); setDropInsertIdx(0); }}
+            onDragLeave={() => setDropInsertIdx((cur) => (cur === 0 ? null : cur))}
+            onDrop={(e) => handleDropAtGap(e, 0)}
+            className={`transition-all rounded-full ${dropInsertIdx === 0 ? 'h-3 bg-[#D4A853]/70 my-1' : 'h-1.5'}`}
+          />
           {(activeSermon.blocks || []).map((blk, idx) => {
             const blkSec = estimateBlockSeconds(blk, settings.readingCpm);
             const btMeta = BLOCK_TYPES.find((bt) => bt.id === blk.type) || BLOCK_TYPES[2];
-            const canLiveSend = ['point', 'scripture', 'proclamation', 'application', 'prayer', 'cue'].includes(blk.type);
+            const broadcastOn = isBlockBroadcastOn(blk);
+            const canLiveSend = broadcastOn || blk.type === 'cue' || blk.type === 'broadcast';
+            const detectedRefMatch =
+              blk.type !== 'scripture' && focusedBlockId === blk.id
+                ? String(blk.content || '').match(/([가-힣]{1,6}\s*\d+\s*(?:장|편|:)\s*\d+(?:\s*[-~]\s*\d+)?)/)
+                : null;
+            const detectedPassageObj = detectedRefMatch ? lookupBiblePassage(detectedRefMatch[1]) : null;
             const hasInlineHl = /\[\[(y|b|g|p)\|/.test(String(blk.content || ''));
             const isEditingThis = focusedBlockId === blk.id && !highlightPreviewAll;
             const showHighlightedRender = (highlightPreviewAll || (hasInlineHl && !isEditingThis)) && String(blk.content || '').trim().length > 0;
@@ -1835,10 +2005,21 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 : '';
 
             return (
+              <React.Fragment key={blk.id}>
               <div
-                key={blk.id}
+                id={`edit_blk_${blk.id}`}
+                draggable={!isFocusOverlay}
+                onDragStart={(e) => {
+                  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) { e.preventDefault(); return; }
+                  setDragBlockIdx(idx);
+                }}
+                onDragEnd={() => { setDragBlockIdx(-1); setDropInsertIdx(null); }}
                 style={pinPal ? { backgroundColor: isDark ? `${pinPal.dot}14` : `${pinPal.dot}24` } : undefined}
-                className={`group relative pl-4 pr-2 py-2.5 border-b rounded-r-lg space-y-1.5 transition-colors ${ui.border}`}
+                className={`group relative pl-4 pr-2 py-2.5 border-b rounded-r-lg space-y-1.5 transition-colors ${
+                  dragBlockIdx === idx ? 'opacity-45' : ''
+                } ${
+                  blk.type === 'broadcast' ? (isDark ? 'bg-amber-500/[0.06]' : 'bg-amber-50/75') : ''
+                } ${focusedBlockId === blk.id ? (isDark ? 'ring-1 ring-[#D4A853]/30' : 'ring-1 ring-[#9A6B1E]/25') : ''} ${ui.border}`}
               >
                 <span
                   style={pinPal ? { backgroundColor: pinPal.dot } : undefined}
@@ -1846,7 +2027,13 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 />
 
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {!isFocusOverlay && (
+                      <span className={`cursor-grab opacity-40 group-hover:opacity-90 shrink-0 ${ui.textMuted}`} title="드래그하여 원하는 위치로 이동">
+                        <GripVertical className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    <span className={`text-[9.5px] font-mono shrink-0 ${ui.textFaint}`}>#{idx + 1}</span>
                     <select
                       value={blk.type}
                       onChange={(e) => updateBlock(blk.id, { type: e.target.value })}
@@ -1867,6 +2054,22 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     {blkSec > 0 && (
                       <span className={`text-[10px] font-mono mr-0.5 ${ui.textFaint}`}>~{formatShortDuration(blkSec)}</span>
                     )}
+                    {!isFocusOverlay && blk.type !== 'cue' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextVal = !broadcastOn;
+                          updateBlock(blk.id, { broadcastEnabled: nextVal });
+                          notify(nextVal ? `#${idx + 1} 블록을 예배 자막 송출 대상에 포함했습니다.` : `#${idx + 1} 블록을 송출에서 제외했습니다.`);
+                        }}
+                        className={`h-5 px-1.5 rounded border text-[9.5px] font-mono font-bold cursor-pointer whitespace-nowrap ${
+                          broadcastOn ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500' : `${ui.panel} ${ui.border} ${ui.textFaint}`
+                        }`}
+                        title="예배 자막 일괄 연동 시 이 블록 포함 여부"
+                      >
+                        {broadcastOn ? '송출 ON' : '송출 OFF'}
+                      </button>
+                    )}
                     {!isFocusOverlay && canLiveSend && (
                       <button
                         type="button"
@@ -1876,7 +2079,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                         }`}
                       >
                         <Send className="w-2.5 h-2.5" />
-                        <span>{blk.type === 'cue' ? '큐' : '송출'}</span>
+                        <span>{blk.type === 'cue' ? '큐' : '즉시송출'}</span>
                       </button>
                     )}
                     <div className="flex items-center gap-0.5 opacity-55 group-hover:opacity-100 transition-opacity">
@@ -1934,7 +2137,55 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     ))}
                   </div>
                 )}
+
+                {detectedPassageObj && (
+                  <div className={`mt-1 px-2.5 py-1.5 rounded-lg border flex flex-wrap items-center justify-between gap-2 text-[11px] ${ui.panel} ${ui.borderStrong}`}>
+                    <span className="font-bold text-sky-400">
+                      본문 구절 감지: {detectedPassageObj.refLabel} ({detectedPassageObj.verses.length}절)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        addBlock('scripture', detectedPassageObj.refLabel, detectedPassageObj.formattedText, idx);
+                        notify(`[${detectedPassageObj.refLabel}] 본문 블록을 바로 아래에 삽입했습니다.`);
+                      }}
+                      className={`h-6 px-2.5 rounded border text-[10.5px] font-black cursor-pointer ${ui.accentBtn}`}
+                    >
+                      + 본문 블록 바로 아래 삽입
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {/* 블록 사이 중간 드롭존 & 호버 "+ 여기에 삽입" 바 */}
+              <div
+                onDragOver={(e) => { e.preventDefault(); setDropInsertIdx(idx + 1); }}
+                onDragLeave={() => setDropInsertIdx((cur) => (cur === idx + 1 ? null : cur))}
+                onDrop={(e) => handleDropAtGap(e, idx + 1)}
+                className={`group/gap relative flex items-center justify-center transition-all ${
+                  dropInsertIdx === idx + 1 ? 'py-2' : 'py-0.5'
+                }`}
+              >
+                <div className={`w-full transition-all rounded-full ${
+                  dropInsertIdx === idx + 1
+                    ? 'h-1.5 bg-[#D4A853] shadow-[0_0_10px_#D4A853]'
+                    : 'h-[1px] bg-transparent group-hover/gap:bg-[#D4A853]/40'
+                }`} />
+                {!isFocusOverlay && dropInsertIdx !== idx + 1 && (
+                  <div className={`absolute z-10 opacity-0 group-hover/gap:opacity-100 transition-opacity flex items-center gap-1 px-2 py-0.5 rounded-full border shadow-sm text-[9.5px] font-bold ${ui.chrome} ${ui.borderStrong}`}>
+                    <button type="button" onClick={() => addBlock('body', '', '', idx)} className="hover:text-[#D4A853] cursor-pointer">+본문</button>
+                    <span className="opacity-30">·</span>
+                    <button type="button" onClick={() => addBlock('point', '', '', idx)} className="hover:text-[#D4A853] cursor-pointer">+대지</button>
+                    <span className="opacity-30">·</span>
+                    <button type="button" onClick={() => addBlock('scripture', '', '', idx)} className="hover:text-sky-400 cursor-pointer">+성경</button>
+                    <span className="opacity-30">·</span>
+                    <button type="button" onClick={() => addBlock('broadcast', '송출 전용 자막', '', idx)} className="hover:text-amber-400 cursor-pointer">+송출자막</button>
+                    <span className="opacity-30">·</span>
+                    <button type="button" onClick={() => addBlock('illustration', '', '', idx)} className="hover:text-violet-400 cursor-pointer">+예화</button>
+                  </div>
+                )}
+              </div>
+              </React.Fragment>
             );
           })}
         </div>
@@ -2222,13 +2473,35 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 {showEnglish && enLoading && <div className={`text-[10.5px] font-mono ${ui.textMuted}`}>영어 성경 불러오는 중...</div>}
                 {showEnglish && enPassageData?.error && <div className="text-[10.5px] text-amber-400">{enPassageData.error}</div>}
                 <div className={`p-3 rounded-lg border space-y-2.5 text-[12.5px] leading-relaxed ${ui.panel} ${ui.border}`}>
-                  {bibleResult.verses.map((v) => (
-                    <div key={v.num} onClick={() => handleInsertBibleBlock(v)} className={`p-2 -mx-1.5 rounded-md cursor-pointer transition-colors space-y-1 break-keep ${ui.rowHover}`}>
-                      <div><span className="font-mono text-[10.5px] font-bold text-[#D4A853] mr-1.5">{v.num}</span><span className="font-medium">{v.text}</span></div>
-                      {showEasyKo && <div className={`pl-3 border-l-2 border-emerald-500/50 text-[11.5px] ${ui.textMuted}`}><span className="text-[9.5px] font-mono font-bold text-emerald-500 mr-1">쉬운</span>{toEasyKoreanVerse(v.refLabel, v.text)}</div>}
-                      {showEnglish && enPassageData?.versesByNum?.[v.num] && <div className={`pl-3 border-l-2 border-sky-500/50 text-[11.5px] font-serif italic ${ui.textMuted}`}><span className="text-[9.5px] font-mono not-italic font-bold text-sky-400 mr-1">{enPassageData.translation}</span>{enPassageData.versesByNum[v.num]}</div>}
-                    </div>
-                  ))}
+                  {bibleResult.verses.map((v) => {
+                    const verseTxt = formatParallelVersesText(bibleResult, v);
+                    return (
+                      <div
+                        key={v.num}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('application/x-sermon-insert', JSON.stringify({ type: 'scripture', title: v.refLabel, content: verseTxt }));
+                        }}
+                        onClick={() => handleInsertBibleBlock(v)}
+                        title="클릭: 현재 포인터 아래 블록 삽입 · 드래그: 원고 원하는 중간 위치에 드롭"
+                        className={`group/vs p-2 -mx-1.5 rounded-md cursor-grab active:cursor-grabbing transition-colors space-y-1 break-keep ${ui.rowHover}`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <div><span className="font-mono text-[10.5px] font-bold text-[#D4A853] mr-1.5">{v.num}</span><span className="font-medium">{v.text}</span></div>
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); insertTextAtCursor(verseTxt, 'scripture', v.refLabel); }}
+                            className="opacity-0 group-hover/vs:opacity-100 shrink-0 px-1.5 py-0.5 rounded border border-current/20 text-[9.5px] font-bold text-sky-400 cursor-pointer"
+                            title="현재 편집 중인 커서 위치에 텍스트 바로 삽입"
+                          >
+                            커서
+                          </button>
+                        </div>
+                        {showEasyKo && <div className={`pl-3 border-l-2 border-emerald-500/50 text-[11.5px] ${ui.textMuted}`}><span className="text-[9.5px] font-mono font-bold text-emerald-500 mr-1">쉬운</span>{toEasyKoreanVerse(v.refLabel, v.text)}</div>}
+                        {showEnglish && enPassageData?.versesByNum?.[v.num] && <div className={`pl-3 border-l-2 border-sky-500/50 text-[11.5px] font-serif italic ${ui.textMuted}`}><span className="text-[9.5px] font-mono not-italic font-bold text-sky-400 mr-1">{enPassageData.translation}</span>{enPassageData.versesByNum[v.num]}</div>}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -2241,7 +2514,16 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 </div>
                 <div className="space-y-1.5">
                   {bibleResult.matches.map((mt, idx) => (
-                    <div key={`${mt.refLabel}_${idx}`} className={`p-2.5 rounded-lg border space-y-1 ${ui.panel} ${ui.border}`}>
+                    <div
+                      key={`${mt.refLabel}_${idx}`}
+                      draggable
+                      onDragStart={(e) => {
+                        const txt = showEasyKo ? `${mt.refLabel}\n${mt.text}\n[쉬운성경] ${toEasyKoreanVerse(mt.refLabel, mt.text)}` : `${mt.refLabel}\n${mt.text}`;
+                        e.dataTransfer.setData('application/x-sermon-insert', JSON.stringify({ type: 'scripture', title: mt.refLabel, content: txt }));
+                      }}
+                      title="드래그하여 원고 원하는 중간 위치에 드롭할 수 있습니다"
+                      className={`p-2.5 rounded-lg border space-y-1 cursor-grab ${ui.panel} ${ui.border}`}
+                    >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-[11px] font-mono font-bold text-[#D4A853]">{mt.refLabel}</span>
                         <button type="button" onClick={() => { addBlock('scripture', mt.refLabel, showEasyKo ? `${mt.refLabel}\n${mt.text}\n[쉬운성경] ${toEasyKoreanVerse(mt.refLabel, mt.text)}` : `${mt.refLabel}\n${mt.text}`); notify(`[${mt.refLabel}] 관주 본문을 삽입했습니다.`); }} className="text-[10.5px] font-bold hover:underline cursor-pointer text-sky-400">+ 삽입</button>
@@ -2431,7 +2713,15 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               {illustrations
                 .filter((it) => (illCatFilter === '전체' || it.category === illCatFilter) && (!illSearch.trim() || it.title.toLowerCase().includes(illSearch.trim().toLowerCase()) || it.content.toLowerCase().includes(illSearch.trim().toLowerCase())))
                 .map((it) => (
-                  <div key={it.id} className={`p-2.5 rounded-lg border space-y-1.5 ${ui.panel} ${ui.border}`}>
+                  <div
+                    key={it.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('application/x-sermon-insert', JSON.stringify({ type: 'illustration', title: it.title, content: it.content }));
+                    }}
+                    title="드래그하여 원고 원하는 중간 위치에 드롭할 수 있습니다"
+                    className={`p-2.5 rounded-lg border space-y-1.5 cursor-grab ${ui.panel} ${ui.border}`}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[12px] font-bold truncate">{it.title}</span>
                       <span className={`text-[9.5px] font-mono px-1.5 py-[1px] rounded border shrink-0 ${ui.border} ${ui.textMuted}`}>{it.category}</span>
@@ -2451,7 +2741,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   );
 
   return (
-    <div className={`h-[100dvh] w-full flex flex-col overflow-hidden font-sans antialiased ${ui.root}`}>
+    <div ref={vaultRootRef} className={`h-[100dvh] w-full flex flex-col overflow-hidden font-sans antialiased ${ui.root}`}>
       <style>{`
         @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
         @import url('https://hangeul.pstatic.net/hangeul_static/css/maru-buri.css');
@@ -2460,8 +2750,8 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         @media (max-width: 767px) { input, textarea, select { font-size: 16px; } }
       `}</style>
 
-      {/* 1. 정돈된 상단 커맨드 바 */}
-      <header className={`shrink-0 h-11 px-2.5 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+      {/* 1. 정돈된 상단 커맨드 바 (앱 사이드바 접기 핸들과 겹침 방지 md:pl-5) */}
+      <header className={`shrink-0 h-11 px-2.5 sm:px-4 md:pl-5 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           {typeof setIsSidebarOpen === 'function' && (
             <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-7 h-7 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
@@ -2526,12 +2816,22 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           )}
 
           {isDesktop && activeView === 'editor' && (
-            <button type="button" onClick={() => setRightAssistOpen((v) => !v)} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${rightAssistOpen ? ui.btnActive : ui.btn}`}>
-              성경·도구
-            </button>
+            <>
+              <button type="button" onClick={() => setLeftListOpen((v) => !v)} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${leftListOpen ? ui.btnActive : ui.btn}`}>
+                목록
+              </button>
+              <button type="button" onClick={() => setRightAssistOpen((v) => !v)} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${rightAssistOpen ? ui.btnActive : ui.btn}`}>
+                성경·도구
+              </button>
+            </>
           )}
 
-          <button type="button" onClick={handleSyncFullDeckToWorshipLive} className={`h-7 px-2.5 rounded-md border text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`} title="예배 자막 순서표 동기화">
+          <button type="button" onClick={() => setExportModalOpen(true)} className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`} title="A4 PDF 인쇄 · Word · 목장 나눔지 · 방송실 전송">
+            <Printer className="w-3.5 h-3.5 text-[#D4A853]" />
+            <span className="hidden sm:inline">출력·전송</span>
+          </button>
+
+          <button type="button" onClick={handleSyncFullDeckToWorshipLive} className={`h-7 px-2.5 rounded-md border text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`} title="송출 ON 블록만 예배 자막 순서표로 동기화">
             <Monitor className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">자막 연동</span>
           </button>
@@ -2564,8 +2864,8 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       <div className="flex-1 min-h-0 flex overflow-hidden">
         {activeView === 'editor' && (
           <>
-            {(isDesktop || mobileSubTab === 'list') && (
-              <aside className={`${isDesktop ? 'w-[248px] border-r' : 'w-full'} shrink-0 overflow-hidden ${ui.panel} ${ui.border}`}>
+            {((isDesktop && leftListOpen) || (!isDesktop && mobileSubTab === 'list')) && (
+              <aside className={`${isDesktop ? (vw >= 1220 ? 'w-[248px]' : 'w-[216px]') + ' border-r' : 'w-full'} shrink-0 overflow-hidden ${ui.panel} ${ui.border}`}>
                 {renderSermonListRail()}
               </aside>
             )}
@@ -2577,7 +2877,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             )}
 
             {((isDesktop && rightAssistOpen) || (!isDesktop && mobileSubTab === 'assist')) && (
-              <aside className={`${isDesktop ? 'w-[344px] border-l' : 'w-full'} shrink-0 overflow-hidden ${ui.chrome} ${ui.border}`}>
+              <aside className={`${isDesktop ? (vw >= 1260 ? 'w-[344px]' : 'w-[300px]') + ' border-l' : 'w-full'} shrink-0 overflow-hidden ${ui.chrome} ${ui.border}`}>
                 {renderAssistRail()}
               </aside>
             )}
@@ -2847,6 +3147,17 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             );
           })}
         </nav>
+      )}
+
+      {exportModalOpen && activeSermon && (
+        <PastorExportModal
+          sermon={activeSermon}
+          ownerName={vaultData?.ownerName || ''}
+          ui={ui}
+          onClose={() => setExportModalOpen(false)}
+          onSyncBroadcastDeck={handleSyncFullDeckToWorshipLive}
+          notify={notify}
+        />
       )}
 
       {toast && (
