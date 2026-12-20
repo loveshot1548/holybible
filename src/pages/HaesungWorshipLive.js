@@ -2307,7 +2307,39 @@ function ProjectionCanvas({
 // =====================================================================
 // 메인 컴포넌트: HaesungWorshipLive (console | audience | stage | remote)
 // =====================================================================
-export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = true, onBack, setIsSidebarOpen }) {
+const BLOSSOM_STARTER_CUES = [
+  {
+    id: 'bl_cue_welcome',
+    type: 'title',
+    title: '1. 블라썸토퍼 클래스 환영',
+    slides: [
+      { id: 'bl_s1', header: 'BLOSSOM TOPPER ATELIER', text: '블라썸 공방 원데이 클래스에\n오신 것을 환영합니다', sub: '글라스아트 · 토퍼 · 제스모나이트 · 발포세라믹' },
+      { id: 'bl_s2', header: 'CLASS GUIDE', text: '오늘의 작품 제작 순서를\n함께 살펴볼까요?', sub: '천천히 레이어를 쌓아가며 나만의 작품을 완성해요' }
+    ]
+  },
+  {
+    id: 'bl_cue_ending',
+    type: 'title',
+    title: '2. 포토타임 & 마무리 안내',
+    slides: [
+      { id: 'bl_s3', header: 'PHOTO TIME', text: '완성된 작품과 함께\n예쁜 인증샷을 남겨보세요!', sub: 'Instagram @blossom_topper_' }
+    ]
+  }
+];
+
+export default function HaesungWorshipLive({ viewMode = 'console', workspaceNamespace = '', isDarkMode = true, onBack, setIsSidebarOpen }) {
+  const resolvedNs = (() => {
+    if (workspaceNamespace) return String(workspaceNamespace).trim();
+    try { return new URLSearchParams(window.location.search).get('ws') || ''; } catch (_) { return ''; }
+  })();
+  const nsPrefix = resolvedNs ? `${resolvedNs}_` : '';
+  const LIVE_STATE_KEY_NS = `${nsPrefix}${LIVE_STATE_KEY}`;
+  const CUES_STORAGE_KEY_NS = `${nsPrefix}${CUES_STORAGE_KEY}`;
+  const BROADCAST_NAME_NS = `${nsPrefix}${BROADCAST_NAME}`;
+  const REALTIME_CHANNEL_NS = `${nsPrefix}${REALTIME_CHANNEL}`;
+  const CENTER_LED_KEY_NS = `${nsPrefix}haesung_center_led_mode_v1`;
+  const DEFAULT_CUES_FOR_NS = resolvedNs === 'blossom' ? BLOSSOM_STARTER_CUES : INITIAL_CUES;
+  const wsQuerySuffix = resolvedNs ? `&ws=${encodeURIComponent(resolvedNs)}` : '';
   // 같은 계정으로 모바일 접속 시 URL 복사 없이 1탭으로 폰 리모컨 모드 즉시 전환
   const urlWorshipMode = (() => {
     try {
@@ -2330,12 +2362,12 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
 
   const [simpleMode, setSimpleMode] = useState(urlSimpleInit);
   const [proStudioMode, setProStudioMode] = useState(false);
-  const [centerLedMode, setCenterLedMode] = useState(() => loadJson('haesung_center_led_mode_v1', 'ambient'));
+  const [centerLedMode, setCenterLedMode] = useState(() => loadJson(CENTER_LED_KEY_NS, 'ambient'));
   const [soloFullscreen, setSoloFullscreen] = useState(false);
   const [remoteElderMode, setRemoteElderMode] = useState(() => loadJson('haesung_remote_elder_v1', false));
   const [remoteBibleQuery, setRemoteBibleQuery] = useState('');
 
-  const [accountChannel, setAccountChannel] = useState(REALTIME_CHANNEL);
+  const [accountChannel, setAccountChannel] = useState(REALTIME_CHANNEL_NS);
   const [accountEmail, setAccountEmail] = useState('');
   const [pcConnected, setPcConnected] = useState(false);
   const [remoteConnected, setRemoteConnected] = useState(false);
@@ -2344,8 +2376,8 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
 
   const [activeService, setActiveService] = useState(SERVICE_LIST[0]);
   const [cues, setCues] = useState(() => {
-    const saved = loadJson(CUES_STORAGE_KEY, null);
-    return Array.isArray(saved) && saved.length > 0 ? saved : INITIAL_CUES;
+    const saved = loadJson(CUES_STORAGE_KEY_NS, null);
+    return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_CUES_FOR_NS;
   });
   const [selectedCueId, setSelectedCueId] = useState(() => cues[0]?.id || '');
   const [expandAllSlides, setExpandAllSlides] = useState(true);
@@ -2354,7 +2386,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
   const [mobileConsoleTab, setMobileConsoleTab] = useState('slides'); // 'order' | 'slides' | 'live'
 
   const [liveState, setLiveState] = useState(() =>
-    loadJson(LIVE_STATE_KEY, {
+    loadJson(LIVE_STATE_KEY_NS, {
       cueId: cues[0]?.id || '',
       cueType: cues[0]?.type || 'title',
       slideIdx: 0,
@@ -2374,8 +2406,8 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
     })
   );
 
-  const [baseStyle, setBaseStyle] = useState(() => ({ ...DEFAULT_STYLE, ...(loadJson(LIVE_STATE_KEY, null)?.style || {}) }));
-  const [baseLayout, setBaseLayout] = useState(() => ({ ...DEFAULT_LAYOUT, ...(loadJson(LIVE_STATE_KEY, null)?.layout || {}) }));
+  const [baseStyle, setBaseStyle] = useState(() => ({ ...DEFAULT_STYLE, ...(loadJson(LIVE_STATE_KEY_NS, null)?.style || {}) }));
+  const [baseLayout, setBaseLayout] = useState(() => ({ ...DEFAULT_LAYOUT, ...(loadJson(LIVE_STATE_KEY_NS, null)?.layout || {}) }));
   const [styleScope, setStyleScope] = useState('cue'); // 'cue' (선택 순서만 개별 적용) | 'global' (전체 순서 일괄)
 
   const [juboData, setJuboData] = useState(() => loadJson(JUBO_DATA_KEY, null));
@@ -2549,7 +2581,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
       if (!alive) return;
       const uid = data?.user?.id;
       if (uid) {
-        setAccountChannel(`${REALTIME_CHANNEL}_${uid.slice(0, 12)}`);
+        setAccountChannel(`${REALTIME_CHANNEL_NS}_${uid.slice(0, 12)}`);
         setAccountEmail(data.user.email || '');
       }
     }).catch(() => {});
@@ -2561,7 +2593,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
     let alive = true;
     const now = Date.now();
     const refKeys = new Set();
-    const initialSavedCues = loadJson(CUES_STORAGE_KEY, null);
+    const initialSavedCues = loadJson(CUES_STORAGE_KEY_NS, null);
     (Array.isArray(initialSavedCues) ? initialSavedCues : []).forEach((c) => {
       if (c?.expiresAt && now > c.expiresAt) return;
       (c?.slides || []).forEach((s) => {
@@ -2757,14 +2789,14 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
       }
     }
 
-    const savedOk = saveJson(CUES_STORAGE_KEY, lightCues);
+    const savedOk = saveJson(CUES_STORAGE_KEY_NS, lightCues);
     if (!savedOk) {
       // 극단적 대용량(150장 이상) 안전장치: thumb도 제거해 구조만 localStorage 보존 (원본은 목요일 23:59까지 IndexedDB 유지)
       const ultraLight = lightCues.map((c) => ({
         ...c,
         slides: (c.slides || []).map((s) => (s.thumb ? { ...s, thumb: '' } : s))
       }));
-      saveJson(CUES_STORAGE_KEY, ultraLight);
+      saveJson(CUES_STORAGE_KEY_NS, ultraLight);
     }
   }, [cues]);
   useEffect(() => { saveJson(ALERT_PRESETS_KEY, alertPresets); }, [alertPresets]);
@@ -3030,7 +3062,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
         slide: dehydrateSlideForStorage(stamped.slide),
         nextSlide: dehydrateSlideForStorage(stamped.nextSlide)
       };
-      saveJson(LIVE_STATE_KEY, storageSafe);
+      saveJson(LIVE_STATE_KEY_NS, storageSafe);
       try { bcRef.current?.postMessage({ type: 'SYNC_STATE', payload: stamped }); } catch (_) {}
       try { rtRef.current?.send({ type: 'broadcast', event: 'live_sync', payload: buildNetworkSafeLiveState(stamped) }); } catch (_) {}
     },
@@ -3059,7 +3091,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
       slide: dehydrateSlideForStorage(next.slide),
       nextSlide: dehydrateSlideForStorage(next.nextSlide)
     };
-    saveJson(LIVE_STATE_KEY, storageSafe);
+    saveJson(LIVE_STATE_KEY_NS, storageSafe);
     try { bcRef.current?.postMessage({ type: 'SYNC_STATE', payload: next }); } catch (_) {}
     try { rtRef.current?.send({ type: 'broadcast', event: 'live_sync', payload: buildNetworkSafeLiveState(next) }); } catch (_) {}
   }, [cues, isDucking, karaokeAuto, mediaPlaying, videoPlaying, pptAudioRelay, activeMode, buildNetworkSafeLiveState]);
@@ -3628,7 +3660,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
     };
 
     if (typeof BroadcastChannel !== 'undefined') {
-      const bc = new BroadcastChannel(BROADCAST_NAME);
+      const bc = new BroadcastChannel(BROADCAST_NAME_NS);
       bc.onmessage = async (ev) => {
         const msg = ev.data || {};
         if (msg.type === 'SYNC_STATE' && msg.payload) {
@@ -3668,7 +3700,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
           setCues((prev) => {
             const exists = prev.some((x) => x.id === msg.cue.id);
             const next = exists ? prev.map((x) => (x.id === msg.cue.id ? msg.cue : x)) : [...prev, msg.cue];
-            saveJson(CUES_STORAGE_KEY, next);
+            saveJson(CUES_STORAGE_KEY_NS, next);
             return next;
           });
           setSelectedCueId(msg.cue.id);
@@ -3810,7 +3842,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
       setHanaLessons(loadJson(CURRICULUM_KEY, []));
     };
     const onStorage = (e) => {
-      if (e.key === LIVE_STATE_KEY && e.newValue) {
+      if (e.key === LIVE_STATE_KEY_NS && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           const sImg = parsed?.slide?.image;
@@ -3822,7 +3854,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
             setLiveState(parsed);
           }
         } catch (_) {}
-      } else if (e.key === CUES_STORAGE_KEY && e.newValue && activeMode === 'console') {
+      } else if (e.key === CUES_STORAGE_KEY_NS && e.newValue && activeMode === 'console') {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) {
@@ -4008,7 +4040,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
       else if (e.key.toLowerCase() === 'w') toggleLiveMode('waiting');
       else if (e.key === 'F4') {
         e.preventDefault();
-        const url = `${window.location.origin}${window.location.pathname}?worship_live=audience`;
+        const url = `${window.location.origin}${window.location.pathname}?worship_live=audience${wsQuerySuffix}`;
         window.open(url, 'haesung_worship_audience', 'width=1280,height=720,menubar=no,toolbar=no');
         notify('F4 원키 송출: 회중 송출창을 실행했습니다.');
       }
@@ -4330,7 +4362,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
     };
 
     const copyRemoteLinkDirect = async () => {
-      const url = `${window.location.origin}${window.location.pathname}?worship_live=remote&room=${encodeURIComponent(accountChannel)}`;
+      const url = `${window.location.origin}${window.location.pathname}?worship_live=remote&room=${encodeURIComponent(accountChannel)}${wsQuerySuffix}`;
       try { await navigator.clipboard.writeText(url); notify('리모컨 링크 복사 완료'); } catch (_) {}
     };
 
@@ -5708,7 +5740,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
   };
 
   const openExternalWindow = async (mode) => {
-    const url = `${window.location.origin}${window.location.pathname}?worship_live=${mode}`;
+    const url = `${window.location.origin}${window.location.pathname}?worship_live=${mode}${wsQuerySuffix}`;
     let features = 'width=1280,height=720,menubar=no,toolbar=no';
     if (mode === 'audience' && typeof window.getScreenDetails === 'function') {
       try {
@@ -5719,11 +5751,11 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
         }
       } catch (_) {}
     }
-    window.open(url, `haesung_worship_${mode}`, features);
+    window.open(url, `${nsPrefix}haesung_worship_${mode}`, features);
   };
 
   const copyRemoteUrl = async () => {
-    const url = `${window.location.origin}${window.location.pathname}?worship_live=remote&room=${encodeURIComponent(accountChannel)}`;
+    const url = `${window.location.origin}${window.location.pathname}?worship_live=remote&room=${encodeURIComponent(accountChannel)}${wsQuerySuffix}`;
     try { await navigator.clipboard.writeText(url); notify('휴대폰 리모컨 링크 복사 완료'); }
     catch (_) { notify(url); }
   };
@@ -5780,7 +5812,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', isDarkMode = 
           centerLedMode={centerLedMode}
           onChangeCenterLedMode={(nextLedMode) => {
             setCenterLedMode(nextLedMode);
-            saveJson('haesung_center_led_mode_v1', nextLedMode);
+            saveJson(CENTER_LED_KEY_NS, nextLedMode);
             broadcastLiveState({ ...liveStateRef.current, centerLedMode: nextLedMode });
             notify(`Center LED 출력 모드: ${nextLedMode === 'ambient' ? '배경 무드 전용' : nextLedMode === 'mirror' ? '메인 미러' : '교회 로고'}`);
           }}

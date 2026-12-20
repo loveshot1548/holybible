@@ -105,6 +105,7 @@ const HaesungMusicStudio = lazy(() => import('./pages/HaesungMusicStudio'));
 const HaesungParentReport = lazy(() => import('./pages/HaesungParentReport'));
 const HaesungNextGenHub = lazy(() => import('./pages/HaesungNextGenHub'));
 const PastorSermonVault = lazy(() => import('./pages/PastorSermonVault'));
+const BlossomWorkshop = lazy(() => import('./pages/BlossomWorkshop'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
 const safeParse = (key, def) => {
   try {
@@ -499,6 +500,7 @@ export const SCREEN_LABEL_MAP = {
   mcheyne: '맥체인 성경읽기',
   sermon: '예배 노트',
   pastorSermonVault: '목회자 설교 서재',
+  blossomWorkshop: '블라썸 공방 스튜디오',
   cell: '목장 나눔',
   familySelect: '가정 예배',
   familyPrivateLogin: '가정 예배 (비공개)',
@@ -4179,6 +4181,18 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           </Suspense>
         );
 
+      case 'blossomWorkshop':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-rose-400">블라썸 공방 스튜디오 로딩 중...</div>}>
+            <BlossomWorkshop
+              authUser={authUser}
+              isDarkMode={isDarkMode}
+              setIsSidebarOpen={setIsSidebarOpen}
+              onBack={() => setActiveScreen('home')}
+            />
+          </Suspense>
+        );
+
       case 'haesungParentReport':
         return (
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">학부모 알림장 카드 스튜디오 로딩 중...</div>}>
@@ -4746,9 +4760,10 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       : null;
 
   if (worshipLiveMode && ['audience', 'stage', 'obs_lower', 'remote', 'center_led'].includes(worshipLiveMode)) {
+    const worshipWs = typeof window !== 'undefined' ? (new URLSearchParams(window.location.search).get('ws') || '') : '';
     return (
       <Suspense fallback={<div className="min-h-screen bg-black text-white flex items-center justify-center text-sm">송출 화면 연결 중...</div>}>
-        <HaesungWorshipLive viewMode={worshipLiveMode} isDarkMode={true} />
+        <HaesungWorshipLive viewMode={worshipLiveMode} workspaceNamespace={worshipWs} isDarkMode={true} />
       </Suspense>
     );
   }
@@ -4889,6 +4904,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'haesungWorshipLive',
               'haesungMusicStudio',
               'pastorSermonVault',
+              'blossomWorkshop',
               'haesungParentReport',
               'reelsStudio',
               'interlinear',

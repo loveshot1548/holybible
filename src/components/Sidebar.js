@@ -235,6 +235,9 @@ export default function Sidebar({
     isExplicitAdmin ||
     ['관리자', '운영자', '목자', '전도사', '목사'].includes(currentUserRole);
 
+  // 블라썸 공방 전용 접근 권한 (오영화 · 정신동 전용)
+  const canAccessBlossomWorkshop = ['오영화', '정신동'].includes(currentUserName);
+
   // 관리자 호출 채널 접근 권한
   const canAccessAdminChat = vault.role === 'owner' || currentUserName === '\uAE40\uC218\uC5F0';
 
@@ -472,6 +475,60 @@ export default function Sidebar({
                 }`}
               >
                 {allExpanded ? '모두 접기' : '모두 펼치기'}
+              </button>
+            </div>
+          )}
+
+          {/* 오영화 · 정신동 전용: 최상단 블라썸 공방 아틀리에 바로가기 */}
+          {canAccessBlossomWorkshop && (
+            <div className={`pb-2.5 mb-2.5 border-b ${ui.sectionDivider}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveScreen('blossomWorkshop');
+                  if (typeof setIsSidebarOpen === 'function') setIsSidebarOpen(false);
+                }}
+                className={`w-full flex items-center ${isSlim ? 'justify-center px-0 py-2' : 'justify-between px-2.5 py-2'} rounded-lg transition-all cursor-pointer border ${
+                  activeScreen === 'blossomWorkshop'
+                    ? isDark
+                      ? 'bg-[#C4A47C]/15 border-[#C4A47C]/50 text-[#F4F1EC]'
+                      : 'bg-[#1C1917] border-[#1C1917] text-[#F6F4F0]'
+                    : isDark
+                    ? 'bg-white/[0.03] hover:bg-white/[0.07] border-white/[0.08] text-[#E6E1D8]'
+                    : 'bg-[#F6F4F0] hover:bg-[#ECE8E0] border-[#1C1917]/[0.10] text-[#1C1917]'
+                }`}
+                title="블라썸 공방 아틀리에"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
+                    activeScreen === 'blossomWorkshop'
+                      ? isDark ? 'bg-[#C4A47C] text-[#141311]' : 'bg-[#9A7B56] text-white'
+                      : isDark ? 'bg-white/[0.08] text-[#C4A47C]' : 'bg-[#1C1917] text-[#F6F4F0]'
+                  }`}>
+                    <Layers className="w-3.5 h-3.5" />
+                  </span>
+                  {!isSlim && (
+                    <div className="text-left min-w-0">
+                      <div className="text-[12.5px] font-bold leading-tight truncate">블라썸 공방</div>
+                      <div className={`text-[9.5px] truncate ${
+                        activeScreen === 'blossomWorkshop'
+                          ? isDark ? 'text-[#C4A47C]' : 'text-[#D6D0C4]'
+                          : isDark ? 'text-stone-400' : 'text-stone-500'
+                      }`}>
+                        도안 · 3D 레이어 · 송출
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {!isSlim && (
+                  <span className={`px-1.5 py-0.5 rounded text-[8.5px] font-mono font-semibold tracking-wider shrink-0 border ${
+                    activeScreen === 'blossomWorkshop'
+                      ? isDark ? 'border-[#C4A47C]/50 text-[#C4A47C]' : 'border-white/25 text-[#F6F4F0]'
+                      : isDark ? 'border-white/10 text-stone-400' : 'border-stone-900/15 text-stone-600'
+                  }`}>
+                    ATELIER
+                  </span>
+                )}
               </button>
             </div>
           )}
