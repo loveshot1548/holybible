@@ -28,6 +28,7 @@ import {
 import { supabase } from '../lib/supabase';
 import {
   WEEKLY_ALBUM_EVENT,
+  readLocalWeeklyPhotos,
   getSundayOfWeek,
   getRecentSundays,
   formatWeekLabel,
@@ -138,10 +139,10 @@ export default function WeeklyActivityAlbum({
   const cameraInputRef = useRef(null);
   const galleryInputRef = useRef(null);
 
-  const reloadPhotos = useCallback(async (silent = false) => {
+  const reloadPhotos = useCallback(async (silent = false, force = false) => {
     if (!silent) setLoading(true);
     try {
-      const res = await fetchWeeklyActivityPhotos();
+      const res = await fetchWeeklyActivityPhotos({ force });
       setPhotos(res.photos || []);
       setSyncSource(res.source || 'local');
     } finally {
@@ -149,9 +150,9 @@ export default function WeeklyActivityAlbum({
     }
   }, []);
 
-  // 초기 로드 + IndexedDB 영구 PC 폴더 핸들 복원 + Supabase 실시간 구독
+  // 초기 로드 + IndexedDB 영구 PC 폴더 핸들 복원 + Supabase 실시간 구독 (무한루프 완전 차단)
   useEffect(() => {
-    reloadPhotos(false);
+    reloadPhotos(false, false);
     loadPcSyncFolderHandle().then((h) => {
       if (h) {
         setPcDirHandle(h);
@@ -159,27 +160,37 @@ export default function WeeklyActivityAlbum({
       }
     });
 
-    const onLocalSync = () => reloadPhotos(true);
+    // 로컬 이벤트 수신 시 Supabase 재조회 금지 -> 로컬 캐시만 즉시 반영
+    const onLocalSync = () => {
+      setPhotos(readLocalWeeklyPhotos());
+    };
     window.addEventListener(WEEKLY_ALBUM_EVENT, onLocalSync);
+
+    let rtDebounceTimer = null;
+    const scheduleCloudReload = () => {
+      if (rtDebounceTimer) clearTimeout(rtDebounceTimer);
+      rtDebounceTimer = setTimeout(() => {
+        reloadPhotos(true, true);
+      }, 1500);
+    };
 
     let rtChannel = null;
     if (supabase) {
       try {
         rtChannel = supabase
           .channel('haesung_weekly_activity_rt')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'haesung_weekly_activity_photos' }, () => {
-            reloadPhotos(true);
-          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'haesung_weekly_activity_photos' }, scheduleCloudReload)
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', table: 'haesung_mobile_invites', filter: 'slug=eq.haesung_weekly_activity_album_v1' },
-            () => reloadPhotos(true)
+            scheduleCloudReload
           )
           .subscribe();
       } catch (_) {}
     }
 
     return () => {
+      if (rtDebounceTimer) clearTimeout(rtDebounceTimer);
       window.removeEventListener(WEEKLY_ALBUM_EVENT, onLocalSync);
       if (rtChannel && supabase) {
         try { supabase.removeChannel(rtChannel); } catch (_) {}

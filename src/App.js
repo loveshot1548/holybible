@@ -2844,7 +2844,8 @@ const AppMaintenanceNoticeOverlay = ({ supabase, authUser, isVaultAuthorized, is
     };
 
     checkStatus();
-    const timer = setInterval(checkStatus, 15000);
+    // Realtime 구독이 실시간 감지를 담당하므로 백업 폴링은 2분으로 완화
+    const timer = setInterval(checkStatus, 120000);
     const onVis = () => {
       if (!document.hidden) checkStatus();
     };
@@ -3413,10 +3414,23 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     }
   };
 
-  const fetchCloudData = useCallback(async () => {
+  const lastCloudFetchTsRef = useRef(0);
+  const lastQtSigRef = useRef('');
+  const lastCellSigRef = useRef('');
+  const lastFamSigRef = useRef('');
+  const authGroupKey = authUser?.group || '';
+
+  const fetchCloudData = useCallback(async (force = false) => {
     if (!supabase || document.hidden) return;
+    const now = Date.now();
+    if (!force && now - lastCloudFetchTsRef.current < 45000) return;
+    lastCloudFetchTsRef.current = now;
     try {
-      const { data: qtData } = await supabase.from('shared_qt').select('*');
+      // 대용량 교회학교 부서 JSON(haesung_nextgen_*)은 제외하고 일일 QT 행만 경량 조회
+      const { data: qtData } = await supabase
+        .from('shared_qt')
+        .select('date, video_id')
+        .not('date', 'like', 'haesung_nextgen_%');
       if (qtData) {
         const qtObj = {};
         getArr(qtData).forEach((d) => {
@@ -3426,23 +3440,47 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             qtObj[d.date] = { qt: d.video_id };
           }
         });
-        setGlobalSharedQt(qtObj);
+        const nextQtSig = JSON.stringify(qtObj);
+        if (nextQtSig !== lastQtSigRef.current) {
+          lastQtSigRef.current = nextQtSig;
+          setGlobalSharedQt(qtObj);
+        }
       }
       if (familyRoomPw) {
         const { data: fData } = await supabase.from('family_rooms').select('data').eq('room_pw', familyRoomPw).maybeSingle();
-        if (fData && fData.data) setFamilyRoomData(fData.data);
+        if (fData && fData.data) {
+          const nextFamSig = JSON.stringify(fData.data);
+          if (nextFamSig !== lastFamSigRef.current) {
+            lastFamSigRef.current = nextFamSig;
+            setFamilyRoomData(fData.data);
+          }
+        }
       }
-      if (authUser?.group) {
-        const { data: cData } = await supabase.from('cell_groups').select('data').eq('group_name', authUser.group).maybeSingle();
-        if (cData && cData.data) setGlobalCellData(cData.data);
+      if (authGroupKey) {
+        const { data: cData } = await supabase.from('cell_groups').select('data').eq('group_name', authGroupKey).maybeSingle();
+        if (cData && cData.data) {
+          const nextCellSig = JSON.stringify(cData.data);
+          if (nextCellSig !== lastCellSigRef.current) {
+            lastCellSigRef.current = nextCellSig;
+            setGlobalCellData(cData.data);
+          }
+        }
       }
     } catch (e) {}
-  }, [familyRoomPw, authUser]);
+  }, [familyRoomPw, authGroupKey]);
 
   useEffect(() => {
-    fetchCloudData();
-    const interval = setInterval(fetchCloudData, 15000);
-    return () => clearInterval(interval);
+    fetchCloudData(true);
+    // 15초 과다 폴링 -> 5분 주기 + 탭 복귀 시 갱신으로 Egress 95% 이상 절감
+    const interval = setInterval(() => fetchCloudData(false), 300000);
+    const onVisible = () => {
+      if (!document.hidden) fetchCloudData(false);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [fetchCloudData]);
 
   const handleUpdateSharedQt = (dateKey, type, videoId) => {

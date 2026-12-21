@@ -60,14 +60,54 @@ export function computeCraftEngineeringReport(project, categoryId, materialSumma
     };
   }
 
-  // 2. 토퍼 / 생일토퍼 / 기념일토퍼 엔지니어링 리포트
+  // 2. 토퍼 / 생일토퍼 / 기념일토퍼 품목별 차별화 엔지니어링 리포트
   if (['topper', 'birthday_topper', 'anniversary_topper'].includes(categoryId)) {
     const foamMm = Number(cm.foamTapeMm) || 1.5;
-    const stickMm = Number(cm.stickLengthMm) || 120;
+    const stickMm = Number(cm.stickLengthMm) || (categoryId === 'topper' ? 120 : 150);
     const layerCount = steps.length;
     const totalHeightMm = Number((layerCount * 0.45 + Math.max(0, layerCount - 1) * foamMm).toFixed(1));
     const stickOverlapMm = Math.round(Math.min(45, Math.max(18, artH * 0.32)));
     const warnings = [];
+    if (categoryId === 'birthday_topper') {
+      const cakeFit = artW <= 110 ? '도시락 케이크(10cm)' : artW <= 155 ? '1호 케이크(15cm)' : artW <= 185 ? '2호 케이크(18cm)' : '3호 이상 대형';
+      if (artW > 185) warnings.push(`가로 폭 ${artW}mm: 일반 1~2호 케이크보다 넓습니다. 케이크 호수를 확인하세요.`);
+      if (layerCount >= 4 && foamMm >= 2.0) warnings.push(`총 두께 ${totalHeightMm}mm: 아크릴 막대 2개 지지 권장`);
+      return {
+        title: '생일토퍼 · 호일·글리터 커팅 스펙',
+        badge: `${cakeFit} 맞춤 · ${layerCount}단 (${totalHeightMm}mm)`,
+        metrics: [
+          { label: '권장 케이크 호수', value: `${cakeFit} (폭 ${artW || 140}mm)` },
+          { label: '적층 두께 / 케이크 픽', value: `${totalHeightMm}mm · 픽 ${stickMm}mm (삽입 ${stickOverlapMm}mm)` },
+          { label: '미러 호일 280g 세팅', value: '날 5 · 강도 30 · 속도 3 · 2패스' },
+          { label: '글리터지 300g 세팅', value: '날 7 · 강도 33 · 속도 2 · 2패스(뒷면컷)' }
+        ],
+        warnings,
+        checklist: [
+          '글리터/미러 호일은 뒷면 커팅(좌우 반전) 시 칼날 마모와 표면 스크래치를 줄일 수 있습니다.',
+          '왕관·숫자 등 상단 무게가 실리는 디자인은 350g 베이스 받침층(+5mm)으로 보강하세요.',
+          `식품 접촉용 투명 아크릴 막대(${stickMm}mm)를 하단 ${stickOverlapMm}mm 깊이에 고정합니다.`
+        ]
+      };
+    }
+    if (categoryId === 'anniversary_topper') {
+      if (artW > 185) warnings.push(`가로 폭 ${artW}mm: 2단 웨딩 케이크나 포토테이블 용도로 확인하세요.`);
+      return {
+        title: '기념일·웨딩 · 펄지·벨럼 정밀 스펙',
+        badge: `펄·벨럼 ${layerCount}단 · 총 ${totalHeightMm}mm`,
+        metrics: [
+          { label: '적층 총 두께 (단차)', value: `${totalHeightMm} mm (폼테이프 ${foamMm}mm)` },
+          { label: '벨럼 180g 추천 세팅', value: '날 3 · 강도 22 · 속도 4 · 1패스' },
+          { label: '스타드림 285g 추천 세팅', value: '날 5 · 강도 30 · 속도 3 · 2패스' },
+          { label: '막대 삽입 권장 깊이', value: `${stickOverlapMm} mm (투명 아크릴 ${stickMm}mm)` }
+        ],
+        warnings,
+        checklist: [
+          '반투명 벨럼지(180g)는 접착제가 비치므로 펄지 프레임 겹침 부위에만 점 접착하세요.',
+          '가는 세리프 영문 필기체는 최소 선폭 1.8mm 이상 확보해야 뜯김이 없습니다.',
+          '오버컷(Overcut) ON + 저속(속도 2~3) 설정으로 보태니컬 잎 곡선을 깔끔하게 컷팅합니다.'
+        ]
+      };
+    }
     if (artW > 185) warnings.push(`가로 폭 ${artW}mm: 일반 1호 케이크(150mm)보다 넓습니다. 2~3호 케이크용으로 확인하세요.`);
     if (layerCount >= 4 && foamMm >= 2.0) warnings.push(`총 두께 ${totalHeightMm}mm: 아크릴 막대 2개 지지 또는 350g 백킹 보강 권장`);
     return {
@@ -77,7 +117,7 @@ export function computeCraftEngineeringReport(project, categoryId, materialSumma
         { label: '적층 총 두께 (폼테이프 포함)', value: `${totalHeightMm} mm (단차 ${foamMm}mm)` },
         { label: '막대 삽입 권장 깊이', value: `${stickOverlapMm} mm (막대 ${stickMm}mm)` },
         { label: '350g 베이스 커팅 추천', value: '날 7 · 강도 33 · 속도 2 · 2패스' },
-        { label: '280g 호일/펄지 추천', value: '날 5 · 강도 30 · 속도 3 · 2패스' }
+        { label: '210g 일반지 추천', value: '날 4 · 강도 28 · 속도 4 · 1패스' }
       ],
       warnings,
       checklist: [
@@ -158,29 +198,31 @@ export function computeCraftEngineeringReport(project, categoryId, materialSumma
     };
   }
 
-  // 5. 발포세라믹 엔지니어링 리포트
+  // 5. 발포세라믹 엔지니어링 리포트 (친환경 파우더:물 100:38 + 발포 팽창 자동 역산)
   const wallMm = Math.max(4, Number(cm.wallMm) || 10);
   const heightMm = Math.max(8, Number(cm.heightMm) || 24);
   const foamExpandPct = Number(cm.foamExpandPct) || 18;
-  const powderG = Math.max(30, Number(cm.totalWeightG) || Math.round(Math.max(40, areaCm2 * (heightMm / 10) * 0.95)));
-  const waterG = Math.round(powderG * 0.38); // 천연 발포세라믹 표준 100:35~40
   const fillLimitPct = Math.round(100 / (1 + foamExpandPct / 100));
+  const autoCalcG = areaCm2 > 1 ? Math.round(Math.max(40, (areaCm2 * (heightMm / 10) * 0.92) / (1 + foamExpandPct / 100))) : 0;
+  const powderG = Math.max(30, Number(cm.totalWeightG) || autoCalcG || 190);
+  const waterG = Math.round(powderG * 0.38); // 천연 발포세라믹 표준 100:38
   const warnings = [];
-  if (wallMm < 6) warnings.push(`발포세라믹 기공 특성상 벽 두께 ${wallMm}mm는 깨질 수 있습니다. 최소 8mm 이상 권장!`);
+  if (wallMm < 8) warnings.push(`발포세라믹 기공 특성상 벽 두께 ${wallMm}mm는 깨질 수 있습니다. 최소 8~10mm 이상 권장!`);
   return {
     title: '발포세라믹 성형 · 발포팽창 설계 스펙',
-    badge: `발포팽창 +${foamExpandPct}% · 몰드 ${fillLimitPct}% 충전`,
+    badge: `100:38 배합 · 발포 +${foamExpandPct}% (충전 ${fillLimitPct}%)`,
+    autoCalcG,
     metrics: [
+      { label: '도면 실측 추천 파우더', value: autoCalcG > 0 ? `약 ${autoCalcG} g` : '도면을 그리면 자동 역산' },
       { label: '파우더 : 물 (100:38 표준)', value: `파우더 ${powderG}g : 물 ${waterG}g` },
       { label: '발포 팽창 반영 충전 한계', value: `몰드 높이의 ${fillLimitPct}% 이하 주입` },
-      { label: '구조 안전 벽 두께', value: `${wallMm} mm (권장 8~12mm)` },
-      { label: '마감 코팅', value: '완전 건조 후 무광/유광 친환경 바니시 2회' }
+      { label: '구조 안전 벽 두께', value: `${wallMm} mm (최소 8mm / 권장 10mm)` }
     ],
     warnings,
     checklist: [
-      '기포 텍스처를 고르게 유지하려면 과도한 고속 교반 금지 (부드러운 8자 혼합)',
-      `발포 시 약 ${foamExpandPct}% 부풀어 오르므로 몰드 상단 ${100 - fillLimitPct}% 여유 확보`,
-      '자연 건조 및 경화 완료 후 날카로운 모서리만 가볍게 400방 샌딩 마감'
+      '기공 텍스처를 고르게 유지하려면 고속 거품기 대신 주걱으로 부드러운 8자 교반',
+      `발포 시 약 +${foamExpandPct}% 부풀어 오르므로 몰드 상단 ${100 - fillLimitPct}% 여유 확보`,
+      '완전 건조 후 모서리만 400방 가볍게 정리 → 무광/유광 친환경 바니시 2회 도포'
     ]
   };
 }

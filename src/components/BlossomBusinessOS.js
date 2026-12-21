@@ -666,37 +666,37 @@ export default function BlossomBusinessOS({
 
   return (
     <div className={`h-full w-full flex flex-col overflow-hidden relative ${ui.bg}`}>
-      {/* 상단 비즈니스 OS 네비게이션 */}
-      <div className={`shrink-0 px-3.5 sm:px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 ${ui.card}`}>
-        <div className="flex items-center gap-1.5 flex-wrap">
+      {/* 상단 비즈니스 OS 네비게이션 (모바일 가로 스와이프 1줄 · 터치 40px · 줄바꿈 0%) */}
+      <div className={`shrink-0 px-3.5 sm:px-4 py-2 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb ${ui.card}`}>
+        <div className="flex items-center gap-1.5 shrink-0">
           {[
-            { id: 'dashboard', label: '경영 지표 · 리포트', icon: BarChart3 },
-            { id: 'calendar', label: '달력 · 칸반 · 출강표', icon: CalendarIcon },
-            { id: 'ledger', label: '모던 가계부 · 장부', icon: Wallet },
-            { id: 'inventory', label: `재료 재고 · CRM${lowStockList.length ? ` (${lowStockList.length})` : ''}`, icon: Package }
+            { id: 'dashboard', label: '경영 지표', icon: BarChart3 },
+            { id: 'calendar', label: '일정 · 칸반', icon: CalendarIcon },
+            { id: 'ledger', label: '가계부 · 장부', icon: Wallet },
+            { id: 'inventory', label: `재료 · CRM${lowStockList.length ? ` (${lowStockList.length})` : ''}`, icon: Package }
           ].map((tb) => {
             const IC = tb.icon;
             return (
-              <button key={tb.id} type="button" onClick={() => setSubTab(tb.id)} className={`h-8 px-3 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${subTab === tb.id ? ui.btnDark : ui.btn}`}>
-                <IC className="w-3.5 h-3.5" /> <span>{tb.label}</span>
+              <button key={tb.id} type="button" onClick={() => setSubTab(tb.id)} className={`h-9.5 px-3.5 rounded-xl border text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${subTab === tb.id ? ui.btnDark : ui.btn}`}>
+                <IC className="w-4 h-4 shrink-0" /> <span>{tb.label}</span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0 pl-2">
           {txs.length === 0 && events.length === 0 && (
-            <button type="button" onClick={handleLoadDemoData} className={`h-7.5 px-3 rounded-lg text-[11px] inline-flex items-center gap-1 cursor-pointer ${ui.btnPrimary}`}>
-              <Sparkles className="w-3 h-3" /> 샘플 데이터 체험
+            <button type="button" onClick={handleLoadDemoData} className={`h-9 px-3 rounded-xl text-[12px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btnPrimary}`}>
+              <Sparkles className="w-3.5 h-3.5 shrink-0" /> 샘플 체험
             </button>
           )}
           {(txs.length > 0 || events.length > 0 || inventory.length > 0) && (
-            <button type="button" onClick={handleClearAllBusinessData} className={`h-7.5 px-2.5 rounded-lg border text-[10.5px] font-semibold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
-              <RefreshCw className="w-3 h-3" /> 초기화
+            <button type="button" onClick={handleClearAllBusinessData} className={`h-9 px-3 rounded-xl border text-[11.5px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}>
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" /> 초기화
             </button>
           )}
-          <button type="button" onClick={handleExportLedgerCsv} className={`h-7.5 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#0F766E]" /> 엑셀(CSV)
+          <button type="button" onClick={handleExportLedgerCsv} className={`h-9 px-3 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}>
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#0F766E] shrink-0" /> CSV
           </button>
         </div>
       </div>
@@ -723,8 +723,8 @@ export default function BlossomBusinessOS({
         </div>
       )}
 
-      {/* 본문 스크롤 영역 */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5">
+      {/* 본문 스크롤 영역 (모바일 관성 스크롤 & 하단 탭바 여백 확보) */}
+      <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3.5 pb-24 md:pb-8 sm:p-5">
         <div className="max-w-[1380px] mx-auto space-y-5">
           {/* =================================================================
               TAB 1: 경영 지표 · 리포트 (복합 바+추세선 차트 & 채널 도넛 차트)
@@ -915,26 +915,26 @@ export default function BlossomBusinessOS({
           ================================================================= */}
           {subTab === 'calendar' && (
             <div className="space-y-3.5">
-              {/* 뷰 스위처 + 확장 보기 버튼 */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
+              {/* 뷰 스위처 + 확장 보기 버튼 (모바일 3등분 세그먼트 · 절대 줄바꿈 없음) */}
+              <div className="flex items-center justify-between gap-2 overflow-x-auto no-sb">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {[
-                    { id: 'calendar', l: '월간 달력 (드래그)', ic: CalendarIcon },
-                    { id: 'kanban', l: '칸반 보드 (Jira)', ic: Columns3 },
-                    { id: 'timeline', l: '일정 · D-Day 리스트', ic: List }
+                    { id: 'calendar', l: '월간 달력', ic: CalendarIcon },
+                    { id: 'kanban', l: '칸반 보드', ic: Columns3 },
+                    { id: 'timeline', l: 'D-Day 목록', ic: List }
                   ].map((vw) => {
                     const IC = vw.ic;
                     return (
-                      <button key={vw.id} type="button" onClick={() => setScheduleView(vw.id)} className={`h-8 px-3 rounded-lg border text-[11.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${scheduleView === vw.id ? ui.btnPrimary : ui.btn}`}>
-                        <IC className="w-3.5 h-3.5" /> <span>{vw.l}</span>
+                      <button key={vw.id} type="button" onClick={() => setScheduleView(vw.id)} className={`h-9.5 px-3.5 rounded-xl border text-[12.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${scheduleView === vw.id ? ui.btnPrimary : ui.btn}`}>
+                        <IC className="w-4 h-4 shrink-0" /> <span>{vw.l}</span>
                       </button>
                     );
                   })}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className={`hidden sm:inline text-[11px] ${ui.muted}`}>카드를 드래그해 날짜·상태를 옮기고, 클릭하면 상세 드로어가 열립니다.</span>
+                <div className="hidden md:flex items-center gap-2 shrink-0">
+                  <span className={`hidden xl:inline text-[11.5px] ${ui.muted}`}>카드를 드래그해 날짜·상태를 옮기고 클릭하면 상세 편집이 열립니다.</span>
                   {scheduleView === 'calendar' && (
-                    <button type="button" onClick={() => setCalendarExpanded((v) => !v)} className={`h-8 px-3 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${calendarExpanded ? ui.btnDark : ui.btn}`}>
+                    <button type="button" onClick={() => setCalendarExpanded((v) => !v)} className={`h-9 px-3 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${calendarExpanded ? ui.btnDark : ui.btn}`}>
                       {calendarExpanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
                       <span>{calendarExpanded ? '기본 보기' : '달력 확장'}</span>
                     </button>
@@ -961,7 +961,7 @@ export default function BlossomBusinessOS({
                         <div key={w} className={`py-1 ${i === 0 ? 'text-[#BE123C]' : i === 6 ? 'text-[#C47B6A]' : ui.muted}`}>{w}</div>
                       ))}
                       {calendarDays.map((cell, idx) => {
-                        if (!cell) return <div key={`empty_${idx}`} className={calendarExpanded ? 'h-[112px]' : 'h-[88px]'} />;
+                        if (!cell) return <div key={`empty_${idx}`} className={calendarExpanded ? 'h-12 md:h-[112px]' : 'h-12 md:h-[88px]'} />;
                         const isSel = cell.iso === selectedDateStr;
                         const isToday = cell.iso === todayIso();
                         const isDropOver = dragOverTarget === `day_${cell.iso}`;
@@ -972,19 +972,26 @@ export default function BlossomBusinessOS({
                             onDragOver={(e) => { e.preventDefault(); setDragOverTarget(`day_${cell.iso}`); }}
                             onDragLeave={() => { if (dragOverTarget === `day_${cell.iso}`) setDragOverTarget(''); }}
                             onDrop={(e) => { e.preventDefault(); handleDropEventOnDate(cell.iso); }}
-                            className={`${calendarExpanded ? 'h-[112px]' : 'h-[88px]'} p-1.5 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer overflow-hidden ${
+                            className={`${calendarExpanded ? 'h-12 md:h-[112px]' : 'h-12 md:h-[88px]'} p-1 md:p-1.5 rounded-xl border text-left flex flex-col items-center md:items-stretch justify-between transition-all cursor-pointer overflow-hidden ${
                               isDropOver
                                 ? 'border-[#C47B6A] bg-[#FAF2EE] dark:bg-[#C47B6A]/20 ring-2 ring-[#C47B6A]'
                                 : isSel
-                                ? 'border-[#3A322E] dark:border-white/50 ring-1 ring-[#3A322E]/30 bg-black/[0.02] dark:bg-white/[0.04]'
+                                ? 'border-[#C47B6A] ring-1 ring-[#C47B6A]/40 bg-[#FAF2EE]/70 dark:bg-[#C47B6A]/15'
                                 : `${ui.panel} hover:border-[#C47B6A]/40`
                             }`}
                           >
-                            <div className="flex items-center justify-between">
-                              <span className={`w-5.5 h-5.5 rounded-full inline-flex items-center justify-center text-[10.5px] font-mono font-bold ${isToday ? 'bg-[#C47B6A] text-white' : ''}`}>{cell.day}</span>
-                              {cell.items.some((x) => x.isMajor) && <Star className="w-3 h-3 text-[#B45309] fill-[#B45309]" />}
+                            <div className="flex items-center justify-center md:justify-between w-full">
+                              <span className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-[11.5px] font-mono font-bold ${isToday ? 'bg-[#C47B6A] text-white' : ''}`}>{cell.day}</span>
+                              {cell.items.some((x) => x.isMajor) && <Star className="hidden md:inline w-3 h-3 text-[#B45309] fill-[#B45309]" />}
                             </div>
-                            <div className="space-y-0.5 w-full overflow-hidden">
+                            {/* 모바일: 깔끔한 애플 캘린더 컬러 도트 */}
+                            <div className="flex md:hidden items-center justify-center gap-1 pb-0.5">
+                              {cell.items.slice(0, 4).map((ev) => (
+                                <span key={ev.id} className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: ev.color || '#C47B6A' }} />
+                              ))}
+                            </div>
+                            {/* 데스크톱: 드래그 가능한 일정 칩 */}
+                            <div className="hidden md:block space-y-0.5 w-full overflow-hidden">
                               {cell.items.slice(0, calendarExpanded ? 3 : 2).map((ev) => {
                                 const col = ev.color || '#C47B6A';
                                 return (
@@ -994,14 +1001,14 @@ export default function BlossomBusinessOS({
                                     onDragStart={(e) => { e.stopPropagation(); setDraggingEventId(ev.id); }}
                                     onClick={(e) => { e.stopPropagation(); setDetailEventId(ev.id); }}
                                     style={{ backgroundColor: isDark ? `${col}33` : `${col}18`, borderLeft: `3px solid ${col}`, color: isDark ? '#F4F4F5' : '#2C2623' }}
-                                    className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded truncate cursor-grab active:cursor-grabbing hover:brightness-95"
+                                    className="text-[10px] font-semibold px-1.5 py-0.5 rounded truncate cursor-grab active:cursor-grabbing hover:brightness-95"
                                     title={`${ev.title} (드래그 이동 / 클릭 상세)`}
                                   >
                                     {ev.isMajor ? 'VIP ' : ''}{ev.title}
                                   </div>
                                 );
                               })}
-                              {cell.items.length > (calendarExpanded ? 3 : 2) && <div className={`text-[8.5px] font-mono pl-1 ${ui.muted}`}>+{cell.items.length - (calendarExpanded ? 3 : 2)}건</div>}
+                              {cell.items.length > (calendarExpanded ? 3 : 2) && <div className={`text-[9px] font-mono pl-1 ${ui.muted}`}>+{cell.items.length - (calendarExpanded ? 3 : 2)}건</div>}
                             </div>
                           </div>
                         );

@@ -90,22 +90,35 @@ export function readLocalWeeklyPhotos() {
   }
 }
 
-export function writeLocalWeeklyPhotos(list) {
+export function writeLocalWeeklyPhotos(list, options = {}) {
+  const { emitEvent = true, source = 'local' } = options || {};
   const arr = Array.isArray(list) ? list : [];
+  const nextJson = JSON.stringify(arr);
+  let changed = true;
   try {
-    localStorage.setItem(WEEKLY_ALBUM_LOCAL_KEY, JSON.stringify(arr));
+    const prevJson = localStorage.getItem(WEEKLY_ALBUM_LOCAL_KEY);
+    changed = prevJson !== nextJson;
+    if (changed) {
+      localStorage.setItem(WEEKLY_ALBUM_LOCAL_KEY, nextJson);
+    }
   } catch (_) {
     // base64 폴백 항목이 많아 용량 초과 시 클라우드 URL 항목 우선 유지
     try {
       const trimmed = arr.filter((p) => !String(p.image_url || '').startsWith('data:')).concat(
         arr.filter((p) => String(p.image_url || '').startsWith('data:')).slice(0, 12)
       );
-      localStorage.setItem(WEEKLY_ALBUM_LOCAL_KEY, JSON.stringify(trimmed));
+      const trimmedJson = JSON.stringify(trimmed);
+      changed = localStorage.getItem(WEEKLY_ALBUM_LOCAL_KEY) !== trimmedJson;
+      if (changed) {
+        localStorage.setItem(WEEKLY_ALBUM_LOCAL_KEY, trimmedJson);
+      }
     } catch (__) {}
   }
-  try {
-    window.dispatchEvent(new CustomEvent(WEEKLY_ALBUM_EVENT, { detail: { count: arr.length, ts: Date.now() } }));
-  } catch (_) {}
+  if (emitEvent && changed) {
+    try {
+      window.dispatchEvent(new CustomEvent(WEEKLY_ALBUM_EVENT, { detail: { count: arr.length, source, ts: Date.now() } }));
+    } catch (_) {}
+  }
 }
 
 export function normalizeWeeklyPhoto(raw) {
@@ -226,39 +239,65 @@ async function saveFallbackCloudPhotos(photos) {
   }
 }
 
-export async function fetchWeeklyActivityPhotos() {
+// 중복 호출·무한루프 원천 차단용 In-Flight 공유 + 10초 쿨다운 캐시
+let inFlightWeeklyFetch = null;
+let lastWeeklyFetchAt = 0;
+let lastWeeklyFetchResult = null;
+const WEEKLY_FETCH_COOLDOWN_MS = 10000;
+
+export async function fetchWeeklyActivityPhotos(options = {}) {
+  const force = Boolean(options?.force);
   const local = readLocalWeeklyPhotos().map(normalizeWeeklyPhoto).filter(Boolean);
   if (!supabase) return { photos: local, source: 'local' };
 
-  if (!tableMissingCache) {
-    try {
-      const { data, error } = await supabase
-        .from(TABLE_NAME)
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(300);
-      if (!error && Array.isArray(data)) {
-        const cloud = data.map(normalizeWeeklyPhoto).filter(Boolean);
-        // 클라우드 기준 + 아직 클라우드에 올라가지 않은 로컬 전용 항목만 병합
-        const merged = mergePhotoLists(cloud, []);
-        writeLocalWeeklyPhotos(merged);
-        return { photos: merged, source: 'supabase_table' };
-      }
-      if (isTableMissingError(error)) {
-        tableMissingCache = true;
-      }
-    } catch (_) {
-      tableMissingCache = true;
-    }
+  const now = Date.now();
+  if (!force && lastWeeklyFetchResult && now - lastWeeklyFetchAt < WEEKLY_FETCH_COOLDOWN_MS) {
+    return { photos: local.length > 0 ? local : lastWeeklyFetchResult.photos, source: lastWeeklyFetchResult.source };
   }
+  if (inFlightWeeklyFetch) return inFlightWeeklyFetch;
 
-  // 자동 폴백: 기존 Supabase 테이블(haesung_mobile_invites) 동기화
-  const fbCloud = await loadFallbackCloudPhotos();
-  if (fbCloud.length > 0) {
-    writeLocalWeeklyPhotos(fbCloud);
-    return { photos: fbCloud, source: 'supabase_fallback' };
-  }
-  return { photos: local, source: 'local' };
+  inFlightWeeklyFetch = (async () => {
+    try {
+      if (!tableMissingCache) {
+        try {
+          const { data, error } = await supabase
+            .from(TABLE_NAME)
+            .select('id, week_date, class_name, uploader_name, uploader_role, caption, image_url, storage_path, file_name, include_in_parent_notice, created_at')
+            .order('created_at', { ascending: false })
+            .limit(120);
+          if (!error && Array.isArray(data)) {
+            const cloud = data.map(normalizeWeeklyPhoto).filter(Boolean);
+            const merged = mergePhotoLists(cloud, []);
+            writeLocalWeeklyPhotos(merged, { emitEvent: true, source: 'cloud_fetch' });
+            lastWeeklyFetchAt = Date.now();
+            lastWeeklyFetchResult = { photos: merged, source: 'supabase_table' };
+            return lastWeeklyFetchResult;
+          }
+          if (isTableMissingError(error)) {
+            tableMissingCache = true;
+          }
+        } catch (_) {
+          tableMissingCache = true;
+        }
+      }
+
+      // 자동 폴백: 기존 Supabase 테이블(haesung_mobile_invites) 동기화
+      const fbCloud = await loadFallbackCloudPhotos();
+      if (fbCloud.length > 0) {
+        writeLocalWeeklyPhotos(fbCloud, { emitEvent: true, source: 'cloud_fetch' });
+        lastWeeklyFetchAt = Date.now();
+        lastWeeklyFetchResult = { photos: fbCloud, source: 'supabase_fallback' };
+        return lastWeeklyFetchResult;
+      }
+      lastWeeklyFetchAt = Date.now();
+      lastWeeklyFetchResult = { photos: local, source: 'local' };
+      return lastWeeklyFetchResult;
+    } finally {
+      inFlightWeeklyFetch = null;
+    }
+  })();
+
+  return inFlightWeeklyFetch;
 }
 
 export async function uploadWeeklyActivityPhotos({
@@ -310,10 +349,10 @@ export async function uploadWeeklyActivityPhotos({
       } catch (_) {}
     }
 
-    // Storage 실패 시 dataUrl 크기 최적화 (DB 저장용)
-    if (imageUrl.startsWith('data:') && imageUrl.length > 350000) {
+    // Storage 실패 시 DB Egress 폭증 방지를 위해 dataUrl 경량 압축 (약 80~120KB 이하)
+    if (imageUrl.startsWith('data:') && imageUrl.length > 140000) {
       try {
-        const small = await processPhotoForUpload(file, 960, 0.72);
+        const small = await processPhotoForUpload(file, 800, 0.64);
         imageUrl = small.dataUrl;
       } catch (_) {}
     }
@@ -358,7 +397,8 @@ export async function uploadWeeklyActivityPhotos({
 
   const localNow = readLocalWeeklyPhotos();
   const nextAll = mergePhotoLists(uploaded, localNow);
-  writeLocalWeeklyPhotos(nextAll);
+  lastWeeklyFetchResult = null;
+  writeLocalWeeklyPhotos(nextAll, { emitEvent: true, source: 'upload' });
 
   return { uploaded, allPhotos: nextAll, cloudSynced };
 }
@@ -366,7 +406,8 @@ export async function uploadWeeklyActivityPhotos({
 export async function updateWeeklyActivityPhoto(photoId, patch) {
   const localNow = readLocalWeeklyPhotos();
   const nextAll = localNow.map((p) => (p.id === photoId ? normalizeWeeklyPhoto({ ...p, ...patch }) : p));
-  writeLocalWeeklyPhotos(nextAll);
+  lastWeeklyFetchResult = null;
+  writeLocalWeeklyPhotos(nextAll, { emitEvent: true, source: 'update' });
 
   if (supabase) {
     let updatedCloud = false;
@@ -392,7 +433,8 @@ export async function deleteWeeklyActivityPhoto(photo) {
   if (!photo?.id) return readLocalWeeklyPhotos();
   const localNow = readLocalWeeklyPhotos();
   const nextAll = localNow.filter((p) => p.id !== photo.id);
-  writeLocalWeeklyPhotos(nextAll);
+  lastWeeklyFetchResult = null;
+  writeLocalWeeklyPhotos(nextAll, { emitEvent: true, source: 'delete' });
 
   if (supabase) {
     if (photo.storage_path && supabase.storage) {

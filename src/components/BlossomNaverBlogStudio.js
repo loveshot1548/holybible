@@ -664,8 +664,8 @@ export default function BlossomNaverBlogStudio({
       <input ref={videoInputRef} type="file" accept="video/*" className="hidden" onChange={(e) => { handleVideoFile(e.target.files?.[0]); e.target.value = ''; }} />
 
       {/* 상단 프로 툴바 */}
-      <div className={`shrink-0 px-3.5 py-2 border-b flex flex-wrap items-center justify-between gap-2 ${ui.card}`}>
-        <div className="flex items-center gap-1.5 flex-wrap">
+      <div className={`shrink-0 px-3.5 py-2 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb ${ui.card}`}>
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setFormLocked((v) => !v)}
@@ -700,7 +700,7 @@ export default function BlossomNaverBlogStudio({
           </select>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5 shrink-0">
           {/* 모바일 편집/미리보기 전환 */}
           <div className={`lg:hidden p-0.5 rounded-lg border flex items-center ${ui.panel}`}>
             <button type="button" onClick={() => setMobileView('edit')} className={`h-7 px-2.5 rounded text-[11px] font-bold cursor-pointer ${mobileView === 'edit' ? ui.btnPri : ui.muted}`}>편집</button>
@@ -727,7 +727,7 @@ export default function BlossomNaverBlogStudio({
           <div className={`shrink-0 px-3.5 py-2.5 border-b space-y-2 ${ui.card}`}>
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className={`text-[10.5px] font-bold ${ui.muted}`}>블로그 포인트 컬러</span>
-              <div className="flex items-center gap-1.5 flex-wrap">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {BLOG_COLOR_THEMES.map((t) => (
                   <button
                     key={t.id}
@@ -817,7 +817,7 @@ export default function BlossomNaverBlogStudio({
           </div>
 
           {/* 드래그 앤 드롭 블록 리스트 */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
+          <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3.5 pb-24 lg:pb-6 space-y-3">
             {blocks.map((blk, idx) => {
               const isLockedItem = Boolean(blk.lockedForm && formLocked);
               return (
@@ -912,7 +912,7 @@ export default function BlossomNaverBlogStudio({
 
                   {blk.type === 'photo' && (
                     <div className="space-y-2">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         <button type="button" onClick={() => { photoUploadBlockIdRef.current = blk.id; photoInputRef.current?.click(); }} className={`h-7.5 px-3 rounded-lg text-[11px] inline-flex items-center gap-1 cursor-pointer ${ui.btnPri}`}>
                           <Upload className="w-3.5 h-3.5" /> 사진 올리기
                         </button>
@@ -1003,7 +1003,7 @@ export default function BlossomNaverBlogStudio({
             <span className="font-bold inline-flex items-center gap-1.5"><Eye className="w-3.5 h-3.5 text-[#C47B6A]" /> 네이버 블로그 스마트에디터 ONE 실시간 미리보기</span>
             <span className={ui.muted}>복사 후 블로그에 Ctrl+V 하면 아래 서식 그대로 붙습니다</span>
           </div>
-          <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+          <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-4 pb-24 lg:pb-6 sm:p-6">
             <div className="max-w-[740px] mx-auto bg-white rounded-2xl shadow-sm border border-[#E5E7EB] p-5 sm:p-8 text-[#2C2623]">
               <div dangerouslySetInnerHTML={{ __html: richHtml }} />
             </div>

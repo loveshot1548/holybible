@@ -465,10 +465,12 @@ export default function StatusOverlay() {
     };
     window.addEventListener('gtc_sys_open_overlay', handleTriggerEvent);
 
+    // Realtime 구독 + visibilitychange/focus가 즉시 반영하므로 백업 폴링은 60초로 완화
     const pollingTimer = setInterval(() => {
+      if (document.hidden) return;
       fetchSessionData(false);
       syncExtraStores();
-    }, 3000);
+    }, 60000);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {

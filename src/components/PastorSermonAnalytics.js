@@ -49,7 +49,8 @@ function extractBookName(passage) {
   return SHORT_TO_FULL[raw] || raw;
 }
 
-export default function PastorSermonAnalytics({ sermons = [], readingCpm = 320, isDark = true, ui, onOpenSermon }) {
+export default function PastorSermonAnalytics({ sermons = [], readingCpm = 320, highlightPalette = HIGHLIGHT_PALETTE, isDark = true, ui, onOpenSermon }) {
+  const activePalette = Array.isArray(highlightPalette) && highlightPalette.length ? highlightPalette : HIGHLIGHT_PALETTE;
   const stats = useMemo(() => {
     const list = Array.isArray(sermons) ? sermons : [];
     const total = list.length;
@@ -346,7 +347,7 @@ export default function PastorSermonAnalytics({ sermons = [], readingCpm = 320, 
               <Highlighter className="w-4 h-4 text-[#D4A853]" /> 형광펜으로 강조한 핵심 요점 모아보기 ({stats.allHighlights.length})
             </div>
             <div className="hidden sm:flex items-center gap-2 text-[10px]">
-              {HIGHLIGHT_PALETTE.map((hp) => (
+              {activePalette.map((hp) => (
                 <span key={hp.id} className="inline-flex items-center gap-1">
                   <span style={{ backgroundColor: hp.dot }} className="w-2.5 h-2.5 rounded-full inline-block" />
                   <span className={ui.textMuted}>{hp.label}</span>
@@ -358,7 +359,7 @@ export default function PastorSermonAnalytics({ sermons = [], readingCpm = 320, 
           {stats.allHighlights.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {stats.allHighlights.map((hl, idx) => {
-                const pal = HIGHLIGHT_PALETTE.find((p) => p.id === hl.color) || HIGHLIGHT_PALETTE[0];
+                const pal = activePalette.find((p) => p.id === hl.color) || activePalette[0];
                 return (
                   <button
                     key={`${hl.blockId}_${idx}`}
@@ -382,7 +383,7 @@ export default function PastorSermonAnalytics({ sermons = [], readingCpm = 320, 
             </div>
           ) : (
             <p className={`text-[12px] ${ui.textMuted}`}>
-              원고 집필 시 핵심 문장을 드래그해 4색 형광펜으로 하이라이트하면 이곳에 사역 핵심 어록이 자동으로 모입니다.
+              원고 집필 시 핵심 문장을 드래그해 형광펜으로 하이라이트하면 이곳에 사역 핵심 어록이 자동으로 모입니다.
             </p>
           )}
         </div>

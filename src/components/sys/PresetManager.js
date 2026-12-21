@@ -653,13 +653,23 @@ export default function PresetManager() {
     }
 
     channel.subscribe();
+    // Realtime 구독이 즉시 반영하므로 백업 폴링은 60초 + 탭 복귀 시 갱신으로 완화
     const poll = setInterval(() => {
+      if (document.hidden) return;
       fetchTemplates();
       loadExtendedStores();
-    }, 6000);
+    }, 60000);
+    const onPmVis = () => {
+      if (!document.hidden) {
+        fetchTemplates();
+        loadExtendedStores();
+      }
+    };
+    document.addEventListener('visibilitychange', onPmVis);
 
     return () => {
       clearInterval(poll);
+      document.removeEventListener('visibilitychange', onPmVis);
       supabase.removeChannel(channel);
     };
   }, [fetchTemplates, loadExtendedStores, tbl.missionSession, tbl.missionStatus]);

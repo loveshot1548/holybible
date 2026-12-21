@@ -1,5 +1,5 @@
 // src/pages/PrayerBox.js
-// 기도수첩 & 감사다이어리 양방향 실시간 연동 Pro v2.0
+// 기도수첩 & 감사다이어리 양방향 실시간 연동 Pro v4.0 (10개 단위 페이지네이션 · 1/N 바로 이동)
 // - 고정 넘버링(No. 01, 02...) · 순서 재정렬(드래그/↑↓) · 상단 고정(★ 핀) · 한눈에 보기(기도수첩 목차)
 // - 날짜별 다이어리 뷰 & 미니 달력(오래 지나도 "그날 무슨 기도를 했지?" 발자취·메모·응답까지 한눈에 확인)
 // - 감사다이어리(ThanksDiaryBook / qt_daily / days_data / globalPrayers) 100% 양방향 유기적 동기화
@@ -318,6 +318,12 @@ export default function PrayerBox({
     return new Date(y, (m || 1) - 1, 1);
   });
   const [selectedJournalDate, setSelectedJournalDate] = useState('');
+
+  // 페이지네이션 상태 (기본 10건씩 · 10/20/30/전체 선택 가능)
+  const [pageSize, setPageSize] = useState(10);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [answeredPage, setAnsweredPage] = useState(1);
+  const listTopRef = useRef(null);
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
@@ -776,6 +782,57 @@ export default function PrayerBox({
       return a.orderNo - b.orderNo;
     });
   }, [unifiedActive, prayerFilter, searchTerm, sortMode]);
+
+  // 필터·검색·정렬·표시 개수 변경 시 1페이지로 초기화
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [prayerFilter, searchTerm, sortMode, pageSize]);
+
+  const effectivePageSize = pageSize > 0 ? pageSize : Math.max(1, filteredPrayers.length);
+  const totalPages = Math.max(1, Math.ceil(filteredPrayers.length / effectivePageSize));
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const pageStartIdx = (safeCurrentPage - 1) * effectivePageSize;
+  const pagedPrayers = useMemo(
+    () => (pageSize > 0 ? filteredPrayers.slice(pageStartIdx, pageStartIdx + pageSize) : filteredPrayers),
+    [filteredPrayers, pageSize, pageStartIdx]
+  );
+
+  const answeredPageSize = pageSize > 0 ? pageSize : Math.max(1, unifiedAnswered.length);
+  const answeredTotalPages = Math.max(1, Math.ceil(unifiedAnswered.length / answeredPageSize));
+  const safeAnsweredPage = Math.min(Math.max(1, answeredPage), answeredTotalPages);
+  const answeredStartIdx = (safeAnsweredPage - 1) * answeredPageSize;
+  const pagedAnswered = useMemo(
+    () => (pageSize > 0 ? unifiedAnswered.slice(answeredStartIdx, answeredStartIdx + pageSize) : unifiedAnswered),
+    [unifiedAnswered, pageSize, answeredStartIdx]
+  );
+
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(totalPages);
+  }, [currentPage, totalPages]);
+
+  useEffect(() => {
+    if (answeredPage > answeredTotalPages) setAnsweredPage(answeredTotalPages);
+  }, [answeredPage, answeredTotalPages]);
+
+  const handleChangePage = (nextPage, isAnswered = false) => {
+    const maxP = isAnswered ? answeredTotalPages : totalPages;
+    const clamped = Math.min(Math.max(1, Number(nextPage) || 1), maxP);
+    if (isAnswered) setAnsweredPage(clamped);
+    else setCurrentPage(clamped);
+    setExpandedId(null);
+    setTimeout(() => {
+      listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 30);
+  };
+
+  const getPageWindow = (cur, total) => {
+    const maxBtns = 5;
+    if (total <= maxBtns) return Array.from({ length: total }, (_, i) => i + 1);
+    let start = Math.max(1, cur - 2);
+    let end = Math.min(total, start + maxBtns - 1);
+    if (end - start + 1 < maxBtns) start = Math.max(1, end - maxBtns + 1);
+    return Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  };
 
   // =====================================================================
   // 핵심 3: 날짜별 다이어리(Journal) 인덱스 — "그날 무슨 기도를 했지?"
@@ -1345,6 +1402,104 @@ export default function PrayerBox({
     </div>
   );
 
+  const renderPaginationBar = (curPage, totalP, totalCnt, startIdx, shownCnt, isAnswered = false) => {
+    if (totalCnt === 0) return null;
+    const win = getPageWindow(curPage, totalP);
+    const fromNo = startIdx + 1;
+    const toNo = Math.min(totalCnt, startIdx + shownCnt);
+    return (
+      <div className={`px-3 py-3 border-t ${borderClass} ${subBg} flex flex-col sm:flex-row items-center justify-between gap-2.5`}>
+        <div className={`text-[11px] font-bold flex items-center gap-2 ${textSub}`}>
+          <span className="font-mono">{fromNo}~{toNo} / {totalCnt}건</span>
+          <select
+            value={pageSize}
+            onChange={(e) => {
+              setPageSize(Number(e.target.value));
+              setCurrentPage(1);
+              setAnsweredPage(1);
+            }}
+            className={`h-7 px-1.5 rounded-lg border text-[11px] font-bold outline-none ${inputClass}`}
+          >
+            <option value={10}>10개씩</option>
+            <option value={20}>20개씩</option>
+            <option value={30}>30개씩</option>
+            <option value={0}>전체</option>
+          </select>
+        </div>
+
+        {totalP > 1 && (
+          <div className="flex items-center gap-1 flex-wrap justify-center">
+            <button
+              type="button"
+              disabled={curPage <= 1}
+              onClick={() => handleChangePage(1, isAnswered)}
+              className={`h-8 min-w-[30px] px-1.5 rounded-lg border ${borderClass} ${surfaceBg} text-[11px] font-bold disabled:opacity-35 cursor-pointer`}
+              title="첫 페이지"
+            >
+              «
+            </button>
+            <button
+              type="button"
+              disabled={curPage <= 1}
+              onClick={() => handleChangePage(curPage - 1, isAnswered)}
+              className={`h-8 w-8 rounded-lg border ${borderClass} ${surfaceBg} flex items-center justify-center disabled:opacity-35 cursor-pointer`}
+              title="이전 페이지"
+            >
+              <ChevronLeft className="w-3.5 h-3.5" />
+            </button>
+
+            {win.map((pNum) => (
+              <button
+                key={pNum}
+                type="button"
+                onClick={() => handleChangePage(pNum, isAnswered)}
+                className={`h-8 min-w-[32px] px-2 rounded-lg text-[11.5px] font-mono font-bold transition-colors cursor-pointer ${
+                  pNum === curPage
+                    ? 'bg-[#2563EB] text-white shadow-xs'
+                    : `border ${borderClass} ${surfaceBg} ${textSub} hover:border-[#2563EB]`
+                }`}
+              >
+                {pNum}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              disabled={curPage >= totalP}
+              onClick={() => handleChangePage(curPage + 1, isAnswered)}
+              className={`h-8 w-8 rounded-lg border ${borderClass} ${surfaceBg} flex items-center justify-center disabled:opacity-35 cursor-pointer`}
+              title="다음 페이지"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={curPage >= totalP}
+              onClick={() => handleChangePage(totalP, isAnswered)}
+              className={`h-8 min-w-[30px] px-1.5 rounded-lg border ${borderClass} ${surfaceBg} text-[11px] font-bold disabled:opacity-35 cursor-pointer`}
+              title="마지막 페이지"
+            >
+              »
+            </button>
+
+            <select
+              value={curPage}
+              onChange={(e) => handleChangePage(Number(e.target.value), isAnswered)}
+              aria-label="페이지 바로 이동"
+              className={`h-8 px-1.5 ml-1 rounded-lg border text-[11px] font-mono font-bold outline-none ${inputClass}`}
+            >
+              {Array.from({ length: totalP }, (_, i) => i + 1).map((pNum) => (
+                <option key={pNum} value={pNum}>
+                  {pNum}/{totalP}P
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const tabs = [
     { id: 'prayerRoom', label: '나의 기도수첩' },
     { id: 'seminar', label: '세미나 가이드' },
@@ -1467,7 +1622,7 @@ export default function PrayerBox({
       </header>
 
       {/* 2. 메인 스크롤 뷰포트 */}
-      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] hide-scrollbar">
+      <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 sm:px-5 pt-3 pb-[calc(7.5rem+env(safe-area-inset-bottom))] hide-scrollbar">
         <div className="max-w-[1320px] mx-auto space-y-3.5">
           {/* 공통 4대 핵심 KPI 지표 */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -1700,7 +1855,7 @@ export default function PrayerBox({
               </div>
 
               {/* 우측 8컬럼: 고도화된 기도수첩 */}
-              <div className="lg:col-span-8 space-y-3 min-w-0">
+              <div ref={listTopRef} className="lg:col-span-8 space-y-3 min-w-0">
                 {/* 1) 뷰 모드 + 필터 + 정렬 + 검색 + 전체 복사 통합 툴바 */}
                 <div className={`p-3 rounded-xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1975,8 +2130,9 @@ export default function PrayerBox({
                       <p className={`text-[12.5px] ${textSub}`}>기도수첩 항목에서 [응답]을 누르면 이곳과 감사다이어리에 함께 기록됩니다.</p>
                     </div>
                   ) : (
-                    <div className="space-y-2">
-                      {unifiedAnswered.map((ans) => (
+                    <div className={`rounded-2xl border ${borderClass} ${surfaceBg} overflow-hidden shadow-xs`}>
+                      <div className="p-2.5 space-y-2">
+                      {pagedAnswered.map((ans) => (
                         <div key={ans.id} className={`p-3.5 rounded-xl border border-[#0D9488]/35 ${surfaceBg} flex items-center justify-between gap-3`}>
                           <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -1997,6 +2153,15 @@ export default function PrayerBox({
                           </button>
                         </div>
                       ))}
+                      </div>
+                      {renderPaginationBar(
+                        safeAnsweredPage,
+                        answeredTotalPages,
+                        unifiedAnswered.length,
+                        answeredStartIdx,
+                        pagedAnswered.length,
+                        true
+                      )}
                     </div>
                   )
                 ) : filteredPrayers.length === 0 ? (
@@ -2009,16 +2174,47 @@ export default function PrayerBox({
                 ) : viewLayout === 'notebook' ? (
                   /* VIEW B: ★ 기도수첩 목차 (한눈에 보기 + 고정 넘버링 + 드래그 재정렬 + 오늘 기도 체크 + 아코디언 상세) */
                   <div className={`rounded-2xl border ${borderClass} ${surfaceBg} overflow-hidden shadow-xs`}>
-                    <div className={`px-4 py-2.5 border-b ${borderClass} ${subBg} flex items-center justify-between text-[11px] font-bold ${textSub}`}>
-                      <span className="flex items-center gap-1.5">
-                        <FileText className="w-3.5 h-3.5 text-[#2563EB]" />
-                        나의 기도수첩 목차 ({filteredPrayers.length}건 · 클릭 시 기도 발자취·메모·수정 열림)
+                    <div className={`px-3 sm:px-4 py-2.5 border-b ${borderClass} ${subBg} flex items-center justify-between gap-2 text-[11px] font-bold ${textSub}`}>
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <FileText className="w-3.5 h-3.5 text-[#2563EB] shrink-0" />
+                        <span className="truncate">
+                          나의 기도수첩 목차 ({filteredPrayers.length}건 · {pageStartIdx + 1}~{Math.min(filteredPrayers.length, pageStartIdx + pagedPrayers.length)})
+                        </span>
                       </span>
-                      <span className="hidden sm:inline font-mono">드래그 또는 ↑↓로 순서 변경</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {totalPages > 1 ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={safeCurrentPage <= 1}
+                              onClick={() => handleChangePage(safeCurrentPage - 1)}
+                              className={`h-6 w-6 rounded border ${borderClass} ${surfaceBg} flex items-center justify-center disabled:opacity-35 cursor-pointer`}
+                              title="이전 페이지"
+                            >
+                              <ChevronLeft className="w-3 h-3" />
+                            </button>
+                            <span className="font-mono text-[10.5px] min-w-[38px] text-center">
+                              {safeCurrentPage}/{totalPages}P
+                            </span>
+                            <button
+                              type="button"
+                              disabled={safeCurrentPage >= totalPages}
+                              onClick={() => handleChangePage(safeCurrentPage + 1)}
+                              className={`h-6 w-6 rounded border ${borderClass} ${surfaceBg} flex items-center justify-center disabled:opacity-35 cursor-pointer`}
+                              title="다음 페이지"
+                            >
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
+                          </>
+                        ) : (
+                          <span className="hidden sm:inline font-mono">드래그 또는 ↑↓로 순서 변경</span>
+                        )}
+                      </div>
                     </div>
 
                     <div className={`divide-y ${borderClass}`}>
-                      {filteredPrayers.map((prayer, idx) => {
+                      {pagedPrayers.map((prayer, idx) => {
+                        const globalIdx = pageStartIdx + idx;
                         const isExpanded = expandedId === prayer.id;
                         const isEditing = editingPrayerId === prayer.id;
                         const elapsedLabel = calcDaysElapsed(prayer.date);
@@ -2227,8 +2423,8 @@ export default function PrayerBox({
                                     </button>
                                     {sortMode === 'number' && (
                                       <>
-                                        <button type="button" disabled={idx === 0} onClick={() => handleSwapOrder(prayer.id, filteredPrayers[idx - 1]?.id)} className={`p-1.5 rounded-lg border ${borderClass} ${surfaceBg} disabled:opacity-30 cursor-pointer`} title="번호 위로"><ArrowUp className="w-3 h-3" /></button>
-                                        <button type="button" disabled={idx >= filteredPrayers.length - 1} onClick={() => handleSwapOrder(prayer.id, filteredPrayers[idx + 1]?.id)} className={`p-1.5 rounded-lg border ${borderClass} ${surfaceBg} disabled:opacity-30 cursor-pointer`} title="번호 아래로"><ArrowDown className="w-3 h-3" /></button>
+                                        <button type="button" disabled={globalIdx === 0} onClick={() => handleSwapOrder(prayer.id, filteredPrayers[globalIdx - 1]?.id)} className={`p-1.5 rounded-lg border ${borderClass} ${surfaceBg} disabled:opacity-30 cursor-pointer`} title="번호 위로"><ArrowUp className="w-3 h-3" /></button>
+                                        <button type="button" disabled={globalIdx >= filteredPrayers.length - 1} onClick={() => handleSwapOrder(prayer.id, filteredPrayers[globalIdx + 1]?.id)} className={`p-1.5 rounded-lg border ${borderClass} ${surfaceBg} disabled:opacity-30 cursor-pointer`} title="번호 아래로"><ArrowDown className="w-3 h-3" /></button>
                                       </>
                                     )}
                                     <button type="button" onClick={() => handleExportToApplyTracker(prayer.text)} className={`px-2 py-1 rounded-lg text-[11px] font-bold border ${borderClass} ${surfaceBg} ${textSub} hover:text-[#2563EB] flex items-center gap-1 cursor-pointer`}>
@@ -2268,10 +2464,19 @@ export default function PrayerBox({
                         );
                       })}
                     </div>
+                    {renderPaginationBar(
+                      safeCurrentPage,
+                      totalPages,
+                      filteredPrayers.length,
+                      pageStartIdx,
+                      pagedPrayers.length,
+                      false
+                    )}
                   </div>
                 ) : viewLayout === 'cards' ? (
-                  <div className="w-full flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 hide-scrollbar">
-                    {filteredPrayers.map((prayer, idx) => (
+                  <div className="space-y-2.5">
+                    <div className="w-full flex overflow-x-auto snap-x snap-mandatory gap-3 pb-2 hide-scrollbar">
+                    {pagedPrayers.map((prayer, idx) => (
                       <article
                         key={prayer.id || idx}
                         className={`shrink-0 w-[92%] sm:w-[82%] snap-center rounded-2xl border ${borderClass} ${surfaceBg} p-5 flex flex-col justify-between min-h-[230px] space-y-4`}
@@ -2287,7 +2492,7 @@ export default function PrayerBox({
                             {prayer.date && <span className={`text-[11px] font-mono ${textSub}`}>{prayer.date}</span>}
                           </div>
                           <span className={`text-[12px] font-mono font-bold ${textSub}`}>
-                            {idx + 1} / {filteredPrayers.length}
+                            {pageStartIdx + idx + 1} / {filteredPrayers.length}
                           </span>
                         </div>
                         <h2 className="text-[16.5px] sm:text-[18px] font-bold leading-relaxed break-keep">
@@ -2309,10 +2514,21 @@ export default function PrayerBox({
                         </div>
                       </article>
                     ))}
+                    </div>
+                    <div className={`rounded-2xl border ${borderClass} ${surfaceBg} overflow-hidden shadow-xs`}>
+                      {renderPaginationBar(
+                        safeCurrentPage,
+                        totalPages,
+                        filteredPrayers.length,
+                        pageStartIdx,
+                        pagedPrayers.length,
+                        false
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2.5">
-                    {filteredPrayers.map((prayer, idx) => {
+                    {pagedPrayers.map((prayer, idx) => {
                       const isEditing = editingPrayerId === prayer.id;
                       return (
                         <article key={prayer.id || idx} className={`rounded-xl border ${borderClass} ${surfaceBg} overflow-hidden flex`}>
@@ -2427,6 +2643,16 @@ export default function PrayerBox({
                         </article>
                       );
                     })}
+                    <div className={`rounded-2xl border ${borderClass} ${surfaceBg} overflow-hidden shadow-xs`}>
+                      {renderPaginationBar(
+                        safeCurrentPage,
+                        totalPages,
+                        filteredPrayers.length,
+                        pageStartIdx,
+                        pagedPrayers.length,
+                        false
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

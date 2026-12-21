@@ -39,6 +39,7 @@ import {
   ImagePlus,
   Lasso,
   Layers,
+  LayoutTemplate,
   Lock,
   Maximize2,
   Menu,
@@ -132,6 +133,16 @@ import BlossomBusinessOS, { getBusinessOsSnapshot } from '../components/BlossomB
 import BlossomPhotoCutout from '../components/BlossomPhotoCutout';
 import BlossomNaverBlogStudio from '../components/BlossomNaverBlogStudio';
 import { GLASS_LEADLINE_SPECS, computeCraftEngineeringReport } from '../components/BlossomCraftSpecs';
+import {
+  CRAFT_STUDIO_PROFILES,
+  getCraftStudioProfile,
+  buildStarterStepsForPreset,
+  createInnerWallOffsetElement,
+  createTerrazzoChipsElements,
+  createPunchHoleElement,
+  createGlassLeadBorderElement,
+  createAccentDecorElement
+} from '../components/BlossomCraftProfiles';
 import {
   WORKSPACE_SUBFOLDERS,
   clearSavedDirectoryHandle,
@@ -273,23 +284,35 @@ export default function BlossomWorkshop({
   // 2. 컨테이너 실측 기반 능동형 레이아웃
   const rootRef = useRef(null);
   const [containerW, setContainerW] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
+  const [containerH, setContainerH] = useState(() => (typeof window !== 'undefined' ? window.innerHeight : 800));
   useEffect(() => {
     const node = rootRef.current;
     if (!node || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect?.width;
-      if (w && w > 0) setContainerW(Math.round(w));
+      const rect = entries[0]?.contentRect;
+      if (rect?.width > 0) setContainerW(Math.round(rect.width));
+      if (rect?.height > 0) setContainerH(Math.round(rect.height));
     });
     ro.observe(node);
     return () => ro.disconnect();
   }, []);
 
-  const layoutClass = containerW >= 1260 ? 'wide' : containerW >= 960 ? 'medium' : containerW >= 700 ? 'tablet' : 'mobile';
+  const layoutClass =
+    containerW >= 1260 && containerH >= 560
+      ? 'wide'
+      : containerW >= 960 && containerH >= 540
+      ? 'medium'
+      : containerW >= 768 && containerH >= 520
+      ? 'tablet'
+      : 'mobile';
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(true);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(true);
   const [leftPanelW, setLeftPanelW] = useState(252);
   const [rightPanelW, setRightPanelW] = useState(286);
   const [autoVectorPath, setAutoVectorPath] = useState(true);
+  const [quickShapeEnabled, setQuickShapeEnabled] = useState(true);
+  const [penOnlyDraw, setPenOnlyDraw] = useState(false);
+  const [mobileSheet, setMobileSheet] = useState(''); // '' | 'draw' | 'color' | 'shapes' | 'more'
   const panelResizeRef = useRef(null);
 
   useEffect(() => {
@@ -389,8 +412,20 @@ export default function BlossomWorkshop({
   const [snapMm, setSnapMm] = useState(1);
 
   const catMeta = getCraftCategoryMeta(activeCategory);
+  const studioProfile = getCraftStudioProfile(activeCategory);
   const workflow = catMeta.workflow;
-  const workflowMaterials = WORKFLOW_MATERIALS[workflow] || WORKFLOW_MATERIALS.glass;
+  const workflowMaterials = useMemo(() => {
+    const base = WORKFLOW_MATERIALS[workflow] || WORKFLOW_MATERIALS.glass;
+    if (Array.isArray(studioProfile.allowedMaterials) && studioProfile.allowedMaterials.length > 0) {
+      const filtered = studioProfile.allowedMaterials
+        .map((id) => ALL_MATERIALS.find((m) => m.id === id))
+        .filter(Boolean);
+      if (filtered.length > 0) return filtered;
+    }
+    return base;
+  }, [workflow, studioProfile]);
+  const activeBrushes = studioProfile.brushes || SKETCH_BRUSHES;
+  const activeLineRoles = studioProfile.lineRoles || Object.values(LINE_ROLE_META);
 
   const [activeTool, setActiveTool] = useState('sketch');
   const [activeBrush, setActiveBrush] = useState('calligraphy');
@@ -470,8 +505,16 @@ export default function BlossomWorkshop({
 
   useEffect(() => {
     const meta = getCraftCategoryMeta(activeCategory);
+    const prof = getCraftStudioProfile(activeCategory);
+    const firstBrush = prof.brushes?.[0];
     setActiveMaterial(meta.defaultMaterial);
-    setActiveLineRole(meta.workflow === 'topper' ? 'cut' : 'print');
+    setActiveLineRole(prof.defaultLineRole || (meta.workflow === 'topper' ? 'cut' : 'print'));
+    if (firstBrush) {
+      setActiveBrush(firstBrush.id);
+      setActiveStrokeWidth(firstBrush.defaultWidth);
+      setActiveOpacity(firstBrush.opacity);
+    }
+    if (prof.defaultStrokeColor) setActiveStrokeColor(prof.defaultStrokeColor);
     setRenderStyle('design');
     setActiveStepIdx(0);
     setSelectedElIds([]);
@@ -1132,27 +1175,27 @@ export default function BlossomWorkshop({
   const ui = isDark
     ? {
         root: 'bg-[#141210] text-[#F4EFEA]',
-        chrome: 'bg-[#1C1917]',
-        rail: 'bg-[#181513]',
-        panel: 'bg-[#24201D]',
-        border: 'border-white/[0.08]',
-        muted: 'text-[#A3978F]',
-        btn: 'bg-white/[0.05] hover:bg-white/[0.10] border-white/[0.09] text-[#EFEAE4]',
-        btnActive: 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold',
-        btnAccent: 'bg-[#F4EFEA] hover:bg-white text-[#2C2623] border-transparent font-bold',
-        input: 'bg-[#24201D] border-white/[0.12] text-[#F4EFEA] placeholder:text-[#786C65] focus:border-[#D69180]'
+        chrome: 'bg-[#1B1917]',
+        rail: 'bg-[#171513]',
+        panel: 'bg-[#23201E]',
+        border: 'border-white/[0.09]',
+        muted: 'text-[#A89E96]',
+        btn: 'bg-white/[0.05] hover:bg-white/[0.11] border-white/[0.10] text-[#F2EDE7]',
+        btnActive: 'bg-[var(--craft-accent)] hover:bg-[var(--craft-accent-hover)] text-white border-transparent font-bold shadow-xs',
+        btnAccent: 'bg-[#F4EFEA] hover:bg-white text-[#1F1B18] border-transparent font-bold',
+        input: 'bg-[#23201E] border-white/[0.13] text-[#F4EFEA] placeholder:text-[#786C65] focus:border-[var(--craft-accent)]'
       }
     : {
-        root: 'bg-[#F8F4EE] text-[#2C2623]',
-        chrome: 'bg-[#FFFDF9]',
-        rail: 'bg-[#FAF6F0]',
-        panel: 'bg-[#F2ECE4]',
-        border: 'border-[#E6DDD3]',
-        muted: 'text-[#786C65]',
-        btn: 'bg-[#FAF6F0] hover:bg-[#F2ECE4] border-[#E6DDD3] text-[#4E443E]',
-        btnActive: 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold',
-        btnAccent: 'bg-[#3A322E] hover:bg-[#4A403B] text-white border-transparent font-bold',
-        input: 'bg-[#FFFFFF] border-[#D8CDC2] text-[#2C2623] placeholder:text-[#A3978F] focus:border-[#C47B6A]'
+        root: 'bg-[#F7F4EF] text-[#231F1D]',
+        chrome: 'bg-[#FFFFFF]',
+        rail: 'bg-[#FAF8F5]',
+        panel: 'bg-[#F4F0EA]',
+        border: 'border-[#E5DDD4]',
+        muted: 'text-[#736962]',
+        btn: 'bg-[#FAF8F5] hover:bg-[#F1ECE4] border-[#E2D9CE] text-[#3F3732]',
+        btnActive: 'bg-[var(--craft-accent)] hover:bg-[var(--craft-accent-hover)] text-white border-transparent font-bold shadow-xs',
+        btnAccent: 'bg-[#26211F] hover:bg-[#38312E] text-white border-transparent font-bold',
+        input: 'bg-[#FFFFFF] border-[#D7CCC0] text-[#231F1D] placeholder:text-[#9E938B] focus:border-[var(--craft-accent)]'
       };
 
   const selectedEl = (activeStep?.elements || []).find((el) => el.id === primarySelId) || null;
@@ -1214,6 +1257,76 @@ export default function BlossomWorkshop({
     notify(`2×2 자동 배열 복제 (+${tiles.length}개) 완료`);
   };
 
+  // v13.0 공방별 전용 1클릭 스타터 도안 로더
+  const handleLoadStarterPreset = (presetId) => {
+    if (presetId === 'sketch') { setActiveTool('sketch'); setLeftSubTab('color'); return; }
+    if (presetId === 'shape') { setActiveTool('shape'); setLeftSubTab('shapes'); setLeftDrawerOpen(true); return; }
+    if (presetId === 'trace') { traceUploadInputRef.current?.click(); return; }
+    const built = buildStarterStepsForPreset(presetId, boardW, boardH);
+    if (!built || !built.steps?.length) return;
+    commitProject({ title: built.title, craftMeta: { ...cm, ...(built.craftMeta || {}) }, steps: built.steps }, true);
+    setActiveStepIdx(0);
+    setSelectedElIds([]);
+    setActiveTool('select');
+    setAnimTriggerKey((k) => k + 1);
+    notify(`[${built.title}] 실전 멀티레이어 도안이 배치되었습니다.`);
+  };
+
+  // v13.0 공방별 전용 인스펙터 액션 핸들러
+  const handleCraftSpecificAction = (actionId) => {
+    if (actionId === 'triple_offset') return handleCreateTripleTopperOffset();
+    if (actionId === 'attach_stick') return handleAttachTopperStick();
+    if (actionId === 'optimize_nodes') return handleOptimizeSelectedPath();
+    if (actionId === 'step_repeat') return handleStepAndRepeat2x2();
+    if (actionId === 'glass_lead_border') {
+      if (!selectedEl) return notify('납선 테두리를 감쌀 유리 도형을 먼저 선택해 주세요.');
+      const borderEl = createGlassLeadBorderElement(selectedEl, Number(cm.leadlineMm) || 3);
+      if (!borderEl) return notify('이 요소에는 납선 테두리를 만들 수 없습니다.');
+      handleAddElements([borderEl]);
+      return notify(`${Number(cm.leadlineMm) || 3}mm 납선 외곽 테두리가 추가되었습니다.`);
+    }
+    if (actionId === 'add_punch_hole') {
+      const punch = createPunchHoleElement(selectedEl, boardW, boardH, Number(cm.punchMm) || 6);
+      handleAddElements([punch]);
+      return notify(`키링 타공 Ø${cm.punchMm || 6}mm가 상단 중앙에 배치되었습니다.`);
+    }
+    if (actionId === 'inner_wall_9' || actionId === 'inner_wall_8') {
+      if (!selectedEl) return notify('내벽을 생성할 몰드/오브제 외곽 도형을 먼저 선택해 주세요.');
+      const wMm = actionId === 'inner_wall_9' ? (Number(cm.wallMm) || 9) : Math.max(8, Number(cm.wallMm) || 10);
+      const inner = createInnerWallOffsetElement(
+        selectedEl,
+        wMm,
+        activeCategory === 'jesmonite' ? 'AC100 트레이 내벽' : '발포세라믹 안전 내벽',
+        activeCategory === 'jesmonite' ? 'jesmonite_stone' : 'ceramic_porous'
+      );
+      if (!inner) return notify('선택한 도형에 내벽 오프셋을 생성할 수 없습니다.');
+      handleAddElements([inner]);
+      return notify(`-${wMm}mm 안전 내벽 오프셋이 생성되었습니다.`);
+    }
+    if (actionId === 'terrazzo_scatter') {
+      if (!selectedEl) return notify('테라조 칩을 뿌릴 트레이/코스터 도형을 먼저 선택해 주세요.');
+      const chips = createTerrazzoChipsElements(selectedEl, 14);
+      if (!chips.length) return notify('도형 면적이 너무 작아 칩을 배치할 수 없습니다.');
+      handleAddElements(chips);
+      return notify(`테라조 칩 ${chips.length}개가 자연스럽게 산포되었습니다.`);
+    }
+    if (actionId === 'add_crown_accent') {
+      const crown = createAccentDecorElement('crown', selectedEl, boardW, boardH);
+      handleAddElements([crown]);
+      return notify('샴페인 골드 생일 왕관 장식이 추가되었습니다.');
+    }
+    if (actionId === 'add_leaf_accent') {
+      const leaf = createAccentDecorElement('leaf', selectedEl, boardW, boardH);
+      handleAddElements([leaf]);
+      return notify('보태니컬 잎 장식이 추가되었습니다.');
+    }
+    if (actionId === 'ceramic_carve_dots') {
+      const carve = createAccentDecorElement('ceramic', selectedEl, boardW, boardH);
+      handleAddElements([carve]);
+      return notify('발포세라믹 부조 음각 리브선이 추가되었습니다.');
+    }
+  };
+
   const stepYoutubeEmbed = parseYoutubeEmbedUrl(activeStep?.videoUrl);
   const stepLocalVideoSrc = activeStep?.videoBlobKey ? stepVideoUrls[activeStep.videoBlobKey] : '';
   const stepDirectMp4 = activeStep?.videoUrl && !stepYoutubeEmbed ? activeStep.videoUrl : '';
@@ -1228,10 +1341,10 @@ export default function BlossomWorkshop({
       ? [{ id: 'design', label: '페이퍼크래프트' }, { id: 'realistic', label: '실물 시안' }, { id: 'blueprint', label: '커팅선' }]
       : [{ id: 'design', label: '디자인' }, { id: 'realistic', label: '실물 오브제' }, { id: 'blueprint', label: '몰드 단면' }];
 
-  const proTools = [
+  const baseProTools = [
     { id: 'select', key: 'V', short: '선택', label: '선택 · 이동 · 회전 (V)', icon: MousePointer2 },
     { id: 'lasso', key: 'Q', short: '올가미', label: '올가미 다중 선택 (Q)', icon: Lasso },
-    { id: 'sketch', key: 'B', short: '스케치', label: '프로 스케치 브러시 (B)', icon: Brush },
+    { id: 'sketch', key: 'B', short: '스케치', label: `${studioProfile.brushes?.[0]?.label || '프로 스케치'} 브러시 (B)`, icon: Brush },
     { id: 'pen', key: 'P', short: '펜', label: '베지어 펜 곡선 (P)', icon: PenTool },
     { id: 'node_edit', key: 'A', short: '점편집', label: '앵커 점·핸들 편집 (A)', icon: Waypoints },
     { id: 'shape', key: 'M', short: '도형', label: '공방 도형 20종 (M)', icon: Shapes },
@@ -1243,6 +1356,15 @@ export default function BlossomWorkshop({
     { id: 'eyedropper', key: 'I', short: '스포이드', label: '색상 스포이드 (I)', icon: Pipette },
     { id: 'hand', key: 'H', short: '이동', label: '화면 손 이동 (H)', icon: Hand }
   ];
+  const proTools = useMemo(() => {
+    const order = studioProfile.priorityTools || [];
+    if (!order.length) return baseProTools;
+    return [...baseProTools].sort((a, b) => {
+      const ia = order.indexOf(a.id);
+      const ib = order.indexOf(b.id);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+  }, [studioProfile]);
 
   const mainNavItems = [
     { id: 'home', label: '홈', icon: Home },
@@ -1250,7 +1372,7 @@ export default function BlossomWorkshop({
     { id: 'business', label: '경영', icon: BarChart3 },
     { id: 'blog', label: '블로그', icon: BookOpen },
     { id: 'present', label: '클래스', icon: Presentation },
-    { id: 'social', label: '릴스', icon: Film },
+    { id: 'social', label: '홍보물', icon: LayoutTemplate },
     { id: 'media', label: '송출', icon: Tv }
   ];
 
@@ -1259,17 +1381,30 @@ export default function BlossomWorkshop({
   const acLiquidG = totalG - acBaseG;
   const pigmentMaxG = Number(((totalG * (Number(cm.pigmentPct) || 1.5)) / 100).toFixed(1));
   const chipG = Math.round((totalG * (Number(cm.chipRatioPct) || 20)) / 100);
+  const foamExpandPct = Number(cm.foamExpandPct) || 18;
+  const ceramicPowderG = Math.max(30, Number(cm.totalWeightG) || engineeringReport?.autoCalcG || 190);
+  const ceramicWaterG = Math.round(ceramicPowderG * 0.38);
+  const ceramicFillLimitPct = Math.round(100 / (1 + foamExpandPct / 100));
 
   const timerMin = String(Math.floor(classTimerSec / 60)).padStart(2, '0');
   const timerSec = String(classTimerSec % 60).padStart(2, '0');
 
-  const showLeftDrawer = layoutClass === 'mobile' ? mobileTab === 'tools' : leftDrawerOpen;
-  const showRightDrawer = layoutClass === 'mobile' ? (mobileTab === 'inspector' || mobileTab === 'files') : rightDrawerOpen;
-  const showCanvas = layoutClass !== 'mobile' || mobileTab === 'canvas';
+  const showLeftDrawer = layoutClass === 'mobile' ? false : leftDrawerOpen;
+  const showRightDrawer = layoutClass === 'mobile' ? false : rightDrawerOpen;
+  const showCanvas = true;
   const railWidthPx = easyMode ? 60 : 44;
 
   return (
-    <div ref={rootRef} style={{ colorScheme: isDark ? 'dark' : 'light' }} className={`blossom-atelier-root h-[100dvh] w-full min-w-0 max-w-full flex overflow-hidden select-none font-sans antialiased ${ui.root}`}>
+    <div
+      ref={rootRef}
+      style={{
+        colorScheme: isDark ? 'dark' : 'light',
+        '--craft-accent': studioProfile.accent,
+        '--craft-accent-hover': studioProfile.accentHover,
+        '--craft-soft': isDark ? studioProfile.accentSoftDark : studioProfile.accentSoftLight
+      }}
+      className={`blossom-atelier-root h-[100dvh] w-full min-w-0 max-w-full flex overflow-hidden select-none font-sans antialiased ${ui.root}`}
+    >
       <style>{`
         .blossom-atelier-root input[type="range"] {
           -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px;
@@ -1277,15 +1412,20 @@ export default function BlossomWorkshop({
         }
         .blossom-atelier-root input[type="range"]::-webkit-slider-thumb {
           -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%;
-          background: #C47B6A; border: 2px solid ${isDark ? '#1C1917' : '#FFFDF9'};
+          background: var(--craft-accent); border: 2px solid ${isDark ? '#1C1917' : '#FFFDF9'};
           box-shadow: 0 1px 3px rgba(44,38,35,0.28); cursor: pointer;
         }
         .blossom-atelier-root input[type="range"]::-moz-range-thumb {
-          width: 13px; height: 13px; border-radius: 50%; background: #C47B6A;
+          width: 13px; height: 13px; border-radius: 50%; background: var(--craft-accent);
           border: 2px solid ${isDark ? '#1C1917' : '#FFFDF9'}; cursor: pointer;
         }
+        @media (pointer: coarse) {
+          .blossom-atelier-root input[type="range"] { height: 6px; }
+          .blossom-atelier-root input[type="range"]::-webkit-slider-thumb { width: 22px; height: 22px; }
+          .blossom-atelier-root input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; }
+        }
         .no-sb::-webkit-scrollbar { display: none; }
-        .no-sb { -ms-overflow-style: none; scrollbar-width: none; }
+        .no-sb { -ms-overflow-style: none; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
       `}</style>
       {/* 숨겨진 파일 인풋 9종 (항상 마운트 -> 홈 런치패드에서도 즉시 동작!) */}
       <input ref={logoInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleLogoUpload(e.target.files?.[0]); e.target.value = ''; }} />
@@ -1474,7 +1614,7 @@ export default function BlossomWorkshop({
             <header className={`shrink-0 h-11 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setWorkspaceMode('home')} className={`h-7.5 px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><Home className="w-3.5 h-3.5" /> 홈</button>
-                <span className="text-[12.5px] font-extrabold">인스타 릴스 · 스토리 원터치 스튜디오</span>
+                <span className="text-[12.5px] font-extrabold">블라썸토퍼 브랜드 홍보물 디자인 스튜디오</span>
               </div>
               <button type="button" onClick={() => setWorkspaceMode('studio')} className={`h-7.5 px-3 rounded-xl text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>도안 수정하러 가기</button>
             </header>
@@ -1483,7 +1623,16 @@ export default function BlossomWorkshop({
                 project={activeProject}
                 categoryId={activeCategory}
                 categoryLabel={catMeta.label}
+                workflow={workflow}
                 logoDataUrl={logoDataUrl}
+                onUpdateLogo={(dataUrl) => {
+                  setLogoDataUrl(dataUrl);
+                  try {
+                    if (dataUrl) localStorage.setItem(LOGO_KEY, dataUrl);
+                    else localStorage.removeItem(LOGO_KEY);
+                  } catch (_) {}
+                }}
+                onOpenBlog={() => setWorkspaceMode('blog')}
                 isDark={isDark}
                 onNotify={notify}
               />
@@ -1546,7 +1695,7 @@ export default function BlossomWorkshop({
                   {isAutoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />} {isAutoPlaying ? '정지' : '자동 플레이'}
                 </button>
                 <button type="button" onClick={() => setWorkspaceMode('social')} className={`h-7.5 px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
-                  <Film className="w-3.5 h-3.5 text-[#7A9480] dark:text-[#B6CAB9]" /> 릴스 컷팅
+                  <LayoutTemplate className="w-3.5 h-3.5 text-[#C47B6A]" /> 홍보물 제작
                 </button>
               </div>
             </header>
@@ -1587,7 +1736,7 @@ export default function BlossomWorkshop({
                       renderStyle={renderStyle} showPartNumbers={showPartNumbers} showDimensions={false}
                       visibleLineRoles={visibleLineRoles} customTextures={customTextures}
                       boardW={boardW} boardH={boardH} boardBg="#FFFFFF" boardGrid={false}
-                      readOnly logoDataUrl={logoDataUrl} isDark={isDark} craftMeta={cm}
+                      readOnly logoDataUrl={logoDataUrl} isDark={isDark} craftMeta={cm} studioProfile={studioProfile}
                     />
                   </div>
                   <div className="space-y-2">
@@ -1704,74 +1853,100 @@ export default function BlossomWorkshop({
                 </div>
               ) : (
                 <>
-                  <div className="min-h-12 px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  {/* 1단: 상용 마스터 헤더 (여유 있는 h-9 버튼 · 현재 공방 시그니처 배지) */}
+                  <div className="min-h-[54px] px-4 py-2 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
                       <button type="button" onClick={() => logoInputRef.current?.click()} className="flex items-center py-0.5 hover:opacity-80 cursor-pointer shrink-0">
-                        {logoDataUrl ? <img src={logoDataUrl} alt="블라썸토퍼" className="h-6 max-w-[128px] object-contain" /> : <BlossomDefaultLogo dark={isDark} size="sm" />}
+                        {logoDataUrl ? <img src={logoDataUrl} alt="블라썸토퍼" className="h-6.5 max-w-[132px] object-contain" /> : <BlossomDefaultLogo dark={isDark} size="sm" />}
                       </button>
-                      <button type="button" onClick={toggleEasyMode} className={`h-8 px-3 rounded-full border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer ${easyMode ? 'bg-[#7A9480]/15 border-[#7A9480]/35 text-[#55705B] dark:text-[#A9C2AE]' : ui.btn}`}>
-                        <HelpCircle className="w-3.5 h-3.5" /> <span>{easyMode ? '쉬운 모드' : '일러스트 모드'}</span>
+                      <div
+                        style={{ backgroundColor: 'var(--craft-soft)', color: 'var(--craft-accent)' }}
+                        className="hidden xl:inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-[11px] font-mono font-extrabold tracking-wide shrink-0"
+                      >
+                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--craft-accent)' }} />
+                        <span>{studioProfile.studioCode}</span>
+                      </div>
+                      <button type="button" onClick={toggleEasyMode} className={`h-9 px-3.5 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${easyMode ? 'bg-[#7A9480]/15 border-[#7A9480]/35 text-[#49644F] dark:text-[#A9C2AE]' : ui.btn}`}>
+                        <HelpCircle className="w-3.5 h-3.5" /> <span>{easyMode ? '쉬운 모드' : '프로 모드'}</span>
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                      <button type="button" onClick={() => setCutoutModalOpen(true)} className={`h-8 px-3 rounded-full border text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.btn}`}>
-                        <Scissors className="w-3.5 h-3.5 text-[#C47B6A]" /> <span>사진 누끼·배치</span>
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button type="button" onClick={() => setCutoutModalOpen(true)} className={`h-9 px-3.5 rounded-xl border text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                        <Scissors className="w-3.5 h-3.5" style={{ color: 'var(--craft-accent)' }} /> <span>사진 누끼</span>
                       </button>
-                      <button type="button" onClick={() => traceUploadInputRef.current?.click()} className={`h-8 px-3.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnAccent}`}>
+                      <button type="button" onClick={() => traceUploadInputRef.current?.click()} className={`h-9 px-4 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnAccent}`}>
                         <ScanLine className="w-3.5 h-3.5" /> <span>스케치·PDF 벡터인식</span>
                       </button>
-                      <button type="button" onClick={() => setWorkspaceMode('social')} className={`hidden sm:inline-flex h-8 px-3 rounded-full border text-[12px] font-bold items-center gap-1.5 cursor-pointer ${ui.btn}`}>
-                        <Film className="w-3.5 h-3.5 text-[#7A9480]" /> <span>인스타 릴스</span>
+                      <button type="button" onClick={() => setWorkspaceMode('social')} className={`hidden sm:inline-flex h-9 px-3.5 rounded-xl border text-[12px] font-bold items-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                        <LayoutTemplate className="w-3.5 h-3.5" style={{ color: 'var(--craft-accent)' }} /> <span>홍보물</span>
                       </button>
-                      <button type="button" onClick={() => setPrintModalOpen(true)} className={`h-8 px-3.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnActive}`}>
+                      <button type="button" onClick={() => setPrintModalOpen(true)} className={`h-9 px-4 rounded-xl text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnActive}`}>
                         <Printer className="w-3.5 h-3.5" /> <span>A4 PDF·인쇄</span>
                       </button>
-                      <button type="button" onClick={handleSaveCurrentToLocalFolder} className={`hidden sm:inline-flex h-8 px-3 rounded-full border text-[12px] font-bold items-center gap-1 cursor-pointer ${ui.btn}`}><Save className="w-3.5 h-3.5" /> <span>저장</span></button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!leftDrawerOpen) { setLeftDrawerOpen(true); setLeftPanelW(252); }
-                          else if (leftPanelW > 112) setLeftPanelW(54);
-                          else setLeftPanelW(252);
-                        }}
-                        title="좌측 패널 확장 / 아이콘 축소"
-                        className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${leftDrawerOpen && leftPanelW > 112 ? ui.btnActive : ui.btn}`}
-                      >
-                        <PanelLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!rightDrawerOpen) { setRightDrawerOpen(true); setRightPanelW(286); }
-                          else if (rightPanelW > 112) setRightPanelW(54);
-                          else setRightPanelW(286);
-                        }}
-                        title="우측 패널 확장 / 아이콘 축소"
-                        className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${rightDrawerOpen && rightPanelW > 112 ? ui.btnActive : ui.btn}`}
-                      >
-                        <PanelRight className="w-4 h-4" />
-                      </button>
+                      <button type="button" onClick={handleSaveCurrentToLocalFolder} className={`hidden sm:inline-flex h-9 px-3.5 rounded-xl border text-[12px] font-bold items-center gap-1.5 cursor-pointer ${ui.btn}`}><Save className="w-3.5 h-3.5" /> <span>저장</span></button>
+                      <div className={`flex items-center gap-1 pl-1.5 border-l ${ui.border}`}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!leftDrawerOpen) { setLeftDrawerOpen(true); setLeftPanelW(258); }
+                            else if (leftPanelW > 112) setLeftPanelW(54);
+                            else setLeftPanelW(258);
+                          }}
+                          title="좌측 패널 확장 / 축소"
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${leftDrawerOpen && leftPanelW > 112 ? ui.btnActive : ui.btn}`}
+                        >
+                          <PanelLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!rightDrawerOpen) { setRightDrawerOpen(true); setRightPanelW(292); }
+                            else if (rightPanelW > 112) setRightPanelW(54);
+                            else setRightPanelW(292);
+                          }}
+                          title="우측 패널 확장 / 축소"
+                          className={`w-9 h-9 rounded-xl border flex items-center justify-center cursor-pointer ${rightDrawerOpen && rightPanelW > 112 ? ui.btnActive : ui.btn}`}
+                        >
+                          <PanelRight className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
 
-                  <div className={`min-h-10 px-3.5 py-1 border-t flex items-center justify-between gap-2 overflow-x-auto no-sb ${ui.border}`}>
+                  {/* 2단: 7대 공방 독립 스튜디오 스위처 (품목별 고유 시그니처 컬러 점 + 활성 톤) */}
+                  <div className={`min-h-[46px] px-4 py-1.5 border-t flex items-center justify-between gap-3 overflow-x-auto no-sb ${ui.border}`}>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {CRAFT_CATEGORIES.map((cat) => {
                         const cnt = projects.filter((p) => p.category === cat.id).length;
+                        const cp = getCraftStudioProfile(cat.id);
+                        const isAct = activeCategory === cat.id;
                         return (
-                          <button key={cat.id} type="button" onClick={() => setActiveCategory(cat.id)} className={`h-7.5 px-3.5 rounded-full text-[12px] font-bold whitespace-nowrap border cursor-pointer transition-all ${activeCategory === cat.id ? ui.btnActive : ui.btn}`}>
-                            {cat.label} <span className="opacity-70 font-mono text-[10.5px] ml-0.5">{cnt}</span>
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setActiveCategory(cat.id)}
+                            style={isAct ? { backgroundColor: cp.accent, borderColor: cp.accent, color: '#FFFFFF' } : undefined}
+                            className={`h-8.5 px-3.5 rounded-xl text-[12px] font-bold whitespace-nowrap border inline-flex items-center gap-1.5 cursor-pointer transition-all ${
+                              isAct ? 'shadow-sm' : ui.btn
+                            }`}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ backgroundColor: isAct ? '#FFFFFF' : cp.accent }}
+                            />
+                            <span>{cat.label}</span>
+                            <span className="opacity-70 font-mono text-[10.5px]">{cnt}</span>
                           </button>
                         );
                       })}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <select value={activeProject?.id || ''} onChange={(e) => { setActiveProjectByCat((p) => ({ ...p, [activeCategory]: e.target.value })); setActiveStepIdx(0); setSelectedElIds([]); }} className={`h-7.5 px-3 rounded-full border text-[12px] font-bold outline-none max-w-[175px] sm:max-w-[230px] truncate ${ui.input}`}>
+                      <select value={activeProject?.id || ''} onChange={(e) => { setActiveProjectByCat((p) => ({ ...p, [activeCategory]: e.target.value })); setActiveStepIdx(0); setSelectedElIds([]); }} className={`h-8.5 px-3 rounded-xl border text-[12px] font-bold outline-none max-w-[180px] sm:max-w-[235px] truncate ${ui.input}`}>
                         {categoryProjects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                       </select>
-                      <button type="button" onClick={handleCreateBlankProject} className={`h-7.5 px-3 rounded-full text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btnActive}`}><Plus className="w-3.5 h-3.5" /> 새 도안</button>
-                      {categoryProjects.length > 1 && <button type="button" onClick={handleDeleteCurrentProject} className={`w-7.5 h-7.5 rounded-full border flex items-center justify-center cursor-pointer ${ui.btn}`}><Trash2 className="w-3.5 h-3.5" /></button>}
+                      <button type="button" onClick={handleCreateBlankProject} className={`h-8.5 px-3.5 rounded-xl text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btnActive}`}><Plus className="w-3.5 h-3.5" /> 새 도안</button>
+                      {categoryProjects.length > 1 && <button type="button" onClick={handleDeleteCurrentProject} className={`w-8.5 h-8.5 rounded-xl border flex items-center justify-center cursor-pointer ${ui.btn}`}><Trash2 className="w-3.5 h-3.5" /></button>}
                     </div>
                   </div>
                 </>
@@ -1845,8 +2020,8 @@ export default function BlossomWorkshop({
                   ) : (
                   <>
                   <div className={`shrink-0 h-10 px-1.5 border-b grid grid-cols-4 gap-1 items-center ${ui.border}`}>
-                    {[{ id: 'color', label: '색상·펜' }, { id: 'shapes', label: '도형 20' }, { id: 'material', label: '재질·선' }, { id: 'import', label: '인식·업로드' }].map((t) => (
-                      <button key={t.id} type="button" onClick={() => setLeftSubTab(t.id)} className={`h-7.5 rounded-xl text-[11.5px] font-bold cursor-pointer ${leftSubTab === t.id ? ui.btnActive : ui.muted}`}>{t.label}</button>
+                    {[{ id: 'color', label: '색상·펜' }, { id: 'shapes', label: '도형·템플릿' }, { id: 'material', label: studioProfile.materialTabLabel || '재질·선' }, { id: 'import', label: '인식·자료' }].map((t) => (
+                      <button key={t.id} type="button" onClick={() => setLeftSubTab(t.id)} className={`h-8 rounded-xl text-[11px] font-bold cursor-pointer truncate px-1 ${leftSubTab === t.id ? ui.btnActive : ui.muted}`}>{t.label}</button>
                     ))}
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3.5">
@@ -1883,30 +2058,52 @@ export default function BlossomWorkshop({
                         />
                         <div className={`pt-2.5 border-t space-y-2 ${ui.border}`}>
                           <div className="grid grid-cols-2 gap-2">
-                            <label className="space-y-0.5"><span className={`text-[9.5px] font-mono flex justify-between ${ui.muted}`}><span>{workflow === 'glass' ? '납선' : '선 굵기'}</span><span>{activeStrokeWidth}mm</span></span><input type="range" min={0.3} max={8.0} step={0.1} value={activeStrokeWidth} onChange={(e) => setActiveStrokeWidth(Number(e.target.value))} className="w-full accent-[#C47B6A]" /></label>
-                            <label className="space-y-0.5"><span className={`text-[9.5px] font-mono flex justify-between ${ui.muted}`}><span>투명도</span><span>{Math.round(activeOpacity * 100)}%</span></span><input type="range" min={15} max={100} value={Math.round(activeOpacity * 100)} onChange={(e) => setActiveOpacity(Number(e.target.value) / 100)} className="w-full accent-[#C47B6A]" /></label>
+                            <label className="space-y-1"><span className={`text-[10px] font-mono flex justify-between ${ui.muted}`}><span>{studioProfile.strokeLabel}</span><span>{activeStrokeWidth}mm</span></span><input type="range" min={0.3} max={8.0} step={0.1} value={activeStrokeWidth} onChange={(e) => setActiveStrokeWidth(Number(e.target.value))} className="w-full" /></label>
+                            <label className="space-y-1"><span className={`text-[10px] font-mono flex justify-between ${ui.muted}`}><span>투명도</span><span>{Math.round(activeOpacity * 100)}%</span></span><input type="range" min={15} max={100} value={Math.round(activeOpacity * 100)} onChange={(e) => setActiveOpacity(Number(e.target.value) / 100)} className="w-full" /></label>
                           </div>
-                          <label className={`h-7.5 px-2.5 rounded-xl border flex items-center justify-between text-[10.5px] cursor-pointer ${ui.btn}`}><span>{workflow === 'glass' ? '납선 색상' : '외곽선 색상'}</span><input type="color" value={activeStrokeColor} onChange={(e) => setActiveStrokeColor(e.target.value)} className="w-4.5 h-4.5 bg-transparent border-0 cursor-pointer" /></label>
+                          <label className={`h-8.5 px-3 rounded-xl border flex items-center justify-between text-[11px] font-semibold cursor-pointer ${ui.btn}`}><span>{studioProfile.strokeColorLabel}</span><input type="color" value={activeStrokeColor} onChange={(e) => setActiveStrokeColor(e.target.value)} className="w-5 h-5 bg-transparent border-0 cursor-pointer" /></label>
                         </div>
                       </div>
                     )}
 
                     {leftSubTab === 'shapes' && (
-                      <div className={`pt-2.5 border-t space-y-2 ${ui.border}`}>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {CRAFT_SHAPES.filter((s) => s.groups.includes(workflow)).map((sh) => (
-                            <button key={sh.id} type="button" onClick={() => { setActiveShapeId(sh.id); setActiveTool('shape'); if (viewMode !== '2d') setViewMode('2d'); }} className={`h-8 px-2.5 rounded-xl border text-[11px] font-bold text-left truncate cursor-pointer ${activeTool === 'shape' && activeShapeId === sh.id ? ui.btnActive : ui.btn}`}>{sh.label}</button>
-                          ))}
+                      <div className={`pt-2.5 border-t space-y-3 ${ui.border}`}>
+                        <div className="space-y-1.5">
+                          <span className={`text-[10px] font-mono font-bold uppercase block ${ui.muted}`}>{catMeta.label} 실전 1클릭 도안</span>
+                          <div className="space-y-1.5">
+                            {(studioProfile.starters || []).filter((st) => st.id !== 'trace' && st.id !== 'shape').map((st) => (
+                              <button
+                                key={st.id}
+                                type="button"
+                                onClick={() => handleLoadStarterPreset(st.id)}
+                                className={`w-full px-3 py-2 rounded-xl border text-left cursor-pointer transition-all ${ui.panel} ${ui.border} hover:border-[var(--craft-accent)]`}
+                              >
+                                <div className="text-[11.5px] font-extrabold" style={{ color: 'var(--craft-accent)' }}>{st.label}</div>
+                                {st.sub && <div className={`text-[10px] mt-0.5 ${ui.muted}`}>{st.sub}</div>}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className={`pt-2.5 border-t space-y-1.5 ${ui.border}`}>
+                          <span className={`text-[10px] font-mono font-bold uppercase block ${ui.muted}`}>순수 벡터 도형</span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {CRAFT_SHAPES.filter((s) => s.groups.includes(workflow)).map((sh) => (
+                              <button key={sh.id} type="button" onClick={() => { setActiveShapeId(sh.id); setActiveTool('shape'); if (viewMode !== '2d') setViewMode('2d'); }} className={`h-8.5 px-2.5 rounded-xl border text-[11px] font-bold text-left truncate cursor-pointer ${activeTool === 'shape' && activeShapeId === sh.id ? ui.btnActive : ui.btn}`}>{sh.label}</button>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     )}
 
                     {leftSubTab === 'material' && (
                       <div className={`pt-2.5 border-t space-y-3 ${ui.border}`}>
-                        <div className="grid grid-cols-2 gap-1">
-                          {Object.values(LINE_ROLE_META).map((rm) => (
-                            <button key={rm.id} type="button" onClick={() => setActiveLineRole(rm.id)} className={`h-7.5 rounded-xl border text-[10.5px] font-bold cursor-pointer ${activeLineRole === rm.id ? ui.btnActive : ui.btn}`}>{rm.label}</button>
-                          ))}
+                        <div className="space-y-1">
+                          <span className={`text-[10px] font-bold block ${ui.muted}`}>{catMeta.label} 선 역할</span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {activeLineRoles.map((rm) => (
+                              <button key={rm.id} type="button" onClick={() => setActiveLineRole(rm.id)} className={`h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${activeLineRole === rm.id ? ui.btnActive : ui.btn}`}>{rm.label}</button>
+                            ))}
+                          </div>
                         </div>
                         <div className={`pt-2.5 border-t space-y-2 ${ui.border}`}>
                           <div className="flex items-center justify-between">
@@ -1996,171 +2193,245 @@ export default function BlossomWorkshop({
               {/* 중앙 캔버스 영역 */}
               {showCanvas && (
                 <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
-                  <div className={`shrink-0 min-h-9 px-2.5 py-1 border-b flex flex-wrap items-center justify-between gap-1.5 ${ui.chrome} ${ui.border}`}>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-7.5 h-7.5 rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`} title="되돌리기"><RotateCcw className="w-3.5 h-3.5" /></button>
-                      <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-7.5 h-7.5 rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`} title="다시실행"><RotateCw className="w-3.5 h-3.5" /></button>
+                  {/* 3단: 상용 캔버스 컨트롤 리본 (단일 행 · 여유 있는 h-8.5 버튼) */}
+                  <div className={`shrink-0 min-h-[44px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb ${ui.chrome} ${ui.border}`}>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-8 h-8 rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`} title="되돌리기"><RotateCcw className="w-3.5 h-3.5" /></button>
+                      <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-8 h-8 rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`} title="다시실행"><RotateCw className="w-3.5 h-3.5" /></button>
                       {layoutClass !== 'mobile' && (
                         <>
-                          <span className={`w-px h-4 mx-0.5 ${isDark ? 'bg-white/10' : 'bg-[#E6DDD3]'}`} />
-                          {['2d', '2.5d', '3d'].map((vm) => (
-                            <button key={vm} type="button" onClick={() => setViewMode(vm)} className={`h-7.5 px-2.5 rounded-lg border text-[12px] font-bold uppercase cursor-pointer ${viewMode === vm ? ui.btnActive : ui.btn}`}>{vm}</button>
-                          ))}
+                          <span className={`w-px h-4.5 mx-0.5 ${isDark ? 'bg-white/10' : 'bg-[#E2D9CE]'}`} />
+                          <div className={`flex items-center p-0.5 rounded-xl border ${ui.panel} ${ui.border}`}>
+                            {['2d', '2.5d', '3d'].map((vm) => (
+                              <button key={vm} type="button" onClick={() => setViewMode(vm)} className={`h-7 px-2.5 rounded-lg text-[11.5px] font-bold uppercase cursor-pointer transition-colors ${viewMode === vm ? ui.btnActive : ui.muted}`}>{vm}</button>
+                            ))}
+                          </div>
                         </>
                       )}
-                      <span className={`w-px h-4 mx-0.5 ${isDark ? 'bg-white/10' : 'bg-[#E6DDD3]'}`} />
-                      {renderStyleOptions.map((rs) => (
-                        <button key={rs.id} type="button" onClick={() => { setRenderStyle(rs.id); if (viewMode !== '2d') setViewMode('2d'); }} className={`h-7.5 px-3 rounded-lg border text-[12px] font-bold whitespace-nowrap cursor-pointer ${renderStyle === rs.id ? ui.btnAccent : ui.btn}`}>{rs.label}</button>
-                      ))}
+                      <span className={`w-px h-4.5 mx-0.5 ${isDark ? 'bg-white/10' : 'bg-[#E2D9CE]'}`} />
+                      <div className="flex items-center gap-1">
+                        {renderStyleOptions.map((rs) => (
+                          <button key={rs.id} type="button" onClick={() => { setRenderStyle(rs.id); if (viewMode !== '2d') setViewMode('2d'); }} className={`h-8 px-3 rounded-xl border text-[12px] font-bold whitespace-nowrap cursor-pointer ${renderStyle === rs.id ? ui.btnAccent : ui.btn}`}>{rs.label}</button>
+                        ))}
+                      </div>
                     </div>
 
                     {layoutClass !== 'mobile' && (
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {viewMode === '2d' ? (
                           <>
-                            <select value={mirrorMode} onChange={(e) => setMirrorMode(e.target.value)} className={`h-7.5 px-2.5 rounded-lg border text-[12px] font-bold outline-none cursor-pointer ${mirrorMode !== 'none' ? ui.btnActive : ui.input}`}>
+                            <select value={mirrorMode} onChange={(e) => setMirrorMode(e.target.value)} className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-bold outline-none cursor-pointer ${mirrorMode !== 'none' ? ui.btnActive : ui.input}`}>
                               {MIRROR_MODES.map((mm) => <option key={mm.id} value={mm.id}>{mm.label}</option>)}
                             </select>
-                            <button type="button" onClick={() => setZoom((z) => Number(Math.max(0.35, z - 0.15).toFixed(2)))} className={`w-7.5 h-7.5 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`}><ZoomOut className="w-3.5 h-3.5" /></button>
-                            <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className={`h-7.5 px-2 rounded-lg border text-[11.5px] font-mono font-bold cursor-pointer ${ui.btn}`}>{Math.round(zoom * 100)}%</button>
-                            <button type="button" onClick={() => setZoom((z) => Number(Math.min(4, z + 0.15).toFixed(2)))} className={`w-7.5 h-7.5 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`}><ZoomIn className="w-3.5 h-3.5" /></button>
+                            <div className={`flex items-center rounded-xl border overflow-hidden ${ui.border}`}>
+                              <button type="button" onClick={() => setZoom((z) => Number(Math.max(0.35, z - 0.15).toFixed(2)))} className={`w-7.5 h-8 flex items-center justify-center cursor-pointer ${ui.btn} border-0 rounded-none`}><ZoomOut className="w-3.5 h-3.5" /></button>
+                              <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} className={`h-8 px-2 text-[11px] font-mono font-bold cursor-pointer ${ui.btn} border-0 border-x ${ui.border} rounded-none`}>{Math.round(zoom * 100)}%</button>
+                              <button type="button" onClick={() => setZoom((z) => Number(Math.min(4, z + 0.15).toFixed(2)))} className={`w-7.5 h-8 flex items-center justify-center cursor-pointer ${ui.btn} border-0 rounded-none`}><ZoomIn className="w-3.5 h-3.5" /></button>
+                            </div>
                           </>
                         ) : (
                           <div className="flex items-center gap-1.5 text-[11.5px]">
-                            <button type="button" onClick={() => setExplodePct(0)} className={`h-7 px-2.5 rounded-lg border font-bold cursor-pointer ${explodePct === 0 ? ui.btnActive : ui.btn}`}>합치기</button>
+                            <button type="button" onClick={() => setExplodePct(0)} className={`h-8 px-2.5 rounded-xl border font-bold cursor-pointer ${explodePct === 0 ? ui.btnActive : ui.btn}`}>합치기</button>
                             <input type="range" min={0} max={100} value={explodePct} onChange={(e) => setExplodePct(Number(e.target.value))} className="w-24" />
-                            <button type="button" onClick={() => setExplodePct(100)} className={`h-7 px-2.5 rounded-lg border font-bold cursor-pointer ${explodePct === 100 ? ui.btnActive : ui.btn}`}>분리</button>
+                            <button type="button" onClick={() => setExplodePct(100)} className={`h-8 px-2.5 rounded-xl border font-bold cursor-pointer ${explodePct === 100 ? ui.btnActive : ui.btn}`}>분리</button>
                           </div>
                         )}
-                        <button type="button" onClick={() => setShowDimensions((v) => !v)} className={`h-7.5 px-2.5 rounded-lg border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer ${showDimensions ? ui.btnActive : ui.btn}`}><Ruler className="w-3.5 h-3.5" /> 치수</button>
-                        <button type="button" onClick={() => setShowPartNumbers((v) => !v)} className={`h-7.5 px-2.5 rounded-lg border text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer ${showPartNumbers ? ui.btnActive : ui.btn}`}><Hash className="w-3.5 h-3.5" /> 번호</button>
-                        <button type="button" onClick={() => commitProject({ boardGrid: !activeProject?.boardGrid }, false)} className={`w-7.5 h-7.5 rounded-lg border flex items-center justify-center cursor-pointer ${activeProject?.boardGrid !== false ? ui.btnActive : ui.btn}`}><Grid className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => setShowDimensions((v) => !v)} className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${showDimensions ? ui.btnActive : ui.btn}`}><Ruler className="w-3.5 h-3.5" /> 치수</button>
+                        <button type="button" onClick={() => setShowPartNumbers((v) => !v)} className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${showPartNumbers ? ui.btnActive : ui.btn}`}><Hash className="w-3.5 h-3.5" /> 번호</button>
+                        <button type="button" onClick={() => commitProject({ boardGrid: !activeProject?.boardGrid }, false)} className={`w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${activeProject?.boardGrid !== false ? ui.btnActive : ui.btn}`} title="모눈 격자"><Grid className="w-3.5 h-3.5" /></button>
                       </div>
                     )}
                   </div>
 
-                  {activeTool === 'node_edit' && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[10.5px] ${ui.panel} ${ui.border}`}>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {[
-                          { id: 'move', l: '점·핸들 이동' },
-                          { id: 'add', l: '점 추가 (+ 선 클릭)' },
-                          { id: 'delete', l: '점 삭제 (- 점 클릭)' },
-                          { id: 'smooth', l: '각 ↔ 부드러운 곡선' }
-                        ].map((na) => (
-                          <button key={na.id} type="button" onClick={() => setNodeEditAction(na.id)} className={`h-6.5 px-2.5 rounded-full border text-[10.5px] font-bold cursor-pointer ${nodeEditAction === na.id ? ui.btnActive : ui.btn}`}>{na.l}</button>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {selectedEl && selectedEl.type !== 'path' && ['shape', 'line', 'curve', 'freehand'].includes(selectedEl.type) && (
-                          <button type="button" onClick={() => handleConvertSelectedToPath(selectedEl.id)} className={`h-6.5 px-2.5 rounded-full text-[10.5px] font-bold cursor-pointer ${ui.btnAccent}`}>선택 도형 → 베지어 점 변환</button>
-                        )}
-                        {selectedEl?.type === 'path' && (
-                          <button type="button" onClick={() => handleUpdateElement(selectedEl.id, { closed: !selectedEl.closed }, true)} className={`h-6.5 px-2.5 rounded-full border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>
-                            {selectedEl.closed ? '패스 열기' : '패스 닫기'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {['line', 'curve', 'pen'].includes(activeTool) && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[10.5px] ${ui.panel} ${ui.border}`}>
-                      <div className="flex items-center gap-1.5">
-                        <span className={`font-bold ${ui.muted}`}>선 스타일:</span>
-                        {[{ id: 'solid', l: '실선 ───' }, { id: 'dashed', l: '파선 - - -' }, { id: 'dotted', l: '점선 ···' }].map((sd) => (
-                          <button key={sd.id} type="button" onClick={() => setActiveStrokeDash(sd.id)} className={`h-6.5 px-2.5 rounded-full border text-[10.5px] font-bold cursor-pointer ${activeStrokeDash === sd.id ? ui.btnActive : ui.btn}`}>{sd.l}</button>
-                        ))}
-                      </div>
-                      <span className={`text-[10px] font-mono ${ui.muted}`}>Shift 드래그: 15° 직교 스냅 · 실시간 길이/각도 표시</span>
-                    </div>
-                  )}
-
-                  {activeTool === 'sketch' && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${ui.panel} ${ui.border}`}>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {SKETCH_BRUSHES.map((br) => (
-                          <button key={br.id} type="button" onClick={() => { setActiveBrush(br.id); setActiveStrokeWidth(br.defaultWidth); setActiveOpacity(br.opacity); }} className={`h-7 px-3 rounded-full border text-[11.5px] font-bold cursor-pointer ${activeBrush === br.id ? ui.btnActive : ui.btn}`}>{br.label}</button>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <div className="flex items-center gap-1">
-                          <span className={`font-bold text-[11px] ${ui.muted}`}>손떨림 보정</span>
+                  {/* 4단: 도구·공방별 스마트 컨텍스트 리본 (한 줄로 깔끔하게 전환) */}
+                  {viewMode === '2d' && layoutClass !== 'mobile' && (
+                    selectedElIds.length > 1 ? (
+                      <div className={`shrink-0 min-h-[42px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11.5px] ${ui.panel} ${ui.border}`}>
+                        <span className="font-extrabold shrink-0" style={{ color: 'var(--craft-accent)' }}>다중 선택 {selectedElIds.length}개</span>
+                        <div className="flex items-center gap-1 shrink-0">
                           {[
-                            { v: 0, l: '꺼짐' },
-                            { v: 35, l: '약' },
-                            { v: 65, l: '중' },
-                            { v: 90, l: '강' }
-                          ].map((sp) => (
-                            <button key={sp.v} type="button" onClick={() => setBrushStabilizer(sp.v)} className={`h-6 px-2 rounded-full border text-[10.5px] font-bold cursor-pointer ${Math.abs(brushStabilizer - sp.v) <= 10 ? ui.btnActive : ui.btn}`}>{sp.l}</button>
+                            { m: 'left', l: '좌정렬' }, { m: 'centerH', l: '수평중앙' }, { m: 'right', l: '우정렬' },
+                            { m: 'top', l: '상정렬' }, { m: 'centerV', l: '수직중앙' }, { m: 'bottom', l: '하정렬' },
+                            ...(selectedElIds.length >= 3 ? [{ m: 'distH', l: '가로균등' }, { m: 'distV', l: '세로균등' }] : [])
+                          ].map((al) => (
+                            <button key={al.m} type="button" onClick={() => handleIllustratorAlign(al.m)} className={`h-7.5 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>{al.l}</button>
                           ))}
-                          <input type="range" min={0} max={100} value={brushStabilizer} onChange={(e) => setBrushStabilizer(Number(e.target.value))} className="w-20 ml-1" />
-                          <span className="font-mono text-[11px] font-bold w-9 text-right">{brushStabilizer}%</span>
+                          <span className={`w-px h-4 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-[#D8CDC2]'}`} />
+                          <button type="button" onClick={() => handleRunPathfinder('subtract')} className={`h-7.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnAccent}`}>빼기(구멍)</button>
+                          <button type="button" onClick={() => handleRunPathfinder('unite')} className={`h-7.5 px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>합치기</button>
+                          <button type="button" onClick={() => handleApplyColorToSelectedMulti(activeColor)} className={`h-7.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>색상 통일</button>
+                          <button type="button" onClick={handleDeleteSelectedMulti} className="h-7.5 px-3 rounded-lg bg-[#B5525C] text-white text-[11px] font-bold cursor-pointer">삭제</button>
+                          <button type="button" onClick={() => setSelectedElIds([])} className={`h-7.5 px-2.5 rounded-lg border text-[11px] cursor-pointer ${ui.btn}`}>해제</button>
                         </div>
-                        <label className={`h-7 px-2.5 rounded-full border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${autoVectorPath ? ui.btnAccent : ui.btn}`} title="그리자마자 일러스트 베지어 앵커 패스로 자동 변환">
-                          <input type="checkbox" checked={autoVectorPath} onChange={(e) => setAutoVectorPath(e.target.checked)} className="accent-[#C47B6A]" />
-                          <span>자동 베지어 패스</span>
-                        </label>
                       </div>
-                    </div>
+                    ) : activeTool === 'node_edit' ? (
+                      <div className={`shrink-0 min-h-[42px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.panel} ${ui.border}`}>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {[
+                            { id: 'move', l: '점·핸들 이동' },
+                            { id: 'add', l: '점 추가 (+ 선 클릭)' },
+                            { id: 'delete', l: '점 삭제 (- 점 클릭)' },
+                            { id: 'smooth', l: '각 ↔ 부드러운 곡선' }
+                          ].map((na) => (
+                            <button key={na.id} type="button" onClick={() => setNodeEditAction(na.id)} className={`h-7.5 px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${nodeEditAction === na.id ? ui.btnActive : ui.btn}`}>{na.l}</button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {selectedEl && selectedEl.type !== 'path' && ['shape', 'line', 'curve', 'freehand'].includes(selectedEl.type) && (
+                            <button type="button" onClick={() => handleConvertSelectedToPath(selectedEl.id)} className={`h-7.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnAccent}`}>선택 도형 → 베지어 변환</button>
+                          )}
+                          {selectedEl?.type === 'path' && (
+                            <button type="button" onClick={() => handleUpdateElement(selectedEl.id, { closed: !selectedEl.closed }, true)} className={`h-7.5 px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
+                              {selectedEl.closed ? '패스 열기' : '패스 닫기'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : ['line', 'curve', 'pen'].includes(activeTool) ? (
+                      <div className={`shrink-0 min-h-[42px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.panel} ${ui.border}`}>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`font-bold ${ui.muted}`}>{studioProfile.strokeLabel} 스타일</span>
+                          {[{ id: 'solid', l: '실선 ───' }, { id: 'dashed', l: '파선 - - -' }, { id: 'dotted', l: '점선 ···' }].map((sd) => (
+                            <button key={sd.id} type="button" onClick={() => setActiveStrokeDash(sd.id)} className={`h-7.5 px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${activeStrokeDash === sd.id ? ui.btnActive : ui.btn}`}>{sd.l}</button>
+                          ))}
+                        </div>
+                        <span className={`text-[10.5px] font-mono shrink-0 ${ui.muted}`}>Shift 드래그: 15° 직교 스냅 · 실시간 길이/각도 표시</span>
+                      </div>
+                    ) : activeTool === 'sketch' ? (
+                      <div className={`shrink-0 min-h-[42px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11.5px] ${ui.panel} ${ui.border}`}>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {activeBrushes.map((br) => (
+                            <button key={br.id} type="button" title={br.desc} onClick={() => { setActiveBrush(br.id); setActiveStrokeWidth(br.defaultWidth); setActiveOpacity(br.opacity); }} className={`h-7.5 px-3 rounded-lg border text-[11.5px] font-bold whitespace-nowrap cursor-pointer ${activeBrush === br.id ? ui.btnActive : ui.btn}`}>{br.label}</button>
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-1">
+                            <span className={`font-bold text-[11px] ${ui.muted}`}>보정</span>
+                            {[{ v: 0, l: 'OFF' }, { v: 35, l: '약' }, { v: 65, l: '중' }, { v: 90, l: '강' }].map((sp) => (
+                              <button key={sp.v} type="button" onClick={() => setBrushStabilizer(sp.v)} className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold cursor-pointer ${Math.abs(brushStabilizer - sp.v) <= 10 ? ui.btnActive : ui.btn}`}>{sp.l}</button>
+                            ))}
+                            <span className="font-mono text-[11px] font-bold w-8 text-right">{brushStabilizer}%</span>
+                          </div>
+                          <span className={`w-px h-4 ${isDark ? 'bg-white/10' : 'bg-[#D8CDC2]'}`} />
+                          <label className={`h-7.5 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${autoVectorPath ? ui.btnAccent : ui.btn}`} title="그리자마자 베지어 앵커 패스로 자동 변환">
+                            <input type="checkbox" checked={autoVectorPath} onChange={(e) => setAutoVectorPath(e.target.checked)} />
+                            <span>베지어</span>
+                          </label>
+                          <label className={`h-7.5 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${quickShapeEnabled ? ui.btnActive : ui.btn}`} title="끝에서 0.45초 멈추면 완벽한 직선·정원 자동 보정">
+                            <input type="checkbox" checked={quickShapeEnabled} onChange={(e) => setQuickShapeEnabled(e.target.checked)} />
+                            <span>직선·원</span>
+                          </label>
+                          <label className={`h-7.5 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${penOnlyDraw ? ui.btnActive : ui.btn}`} title="아이패드 애플펜슬 전용 모드">
+                            <input type="checkbox" checked={penOnlyDraw} onChange={(e) => setPenOnlyDraw(e.target.checked)} />
+                            <span>펜전용</span>
+                          </label>
+                        </div>
+                      </div>
+                    ) : null
                   )}
 
-                  {selectedElIds.length > 1 && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11.5px] ${isDark ? 'bg-[#261F1C] border-[#C47B6A]/35' : 'bg-[#FAF2EE] border-[#C47B6A]/25'}`}>
-                      <span className="font-bold text-[#B26A59] dark:text-[#E0A494]">다중 선택 {selectedElIds.length}개</span>
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {[
-                          { m: 'left', l: '좌정렬' }, { m: 'centerH', l: '수평중앙' }, { m: 'right', l: '우정렬' },
-                          { m: 'top', l: '상정렬' }, { m: 'centerV', l: '수직중앙' }, { m: 'bottom', l: '하정렬' },
-                          ...(selectedElIds.length >= 3 ? [{ m: 'distH', l: '가로균등' }, { m: 'distV', l: '세로균등' }] : [])
-                        ].map((al) => (
-                          <button key={al.m} type="button" onClick={() => handleIllustratorAlign(al.m)} className={`h-6.5 px-2 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>{al.l}</button>
-                        ))}
-                        <span className={`w-px h-3.5 mx-0.5 ${isDark ? 'bg-white/15' : 'bg-[#D8CDC2]'}`} />
-                        <button type="button" onClick={() => handleRunPathfinder('subtract')} className={`h-6.5 px-2.5 rounded-full text-[11px] font-bold cursor-pointer ${ui.btnAccent}`}>빼기(구멍)</button>
-                        <button type="button" onClick={() => handleRunPathfinder('unite')} className={`h-6.5 px-2.5 rounded-full border text-[11px] font-bold cursor-pointer ${ui.btn}`}>합치기</button>
-                        <button type="button" onClick={() => handleApplyColorToSelectedMulti(activeColor)} className={`h-6.5 px-2.5 rounded-full text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>색상 통일</button>
-                        <button type="button" onClick={handleDeleteSelectedMulti} className="h-6.5 px-2.5 rounded-full bg-[#B5525C] text-white text-[11px] font-bold cursor-pointer">삭제</button>
-                        <button type="button" onClick={() => setSelectedElIds([])} className={`h-6.5 px-2 rounded-full border text-[11px] cursor-pointer ${ui.btn}`}>해제</button>
+                  {/* 품목별 전용 제조 파라미터 라이브 워크벤치 바 (각 재료마다 완전 차별화된 컨트롤!) */}
+                  {viewMode === '2d' && (
+                    activeCategory === 'glass_art' ? (
+                      <div className={`shrink-0 min-h-[40px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.chrome} ${ui.border}`}>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-extrabold" style={{ color: 'var(--craft-accent)' }}>납선 규격</span>
+                          {[2.0, 3.0, 4.5, 6.0].map((mm) => (
+                            <button key={mm} type="button" onClick={() => { commitProject({ craftMeta: { ...cm, leadlineMm: mm } }, false); setActiveStrokeWidth(mm); }} className={`h-7 px-2.5 rounded-lg border font-mono text-[11px] font-bold cursor-pointer ${(Number(cm.leadlineMm) || 3) === mm ? ui.btnActive : ui.btn}`}>{mm}mm</button>
+                          ))}
+                          <span className={`font-mono text-[11px] ml-1 ${ui.muted}`}>예상 납선 <b className="text-[#1E6B60] dark:text-[#6EE7B7]">{materialSummary.leadlineCm}cm</b></span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {[{ id: 'window', l: '창가 자연광' }, { id: 'wood', l: '우드 테이블' }, { id: 'gallery', l: '다크 갤러리' }].map((env) => (
+                            <button key={env.id} type="button" onClick={() => { commitProject({ craftMeta: { ...cm, glassEnv: env.id } }, false); setRenderStyle('realistic'); }} className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold cursor-pointer ${(cm.glassEnv || 'window') === env.id && renderStyle === 'realistic' ? ui.btnActive : ui.btn}`}>{env.l}</button>
+                          ))}
+                          <label className="hidden xl:flex items-center gap-1.5 font-mono text-[10.5px]"><span className={ui.muted}>빛 {cm.lightAngle ?? 32}°</span><input type="range" min={0} max={360} value={cm.lightAngle ?? 32} onChange={(e) => commitProject({ craftMeta: { ...cm, lightAngle: Number(e.target.value) } }, false)} className="w-16" /></label>
+                        </div>
                       </div>
-                    </div>
+                    ) : workflow === 'topper' ? (
+                      <div className={`shrink-0 min-h-[40px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.chrome} ${ui.border}`}>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-extrabold" style={{ color: 'var(--craft-accent)' }}>
+                            {activeCategory === 'birthday_topper' ? '생일토퍼 · 케이크 1~2호' : activeCategory === 'anniversary_topper' ? '기념일 · 펄·벨럼' : '페이퍼크래프트'}
+                          </span>
+                          <label className="inline-flex items-center gap-1 text-[11px]">
+                            <span className={ui.muted}>폼단차</span>
+                            <select value={cm.foamTapeMm || 1.5} onChange={(e) => commitProject({ craftMeta: { ...cm, foamTapeMm: Number(e.target.value) } }, false)} className={`h-7 px-1.5 rounded-lg border font-mono text-[11px] font-bold outline-none ${ui.input}`}>
+                              {[1.0, 1.5, 2.0, 3.0].map((v) => <option key={v} value={v}>{v}mm</option>)}
+                            </select>
+                          </label>
+                          <label className="inline-flex items-center gap-1 text-[11px]">
+                            <span className={ui.muted}>막대</span>
+                            <select value={cm.stickLengthMm || 120} onChange={(e) => commitProject({ craftMeta: { ...cm, stickLengthMm: Number(e.target.value) } }, false)} className={`h-7 px-1.5 rounded-lg border font-mono text-[11px] font-bold outline-none ${ui.input}`}>
+                              {[100, 120, 150, 180].map((v) => <option key={v} value={v}>{v}mm</option>)}
+                            </select>
+                          </label>
+                          <span className={`hidden xl:inline font-mono text-[10.5px] ${ui.muted}`}>실측 {materialSummary.artW}×{materialSummary.artH}mm</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button type="button" onClick={handleCreateTripleTopperOffset} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>+ 1·2·3차 받침</button>
+                          <button type="button" onClick={handleAttachTopperStick} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>+ 막대 부착</button>
+                          {activeCategory === 'birthday_topper' && (
+                            <button type="button" onClick={() => handleCraftSpecificAction('add_crown_accent')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>+ 왕관 장식</button>
+                          )}
+                          {activeCategory === 'anniversary_topper' && (
+                            <button type="button" onClick={() => handleCraftSpecificAction('add_leaf_accent')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>+ 보태니컬 잎</button>
+                          )}
+                        </div>
+                      </div>
+                    ) : workflow === 'shrinkles' ? (
+                      <div className={`shrink-0 min-h-[40px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.chrome} ${ui.border}`}>
+                        <div className="flex items-center gap-2 font-mono text-[11px] shrink-0">
+                          <span className="font-sans font-extrabold" style={{ color: 'var(--craft-accent)' }}>열수축 시뮬레이터</span>
+                          <span className="font-bold">원판 {materialSummary.artW}×{materialSummary.artH}mm → 완성 {materialSummary.artPostW}×{materialSummary.artPostH}mm</span>
+                          {materialSummary.punchWarnings.length > 0 && <span className="px-2 py-0.5 rounded-md bg-[#BE123C] text-white font-sans font-bold text-[10px]">{materialSummary.punchWarnings[0]}</span>}
+                        </div>
+                        <div className="flex items-center gap-2 text-[11px] shrink-0">
+                          <div className="flex items-center gap-1">
+                            <span className={ui.muted}>타공</span>
+                            {[4, 6, 8].map((pm) => (
+                              <button key={pm} type="button" onClick={() => commitProject({ craftMeta: { ...cm, punchMm: pm } }, false)} className={`h-7 px-2 rounded-lg border font-mono text-[10.5px] font-bold cursor-pointer ${(cm.punchMm || 6) === pm ? ui.btnActive : ui.btn}`}>Ø{pm}</button>
+                            ))}
+                          </div>
+                          <button type="button" onClick={() => handleCraftSpecificAction('add_punch_hole')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>+ 타공 배치</button>
+                          <label className="hidden xl:flex items-center gap-1.5 font-mono"><span className={ui.muted}>수축 {cm.shrinkPct || 42}%</span><input type="range" min={35} max={50} value={cm.shrinkPct || 42} onChange={(e) => commitProject({ craftMeta: { ...cm, shrinkPct: Number(e.target.value) } }, false)} className="w-16" /></label>
+                          <label className="inline-flex items-center gap-1 font-bold cursor-pointer"><input type="checkbox" checked={cm.uvResin !== false} onChange={(e) => commitProject({ craftMeta: { ...cm, uvResin: e.target.checked } }, false)} /><span>UV레진</span></label>
+                        </div>
+                      </div>
+                    ) : activeCategory === 'jesmonite' ? (
+                      <div className={`shrink-0 min-h-[40px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.chrome} ${ui.border}`}>
+                        <div className="flex items-center gap-2.5 font-mono text-[11px] shrink-0">
+                          <span className="font-sans font-extrabold" style={{ color: 'var(--craft-accent)' }}>AC100 (2.5:1)</span>
+                          <span>파우더 <b>{acBaseG}g</b> : 리퀴드 <b>{acLiquidG}g</b></span>
+                          <span className={ui.muted}>안료 {pigmentMaxG}g · 칩 {chipG}g</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <label className="inline-flex items-center gap-1 text-[11px]">
+                            <span className={ui.muted}>벽</span>
+                            <input type="number" min={5} max={25} value={cm.wallMm || 9} onChange={(e) => commitProject({ craftMeta: { ...cm, wallMm: Number(e.target.value) } }, false)} className={`w-12 h-7 px-1.5 rounded-lg border font-mono text-center outline-none ${ui.input}`} />
+                            <span className={ui.muted}>mm</span>
+                          </label>
+                          <button type="button" onClick={() => handleCraftSpecificAction('inner_wall_9')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>+ 내벽 오프셋</button>
+                          <button type="button" onClick={() => handleCraftSpecificAction('terrazzo_scatter')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>+ 테라조 칩</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className={`shrink-0 min-h-[40px] px-3 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.chrome} ${ui.border}`}>
+                        <div className="flex items-center gap-2.5 font-mono text-[11px] shrink-0">
+                          <span className="font-sans font-extrabold" style={{ color: 'var(--craft-accent)' }}>발포세라믹 (100:38)</span>
+                          <span>파우더 <b>{ceramicPowderG}g</b> : 물 <b>{ceramicWaterG}g</b></span>
+                          <span className={ui.muted}>팽창 +{foamExpandPct}% · 몰드 최대 {ceramicFillLimitPct}% 충전</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <label className="hidden xl:flex items-center gap-1.5 font-mono text-[10.5px]"><span className={ui.muted}>팽창</span><input type="range" min={10} max={30} value={foamExpandPct} onChange={(e) => commitProject({ craftMeta: { ...cm, foamExpandPct: Number(e.target.value) } }, false)} className="w-16" /></label>
+                          <button type="button" onClick={() => handleCraftSpecificAction('inner_wall_8')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>+ 안전 내벽 8mm</button>
+                          <button type="button" onClick={() => handleCraftSpecificAction('ceramic_carve_dots')} className={`h-7 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer ${ui.btnActive}`}>+ 부조 음각선</button>
+                        </div>
+                      </div>
+                    )
                   )}
 
-                  {workflow === 'glass' && renderStyle === 'realistic' && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[10.5px] ${ui.panel} ${ui.border}`}>
-                      <div className="flex items-center gap-1">
-                        {[{ id: 'window', l: '창가 자연광' }, { id: 'wood', l: '우드 테이블' }, { id: 'gallery', l: '다크 갤러리' }].map((env) => (
-                          <button key={env.id} type="button" onClick={() => commitProject({ craftMeta: { ...cm, glassEnv: env.id } }, false)} className={`h-6.5 px-2.5 rounded-full border text-[10px] font-bold cursor-pointer ${(cm.glassEnv || 'window') === env.id ? ui.btnActive : ui.btn}`}>{env.l}</button>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-3 font-mono text-[10px]">
-                        <label className="flex items-center gap-1.5"><span className={ui.muted}>빛 각도 {cm.lightAngle ?? 32}°</span><input type="range" min={0} max={360} value={cm.lightAngle ?? 32} onChange={(e) => commitProject({ craftMeta: { ...cm, lightAngle: Number(e.target.value) } }, false)} className="w-20 accent-[#C47B6A]" /></label>
-                        <label className="flex items-center gap-1.5"><span className={ui.muted}>반짝임 {cm.lightIntensity ?? 82}%</span><input type="range" min={20} max={100} value={cm.lightIntensity ?? 82} onChange={(e) => commitProject({ craftMeta: { ...cm, lightIntensity: Number(e.target.value) } }, false)} className="w-20 accent-[#C47B6A]" /></label>
-                      </div>
-                    </div>
-                  )}
-
-                  {workflow === 'shrinkles' && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[10.5px] ${ui.panel} ${ui.border}`}>
-                      <div className="flex items-center gap-2 font-mono text-[10px]">
-                        <span className="font-bold">원판 {materialSummary.artW}×{materialSummary.artH}mm → 구운 후 {materialSummary.artPostW}×{materialSummary.artPostH}mm</span>
-                        {materialSummary.punchWarnings.length > 0 && <span className="px-2 py-0.5 rounded-full bg-[#BE123C] text-white font-sans font-bold text-[10px]">{materialSummary.punchWarnings[0]}</span>}
-                      </div>
-                      <div className="flex items-center gap-3 text-[10px]">
-                        <label className="flex items-center gap-1.5 font-mono"><span className={ui.muted}>수축률 {cm.shrinkPct || 42}%</span><input type="range" min={35} max={50} value={cm.shrinkPct || 42} onChange={(e) => commitProject({ craftMeta: { ...cm, shrinkPct: Number(e.target.value) } }, false)} className="w-20 accent-[#C47B6A]" /></label>
-                        <label className="inline-flex items-center gap-1 font-bold cursor-pointer"><input type="checkbox" checked={cm.uvResin !== false} onChange={(e) => commitProject({ craftMeta: { ...cm, uvResin: e.target.checked } }, false)} className="accent-[#C47B6A]" /><span>UV 레진</span></label>
-                      </div>
-                    </div>
-                  )}
-
-                  {easyMode && viewMode === '2d' && (
-                    <div className={`shrink-0 px-3 py-1 border-b text-[11px] font-medium flex items-center gap-2 truncate ${isDark ? 'bg-[#241E1B] text-[#E7B9AB] border-white/[0.06]' : 'bg-[#FAF2EE] text-[#8E4F40] border-[#C47B6A]/[0.10]'}`}>
-                      <Sparkles className="w-3 h-3 shrink-0" />
-                      <span className="truncate">{TOOL_GUIDES[activeTool] || TOOL_GUIDES.select}</span>
-                    </div>
-                  )}
-
-                  <div className="flex-1 min-h-0 overflow-hidden">
+                  <div className="flex-1 min-h-0 overflow-hidden relative">
                     <BlossomBlueprintCanvas
                       steps={steps} activeStepIdx={safeStepIdx} workflow={workflow}
                       viewMode={viewMode} renderStyle={renderStyle}
@@ -2172,7 +2443,7 @@ export default function BlossomWorkshop({
                       zoom={zoom} pan={pan} onZoomChange={setZoom} onPanChange={setPan}
                       underlayImage={activeProject?.underlayImage || ''} underlayOpacity={activeProject?.underlayOpacity ?? 0.35}
                       activeTool={activeTool} nodeEditAction={nodeEditAction} activeStrokeDash={activeStrokeDash} activeShapeId={activeShapeId}
-                      activeBrush={activeBrush} brushStabilizer={brushStabilizer} autoVectorPath={autoVectorPath} mirrorMode={mirrorMode}
+                      activeBrush={activeBrush} brushStabilizer={brushStabilizer} autoVectorPath={autoVectorPath} quickShapeEnabled={quickShapeEnabled} penOnlyDraw={penOnlyDraw} mirrorMode={mirrorMode}
                       activeMaterial={activeMaterial} activeLineRole={activeLineRole}
                       activeColor={activeColor} activeGradient={activeGradient}
                       activeStrokeColor={activeStrokeColor} activeStrokeWidth={activeStrokeWidth} activeOpacity={activeOpacity}
@@ -2186,49 +2457,35 @@ export default function BlossomWorkshop({
                         if (el.material) setActiveMaterial(el.material);
                         setActiveTool('bucket'); notify(`색상 추출됨(${c || ''}) → 페인트 통으로 칠하세요.`);
                       }}
-                      onQuickStartAction={(act) => {
-                        if (act === 'sketch') { setActiveTool('sketch'); setLeftSubTab('color'); }
-                        else if (act === 'shape') { setActiveTool('shape'); setLeftSubTab('shapes'); setLeftDrawerOpen(true); }
-                        else if (act === 'trace') { traceUploadInputRef.current?.click(); }
-                      }}
+                      onQuickStartAction={handleLoadStarterPreset}
                       animTriggerKey={animTriggerKey} svgExportRef={svgExportRef} logoDataUrl={logoDataUrl}
                       orbitTilt={orbitTilt} orbitYaw={orbitYaw} onOrbitChange={(t, y) => { setOrbitTilt(t); setOrbitYaw(y); }}
-                      isDark={isDark} craftMeta={cm}
+                      isDark={isDark} craftMeta={cm} studioProfile={studioProfile}
                     />
+                    {easyMode && viewMode === '2d' && layoutClass !== 'mobile' && (
+                      <div className={`pointer-events-none absolute bottom-3 left-3 max-w-[78%] px-3 py-1.5 rounded-full border text-[11px] font-semibold flex items-center gap-1.5 shadow-sm backdrop-blur-md truncate ${isDark ? 'bg-[#1C1917]/88 text-[#F4EFEA] border-white/10' : 'bg-white/90 text-[#3F3732] border-[#E2D9CE]'}`}>
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--craft-accent)' }} />
+                        <span className="truncate">{TOOL_GUIDES[activeTool] || TOOL_GUIDES.select}</span>
+                      </div>
+                    )}
                   </div>
 
-                  {layoutClass === 'mobile' && (
-                    <div className={`shrink-0 border-t px-2.5 py-1.5 flex items-center justify-between gap-1.5 overflow-x-auto no-sb ${ui.panel} ${ui.border}`}>
-                      <div className="flex items-center gap-1 shrink-0">
-                        {[
-                          { id: 'select', l: '선택', ic: MousePointer2 },
-                          { id: 'sketch', l: '그리기', ic: Brush },
-                          { id: 'pen', l: '베지어', ic: PenTool },
-                          { id: 'shape', l: '도형', ic: Shapes },
-                          { id: 'text', l: '글자', ic: Type },
-                          { id: 'eraser', l: '지우개', ic: Eraser }
-                        ].map((mt) => {
-                          const IC = mt.ic;
-                          return (
-                            <button key={mt.id} type="button" onClick={() => { setActiveTool(mt.id); setViewMode('2d'); }} className={`h-8 px-2.5 rounded-xl border text-[11.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${activeTool === mt.id ? ui.btnActive : ui.btn}`}>
-                              <IC className="w-3.5 h-3.5" /> <span>{mt.l}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <button type="button" onClick={() => setPrintModalOpen(true)} className={`h-8 px-2.5 rounded-xl text-[11.5px] font-bold shrink-0 cursor-pointer ${ui.btnAccent}`}>PDF</button>
-                    </div>
-                  )}
-                  <div className={`${layoutClass === 'mobile' ? 'hidden' : 'flex'} shrink-0 border-t px-2.5 py-1.5 items-center gap-1.5 overflow-x-auto no-sb ${ui.chrome} ${ui.border}`}>
+
+                  <div className={`${layoutClass === 'mobile' ? 'hidden' : 'flex'} shrink-0 border-t px-3 py-2 items-center gap-2 overflow-x-auto no-sb ${ui.chrome} ${ui.border}`}>
                     {steps.map((st, idx) => {
                       const isCur = idx === safeStepIdx;
                       return (
-                        <div key={st.id} onClick={() => { setIsAutoPlaying(false); setActiveStepIdx(idx); setSelectedElIds([]); setAnimTriggerKey((k) => k + 1); }} className={`group shrink-0 w-36 px-2.5 py-1.5 rounded-xl border cursor-pointer transition-all ${isCur ? 'border-[#C47B6A] bg-[#C47B6A]/10' : `${ui.panel} ${ui.border} opacity-65 hover:opacity-100`}`}>
+                        <div
+                          key={st.id}
+                          onClick={() => { setIsAutoPlaying(false); setActiveStepIdx(idx); setSelectedElIds([]); setAnimTriggerKey((k) => k + 1); }}
+                          style={isCur ? { borderColor: 'var(--craft-accent)', backgroundColor: 'var(--craft-soft)' } : undefined}
+                          className={`group shrink-0 w-40 px-3 py-1.5 rounded-xl border cursor-pointer transition-all ${isCur ? '' : `${ui.panel} ${ui.border} opacity-70 hover:opacity-100`}`}
+                        >
                           <div className="flex items-center justify-between text-[9.5px] font-mono">
-                            <span className={`font-extrabold ${isCur ? 'text-[#C47B6A] dark:text-[#E0A494]' : ui.muted}`}>L{String(idx + 1).padStart(2, '0')} · {st.thicknessMm || 2}mm</span>
+                            <span className="font-extrabold" style={isCur ? { color: 'var(--craft-accent)' } : undefined}>L{String(idx + 1).padStart(2, '0')} · {st.thicknessMm || 2}mm</span>
                             <div className="flex items-center gap-1">{Boolean(st.videoBlobKey || st.videoUrl) && <Film className="w-2.5 h-2.5 text-[#7A9480] dark:text-[#B6CAB9]" />}<span className={ui.muted}>{(st.elements || []).length}</span></div>
                           </div>
-                          <div className="text-[11px] font-bold truncate mt-0.5">{st.title?.replace(/^\d+\s*·?\s*/, '') || `레이어 ${idx + 1}`}</div>
+                          <div className="text-[11px] font-bold truncate mt-0.5">{st.title?.replace(/^\d+\s*·?\s*/, '') || `${studioProfile.layerUnitLabel} ${idx + 1}`}</div>
                           <div className="hidden group-hover:flex items-center justify-end gap-0.5 mt-0.5" onClick={(e) => e.stopPropagation()}>
                             <button type="button" onClick={() => handleMoveStep(idx, -1)} className="p-0.5 rounded hover:bg-black/10 cursor-pointer"><ChevronLeft className="w-3 h-3" /></button>
                             <button type="button" onClick={() => handleMoveStep(idx, 1)} className="p-0.5 rounded hover:bg-black/10 cursor-pointer"><ChevronRight className="w-3 h-3" /></button>
@@ -2238,11 +2495,11 @@ export default function BlossomWorkshop({
                         </div>
                       );
                     })}
-                    <button type="button" onClick={handleAddStep} className={`shrink-0 h-[48px] px-3 rounded-xl border border-dashed text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><Plus className="w-3.5 h-3.5" /> 층 추가</button>
+                    <button type="button" onClick={handleAddStep} className={`shrink-0 h-[48px] px-3 rounded-xl border border-dashed text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><Plus className="w-3.5 h-3.5" /> {studioProfile.addLayerLabel}</button>
                     <button type="button" onClick={() => setFocusCurrentOnly((v) => !v)} className={`shrink-0 h-[48px] px-2.5 rounded-xl border text-[10px] font-bold cursor-pointer ${focusCurrentOnly ? ui.btnAccent : ui.btn}`}>현재층<br />강조</button>
-                    <div className={`shrink-0 pl-2 ml-1 border-l flex items-center gap-1 ${ui.border}`}>
-                      {Object.values(LINE_ROLE_META).map((rm) => (
-                        <button key={rm.id} type="button" onClick={() => setVisibleLineRoles((prev) => ({ ...prev, [rm.id]: !prev[rm.id] }))} className={`h-7 px-2 rounded-lg border text-[9.5px] font-bold cursor-pointer ${visibleLineRoles[rm.id] ? ui.btnActive : `${ui.btn} opacity-40`}`}>{rm.label}</button>
+                    <div className={`shrink-0 pl-2.5 ml-1 border-l flex items-center gap-1.5 ${ui.border}`}>
+                      {activeLineRoles.map((rm) => (
+                        <button key={rm.id} type="button" onClick={() => setVisibleLineRoles((prev) => ({ ...prev, [rm.id]: !prev[rm.id] }))} className={`h-7.5 px-2.5 rounded-lg border text-[10.5px] font-bold cursor-pointer ${visibleLineRoles[rm.id] ? ui.btnActive : `${ui.btn} opacity-40`}`}>{rm.label}</button>
                       ))}
                     </div>
                   </div>
@@ -2302,8 +2559,8 @@ export default function BlossomWorkshop({
                   ) : (
                   <>
                   <div className={`shrink-0 h-10 px-1.5 border-b grid grid-cols-4 gap-1 items-center ${ui.border}`}>
-                    {[{ id: 'props', label: '속성' }, { id: 'bom', label: '치수·원가' }, { id: 'guide', label: '설명·영상' }, { id: 'files', label: '저장·호환' }].map((tb) => (
-                      <button key={tb.id} type="button" onClick={() => setRightSubTab(tb.id)} className={`h-7.5 rounded-xl text-[11.5px] font-bold cursor-pointer ${rightSubTab === tb.id ? ui.btnActive : ui.muted}`}>{tb.label}</button>
+                    {[{ id: 'props', label: '속성' }, { id: 'bom', label: studioProfile.bomTabLabel || '치수·원가' }, { id: 'guide', label: '제작·SNS' }, { id: 'files', label: '저장·호환' }].map((tb) => (
+                      <button key={tb.id} type="button" onClick={() => setRightSubTab(tb.id)} className={`h-8 rounded-xl text-[11px] font-bold cursor-pointer truncate px-1 ${rightSubTab === tb.id ? ui.btnActive : ui.muted}`}>{tb.label}</button>
                     ))}
                   </div>
                   <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-4">
@@ -2321,8 +2578,8 @@ export default function BlossomWorkshop({
                                 <button type="button" onClick={() => handleDeleteElement(selectedEl.id)} className={`w-6 h-6 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`} title="삭제"><Trash2 className="w-3 h-3" /></button>
                               </div>
                             </div>
-                            <div className="grid grid-cols-4 gap-1">
-                              {Object.values(LINE_ROLE_META).map((rm) => <button key={rm.id} type="button" onClick={() => handleUpdateElement(selectedEl.id, { lineRole: rm.id })} className={`h-6.5 rounded-lg border text-[10px] font-bold cursor-pointer ${(selectedEl.lineRole || 'print') === rm.id ? ui.btnActive : ui.btn}`}>{rm.label}</button>)}
+                            <div className="grid grid-cols-2 gap-1">
+                              {activeLineRoles.map((rm) => <button key={rm.id} type="button" onClick={() => handleUpdateElement(selectedEl.id, { lineRole: rm.id })} className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${(selectedEl.lineRole || 'print') === rm.id ? ui.btnActive : ui.btn}`}>{rm.label}</button>)}
                             </div>
                             <div className="grid grid-cols-4 gap-1.5">
                               <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>파트 번호</span><input type="text" value={selectedEl.partNo || ''} onChange={(e) => handleUpdateElement(selectedEl.id, { partNo: e.target.value }, false)} placeholder="1" className={`w-full h-7 px-2 rounded-lg border text-[11.5px] font-mono font-bold text-center outline-none ${ui.input}`} /></label>
@@ -2351,20 +2608,28 @@ export default function BlossomWorkshop({
                                 <button type="button" onClick={() => handleShiftElementZ(selectedEl.id, -1)} className={`w-7 h-7 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`} title="뒤로 보내기"><ArrowDown className="w-3.5 h-3.5" /></button>
                               </div>
                               <div className="grid grid-cols-2 gap-1.5 pt-1">
-                                {(selectedEl.type === 'path' || selectedEl.type === 'freehand') && (
-                                  <button type="button" onClick={handleOptimizeSelectedPath} className={`h-7.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
-                                    커팅 앵커점 최적화
-                                  </button>
-                                )}
-                                <button type="button" onClick={handleCreateTripleTopperOffset} className={`h-7.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
-                                  1·2·3차 오프셋
-                                </button>
-                                <button type="button" onClick={handleAttachTopperStick} className={`h-7.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
-                                  토퍼 막대 부착
-                                </button>
-                                <button type="button" onClick={handleStepAndRepeat2x2} className={`h-7.5 px-2 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
-                                  2×2 대량 배열
-                                </button>
+                                {(studioProfile.inspectorActions || []).map((actId) => {
+                                  if (actId === 'optimize_nodes' && !(selectedEl.type === 'path' || selectedEl.type === 'freehand')) return null;
+                                  const labelMap = {
+                                    glass_lead_border: `납선 외곽 (${cm.leadlineMm || 3}mm)`,
+                                    triple_offset: '1·2·3차 받침 오프셋',
+                                    attach_stick: activeCategory === 'birthday_topper' ? '케이크 픽 부착' : '토퍼 막대 부착',
+                                    add_crown_accent: '생일 왕관 장식',
+                                    add_leaf_accent: '보태니컬 잎 추가',
+                                    add_punch_hole: `Ø${cm.punchMm || 6}mm 키링 타공`,
+                                    inner_wall_9: `내벽 -${cm.wallMm || 9}mm 오프셋`,
+                                    inner_wall_8: `안전 내벽 -${Math.max(8, cm.wallMm || 10)}mm`,
+                                    terrazzo_scatter: '테라조 칩 자동 산포',
+                                    ceramic_carve_dots: '부조 음각 리브선',
+                                    optimize_nodes: '앵커점 최적화',
+                                    step_repeat: '2×2 대량 배열'
+                                  };
+                                  return (
+                                    <button key={actId} type="button" onClick={() => handleCraftSpecificAction(actId)} className={`h-8 px-2 rounded-lg border text-[11px] font-bold cursor-pointer truncate ${ui.btn}`}>
+                                      {labelMap[actId] || actId}
+                                    </button>
+                                  );
+                                })}
                               </div>
                               {selectedEl.type !== 'png' && selectedEl.type !== 'text' && (
                                 <div className="grid grid-cols-3 gap-1">
@@ -2530,19 +2795,35 @@ export default function BlossomWorkshop({
 
                         {workflow === 'object' && (
                           <div className={`pt-3 border-t space-y-2 ${ui.border}`}>
-                            <span className={`text-[9.5px] font-mono font-bold uppercase block ${ui.muted}`}>AC100 (2.5:1) 배합 계산기</span>
+                            <span className={`text-[10px] font-mono font-bold uppercase block`} style={{ color: 'var(--craft-accent)' }}>
+                              {activeCategory === 'jesmonite' ? '제스모나이트 AC100 (2.5:1) 배합기' : '발포세라믹 (100:38 · 발포팽창) 배합기'}
+                            </span>
                             <div className="grid grid-cols-3 gap-1.5 text-[10px]">
-                              <label className="space-y-0.5"><span className={ui.muted}>중량(g)</span><input type="number" min={20} step={10} value={totalG} onChange={(e) => commitProject({ craftMeta: { ...cm, totalWeightG: Number(e.target.value) } }, false)} className={`w-full h-7 px-1.5 rounded-lg border font-mono outline-none ${ui.input}`} /></label>
-                              <label className="space-y-0.5"><span className={ui.muted}>벽(mm)</span><input type="number" min={3} value={cm.wallMm || 9} onChange={(e) => commitProject({ craftMeta: { ...cm, wallMm: Number(e.target.value) } }, false)} className={`w-full h-7 px-1.5 rounded-lg border font-mono outline-none ${ui.input}`} /></label>
-                              <label className="space-y-0.5"><span className={ui.muted}>높이(mm)</span><input type="number" min={5} value={cm.heightMm || 18} onChange={(e) => commitProject({ craftMeta: { ...cm, heightMm: Number(e.target.value) } }, false)} className={`w-full h-7 px-1.5 rounded-lg border font-mono outline-none ${ui.input}`} /></label>
+                              <label className="space-y-0.5"><span className={ui.muted}>{activeCategory === 'jesmonite' ? '총중량(g)' : '파우더(g)'}</span><input type="number" min={20} step={10} value={activeCategory === 'jesmonite' ? totalG : ceramicPowderG} onChange={(e) => commitProject({ craftMeta: { ...cm, totalWeightG: Number(e.target.value) } }, false)} className={`w-full h-7.5 px-1.5 rounded-lg border font-mono outline-none ${ui.input}`} /></label>
+                              <label className="space-y-0.5"><span className={ui.muted}>벽두께(mm)</span><input type="number" min={3} value={cm.wallMm || (activeCategory === 'jesmonite' ? 9 : 10)} onChange={(e) => commitProject({ craftMeta: { ...cm, wallMm: Number(e.target.value) } }, false)} className={`w-full h-7.5 px-1.5 rounded-lg border font-mono outline-none ${ui.input}`} /></label>
+                              <label className="space-y-0.5"><span className={ui.muted}>높이(mm)</span><input type="number" min={5} value={cm.heightMm || (activeCategory === 'jesmonite' ? 18 : 24)} onChange={(e) => commitProject({ craftMeta: { ...cm, heightMm: Number(e.target.value) } }, false)} className={`w-full h-7.5 px-1.5 rounded-lg border font-mono outline-none ${ui.input}`} /></label>
                             </div>
-                            {activeCategory === 'jesmonite' && (
+                            {activeCategory === 'jesmonite' ? (
                               <div className={`p-2.5 rounded-xl border grid grid-cols-2 gap-y-1 text-[10.5px] font-mono ${ui.panel} ${ui.border}`}>
-                                <span className={ui.muted}>베이스</span><span className="text-right font-bold">{acBaseG} g</span>
-                                <span className={ui.muted}>리퀴드</span><span className="text-right font-bold">{acLiquidG} g</span>
-                                <span className={ui.muted}>피그먼트</span><span className="text-right font-bold">{pigmentMaxG} g</span>
+                                <span className={ui.muted}>AC100 베이스</span><span className="text-right font-bold">{acBaseG} g</span>
+                                <span className={ui.muted}>AC100 리퀴드</span><span className="text-right font-bold">{acLiquidG} g</span>
+                                <span className={ui.muted}>피그먼트 (≤2%)</span><span className="text-right font-bold">{pigmentMaxG} g</span>
                                 <span className={ui.muted}>테라조 칩</span><span className="text-right font-bold">{chipG} g</span>
                               </div>
+                            ) : (
+                              <>
+                                {engineeringReport?.autoCalcG > 0 && (
+                                  <button type="button" onClick={() => { commitProject({ craftMeta: { ...cm, totalWeightG: engineeringReport.autoCalcG } }, false); notify(`도면 실측 발포세라믹 파우더 ${engineeringReport.autoCalcG}g이 적용되었습니다.`); }} className={`w-full h-7.5 rounded-lg text-[10.5px] font-bold cursor-pointer ${ui.btnActive}`}>
+                                    도면 실측 파우더({engineeringReport.autoCalcG}g) 자동 적용
+                                  </button>
+                                )}
+                                <div className={`p-2.5 rounded-xl border grid grid-cols-2 gap-y-1 text-[10.5px] font-mono ${ui.panel} ${ui.border}`}>
+                                  <span className={ui.muted}>세라믹 파우더</span><span className="text-right font-bold">{ceramicPowderG} g</span>
+                                  <span className={ui.muted}>배합 물 (38%)</span><span className="text-right font-bold">{ceramicWaterG} g</span>
+                                  <span className={ui.muted}>발포 팽창률</span><span className="text-right font-bold">+{foamExpandPct}%</span>
+                                  <span className={ui.muted}>몰드 최대 충전</span><span className="text-right font-bold">{ceramicFillLimitPct}% 이하</span>
+                                </div>
+                              </>
                             )}
                           </div>
                         )}
@@ -2575,6 +2856,50 @@ export default function BlossomWorkshop({
                           <button type="button" onClick={() => stepVideoInputRef.current?.click()} className={`w-full h-8.5 rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnActive}`}><Upload className="w-3.5 h-3.5" /> {activeStep.videoName ? `교체: ${activeStep.videoName}` : '영상 파일(MP4/MOV) 올리기'}</button>
                           <input type="url" value={activeStep.videoUrl || ''} onChange={(e) => updateActiveStep({ videoUrl: e.target.value }, false)} placeholder="또는 유튜브 / 쇼츠 URL" className={`w-full h-7.5 px-2.5 rounded-xl border text-[10.5px] font-mono outline-none ${ui.input}`} />
                         </div>
+
+                        {/* v13.0 공방 품목별 실전 제작 공정 + 인스타/네이버 블로그 촬영·릴스·해시태그 가이드 */}
+                        {studioProfile.snsGuide && (
+                          <div className={`pt-3 border-t space-y-2.5 ${ui.border}`}>
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[11px] font-extrabold" style={{ color: 'var(--craft-accent)' }}>
+                                {catMeta.label} 실전 공정 · SNS 촬영 가이드
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateActiveStep({ description: studioProfile.snsGuide.processSteps.join('\n') }, false);
+                                  notify(`${catMeta.label} 표준 제작 공정이 제작 방법에 입력되었습니다.`);
+                                }}
+                                className={`h-6.5 px-2 rounded-lg border text-[10px] font-bold cursor-pointer ${ui.btn}`}
+                              >
+                                공정 자동채움
+                              </button>
+                            </div>
+                            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[10.5px] leading-relaxed ${ui.panel} ${ui.border}`}>
+                              <div className="font-bold">표준 제작 포인트</div>
+                              {studioProfile.snsGuide.processSteps.map((ps, pi) => (
+                                <p key={pi} className={ui.muted}>{ps}</p>
+                              ))}
+                            </div>
+                            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[10.5px] leading-relaxed ${ui.panel} ${ui.border}`}>
+                              <div><b style={{ color: 'var(--craft-accent)' }}>블로그·인스타 컷:</b> <span className={ui.muted}>{studioProfile.snsGuide.channelTip}</span></div>
+                              <div><b style={{ color: 'var(--craft-accent)' }}>릴스 후킹:</b> <span className={ui.muted}>{studioProfile.snsGuide.reelsHook}</span></div>
+                              <div className={`pt-1.5 border-t flex items-center justify-between gap-2 ${ui.border}`}>
+                                <span className="text-[10px] font-mono truncate opacity-80">{studioProfile.snsGuide.hashtags}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard?.writeText?.(studioProfile.snsGuide.hashtags);
+                                    notify(`${catMeta.label} 추천 해시태그가 복사되었습니다.`);
+                                  }}
+                                  className={`shrink-0 h-6.5 px-2 rounded-lg text-[10px] font-bold cursor-pointer ${ui.btnActive}`}
+                                >
+                                  태그 복사
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -2633,24 +2958,170 @@ export default function BlossomWorkshop({
               )}
             </div>
 
-            {/* 모바일 하단 스튜디오 도구 바 */}
+            {/* 모바일 전용 라이브 바텀시트 (캔버스를 가리지 않고 하단에서 유려하게 열림!) */}
+            {layoutClass === 'mobile' && mobileSheet && (
+              <div className={`shrink-0 max-h-[46dvh] border-t flex flex-col shadow-[0_-8px_28px_rgba(44,38,35,0.12)] z-30 ${ui.chrome} ${ui.border}`}>
+                <div className={`shrink-0 px-4 py-2 border-b flex items-center justify-between ${ui.border}`}>
+                  <span className="text-[13px] font-extrabold">
+                    {mobileSheet === 'draw' ? '드로잉 도구 · 손떨림 보정' : mobileSheet === 'color' ? '색상 · 선 굵기 · 투명도' : mobileSheet === 'shapes' ? '도형 20종 · 대칭 · 품목' : '도안 관리 · 내보내기'}
+                  </span>
+                  <button type="button" onClick={() => setMobileSheet('')} className={`h-8 px-3 rounded-xl border text-[12px] font-bold cursor-pointer ${ui.btn}`}>닫기</button>
+                </div>
+                <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain p-3.5 space-y-3.5">
+                  {mobileSheet === 'draw' && (
+                    <>
+                      <div className="grid grid-cols-4 gap-2">
+                        {[
+                          { id: 'select', l: '선택', ic: MousePointer2 },
+                          { id: 'sketch', l: '벡터펜', ic: Brush },
+                          { id: 'pen', l: '베지어', ic: PenTool },
+                          { id: 'node_edit', l: '점편집', ic: Waypoints },
+                          { id: 'line', l: '직선', ic: Minus },
+                          { id: 'curve', l: '곡선', ic: Spline },
+                          { id: 'text', l: '글자', ic: Type },
+                          { id: 'eraser', l: '지우개', ic: Eraser }
+                        ].map((tl) => {
+                          const IC = tl.ic;
+                          return (
+                            <button key={tl.id} type="button" onClick={() => { setActiveTool(tl.id); setViewMode('2d'); }} className={`h-12 rounded-xl border flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${activeTool === tl.id ? ui.btnActive : ui.btn}`}>
+                              <IC className="w-4.5 h-4.5" /><span>{tl.l}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className={`p-3 rounded-2xl border space-y-2.5 ${ui.panel} ${ui.border}`}>
+                        <div className="flex items-center justify-between text-[12px] font-bold">
+                          <span>손떨림 보정 강도 (풀드-스트링)</span>
+                          <span className="font-mono text-[#C47B6A]">{brushStabilizer}%</span>
+                        </div>
+                        <input type="range" min={0} max={100} value={brushStabilizer} onChange={(e) => setBrushStabilizer(Number(e.target.value))} className="w-full" />
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[{ v: 0, l: '꺼짐' }, { v: 35, l: '약 35%' }, { v: 65, l: '중 65%' }, { v: 90, l: '강 90%' }].map((sp) => (
+                            <button key={sp.v} type="button" onClick={() => setBrushStabilizer(sp.v)} className={`h-9 rounded-xl border text-[11.5px] font-bold cursor-pointer ${Math.abs(brushStabilizer - sp.v) <= 10 ? ui.btnActive : ui.btn}`}>{sp.l}</button>
+                          ))}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 pt-1">
+                          <button type="button" onClick={() => setAutoVectorPath((v) => !v)} className={`h-9 rounded-xl border text-[11px] font-bold cursor-pointer ${autoVectorPath ? ui.btnAccent : ui.btn}`}>자동 베지어</button>
+                          <button type="button" onClick={() => setQuickShapeEnabled((v) => !v)} className={`h-9 rounded-xl border text-[11px] font-bold cursor-pointer ${quickShapeEnabled ? ui.btnActive : ui.btn}`}>자동 직선·원</button>
+                          <button type="button" onClick={() => setPenOnlyDraw((v) => !v)} className={`h-9 rounded-xl border text-[11px] font-bold cursor-pointer ${penOnlyDraw ? ui.btnActive : ui.btn}`}>펜 전용</button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {mobileSheet === 'color' && (
+                    <div className="space-y-3">
+                      <BlossomColorStudio
+                        color={activeColor}
+                        onChange={(hex) => { setActiveColor(hex); if (selectedElIds.length > 0) handleApplyColorToSelectedMulti(hex); }}
+                        gradientEnabled={activeGradient.enabled} gradientColor2={activeGradient.color2} gradientAngle={activeGradient.angle}
+                        onGradientChange={(g) => setActiveGradient(g)}
+                        presetSwatches={MATERIAL_PALETTES[activeMaterial] || MATERIAL_PALETTES.solid}
+                        isDark={isDark}
+                        compact
+                      />
+                      <div className="grid grid-cols-2 gap-3 pt-1">
+                        <label className="space-y-1"><span className={`text-[11.5px] font-bold flex justify-between ${ui.muted}`}><span>선 굵기</span><span className="font-mono">{activeStrokeWidth}mm</span></span><input type="range" min={0.3} max={8.0} step={0.1} value={activeStrokeWidth} onChange={(e) => setActiveStrokeWidth(Number(e.target.value))} className="w-full" /></label>
+                        <label className="space-y-1"><span className={`text-[11.5px] font-bold flex justify-between ${ui.muted}`}><span>투명도</span><span className="font-mono">{Math.round(activeOpacity * 100)}%</span></span><input type="range" min={15} max={100} value={Math.round(activeOpacity * 100)} onChange={(e) => setActiveOpacity(Number(e.target.value) / 100)} className="w-full" /></label>
+                      </div>
+                    </div>
+                  )}
+
+                  {mobileSheet === 'shapes' && (
+                    <div className="space-y-3">
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-sb pb-1">
+                        {CRAFT_CATEGORIES.map((cat) => (
+                          <button key={cat.id} type="button" onClick={() => setActiveCategory(cat.id)} className={`h-9 px-3.5 rounded-xl border text-[12px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${activeCategory === cat.id ? ui.btnActive : ui.btn}`}>{cat.label}</button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {MIRROR_MODES.map((mm) => (
+                          <button key={mm.id} type="button" onClick={() => setMirrorMode(mm.id)} className={`h-9 rounded-xl border text-[11.5px] font-bold cursor-pointer ${mirrorMode === mm.id ? ui.btnActive : ui.btn}`}>{mm.label}</button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {CRAFT_SHAPES.filter((s) => s.groups.includes(workflow)).map((sh) => (
+                          <button key={sh.id} type="button" onClick={() => { setActiveShapeId(sh.id); setActiveTool('shape'); setViewMode('2d'); setMobileSheet(''); }} className={`h-10 px-2.5 rounded-xl border text-[12px] font-bold truncate cursor-pointer ${activeTool === 'shape' && activeShapeId === sh.id ? ui.btnActive : ui.btn}`}>{sh.label}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {mobileSheet === 'more' && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" onClick={() => { setMobileSheet(''); traceUploadInputRef.current?.click(); }} className={`h-11 rounded-xl text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnAccent}`}><ScanLine className="w-4 h-4" /> 스케치·PDF 인식</button>
+                        <button type="button" onClick={() => { setMobileSheet(''); setCutoutModalOpen(true); }} className={`h-11 rounded-xl border text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}><Scissors className="w-4 h-4 text-[#C47B6A]" /> 사진 누끼·배치</button>
+                        <button type="button" onClick={() => { setMobileSheet(''); setPrintModalOpen(true); }} className={`h-11 rounded-xl text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnActive}`}><Printer className="w-4 h-4" /> A4 PDF·인쇄</button>
+                        <button type="button" onClick={handleCreateBlankProject} className={`h-11 rounded-xl border text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}><Plus className="w-4 h-4" /> 새 빈 도안</button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button type="button" onClick={handleExportIllustratorSvg} className={`h-10 rounded-xl border text-[12px] font-bold cursor-pointer ${ui.btn}`}>일러스트 SVG 저장</button>
+                        <button type="button" onClick={handleExportPng} className={`h-10 rounded-xl border text-[12px] font-bold cursor-pointer ${ui.btn}`}>고화질 PNG 저장</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 모바일 하단 스튜디오 5탭 독 (44px+ 터치 타깃) */}
             {layoutClass === 'mobile' && (
-              <nav className={`shrink-0 border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-6 gap-1 ${ui.chrome} ${ui.border}`}>
-                {[{ id: 'home', label: '홈', icon: Home }, { id: 'canvas', label: '캔버스', icon: Box }, { id: 'tools', label: '도구', icon: Palette }, { id: 'inspector', label: '속성', icon: SlidersHorizontal }, { id: 'business', label: '경영', icon: BarChart3 }, { id: 'blog', label: '블로그', icon: BookOpen }].map((tb) => {
+              <nav className={`shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1.5 z-40 ${ui.chrome} ${ui.border}`}>
+                {[
+                  { id: 'home', label: '홈', icon: Home },
+                  { id: 'draw', label: '도구·보정', icon: Brush },
+                  { id: 'color', label: '색상·선', icon: Palette },
+                  { id: 'shapes', label: '도형·품목', icon: Shapes },
+                  { id: 'more', label: '인식·출력', icon: SlidersHorizontal }
+                ].map((tb) => {
                   const IC = tb.icon;
-                  const act = (tb.id === 'home' && workspaceMode === 'home') || (tb.id === 'business' && workspaceMode === 'business') || (tb.id === 'blog' && workspaceMode === 'blog') || (workspaceMode === 'studio' && mobileTab === tb.id);
+                  const act = tb.id !== 'home' && mobileSheet === tb.id;
                   return (
-                    <button key={tb.id} type="button" onClick={() => {
-                      if (tb.id === 'home' || tb.id === 'business' || tb.id === 'blog') setWorkspaceMode(tb.id);
-                      else { setWorkspaceMode('studio'); setMobileTab(tb.id); }
-                    }} className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-bold cursor-pointer ${act ? ui.btnActive : ui.muted}`}>
-                      <IC className="w-4 h-4" /><span>{tb.label}</span>
+                    <button
+                      key={tb.id}
+                      type="button"
+                      onClick={() => {
+                        if (tb.id === 'home') { setMobileSheet(''); setWorkspaceMode('home'); }
+                        else setMobileSheet((cur) => (cur === tb.id ? '' : tb.id));
+                      }}
+                      className={`h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-bold cursor-pointer ${act ? ui.btnActive : ui.muted}`}
+                    >
+                      <IC className="w-4.5 h-4.5" />
+                      <span>{tb.label}</span>
                     </button>
                   );
                 })}
               </nav>
             )}
           </>
+        )}
+
+        {/* 모바일 전역 하단 네비게이션 탭바 (홈 · 도안 · 경영 · 블로그 · 릴스 1탭 이동!) */}
+        {layoutClass === 'mobile' && workspaceMode !== 'studio' && (
+          <nav className={`shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 z-40 ${ui.chrome} ${ui.border}`}>
+            {[
+              { id: 'home', label: '홈', icon: Home },
+              { id: 'studio', label: '도안', icon: PenTool },
+              { id: 'business', label: '경영', icon: BarChart3 },
+              { id: 'blog', label: '블로그', icon: BookOpen },
+              { id: 'social', label: '홍보물', icon: LayoutTemplate }
+            ].map((nav) => {
+              const IC = nav.icon;
+              const isAct = workspaceMode === nav.id;
+              return (
+                <button
+                  key={nav.id}
+                  type="button"
+                  onClick={() => { setMobileSheet(''); setWorkspaceMode(nav.id); }}
+                  className={`h-12 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold cursor-pointer transition-colors ${isAct ? ui.btnActive : ui.muted}`}
+                >
+                  <IC className="w-4.5 h-4.5" />
+                  <span>{nav.label}</span>
+                </button>
+              );
+            })}
+          </nav>
         )}
       </div>
 
@@ -2686,7 +3157,7 @@ export default function BlossomWorkshop({
               {[
                 { id: 'lineart_parts', title: '선화 + 채색 파트 자동분할', desc: '원본 선 99% 복원 + 파트별 색칠·시트지 적용 (강력추천)' },
                 { id: 'crisp_ink', title: '고정밀 원본 선화만 복원', desc: '눈·머리카락·손 디테일 100% 유지 일러스트 벡터' },
-                { id: 'outline_cut', title: '실루엣 커팅 외곽선', desc: '커팅기·납선 작업용 깔끔한 외곽선 루프 추출' }
+                { id: 'outline_cut', title: activeCategory === 'glass_art' ? '납선·유리 외곽선' : '실루엣 커팅 외곽선', desc: activeCategory === 'glass_art' ? '납선 작업용 깔끔한 외곽선 루프 추출' : '실루엣 커팅기·몰드 성형용 깔끔한 외곽선 루프 추출' }
               ].map((m) => (
                 <button key={m.id} type="button" onClick={() => setTraceMode(m.id)} className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer ${traceMode === m.id ? 'border-[#C47B6A] bg-[#C47B6A]/10 ring-2 ring-[#C47B6A]/20' : `${ui.panel} ${ui.border}`}`}>
                   <div className={`text-[11.5px] font-extrabold ${traceMode === m.id ? 'text-[#C47B6A] dark:text-[#E0A494]' : ''}`}>{m.title}</div>

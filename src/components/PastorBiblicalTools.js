@@ -799,7 +799,7 @@ export function buildSermonWorshipCue(sermon, ownerName = '') {
     } else if (blk.type === 'application') {
       slides.push({
         id: `${cueId}_s_${sIdx++}`,
-        header: blk.title || '이번 주 삶의 적용',
+        header: blk.title || '이번 주 적용질문',
         text: content,
         sub: sermon.title || ''
       });
@@ -839,7 +839,7 @@ export function blockToWorshipSlide(blk, sermon) {
     point: blk.title || '말씀 대지',
     scripture: blk.title || sermon?.passage || '성경 본문',
     proclamation: blk.title || '선포 말씀 · 회중 합독',
-    application: blk.title || '삶의 적용',
+    application: blk.title || '적용질문',
     prayer: blk.title || '결단 기도',
     illustration: blk.title || '말씀 인용',
     body: blk.title || sermon?.title || '설교 말씀',

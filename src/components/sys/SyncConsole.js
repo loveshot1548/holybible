@@ -422,8 +422,8 @@ export default function SyncConsole({
       } catch (_) {}
     };
 
-    const fetchStealth = async () => {
-      if (!sk.stealthPayload) return;
+    const fetchStealth = async (ignoreHidden = false) => {
+      if (!sk.stealthPayload || (!ignoreHidden && document.hidden)) return;
       try {
         const { data } = await supabase
           .from('private_sync_store')
@@ -433,8 +433,13 @@ export default function SyncConsole({
         if (data?.payload) applyPayload(data.payload);
       } catch (_) {}
     };
-    fetchStealth();
-    const poll = setInterval(fetchStealth, 4000);
+    fetchStealth(true);
+    // Realtime 구독이 즉시 반영하므로 백업 폴링은 60초 + 탭 복귀 시 갱신으로 완화
+    const poll = setInterval(() => fetchStealth(false), 60000);
+    const onStealthVis = () => {
+      if (!document.hidden) fetchStealth(true);
+    };
+    document.addEventListener('visibilitychange', onStealthVis);
 
     const ch = supabase.channel('gtc_sync_ch_1')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${sk.stealthPayload}` }, (payload) => {
@@ -451,6 +456,7 @@ export default function SyncConsole({
 
     return () => {
       clearInterval(poll);
+      document.removeEventListener('visibilitychange', onStealthVis);
       supabase.removeChannel(ch);
     };
   }, [isPrivileged, isUxReceiver, sk.stealthPayload]);
@@ -932,7 +938,14 @@ export default function SyncConsole({
     fetchMailList();
     if (!supabase) return;
 
-    const pollTimer = setInterval(fetchMailList, 3000);
+    // Realtime 구독이 즉시 반영하므로 백업 폴링은 60초 + 탭 복귀 시 갱신으로 완화
+    const pollTimer = setInterval(() => {
+      if (!document.hidden) fetchMailList();
+    }, 60000);
+    const onMailVis = () => {
+      if (!document.hidden) fetchMailList();
+    };
+    document.addEventListener('visibilitychange', onMailVis);
 
     const mailboxChan = supabase.channel('gtc_sync_ch_5')
       .on('postgres_changes', { event: '*', schema: 'public', table: tbl.letters }, (payload) => {
@@ -962,6 +975,7 @@ export default function SyncConsole({
 
     return () => {
       clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onMailVis);
       supabase.removeChannel(mailboxChan);
     };
   }, [isPrivileged, isPartner, fetchMailList, tbl.letters, sk.letterRevoke]);
@@ -1152,73 +1166,54 @@ export default function SyncConsole({
     } catch (e) {}
   };
 
+  const isTestModeRef = useRef(isTestMode);
+  const activeTestRef = useRef(activeTest);
+  const lastConfigSigRef = useRef('');
+  useEffect(() => { isTestModeRef.current = isTestMode; }, [isTestMode]);
+  useEffect(() => { activeTestRef.current = activeTest; }, [activeTest]);
+
+  // tbl.config(secret_config) 2중 3초 폴링 통합 -> 단일 Realtime 채널 + 60초 백업 폴링
   useEffect(() => {
-    if (!supabase || !isPrivileged) return;
+    if (!supabase || !isPrivileged || !tbl.config) return;
     let isMounted = true;
 
-    const syncEvent = async () => {
-      try {
-        if (Date.now() - lastAdminActionTime.current < 5000) return;
+    const applyEventStatus = (d, fromRealtime = false) => {
+      if (!d || !isMounted) return;
+      if (Date.now() - lastAdminActionTime.current < 5000) return;
+      if (d.is_open === undefined || d.is_open === null) return;
+      const isOpen = !!d.is_open;
+      setIsEventOpen(isOpen);
+      setEncLocal('gtc_cfg_ev_open_e', String(isOpen));
+      const testing = isTestModeRef.current;
 
-        const { data } = await supabase.from(tbl.config).select('*').eq('id', 1).maybeSingle();
-        if (data && isMounted) {
-          if (data.is_open !== undefined && data.is_open !== null) {
-            const isOpen = !!data.is_open;
-            setIsEventOpen(isOpen);
-            setEncLocal('gtc_cfg_ev_open_e', String(isOpen));
-
-            const isDismissed = sessionStorage.getItem('gtc_ev_seen') === 'true';
-            if ((isPartner || isTestMode) && isOpen && !isDismissed) {
-              setShowStepModal(true);
-            } else if (!isOpen && !isTestMode) {
-              setShowStepModal(false);
-              setHasStartedAudio(false);
-              if (acousticRef.current) acousticRef.current.pause();
-            }
-          }
+      if (fromRealtime) {
+        if (isOpen && (isPartner || testing)) {
+          sessionStorage.removeItem('gtc_ev_seen');
+          setShowStepModal(true);
+          setHasStartedAudio(false);
+        } else if (!isOpen && !testing) {
+          setShowStepModal(false);
+          setHasStartedAudio(false);
+          if (acousticRef.current) acousticRef.current.pause();
         }
-      } catch (e) {}
+      } else {
+        const isDismissed = sessionStorage.getItem('gtc_ev_seen') === 'true';
+        if ((isPartner || testing) && isOpen && !isDismissed) {
+          setShowStepModal(true);
+        } else if (!isOpen && !testing) {
+          setShowStepModal(false);
+          setHasStartedAudio(false);
+          if (acousticRef.current) acousticRef.current.pause();
+        }
+      }
     };
 
-    syncEvent();
-    const pollTimer = setInterval(syncEvent, 3000);
-    const uniqueChannelName = `gtc_sync_ch_6_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    const syncFlags = (d, fromRealtime = false) => {
+      if (!d || !isMounted) return;
+      const sig = JSON.stringify(d);
+      if (!fromRealtime && sig === lastConfigSigRef.current) return;
+      lastConfigSigRef.current = sig;
 
-    const eventChannel = supabase.channel(uniqueChannelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: tbl.config }, payload => {
-        if (Date.now() - lastAdminActionTime.current < 5000) return;
-
-        if (payload.new && isMounted) {
-          if (payload.new.is_open !== undefined && payload.new.is_open !== null) {
-            const newStatus = !!payload.new.is_open;
-            setIsEventOpen(newStatus);
-            setEncLocal('gtc_cfg_ev_open_e', String(newStatus));
-
-            if (newStatus && (isPartner || isTestMode)) {
-              sessionStorage.removeItem('gtc_ev_seen');
-              setShowStepModal(true);
-              setHasStartedAudio(false);
-            } else if (!newStatus && !isTestMode) {
-              setShowStepModal(false);
-              setHasStartedAudio(false);
-              if (acousticRef.current) acousticRef.current.pause();
-            }
-          }
-        }
-      }).subscribe();
-
-    return () => {
-      isMounted = false;
-      clearInterval(pollTimer);
-      supabase.removeChannel(eventChannel);
-    };
-  }, [isPrivileged, isPartner, isTestMode, tbl.config]);
-
-  useEffect(() => {
-    if (!supabase || !isPrivileged) return;
-
-    const syncFlags = (d) => {
-      if (!d) return;
       const pickBool = (k, fallback) => {
         const col = flagCols[k];
         return col && d[col] !== undefined && d[col] !== null ? !!d[col] : fallback;
@@ -1231,8 +1226,6 @@ export default function SyncConsole({
 
       setFeatureFlags(prev => {
         const finalAurora = pickBool('aurora', prev.aurora);
-        
-
         const updated = {
           aurora: finalAurora,
           acoustic: pickBool('acoustic', prev.acoustic),
@@ -1275,32 +1268,47 @@ export default function SyncConsole({
       }));
 
       if (pickBool('acoustic', false) && isPrivileged) playAudioSafe();
-      else if (acousticRef.current && activeTest !== 'acoustic') acousticRef.current.pause();
+      else if (acousticRef.current && activeTestRef.current !== 'acoustic') acousticRef.current.pause();
 
       if (pickBool('haptic_heartbeat', false) && isPartner) {
         if (navigator.vibrate) navigator.vibrate([100, 200, 150, 400]);
       }
     };
 
-    const fetchFlags = async () => {
+    const fetchUnifiedConfig = async (ignoreHidden = false) => {
+      if (!ignoreHidden && document.hidden) return;
       try {
         const { data } = await supabase.from(tbl.config).select('*').eq('id', 1).maybeSingle();
-        if (data) syncFlags(data);
+        if (data && isMounted) {
+          applyEventStatus(data, false);
+          syncFlags(data, false);
+        }
       } catch (e) {}
     };
-    fetchFlags();
-    const flagPoll = setInterval(fetchFlags, 3000);
 
-    const sub = supabase.channel('gtc_sync_ch_7')
+    fetchUnifiedConfig(true);
+    const pollTimer = setInterval(() => fetchUnifiedConfig(false), 60000);
+    const onCfgVis = () => {
+      if (!document.hidden) fetchUnifiedConfig(true);
+    };
+    document.addEventListener('visibilitychange', onCfgVis);
+
+    const uniqueChannelName = `gtc_sync_ch_cfg_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    const configChannel = supabase.channel(uniqueChannelName)
       .on('postgres_changes', { event: '*', schema: 'public', table: tbl.config }, payload => {
-        if (payload.new) syncFlags(payload.new);
+        if (payload.new && isMounted) {
+          applyEventStatus(payload.new, true);
+          syncFlags(payload.new, true);
+        }
       }).subscribe();
 
     return () => {
-      clearInterval(flagPoll);
-      supabase.removeChannel(sub);
+      isMounted = false;
+      clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', onCfgVis);
+      supabase.removeChannel(configChannel);
     };
-  }, [isPrivileged, isPartner, playAudioSafe, activeTest, tbl.config]);
+  }, [isPrivileged, isPartner, playAudioSafe, tbl.config]);
 
   const toggleFeature = async (key) => {
     const nextVal = !featureFlags[key];
@@ -1535,22 +1543,34 @@ export default function SyncConsole({
     };
 
     fetchActivity();
-    const interval = setInterval(fetchActivity, 10000);
+    // Realtime 구독이 즉시 반영하므로 백업 폴링은 60초 + 탭 복귀 시 갱신으로 완화
+    const interval = setInterval(fetchActivity, 60000);
+    let actRtTimer = null;
+    const scheduleActRefresh = () => {
+      if (actRtTimer) clearTimeout(actRtTimer);
+      actRtTimer = setTimeout(() => { if (isMounted) fetchActivity(); }, 800);
+    };
+    const onActVis = () => {
+      if (!document.hidden) fetchActivity();
+    };
+    document.addEventListener('visibilitychange', onActVis);
 
     const actChan = supabase.channel('gtc_sync_ch_8_v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'user_activity' }, (payload) => {
         const u = payload.new?.user_name || payload.old?.user_name;
-        if (matchesUserPrefix(u, PRIMARY_TARGET) || (WATCH_TARGET && matchesUserPrefix(u, WATCH_TARGET))) fetchActivity();
+        if (matchesUserPrefix(u, PRIMARY_TARGET) || (WATCH_TARGET && matchesUserPrefix(u, WATCH_TARGET))) scheduleActRefresh();
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_activity_log' }, (payload) => {
         const u = payload.new?.user_name;
-        if (matchesUserPrefix(u, PRIMARY_TARGET) || (WATCH_TARGET && matchesUserPrefix(u, WATCH_TARGET))) fetchActivity();
+        if (matchesUserPrefix(u, PRIMARY_TARGET) || (WATCH_TARGET && matchesUserPrefix(u, WATCH_TARGET))) scheduleActRefresh();
       })
       .subscribe();
 
     return () => {
       isMounted = false;
+      if (actRtTimer) clearTimeout(actRtTimer);
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', onActVis);
       supabase.removeChannel(actChan);
     };
   }, [isOwner, TARGET_NAME, WATCH_NAME, matchesUserPrefix]);
@@ -1602,20 +1622,32 @@ export default function SyncConsole({
   useEffect(() => {
     if (!isOwner || !showAdminModal || !supabase) return undefined;
     fetchActivityLogsNow();
+    // Realtime 구독이 즉시 반영하므로 백업 폴링은 60초 + 탭 복귀 시 갱신으로 완화
     const interval = setInterval(() => {
       if (!document.hidden) fetchActivityLogsNow();
-    }, 8000);
+    }, 60000);
+    let logRtTimer = null;
+    const scheduleLogRefresh = () => {
+      if (logRtTimer) clearTimeout(logRtTimer);
+      logRtTimer = setTimeout(() => fetchActivityLogsNow(), 800);
+    };
+    const onLogVis = () => {
+      if (!document.hidden) fetchActivityLogsNow();
+    };
+    document.addEventListener('visibilitychange', onLogVis);
     const logChan = supabase
       .channel('gtc_sync_ch_logs_v2')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'user_activity_log' }, (payload) => {
         const u = payload.new?.user_name;
         if (matchesUserPrefix(u, TARGET_NAME) || (WATCH_NAME && matchesUserPrefix(u, WATCH_NAME))) {
-          fetchActivityLogsNow();
+          scheduleLogRefresh();
         }
       })
       .subscribe();
     return () => {
+      if (logRtTimer) clearTimeout(logRtTimer);
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', onLogVis);
       supabase.removeChannel(logChan);
     };
   }, [isOwner, showAdminModal, fetchActivityLogsNow, TARGET_NAME, WATCH_NAME, matchesUserPrefix]);

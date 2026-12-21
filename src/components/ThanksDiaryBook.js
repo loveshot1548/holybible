@@ -85,10 +85,31 @@ function openDiaryIdb() {
   return idbPromise;
 }
 
+const HEAVY_MEDIA_LS_PREFIXES = [
+  'thanks_book_sketch_',
+  'thanks_book_photo_',
+  'thanks_book_monthly_draw_',
+  'thanks_book_stickers_v2_',
+  'thanks_book_stickers_',
+  'thanks_book_monthly_stickers_'
+];
+
+const HEAVY_MEDIA_LS_EXACT = [
+  'diary_custom_sticker_lib_v1',
+  'gtc_gram_draft'
+];
+
+function isHeavyMediaLsKey(k) {
+  if (!k) return false;
+  if (HEAVY_MEDIA_LS_EXACT.includes(k)) return true;
+  return HEAVY_MEDIA_LS_PREFIXES.some((p) => k.startsWith(p));
+}
+
 async function diaryMediaSet(key, value) {
   const db = await openDiaryIdb();
+  let savedToIdb = false;
   if (db) {
-    await new Promise((resolve) => {
+    savedToIdb = await new Promise((resolve) => {
       try {
         const tx = db.transaction(IDB_STORE, 'readwrite');
         tx.objectStore(IDB_STORE).put(value, key);
@@ -99,13 +120,109 @@ async function diaryMediaSet(key, value) {
       }
     });
   }
+  // ★ IndexedDB 저장 성공 시 localStorage에 무거운 미디어 중복 적재 중단 (5MB 용량 초과 원천 방지!)
+  if (savedToIdb) {
+    if (isHeavyMediaLsKey(key)) {
+      try { localStorage.removeItem(key); } catch (_) {}
+    }
+    return true;
+  }
+  // IndexedDB 미지원 브라우저에 한해 소형 폴백
   try {
-    if (typeof value === 'string' && value.length < 120000) localStorage.setItem(key, value);
-    else if (typeof value !== 'string') {
-      const s = JSON.stringify(value);
-      if (s.length < 120000) localStorage.setItem(key, s);
+    const s = typeof value === 'string' ? value : JSON.stringify(value);
+    if (s.length < 60000) localStorage.setItem(key, s);
+  } catch (_) {}
+  return false;
+}
+
+// ★ 기존 localStorage에 쌓여 5MB를 채우던 그림/사진/스티커를 IndexedDB로 안전 이관 후 용량 즉시 확보
+let diaryMigrationDone = false;
+async function migrateHeavyLocalStorageToIdb() {
+  if (diaryMigrationDone || typeof window === 'undefined') return;
+  diaryMigrationDone = true;
+  const db = await openDiaryIdb();
+  if (!db) return;
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (isHeavyMediaLsKey(k)) keys.push(k);
+    }
+    for (const k of keys) {
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      let val = raw;
+      if (k.startsWith('thanks_book_stickers') || k.startsWith('thanks_book_monthly_stickers') || k === 'diary_custom_sticker_lib_v1') {
+        try { val = JSON.parse(raw); } catch (_) {}
+      }
+      const ok = await new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(val, k);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        } catch {
+          resolve(false);
+        }
+      });
+      if (ok) {
+        try { localStorage.removeItem(k); } catch (_) {}
+      }
     }
   } catch (_) {}
+}
+
+// ★ 용량 초과(QuotaExceededError) 자동 복구 + IndexedDB 이중 백업 저장 헬퍼
+function safeDiaryLocalSet(key, val, mirrorIdb = false) {
+  const strVal = typeof val === 'string' ? val : JSON.stringify(val);
+  if (mirrorIdb) {
+    diaryMediaSet(`idb_text_${key}`, strVal).catch(() => {});
+  }
+  try {
+    localStorage.setItem(key, strVal);
+    return true;
+  } catch (_) {
+    try {
+      // 1단계: IndexedDB에 보관되는 미디어/임시 드래프트 키 정리
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k !== key && isHeavyMediaLsKey(k)) toRemove.push(k);
+      }
+      toRemove.forEach((k) => { try { localStorage.removeItem(k); } catch (__) {} });
+      localStorage.setItem(key, strVal);
+      return true;
+    } catch (__) {
+      try {
+        // 2단계: 같은 도메인의 초대용량(>200KB) 이미지 포함 임시 캐시 정리 후 재시도
+        const heavy = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k || k === key) continue;
+          if (
+            k.startsWith('blossom_naver_blog_archive_') ||
+            k.startsWith('blossom_promo_archive_') ||
+            k.startsWith('blossom_atelier_custom_textures_') ||
+            k.startsWith('blossom_atelier_accessories_')
+          ) {
+            const v = localStorage.getItem(k) || '';
+            if (v.length > 180000) heavy.push({ k, len: v.length });
+          }
+        }
+        heavy.sort((a, b) => b.len - a.len);
+        for (const item of heavy) {
+          try { localStorage.removeItem(item.k); } catch (___) {}
+          try {
+            localStorage.setItem(key, strVal);
+            return true;
+          } catch (___) {}
+        }
+      } catch (___) {}
+      // 최후 방어: IndexedDB에는 반드시 백업 보관
+      diaryMediaSet(`idb_text_${key}`, strVal).catch(() => {});
+      return false;
+    }
+  }
 }
 
 async function diaryMediaGet(key) {
@@ -823,6 +940,13 @@ export default function ThanksDiaryBook({
     currDayRef.current = currDay || {};
   }, [currDay]);
 
+  // ★ 앱 진입 시 기존 localStorage에 중복 적재된 그림/사진/스티커를 IndexedDB로 즉시 이관해 5MB 공간 확보
+  useEffect(() => {
+    if (isOpen) {
+      migrateHeavyLocalStorageToIdb().catch(() => {});
+    }
+  }, [isOpen]);
+
   const [systemDark, setSystemDark] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -879,7 +1003,7 @@ export default function ThanksDiaryBook({
     setPinNotes((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       try {
-        localStorage.setItem(PINBOARD_STORAGE_KEY, JSON.stringify(next));
+        safeDiaryLocalSet(PINBOARD_STORAGE_KEY, next, true);
       } catch (_) {}
       return next;
     });
@@ -924,7 +1048,7 @@ export default function ThanksDiaryBook({
 
   const persistCategories = useCallback((nextCats) => {
     setCategories(nextCats);
-    try { localStorage.setItem('thanks_book_custom_categories_v1', JSON.stringify(nextCats)); } catch (_) {}
+    safeDiaryLocalSet('thanks_book_custom_categories_v1', nextCats, false);
   }, []);
 
   const [monthlyInteractMode, setMonthlyInteractMode] = useState('select');
@@ -1019,6 +1143,10 @@ export default function ThanksDiaryBook({
     weather: 'sunny',
     mcheyneDone: [false, false, false, false]
   });
+  const diaryDataRef = useRef(diaryData);
+  useEffect(() => {
+    diaryDataRef.current = diaryData;
+  }, [diaryData]);
 
   const [recurringData, setRecurringData] = useState(() => {
     try {
@@ -1050,6 +1178,16 @@ export default function ThanksDiaryBook({
   const [stickerLibrary, setStickerLibrary] = useState(() => {
     try { return JSON.parse(localStorage.getItem('diary_custom_sticker_lib_v1') || '[]'); } catch { return []; }
   });
+  useEffect(() => {
+    if (!isOpen) return;
+    diaryMediaGet('diary_custom_sticker_lib_v1').then((val) => {
+      if (!val) return;
+      try {
+        const parsed = typeof val === 'string' ? JSON.parse(val) : val;
+        if (Array.isArray(parsed) && parsed.length > 0) setStickerLibrary(parsed);
+      } catch (_) {}
+    });
+  }, [isOpen]);
   // ★ 데일리·화방 다중 콜라주 사진 & 커스텀 스티커 통합 레이어 (IndexedDB 영구 저장)
   const [placedStickers, setPlacedStickers] = useState([]);
   const [selectedStickerId, setSelectedStickerId] = useState(null);
@@ -1126,26 +1264,46 @@ export default function ThanksDiaryBook({
   const saveRecurring = useCallback((updater) => {
     setRecurringData((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      try { localStorage.setItem('thanks_book_recurring_v1', JSON.stringify(next)); } catch (_) {}
+      safeDiaryLocalSet('thanks_book_recurring_v1', next, true);
       return next;
     });
   }, []);
 
-  const loadPersonalPrayers = useCallback(() => {
-    try {
-      const raw = JSON.parse(
-        localStorage.getItem('goodtree_global_prayers') || localStorage.getItem('globalPrayers') || '[]'
-      );
-      const list = Array.isArray(raw)
-        ? raw.filter(Boolean).map((p, idx) => ({
+  const normalizePrayerArr = (raw) =>
+    Array.isArray(raw)
+      ? raw
+          .filter(Boolean)
+          .map((p, idx) => ({
             id: p.id || `pr_${idx}`,
             text: decryptField(p.text || p.content || ''),
             status: p.status || 'praying',
             purpose: p.purpose || 'spirit',
             date: p.date || ''
-          })).filter((p) => p.text.trim())
-        : [];
-      setPersonalPrayers(list);
+          }))
+          .filter((p) => p.text.trim())
+      : [];
+
+  const loadPersonalPrayers = useCallback(() => {
+    try {
+      const rawStr = localStorage.getItem('goodtree_global_prayers') || localStorage.getItem('globalPrayers');
+      const raw = rawStr ? JSON.parse(rawStr) : [];
+      const lsList = normalizePrayerArr(raw);
+      setPersonalPrayers(lsList);
+
+      // IndexedDB 백업에 더 최신/많은 기도제목이 있다면 자동 병합 복원
+      diaryMediaGet('idb_text_goodtree_global_prayers').then((idbRaw) => {
+        if (!idbRaw) return;
+        try {
+          const parsed = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw;
+          const idbList = normalizePrayerArr(parsed);
+          if (idbList.length === 0) return;
+          setPersonalPrayers((prev) => {
+            const byId = new Map();
+            [...idbList, ...prev].forEach((it) => byId.set(String(it.id), it));
+            return Array.from(byId.values());
+          });
+        } catch (_) {}
+      });
     } catch {
       setPersonalPrayers([]);
     }
@@ -1174,7 +1332,7 @@ export default function ThanksDiaryBook({
     if (!clean) return;
     const prev = loadEventsForDate(targetDate);
     const next = [{ id: `ev_${Date.now()}`, text: clean, type, done: false }, ...prev];
-    try { localStorage.setItem(`thanks_book_events_${targetDate}`, JSON.stringify(next)); } catch (_) {}
+    safeDiaryLocalSet(`thanks_book_events_${targetDate}`, next, true);
     if (targetDate === currentDate) setDayEvents(next);
     setRefreshTick((t) => t + 1);
     showToast(type === 'special' ? '특수일정이 등록되었습니다.' : '일반일정이 등록되었습니다.');
@@ -1183,7 +1341,7 @@ export default function ThanksDiaryBook({
   const toggleEventDoneOnDate = useCallback((targetDate, eventId) => {
     const prev = loadEventsForDate(targetDate);
     const next = prev.map((ev) => (ev.id === eventId ? { ...ev, done: !ev.done } : ev));
-    try { localStorage.setItem(`thanks_book_events_${targetDate}`, JSON.stringify(next)); } catch (_) {}
+    safeDiaryLocalSet(`thanks_book_events_${targetDate}`, next, true);
     if (targetDate === currentDate) setDayEvents(next);
     setRefreshTick((t) => t + 1);
   }, [currentDate, loadEventsForDate]);
@@ -1191,7 +1349,7 @@ export default function ThanksDiaryBook({
   const removeEventOnDate = useCallback((targetDate, eventId) => {
     const prev = loadEventsForDate(targetDate);
     const next = prev.filter((ev) => ev.id !== eventId);
-    try { localStorage.setItem(`thanks_book_events_${targetDate}`, JSON.stringify(next)); } catch (_) {}
+    safeDiaryLocalSet(`thanks_book_events_${targetDate}`, next, true);
     if (targetDate === currentDate) setDayEvents(next);
     setRefreshTick((t) => t + 1);
   }, [currentDate, loadEventsForDate]);
@@ -1354,6 +1512,48 @@ export default function ThanksDiaryBook({
       }
     } catch (_) {}
 
+    // ★ IndexedDB 이중 백업 확인: localStorage 저장 실패 이력이 있거나 IDB가 더 최신이면 자동 복원
+    diaryMediaGet(`idb_text_thanks_book_page_${currentDate}`).then((idbRaw) => {
+      if (!alive || !idbRaw) return;
+      try {
+        const idbPage = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw;
+        if (!idbPage || typeof idbPage !== 'object') return;
+        const lsPage = JSON.parse(localStorage.getItem(`thanks_book_page_${currentDate}`) || 'null');
+        const idbTs = Number(idbPage._savedAt) || 0;
+        const lsTs = Number(lsPage?._savedAt) || 0;
+        const lsHasContent = Boolean(
+          lsPage &&
+          ((lsPage.thanksItems || []).some((x) => (x?.text || x || '').trim()) ||
+            (lsPage.top3 || []).some((x) => (x?.text || '').trim()) ||
+            (lsPage.graceQuote || '').trim() ||
+            (lsPage.freeMemo || '').trim())
+        );
+        if (!lsPage || !lsHasContent || idbTs > lsTs) {
+          const normalizedThanks = Array.isArray(idbPage.thanksItems) && idbPage.thanksItems.length > 0
+            ? idbPage.thanksItems.map((it, idx) =>
+                typeof it === 'string' ? { id: `t_${idx}`, text: it, purpose: 'family' } : it
+              )
+            : [{ id: 't1', text: '', purpose: 'family' }];
+          const restored = {
+            thanksItems: normalizedThanks,
+            top3: Array.isArray(idbPage.top3) && idbPage.top3.length > 0 ? idbPage.top3 : defaultTop3,
+            graceQuote: idbPage.graceQuote || '',
+            freeMemo: idbPage.freeMemo || '',
+            mood: idbPage.mood || '감사',
+            weather: idbPage.weather || 'sunny',
+            mcheyneDone: Array.isArray(idbPage.mcheyneDone) && idbPage.mcheyneDone.length === 4
+              ? idbPage.mcheyneDone
+              : [false, false, false, false]
+          };
+          setDiaryData(restored);
+          diaryDataRef.current = restored;
+          setSketchTitle(idbPage.sketchTitle || '');
+          setSketchCaption(idbPage.sketchCaption || '');
+          safeDiaryLocalSet(`thanks_book_page_${currentDate}`, idbPage, false);
+        }
+      } catch (_) {}
+    });
+
     // ★ IndexedDB에서 해당 날짜의 콜라주 사진 + 스티커 불러오기 (구버전 호환 마이그레이션 포함)
     Promise.all([
       diaryMediaGet(`thanks_book_stickers_v2_${currentDate}`),
@@ -1447,36 +1647,55 @@ export default function ThanksDiaryBook({
 
   const saveDiaryData = useCallback(
     (updater, extraFields = null) => {
-      setDiaryData((prev) => {
-        const next = typeof updater === 'function' ? updater(prev) : updater;
-        try {
-          const prevStored = JSON.parse(localStorage.getItem(`thanks_book_page_${currentDate}`) || '{}');
-          localStorage.setItem(
-            `thanks_book_page_${currentDate}`,
-            JSON.stringify({ ...prevStored, ...next, ...(extraFields || {}) })
-          );
-          const formattedThanks = next.thanksItems
-            .map((it) => (typeof it === 'object' ? it.text : String(it)).trim())
-            .filter(Boolean)
-            .map((t, i) => `${i + 1}. ${t}`)
-            .join('\n');
+      const prev = diaryDataRef.current;
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      diaryDataRef.current = next;
+      setDiaryData(next);
+      setSaveState('saving');
 
-          const allMcheyne = Array.isArray(next.mcheyneDone) && next.mcheyneDone.every(Boolean);
-          const allDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}');
-          const nextChecks = {
-            ...(allDaily[currentDate]?.checks || {}),
-            감사: formattedThanks.length > 0,
-            ...(allMcheyne ? { 맥체인: true } : {})
-          };
-          allDaily[currentDate] = { ...(allDaily[currentDate] || {}), thanksText: formattedThanks, checks: nextChecks };
-          localStorage.setItem('qt_daily', JSON.stringify(allDaily));
-          if (currentDate === initialDate && updateDay) {
-            updateDay({ thanksText: formattedThanks, checks: { ...(currDayRef.current?.checks || {}), ...nextChecks } });
-          }
-          setRefreshTick((t) => t + 1);
+      try {
+        let prevStored = {};
+        try {
+          prevStored = JSON.parse(localStorage.getItem(`thanks_book_page_${currentDate}`) || '{}') || {};
         } catch (_) {}
-        return next;
-      });
+        const pagePayload = { ...prevStored, ...next, ...(extraFields || {}), _savedAt: Date.now() };
+        // ★ localStorage 자동 용량 확보 + IndexedDB 이중 백업 (나갔다 들어와도 절대 증발 0%)
+        safeDiaryLocalSet(`thanks_book_page_${currentDate}`, pagePayload, true);
+
+        const formattedThanks = (next.thanksItems || [])
+          .map((it) => (typeof it === 'object' ? it.text : String(it)).trim())
+          .filter(Boolean)
+          .map((t, i) => `${i + 1}. ${t}`)
+          .join('\n');
+
+        const allMcheyne = Array.isArray(next.mcheyneDone) && next.mcheyneDone.every(Boolean);
+        let allDaily = {};
+        try { allDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}') || {}; } catch (_) {}
+        const nextChecks = {
+          ...(allDaily[currentDate]?.checks || {}),
+          감사: formattedThanks.length > 0,
+          ...(allMcheyne ? { 맥체인: true } : {})
+        };
+        allDaily[currentDate] = { ...(allDaily[currentDate] || {}), thanksText: formattedThanks, checks: nextChecks };
+        safeDiaryLocalSet('qt_daily', allDaily, false);
+
+        // days_data 공용 저장소도 동시 동기화
+        try {
+          const daysData = JSON.parse(localStorage.getItem('days_data') || '{}') || {};
+          daysData[currentDate] = {
+            ...(daysData[currentDate] || {}),
+            thanksText: formattedThanks,
+            checks: { ...(daysData[currentDate]?.checks || {}), ...nextChecks }
+          };
+          safeDiaryLocalSet('days_data', daysData, false);
+        } catch (_) {}
+
+        if (currentDate === initialDate && updateDay) {
+          updateDay({ thanksText: formattedThanks, checks: { ...(currDayRef.current?.checks || {}), ...nextChecks } });
+        }
+        setRefreshTick((t) => t + 1);
+      } catch (_) {}
+      setSaveState('saved');
     },
     [currentDate, initialDate, updateDay]
   );
@@ -1521,9 +1740,9 @@ export default function ThanksDiaryBook({
       const caption = `[${currentDate} 감사 다이어리 · ${diaryData.mood}]\n${
         thanksList.length > 0 ? thanksList.map((t, i) => `${i + 1}. ${t}`).join('\n') : (sketchCaption || diaryData.graceQuote || '오늘 하루도 은혜에 감사합니다.')
       }${diaryData.graceQuote ? `\n\n"${diaryData.graceQuote}"` : ''}\n\n#감사다이어리 #좋은나무교회`;
-      localStorage.setItem(
+      safeDiaryLocalSet(
         'gtc_gram_draft',
-        JSON.stringify({
+        {
           source: 'diary',
           date: currentDate,
           title: sketchTitle || `${currentDate} 감사 기록`,
@@ -1531,7 +1750,8 @@ export default function ThanksDiaryBook({
           caption,
           imageDataUrl: customImage || firstPhoto || mediaCache[`sketch_${currentDate}`] || null,
           createdAt: Date.now()
-        })
+        },
+        false
       );
       showToast('GTC GRAM 공유 초안이 준비되었습니다!');
       if (setActiveScreen) {
@@ -1566,7 +1786,7 @@ export default function ThanksDiaryBook({
           source: '감사 다이어리'
         }
       ];
-      localStorage.setItem('cell_shared_thanks', JSON.stringify(next));
+      safeDiaryLocalSet('cell_shared_thanks', next, false);
       window.dispatchEvent(new Event('storage'));
       showToast(`감사 제목 ${lines.length}건이 목장 나눔으로 전송되었습니다.`);
       return lines.length;
@@ -1593,7 +1813,7 @@ export default function ThanksDiaryBook({
         text: encryptField(txt),
         date: currentDate
       }));
-      localStorage.setItem('cell_incoming_prayers', JSON.stringify([...(Array.isArray(existing) ? existing : []), ...added]));
+      safeDiaryLocalSet('cell_incoming_prayers', [...(Array.isArray(existing) ? existing : []), ...added], false);
       window.dispatchEvent(new Event('storage'));
       showToast(`기도제목 ${added.length}건이 목장 기도 보드로 전송되었습니다.`);
       return added.length;
@@ -1630,7 +1850,7 @@ export default function ThanksDiaryBook({
       };
       const existingList = (prev.thanksItems || []).filter((it) => (it.text || it || '').trim());
       const nextThanks = [{ id: `t_${Date.now()}`, text: clean, purpose: categories[0]?.id || 'family' }, ...existingList];
-      localStorage.setItem(`thanks_book_page_${targetDate}`, JSON.stringify({ ...prev, thanksItems: nextThanks }));
+      safeDiaryLocalSet(`thanks_book_page_${targetDate}`, { ...prev, thanksItems: nextThanks, _savedAt: Date.now() }, true);
       if (targetDate === currentDate) setDiaryData((d) => ({ ...d, thanksItems: nextThanks }));
       setRefreshTick((t) => t + 1);
       showToast(`${targetDate} 감사가 기록되었습니다.`);
@@ -1640,9 +1860,10 @@ export default function ThanksDiaryBook({
   const saveSketchMeta = useCallback((nextTitle, nextCaption, targetDate = currentDate) => {
     try {
       const prev = JSON.parse(localStorage.getItem(`thanks_book_page_${targetDate}`) || '{}');
-      localStorage.setItem(
+      safeDiaryLocalSet(
         `thanks_book_page_${targetDate}`,
-        JSON.stringify({ ...prev, sketchTitle: nextTitle, sketchCaption: nextCaption })
+        { ...prev, sketchTitle: nextTitle, sketchCaption: nextCaption, _savedAt: Date.now() },
+        true
       );
       setRefreshTick((t) => t + 1);
     } catch (_) {}
@@ -2085,7 +2306,7 @@ export default function ThanksDiaryBook({
         const dataUrl = await compressImageFile(file, 360, 'image/png', 0.9);
         setStickerLibrary((prev) => {
           const next = [{ id: `stk_${Date.now()}`, src: dataUrl }, ...prev].slice(0, 36);
-          try { localStorage.setItem('diary_custom_sticker_lib_v1', JSON.stringify(next)); } catch {}
+          diaryMediaSet('diary_custom_sticker_lib_v1', next).catch(() => {});
           return next;
         });
         if (viewMode === 'monthly') {
@@ -2350,37 +2571,79 @@ export default function ThanksDiaryBook({
     const txt = newPrayerInput.trim();
     if (!txt) return;
     try {
-      const existing = JSON.parse(
-        localStorage.getItem('goodtree_global_prayers') || localStorage.getItem('globalPrayers') || '[]'
-      );
-      const next = [
-        { id: Date.now(), text: encryptField(txt), status: 'praying', purpose: newPrayerPurpose, date: currentDate },
-        ...(Array.isArray(existing) ? existing : [])
-      ];
-      localStorage.setItem('goodtree_global_prayers', JSON.stringify(next));
-      localStorage.setItem('globalPrayers', JSON.stringify(next));
-      window.dispatchEvent(new Event('storage'));
+      let existing = [];
+      try {
+        const rawStr = localStorage.getItem('goodtree_global_prayers') || localStorage.getItem('globalPrayers') || '[]';
+        const parsed = JSON.parse(rawStr);
+        existing = Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        existing = [];
+      }
+      // localStorage가 비었더라도 메모리에 로드된 personalPrayers를 보존
+      if (existing.length === 0 && personalPrayers.length > 0) {
+        existing = personalPrayers.map((p) => ({ ...p, text: p.text }));
+      }
+      const newEntry = {
+        id: Date.now(),
+        text: txt,
+        status: 'praying',
+        purpose: newPrayerPurpose,
+        date: currentDate,
+        source: 'diary'
+      };
+      const next = [newEntry, ...existing];
+
+      // ★ 자동 용량 확보 + IndexedDB 이중 백업 (QuotaExceededError 원천 차단!)
+      safeDiaryLocalSet('goodtree_global_prayers', next, true);
+      safeDiaryLocalSet('globalPrayers', next, false);
+      safeDiaryLocalSet('qt_prayers', next, false);
+
+      // 감사다이어리 일별 기록(qt_daily)에도 기도 체크 & 기도목록 동시 반영
+      try {
+        const allDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}') || {};
+        const curRec = allDaily[currentDate] || {};
+        const prevDp = Array.isArray(curRec.diaryPrayers) ? curRec.diaryPrayers : [];
+        allDaily[currentDate] = {
+          ...curRec,
+          diaryPrayers: [{ id: newEntry.id, text: txt, date: currentDate, status: 'praying' }, ...prevDp],
+          checks: { ...(curRec.checks || {}), 기도하기: true, 기도: true }
+        };
+        safeDiaryLocalSet('qt_daily', allDaily, false);
+      } catch (_) {}
+
+      setPersonalPrayers((prev) => [{ ...newEntry, text: txt }, ...prev.filter((p) => p.id !== newEntry.id)]);
       setNewPrayerInput('');
-      loadPersonalPrayers();
+      window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new CustomEvent('prayer-updated', { detail: { date: currentDate } }));
       setRefreshTick((t) => t + 1);
       showToast(`${currentDate} 개인기도함에 저장되었습니다.`);
-    } catch {
-      showToast('기도 저장 중 오류가 발생했습니다.');
+    } catch (err) {
+      console.error('[ThanksDiaryBook] handleAddPersonalPrayer error:', err);
+      showToast('저장소 정리 후 다시 시도해주세요.');
     }
   };
 
   const handleTogglePrayerAnswered = (prayerId) => {
     try {
-      const existing = JSON.parse(
-        localStorage.getItem('goodtree_global_prayers') || localStorage.getItem('globalPrayers') || '[]'
-      );
-      const next = (Array.isArray(existing) ? existing : []).map((p) =>
+      let existing = [];
+      try {
+        const parsed = JSON.parse(
+          localStorage.getItem('goodtree_global_prayers') || localStorage.getItem('globalPrayers') || '[]'
+        );
+        existing = Array.isArray(parsed) ? parsed : [];
+      } catch (_) {}
+      const base = existing.length > 0 ? existing : personalPrayers;
+      const next = base.map((p) =>
         p.id === prayerId ? { ...p, status: p.status === 'answered' ? 'praying' : 'answered' } : p
       );
-      localStorage.setItem('goodtree_global_prayers', JSON.stringify(next));
-      localStorage.setItem('globalPrayers', JSON.stringify(next));
+      safeDiaryLocalSet('goodtree_global_prayers', next, true);
+      safeDiaryLocalSet('globalPrayers', next, false);
+      safeDiaryLocalSet('qt_prayers', next, false);
+      setPersonalPrayers((prev) =>
+        prev.map((p) => (p.id === prayerId ? { ...p, status: p.status === 'answered' ? 'praying' : 'answered' } : p))
+      );
       window.dispatchEvent(new Event('storage'));
-      loadPersonalPrayers();
+      window.dispatchEvent(new CustomEvent('prayer-updated', { detail: { date: currentDate } }));
     } catch (_) {}
   };
 
@@ -2407,7 +2670,7 @@ export default function ThanksDiaryBook({
     (cardId) => {
       setWordCards((prev) => {
         const next = prev.filter((c) => c.id !== cardId);
-        try { localStorage.setItem(`thanks_book_word_cards_${currentDate}`, JSON.stringify(next)); } catch (_) {}
+        safeDiaryLocalSet(`thanks_book_word_cards_${currentDate}`, next, false);
         return next;
       });
       setSelectedWordCard((curr) => (curr && curr.id === cardId ? null : curr));

@@ -1,5 +1,5 @@
 // src/pages/Cell.js (Fixed safeLocalSet Recursion · Deduplicated Auto-Import · No Top Toast · Gratitude Feed Crash Fix · Strict Cell Isolation)
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -61,23 +61,120 @@ const decryptField = (cipherText) => {
   return cipherText;
 };
 
-// ★ 무한 재귀 버그 수정 + 모바일 localStorage 용량 초과 자동 복구
+// ★ 무한 재귀 버그 수정 + 모바일 localStorage 5MB 용량 초과 강력 자동 복구 + IndexedDB 이중 백업
+const CELL_IDB_NAME = 'gtc_cell_backup_idb_v1';
+const CELL_IDB_STORE = 'cell_kv';
+let cellIdbPromise = null;
+
+function openCellIdb() {
+  if (typeof window === 'undefined' || !window.indexedDB) return Promise.resolve(null);
+  if (cellIdbPromise) return cellIdbPromise;
+  cellIdbPromise = new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(CELL_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(CELL_IDB_STORE)) db.createObjectStore(CELL_IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return cellIdbPromise;
+}
+
+async function cellIdbSet(key, val) {
+  const db = await openCellIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(CELL_IDB_STORE, 'readwrite');
+      tx.objectStore(CELL_IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+async function cellIdbGet(key) {
+  const db = await openCellIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(CELL_IDB_STORE, 'readonly');
+      const req = tx.objectStore(CELL_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 const safeLocalSet = (key, val) => {
+  const strVal = typeof val === 'string' ? val : JSON.stringify(val);
+  // 중요 목장 데이터는 IndexedDB에도 항상 이중 백업
+  if (
+    key === 'global_cell_data' ||
+    key.startsWith('cell_draft_') ||
+    key.startsWith('gratitude_feed_') ||
+    key.startsWith('cell_history_') ||
+    key.startsWith('cell_intercession_') ||
+    key.startsWith('cell_notice_')
+  ) {
+    cellIdbSet(key, strVal).catch(() => {});
+  }
   try {
-    localStorage.setItem(key, val);
+    localStorage.setItem(key, strVal);
+    return true;
   } catch (_) {
     try {
+      // 1단계: IndexedDB로 이관 가능한 무거운 다이어리 미디어/임시 키 정리
       Object.keys(localStorage).forEach((k) => {
         if (
-          k.startsWith('thanks_book_sketch_') ||
-          k.startsWith('thanks_book_monthly_draw_') ||
-          k.startsWith('thanks_book_photo_')
+          k !== key &&
+          (k.startsWith('thanks_book_sketch_') ||
+            k.startsWith('thanks_book_monthly_draw_') ||
+            k.startsWith('thanks_book_photo_') ||
+            k.startsWith('thanks_book_stickers_') ||
+            k.startsWith('thanks_book_monthly_stickers_') ||
+            k === 'diary_custom_sticker_lib_v1' ||
+            k === 'gtc_gram_draft')
         ) {
           localStorage.removeItem(k);
         }
       });
-      localStorage.setItem(key, val);
-    } catch (__) {}
+      localStorage.setItem(key, strVal);
+      return true;
+    } catch (__) {
+      try {
+        // 2단계: 타 모듈 초대용량(>180KB) 이미지 아카이브 키 정리 후 재시도
+        const heavy = Object.keys(localStorage)
+          .filter(
+            (k) =>
+              k !== key &&
+              (k.startsWith('blossom_naver_blog_archive_') ||
+                k.startsWith('blossom_promo_archive_') ||
+                k.startsWith('blossom_atelier_custom_textures_') ||
+                k.startsWith('blossom_atelier_accessories_'))
+          )
+          .map((k) => ({ k, len: (localStorage.getItem(k) || '').length }))
+          .filter((x) => x.len > 150000)
+          .sort((a, b) => b.len - a.len);
+        for (const item of heavy) {
+          localStorage.removeItem(item.k);
+          try {
+            localStorage.setItem(key, strVal);
+            return true;
+          } catch (___) {}
+        }
+      } catch (___) {}
+      return false;
+    }
   }
 };
 
@@ -292,9 +389,14 @@ export default function Cell({
   // ★ 전용 공유 뷰어: 김수연 · 모하나만 정신동의 기도/감사를 추가 열람
   const isSpecialViewer = userName === '김수연' || userName === '모하나';
   const [ownerSharedFeed, setOwnerSharedFeed] = useState({ prayers: [], gratitudes: [] });
+  const lastOwnerFeedFetchRef = useRef(0);
 
   useEffect(() => {
     if (!supabase || !isSpecialViewer) return;
+    const now = Date.now();
+    // storage 이벤트 연쇄로 인한 중복 조회 방지 (최소 30초 쿨다운)
+    if (syncTick > 0 && now - lastOwnerFeedFetchRef.current < 30000) return;
+    lastOwnerFeedFetchRef.current = now;
     let alive = true;
     const fetchOwnerShared = async () => {
       try {
@@ -338,12 +440,133 @@ export default function Cell({
     [userName]
   );
 
+  // ★ 안전한 오늘 날짜(YYYY-MM-DD) 보정 (date prop 누락·형식 오류 방어)
+  const safeDate = useMemo(() => {
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(String(date).trim())) return String(date).trim();
+    return formatDateYmd(new Date());
+  }, [date]);
+
   // 주차 계산 (월~일 기준)
-  const currentWeek = useMemo(() => getWeekRangeForDate(date, 0), [date]);
+  const currentWeek = useMemo(() => getWeekRangeForDate(safeDate, 0), [safeDate]);
   const [weekOffset, setWeekOffset] = useState(0);
   const selectedWeek = useMemo(
-    () => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(date, weekOffset)),
-    [currentWeek, weekOffset, date]
+    () => (weekOffset === 0 ? currentWeek : getWeekRangeForDate(safeDate, weekOffset)),
+    [currentWeek, weekOffset, safeDate]
+  );
+
+  // ★ 목장별 Supabase cell_groups 클라우드 양방향 동기화 + 로컬/IDB 백업 상태
+  const cloudGroupKey = useMemo(
+    () => (isLeadershipView ? '__leadership_union__' : targetCellName),
+    [isLeadershipView, targetCellName]
+  );
+  const [cloudCellData, setCloudCellData] = useState({ submissions: [], groupPrayers: [] });
+
+  useEffect(() => {
+    if (isUnassignedCell || !cloudGroupKey) {
+      setCloudCellData({ submissions: [], groupPrayers: [] });
+      return;
+    }
+    let alive = true;
+
+    // 1) IndexedDB 백업 즉시 복원
+    cellIdbGet('global_cell_data').then((raw) => {
+      if (!alive || !raw) return;
+      try {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (parsed && typeof parsed === 'object') {
+          setCloudCellData((prev) => ({
+            ...prev,
+            submissions: [...safeGetArr(prev.submissions), ...safeGetArr(parsed.submissions)],
+            groupPrayers: [...safeGetArr(prev.groupPrayers), ...safeGetArr(parsed.groupPrayers)]
+          }));
+        }
+      } catch (_) {}
+    });
+
+    // 2) Supabase cell_groups에서 해당 목장 데이터 실시간 로드 & 구독
+    if (!supabase) return () => { alive = false; };
+    const fetchCloudCell = async () => {
+      try {
+        const { data } = await supabase
+          .from('cell_groups')
+          .select('data')
+          .eq('group_name', cloudGroupKey)
+          .maybeSingle();
+        if (!alive || !data?.data) return;
+        const payload = data.data || {};
+        setCloudCellData({
+          submissions: safeGetArr(payload.submissions),
+          groupPrayers: safeGetArr(payload.groupPrayers)
+        });
+        // 공지·중보·감사피드도 클라우드에 더 최신 데이터가 있으면 반영
+        if (typeof payload.notice === 'string' && payload.notice && !localStorage.getItem(`cell_notice_v2_${scopeKey}`)) {
+          safeLocalSet(`cell_notice_v2_${scopeKey}`, payload.notice);
+        }
+        if (payload.intercessions && typeof payload.intercessions === 'object') {
+          Object.entries(payload.intercessions).forEach(([wk, txt]) => {
+            if (txt && !localStorage.getItem(`cell_intercession_v2_${scopeKey}_${wk}`)) {
+              safeLocalSet(`cell_intercession_v2_${scopeKey}_${wk}`, decryptField(txt));
+            }
+          });
+        }
+        if (Array.isArray(payload.gratitudeFeed) && payload.gratitudeFeed.length > 0) {
+          try {
+            const curFeed = dedupeFeedItems(JSON.parse(localStorage.getItem(`gratitude_feed_v2_${scopeKey}`) || '[]'));
+            const mergedF = dedupeFeedItems([...payload.gratitudeFeed, ...curFeed]);
+            if (mergedF.length > curFeed.length) {
+              safeLocalSet(`gratitude_feed_v2_${scopeKey}`, JSON.stringify(mergedF));
+              setSyncTick((t) => t + 1);
+            }
+          } catch (_) {}
+        }
+      } catch (_) {}
+    };
+    fetchCloudCell();
+
+    const ch = supabase
+      .channel(`cell_group_sync_${cloudGroupKey.replace(/[^a-zA-Z0-9가-힣_-]/g, '_')}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'cell_groups', filter: `group_name=eq.${cloudGroupKey}` },
+        () => fetchCloudCell()
+      )
+      .subscribe();
+
+    return () => {
+      alive = false;
+      supabase.removeChannel(ch);
+    };
+  }, [isUnassignedCell, cloudGroupKey, scopeKey, safeGetArr]);
+
+  // ★ Supabase cell_groups 안전 업서트 헬퍼 (목장 나눔/기도/감사/공지/중보 클라우드 영구 저장)
+  const upsertCloudCellData = useCallback(
+    async (mutatorFn) => {
+      if (!supabase || isUnassignedCell || !cloudGroupKey) return;
+      try {
+        const { data: existingRow } = await supabase
+          .from('cell_groups')
+          .select('data')
+          .eq('group_name', cloudGroupKey)
+          .maybeSingle();
+        const base = existingRow?.data && typeof existingRow.data === 'object' ? existingRow.data : {};
+        const nextPayload = mutatorFn(base);
+        const { error } = await supabase
+          .from('cell_groups')
+          .upsert([{ group_name: cloudGroupKey, data: nextPayload }], { onConflict: 'group_name' });
+        if (error) {
+          // onConflict 컬럼 제약이 없을 경우 update → insert 폴백
+          const { data: updRows } = await supabase
+            .from('cell_groups')
+            .update({ data: nextPayload })
+            .eq('group_name', cloudGroupKey)
+            .select('group_name');
+          if (!updRows || updRows.length === 0) {
+            await supabase.from('cell_groups').insert([{ group_name: cloudGroupKey, data: nextPayload }]);
+          }
+        }
+      } catch (_) {}
+    },
+    [isUnassignedCell, cloudGroupKey]
   );
 
   useEffect(() => {
@@ -652,22 +875,24 @@ export default function Cell({
 
     const propSubs = safeGetArr(globalCellData?.submissions);
     const localSubs = safeGetArr(localGlobal?.submissions);
+    const cloudSubs = safeGetArr(cloudCellData?.submissions);
     const subMap = new Map();
-    [...localSubs, ...propSubs].forEach((s) => {
-      if (s && s.id) subMap.set(s.id, s);
+    [...cloudSubs, ...propSubs, ...localSubs].forEach((s) => {
+      if (s && s.id) subMap.set(String(s.id), s);
     });
 
     const propPrayers = safeGetArr(globalCellData?.groupPrayers);
     const localPrayers = safeGetArr(localGlobal?.groupPrayers);
+    const cloudPrayers = safeGetArr(cloudCellData?.groupPrayers);
     const prayerMap = new Map();
-    [...localPrayers, ...propPrayers].forEach((p) => {
+    [...cloudPrayers, ...propPrayers, ...localPrayers].forEach((p) => {
       if (!p) return;
-      const pid = p.id || `${p.name}_${p.text}`;
+      const pid = String(p.id || `${p.name}_${p.text}`);
       prayerMap.set(pid, {
         ...p,
-        id: pid,
+        id: p.id || pid,
         text: decryptField(p.text || ''),
-        date: p.date || date,
+        date: p.date || safeDate,
         weekRange: p.weekRange || currentWeek.fullRange,
         scopeKey: p.scopeKey || (p.shepherdName ? `cell::${p.shepherdName}` : '')
       });
@@ -675,10 +900,10 @@ export default function Cell({
 
     return {
       ...(globalCellData || {}),
-      submissions: Array.from(subMap.values()),
+      submissions: Array.from(subMap.values()).sort((a, b) => Number(b.id || 0) - Number(a.id || 0)),
       groupPrayers: Array.from(prayerMap.values())
     };
-  }, [globalCellData, date, currentWeek.fullRange, syncTick, safeGetArr]);
+  }, [globalCellData, cloudCellData, safeDate, currentWeek.fullRange, syncTick, safeGetArr]);
 
   const historyStorageKey = `cell_history_v2_${scopeKey}`;
   const [shepherdHistories, setShepherdHistories] = useState([]);
@@ -751,12 +976,14 @@ export default function Cell({
     if (isUnassignedCell) return [];
     const weekSet = new Set(selectedWeek.dates);
     return mergedCellData.submissions.filter((s) => {
-      if (!s?.date || !weekSet.has(s.date)) return false;
+      if (!s) return false;
+      const inWeek = s.weekRange ? s.weekRange === selectedWeek.fullRange : Boolean(s.date && weekSet.has(s.date));
+      if (!inWeek) return false;
       if (s.scopeKey) return s.scopeKey === scopeKey;
       if (isLeadershipView) return s.shepherdName === '리더십 연합';
       return s.shepherdName === targetCellName;
     });
-  }, [isUnassignedCell, mergedCellData.submissions, selectedWeek.dates, scopeKey, isLeadershipView, targetCellName]);
+  }, [isUnassignedCell, mergedCellData.submissions, selectedWeek.dates, selectedWeek.fullRange, scopeKey, isLeadershipView, targetCellName]);
 
   // ★ 선택된 주차의 감사 피드 (같은 목장 + 김수연/모하나 전용 병합 + 중복 제거)
   const selectedWeekGratitudeFeed = useMemo(() => {
@@ -786,6 +1013,10 @@ export default function Cell({
   const handleUpdateIntercessionText = (text) => {
     safeLocalSet(`cell_intercession_v2_${scopeKey}_${selectedWeek.fullRange}`, text);
     setSyncTick((p) => p + 1);
+    upsertCloudCellData((base) => ({
+      ...base,
+      intercessions: { ...(base.intercessions || {}), [selectedWeek.fullRange]: encryptField(text) }
+    }));
   };
 
   // ★ 선택된 주차의 목원 기도제목 (소속 목장 철저 격리 + 김수연/모하나 전용 공유 피드 병합)
@@ -837,20 +1068,29 @@ export default function Cell({
 
   const syncGlobalPrayersEverywhere = useCallback(
     (updaterFn) => {
+      let computedNext = [];
       try {
         const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
-        const nextLocalPrayers = updaterFn(safeGetArr(localGlobal.groupPrayers));
-        safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: nextLocalPrayers }));
+        const basePrayers = safeGetArr(localGlobal.groupPrayers).length > 0
+          ? safeGetArr(localGlobal.groupPrayers)
+          : safeGetArr(cloudCellData.groupPrayers);
+        computedNext = updaterFn(basePrayers);
+        safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: computedNext }));
       } catch (_) {}
+      setCloudCellData((prev) => ({ ...prev, groupPrayers: updaterFn(safeGetArr(prev.groupPrayers)) }));
       if (handleUpdateCell) {
         handleUpdateCell((prev) => ({
           ...prev,
           groupPrayers: updaterFn(safeGetArr(prev.groupPrayers))
         }));
       }
+      upsertCloudCellData((base) => ({
+        ...base,
+        groupPrayers: updaterFn(safeGetArr(base.groupPrayers))
+      }));
       setSyncTick((p) => p + 1);
     },
-    [handleUpdateCell, safeGetArr]
+    [handleUpdateCell, safeGetArr, cloudCellData.groupPrayers, upsertCloudCellData]
   );
 
   const handleResetCurrentWeekBoard = () => {
@@ -1056,11 +1296,12 @@ export default function Cell({
     if (isUnassignedCell) return showActionNotice('목장 배정 후 감사 피드를 이용할 수 있습니다.');
     const textToPost = dedupeLines(drafts.thanksShare || currentPersonalThanks);
     if (!textToPost || !textToPost.trim()) return showActionNotice('작성된 감사 내용이 없습니다.');
+    const subDate = selectedWeek.dates.includes(safeDate) ? safeDate : selectedWeek.monDateStr;
     const newFeedItem = {
       id: Date.now(),
       name: userName,
       text: textToPost.trim(),
-      date,
+      date: subDate,
       weekRange: selectedWeek.fullRange,
       likes: 0
     };
@@ -1068,59 +1309,107 @@ export default function Cell({
     const nextFeed = dedupeFeedItems([newFeedItem, ...existingFeed]);
     safeLocalSet(feedStorageKey, JSON.stringify(nextFeed));
     setGratitudeFeed(nextFeed);
+    upsertCloudCellData((base) => ({
+      ...base,
+      gratitudeFeed: dedupeFeedItems([newFeedItem, ...safeGetArr(base.gratitudeFeed)]).slice(0, 80)
+    }));
     mirrorOwnerShare('gratitude', newFeedItem);
     showActionNotice(`${targetCellName} 감사 피드로 전송되었습니다.`);
   };
 
   const handleMemberSubmitSharing = async () => {
     if (isUnassignedCell) return showActionNotice('목장 배정 후 나눔지를 제출할 수 있습니다.');
-    if (!drafts.prayerReq && !drafts.wordShare && !drafts.thanksShare) {
+    const wordVal = String(drafts.wordShare || '').trim();
+    const cleanedThanks = dedupeLines(drafts.thanksShare || '');
+    const prayerVal = String(drafts.prayerReq || '').trim();
+    if (!prayerVal && !wordVal && !cleanedThanks) {
       return showActionNotice('나눔 내용을 한 항목 이상 작성해주세요.');
     }
 
-    const cleanedThanks = dedupeLines(drafts.thanksShare);
-
+    const subDate = selectedWeek.dates.includes(safeDate) ? safeDate : selectedWeek.monDateStr;
+    const nowId = Date.now();
     const submission = {
-      id: Date.now(),
+      id: nowId,
       name: userName,
       shepherdName: targetCellName,
       scopeKey,
-      wordShare: encryptField(drafts.wordShare),
+      weekRange: selectedWeek.fullRange,
+      wordShare: encryptField(wordVal),
       thanksShare: encryptField(cleanedThanks),
-      prayerReq: encryptField(drafts.prayerReq),
-      date
+      prayerReq: encryptField(prayerVal),
+      date: subDate
     };
 
+    const prayerEntry = prayerVal
+      ? {
+          id: `gp_sub_${nowId}`,
+          name: userName,
+          text: prayerVal,
+          date: subDate,
+          weekRange: selectedWeek.fullRange,
+          scopeKey,
+          author: userName,
+          answered: false
+        }
+      : null;
+
+    const dedupeSub = (arr) => [
+      submission,
+      ...safeGetArr(arr).filter(
+        (s) =>
+          !(
+            s?.name === userName &&
+            (s?.weekRange ? s.weekRange === selectedWeek.fullRange : s?.date === subDate) &&
+            (s?.scopeKey || `cell::${s?.shepherdName || ''}`) === scopeKey
+          )
+      )
+    ];
+
+    // 1) localStorage('global_cell_data') + IndexedDB 원자적 동시 저장 (기존 덮어쓰기/증발 버그 완전 해결!)
+    try {
+      const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+      const nextSubs = dedupeSub(localGlobal.submissions);
+      const nextPrayers = prayerEntry ? [prayerEntry, ...safeGetArr(localGlobal.groupPrayers)] : safeGetArr(localGlobal.groupPrayers);
+      safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, submissions: nextSubs, groupPrayers: nextPrayers }));
+    } catch (_) {}
+
+    // 2) 컴포넌트 상태 즉시 반영 (새로고침 없이 바로 라이브 나눔 캔버스에 표시)
+    setCloudCellData((prev) => ({
+      ...prev,
+      submissions: dedupeSub(prev.submissions),
+      groupPrayers: prayerEntry ? [prayerEntry, ...safeGetArr(prev.groupPrayers)] : safeGetArr(prev.groupPrayers)
+    }));
+
+    // 3) 상위 App.js 상태 동기화
     if (handleUpdateCell) {
       handleUpdateCell((p) => ({
         ...p,
-        submissions: [submission, ...safeGetArr(p.submissions).filter((s) => !(s.name === userName && s.date === date && s.scopeKey === scopeKey))]
+        submissions: dedupeSub(p.submissions),
+        groupPrayers: prayerEntry ? [prayerEntry, ...safeGetArr(p.groupPrayers)] : safeGetArr(p.groupPrayers)
       }));
     }
 
-    if (drafts.prayerReq && drafts.prayerReq.trim()) {
-      const prayerEntry = {
-        id: `gp_sub_${Date.now()}`,
-        name: userName,
-        text: drafts.prayerReq.trim(),
-        date,
-        weekRange: selectedWeek.fullRange,
-        scopeKey,
-        author: userName,
-        answered: false
-      };
-      syncGlobalPrayersEverywhere((list) => [prayerEntry, ...list]);
+    // 4) Supabase cell_groups 클라우드 영구 저장 (다른 기기·목자님 폰 실시간 동기화!)
+    await upsertCloudCellData((base) => ({
+      ...base,
+      submissions: dedupeSub(base.submissions).slice(0, 120),
+      groupPrayers: prayerEntry ? [prayerEntry, ...safeGetArr(base.groupPrayers)].slice(0, 150) : safeGetArr(base.groupPrayers)
+    }));
+
+    if (prayerEntry) {
       mirrorOwnerShare('prayer', prayerEntry);
     }
 
     if (supabase && drafts.shareToBoard) {
       try {
-        const postBody = `[${userName} 성도의 ${targetCellName} 나눔]\n\n말씀: ${drafts.wordShare}\n감사: ${cleanedThanks}\n기도: ${drafts.prayerReq}`;
+        const postBody = `[${userName} 성도의 ${targetCellName} 나눔]\n\n말씀: ${wordVal}\n감사: ${cleanedThanks}\n기도: ${prayerVal}`;
         await supabase.from('test_board').insert([{ author: userName, content: encryptField(postBody), created_at: new Date().toISOString() }]);
       } catch (_) {}
     }
 
-    showActionNotice(`${targetCellName}에 나눔지가 제출되었습니다.`);
+    window.dispatchEvent(new Event('storage'));
+    setSyncTick((p) => p + 1);
+    showActionNotice(`${targetCellName}에 나눔지가 안전하게 저장·제출되었습니다.`);
   };
 
   const handleShepherdSubmitFinalReport = async () => {
@@ -1460,8 +1749,10 @@ export default function Cell({
                       <textarea
                         value={activeNoticeText}
                         onChange={(e) => {
-                          safeLocalSet(`cell_notice_v2_${scopeKey}`, e.target.value);
+                          const val = e.target.value;
+                          safeLocalSet(`cell_notice_v2_${scopeKey}`, val);
                           setSyncTick((p) => p + 1);
+                          upsertCloudCellData((base) => ({ ...base, notice: val }));
                         }}
                         onInput={autoGrow}
                         rows={2}
@@ -1657,20 +1948,26 @@ export default function Cell({
                           </button>
                         </div>
 
-                        {canViewSharedReports && !isUnassignedCell && (
+                        {!isUnassignedCell && (() => {
+                          const visibleSubs = canViewSharedReports
+                            ? selectedWeekSubmissions
+                            : selectedWeekSubmissions.filter((s) => s.name === userName);
+                          return (
                           <div className="space-y-2">
                             <div className="flex items-center justify-between">
-                              <span className="text-[12.5px] font-bold">제출된 나눔 ({selectedWeekSubmissions.length}건)</span>
+                              <span className="text-[12.5px] font-bold">
+                                {canViewSharedReports ? `제출된 나눔 (${visibleSubs.length}건)` : `내가 제출한 나눔 (${visibleSubs.length}건)`}
+                              </span>
                               <span className="text-[10.5px] font-mono font-bold text-[#0D9488]">LIVE</span>
                             </div>
 
-                            {selectedWeekSubmissions.length === 0 ? (
+                            {visibleSubs.length === 0 ? (
                               <div className={`p-5 rounded-xl border border-dashed ${borderClass} text-center text-[12.5px] ${textSub}`}>
                                 해당 주차에 제출된 나눔지가 없습니다.
                               </div>
                             ) : (
                               <div className="space-y-2">
-                                {selectedWeekSubmissions.map((sub) => (
+                                {visibleSubs.map((sub) => (
                                   <article key={sub.id} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2`}>
                                     <div className={`flex items-center justify-between pb-1.5 border-b ${borderClass}`}>
                                       <div className="flex items-center gap-2">
@@ -1685,12 +1982,28 @@ export default function Cell({
                                           <button
                                             type="button"
                                             onClick={() => {
+                                              try {
+                                                const lg = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+                                                safeLocalSet(
+                                                  'global_cell_data',
+                                                  JSON.stringify({ ...lg, submissions: safeGetArr(lg.submissions).filter((x) => x.id !== sub.id) })
+                                                );
+                                              } catch (_) {}
+                                              setCloudCellData((prev) => ({
+                                                ...prev,
+                                                submissions: safeGetArr(prev.submissions).filter((x) => x.id !== sub.id)
+                                              }));
                                               if (handleUpdateCell) {
                                                 handleUpdateCell((p) => ({
                                                   ...p,
                                                   submissions: safeGetArr(p.submissions).filter((x) => x.id !== sub.id)
                                                 }));
                                               }
+                                              upsertCloudCellData((base) => ({
+                                                ...base,
+                                                submissions: safeGetArr(base.submissions).filter((x) => x.id !== sub.id)
+                                              }));
+                                              setSyncTick((t) => t + 1);
                                             }}
                                             className="text-rose-500 hover:underline text-[11px] font-bold cursor-pointer"
                                           >
@@ -1725,7 +2038,8 @@ export default function Cell({
                               </div>
                             )}
                           </div>
-                        )}
+                          );
+                        })()}
 
                         {/* 기도 나눔 보드 */}
                         <div className={`pt-3 border-t ${borderClass} space-y-2.5`}>

@@ -8,7 +8,7 @@ export const BLOCK_TYPES = [
   { id: 'body', label: '본문 원고 · 주해', short: 'BODY', placeholder: '본문의 역사적·신학적 의미와 핵심 전개를 작성하세요...' },
   { id: 'illustration', label: '예화 · 인용', short: 'STORY', placeholder: '청중의 마음을 여는 예화, 시, 역사적 일화, 인용구...' },
   { id: 'proclamation', label: '선포 말씀 · 합독', short: 'CLAIM', placeholder: '회중과 함께 힘있게 선포하거나 자막으로 크게 띄울 핵심 선포 문장...' },
-  { id: 'application', label: '적용 · 결단', short: 'APPLY', placeholder: '이번 한 주간 성도들이 삶에서 순종할 구체적 적용...' },
+  { id: 'application', label: '적용질문 · 결단', short: 'APPLY', placeholder: '성도들이 삶에서 묵상하고 실천할 적용질문과 결단...' },
   { id: 'cue', label: '방송·강단 큐 사인', short: 'CUE', placeholder: '예: [반주 진입 · 다음 자막 대기 · 3초 침묵]' },
   { id: 'prayer', label: '마무리 기도', short: 'PRAY', placeholder: '말씀을 붙들고 선포하는 결단 기도문...' },
   { id: 'broadcast', label: '송출 전용 자막', short: 'LIVE', placeholder: '예배당 프로젝터·LED 화면에만 송출할 핵심 자막 문장을 입력하세요...' }
@@ -79,7 +79,7 @@ export const SERMON_TEMPLATES = [
       { id: mkBlockId(), type: 'point', title: '2. 두 번째 대지', content: '복음의 관점에서 바라본 전환점' },
       { id: mkBlockId(), type: 'body', title: '2대지 전개', content: '인간의 노력이 아닌 그리스도의 은혜가 어떻게 우리의 삶을 새롭게 하는지 선포합니다.' },
       { id: mkBlockId(), type: 'point', title: '3. 세 번째 대지', content: '일상 속 제자도와 순종의 열매' },
-      { id: mkBlockId(), type: 'application', title: '이번 주 삶의 적용', content: '1) 가정에서 실천할 한 가지\n2) 일터와 공동체에서 지킬 말씀의 결단' },
+      { id: mkBlockId(), type: 'application', title: '이번 주 적용질문', content: '1) 가정에서 실천할 한 가지\n2) 일터와 공동체에서 지킬 말씀의 결단' },
       { id: mkBlockId(), type: 'cue', title: '강단 호흡 큐', content: '[3초 침묵 · 반주 진입 신호 · 기도로 전환]' },
       { id: mkBlockId(), type: 'prayer', title: '결단 기도', content: '하나님 아버지, 오늘 들려주신 말씀이 우리의 머리에만 머물지 않고 삶으로 살아내게 하옵소서. 아멘.' }
     ]
@@ -556,14 +556,46 @@ export function sermonToMarkdown(sermon) {
 // =====================================================================
 // 4색 형광펜(Highlighter Pen) 유틸리티 (한글 IME 100% 무충돌 마크업)
 // =====================================================================
-export const HIGHLIGHT_PALETTE = [
-  { id: 'y', label: '핵심 요점', dot: '#FACC15', lightBg: 'bg-yellow-200/85 text-slate-900', darkBg: 'bg-yellow-400/30 text-yellow-100 border-b-2 border-yellow-400/80' },
-  { id: 'b', label: '성경·원어', dot: '#38BDF8', lightBg: 'bg-sky-200/85 text-slate-900', darkBg: 'bg-sky-400/25 text-sky-100 border-b-2 border-sky-400/80' },
-  { id: 'g', label: '삶의 적용', dot: '#34D399', lightBg: 'bg-emerald-200/85 text-slate-900', darkBg: 'bg-emerald-400/25 text-emerald-100 border-b-2 border-emerald-400/80' },
-  { id: 'p', label: '강단 강조', dot: '#FB7185', lightBg: 'bg-rose-200/85 text-slate-900', darkBg: 'bg-rose-400/30 text-rose-100 border-b-2 border-rose-400/80' }
+export const HIGHLIGHT_COLOR_SWATCHES = [
+  { id: 'yellow', name: '옐로우', dot: '#FACC15', printBg: '#FEF08A', lightBg: 'bg-yellow-200/85 text-slate-900', darkBg: 'bg-yellow-400/30 text-yellow-100 border-b-2 border-yellow-400/80' },
+  { id: 'sky', name: '스카이', dot: '#38BDF8', printBg: '#BAE6FD', lightBg: 'bg-sky-200/85 text-slate-900', darkBg: 'bg-sky-400/25 text-sky-100 border-b-2 border-sky-400/80' },
+  { id: 'emerald', name: '에메랄드', dot: '#34D399', printBg: '#A7F3D0', lightBg: 'bg-emerald-200/85 text-slate-900', darkBg: 'bg-emerald-400/25 text-emerald-100 border-b-2 border-emerald-400/80' },
+  { id: 'rose', name: '로즈', dot: '#FB7185', printBg: '#FECDD3', lightBg: 'bg-rose-200/85 text-slate-900', darkBg: 'bg-rose-400/30 text-rose-100 border-b-2 border-rose-400/80' },
+  { id: 'violet', name: '바이올렛', dot: '#A78BFA', printBg: '#DDD6FE', lightBg: 'bg-violet-200/85 text-slate-900', darkBg: 'bg-violet-400/25 text-violet-100 border-b-2 border-violet-400/80' },
+  { id: 'orange', name: '오렌지', dot: '#FB923C', printBg: '#FED7AA', lightBg: 'bg-orange-200/85 text-slate-900', darkBg: 'bg-orange-400/25 text-orange-100 border-b-2 border-orange-400/80' },
+  { id: 'teal', name: '틸', dot: '#2DD4BF', printBg: '#99F6E4', lightBg: 'bg-teal-200/85 text-slate-900', darkBg: 'bg-teal-400/25 text-teal-100 border-b-2 border-teal-400/80' },
+  { id: 'slate', name: '슬레이트', dot: '#94A3B8', printBg: '#E2E8F0', lightBg: 'bg-slate-200/90 text-slate-900', darkBg: 'bg-slate-400/25 text-slate-100 border-b-2 border-slate-400/80' }
 ];
 
-const HL_REGEX = /\[\[(y|b|g|p)\|([\s\S]*?)\]\]/g;
+export const HIGHLIGHT_PALETTE = [
+  { id: 'y', label: '핵심 요점', swatchId: 'yellow', dot: '#FACC15', printBg: '#FEF08A', lightBg: 'bg-yellow-200/85 text-slate-900', darkBg: 'bg-yellow-400/30 text-yellow-100 border-b-2 border-yellow-400/80' },
+  { id: 'b', label: '성경·원어', swatchId: 'sky', dot: '#38BDF8', printBg: '#BAE6FD', lightBg: 'bg-sky-200/85 text-slate-900', darkBg: 'bg-sky-400/25 text-sky-100 border-b-2 border-sky-400/80' },
+  { id: 'g', label: '적용질문', swatchId: 'emerald', dot: '#34D399', printBg: '#A7F3D0', lightBg: 'bg-emerald-200/85 text-slate-900', darkBg: 'bg-emerald-400/25 text-emerald-100 border-b-2 border-emerald-400/80' },
+  { id: 'p', label: '강단 강조', swatchId: 'rose', dot: '#FB7185', printBg: '#FECDD3', lightBg: 'bg-rose-200/85 text-slate-900', darkBg: 'bg-rose-400/30 text-rose-100 border-b-2 border-rose-400/80' }
+];
+
+export function normalizeHighlightPalette(rawList) {
+  if (!Array.isArray(rawList) || rawList.length === 0) return HIGHLIGHT_PALETTE;
+  return rawList
+    .filter((item) => item && item.id && String(item.label || '').trim())
+    .map((item) => {
+      const sw =
+        HIGHLIGHT_COLOR_SWATCHES.find((s) => s.id === item.swatchId) ||
+        HIGHLIGHT_COLOR_SWATCHES.find((s) => s.dot.toLowerCase() === String(item.dot || '').toLowerCase()) ||
+        HIGHLIGHT_COLOR_SWATCHES[0];
+      return {
+        id: String(item.id).replace(/[^a-z0-9_-]/gi, '').slice(0, 24) || 'y',
+        label: String(item.label).trim().slice(0, 18),
+        swatchId: sw.id,
+        dot: item.dot || sw.dot,
+        printBg: item.printBg || sw.printBg,
+        lightBg: item.lightBg || sw.lightBg,
+        darkBg: item.darkBg || sw.darkBg
+      };
+    });
+}
+
+const HL_REGEX = /\[\[([a-z0-9_-]{1,24})\|([\s\S]*?)\]\]/g;
 
 export function stripHighlightMarkup(text) {
   return String(text || '').replace(HL_REGEX, '$2');

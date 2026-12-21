@@ -12,7 +12,7 @@ export const CRAFT_CATEGORIES = [
   { id: 'anniversary_topper', label: '기념일토퍼', code: 'ANNIVERSARY', workflow: 'topper', defaultMaterial: 'paper_stardream', defaultBoard: { w: 200, h: 150 }, subtitle: '웨딩·백일·기념일 다층 토퍼 · 벨럼 트레이싱 & 펄지 페이퍼크래프트' },
   { id: 'shrinkles', label: '슈링클스', code: 'SHRINKLES', workflow: 'shrinkles', defaultMaterial: 'shrink_semi_white', defaultBoard: { w: 148, h: 210 }, subtitle: '종이 위 덧대기 · 42% 수축 전/후 시뮬레이션 · 타공 지름 검증 · UV레진 도밍' },
   { id: 'jesmonite', label: '제스모나이트', code: 'JESMONITE', workflow: 'object', defaultMaterial: 'jesmonite_terrazzo', defaultBoard: { w: 200, h: 150 }, subtitle: '실리콘 몰드 평면·단면 · 테라조/마블 배색 · AC100 2.5:1 배합 계산' },
-  { id: 'foaming_ceramic', label: '발포세라믹', code: 'CERAMIC', workflow: 'object', defaultMaterial: 'ceramic_matte', defaultBoard: { w: 180, h: 180 }, subtitle: '유기적 오브제 성형 · 무광/유광 유약 · 발포 텍스처 & 단면 규격' }
+  { id: 'foaming_ceramic', label: '발포세라믹', code: 'CERAMIC', workflow: 'object', defaultMaterial: 'ceramic_porous', defaultBoard: { w: 180, h: 180 }, subtitle: '유기적 오브제 성형 · 무광/유광 유약 · 발포 텍스처 & 단면 규격' }
 ];
 
 export function getCraftCategoryMeta(categoryId) {
@@ -83,8 +83,10 @@ export const WORKFLOW_MATERIALS = {
     { id: 'jesmonite_terrazzo', group: '제스모나이트', label: '제스모나이트 테라조', gsm: 'AC100', finish: '매트 스톤 + 칩', defaultOpacity: 1.0, thicknessMm: 6.0 },
     { id: 'jesmonite_marble', group: '제스모나이트', label: '제스모나이트 마블 스월', gsm: 'AC100', finish: '안료 마블링', defaultOpacity: 1.0, thicknessMm: 5.5 },
     { id: 'jesmonite_stone', group: '제스모나이트', label: '트래버틴 매트 스톤', gsm: 'AC100', finish: '자연석 기공', defaultOpacity: 1.0, thicknessMm: 6.0 },
+    { id: 'ceramic_porous', group: '발포세라믹', label: '발포 기공 세라믹 (스톤)', gsm: '100:38', finish: '자연석 기공 질감', defaultOpacity: 1.0, thicknessMm: 6.5 },
     { id: 'ceramic_matte', group: '발포세라믹', label: '발포세라믹 무광 유약', gsm: '세라믹', finish: '도자기 무광', defaultOpacity: 0.99, thicknessMm: 5.5 },
-    { id: 'ceramic_gloss', group: '발포세라믹', label: '세라믹 글로스 바니시', gsm: '코팅', finish: '유광 도자기', defaultOpacity: 0.96, thicknessMm: 2.0 }
+    { id: 'ceramic_gloss', group: '발포세라믹', label: '세라믹 글로스 바니시', gsm: '코팅', finish: '유광 도자기', defaultOpacity: 0.96, thicknessMm: 2.0 },
+    { id: 'ceramic_terracotta', group: '발포세라믹', label: '킬른 테라코타 클레이', gsm: '세라믹', finish: '토기 웜 매트', defaultOpacity: 1.0, thicknessMm: 6.0 }
   ]
 };
 
@@ -128,8 +130,10 @@ export const MATERIAL_PALETTES = {
   jesmonite_terrazzo: ['#EFE9E0', '#E4D9CA', '#F6F4EF', '#D5CEC3', '#D9C5B8', '#CBD4CE', '#383532', '#C7BEB2'],
   jesmonite_marble: ['#EDE5DC', '#D8C2B8', '#C9D6CE', '#CDD6E0', '#E5D5B8', '#D9CFDC', '#F4F1EB', '#B8ADA1'],
   jesmonite_stone: ['#F2EDE4', '#E3DACB', '#D4C9B9', '#C3B7A6', '#9C9286', '#69625A', '#34312E', '#FAF8F3'],
+  ceramic_porous: ['#EAE2D6', '#DDD3C4', '#F4EFE6', '#C8BEB0', '#A89B8B', '#7B7267', '#C5CEBF', '#4A443E'],
   ceramic_matte: ['#F6F3ED', '#E8E0D4', '#D2DDD6', '#E5D3CC', '#D6D1DC', '#C9BFA9', '#8A7E72', '#2E2B28'],
   ceramic_gloss: ['#FAF8F4', '#EFE6DA', '#D8E3DF', '#ECDAD5', '#E5DEC9', '#D6DEE8', '#C2B7A8', '#4A4540'],
+  ceramic_terracotta: ['#B87758', '#965D42', '#CFA084', '#7C4B34', '#DFC4AE', '#6B5A4E', '#E8DDD2', '#3B2D25'],
   solid: ['#1C1917', '#F6F4F0', '#9A7B56', '#6F8578', '#B87E6B', '#6F8496', '#A68E71', '#44403C']
 };
 
@@ -1251,6 +1255,8 @@ export function BlossomBlueprintCanvas({
   activeBrush = 'calligraphy', // pencil | calligraphy | marker | watercolor
   brushStabilizer = 55, // 0~100
   autoVectorPath = true,
+  quickShapeEnabled = true,
+  penOnlyDraw = false,
   mirrorMode = 'none', // none | vertical | horizontal | quad
   activeMaterial = 'glass_marble',
   activeLineRole = 'print',
@@ -1275,8 +1281,11 @@ export function BlossomBlueprintCanvas({
   orbitYaw = -30,
   onOrbitChange,
   isDark = false,
-  craftMeta = {}
+  craftMeta = {},
+  studioProfile = null
 }) {
+  const craftAccent = studioProfile?.accent || '#C47B6A';
+  const activeBrushList = Array.isArray(studioProfile?.brushes) && studioProfile.brushes.length > 0 ? studioProfile.brushes : SKETCH_BRUSHES;
   const internalSvgRef = useRef(null);
   const svgRef = svgExportRef || internalSvgRef;
   const [draftEl, setDraftEl] = useState(null);
@@ -1286,12 +1295,96 @@ export function BlossomBlueprintCanvas({
   const [lassoPts, setLassoPts] = useState([]);
   const [marqueeBox, setMarqueeBox] = useState(null);
   const [snapGuide, setSnapGuide] = useState({ v: null, h: null });
+  const [stabTether, setStabTether] = useState(null); // { penX, penY, rawX, rawY, r }
+  const [quickShapeBadge, setQuickShapeBadge] = useState('');
 
   const interactRef = useRef(null);
   const panDragRef = useRef(null);
   const orbitDragRef = useRef(null);
   const erasingRef = useRef(false);
   const smoothPtRef = useRef(null);
+  const holdTimerRef = useRef(null);
+  const draftPointsRef = useRef([]);
+  const activePointersRef = useRef(new Map());
+  const pinchStateRef = useRef(null);
+
+  const clearHoldTimer = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  // Procreate-style QuickShape 분석기 (그린 후 0.45초 멈추면 완벽한 직선 / 원·타원으로 자동 스냅!)
+  const trySnapQuickShape = () => {
+    const pts = draftPointsRef.current;
+    if (!quickShapeEnabled || !pts || pts.length < 5) return;
+    const first = pts[0], last = pts[pts.length - 1];
+    let pathLen = 0, minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+      if (i > 0) pathLen += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y);
+    }
+    if (pathLen < 12) return;
+    const chord = Math.hypot(last.x - first.x, last.y - first.y);
+    const diag = Math.hypot(maxX - minX, maxY - minY);
+
+    // 1) 직선 판별: 현 길이 / 경로 길이 >= 0.89
+    if (chord / Math.max(1, pathLen) >= 0.89) {
+      setDraftEl((prev) => {
+        if (!prev || prev.type !== 'freehand') return prev;
+        return {
+          id: mkBlossomId('ln'),
+          type: 'line',
+          lineRole: prev.lineRole,
+          name: 'QuickShape 직선',
+          partNo: '',
+          partSpec: prev.partSpec,
+          x1: first.x, y1: first.y, x2: last.x, y2: last.y,
+          stroke: prev.stroke, strokeWidth: prev.strokeWidth, strokeDash: 'solid',
+          material: prev.material, opacity: prev.opacity
+        };
+      });
+      setQuickShapeBadge('직선 자동 보정됨');
+      setTimeout(() => setQuickShapeBadge(''), 1400);
+      return;
+    }
+
+    // 2) 닫힌 원 / 타원 판별
+    if (diag > 14 && chord < diag * 0.34 && pathLen > diag * 2.1) {
+      const w = Math.max(6, Number((maxX - minX).toFixed(1)));
+      const h = Math.max(6, Number((maxY - minY).toFixed(1)));
+      const isCircle = Math.abs(w - h) / Math.max(w, h) < 0.22;
+      const s = Number(((w + h) / 2).toFixed(1));
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+      setDraftEl((prev) => {
+        if (!prev || prev.type !== 'freehand') return prev;
+        return {
+          id: mkBlossomId('sh'),
+          type: 'shape',
+          shapeId: isCircle ? 'circle' : 'ellipse',
+          lineRole: prev.lineRole,
+          name: isCircle ? 'QuickShape 정원' : 'QuickShape 타원',
+          partNo: nextPartNumberStr,
+          partSpec: prev.partSpec,
+          x: Number((cx - (isCircle ? s : w) / 2).toFixed(1)),
+          y: Number((cy - (isCircle ? s : h) / 2).toFixed(1)),
+          w: isCircle ? s : w,
+          h: isCircle ? s : h,
+          fill: 'none',
+          stroke: prev.stroke, strokeWidth: prev.strokeWidth, strokeDash: 'solid',
+          material: prev.material, fillMaterial: prev.material,
+          opacity: prev.opacity, fillOpacity: 0, rotate: 0
+        };
+      });
+      setQuickShapeBadge(isCircle ? '정원 자동 보정됨' : '타원 자동 보정됨');
+      setTimeout(() => setQuickShapeBadge(''), 1400);
+    }
+  };
 
   const primarySelId = selectedElIds[0] || '';
   const safeZoom = Math.max(0.25, Math.min(4, Number(zoom) || 1));
@@ -1359,6 +1452,31 @@ export function BlossomBlueprintCanvas({
 
   const handleBoardPointerDown = (e) => {
     if (readOnly || viewMode !== '2d') return;
+    // 멀티터치 포인터 추적 (두 손가락 핀치 줌 & 2-Finger 팬 제스처)
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+    if (activePointersRef.current.size === 2) {
+      clearHoldTimer();
+      setDraftEl(null);
+      setStabTether(null);
+      setLassoPts([]);
+      setMarqueeBox(null);
+      interactRef.current = null;
+      panDragRef.current = null;
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      pinchStateRef.current = { initDist: Math.max(10, dist), initZoom: safeZoom, midX, midY, initPan: { ...(pan || { x: 0, y: 0 }) } };
+      return;
+    }
+
+    // 애플펜슬 전용 모드 ON: 손가락 터치는 자연스럽게 화면 이동(팬)으로 동작
+    if (penOnlyDraw && e.pointerType === 'touch' && ['sketch', 'pen', 'line', 'curve', 'shape'].includes(activeTool)) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      panDragRef.current = { sx: e.clientX, sy: e.clientY, initPan: { ...(pan || { x: 0, y: 0 }) } };
+      return;
+    }
+
     if (activeTool === 'hand' || e.button === 1 || e.altKey) {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       panDragRef.current = { sx: e.clientX, sy: e.clientY, initPan: { ...(pan || { x: 0, y: 0 }) } };
@@ -1421,7 +1539,9 @@ export function BlossomBlueprintCanvas({
 
     if (activeTool === 'sketch') {
       smoothPtRef.current = rawPt;
-      const bMeta = SKETCH_BRUSHES.find((b) => b.id === activeBrush) || SKETCH_BRUSHES[1];
+      draftPointsRef.current = [rawPt];
+      clearHoldTimer();
+      const bMeta = activeBrushList.find((b) => b.id === activeBrush) || activeBrushList[0];
       const pressureBoost = e.pointerType === 'pen' && e.pressure > 0 ? (0.55 + e.pressure * 0.9) : 1;
       setDraftEl({
         id: mkBlossomId('sk'), type: 'freehand', lineRole: activeLineRole,
@@ -1456,6 +1576,30 @@ export function BlossomBlueprintCanvas({
 
   const handleBoardPointerMove = (e) => {
     if (readOnly || viewMode !== '2d') return;
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+    }
+    // 두 손가락 핀치 줌 & 2-Finger 팬 실시간 처리
+    if (activePointersRef.current.size === 2 && pinchStateRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const ps = pinchStateRef.current;
+      const nextZoom = Number(Math.max(0.35, Math.min(4.0, ps.initZoom * (dist / ps.initDist))).toFixed(2));
+      onZoomChange?.(nextZoom);
+      const r = svgRef.current?.getBoundingClientRect();
+      if (r && r.width > 0 && onPanChange) {
+        const curVbW = boardW / nextZoom;
+        const curVbH = boardH / nextZoom;
+        onPanChange({
+          x: Number((ps.initPan.x + ((midX - ps.midX) / r.width) * curVbW).toFixed(2)),
+          y: Number((ps.initPan.y + ((midY - ps.midY) / r.height) * curVbH).toFixed(2))
+        });
+      }
+      return;
+    }
+
     if (panDragRef.current && onPanChange) {
       const r = svgRef.current?.getBoundingClientRect();
       if (r && r.width > 0) {
@@ -1574,19 +1718,46 @@ export function BlossomBlueprintCanvas({
 
     if (!draftEl) return;
     if (draftEl.type === 'freehand') {
-      // 일러스트레이터급 강도 가변 손떨림 보정 (0% 원시 좌표 ~ 100% 강력 지연 안정화)
+      // 프로급 풀드-스트링(Lazy Brush) + 속도 적응형 하이브리드 손떨림 방지 엔진
       const stab = Math.max(0, Math.min(100, Number(brushStabilizer) || 0));
-      const alpha = stab === 0 ? 1.0 : Math.max(0.08, 1 - stab * 0.009);
       const prev = smoothPtRef.current || rawPt;
-      const sp = {
-        x: Number((prev.x + (rawPt.x - prev.x) * alpha).toFixed(2)),
-        y: Number((prev.y + (rawPt.y - prev.y) * alpha).toFixed(2))
-      };
+      const dx = rawPt.x - prev.x;
+      const dy = rawPt.y - prev.y;
+      const dist = Math.hypot(dx, dy);
+
+      // 풀드-스트링 반경(mm): 강도 0% -> 0mm, 강도 100% -> 7.5mm (줌 비례 보정)
+      const stringR = stab <= 5 ? 0 : ((stab / 100) * 7.2) / safeZoom;
+      let sp = prev;
+
+      if (stab === 0) {
+        sp = rawPt;
+        setStabTether(null);
+      } else if (dist > stringR) {
+        // 끈이 팽팽해지면 끄트머리를 부드럽게 당겨 미세 손떨림 완벽 차단
+        const pullX = rawPt.x - (dx / dist) * stringR;
+        const pullY = rawPt.y - (dy / dist) * stringR;
+        const alpha = Math.max(0.18, 1 - stab * 0.0072);
+        sp = {
+          x: Number((prev.x + (pullX - prev.x) * alpha).toFixed(2)),
+          y: Number((prev.y + (pullY - prev.y) * alpha).toFixed(2))
+        };
+        setStabTether({ penX: sp.x, penY: sp.y, rawX: rawPt.x, rawY: rawPt.y, r: stringR });
+      } else {
+        // 스트링 반경 안의 미세 떨림은 무시하고 커서 가이드만 표시
+        setStabTether({ penX: prev.x, penY: prev.y, rawX: rawPt.x, rawY: rawPt.y, r: stringR });
+      }
+
       smoothPtRef.current = sp;
-      const minGap = 0.45 + (stab / 100) * 1.45;
+      const minGap = 0.38 + (stab / 100) * 1.1;
       const last = draftEl.points[draftEl.points.length - 1];
       if (!last || Math.hypot(sp.x - last.x, sp.y - last.y) > minGap) {
-        setDraftEl((d) => ({ ...d, points: [...d.points, sp] }));
+        draftPointsRef.current = [...draftPointsRef.current, sp];
+        setDraftEl((d) => (d && d.type === 'freehand' ? { ...d, points: [...d.points, sp] } : d));
+        // 움직이는 동안 QuickShape 홀드 타이머 리셋
+        clearHoldTimer();
+        if (quickShapeEnabled) {
+          holdTimerRef.current = setTimeout(trySnapQuickShape, 440);
+        }
       }
     } else if (draftEl.type === 'line') {
       let tx = pt.x, ty = pt.y;
@@ -1607,7 +1778,11 @@ export function BlossomBlueprintCanvas({
     }
   };
 
-  const handleBoardPointerUp = () => {
+  const handleBoardPointerUp = (e) => {
+    if (e?.pointerId !== undefined) activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) pinchStateRef.current = null;
+    clearHoldTimer();
+    setStabTether(null);
     erasingRef.current = false;
     smoothPtRef.current = null;
     if (panDragRef.current) { panDragRef.current = null; return; }
@@ -2058,7 +2233,7 @@ export function BlossomBlueprintCanvas({
   const draftPreviewItems = draftEl ? buildMirroredElements(draftEl, mirrorMode, boardW, boardH) : [];
 
   return (
-    <div onWheel={handleWheel} className={`w-full h-full flex items-center justify-center overflow-hidden relative ${isDark ? 'bg-[#0C0D10]' : 'bg-[#ECEFF4]'}`}>
+    <div onWheel={handleWheel} style={{ backgroundColor: isDark ? (studioProfile?.canvasMatDark || '#0C0D10') : (studioProfile?.canvasMatLight || '#ECEFF4') }} className="w-full h-full flex items-center justify-center overflow-hidden relative transition-colors duration-200">
       <style>{ATELIER_KEYFRAMES}</style>
       <svg
         ref={svgRef}
@@ -2066,6 +2241,7 @@ export function BlossomBlueprintCanvas({
         onPointerDown={handleBoardPointerDown}
         onPointerMove={handleBoardPointerMove}
         onPointerUp={handleBoardPointerUp}
+        onPointerCancel={handleBoardPointerUp}
         onDoubleClick={() => { if (activeTool === 'pen' && penNodes.length >= 2) commitPenPath(false); }}
         style={{
           touchAction: 'none',
@@ -2210,6 +2386,15 @@ export function BlossomBlueprintCanvas({
           </g>
         )}
 
+        {/* 풀드-스트링 손떨림 보정 라이브 테더(실타래) 시각화 */}
+        {stabTether && (
+          <g pointerEvents="none">
+            <circle cx={stabTether.penX} cy={stabTether.penY} r={Math.max(1.2 / safeZoom, stabTether.r)} fill="none" stroke={craftAccent} strokeWidth={0.35 / safeZoom} strokeDasharray={`${1.2 / safeZoom} ${1.0 / safeZoom}`} opacity="0.55" />
+            <line x1={stabTether.penX} y1={stabTether.penY} x2={stabTether.rawX} y2={stabTether.rawY} stroke={craftAccent} strokeWidth={0.45 / safeZoom} opacity="0.75" />
+            <circle cx={stabTether.penX} cy={stabTether.penY} r={1.15 / safeZoom} fill="#C47B6A" />
+          </g>
+        )}
+
         {/* 올가미(Lasso) 선택 경로 라이브 표시 */}
         {lassoPts.length > 1 && (
           <path d={pointsToSmoothSvgPath(lassoPts, true)} fill="rgba(37,99,235,0.10)" stroke="#C47B6A" strokeWidth={0.55 / safeZoom} strokeDasharray="2 1.2" pointerEvents="none" />
@@ -2217,7 +2402,7 @@ export function BlossomBlueprintCanvas({
 
         {/* 드래그 영역 선택(Marquee) 박스 */}
         {marqueeBox && (
-          <rect x={Math.min(marqueeBox.x1, marqueeBox.x2)} y={Math.min(marqueeBox.y1, marqueeBox.y2)} width={Math.abs(marqueeBox.x2 - marqueeBox.x1)} height={Math.abs(marqueeBox.y2 - marqueeBox.y1)} fill="rgba(37,99,235,0.08)" stroke="#C47B6A" strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.2" pointerEvents="none" />
+          <rect x={Math.min(marqueeBox.x1, marqueeBox.x2)} y={Math.min(marqueeBox.y1, marqueeBox.y2)} width={Math.abs(marqueeBox.x2 - marqueeBox.x1)} height={Math.abs(marqueeBox.y2 - marqueeBox.y1)} fill="rgba(37,99,235,0.08)" stroke={craftAccent} strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.2" pointerEvents="none" />
         )}
 
         {/* 펜 툴 미리보기 */}
@@ -2226,7 +2411,7 @@ export function BlossomBlueprintCanvas({
             <path d={nodesToSvgPath(penCursor && penDraggingIdx < 0 ? [...penNodes, penCursor] : penNodes, false)} fill="none" stroke="#9A7B56" strokeWidth={0.6 / safeZoom} strokeDasharray="1.6 1.0" />
             {penNodes.map((n, i) => (
               <g key={i}>
-                {n.hx1 !== undefined && (<><line x1={n.hx1} y1={n.hy1} x2={n.hx2} y2={n.hy2} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} /><circle cx={n.hx1} cy={n.hy1} r={1.0 / safeZoom} fill="#C47B6A" /><circle cx={n.hx2} cy={n.hy2} r={1.0 / safeZoom} fill="#C47B6A" /></>)}
+                {n.hx1 !== undefined && (<><line x1={n.hx1} y1={n.hy1} x2={n.hx2} y2={n.hy2} stroke={craftAccent} strokeWidth={0.35 / safeZoom} /><circle cx={n.hx1} cy={n.hy1} r={1.0 / safeZoom} fill="#C47B6A" /><circle cx={n.hx2} cy={n.hy2} r={1.0 / safeZoom} fill="#C47B6A" /></>)}
                 <rect x={n.x - 1.1 / safeZoom} y={n.y - 1.1 / safeZoom} width={2.2 / safeZoom} height={2.2 / safeZoom} fill={i === 0 ? '#9A7B56' : '#FFFFFF'} stroke="#1C1917" strokeWidth={0.4 / safeZoom} />
               </g>
             ))}
@@ -2239,33 +2424,33 @@ export function BlossomBlueprintCanvas({
         {/* 다중 선택 하이라이트 박스 */}
         {!readOnly && !isShrinklesBaked && selectedElIds.length > 1 && (activeStep?.elements || []).filter((e) => selectedElIds.includes(e.id)).map((el) => {
           const b = getElementBounds(el);
-          return <rect key={`ms_${el.id}`} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke="#C47B6A" strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.0" pointerEvents="none" />;
+          return <rect key={`ms_${el.id}`} x={b.x} y={b.y} width={b.w} height={b.h} fill="none" stroke={craftAccent} strokeWidth={0.45 / safeZoom} strokeDasharray="1.8 1.0" pointerEvents="none" />;
         })}
 
         {/* 단일 선택 바운딩 박스 + 회전 핸들 + 크기 조절 핸들 + 베지어 핸들 */}
         {!readOnly && !isShrinklesBaked && selectedEl && selBounds && selectedElIds.length === 1 && (activeTool === 'select' || activeTool === 'node_edit') && (
           <g>
-            <rect x={selBounds.x} y={selBounds.y} width={selBounds.w} height={selBounds.h} fill="none" stroke="#C47B6A" strokeWidth={0.4 / safeZoom} strokeDasharray="1.6 1.0" pointerEvents="none" />
-            <text x={selBounds.x + selBounds.w / 2} y={selBounds.y + selBounds.h + 3.4 / safeZoom} textAnchor="middle" fontSize={2.6 / safeZoom} fontFamily="ui-monospace, monospace" fontWeight="700" fill="#C47B6A" pointerEvents="none">
+            <rect x={selBounds.x} y={selBounds.y} width={selBounds.w} height={selBounds.h} fill="none" stroke={craftAccent} strokeWidth={0.4 / safeZoom} strokeDasharray="1.6 1.0" pointerEvents="none" />
+            <text x={selBounds.x + selBounds.w / 2} y={selBounds.y + selBounds.h + 3.4 / safeZoom} textAnchor="middle" fontSize={2.6 / safeZoom} fontFamily="ui-monospace, monospace" fontWeight="700" fill={craftAccent} pointerEvents="none">
               {selBounds.w.toFixed(1)} × {selBounds.h.toFixed(1)} mm{selectedEl.rotate ? ` · ${selectedEl.rotate}°` : ''}
             </text>
 
             {/* 상단 직관 회전 핸들 */}
             {!selectedEl.locked && ['shape', 'png', 'text', 'raw_path', 'compound_path'].includes(selectedEl.type) && (
               <>
-                <line x1={selBounds.x + selBounds.w / 2} y1={selBounds.y} x2={selBounds.x + selBounds.w / 2} y2={selBounds.y - 6 / safeZoom} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} />
-                <circle cx={selBounds.x + selBounds.w / 2} cy={selBounds.y - 6.8 / safeZoom} r={1.6 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'rotate')} />
-                <rect x={selBounds.x + selBounds.w - 1.5 / safeZoom} y={selBounds.y + selBounds.h - 1.5 / safeZoom} width={3.0 / safeZoom} height={3.0 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'nwse-resize' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'resize')} />
+                <line x1={selBounds.x + selBounds.w / 2} y1={selBounds.y} x2={selBounds.x + selBounds.w / 2} y2={selBounds.y - 6 / safeZoom} stroke={craftAccent} strokeWidth={0.35 / safeZoom} />
+                <circle cx={selBounds.x + selBounds.w / 2} cy={selBounds.y - 6.8 / safeZoom} r={1.6 / safeZoom} fill="#FFFFFF" stroke={craftAccent} strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'rotate')} />
+                <rect x={selBounds.x + selBounds.w - 1.5 / safeZoom} y={selBounds.y + selBounds.h - 1.5 / safeZoom} width={3.0 / safeZoom} height={3.0 / safeZoom} fill="#FFFFFF" stroke={craftAccent} strokeWidth={0.5 / safeZoom} style={{ cursor: 'nwse-resize' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'resize')} />
               </>
             )}
 
             {selectedEl.type === 'curve' && !selectedEl.locked && (
               <>
-                <line x1={selectedEl.x1} y1={selectedEl.y1} x2={selectedEl.cx} y2={selectedEl.cy} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} />
-                <line x1={selectedEl.x2} y1={selectedEl.y2} x2={selectedEl.cx} y2={selectedEl.cy} stroke="#C47B6A" strokeWidth={0.35 / safeZoom} />
-                <rect x={selectedEl.x1 - 1.2 / safeZoom} y={selectedEl.y1 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p1')} />
-                <rect x={selectedEl.x2 - 1.2 / safeZoom} y={selectedEl.y2 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke="#C47B6A" strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p2')} />
-                <circle cx={selectedEl.cx} cy={selectedEl.cy} r={1.6 / safeZoom} fill="#C47B6A" stroke="#FFFFFF" strokeWidth={0.45 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_cp')} />
+                <line x1={selectedEl.x1} y1={selectedEl.y1} x2={selectedEl.cx} y2={selectedEl.cy} stroke={craftAccent} strokeWidth={0.35 / safeZoom} />
+                <line x1={selectedEl.x2} y1={selectedEl.y2} x2={selectedEl.cx} y2={selectedEl.cy} stroke={craftAccent} strokeWidth={0.35 / safeZoom} />
+                <rect x={selectedEl.x1 - 1.2 / safeZoom} y={selectedEl.y1 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke={craftAccent} strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p1')} />
+                <rect x={selectedEl.x2 - 1.2 / safeZoom} y={selectedEl.y2 - 1.2 / safeZoom} width={2.4 / safeZoom} height={2.4 / safeZoom} fill="#FFFFFF" stroke={craftAccent} strokeWidth={0.5 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_p2')} />
+                <circle cx={selectedEl.cx} cy={selectedEl.cy} r={1.6 / safeZoom} fill={craftAccent} stroke="#FFFFFF" strokeWidth={0.45 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'curve_cp')} />
               </>
             )}
 
@@ -2344,32 +2529,71 @@ export function BlossomBlueprintCanvas({
             ))}
 
             {selectedEl.type === 'freehand' && activeTool === 'node_edit' && !selectedEl.locked && (selectedEl.points || []).map((pt, pi) => (
-              <circle key={pi} cx={pt.x} cy={pt.y} r={1.3 / safeZoom} fill="#C47B6A" stroke="#FFFFFF" strokeWidth={0.4 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'fh_node', { nodeIdx: pi })} />
+              <circle key={pi} cx={pt.x} cy={pt.y} r={1.3 / safeZoom} fill={craftAccent} stroke="#FFFFFF" strokeWidth={0.4 / safeZoom} style={{ cursor: 'grab' }} onPointerDown={(e) => startElementInteraction(e, selectedEl, 'fh_node', { nodeIdx: pi })} />
             ))}
           </g>
         )}
       </svg>
 
-      {/* 완전 백지 상태일 때 10대~60대 누구나 3초 만에 시작하는 친절한 첫걸음 가이드 (그리기 시작하면 즉시 사라짐) */}
+      {/* 품목별 독립 스튜디오 첫걸음 스타터 카드 (그리기 시작하면 즉시 사라짐) */}
       {!readOnly && viewMode === '2d' && totalElementCount === 0 && !draftEl && penNodes.length === 0 && !underlayImage && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
-          <div className={`pointer-events-auto max-w-md w-full rounded-2xl border px-5 py-5 text-center shadow-lg backdrop-blur-md space-y-3 ${isDark ? 'bg-[#3A322E]/90 border-white/10 text-[#F5F5F7]' : 'bg-white/92 border-[#1C1917]/10 text-[#1C1917]'}`}>
-            <div className="text-[14px] font-bold">깨끗한 새 도안 캔버스입니다</div>
-            <p className={`text-[12px] leading-relaxed ${isDark ? 'text-[#A1A1AA]' : 'text-[#57534E]'}`}>
-              아래 버튼 중 하나를 누르거나, 종이에 그린 스케치·PDF를 올려 자동으로 일러스트 도안을 시작해 보세요.
-            </p>
+          <div className={`pointer-events-auto max-w-lg w-full rounded-2xl border px-6 py-5 text-center shadow-xl backdrop-blur-md space-y-3.5 ${isDark ? 'bg-[#1D1B1A]/94 border-white/12 text-[#F5F5F7]' : 'bg-white/95 border-[#1C1917]/12 text-[#1C1917]'}`}>
+            <div className="flex items-center justify-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: craftAccent }} />
+              <span className="text-[10.5px] font-mono font-extrabold tracking-widest uppercase" style={{ color: craftAccent }}>
+                {studioProfile?.studioCode || 'CRAFT ATELIER'}
+              </span>
+            </div>
+            <div className="space-y-1">
+              <div className="text-[16px] font-extrabold tracking-tight">{studioProfile?.emptyTitle || '깨끗한 새 도안 캔버스입니다'}</div>
+              <p className={`text-[12px] leading-relaxed break-keep ${isDark ? 'text-[#A8A29E]' : 'text-[#57534E]'}`}>
+                {studioProfile?.emptyDesc || '아래 스타터 도안으로 바로 시작하거나 스케치·PDF를 올려 자동으로 일러스트 도안을 생성해 보세요.'}
+              </p>
+            </div>
             <div className="grid grid-cols-3 gap-2 pt-1">
-              <button type="button" onClick={() => onQuickStartAction?.('sketch')} className="px-2.5 py-2.5 rounded-xl bg-[#1C1917] text-[#F5F3EF] dark:bg-[#C47B6A] dark:text-[#111113] text-[11.5px] font-bold cursor-pointer hover:opacity-90">
-                손으로 스케치
+              {(studioProfile?.starters || [
+                { id: 'sketch', label: '손으로 스케치', sub: '자유 드로잉' },
+                { id: 'shape', label: '도형 · 글자 놓기', sub: '20종 순수 도형' },
+                { id: 'trace', label: '스케치·PDF 인식', sub: '자동 벡터화' }
+              ]).map((st, idx) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => onQuickStartAction?.(st.id)}
+                  style={idx === 0 ? { backgroundColor: craftAccent, color: '#FFFFFF' } : undefined}
+                  className={`px-2.5 py-2.5 rounded-xl border text-center cursor-pointer transition-all hover:opacity-92 ${
+                    idx === 0
+                      ? 'border-transparent shadow-sm'
+                      : idx === 2
+                      ? 'bg-[#2C2623] text-white border-transparent dark:bg-white/90 dark:text-[#1C1917]'
+                      : isDark
+                      ? 'bg-white/5 border-white/14 hover:bg-white/10'
+                      : 'bg-[#F7F5F2] border-[#1C1917]/12 hover:bg-[#EFECE6]'
+                  }`}
+                >
+                  <div className="text-[11.5px] font-extrabold leading-tight">{st.label}</div>
+                  {st.sub && <div className="text-[9.5px] opacity-75 mt-0.5 truncate">{st.sub}</div>}
+                </button>
+              ))}
+            </div>
+            <div className="pt-0.5 flex items-center justify-center gap-3 text-[11px]">
+              <button type="button" onClick={() => onQuickStartAction?.('sketch')} className={`underline underline-offset-2 cursor-pointer font-semibold ${isDark ? 'text-[#A8A29E] hover:text-white' : 'text-[#78716C] hover:text-[#1C1917]'}`}>
+                빈 종이에 직접 스케치하기
               </button>
-              <button type="button" onClick={() => onQuickStartAction?.('shape')} className={`px-2.5 py-2.5 rounded-xl border text-[11.5px] font-bold cursor-pointer ${isDark ? 'bg-white/5 border-white/15 hover:bg-white/10' : 'bg-[#F5F3EF] border-[#1C1917]/12 hover:bg-[#ECEFF4]'}`}>
-                도형 · 글자 놓기
-              </button>
-              <button type="button" onClick={() => onQuickStartAction?.('trace')} className="px-2.5 py-2.5 rounded-xl bg-[#C47B6A] text-white text-[11.5px] font-bold cursor-pointer hover:opacity-90">
-                스케치·PDF 인식
+              <span className="opacity-30">·</span>
+              <button type="button" onClick={() => onQuickStartAction?.('shape')} className={`underline underline-offset-2 cursor-pointer font-semibold ${isDark ? 'text-[#A8A29E] hover:text-white' : 'text-[#78716C] hover:text-[#1C1917]'}`}>
+                도형·글자 직접 배치
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* QuickShape 자동 직선/원 보정 배지 */}
+      {quickShapeBadge && (
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-[#3A322E]/92 text-[#FFFDF9] text-[12px] font-bold shadow-lg backdrop-blur-sm">
+          {quickShapeBadge}
         </div>
       )}
 

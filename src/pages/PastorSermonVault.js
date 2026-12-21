@@ -71,6 +71,7 @@ import {
 } from '../lib/pastorVaultCrypto';
 import {
   BLOCK_TYPES,
+  HIGHLIGHT_COLOR_SWATCHES,
   HIGHLIGHT_PALETTE,
   PULPIT_CUE_SNIPPETS,
   SERMON_STATUS_OPTIONS,
@@ -85,6 +86,7 @@ import {
   extractHighlightsFromSermon,
   formatShortDuration,
   lookupBiblePassage,
+  normalizeHighlightPalette,
   mkBlockId,
   parseHighlightSegments,
   searchBibleKeyword,
@@ -121,15 +123,16 @@ function formatTimerClock(secSigned) {
   return `${neg ? '+' : ''}${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function HighlightedTextRenderer({ text, isDark = true, themeOverride = '' }) {
+function HighlightedTextRenderer({ text, isDark = true, themeOverride = '', palette = HIGHLIGHT_PALETTE }) {
   const segments = useMemo(() => parseHighlightSegments(text), [text]);
+  const list = Array.isArray(palette) && palette.length ? palette : HIGHLIGHT_PALETTE;
   const useLightStyle = themeOverride === 'light' || themeOverride === 'sepia' ? true : themeOverride === 'dark' ? false : !isDark;
 
   return (
     <>
       {segments.map((seg, i) => {
         if (!seg.color) return <React.Fragment key={i}>{seg.text}</React.Fragment>;
-        const pal = HIGHLIGHT_PALETTE.find((p) => p.id === seg.color) || HIGHLIGHT_PALETTE[0];
+        const pal = list.find((p) => p.id === seg.color) || list[0];
         const cls = useLightStyle ? pal.lightBg : pal.darkBg;
         return (
           <mark key={i} className={`px-1 py-[1px] rounded-[4px] font-bold ${cls}`}>
@@ -264,6 +267,12 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   const [leftListOpen, setLeftListOpen] = useState(true);
   const [rightAssistOpen, setRightAssistOpen] = useState(true);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [mobileHlCollapsed, setMobileHlCollapsed] = useState(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [categoryModalTab, setCategoryModalTab] = useState('highlights'); // 'highlights' | 'services'
+  const [newHlLabel, setNewHlLabel] = useState('');
+  const [newHlSwatchId, setNewHlSwatchId] = useState('violet');
+  const [newServiceDraft, setNewServiceDraft] = useState('');
   const [dragBlockIdx, setDragBlockIdx] = useState(-1);
   const [dropInsertIdx, setDropInsertIdx] = useState(null);
   const [assistTab, setAssistTab] = useState('bible'); // 'bible' | 'lexicon' | 'galaxy' | 'exegesis' | 'illustrations'
@@ -457,6 +466,20 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     () => sermons.find((s) => s.id === selectedSermonId) || sermons[0] || null,
     [sermons, selectedSermonId]
   );
+
+  const highlightPalette = useMemo(
+    () => normalizeHighlightPalette(settings.customHighlights),
+    [settings.customHighlights]
+  );
+
+  const serviceTypeOptions = useMemo(() => {
+    const raw = Array.isArray(settings.customServiceTypes) && settings.customServiceTypes.length > 0
+      ? settings.customServiceTypes
+      : SERVICE_TYPE_OPTIONS;
+    const base = raw.map((s) => String(s || '').trim()).filter(Boolean);
+    const cur = String(activeSermon?.serviceType || '').trim();
+    return cur && !base.includes(cur) ? [cur, ...base] : base;
+  }, [settings.customServiceTypes, activeSermon?.serviceType]);
 
   const activeSermonRef = useRef(activeSermon);
   useEffect(() => { activeSermonRef.current = activeSermon; }, [activeSermon]);
@@ -723,6 +746,74 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     [commitVaultUpdate]
   );
 
+  // 형광펜 카테고리 수정 · 추가 · 삭제 · 기본값 복원
+  const handleUpdateHighlightCat = (id, patch) => {
+    const next = highlightPalette.map((hp) => {
+      if (hp.id !== id) return hp;
+      if (patch.swatchId) {
+        const sw = HIGHLIGHT_COLOR_SWATCHES.find((s) => s.id === patch.swatchId) || HIGHLIGHT_COLOR_SWATCHES[0];
+        return { ...hp, ...patch, swatchId: sw.id, dot: sw.dot, printBg: sw.printBg, lightBg: sw.lightBg, darkBg: sw.darkBg };
+      }
+      return { ...hp, ...patch };
+    });
+    updateSettings({ customHighlights: next });
+  };
+
+  const handleAddHighlightCat = (e) => {
+    e?.preventDefault?.();
+    const label = newHlLabel.trim().slice(0, 16);
+    if (!label) return notify('추가할 형광펜 카테고리 이름을 입력해 주세요.');
+    const sw = HIGHLIGHT_COLOR_SWATCHES.find((s) => s.id === newHlSwatchId) || HIGHLIGHT_COLOR_SWATCHES[4];
+    const newId = `c_${Date.now().toString(36).slice(-5)}`;
+    const next = [
+      ...highlightPalette,
+      { id: newId, label, swatchId: sw.id, dot: sw.dot, printBg: sw.printBg, lightBg: sw.lightBg, darkBg: sw.darkBg }
+    ];
+    updateSettings({ customHighlights: next });
+    setNewHlLabel('');
+    notify(`[${label}] 형광펜 카테고리가 추가되었습니다.`);
+  };
+
+  const handleDeleteHighlightCat = (id) => {
+    if (highlightPalette.length <= 1) return notify('최소 1개 이상의 형광펜 카테고리는 유지해야 합니다.');
+    const target = highlightPalette.find((h) => h.id === id);
+    updateSettings({ customHighlights: highlightPalette.filter((h) => h.id !== id) });
+    notify(`[${target?.label || ''}] 형광펜 카테고리를 삭제했습니다.`);
+  };
+
+  // 예배·설교 분류 카테고리 수정 · 추가 · 삭제
+  const handleAddServiceCategory = (e) => {
+    e?.preventDefault?.();
+    const label = newServiceDraft.trim().slice(0, 20);
+    if (!label) return notify('추가할 예배·설교 분류명을 입력해 주세요.');
+    if (serviceTypeOptions.includes(label)) return notify('이미 등록된 분류입니다.');
+    updateSettings({ customServiceTypes: [...serviceTypeOptions, label] });
+    setNewServiceDraft('');
+    notify(`[${label}] 예배 분류가 등록되었습니다.`);
+  };
+
+  const handleRenameServiceCategory = (idx, nextName) => {
+    const clean = String(nextName || '').trim().slice(0, 20);
+    if (!clean) return;
+    const oldName = serviceTypeOptions[idx];
+    const nextList = serviceTypeOptions.map((item, i) => (i === idx ? clean : item));
+    updateSettings({ customServiceTypes: nextList });
+    if (activeSermon?.serviceType === oldName) {
+      updateActiveSermon({ serviceType: clean });
+    }
+  };
+
+  const handleDeleteServiceCategory = (idx) => {
+    if (serviceTypeOptions.length <= 1) return notify('최소 1개 이상의 분류는 유지해야 합니다.');
+    const removed = serviceTypeOptions[idx];
+    const nextList = serviceTypeOptions.filter((_, i) => i !== idx);
+    updateSettings({ customServiceTypes: nextList });
+    if (activeSermon?.serviceType === removed) {
+      updateActiveSermon({ serviceType: nextList[0] });
+    }
+    notify(`[${removed}] 분류를 삭제했습니다.`);
+  };
+
   const handleCreateSermonFromTemplate = (tpl) => {
     const today = new Date().toISOString().slice(0, 10);
     const newItem = {
@@ -914,7 +1005,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       } else {
         const nextPin = blk.pinnedHighlight === colorId ? '' : colorId;
         updateBlock(blk.id, { pinnedHighlight: nextPin });
-        const pal = HIGHLIGHT_PALETTE.find((p) => p.id === colorId);
+        const pal = highlightPalette.find((p) => p.id === colorId);
         notify(nextPin ? `블록 전체에 [${pal?.label}] 형광펜 강조를 적용했습니다.` : '블록 강조를 해제했습니다.');
       }
       return;
@@ -926,7 +1017,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     const nextContent = raw.slice(0, start) + replacement + raw.slice(end);
     updateBlock(blk.id, { content: nextContent });
 
-    const pal = HIGHLIGHT_PALETTE.find((p) => p.id === colorId);
+    const pal = highlightPalette.find((p) => p.id === colorId);
     notify(colorId === 'clear' ? '선택 영역의 형광펜을 지웠습니다.' : `[${pal?.label}] 형광펜으로 하이라이트했습니다.`);
 
     requestAnimationFrame(() => {
@@ -1567,7 +1658,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               {pulpitBlocksMemo.map((blk, idx) => {
                 const isFocused = pulpitFocusIdx === idx;
                 const canPush = ['point', 'scripture', 'proclamation', 'application', 'prayer', 'cue'].includes(blk.type);
-                const pinPal = blk.pinnedHighlight ? HIGHLIGHT_PALETTE.find((p) => p.id === blk.pinnedHighlight) : null;
+                const pinPal = blk.pinnedHighlight ? highlightPalette.find((p) => p.id === blk.pinnedHighlight) : null;
                 return (
                   <div
                     id={`pulpit_blk_${idx}`}
@@ -1597,21 +1688,21 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                       <div className="space-y-1 pr-20">
                         <div className="text-[11px] font-mono font-bold tracking-widest uppercase text-[#D4A853]">{blk.title}</div>
                         <div style={{ fontSize: `${settings.pulpitFontSize + 4}px`, lineHeight: 1.35 }} className="font-black break-keep">
-                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} palette={highlightPalette} />
                         </div>
                       </div>
                     ) : blk.type === 'proclamation' ? (
                       <div className="pl-4 border-l-[3px] border-indigo-500 space-y-1.5 pr-20">
                         <div className="text-[11px] font-mono font-bold uppercase tracking-widest text-indigo-400">{blk.title || '선포 말씀 · 회중 합독'}</div>
                         <p style={{ fontSize: `${settings.pulpitFontSize + 2}px`, lineHeight: 1.5 }} className="font-black whitespace-pre-line break-keep">
-                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} palette={highlightPalette} />
                         </p>
                       </div>
                     ) : blk.type === 'scripture' ? (
                       <div className="pl-4 border-l-[3px] border-sky-500 space-y-1.5 pr-20">
                         <div className="text-[12px] font-mono font-bold uppercase text-sky-400">{blk.title || 'SCRIPTURE'}</div>
                         <p style={{ fontSize: `${settings.pulpitFontSize - 1}px`, lineHeight: settings.pulpitLineHeight }} className="whitespace-pre-line break-keep font-semibold">
-                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} palette={highlightPalette} />
                         </p>
                       </div>
                     ) : (
@@ -1624,7 +1715,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                           </div>
                         )}
                         <p style={{ fontSize: `${settings.pulpitFontSize}px`, lineHeight: settings.pulpitLineHeight }} className="whitespace-pre-line break-keep">
-                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} />
+                          <HighlightedTextRenderer text={blk.content} themeOverride={settings.pulpitTheme} palette={highlightPalette} />
                         </p>
                       </div>
                     )}
@@ -1703,39 +1794,49 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         {/* 설교 헤더 메타 */}
         <div className={`space-y-3.5 pb-5 border-b ${ui.border}`}>
           {!isFocusOverlay && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              <select
-                value={activeSermon.serviceType || '주일 대예배'}
-                onChange={(e) => updateActiveSermon({ serviceType: e.target.value })}
-                className={`h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
-              >
-                {SERVICE_TYPE_OPTIONS.map((sv) => <option key={sv} value={sv}>{sv}</option>)}
-              </select>
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-[11px]">
+              <div className="flex items-center gap-1 min-w-0">
+                <select
+                  value={activeSermon.serviceType || serviceTypeOptions[0] || '주일 대예배'}
+                  onChange={(e) => updateActiveSermon({ serviceType: e.target.value })}
+                  className={`flex-1 min-w-0 h-8 sm:h-7 px-2 rounded-md border font-bold outline-none truncate ${ui.input}`}
+                >
+                  {serviceTypeOptions.map((sv) => <option key={sv} value={sv}>{sv}</option>)}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => { setCategoryModalTab('services'); setCategoryModalOpen(true); }}
+                  title="예배 · 설교 분류 카테고리 추가·수정"
+                  className={`h-8 sm:h-7 w-8 sm:w-7 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#D4A853]" />
+                </button>
+              </div>
               <input
                 type="date"
                 value={activeSermon.preachDate || ''}
                 onChange={(e) => updateActiveSermon({ preachDate: e.target.value })}
-                className={`h-7 px-2 rounded-md border font-mono outline-none ${ui.input}`}
+                className={`h-8 sm:h-7 px-2 rounded-md border font-mono outline-none min-w-0 ${ui.input}`}
               />
               <select
                 value={activeSermon.status || 'drafting'}
                 onChange={(e) => updateActiveSermon({ status: e.target.value })}
-                className={`h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
+                className={`h-8 sm:h-7 px-2 rounded-md border font-bold outline-none ${ui.input}`}
               >
                 {SERMON_STATUS_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>
 
-              <div className="inline-flex items-center gap-1 ml-auto font-mono text-[11px]">
-                <Clock className="w-3.5 h-3.5 text-[#D4A853]" />
-                <span className="font-bold">예상 {draftAnalysis.estLabel}</span>
-                <span className={ui.textFaint}>/ 목표</span>
+              <div className="inline-flex items-center justify-end sm:justify-start gap-1 sm:ml-auto font-mono text-[11px]">
+                <Clock className="w-3.5 h-3.5 text-[#D4A853] shrink-0" />
+                <span className="font-bold whitespace-nowrap">{draftAnalysis.estLabel}</span>
+                <span className={ui.textFaint}>/</span>
                 <input
                   type="number"
                   min={5}
                   max={90}
                   value={activeSermon.targetMinutes || 30}
                   onChange={(e) => updateActiveSermon({ targetMinutes: Number(e.target.value) })}
-                  className={`w-12 h-6 px-1 rounded border text-center font-mono outline-none ${ui.input}`}
+                  className={`w-11 h-7 sm:h-6 px-1 rounded border text-center font-mono outline-none ${ui.input}`}
                 />
                 <span className={ui.textFaint}>분</span>
               </div>
@@ -1848,54 +1949,145 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           </div>
         </div>
 
-        {/* Sticky 4색 형광펜(Highlighter Pen) & 읽기 뷰 툴바 */}
-        <div className={`sticky top-0 z-20 -mx-2 px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 backdrop-blur-md ${ui.panel} ${ui.borderStrong}`}>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className={`text-[10.5px] font-bold inline-flex items-center gap-1 mr-0.5 ${ui.textMuted}`}>
-              <Highlighter className="w-3.5 h-3.5 text-[#D4A853]" /> 형광펜
-            </span>
-            {HIGHLIGHT_PALETTE.map((hp) => (
+        {/* Sticky 형광펜(Highlighter Pen) & 읽기 뷰 툴바 — 모바일 초슬림 1줄+접기 / PC·태블릿 풀바 */}
+        <div className="sticky top-0 z-20 -mx-1 sm:-mx-2">
+          {/* 모바일 전용: 접힘 상태일 때 우측 미니 플로팅 칩 (원고 가림 0%) */}
+          {mobileHlCollapsed ? (
+            <div className="md:hidden flex items-center justify-end gap-1.5 py-0.5">
               <button
-                key={hp.id}
+                type="button"
+                onClick={() => setMobileHlCollapsed(false)}
+                className={`h-7 px-2.5 rounded-full border shadow-sm text-[11px] font-bold inline-flex items-center gap-1.5 backdrop-blur-md cursor-pointer ${ui.panel} ${ui.borderStrong}`}
+              >
+                <Highlighter className="w-3.5 h-3.5 text-[#D4A853]" />
+                <span>형광펜 열기</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
+                className={`h-7 px-2.5 rounded-full border shadow-sm text-[11px] font-bold cursor-pointer ${highlightPreviewAll ? ui.accentBtn : ui.panel} ${ui.borderStrong}`}
+              >
+                {highlightPreviewAll ? '편집' : '읽기뷰'}
+              </button>
+            </div>
+          ) : (
+            /* 모바일 전용: 초슬림 1줄 가로 스와이프 형광펜 바 (높이 38px) */
+            <div className={`md:hidden px-2 py-1.5 rounded-xl border flex items-center gap-1.5 backdrop-blur-md shadow-sm ${ui.panel} ${ui.borderStrong}`}>
+              <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-sb">
+                {highlightPalette.map((hp) => (
+                  <button
+                    key={hp.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applyHighlighterPen(hp.id)}
+                    className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${ui.btn}`}
+                  >
+                    <span style={{ backgroundColor: hp.dot }} className="w-2.5 h-2.5 rounded-full shrink-0" />
+                    <span>{hp.label}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyHighlighterPen('clear')}
+                  title="형광펜 지우기"
+                  className={`h-7 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${ui.btn}`}
+                >
+                  <Eraser className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { addBlock('broadcast', '송출 전용 자막', ''); notify('현재 포인터 아래에 [송출 전용 자막] 블록을 추가했습니다.'); }}
+                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
+                >
+                  <Monitor className="w-3 h-3" /> +자막
+                </button>
+              </div>
+              <div className={`flex items-center gap-1 shrink-0 pl-1 border-l ${ui.border}`}>
+                <button
+                  type="button"
+                  onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
+                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${highlightPreviewAll ? ui.accentBtn : ui.btn}`}
+                >
+                  {highlightPreviewAll ? '편집' : '읽기'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setCategoryModalTab('highlights'); setCategoryModalOpen(true); }}
+                  title="형광펜·예배 카테고리 수정·추가"
+                  className={`h-7 w-7 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`}
+                >
+                  <Sliders className="w-3.5 h-3.5 text-[#D4A853]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileHlCollapsed(true)}
+                  title="형광펜 바 접기"
+                  className={`h-7 w-6 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`}
+                >
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* PC · 태블릿 전용: 기존 풀 형광펜 툴바 + 카테고리 관리 버튼 */}
+          <div className={`hidden md:flex px-3 py-2 rounded-xl border flex-wrap items-center justify-between gap-2 backdrop-blur-md ${ui.panel} ${ui.borderStrong}`}>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className={`text-[10.5px] font-bold inline-flex items-center gap-1 mr-0.5 ${ui.textMuted}`}>
+                <Highlighter className="w-3.5 h-3.5 text-[#D4A853]" /> 형광펜
+              </span>
+              {highlightPalette.map((hp) => (
+                <button
+                  key={hp.id}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => applyHighlighterPen(hp.id)}
+                  className={`h-6.5 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${ui.btn}`}
+                  title={`문장 드래그 후 클릭하여 [${hp.label}] 형광펜 칠하기 (미선택 시 블록 전체 강조)`}
+                >
+                  <span style={{ backgroundColor: hp.dot }} className="w-2.5 h-2.5 rounded-full shrink-0" />
+                  <span>{hp.label}</span>
+                </button>
+              ))}
+              <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => applyHighlighterPen(hp.id)}
-                className={`h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${ui.btn}`}
-                title={`문장 드래그 후 클릭하여 [${hp.label}] 형광펜 칠하기 (미선택 시 블록 전체 강조)`}
+                onClick={() => applyHighlighterPen('clear')}
+                className={`h-6.5 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.btn}`}
+                title="선택 영역 또는 블록 형광펜 지우기"
               >
-                <span style={{ backgroundColor: hp.dot }} className="w-2.5 h-2.5 rounded-full shrink-0" />
-                <span>{hp.label}</span>
+                <Eraser className="w-3 h-3" /> 지우기
               </button>
-            ))}
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applyHighlighterPen('clear')}
-              className={`h-6 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.btn}`}
-              title="선택 영역 또는 블록 형광펜 지우기"
-            >
-              <Eraser className="w-3 h-3" /> 지우기
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => { setCategoryModalTab('highlights'); setCategoryModalOpen(true); }}
+                className={`h-6.5 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${ui.btn}`}
+                title="형광펜 및 예배 분류 카테고리 추가·수정·삭제"
+              >
+                <Sliders className="w-3 h-3 text-[#D4A853]" /> 카테고리 관리
+              </button>
+            </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => { addBlock('broadcast', '송출 전용 자막', ''); notify('현재 포인터 아래에 [송출 전용 자막] 블록을 추가했습니다.'); }}
-              className={`h-6 px-2.5 rounded-md border text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
-              title="예배당 화면(프로젝터/LED)으로만 보낼 송출 전용 자막 블록 추가"
-            >
-              <Monitor className="w-3 h-3" /> + 송출자막
-            </button>
-            <button
-              type="button"
-              onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
-              className={`h-6 px-2.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${
-                highlightPreviewAll ? ui.accentBtn : ui.btn
-              }`}
-            >
-              {highlightPreviewAll ? '편집 모드' : '형광펜 읽기 뷰'}
-            </button>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => { addBlock('broadcast', '송출 전용 자막', ''); notify('현재 포인터 아래에 [송출 전용 자막] 블록을 추가했습니다.'); }}
+                className={`h-6.5 px-2.5 rounded-md border text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.accentBtn}`}
+                title="예배당 화면(프로젝터/LED)으로만 보낼 송출 전용 자막 블록 추가"
+              >
+                <Monitor className="w-3 h-3" /> + 송출자막
+              </button>
+              <button
+                type="button"
+                onClick={() => { setHighlightPreviewAll((v) => !v); setFocusedBlockId(''); }}
+                className={`h-6.5 px-2.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${
+                  highlightPreviewAll ? ui.accentBtn : ui.btn
+                }`}
+              >
+                {highlightPreviewAll ? '편집 모드' : '형광펜 읽기 뷰'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1949,7 +2141,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className={`text-[10px] font-mono font-bold uppercase ${ui.textFaint}`}>KEY POINTS:</span>
             {activeSermonHighlights.slice(0, 8).map((hl, idx) => {
-              const pal = HIGHLIGHT_PALETTE.find((p) => p.id === hl.color) || HIGHLIGHT_PALETTE[0];
+              const pal = highlightPalette.find((p) => p.id === hl.color) || highlightPalette[0];
               return (
                 <button
                   key={`${hl.blockId}_${idx}`}
@@ -1988,10 +2180,10 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 ? String(blk.content || '').match(/([가-힣]{1,6}\s*\d+\s*(?:장|편|:)\s*\d+(?:\s*[-~]\s*\d+)?)/)
                 : null;
             const detectedPassageObj = detectedRefMatch ? lookupBiblePassage(detectedRefMatch[1]) : null;
-            const hasInlineHl = /\[\[(y|b|g|p)\|/.test(String(blk.content || ''));
+            const hasInlineHl = /\[\[([a-z0-9_-]{1,24})\|/.test(String(blk.content || ''));
             const isEditingThis = focusedBlockId === blk.id && !highlightPreviewAll;
             const showHighlightedRender = (highlightPreviewAll || (hasInlineHl && !isEditingThis)) && String(blk.content || '').trim().length > 0;
-            const pinPal = blk.pinnedHighlight ? HIGHLIGHT_PALETTE.find((p) => p.id === blk.pinnedHighlight) : null;
+            const pinPal = blk.pinnedHighlight ? highlightPalette.find((p) => p.id === blk.pinnedHighlight) : null;
 
             const bodyTypographyCls =
               blk.type === 'point'
@@ -2026,76 +2218,128 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                   className={`absolute left-0 top-2.5 bottom-3 w-[3px] rounded-full ${pinPal ? '' : blockBarColor(blk.type)}`}
                 />
 
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    {!isFocusOverlay && (
-                      <span className={`cursor-grab opacity-40 group-hover:opacity-90 shrink-0 ${ui.textMuted}`} title="드래그하여 원하는 위치로 이동">
-                        <GripVertical className="w-3.5 h-3.5" />
-                      </span>
-                    )}
-                    <span className={`text-[9.5px] font-mono shrink-0 ${ui.textFaint}`}>#{idx + 1}</span>
-                    <select
-                      value={blk.type}
-                      onChange={(e) => updateBlock(blk.id, { type: e.target.value })}
-                      className={`h-6 px-1.5 rounded border text-[10px] font-mono font-bold uppercase outline-none shrink-0 cursor-pointer ${ui.panel} ${ui.border} ${ui.textMuted}`}
-                    >
-                      {BLOCK_TYPES.map((bt) => <option key={bt.id} value={bt.id}>{bt.short} · {bt.label}</option>)}
-                    </select>
+                {/* 반응형 블록 헤더 — 모바일 2단 분리(겹침 0%) · 데스크톱 깔끔한 1행 */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                      {!isFocusOverlay && (
+                        <span className={`hidden sm:inline-flex cursor-grab opacity-40 group-hover:opacity-90 shrink-0 ${ui.textMuted}`} title="드래그하여 원하는 위치로 이동">
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </span>
+                      )}
+                      <span className={`text-[10px] font-mono font-bold shrink-0 ${ui.textFaint}`}>#{idx + 1}</span>
+                      <select
+                        value={blk.type}
+                        onChange={(e) => updateBlock(blk.id, { type: e.target.value })}
+                        className={`h-6.5 max-w-[144px] sm:max-w-[175px] px-1.5 rounded-md border text-[11px] sm:text-[10px] font-mono font-bold outline-none shrink-0 truncate cursor-pointer ${ui.panel} ${ui.border} ${ui.textMuted}`}
+                      >
+                        {BLOCK_TYPES.map((bt) => <option key={bt.id} value={bt.id}>{bt.short} · {bt.label}</option>)}
+                      </select>
+                      {/* 데스크톱에서는 소제목 입력을 1행에 바로 배치 */}
+                      <input
+                        type="text"
+                        value={blk.title || ''}
+                        onChange={(e) => updateBlock(blk.id, { title: e.target.value })}
+                        placeholder="소제목"
+                        className={`hidden md:block flex-1 min-w-[64px] bg-transparent text-[12px] font-bold outline-none truncate ${ui.textMuted}`}
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {/* 데스크톱 전용 송출 컨트롤 (모바일은 아래 2행에 깔끔하게 분리) */}
+                      <div className="hidden md:flex items-center gap-1 shrink-0">
+                        {blkSec > 0 && (
+                          <span className={`text-[10px] font-mono mr-0.5 whitespace-nowrap ${ui.textFaint}`}>~{formatShortDuration(blkSec)}</span>
+                        )}
+                        {!isFocusOverlay && blk.type !== 'cue' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextVal = !broadcastOn;
+                              updateBlock(blk.id, { broadcastEnabled: nextVal });
+                              notify(nextVal ? `#${idx + 1} 블록을 예배 자막 송출 대상에 포함했습니다.` : `#${idx + 1} 블록을 송출에서 제외했습니다.`);
+                            }}
+                            className={`h-5.5 px-1.5 rounded border text-[9.5px] font-mono font-bold cursor-pointer whitespace-nowrap ${
+                              broadcastOn ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500' : `${ui.panel} ${ui.border} ${ui.textFaint}`
+                            }`}
+                            title="예배 자막 일괄 연동 시 이 블록 포함 여부"
+                          >
+                            {broadcastOn ? '송출 ON' : '송출 OFF'}
+                          </button>
+                        )}
+                        {!isFocusOverlay && canLiveSend && (
+                          <button
+                            type="button"
+                            onClick={() => handleBroadcastBlock(blk, activeSermon.blocks[idx + 1] || null)}
+                            className={`h-5.5 px-2 rounded border text-[9.5px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                              blk.type === 'cue' ? ui.dangerBtn : ui.btn
+                            }`}
+                          >
+                            <Send className="w-2.5 h-2.5" />
+                            <span>{blk.type === 'cue' ? '큐' : '즉시송출'}</span>
+                          </button>
+                        )}
+                      </div>
+
+                      {/* 블록 유틸리티 아이콘 (항상 겹침 없이 우측 정렬) */}
+                      <div className="flex items-center gap-0.5 md:opacity-55 md:group-hover:opacity-100 transition-opacity shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateBlock(blk.id, { pinnedHighlight: blk.pinnedHighlight ? '' : (highlightPalette[0]?.id || 'y') })}
+                          className={`p-1 cursor-pointer ${blk.pinnedHighlight ? 'text-[#D4A853]' : 'hover:text-[#D4A853]'}`}
+                          title="블록 전체 핵심 요점 강조"
+                        >
+                          <Pin className="w-3.5 h-3.5 md:w-3 md:h-3" />
+                        </button>
+                        <button type="button" onClick={() => addBlock('body', '', '', idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="아래에 블록 삽입"><Plus className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => duplicateBlock(idx)} className="hidden sm:inline-flex p-1 hover:text-[#D4A853] cursor-pointer" title="복제"><Copy className="w-3 h-3" /></button>
+                        <button type="button" disabled={idx === 0} onClick={() => moveBlock(idx, -1)} className="p-1 disabled:opacity-20 cursor-pointer" title="위로"><ChevronUp className="w-3.5 h-3.5" /></button>
+                        <button type="button" disabled={idx === activeSermon.blocks.length - 1} onClick={() => moveBlock(idx, 1)} className="p-1 disabled:opacity-20 cursor-pointer" title="아래로"><ChevronDown className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => deleteBlock(blk.id)} className="p-1 hover:text-rose-400 cursor-pointer" title="삭제"><X className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 모바일 전용 2행: 소제목 + 예상시간 + 송출 ON/OFF + 즉시송출 (여유 공간 100% 확보) */}
+                  <div className="flex md:hidden items-center justify-between gap-2 min-w-0">
                     <input
                       type="text"
                       value={blk.title || ''}
                       onChange={(e) => updateBlock(blk.id, { title: e.target.value })}
-                      placeholder="소제목"
-                      className={`flex-1 min-w-0 bg-transparent text-[12px] font-bold outline-none ${ui.textMuted}`}
+                      placeholder="소제목 입력..."
+                      className={`flex-1 min-w-0 h-7 px-2 rounded-md border border-transparent focus:border-current/15 bg-black/[0.025] dark:bg-white/[0.03] text-[12px] font-bold outline-none ${ui.textMuted}`}
                     />
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {blkSec > 0 && (
-                      <span className={`text-[10px] font-mono mr-0.5 ${ui.textFaint}`}>~{formatShortDuration(blkSec)}</span>
-                    )}
-                    {!isFocusOverlay && blk.type !== 'cue' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextVal = !broadcastOn;
-                          updateBlock(blk.id, { broadcastEnabled: nextVal });
-                          notify(nextVal ? `#${idx + 1} 블록을 예배 자막 송출 대상에 포함했습니다.` : `#${idx + 1} 블록을 송출에서 제외했습니다.`);
-                        }}
-                        className={`h-5 px-1.5 rounded border text-[9.5px] font-mono font-bold cursor-pointer whitespace-nowrap ${
-                          broadcastOn ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-500' : `${ui.panel} ${ui.border} ${ui.textFaint}`
-                        }`}
-                        title="예배 자막 일괄 연동 시 이 블록 포함 여부"
-                      >
-                        {broadcastOn ? '송출 ON' : '송출 OFF'}
-                      </button>
-                    )}
-                    {!isFocusOverlay && canLiveSend && (
-                      <button
-                        type="button"
-                        onClick={() => handleBroadcastBlock(blk, activeSermon.blocks[idx + 1] || null)}
-                        className={`h-5 px-2 rounded border text-[9.5px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-                          blk.type === 'cue' ? ui.dangerBtn : ui.btn
-                        }`}
-                      >
-                        <Send className="w-2.5 h-2.5" />
-                        <span>{blk.type === 'cue' ? '큐' : '즉시송출'}</span>
-                      </button>
-                    )}
-                    <div className="flex items-center gap-0.5 opacity-55 group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
-                        onClick={() => updateBlock(blk.id, { pinnedHighlight: blk.pinnedHighlight ? '' : 'y' })}
-                        className={`p-1 cursor-pointer ${blk.pinnedHighlight ? 'text-[#D4A853]' : 'hover:text-[#D4A853]'}`}
-                        title="블록 전체 핵심 요점 강조"
-                      >
-                        <Pin className="w-3 h-3" />
-                      </button>
-                      <button type="button" onClick={() => addBlock('body', '', '', idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="아래에 블록 삽입"><Plus className="w-3.5 h-3.5" /></button>
-                      <button type="button" onClick={() => duplicateBlock(idx)} className="p-1 hover:text-[#D4A853] cursor-pointer" title="복제"><Copy className="w-3 h-3" /></button>
-                      <button type="button" disabled={idx === 0} onClick={() => moveBlock(idx, -1)} className="p-1 disabled:opacity-20 cursor-pointer" title="위로"><ChevronUp className="w-3.5 h-3.5" /></button>
-                      <button type="button" disabled={idx === activeSermon.blocks.length - 1} onClick={() => moveBlock(idx, 1)} className="p-1 disabled:opacity-20 cursor-pointer" title="아래로"><ChevronDown className="w-3.5 h-3.5" /></button>
-                      <button type="button" onClick={() => deleteBlock(blk.id)} className="p-1 hover:text-rose-400 cursor-pointer" title="삭제"><X className="w-3.5 h-3.5" /></button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {blkSec > 0 && (
+                        <span className={`text-[10px] font-mono whitespace-nowrap ${ui.textFaint}`}>~{formatShortDuration(blkSec)}</span>
+                      )}
+                      {!isFocusOverlay && blk.type !== 'cue' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = !broadcastOn;
+                            updateBlock(blk.id, { broadcastEnabled: nextVal });
+                            notify(nextVal ? `#${idx + 1} 블록을 예배 자막 송출 대상에 포함했습니다.` : `#${idx + 1} 블록을 송출에서 제외했습니다.`);
+                          }}
+                          className={`h-6 px-2 rounded-md border text-[10px] font-mono font-bold cursor-pointer whitespace-nowrap ${
+                            broadcastOn ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400' : `${ui.panel} ${ui.border} ${ui.textFaint}`
+                          }`}
+                        >
+                          {broadcastOn ? '송출 ON' : '송출 OFF'}
+                        </button>
+                      )}
+                      {!isFocusOverlay && canLiveSend && (
+                        <button
+                          type="button"
+                          onClick={() => handleBroadcastBlock(blk, activeSermon.blocks[idx + 1] || null)}
+                          className={`h-6 px-2 rounded-md border text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                            blk.type === 'cue' ? ui.dangerBtn : ui.btn
+                          }`}
+                        >
+                          <Send className="w-2.5 h-2.5" />
+                          <span>{blk.type === 'cue' ? '큐' : '즉시송출'}</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2111,7 +2355,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                     className={`w-full min-h-[36px] py-0.5 whitespace-pre-line leading-[1.8] break-keep cursor-text ${bodyTypographyCls || 'text-[15px]'}`}
                     title="클릭하여 편집"
                   >
-                    <HighlightedTextRenderer text={blk.content} isDark={isDark} />
+                    <HighlightedTextRenderer text={blk.content} isDark={isDark} palette={highlightPalette} />
                   </div>
                 ) : (
                   <AutoGrowTextarea
@@ -2807,11 +3051,11 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             <button
               type="button"
               onClick={() => setFocusMode(true)}
-              className={`h-7 px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`}
+              className={`h-7 w-7 sm:w-auto sm:px-2.5 rounded-md border text-[11px] font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer ${ui.btn}`}
               title="양쪽 패널을 닫고 풀스크린 원고 집중 모드로 전환"
             >
-              <Maximize2 className="w-3 h-3 text-[#D4A853]" />
-              <span>집중 모드</span>
+              <Maximize2 className="w-3.5 h-3.5 text-[#D4A853]" />
+              <span className="hidden sm:inline">집중 모드</span>
             </button>
           )}
 
@@ -2871,7 +3115,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             )}
 
             {(isDesktop || mobileSubTab === 'editor') && (
-              <main className={`flex-1 min-w-0 overflow-y-auto px-4 sm:px-8 py-6 sm:py-7 ${ui.canvas}`}>
+              <main style={{ WebkitOverflowScrolling: 'touch' }} className={`flex-1 min-w-0 overflow-y-auto overscroll-y-contain px-3.5 sm:px-8 pt-4 sm:pt-7 pb-24 md:pb-12 ${ui.canvas}`}>
                 {renderManuscriptEditorBody(false)}
               </main>
             )}
@@ -2889,6 +3133,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           <PastorSermonAnalytics
             sermons={sermons}
             readingCpm={settings.readingCpm}
+            highlightPalette={highlightPalette}
             isDark={isDark}
             ui={ui}
             onOpenSermon={(sId) => {
@@ -3149,10 +3394,197 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         </nav>
       )}
 
+      {/* 4. 형광펜 & 예배·설교 카테고리 관리 모달 (수정 · 추가 · 등록 · 삭제 · E2EE 동기화) */}
+      {categoryModalOpen && (
+        <div onClick={() => setCategoryModalOpen(false)} className="fixed inset-0 z-[970] bg-black/65 backdrop-blur-xs flex items-center justify-center p-3.5 sm:p-4">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full max-w-[500px] max-h-[86dvh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${ui.chrome} ${ui.borderStrong}`}>
+            <div className={`shrink-0 px-4 py-3 border-b flex items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-[#D4A853]" />
+                <span className="text-[13.5px] font-black">카테고리 수정 · 추가 · 등록</span>
+              </div>
+              <button type="button" onClick={() => setCategoryModalOpen(false)} className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer ${ui.btn}`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className={`shrink-0 px-4 pt-3 pb-2 border-b flex items-center gap-1.5 ${ui.border}`}>
+              <button
+                type="button"
+                onClick={() => setCategoryModalTab('highlights')}
+                className={`flex-1 h-8 rounded-lg border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${categoryModalTab === 'highlights' ? ui.btnActive : ui.btn}`}
+              >
+                <Highlighter className="w-3.5 h-3.5" /> 형광펜 카테고리 ({highlightPalette.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCategoryModalTab('services')}
+                className={`flex-1 h-8 rounded-lg border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${categoryModalTab === 'services' ? ui.btnActive : ui.btn}`}
+              >
+                <Layers className="w-3.5 h-3.5" /> 예배 · 설교 분류 ({serviceTypeOptions.length})
+              </button>
+            </div>
+
+            <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+              {categoryModalTab === 'highlights' ? (
+                <>
+                  <div className="space-y-2">
+                    {highlightPalette.map((hp) => (
+                      <div key={hp.id} className={`p-2.5 rounded-xl border space-y-2 ${ui.panel} ${ui.border}`}>
+                        <div className="flex items-center gap-2">
+                          <span style={{ backgroundColor: hp.dot }} className="w-4 h-4 rounded-full shrink-0 ring-2 ring-black/10 dark:ring-white/15" />
+                          <input
+                            type="text"
+                            value={hp.label}
+                            maxLength={16}
+                            onChange={(e) => handleUpdateHighlightCat(hp.id, { label: e.target.value })}
+                            placeholder="카테고리 이름"
+                            className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[13px] font-bold outline-none ${ui.input}`}
+                          />
+                          <button
+                            type="button"
+                            disabled={highlightPalette.length <= 1}
+                            onClick={() => handleDeleteHighlightCat(hp.id)}
+                            title="카테고리 삭제"
+                            className={`h-8 w-8 rounded-md border flex items-center justify-center shrink-0 disabled:opacity-30 cursor-pointer ${ui.btn} hover:text-rose-400`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5 pl-6 flex-wrap">
+                          {HIGHLIGHT_COLOR_SWATCHES.map((sw) => (
+                            <button
+                              key={sw.id}
+                              type="button"
+                              title={sw.name}
+                              onClick={() => handleUpdateHighlightCat(hp.id, { swatchId: sw.id })}
+                              style={{ backgroundColor: sw.dot }}
+                              className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
+                                hp.swatchId === sw.id || hp.dot.toLowerCase() === sw.dot.toLowerCase()
+                                  ? 'ring-2 ring-offset-2 ring-[#D4A853] scale-110'
+                                  : 'opacity-70 hover:opacity-100'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleAddHighlightCat} className={`p-3 rounded-xl border space-y-2.5 ${ui.panel} ${ui.borderStrong}`}>
+                    <div className="text-[11.5px] font-black text-[#D4A853]">+ 새 형광펜 카테고리 추가</div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newHlLabel}
+                        maxLength={16}
+                        onChange={(e) => setNewHlLabel(e.target.value)}
+                        placeholder="예: 기도제목, 찬양연계, 핵심예화..."
+                        className={`flex-1 min-w-0 h-9 px-2.5 rounded-md border text-[13px] font-semibold outline-none ${ui.input}`}
+                      />
+                      <button type="submit" className={`h-9 px-3.5 rounded-md border text-[12px] font-black whitespace-nowrap cursor-pointer ${ui.accentBtn}`}>
+                        등록
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`text-[10.5px] font-bold ${ui.textMuted}`}>색상:</span>
+                      {HIGHLIGHT_COLOR_SWATCHES.map((sw) => (
+                        <button
+                          key={sw.id}
+                          type="button"
+                          title={sw.name}
+                          onClick={() => setNewHlSwatchId(sw.id)}
+                          style={{ backgroundColor: sw.dot }}
+                          className={`w-5.5 h-5.5 rounded-full cursor-pointer transition-transform ${
+                            newHlSwatchId === sw.id ? 'ring-2 ring-offset-2 ring-[#D4A853] scale-110' : 'opacity-70 hover:opacity-100'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </form>
+
+                  <div className="flex justify-between items-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => { updateSettings({ customHighlights: HIGHLIGHT_PALETTE }); notify('형광펜 카테고리를 기본값(핵심 요점·성경·원어·적용질문·강단 강조)으로 복원했습니다.'); }}
+                      className={`h-8 px-3 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
+                    >
+                      <RotateCcw className="w-3 h-3" /> 기본값 복원
+                    </button>
+                    <button type="button" onClick={() => setCategoryModalOpen(false)} className={`h-8 px-4 rounded-md border text-[11.5px] font-black cursor-pointer ${ui.btnActive}`}>
+                      완료
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    {serviceTypeOptions.map((sv, idx) => (
+                      <div key={`${sv}_${idx}`} className={`p-2 rounded-xl border flex items-center gap-2 ${ui.panel} ${ui.border}`}>
+                        <input
+                          type="text"
+                          defaultValue={sv}
+                          maxLength={20}
+                          onBlur={(e) => {
+                            if (e.target.value.trim() && e.target.value.trim() !== sv) {
+                              handleRenameServiceCategory(idx, e.target.value);
+                            }
+                          }}
+                          className={`flex-1 min-w-0 h-8 px-2.5 rounded-md border text-[13px] font-bold outline-none ${ui.input}`}
+                        />
+                        <button
+                          type="button"
+                          disabled={serviceTypeOptions.length <= 1}
+                          onClick={() => handleDeleteServiceCategory(idx)}
+                          className={`h-8 w-8 rounded-md border flex items-center justify-center shrink-0 disabled:opacity-30 cursor-pointer ${ui.btn} hover:text-rose-400`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleAddServiceCategory} className={`p-3 rounded-xl border space-y-2 ${ui.panel} ${ui.borderStrong}`}>
+                    <div className="text-[11.5px] font-black text-[#D4A853]">+ 새 예배 · 설교 분류 추가</div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newServiceDraft}
+                        maxLength={20}
+                        onChange={(e) => setNewServiceDraft(e.target.value)}
+                        placeholder="예: 청년부 예배, 구역장 모임, 부흥성회..."
+                        className={`flex-1 min-w-0 h-9 px-2.5 rounded-md border text-[13px] font-semibold outline-none ${ui.input}`}
+                      />
+                      <button type="submit" className={`h-9 px-3.5 rounded-md border text-[12px] font-black whitespace-nowrap cursor-pointer ${ui.accentBtn}`}>
+                        등록
+                      </button>
+                    </div>
+                  </form>
+
+                  <div className="flex justify-between items-center pt-1">
+                    <button
+                      type="button"
+                      onClick={() => { updateSettings({ customServiceTypes: SERVICE_TYPE_OPTIONS }); notify('예배 분류 카테고리를 기본값으로 복원했습니다.'); }}
+                      className={`h-8 px-3 rounded-md border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
+                    >
+                      <RotateCcw className="w-3 h-3" /> 기본값 복원
+                    </button>
+                    <button type="button" onClick={() => setCategoryModalOpen(false)} className={`h-8 px-4 rounded-md border text-[11.5px] font-black cursor-pointer ${ui.btnActive}`}>
+                      완료
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {exportModalOpen && activeSermon && (
         <PastorExportModal
           sermon={activeSermon}
           ownerName={vaultData?.ownerName || ''}
+          highlightPalette={highlightPalette}
           ui={ui}
           onClose={() => setExportModalOpen(false)}
           onSyncBroadcastDeck={handleSyncFullDeckToWorshipLive}

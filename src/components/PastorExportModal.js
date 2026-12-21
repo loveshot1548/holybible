@@ -11,6 +11,7 @@ import {
   X
 } from 'lucide-react';
 import {
+  HIGHLIGHT_PALETTE,
   sermonToMarkdown,
   sermonToSmallGroupSheet,
   stripHighlightMarkup,
@@ -25,19 +26,21 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-function renderHighlightedHtml(text) {
+function renderHighlightedHtml(text, palette = HIGHLIGHT_PALETTE) {
   const segs = parseHighlightSegments(text);
-  const bgMap = { y: '#FEF08A', b: '#BAE6FD', g: '#A7F3D0', p: '#FECDD3' };
+  const list = Array.isArray(palette) && palette.length ? palette : HIGHLIGHT_PALETTE;
   return segs
     .map((seg) => {
       const safe = escapeHtml(seg.text).replace(/\n/g, '<br/>');
       if (!seg.color) return safe;
-      return `<mark style="background:${bgMap[seg.color] || '#FEF08A'};padding:1px 3px;border-radius:3px;font-weight:700;">${safe}</mark>`;
+      const found = list.find((p) => p.id === seg.color);
+      const bg = found?.printBg || '#FEF08A';
+      return `<mark style="background:${bg};padding:1px 3px;border-radius:3px;font-weight:700;">${safe}</mark>`;
     })
     .join('');
 }
 
-function buildPrintableHtml(sermon, ownerName, layoutMode = 'full', fontSizePt = 13) {
+function buildPrintableHtml(sermon, ownerName, layoutMode = 'full', fontSizePt = 13, highlightPalette = HIGHLIGHT_PALETTE) {
   const blocks = Array.isArray(sermon?.blocks) ? sermon.blocks : [];
   const filtered =
     layoutMode === 'outline'
@@ -52,9 +55,9 @@ function buildPrintableHtml(sermon, ownerName, layoutMode = 'full', fontSizePt =
     const points = blocks.filter((b) => b.type === 'point');
     const apps = blocks.filter((b) => b.type === 'application');
     bodyHtml = `
-      ${scriptures.map((b) => `<div class="box sky"><div class="lbl">${escapeHtml(b.title || '성경 본문')}</div><div>${renderHighlightedHtml(b.content)}</div></div>`).join('')}
+      ${scriptures.map((b) => `<div class="box sky"><div class="lbl">${escapeHtml(b.title || '성경 본문')}</div><div>${renderHighlightedHtml(b.content, highlightPalette)}</div></div>`).join('')}
       ${points.length ? `<h2 class="sec">핵심 말씀 요약</h2><ol class="list">${points.map((p) => `<li><strong>${escapeHtml(p.title || '')}</strong> — ${escapeHtml(stripHighlightMarkup(p.content || ''))}</li>`).join('')}</ol>` : ''}
-      ${apps.length ? `<h2 class="sec">삶의 적용</h2>${apps.map((a) => `<div class="box em">${renderHighlightedHtml(a.content)}</div>`).join('')}` : ''}
+      ${apps.length ? `<h2 class="sec">적용질문</h2>${apps.map((a) => `<div class="box em">${renderHighlightedHtml(a.content, highlightPalette)}</div>`).join('')}` : ''}
       <h2 class="sec">목장 · 소그룹 나눔 질문</h2>
       <ol class="qlist">${(qs.length ? qs : ['오늘 말씀을 통해 가장 마음에 와닿은 구절은 무엇입니까?', '이번 주 삶에서 순종하고 싶은 한 가지는 무엇입니까?']).map((q) => `<li>${escapeHtml(q)}<div class="memo-line"></div><div class="memo-line"></div></li>`).join('')}</ol>
     `;
@@ -65,18 +68,18 @@ function buildPrintableHtml(sermon, ownerName, layoutMode = 'full', fontSizePt =
           return `<div class="cue">${escapeHtml(stripHighlightMarkup(b.content || ''))}</div>`;
         }
         if (b.type === 'point') {
-          return `<div class="point"><div class="lbl gold">${escapeHtml(b.title || '대지')}</div><div class="pt-txt">${renderHighlightedHtml(b.content)}</div></div>`;
+          return `<div class="point"><div class="lbl gold">${escapeHtml(b.title || '대지')}</div><div class="pt-txt">${renderHighlightedHtml(b.content, highlightPalette)}</div></div>`;
         }
         if (b.type === 'scripture') {
-          return `<div class="box sky"><div class="lbl">${escapeHtml(b.title || '성경 본문')}</div><div>${renderHighlightedHtml(b.content)}</div></div>`;
+          return `<div class="box sky"><div class="lbl">${escapeHtml(b.title || '성경 본문')}</div><div>${renderHighlightedHtml(b.content, highlightPalette)}</div></div>`;
         }
         if (b.type === 'broadcast') {
-          return `<div class="box amber"><div class="lbl">[예배 자막 송출 전용] ${escapeHtml(b.title || '')}</div><div>${renderHighlightedHtml(b.content)}</div></div>`;
+          return `<div class="box amber"><div class="lbl">[예배 자막 송출 전용] ${escapeHtml(b.title || '')}</div><div>${renderHighlightedHtml(b.content, highlightPalette)}</div></div>`;
         }
         if (b.type === 'proclamation') {
-          return `<div class="box indigo"><div class="lbl">${escapeHtml(b.title || '선포 말씀')}</div><div style="font-weight:700;">${renderHighlightedHtml(b.content)}</div></div>`;
+          return `<div class="box indigo"><div class="lbl">${escapeHtml(b.title || '선포 말씀')}</div><div style="font-weight:700;">${renderHighlightedHtml(b.content, highlightPalette)}</div></div>`;
         }
-        return `<div class="blk">${b.title ? `<div class="lbl">${escapeHtml(b.title)}</div>` : ''}<div>${renderHighlightedHtml(b.content)}</div></div>`;
+        return `<div class="blk">${b.title ? `<div class="lbl">${escapeHtml(b.title)}</div>` : ''}<div>${renderHighlightedHtml(b.content, highlightPalette)}</div></div>`;
       })
       .join('');
   }
@@ -118,6 +121,7 @@ function buildPrintableHtml(sermon, ownerName, layoutMode = 'full', fontSizePt =
 export default function PastorExportModal({
   sermon,
   ownerName = '',
+  highlightPalette = HIGHLIGHT_PALETTE,
   ui,
   onClose,
   onSyncBroadcastDeck,
@@ -129,7 +133,7 @@ export default function PastorExportModal({
   if (!sermon) return null;
 
   const handlePrintA4 = () => {
-    const html = buildPrintableHtml(sermon, ownerName, printMode, printFontPt);
+    const html = buildPrintableHtml(sermon, ownerName, printMode, printFontPt, highlightPalette);
     const w = window.open('', '_blank', 'width=900,height=1080');
     if (!w) return notify?.('팝업 차단을 해제해 주세요.');
     w.document.open();
@@ -142,7 +146,7 @@ export default function PastorExportModal({
   };
 
   const handleDownloadWord = () => {
-    const html = buildPrintableHtml(sermon, ownerName, printMode, printFontPt);
+    const html = buildPrintableHtml(sermon, ownerName, printMode, printFontPt, highlightPalette);
     const blob = new Blob(['\ufeff' + html], { type: 'application/msword;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
