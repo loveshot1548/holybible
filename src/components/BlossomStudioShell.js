@@ -1,0 +1,292 @@
+// src/components/BlossomStudioShell.js
+// 블라썸토퍼 아틀리에 Pro v23.0 — 찌그러짐·짤림·줄바뀜 ZERO 에디토리얼 능동형 레이아웃 쉘 + 장애 격리 커널
+import React, { Component, useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  PanelLeft,
+  PanelRight,
+  RefreshCw,
+  X
+} from 'lucide-react';
+
+export const safeStorage = {
+  load(key, fallback) {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return fallback;
+      const raw = window.localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return parsed ?? fallback;
+    } catch (_) {
+      return fallback;
+    }
+  },
+  save(key, value) {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return false;
+      window.localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+};
+
+export function triggerFileDownload(content, filename, mime = 'text/plain;charset=utf-8') {
+  try {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1200);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+export class StudioErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errMsg: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, errMsg: String(error?.message || '렌더링 연산 오류') };
+  }
+
+  componentDidCatch(error) {
+    if (typeof console !== 'undefined' && console.error) {
+      console.error(`[BlossomStudioError:${this.props.studioName || 'Pro'}]`, error);
+    }
+  }
+
+  handleRecover = () => {
+    this.setState({ hasError: false, errMsg: '' });
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center bg-[#F7F4EF] dark:bg-[#141210] text-[#231F1D] dark:text-[#F4EFEA]">
+          <div className="max-w-sm w-full rounded-2xl border border-[#E5DDD4] dark:border-white/10 bg-white dark:bg-[#1E1B18] p-5 shadow-lg space-y-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div className="text-[14px] font-extrabold">{this.props.studioName || '스튜디오'} 안전 복구 모드</div>
+            <p className="text-[11.5px] opacity-75 leading-relaxed break-keep">
+              일시적인 연산 오류가 감지되어 앱 전체 종료를 차단했습니다. 작업 데이터는 안전하게 보관됩니다.
+            </p>
+            <div className="text-[10px] font-mono opacity-60 bg-black/5 dark:bg-white/5 rounded-lg p-2 truncate">
+              {this.state.errMsg}
+            </div>
+            <button
+              type="button"
+              onClick={this.handleRecover}
+              className="w-full h-9 rounded-xl bg-[#2A2421] dark:bg-[#C47B6A] text-white text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> 스튜디오 즉시 복구
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function useAdaptiveStudioLayout() {
+  const containerRef = useRef(null);
+  const [size, setSize] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 800
+  }));
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const r = entries[0]?.contentRect;
+      if (r && r.width > 0) {
+        setSize((prev) => (Math.abs(prev.w - r.width) >= 6 || Math.abs(prev.h - r.height) >= 6 ? { w: Math.round(r.width), h: Math.round(r.height) } : prev));
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const mode = size.w >= 1120 ? 'desktop' : size.w >= 760 ? 'tablet' : 'mobile';
+  return { containerRef, width: size.w, height: size.h, mode, isDesktop: mode === 'desktop', isTablet: mode === 'tablet', isMobile: mode === 'mobile' };
+}
+
+export function AdaptiveStudioFrame({
+  containerRef,
+  mode,
+  accentColor = '#0F766E',
+  bgClass,
+  panelClass,
+  borderClass,
+  btnClass,
+  btnActiveClass,
+  headerContent,
+  subBarContent,
+  leftTitle = '소재 · 라이브러리',
+  rightTitle = '속성 · 출력',
+  leftPanel,
+  rightPanel,
+  children,
+  mobileSheetActions = []
+}) {
+  const [desktopLeftOpen, setDesktopLeftOpen] = useState(true);
+  const [desktopRightOpen, setDesktopRightOpen] = useState(true);
+  const [overlayDrawer, setOverlayDrawer] = useState('');
+
+  useEffect(() => {
+    if (mode === 'desktop') setOverlayDrawer('');
+  }, [mode]);
+
+  const showDesktopLeft = mode === 'desktop' && desktopLeftOpen;
+  const showDesktopRight = mode === 'desktop' && desktopRightOpen;
+
+  return (
+    <div ref={containerRef} className={`h-full w-full min-w-0 flex flex-col overflow-hidden relative ${bgClass}`}>
+      {/* 단일 행 고정 스튜디오 헤더 (줄바뀜·찌그러짐 원천 차단) */}
+      <div className={`shrink-0 border-b ${panelClass} ${borderClass}`}>
+        <div className="h-[46px] px-3 flex items-center justify-between gap-2 flex-nowrap">
+          {mode !== 'mobile' && (
+            <button
+              type="button"
+              onClick={() => (mode === 'desktop' ? setDesktopLeftOpen((v) => !v) : setOverlayDrawer((d) => (d === 'left' ? '' : 'left')))}
+              title={`${leftTitle} 열기/닫기`}
+              className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${(mode === 'desktop' ? desktopLeftOpen : overlayDrawer === 'left') ? btnActiveClass : btnClass}`}
+            >
+              <PanelLeft className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <div className="flex-1 min-w-0 overflow-x-auto no-sb flex items-center flex-nowrap">
+            {headerContent}
+          </div>
+
+          {mode !== 'mobile' && (
+            <button
+              type="button"
+              onClick={() => (mode === 'desktop' ? setDesktopRightOpen((v) => !v) : setOverlayDrawer((d) => (d === 'right' ? '' : 'right')))}
+              title={`${rightTitle} 열기/닫기`}
+              className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${(mode === 'desktop' ? desktopRightOpen : overlayDrawer === 'right') ? btnActiveClass : btnClass}`}
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {subBarContent && (
+          <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
+            {subBarContent}
+          </div>
+        )}
+      </div>
+
+      {/* 메인 3단 작업 영역 (고정폭 사이드바 + 풀블리드 중앙 캔버스) */}
+      <div className="flex-1 min-h-0 flex overflow-hidden relative">
+        {showDesktopLeft && (
+          <aside className={`w-[256px] xl:w-[272px] shrink-0 border-r flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
+            {leftPanel}
+          </aside>
+        )}
+
+        <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
+          {children}
+        </main>
+
+        {showDesktopRight && (
+          <aside className={`w-[264px] xl:w-[284px] shrink-0 border-l flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
+            {rightPanel}
+          </aside>
+        )}
+
+        {/* 태블릿 오버레이 드로어 */}
+        {mode === 'tablet' && overlayDrawer && (
+          <div className="absolute inset-0 z-40 flex bg-black/35 backdrop-blur-[1px]" onClick={() => setOverlayDrawer('')}>
+            {overlayDrawer === 'left' && (
+              <aside onClick={(e) => e.stopPropagation()} className={`w-[296px] max-w-[82vw] h-full border-r shadow-2xl flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
+                <div className={`shrink-0 h-[42px] px-3.5 border-b flex items-center justify-between text-[12px] font-extrabold ${borderClass}`}>
+                  <span className="whitespace-nowrap">{leftTitle}</span>
+                  <button type="button" onClick={() => setOverlayDrawer('')} className="p-1 rounded-lg hover:bg-black/10 cursor-pointer"><X className="w-4 h-4" /></button>
+                </div>
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{leftPanel}</div>
+              </aside>
+            )}
+            <div className="flex-1" />
+            {overlayDrawer === 'right' && (
+              <aside onClick={(e) => e.stopPropagation()} className={`w-[304px] max-w-[84vw] h-full border-l shadow-2xl flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
+                <div className={`shrink-0 h-[42px] px-3.5 border-b flex items-center justify-between text-[12px] font-extrabold ${borderClass}`}>
+                  <span className="whitespace-nowrap">{rightTitle}</span>
+                  <button type="button" onClick={() => setOverlayDrawer('')} className="p-1 rounded-lg hover:bg-black/10 cursor-pointer"><X className="w-4 h-4" /></button>
+                </div>
+                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{rightPanel}</div>
+              </aside>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* 모바일 전용 하단 바텀시트 */}
+      {mode === 'mobile' && overlayDrawer && (
+        <div className={`shrink-0 h-[44dvh] max-h-[390px] border-t shadow-[0_-10px_28px_rgba(0,0,0,0.18)] flex flex-col z-40 ${panelClass} ${borderClass}`}>
+          <div className={`shrink-0 h-[40px] px-3.5 border-b flex items-center justify-between ${borderClass}`}>
+            <span className="text-[12px] font-extrabold whitespace-nowrap" style={{ color: accentColor }}>
+              {overlayDrawer === 'left' ? leftTitle : rightTitle}
+            </span>
+            <button type="button" onClick={() => setOverlayDrawer('')} className={`h-[28px] px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
+              닫기
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {overlayDrawer === 'left' ? leftPanel : rightPanel}
+          </div>
+        </div>
+      )}
+
+      {/* 모바일 슬림 하단 도크 */}
+      {mode === 'mobile' && (
+        <nav className={`shrink-0 border-t px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid gap-1.5 z-40 ${panelClass} ${borderClass}`} style={{ gridTemplateColumns: `repeat(${2 + mobileSheetActions.length}, minmax(0, 1fr))` }}>
+          <button
+            type="button"
+            onClick={() => setOverlayDrawer((d) => (d === 'left' ? '' : 'left'))}
+            className={`h-[42px] rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${overlayDrawer === 'left' ? btnActiveClass : btnClass}`}
+          >
+            <PanelLeft className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate max-w-full px-1 whitespace-nowrap">{leftTitle.split('·')[0].trim()}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOverlayDrawer((d) => (d === 'right' ? '' : 'right'))}
+            className={`h-[42px] rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${overlayDrawer === 'right' ? btnActiveClass : btnClass}`}
+          >
+            <PanelRight className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate max-w-full px-1 whitespace-nowrap">{rightTitle.split('·')[0].trim()}</span>
+          </button>
+          {mobileSheetActions.map((act) => {
+            const IC = act.icon;
+            return (
+              <button
+                key={act.id}
+                type="button"
+                onClick={act.onClick}
+                className={`h-[42px] rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${act.active ? btnActiveClass : btnClass}`}
+              >
+                {IC && <IC className="w-3.5 h-3.5 shrink-0" />}
+                <span className="truncate max-w-full px-1 whitespace-nowrap">{act.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+    </div>
+  );
+}
