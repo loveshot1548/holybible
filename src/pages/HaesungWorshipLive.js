@@ -4371,7 +4371,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', workspaceName
         <style>{SHARED_LIVE_CSS}</style>
 
         {/* 상단 상태 바: 동일 계정 PC 연결 상태 + 큰 버튼 모드 + 재동기화 + 링크 */}
-        <header className="shrink-0 h-12 px-3 border-b border-white/10 bg-[#111520] flex items-center justify-between gap-2">
+        <header className="shrink-0 min-h-[48px] pt-[env(safe-area-inset-top)] px-3 border-b border-white/10 bg-[#111520] flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             {viewMode === 'console' && (
               <button
@@ -5914,7 +5914,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', workspaceName
           onBack={onBack}
         />
         {toast && (
-          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[999] px-3.5 py-2 rounded-lg bg-amber-400 text-black text-[11.5px] font-black shadow-2xl whitespace-nowrap">
+          <div className="fixed bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 z-[999] max-w-[92vw] truncate px-3.5 py-2 rounded-lg bg-amber-400 text-black text-[11.5px] font-black shadow-2xl whitespace-nowrap">
             {toast}
           </div>
         )}
@@ -7044,7 +7044,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', workspaceName
                 </div>
               </div>
 
-              <div className="grid grid-cols-6 gap-1 pt-2 border-t border-[#222631]">
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 pt-2 border-t border-[#222631]">
                 {[
                   { id: 'solid', label: '단색' },
                   { id: 'gradient', label: '그라데' },
@@ -8013,19 +8013,19 @@ export default function HaesungWorshipLive({ viewMode = 'console', workspaceName
         /* 좁은 PC 창 / 태블릿 / 모바일 전용 3탭 클린 레이아웃 */
         <main className="flex-1 min-h-0 overflow-hidden flex flex-col">
           {mobileConsoleTab === 'order' && (
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 pb-16">
+            <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
               <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('bible_add')}</div>
               <div className="rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('order_list')}</div>
             </div>
           )}
           {mobileConsoleTab === 'slides' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-14">
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden pb-2">
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{renderModuleContent('slides_grid')}</div>
               <div className="shrink-0 border-t border-[#1E2536]">{renderModuleContent('media_dock')}</div>
             </div>
           )}
           {mobileConsoleTab === 'live' && (
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 pb-16">
+            <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 space-y-2.5 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
               <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('program_monitor')}</div>
               <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('focus_audio_macro')}</div>
               <div className="p-2.5 rounded-xl border border-[#1E2536] bg-[#0E121B]">{renderModuleContent('inspector')}</div>
@@ -8159,7 +8159,7 @@ export default function HaesungWorshipLive({ viewMode = 'console', workspaceName
       />
 
       {toast && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[999] px-3.5 py-2 rounded-lg bg-amber-400 text-black text-[11.5px] font-black shadow-2xl whitespace-nowrap">
+        <div className="fixed bottom-20 lg:bottom-4 left-1/2 -translate-x-1/2 z-[999] max-w-[92vw] truncate px-3.5 py-2 rounded-lg bg-amber-400 text-black text-[11.5px] font-black shadow-2xl whitespace-nowrap">
           {toast}
         </div>
       )}

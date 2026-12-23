@@ -157,7 +157,6 @@ export const ACTIVE_DEPT_STORAGE_KEY = 'haesung_active_dept_v1';
 export const ACTIVE_INVITE_SLUG_KEY = 'haesung_active_invite_slug';
 export const WORSHIP_LIVE_BC_NAME = 'haesung_worship_live_bc_v4';
 export const WORSHIP_LIVE_RT_NAME = 'haesung_worship_live_rt_v4';
-export const NEXTGEN_RT_CHANNEL = 'haesung_nextgen_rt_v1';
 
 export function getDeptMeta(deptId) {
   return HAESUNG_DEPARTMENTS.find((d) => d.id === deptId) || HAESUNG_DEPARTMENTS[1];
@@ -265,11 +264,33 @@ export function loadLocalDeptState(deptId = 'kinder') {
 }
 
 export function saveLocalDeptState(deptId, state) {
+  const key = getNextGenStateKey(deptId);
+  const stamped = { ...state, deptId, updatedAt: state.updatedAt || new Date().toISOString() };
   try {
-    const stamped = { ...state, deptId, updatedAt: state.updatedAt || new Date().toISOString() };
-    localStorage.setItem(getNextGenStateKey(deptId), JSON.stringify(stamped));
+    localStorage.setItem(key, JSON.stringify(stamped));
     window.dispatchEvent(new CustomEvent('haesung:nextgen-updated', { detail: { deptId } }));
-  } catch (_) {}
+    return true;
+  } catch (_) {
+    // 모바일 Safari QuotaExceededError 자동 방어: 미션 사진 데이터URL만 경량화해 재시도
+    try {
+      const slim = {
+        ...stamped,
+        parentMissions: Array.isArray(stamped.parentMissions)
+          ? stamped.parentMissions.slice(0, 15).map((m) => ({ ...m, photoDataUrl: '' }))
+          : []
+      };
+      localStorage.setItem(key, JSON.stringify(slim));
+      window.dispatchEvent(new CustomEvent('haesung:nextgen-updated', { detail: { deptId, trimmed: true } }));
+      return true;
+    } catch (__) {
+      return false;
+    }
+  }
+}
+
+export function isCompactMobileViewport() {
+  if (typeof window === 'undefined') return false;
+  return window.innerWidth < 768;
 }
 
 export async function fetchCloudDeptState(deptId = 'kinder') {
@@ -429,11 +450,11 @@ function dispatchWorshipLivePacket(bcMsg, rtEvent, rtPayload) {
 
   if (supabase && rtEvent) {
     try {
-      const ch = supabase.channel(NEXTGEN_RT_CHANNEL);
+      const ch = supabase.channel(WORSHIP_LIVE_RT_NAME);
       ch.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           ch.send({ type: 'broadcast', event: rtEvent, payload: rtPayload }).catch?.(() => {});
-          setTimeout(() => { try { supabase.removeChannel(ch); } catch (_) {} }, 650);
+          setTimeout(() => { try { supabase.removeChannel(ch); } catch (_) {} }, 600);
         }
       });
     } catch (_) {}

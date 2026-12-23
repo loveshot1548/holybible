@@ -681,3 +681,166 @@ export function renderProMarkerStroke(ctx, stroke, bakeT = 0) {
   }
   ctx.restore();
 }
+
+
+// =====================================================================
+// 6. 글라스아트 스케치/사진 -> 스마트 누끼 -> 자동 라인따기 & 번호 파츠 벡터 추출기
+// =====================================================================
+export function extractGlassAutoVectorParts(imgEl, opts = {}) {
+  const { widthMm = 140, heightMm = 160, tolerance = 36, edgeThreshold = 135, partCount = 5 } = opts;
+  const cutout = smartRemoveBackground(imgEl, { tolerance, feather: 1, maxSide: 320, tightenCrop: true });
+  return new Promise((resolve) => {
+    const cleanImg = new Image();
+    cleanImg.onload = () => {
+      const S = 140;
+      const ar = cleanImg.width / Math.max(1, cleanImg.height);
+      const gw = ar >= 1 ? S : Math.max(48, Math.round(S * ar));
+      const gh = ar >= 1 ? Math.max(48, Math.round(S / ar)) : S;
+      const c = document.createElement('canvas');
+      c.width = gw; c.height = gh;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(cleanImg, 0, 0, gw, gh);
+      const { data } = ctx.getImageData(0, 0, gw, gh);
+      const padMm = 12;
+      const availW = Math.max(20, widthMm - padMm * 2);
+      const availH = Math.max(20, heightMm - padMm * 2);
+      const fitS = Math.min(availW / gw, availH / gh);
+      const offX = (widthMm - gw * fitS) / 2;
+      const offY = (heightMm - gh * fitS) / 2;
+
+      const luma = (x, y) => {
+        const i = (y * gw + x) * 4;
+        return data[i + 3] < 45 ? 255 : data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114;
+      };
+      const segments = [];
+      for (let y = 3; y < gh - 3; y += 6) {
+        let startX = null;
+        for (let x = 2; x < gw - 2; x += 2) {
+          const g = Math.abs(luma(x + 1, y) - luma(x - 1, y)) + Math.abs(luma(x, y + 1) - luma(x, y - 1));
+          const hit = g > edgeThreshold && data[(y * gw + x) * 4 + 3] > 60;
+          if (hit && startX === null) startX = x;
+          if ((!hit || x >= gw - 4) && startX !== null) {
+            if (x - startX >= 8) {
+              segments.push({
+                id: `autoln_h_${y}_${startX}_${Date.now().toString(36)}`,
+                kind: 'line',
+                x1: Number((offX + startX * fitS).toFixed(1)),
+                y1: Number((offY + y * fitS).toFixed(1)),
+                x2: Number((offX + x * fitS).toFixed(1)),
+                y2: Number((offY + y * fitS).toFixed(1)),
+                cx: Number((offX + ((startX + x) / 2) * fitS).toFixed(1)),
+                cy: Number((offY + y * fitS).toFixed(1)),
+                widthMm: 3.0,
+                colorId: 'antique'
+              });
+            }
+            startX = null;
+          }
+        }
+      }
+      for (let x = 3; x < gw - 3; x += 8) {
+        let startY = null;
+        for (let y = 2; y < gh - 2; y += 2) {
+          const g = Math.abs(luma(x + 1, y) - luma(x - 1, y)) + Math.abs(luma(x, y + 1) - luma(x, y - 1));
+          const hit = g > edgeThreshold && data[(y * gw + x) * 4 + 3] > 60;
+          if (hit && startY === null) startY = y;
+          if ((!hit || y >= gh - 4) && startY !== null) {
+            if (y - startY >= 8) {
+              segments.push({
+                id: `autoln_v_${x}_${startY}_${Date.now().toString(36)}`,
+                kind: 'line',
+                x1: Number((offX + x * fitS).toFixed(1)),
+                y1: Number((offY + startY * fitS).toFixed(1)),
+                x2: Number((offX + x * fitS).toFixed(1)),
+                y2: Number((offY + y * fitS).toFixed(1)),
+                cx: Number((offX + x * fitS).toFixed(1)),
+                cy: Number((offY + ((startY + y) / 2) * fitS).toFixed(1)),
+                widthMm: 3.0,
+                colorId: 'antique'
+              });
+            }
+            startY = null;
+          }
+        }
+      }
+
+      const pixels = [];
+      for (let y = 0; y < gh; y += 2) {
+        for (let x = 0; x < gw; x += 2) {
+          const o = (y * gw + x) * 4;
+          if (data[o + 3] > 80) pixels.push([data[o], data[o + 1], data[o + 2], x, y]);
+        }
+      }
+      const K = Math.max(2, Math.min(8, Number(partCount) || 5));
+      const shapes = [];
+      if (pixels.length >= K * 6) {
+        const cents = [];
+        for (let k = 0; k < K; k++) {
+          const p = pixels[Math.floor(((k + 0.5) / K) * pixels.length)];
+          cents.push([p[0], p[1], p[2]]);
+        }
+        for (let it = 0; it < 6; it++) {
+          const sums = Array.from({ length: K }, () => [0, 0, 0, 0]);
+          for (let i = 0; i < pixels.length; i++) {
+            const p = pixels[i];
+            let bk = 0, bd = 1e12;
+            for (let k = 0; k < K; k++) {
+              const d2 = (p[0] - cents[k][0]) ** 2 + (p[1] - cents[k][1]) ** 2 + (p[2] - cents[k][2]) ** 2;
+              if (d2 < bd) { bd = d2; bk = k; }
+            }
+            sums[bk][0] += p[0]; sums[bk][1] += p[1]; sums[bk][2] += p[2]; sums[bk][3] += 1;
+          }
+          for (let k = 0; k < K; k++) {
+            if (sums[k][3] > 0) cents[k] = [sums[k][0] / sums[k][3], sums[k][1] / sums[k][3], sums[k][2] / sums[k][3]];
+          }
+        }
+        const boxes = Array.from({ length: K }, () => ({ minX: 1e9, maxX: -1e9, minY: 1e9, maxY: -1e9, cnt: 0 }));
+        for (let i = 0; i < pixels.length; i++) {
+          const p = pixels[i];
+          let bk = 0, bd = 1e12;
+          for (let k = 0; k < K; k++) {
+            const d2 = (p[0] - cents[k][0]) ** 2 + (p[1] - cents[k][1]) ** 2 + (p[2] - cents[k][2]) ** 2;
+            if (d2 < bd) { bd = d2; bk = k; }
+          }
+          const bx = boxes[bk];
+          if (p[3] < bx.minX) bx.minX = p[3];
+          if (p[3] > bx.maxX) bx.maxX = p[3];
+          if (p[4] < bx.minY) bx.minY = p[4];
+          if (p[4] > bx.maxY) bx.maxY = p[4];
+          bx.cnt += 1;
+        }
+        let num = 1;
+        boxes.forEach((bx, k) => {
+          if (bx.cnt < 8) return;
+          const x1 = Number((offX + bx.minX * fitS).toFixed(1));
+          const y1 = Number((offY + bx.minY * fitS).toFixed(1));
+          const x2 = Number((offX + bx.maxX * fitS).toFixed(1));
+          const y2 = Number((offY + bx.maxY * fitS).toFixed(1));
+          const w = Math.max(8, x2 - x1);
+          const h = Math.max(8, y2 - y1);
+          const cx = Number((x1 + w / 2).toFixed(1));
+          const cy = Number((y1 + h / 2).toFixed(1));
+          const r = Number((Math.min(w, h) * 0.22).toFixed(1));
+          const svgD = `M ${(x1 + r).toFixed(1)} ${y1} L ${(x1 + w - r).toFixed(1)} ${y1} Q ${x1 + w} ${y1} ${x1 + w} ${(y1 + r).toFixed(1)} L ${x1 + w} ${(y1 + h - r).toFixed(1)} Q ${x1 + w} ${y1 + h} ${(x1 + w - r).toFixed(1)} ${y1 + h} L ${(x1 + r).toFixed(1)} ${y1 + h} Q ${x1} ${y1 + h} ${x1} ${(y1 + h - r).toFixed(1)} L ${x1} ${(y1 + r).toFixed(1)} Q ${x1} ${y1} ${(x1 + r).toFixed(1)} ${y1} Z`;
+          const hex = rgbToHex(cents[k][0], cents[k][1], cents[k][2]);
+          shapes.push({
+            id: `autopart_${k}_${Date.now().toString(36)}`,
+            shapeType: 'rect',
+            label: `자동누끼 파츠 ${num}`,
+            x: x1, y: y1, w: Number(w.toFixed(1)), h: Number(h.toFixed(1)),
+            cx, cy,
+            r: Number((Math.min(w, h) / 2).toFixed(1)),
+            svgD,
+            fillHex: hex,
+            widthMm: 3.0,
+            colorId: 'antique',
+            numberTag: num
+          });
+          num += 1;
+        });
+      }
+      resolve({ cutoutUrl: cutout.dataUrl, segments: segments.slice(0, 36), shapes });
+    };
+    cleanImg.src = cutout.dataUrl;
+  });
+}

@@ -225,26 +225,31 @@ const extractItemYmd = (item) => {
   const raw = item.date || item.day || item.createdAt || item.created_at || '';
   const str = String(raw).trim();
   const m = str.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : '';
+  if (m) return m[1];
+  if (item.id && /^\d{13}$/.test(String(item.id))) {
+    const num = Number(item.id);
+    if (Number.isFinite(num) && num > 1577836800000 && num < 4102444800000) {
+      const o = new Date().getTimezoneOffset() * 60000;
+      return new Date(num - o).toISOString().split('T')[0];
+    }
+  }
+  return '';
 };
 
 const getMergedGlobalPrayersList = (storePrayers) => {
   const fromStore = Array.isArray(storePrayers) ? storePrayers : [];
   let fromLs = [];
   try {
-    const raw1 = localStorage.getItem('globalPrayers');
-    if (raw1) {
-      const p1 = JSON.parse(raw1);
-      if (Array.isArray(p1)) fromLs = fromLs.concat(p1);
-    }
-    const raw2 = localStorage.getItem('qt_prayers');
-    if (raw2) {
-      const p2 = JSON.parse(raw2);
-      if (Array.isArray(p2)) fromLs = fromLs.concat(p2);
-    }
+    ['goodtree_global_prayers', 'globalPrayers', 'qt_prayers'].forEach((lsKey) => {
+      const raw = localStorage.getItem(lsKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) fromLs = fromLs.concat(parsed);
+      }
+    });
   } catch (_) {}
   const map = new Map();
-  [...fromStore, ...fromLs].forEach((p, idx) => {
+  [...fromLs, ...fromStore].forEach((p, idx) => {
     if (!p || typeof p !== 'object') return;
     const textVal = String(p.text || p.title || p.content || '').trim();
     if (!textVal) return;
@@ -3219,20 +3224,25 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     const storePrayers = Array.isArray(stateNow.globalPrayers) ? stateNow.globalPrayers : [];
     const mergedPrayers = getMergedGlobalPrayersList(storePrayers);
 
-    // 1) 감사다이어리/외부 컴포넌트가 localStorage('globalPrayers')에만 저장한 기도들을 store로 즉시 승격
-    if (mergedPrayers.length > storePrayers.length) {
+    // 1) store에 없는 새 기도 항목이 있으면 즉시 승격 (길이 비교 대신 ID 존재 여부 비교)
+    const storeIdSet = new Set(storePrayers.map((p) => String(p?.id ?? '')));
+    const hasMissingInStore = mergedPrayers.some((p) => !storeIdSet.has(String(p?.id ?? '')));
+    if (hasMissingInStore || mergedPrayers.length > storePrayers.length) {
       useAppStore.setState({ globalPrayers: mergedPrayers });
       if (typeof setGlobalPrayers === 'function') {
         try { setGlobalPrayers(mergedPrayers); } catch (_) {}
       }
     }
 
-    // 2) localStorage('qt_daily')의 checks 변경분 및 날짜별 기도 건수를 dailyData[d].checks['기도하기']로 일원화
+    // 2) localStorage('qt_daily', 'daily_routine') + 날짜별 기도 건수를 dailyData[d].checks['기도하기']로 일원화
     const latestDaily = stateNow.dailyData || {};
     let lsDaily = null;
+    let lsRoutine = null;
     try {
       const rawDaily = localStorage.getItem('qt_daily');
       if (rawDaily) lsDaily = JSON.parse(rawDaily);
+      const rawRoutine = localStorage.getItem('daily_routine');
+      if (rawRoutine) lsRoutine = JSON.parse(rawRoutine);
     } catch (_) {}
 
     const candidateDates = new Set([date]);
@@ -3255,24 +3265,42 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       const lsObj = lsDaily?.[dKey] || {};
       const curChecks = curObj.checks || {};
       const lsChecks = lsObj.checks || {};
-      const pCount = countPrayersForDate(mergedPrayers, { ...lsObj, ...curObj }, dKey);
+      const rObj = lsRoutine?.[dKey] || {};
+
+      const mergedDiaryPrayers = [
+        ...(Array.isArray(lsObj.diaryPrayers) ? lsObj.diaryPrayers : []),
+        ...(Array.isArray(curObj.diaryPrayers) ? curObj.diaryPrayers : [])
+      ];
+      const mergedDayForCount = {
+        ...lsObj,
+        ...curObj,
+        diaryPrayers: mergedDiaryPrayers
+      };
+
+      const pCount = countPrayersForDate(mergedPrayers, mergedDayForCount, dKey);
       const prevKnownCount = prayerCountByDateRef.current[dKey];
       prayerCountByDateRef.current[dKey] = pCount;
 
-      const hasAliasTrue = Boolean(curChecks['기도'] || lsChecks['기도'] || lsChecks['기도하기']);
+      const hasAliasTrue = Boolean(
+        curChecks['기도'] || lsChecks['기도'] || lsChecks['기도하기'] || rObj.prayer || rObj['기도'] || rObj['기도하기']
+      );
       const prayerCountIncreased = typeof prevKnownCount === 'number' && pCount > prevKnownCount;
+      const lsClearedManualOff = lsChecks['기도하기'] === true && lsChecks['_manualOff_기도하기'] === false;
       const shouldActivatePrayer =
         (pCount > 0 || hasAliasTrue) &&
-        (!curChecks['_manualOff_기도하기'] || prayerCountIncreased);
+        (!curChecks['_manualOff_기도하기'] || prayerCountIncreased || lsClearedManualOff);
 
-      if (shouldActivatePrayer && !curChecks['기도하기']) {
+      // ★ _manualOff_기도하기가 true로 잠겨 있는 경우도 반드시 해제
+      if (shouldActivatePrayer && (!curChecks['기도하기'] || curChecks['_manualOff_기도하기'])) {
         const updatedDay = {
           ...lsObj,
           ...curObj,
+          diaryPrayers: mergedDiaryPrayers,
           checks: {
             ...lsChecks,
             ...curChecks,
             기도하기: true,
+            기도: true,
             _manualOff_기도하기: false
           }
         };
@@ -3301,9 +3329,15 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
   useEffect(() => {
     window.addEventListener('storage', syncDiaryAndPrayersToDaily);
     window.addEventListener('focus', syncDiaryAndPrayersToDaily);
+    window.addEventListener('prayer-updated', syncDiaryAndPrayersToDaily);
+    window.addEventListener('routine-updated', syncDiaryAndPrayersToDaily);
+    window.addEventListener('days-data-updated', syncDiaryAndPrayersToDaily);
     return () => {
       window.removeEventListener('storage', syncDiaryAndPrayersToDaily);
       window.removeEventListener('focus', syncDiaryAndPrayersToDaily);
+      window.removeEventListener('prayer-updated', syncDiaryAndPrayersToDaily);
+      window.removeEventListener('routine-updated', syncDiaryAndPrayersToDaily);
+      window.removeEventListener('days-data-updated', syncDiaryAndPrayersToDaily);
     };
   }, [syncDiaryAndPrayersToDaily]);
 
@@ -3456,13 +3490,27 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           }
         }
       }
-      if (authGroupKey) {
+      if (authGroupKey && authGroupKey !== '목장 미배정') {
         const { data: cData } = await supabase.from('cell_groups').select('data').eq('group_name', authGroupKey).maybeSingle();
         if (cData && cData.data) {
           const nextCellSig = JSON.stringify(cData.data);
           if (nextCellSig !== lastCellSigRef.current) {
             lastCellSigRef.current = nextCellSig;
-            setGlobalCellData(cData.data);
+            setGlobalCellData((prev) => {
+              const mergeById = (a, b) => {
+                const m = new Map();
+                [...getArr(a), ...getArr(b)].forEach((x) => {
+                  if (x && x.id !== undefined) m.set(String(x.id), x);
+                });
+                return Array.from(m.values());
+              };
+              return {
+                ...prev,
+                ...cData.data,
+                submissions: mergeById(cData.data.submissions, prev?.submissions),
+                groupPrayers: mergeById(cData.data.groupPrayers, prev?.groupPrayers)
+              };
+            });
           }
         }
       }
@@ -3495,7 +3543,9 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
   const handleUpdateCell = (updater) => {
     setGlobalCellData((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      if (supabase && authUser?.group) supabase.from('cell_groups').upsert([{ group_name: authUser.group, data: next }]).then();
+      if (supabase && authUser?.group && authUser.group !== '목장 미배정') {
+        supabase.from('cell_groups').upsert([{ group_name: authUser.group, data: next }], { onConflict: 'group_name' }).then();
+      }
       return next;
     });
   };
@@ -4343,6 +4393,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             globalPrayers={globalPrayers}
             setGlobalPrayers={setGlobalPrayers}
             globalIntercessions={globalIntercessions}
+            setGlobalIntercessions={setGlobalIntercessions}
             date={date}
             currDay={currDay}
             updateDay={updateDay}
@@ -6079,7 +6130,12 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
                       setIsSidebarOpen={() => {}}
                       SubPageHeader={SubPageHeader}
                       globalPrayers={globalPrayers}
+                      setGlobalPrayers={setGlobalPrayers}
                       globalIntercessions={globalIntercessions}
+                      setGlobalIntercessions={setGlobalIntercessions}
+                      date={date}
+                      currDay={currDay}
+                      updateDay={updateDay}
                       openModal={openModal}
                       getArr={getArr}
                       authUser={authUser}

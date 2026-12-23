@@ -5,6 +5,12 @@ import {
   renderSdfSmoothWeldCanvas
 } from './BlossomThreeCore';
 import { renderProMarkerStroke } from './BlossomProCreativeEngine';
+import { buildCurvedTextLayout, buildWeedingLinesForBounds } from './BlossomSilhouetteKernel';
+import {
+  drawRichTopperSubLayers,
+  renderJesmonite2DPhotorealSurface,
+  getPhotorealFoamPartImg
+} from './BlossomPhotorealAssets';
 
 function hash2(x, y, seed = 1) {
   const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
@@ -616,7 +622,7 @@ export function buildGlassArt3DScene(THREE, root, bundle, doc, filmsMap, leadCol
 // =====================================================================
 // [2] 토퍼 Pro v20 — SDF 무톱니 실루엣 3D 적층 PBR 빌더 + 0.5mm 2D CAD 렌더러
 // =====================================================================
-function drawTopperPartOnCtx(ctx, p, scaleX, scaleY, fillStyle, strokeStyle, strokeW, imgCache = {}) {
+function drawTopperPartOnCtx(ctx, p, scaleX, scaleY, fillStyle, strokeStyle, strokeW, imgCache = {}, shimmerAngle = 35) {
   ctx.save();
   if (p.kind === 'text') {
     const fs = (Number(p.fontSize) || 18) * scaleX;
@@ -625,15 +631,47 @@ function drawTopperPartOnCtx(ctx, p, scaleX, scaleY, fillStyle, strokeStyle, str
     ctx.textBaseline = 'middle';
     const cx = p.x * scaleX;
     const cy = (p.y - (Number(p.fontSize) || 18) * 0.22) * scaleY;
-    ctx.translate(cx, cy);
-    if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
+    const curveDeg = Number(p.curveDeg) || 0;
+    const letterSp = Number(p.letterSpacing) || 0;
+    if (Math.abs(curveDeg) >= 4 || Math.abs(letterSp) >= 0.2) {
+      const glyphs = buildCurvedTextLayout(p.text || '', p.x, p.y - (Number(p.fontSize) || 18) * 0.22, curveDeg, Number(p.fontSize) || 18, letterSp);
+      glyphs.forEach((g) => {
+        ctx.save();
+        ctx.translate(g.x * scaleX, g.y * scaleY);
+        ctx.rotate((((p.rot || 0) + g.rotDeg) * Math.PI) / 180);
+        if (strokeStyle && strokeW > 0) {
+          ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = strokeStyle;
+          ctx.strokeText(g.ch, 0, 0);
+        }
+        if (fillStyle) {
+          ctx.fillStyle = fillStyle;
+          ctx.fillText(g.ch, 0, 0);
+        }
+        ctx.restore();
+      });
+    } else {
+      ctx.translate(cx, cy);
+      if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
+      if (strokeStyle && strokeW > 0) {
+        ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = strokeStyle;
+        ctx.strokeText(p.text || '', 0, 0);
+      }
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
+        ctx.fillText(p.text || '', 0, 0);
+      }
+    }
+  } else if (p.kind === 'poly' && p.nodes?.length >= 3) {
+    ctx.beginPath();
+    p.nodes.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x * scaleX, pt.y * scaleY);
+      else ctx.lineTo(pt.x * scaleX, pt.y * scaleY);
+    });
+    ctx.closePath();
+    if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fill(); }
     if (strokeStyle && strokeW > 0) {
       ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = strokeStyle;
-      ctx.strokeText(p.text || '', 0, 0);
-    }
-    if (fillStyle) {
-      ctx.fillStyle = fillStyle;
-      ctx.fillText(p.text || '', 0, 0);
+      ctx.stroke();
     }
   } else if (p.kind === 'image' && imgCache[p.imageUrl]) {
     const x = p.x * scaleX, y = p.y * scaleY, w = p.w * scaleX, h = p.h * scaleY;
@@ -646,12 +684,16 @@ function drawTopperPartOnCtx(ctx, p, scaleX, scaleY, fillStyle, strokeStyle, str
     ctx.translate(x + w / 2, y + h / 2);
     if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
     ctx.translate(-w / 2, -h / 2);
-    ctx.scale(w / 60, h / 60);
-    const p2d = new Path2D(p.path);
-    if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fill(p2d); }
-    if (strokeStyle && strokeW > 0) {
-      ctx.lineJoin = 'round'; ctx.lineWidth = strokeW / Math.max(0.1, w / 60); ctx.strokeStyle = strokeStyle;
-      ctx.stroke(p2d);
+    if (p.subLayers && p.subLayers.length > 0 && fillStyle && fillStyle !== '#000000') {
+      drawRichTopperSubLayers(ctx, p, w, h, {}, shimmerAngle);
+    } else {
+      ctx.scale(w / 60, h / 60);
+      const p2d = new Path2D(p.path);
+      if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fill(p2d); }
+      if (strokeStyle && strokeW > 0) {
+        ctx.lineJoin = 'round'; ctx.lineWidth = strokeW / Math.max(0.1, w / 60); ctx.strokeStyle = strokeStyle;
+        ctx.stroke(p2d);
+      }
     }
   }
   ctx.restore();
@@ -909,6 +951,9 @@ export function renderTopperPrecision2DCad(canvas, doc, papersMap, opts = {}) {
     isDark = false,
     moneyHoles = [],
     cogX = doc.boardW / 2,
+    knifeDraft = null,
+    sketchDraft = null,
+    showWeedingLines = false,
     imgCache = {}
   } = opts;
 
@@ -961,7 +1006,7 @@ export function renderTopperPrecision2DCad(canvas, doc, papersMap, opts = {}) {
       drawTopperPartOnCtx(ctx, p, scale, scale, null, '#38BDF8', 1.4, imgCache);
     } else {
       const paint = makeTopperPaperPaint(ctx, doc.boardW * scale, doc.boardH * scale, spec, p.color, shimmerAngle, imgCache);
-      drawTopperPartOnCtx(ctx, p, scale, scale, paint, 'rgba(0,0,0,0.16)', 0.7, imgCache);
+      drawTopperPartOnCtx(ctx, p, scale, scale, paint, 'rgba(0,0,0,0.16)', 0.7, imgCache, shimmerAngle);
     }
     if (selectedPartId === p.id) {
       const bx = p.kind === 'text' ? (p.x - Math.max(24, (p.text || '').length * (p.fontSize || 18) * 0.44)) * scale : p.x * scale;
@@ -985,6 +1030,67 @@ export function renderTopperPrecision2DCad(canvas, doc, papersMap, opts = {}) {
     ctx.restore();
   });
 
+  // 실루엣 위딩 제초선 오버레이 (시트지 제초선)
+  if (showWeedingLines && (doc.parts || []).length > 0) {
+    const bList = doc.parts.map((p) => {
+      if (p.kind === 'poly' && p.nodes?.length) {
+        const xs = p.nodes.map((n) => n.x), ys = p.nodes.map((n) => n.y);
+        return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(8, Math.max(...xs) - Math.min(...xs)), h: Math.max(8, Math.max(...ys) - Math.min(...ys)) };
+      }
+      if (p.kind === 'text') {
+        const w = Math.max(24, (p.text || '').length * (p.fontSize || 18) * 0.85);
+        const h = (p.fontSize || 18) * 1.25;
+        return { x: p.x - w / 2, y: p.y - h * 0.78, w, h };
+      }
+      return { x: p.x || 0, y: p.y || 0, w: p.w || 40, h: p.h || 40 };
+    });
+    const wd = buildWeedingLinesForBounds(bList, 3);
+    if (wd.box) {
+      ctx.save();
+      ctx.translate(offX, offY);
+      ctx.strokeStyle = '#16A34A';
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(wd.box.x * scale, wd.box.y * scale, wd.box.w * scale, wd.box.h * scale);
+      wd.lines.forEach((l) => {
+        ctx.beginPath();
+        ctx.moveTo(l.x1 * scale, l.y1 * scale);
+        ctx.lineTo(l.x2 * scale, l.y2 * scale);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  }
+  // 나이프 분할 선 실시간 드래프트
+  if (knifeDraft) {
+    ctx.save();
+    ctx.translate(offX, offY);
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.moveTo(knifeDraft.x1 * scale, knifeDraft.y1 * scale);
+    ctx.lineTo(knifeDraft.x2 * scale, knifeDraft.y2 * scale);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  // 자유 스케치 드래프트
+  if (sketchDraft && sketchDraft.length > 1) {
+    ctx.save();
+    ctx.translate(offX, offY);
+    ctx.strokeStyle = '#C47B6A';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    sketchDraft.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x * scale, pt.y * scale);
+      else ctx.lineTo(pt.x * scale, pt.y * scale);
+    });
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // CoG 무게중심선 (파츠가 있을 때만 표시)
   if ((doc.parts || []).length > 0) {
     const cx = offX + cogX * scale;
@@ -1002,6 +1108,33 @@ export function renderTopperPrecision2DCad(canvas, doc, papersMap, opts = {}) {
 // =====================================================================
 function createJesmoniteThreeShape(THREE, shape, rx, ry) {
   const s = new THREE.Shape();
+  if (shape === 'tree') {
+    s.moveTo(0, ry);
+    s.lineTo(rx * 0.56, ry * 0.24);
+    s.lineTo(rx * 0.34, ry * 0.24);
+    s.lineTo(rx * 0.78, -ry * 0.32);
+    s.lineTo(rx * 0.52, -ry * 0.32);
+    s.lineTo(rx * 0.96, -ry * 0.92);
+    s.lineTo(-rx * 0.96, -ry * 0.92);
+    s.lineTo(-rx * 0.52, -ry * 0.32);
+    s.lineTo(-rx * 0.78, -ry * 0.32);
+    s.lineTo(-rx * 0.34, ry * 0.24);
+    s.lineTo(-rx * 0.56, ry * 0.24);
+    s.closePath();
+    return s;
+  }
+  if (shape === 'cat') {
+    s.moveTo(-rx * 0.76, ry * 0.32);
+    s.lineTo(-rx * 0.62, ry * 0.98);
+    s.lineTo(-rx * 0.22, ry * 0.54);
+    s.quadraticCurveTo(0, ry * 0.62, rx * 0.22, ry * 0.54);
+    s.lineTo(rx * 0.62, ry * 0.98);
+    s.lineTo(rx * 0.76, ry * 0.32);
+    s.bezierCurveTo(rx * 1.02, -ry * 0.12, rx * 0.92, -ry * 0.96, 0, -ry * 0.98);
+    s.bezierCurveTo(-rx * 0.92, -ry * 0.96, -rx * 1.02, -ry * 0.12, -rx * 0.76, ry * 0.32);
+    s.closePath();
+    return s;
+  }
   const N = 72;
   for (let i = 0; i <= N; i++) {
     const a = (i / N) * Math.PI * 2;
@@ -1085,6 +1218,26 @@ function bakeJesmonitePbrMaps(THREE, opts) {
       ctx.moveTo(-40, y0);
       ctx.bezierCurveTo(S * 0.32, y0 + 130 * Math.sin(i * 1.4), S * 0.68, y0 - 130 * Math.cos(i * 1.2), S + 40, y0 + 70 * Math.sin(i));
       ctx.stroke();
+    }
+  } else if (technique === 'gold_vein') {
+    // 수작업 골드 리프 베인 (민트·화이트 바탕 위 입체 골드 라인!)
+    for (let v = 0; v < 4; v++) {
+      const yOff = S * (0.24 + v * 0.18);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(S * 0.18, yOff);
+      ctx.bezierCurveTo(S * 0.42, yOff - 95 + v * 35, S * 0.62, yOff + 110 - v * 28, S * 0.84, yOff - 25);
+      ctx.strokeStyle = '#9E7823';
+      ctx.lineWidth = 22 - v * 3;
+      ctx.stroke();
+      ctx.strokeStyle = '#E6C25A';
+      ctx.lineWidth = 14 - v * 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#FFF5C4';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
     }
   } else if (technique === 'color_block') {
     ctx.save();
@@ -1477,23 +1630,26 @@ export function renderShrinklesPrecision2DCad(canvas, itemSpec, activeSheet, con
     shapes = [],
     stickers = [],
     selectedObjId = null,
+    paperW = null,
+    paperH = null,
     imgCache = {},
+    cutPreviewMode = false,
     isDark = false
   } = opts;
 
-  ctx.fillStyle = isDark ? '#151217' : '#EFE9EE';
+  ctx.fillStyle = cutPreviewMode ? '#0D131F' : (isDark ? '#151217' : '#EFE9EE');
   ctx.fillRect(0, 0, W, H);
 
-  const boardW = Math.max(60, Math.round(physics.rawW + 24));
-  const boardH = Math.max(60, Math.round(physics.rawH + 24));
+  const boardW = paperW || Math.max(60, Math.round(physics.rawW + 24));
+  const boardH = paperH || Math.max(60, Math.round(physics.rawH + 24));
   const padL = 42, padT = 36, padR = 24, padB = 34;
   const scale = Math.min((W - padL - padR) / boardW, (H - padT - padB) / boardH);
   const offX = padL + (W - padL - padR - boardW * scale) / 2;
   const offY = padT + (H - padT - padB - boardH * scale) / 2;
 
   drawCadRulersAndGrid(ctx, W, H, offX, offY, scale, boardW, boardH, {
-    isDark,
-    accent: '#6E4E65'
+    isDark: isDark || cutPreviewMode,
+    accent: cutPreviewMode ? '#F43F5E' : '#6E4E65'
   });
 
   // 240x240 도안 좌표계 매핑
@@ -1515,12 +1671,13 @@ export function renderShrinklesPrecision2DCad(canvas, itemSpec, activeSheet, con
   const hasContour = Boolean(contourD);
   const cp = hasContour ? new Path2D(contourD) : null;
   if (cp) {
-    ctx.fillStyle = rgbaHex(activeSheet.bgHex || '#F7F5F2', activeSheet.opacity || 0.9);
+    ctx.fillStyle = cutPreviewMode ? 'rgba(244, 63, 94, 0.08)' : rgbaHex(activeSheet.bgHex || '#F7F5F2', activeSheet.opacity || 0.9);
     ctx.fill(cp);
   }
 
   ctx.save();
   if (cp) ctx.clip(cp);
+  if (cutPreviewMode) ctx.globalAlpha = 0.24;
   if (underlayImg && showUnderlay) {
     ctx.globalAlpha = underlayOpacity / 100;
     ctx.drawImage(underlayImg, 38, 38, 164, 164);
@@ -1598,25 +1755,54 @@ export function renderShrinklesPrecision2DCad(canvas, itemSpec, activeSheet, con
   });
   ctx.restore();
 
-  // 외곽 가위 재단 점선 (아이템 외곽 선택 시에만 표시!)
+  // 외곽 가위/실루엣 커팅선 (X-Ray 커팅선 확인 모드에서는 선명한 빨강 실선 + 부자재 공차 강조!)
   if (cp) {
-    ctx.strokeStyle = '#6E4E65';
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = cutPreviewMode ? '#FF3B5C' : '#6E4E65';
+    ctx.lineWidth = cutPreviewMode ? 2.1 : 1.4;
+    if (!cutPreviewMode) ctx.setLineDash([5, 3]);
     ctx.stroke(cp);
+    ctx.setLineDash([]);
+  } else if (cutPreviewMode) {
+    ctx.strokeStyle = '#FF3B5C';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(18, 18, 204, 204);
     ctx.setLineDash([]);
   }
 
-  // 타공 구멍 + 정밀 십자선
+  if (cutPreviewMode && itemSpec.mountW > 0) {
+    ctx.strokeStyle = '#38BDF8';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 2.5]);
+    if (itemSpec.id === 'hairpin') {
+      const mw = (itemSpec.mountW / physics.targetW) * 160;
+      const mh = (itemSpec.mountH / physics.targetH) * 80;
+      ctx.strokeRect(120 - mw / 2, 120 - mh / 2, mw, mh);
+    } else {
+      ctx.beginPath(); ctx.arc(120, 120, (itemSpec.mountW / physics.targetW) * 80, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7DD3FC';
+    ctx.font = '800 7.5px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`부자재 ${itemSpec.mountW}×${itemSpec.mountH}mm`, 120, 124);
+  }
+
   (holePoints || []).forEach((hp) => {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = '#DC2626';
-    ctx.lineWidth = 1.2;
+    ctx.fillStyle = cutPreviewMode ? 'rgba(250,204,21,0.18)' : '#FFFFFF';
+    ctx.strokeStyle = cutPreviewMode ? '#FACC15' : '#DC2626';
+    ctx.lineWidth = cutPreviewMode ? 1.7 : 1.2;
     ctx.beginPath(); ctx.arc(hp.cx, hp.cy, hp.rSvg, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(hp.cx - 5, hp.cy); ctx.lineTo(hp.cx + 5, hp.cy);
-    ctx.moveTo(hp.cx, hp.cy - 5); ctx.lineTo(hp.cx, hp.cy + 5);
+    ctx.moveTo(hp.cx - 6, hp.cy); ctx.lineTo(hp.cx + 6, hp.cy);
+    ctx.moveTo(hp.cx, hp.cy - 6); ctx.lineTo(hp.cx, hp.cy + 6);
     ctx.stroke();
+    if (cutPreviewMode) {
+      ctx.fillStyle = '#FDE047';
+      ctx.font = '800 7.2px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`타공 Ø${physics.effPunch || 6}→Ø${physics.minPostHole || 2.5}mm`, hp.cx, hp.cy - hp.rSvg - 4.5);
+    }
   });
   ctx.restore();
   ctx.restore();
@@ -1953,6 +2139,93 @@ export function buildFoamingCeramic3DScene(THREE, root, bundle, moldSpec, bodyMe
       card.position.y = 0.34 * sc * aspect;
       card.castShadow = true;
       grp.add(card);
+    } else if (p.sourceId === 'fp_succulent') {
+      // 28엽 나선형 에케베리아 다육이 로제트 (실제 IMG_2133 스타일 3D 조각 잎!)
+      const leafShape = new THREE.Shape();
+      leafShape.moveTo(0, 0);
+      leafShape.bezierCurveTo(0.095 * sc, 0.08 * sc, 0.105 * sc, 0.24 * sc, 0, 0.34 * sc);
+      leafShape.bezierCurveTo(-0.105 * sc, 0.24 * sc, -0.095 * sc, 0.08 * sc, 0, 0);
+      const leafGeo = new THREE.ExtrudeGeometry(leafShape, {
+        depth: 0.032 * sc,
+        bevelEnabled: true,
+        bevelThickness: 0.014 * sc,
+        bevelSize: 0.012 * sc,
+        bevelSegments: 2
+      });
+      const goldenAngle = 2.39996;
+      for (let k = 0; k < 28; k++) {
+        const t = k / 27;
+        const ang = k * goldenAngle;
+        const leafScale = 0.34 + t * 0.88;
+        const tilt = 0.22 + t * 1.05;
+        const lCol = t < 0.33 ? '#A9D19A' : t < 0.68 ? '#87B57A' : '#6F9C63';
+        const lMat = new THREE.MeshStandardMaterial({ color: lCol, roughness: 0.52, metalness: 0.02 });
+        const leaf = new THREE.Mesh(leafGeo, lMat);
+        leaf.scale.setScalar(leafScale);
+        leaf.rotation.order = 'YXZ';
+        leaf.rotation.y = ang;
+        leaf.rotation.x = tilt;
+        leaf.position.set(Math.sin(ang) * t * 0.09 * sc, 0.06 * sc + (1 - t) * 0.10 * sc, Math.cos(ang) * t * 0.09 * sc);
+        leaf.castShadow = true;
+        grp.add(leaf);
+      }
+    } else if (p.sourceId === 'fp_mini_bench') {
+      // 화이트 미니 우드 슬랫 가든 벤치 (IMG_2133 실물 구조 그대로 3D 조립!)
+      const whiteWood = new THREE.MeshStandardMaterial({ color: '#F5F3EE', roughness: 0.68, metalness: 0.02 });
+      const bw = 0.56 * sc, bh = 0.34 * sc, bd = 0.24 * sc;
+      // 4개 다리 + 등받이 포스트
+      [-1, 1].forEach((sx2) => {
+        const frontLeg = new THREE.Mesh(new THREE.BoxGeometry(0.036 * sc, bh * 0.55, 0.036 * sc), whiteWood);
+        frontLeg.position.set(sx2 * bw * 0.42, bh * 0.275, bd * 0.42);
+        frontLeg.castShadow = true; grp.add(frontLeg);
+        const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.036 * sc, bh * 1.15, 0.036 * sc), whiteWood);
+        backPost.position.set(sx2 * bw * 0.42, bh * 0.575, -bd * 0.42);
+        backPost.rotation.x = -0.10;
+        backPost.castShadow = true; grp.add(backPost);
+      });
+      // 좌판 슬랫 3개
+      [-0.30, 0, 0.30].forEach((zf) => {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.028 * sc, 0.056 * sc), whiteWood);
+        plank.position.set(0, bh * 0.54, zf * bd);
+        plank.castShadow = true; plank.receiveShadow = true; grp.add(plank);
+      });
+      // 등받이 슬랫 2개
+      [0.78, 1.02].forEach((yf) => {
+        const backSlat = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.048 * sc, 0.024 * sc), whiteWood);
+        backSlat.position.set(0, bh * yf, -bd * 0.45);
+        backSlat.castShadow = true; grp.add(backSlat);
+      });
+    } else if (p.sourceId === 'fp_moss_bush') {
+      // 마젠타 + 라임 투톤 스칸디아모스 풍성한 3D 부쉬 (IMG_2133!)
+      const cols = ['#4E8A26', '#67A834', '#D62478', '#E94391', '#C21A68', '#F26BAA'];
+      for (let k = 0; k < 32; k++) {
+        const isBase = k < 10;
+        const ang = (k * 2.39996);
+        const rad = Math.sqrt(k / 32) * 0.26 * sc;
+        const py = isBase ? 0.08 * sc : (0.14 + (1 - k / 32) * 0.20) * sc;
+        const puff = new THREE.Mesh(
+          new THREE.DodecahedronGeometry((0.055 + (k % 3) * 0.022) * sc, 1),
+          new THREE.MeshStandardMaterial({ color: cols[isBase ? (k % 2) : (2 + (k % 4))], roughness: 0.96 })
+        );
+        puff.position.set(Math.cos(ang) * rad, py, Math.sin(ang) * rad);
+        puff.castShadow = true;
+        grp.add(puff);
+      }
+    } else if (p.sourceId === 'fp_ceramic_buddy') {
+      // 부드러운 무광 세라믹 미니 캐릭터 오브제 (IMG_2133 벤치 위 피규어!)
+      const bodyMat = new THREE.MeshStandardMaterial({ color: '#91949A', roughness: 0.54, metalness: 0.03 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: '#EBE6DC', roughness: 0.58 });
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.14 * sc, 28, 24), bodyMat);
+      body.scale.set(0.95, 1.24, 0.88);
+      body.position.y = 0.17 * sc; body.castShadow = true; grp.add(body);
+      const belly = new THREE.Mesh(new THREE.SphereGeometry(0.105 * sc, 20, 18), bellyMat);
+      belly.scale.set(0.92, 0.96, 0.45);
+      belly.position.set(0, 0.14 * sc, 0.095 * sc); grp.add(belly);
+      [-1, 1].forEach((d) => {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.036 * sc, 0.11 * sc, 14), bodyMat);
+        ear.position.set(d * 0.065 * sc, 0.34 * sc, 0);
+        ear.rotation.z = -d * 0.14; ear.castShadow = true; grp.add(ear);
+      });
     } else if (p.sourceId === 'fp_glass_candle') {
       // Lathe 스컬프팅 투명 유리 티라이트 텀블러 + 비즈왁스 + 촛불 볼류메트릭 글로우
       const glassPts = [
@@ -2163,6 +2436,9 @@ export function renderGlassArtPrecision2DCad(canvas, doc, filmsMap, leadColorMap
     photoOverlay = null,
     underlayImg = null,
     underlayOpacity = 0.35,
+    acrylicOutlineD = '',
+    acrylicHoles = [],
+    holeWarningIds = [],
     isDark = false
   } = opts;
 
@@ -2359,6 +2635,39 @@ export function renderGlassArtPrecision2DCad(canvas, doc, filmsMap, leadColorMap
     ctx.restore();
   }
 
+  // 커스텀 아크릴 레이저 커팅 외곽선 (#FF0000 헤어라인 미리보기)
+  if (acrylicOutlineD) {
+    ctx.save();
+    ctx.strokeStyle = '#EF4444';
+    ctx.lineWidth = 1.1;
+    ctx.setLineDash([4, 2]);
+    ctx.stroke(new Path2D(acrylicOutlineD));
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+  // 아크릴 타공 홀 다중 마커 (Ø mm 표기 + 깨짐 위험 빨간 링)
+  if (acrylicHoles && acrylicHoles.length > 0) {
+    const warnSet = new Set(holeWarningIds || []);
+    acrylicHoles.forEach((hl) => {
+      const hr = Math.max(1.2, (Number(hl.diaMm) || 3.5) / 2);
+      const isBad = warnSet.has(hl.id);
+      ctx.save();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = isBad ? '#DC2626' : '#2563EB';
+      ctx.lineWidth = isBad ? 1.2 : 0.85;
+      ctx.beginPath(); ctx.arc(hl.cx, hl.cy, hr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(hl.cx - hr - 2.2, hl.cy); ctx.lineTo(hl.cx + hr + 2.2, hl.cy);
+      ctx.moveTo(hl.cx, hl.cy - hr - 2.2); ctx.lineTo(hl.cx, hl.cy + hr + 2.2);
+      ctx.stroke();
+      ctx.fillStyle = isBad ? '#DC2626' : '#1D4ED8';
+      ctx.font = '800 3.6px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Ø${hl.diaMm}`, hl.cx, hl.cy - hr - 2.6);
+      ctx.restore();
+    });
+  }
+
   // 45° 마이터 교차점 자동 마커
   miterPoints.forEach((mp) => {
     ctx.save();
@@ -2405,12 +2714,30 @@ export function renderJesmonitePrecision2DCad(canvas, itemSpec, outerD, innerD, 
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  const { isDark = false, cupColors = ['#F5EFE6'], decalImg = null, hasSelectedMold = true } = opts;
+  const {
+    isDark = false,
+    technique = 'terrazzo',
+    cupColors = ['#F5EFE6', '#F8C8D4', '#C6E4D9', '#FCE8A6'],
+    cupCount = 3,
+    swirlPct = 48,
+    chipColors = ['#E57A93', '#2B3A67', '#D4B475', '#6BA38E', '#1F1D1B'],
+    chipDensity = 22,
+    chipScale = 1.0,
+    sandingGrit = 400,
+    sealerFinish = 'matte',
+    splitAngle = 15,
+    bubbleText = '',
+    bubbleColors = ['#FDE68A', '#C4B5FD', '#93C5FD', '#A7F3D0', '#FDBA74', '#F9A8D4'],
+    decalImg = null,
+    hasSelectedMold = true,
+    paperW = null,
+    paperH = null
+  } = opts;
   ctx.fillStyle = isDark ? '#151412' : '#EFECE6';
   ctx.fillRect(0, 0, W, H);
 
-  const bw = Math.max(80, (itemSpec.w || 180) + 30);
-  const bh = Math.max(80, (itemSpec.h || 100) + 30);
+  const bw = !hasSelectedMold && paperW ? paperW : Math.max(80, (itemSpec.w || 180) + 30);
+  const bh = !hasSelectedMold && paperH ? paperH : Math.max(80, (itemSpec.h || 100) + 30);
   const padL = 42, padT = 36, padR = 24, padB = 34;
   const scale = Math.min((W - padL - padR) / bw, (H - padT - padB) / bh);
   const offX = padL + (W - padL - padR - bw * scale) / 2;
@@ -2426,13 +2753,22 @@ export function renderJesmonitePrecision2DCad(canvas, itemSpec, outerD, innerD, 
     ctx.save();
     ctx.translate(ox, oy);
     ctx.scale(s, s);
-    const op = new Path2D(outerD);
-    const ip = new Path2D(innerD);
-    ctx.fillStyle = rgbaHex(cupColors[0] || '#F5EFE6', 0.88);
-    ctx.fill(op);
-    ctx.strokeStyle = '#2C2623'; ctx.lineWidth = 1.5; ctx.stroke(op);
-    ctx.strokeStyle = '#5A6E5C'; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]); ctx.stroke(ip); ctx.setLineDash([]);
-    if (decalImg) ctx.drawImage(decalImg, 62, 54, 76, 72);
+    renderJesmonite2DPhotorealSurface(ctx, outerD, innerD, {
+      technique,
+      cupColors,
+      cupCount,
+      swirlPct,
+      chipColors,
+      chipDensity,
+      chipScale,
+      sandingGrit,
+      sealerFinish,
+      splitAngle,
+      decalImg,
+      bubbleText,
+      bubbleColors,
+      partsType: itemSpec.partsType
+    });
     ctx.restore();
 
     ctx.fillStyle = '#5A6E5C';
@@ -2466,6 +2802,12 @@ export function renderFoamingPrecision2DCad(canvas, moldSpec, bodyMeta, opts = {
     nightGlowOn = false,
     isDark = false,
     hasSelectedBase = true,
+    realBaseImg = null,
+    realBaseScalePct = 100,
+    realBaseOffsetX = 0,
+    realBaseOffsetY = 0,
+    paperW = null,
+    paperH = null,
     imgCache = {}
   } = opts;
 
@@ -2473,8 +2815,8 @@ export function renderFoamingPrecision2DCad(canvas, moldSpec, bodyMeta, opts = {
   ctx.fillStyle = nightGlowOn ? '#0D1018' : (isDark ? '#151311' : '#F2EDE7');
   ctx.fillRect(0, 0, W, H);
 
-  const bw = Math.max(90, (moldSpec.w || 170) + 34);
-  const bh = Math.max(90, (moldSpec.h || 105) + 34);
+  const bw = !hasSelectedBase && paperW ? paperW : Math.max(90, (moldSpec.w || 170) + 34);
+  const bh = !hasSelectedBase && paperH ? paperH : Math.max(90, (moldSpec.h || 105) + 34);
   const padL = 42, padT = 36, padR = 24, padB = 34;
   const scale = Math.min((W - padL - padR) / bw, (H - padT - padB) / bh);
   const offX = padL + (W - padL - padR - bw * scale) / 2;
@@ -2503,7 +2845,19 @@ export function renderFoamingPrecision2DCad(canvas, moldSpec, bodyMeta, opts = {
     }
   };
 
-  if (hasSelectedBase) {
+  if (realBaseImg) {
+    const maxW = Math.min(bw * scale * 0.84, 460) * (realBaseScalePct / 100);
+    const maxH = Math.min(bh * scale * 0.84, 380) * (realBaseScalePct / 100);
+    const r = Math.min(maxW / Math.max(1, realBaseImg.width), maxH / Math.max(1, realBaseImg.height));
+    const rw = realBaseImg.width * r;
+    const rh = realBaseImg.height * r;
+    ctx.save();
+    ctx.shadowColor = 'rgba(20,16,12,0.22)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 8;
+    ctx.drawImage(realBaseImg, cx - rw / 2 + realBaseOffsetX, cy - rh / 2 + realBaseOffsetY, rw, rh);
+    ctx.restore();
+  } else if (hasSelectedBase) {
   // 1. 실사급 탑뷰 발포세라믹 본체 (외곽 그림자 + 다공성 화산석 질감 + 오목 림 입체감)
   ctx.save();
   ctx.shadowColor = nightGlowOn ? 'rgba(0,0,0,0.65)' : 'rgba(32,24,18,0.22)';
@@ -2630,8 +2984,11 @@ export function renderFoamingPrecision2DCad(canvas, moldSpec, bodyMeta, opts = {
     if (p.flipX) ctx.scale(-1, 1);
     ctx.translate(-pw / 2, -ph / 2);
 
+    const prImg = imgCache[`pr_${p.sourceId}`] || getPhotorealFoamPartImg(p.sourceId);
     if (p.kind === 'custom_img' && imgCache[p.imageUrl]) {
       ctx.drawImage(imgCache[p.imageUrl], 0, 0, pw, ph);
+    } else if (prImg) {
+      ctx.drawImage(prImg, 0, 0, pw, ph);
     } else if (p.svg && imgCache[`svg_${p.sourceId}`]) {
       ctx.drawImage(imgCache[`svg_${p.sourceId}`], 0, 0, pw, ph);
     } else {
@@ -2698,6 +3055,8 @@ export function renderRealPhotoBaseCompositor(canvas, realBaseImg, opts = {}) {
     nightGlowOn = false,
     isDark = false,
     baseScalePct = 100,
+    baseOffsetX = 0,
+    baseOffsetY = 0,
     mossClusters = [],
     placedParts = [],
     selectedPlacedId = null,
@@ -2731,8 +3090,8 @@ export function renderRealPhotoBaseCompositor(canvas, realBaseImg, opts = {}) {
   const ratio = Math.min(maxW / Math.max(1, realBaseImg.width), maxH / Math.max(1, realBaseImg.height));
   const dw = realBaseImg.width * ratio;
   const dh = realBaseImg.height * ratio;
-  const dx = (W - dw) / 2;
-  const dy = (H - dh) / 2 + 18;
+  const dx = (W - dw) / 2 + baseOffsetX;
+  const dy = (H - dh) / 2 + 18 + baseOffsetY;
 
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.28)';
@@ -2807,8 +3166,11 @@ export function renderRealPhotoBaseCompositor(canvas, realBaseImg, opts = {}) {
     if (p.flipX) ctx.scale(-1, 1);
     ctx.translate(-pw / 2, -visH / 2);
 
+    const prImg2 = imgCache[`pr_${p.sourceId}`] || getPhotorealFoamPartImg(p.sourceId);
     if (p.kind === 'custom_img' && imgCache[p.imageUrl]) {
       ctx.drawImage(imgCache[p.imageUrl], 0, 0, pw, visH);
+    } else if (prImg2) {
+      ctx.drawImage(prImg2, 0, 0, pw, visH);
     } else if (p.svg && imgCache[`svg_${p.sourceId}`]) {
       ctx.drawImage(imgCache[`svg_${p.sourceId}`], 0, 0, pw, visH);
     } else {

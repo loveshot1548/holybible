@@ -21,6 +21,9 @@ import {
   Sun,
   Trash2,
   Video,
+  Home,
+  Flame,
+  Music,
   X
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -55,218 +58,50 @@ const YOUTH_BLESS_PRESETS = [
 const YOUTH_STATUS_CHIPS = ['퇴근길 찬양', '야근·집중중', '카페 QT', '취준·이직준비', '잠시 휴식중'];
 const STUDENT_STATUS_CHIPS = ['시험 벼락치기 중', '야자 끝! 찬양중', '수행평가 살려줘', '기도 필요해요'];
 
-function getInitialDataForDept(dept) {
-  const isYouth = dept === 'youth';
-  const today = getLocalTodayYmd();
+const LOUNGE_MOCK_IDS = new Set([
+  'st_y1', 'st_y2', 'st_y3', 'st_s1', 'st_s2', 'st_s3',
+  'song_y1', 'song_y2', 'song_y3', 'song_s1', 'song_s2',
+  'pr_y1', 'pr_y2', 'pr_s1', 'pr_s2',
+  'cr_y1', 'cr_y2', 'cr_s1', 'cr_s2',
+  'pl_y1', 'pl_s1',
+  'dr_y1', 'dr_y2', 'dr_s1', 'dr_s2',
+  'pt_y1', 'pt_s1',
+  'ch_y1', 'ch_s1'
+]);
+const LOUNGE_MOCK_NAMES = new Set(['김서연', '박준혁', '최하은', '이지은', '이도현', '이민수', '정유진']);
 
-  if (isYouth) {
-    return {
-      stories: [
-        { id: 'st_y1', author: '김서연', text: '퇴근길 찬양 들으면서 힐링중', bg: 'linear-gradient(135deg, #1E1B4B, #312E81)', createdAt: today },
-        { id: 'st_y2', author: '박준혁', text: '주일 콘티 건반 코드 정리 끝!', bg: 'linear-gradient(135deg, #0F172A, #1E293B)', createdAt: today },
-        { id: 'st_y3', author: '전도사님', text: '청년부 금요 심야 기도회 9시 본당에서 만나요', bg: 'linear-gradient(135deg, #3B0764, #581C87)', createdAt: today }
-      ],
-      songs: [
-        {
-          id: 'song_y1',
-          title: '그 사랑이 내려와',
-          artist: '마커스워십',
-          youtubeUrl: 'https://www.youtube.com/watch?v=0Q0oZ6Y7m2w',
-          keySignature: 'E Key',
-          bpm: 72,
-          votes: 21,
-          votedBy: ['김서연', '박준혁'],
-          lyrics: '그 사랑이 내려와 나를 덮으시네\n연약한 나의 영혼 다시 일으키시네\n메마른 땅 위에 단비 내리듯이\n주의 은혜가 내 삶을 적시네',
-          partNotes: [{ id: 'pn1', part: '건반', author: '박준혁', text: '인트로 피아노 패드 잔잔하게 8마디', at: '22:10' }],
-          partChecks: { 인도: ['전도사님'], 건반: ['박준혁'] }
-        },
-        {
-          id: 'song_y2',
-          title: '광야를 지나며',
-          artist: '히즈윌 (HisWill)',
-          youtubeUrl: 'https://www.youtube.com/watch?v=9Y7dnC4d8vI',
-          keySignature: 'A Key',
-          bpm: 68,
-          votes: 28,
-          votedBy: ['김서연'],
-          lyrics: '왜 나를 깊은 어둠 속에 홀로 두시는지\n어두운 밤은 왜 그리 길었는지\n나를 고독하게 나를 낮아지게\n세상 어디도 기댈 곳이 없게 하셨네',
-          partNotes: [],
-          partChecks: {}
-        },
-        {
-          id: 'song_y3',
-          title: '주의 이름 높이며',
-          artist: '어노인팅',
-          youtubeUrl: 'https://www.youtube.com/watch?v=8rL2wL9l0kE',
-          keySignature: 'G Key',
-          bpm: 78,
-          votes: 16,
-          votedBy: [],
-          lyrics: '주의 이름 높이며 주를 찬양하나이다\n내 삶 속에 오셔서 구원하신 주님',
-          partNotes: [],
-          partChecks: {}
-        }
-      ],
-      prayers: [
-        { id: 'pr_y1', author: '익명의 촛불', isAnon: true, text: '하반기 이직 준비와 진로 방향이 막막합니다. 평안과 지혜를 구합니다.', candleCount: 6, prayedBy: ['김서연', '박준혁', '전도사님'] },
-        { id: 'pr_y2', author: '김서연', isAnon: false, text: '이번 주일 청년부 예배 가운데 모든 지체들이 회복과 쉼을 누리게 해주세요.', candleCount: 4, prayedBy: ['박준혁'] }
-      ],
-      crews: [
-        {
-          id: 'cr_y1',
-          title: '주일 예배 후 성수·김포 브런치 & 나눔 팟',
-          whenLabel: '이번 주일 13:30',
-          place: '교회 로비 1층 집결',
-          maxMembers: 8,
-          vibeBg: 'linear-gradient(135deg, #1E293B 0%, #334155 100%)',
-          host: '김서연',
-          rsvps: { 김서연: 'going', 박준혁: 'going', 이지은: 'maybe' }
-        },
-        {
-          id: 'cr_y2',
-          title: '밤 9시 한강·라베니체 5km 찬양 러닝 크루',
-          whenLabel: '목요일 21:00',
-          place: '라베니체 수변광장',
-          maxMembers: 6,
-          vibeBg: 'linear-gradient(135deg, #0F766E 0%, #0EA5E9 100%)',
-          host: '박준혁',
-          rsvps: { 박준혁: 'going' }
-        }
-      ],
-      polls: [
-        {
-          id: 'pl_y1',
-          question: '금요일 밤 11시, 가장 은혜받는 나만의 회복 루틴은?',
-          optA: '이어폰 끼고 밤산책하며 어노인팅 정주행',
-          optB: '카페 구석에서 따뜻한 차 마시며 묵상 일기',
-          votesA: ['박준혁', '이도현'],
-          votesB: ['김서연', '전도사님'],
-          comments: [
-            { id: 'pc1', side: 'A', author: '박준혁', text: '밤공기 + 광야를 지나며 조합은 반칙이지' }
-          ]
-        }
-      ],
-      drops: [
-        { id: 'dr_y1', tag: 'DROP 01', ref: '로마서 12장 2절', text: '세상의 속도에 쫓겨 내 영혼의 방향을 잃지 않게 하소서.' },
-        { id: 'dr_y2', tag: 'DROP 02', ref: '이사야 40장 31절', text: '불안은 속도의 문제가 아니라 누구를 바라보느냐의 문제다.' }
-      ],
-      posts: [
-        {
-          id: 'pt_y1',
-          type: 'feed',
-          author: '김서연',
-          tag: '찬양묵상',
-          text: '오늘 출근길에 그 사랑이 내려와 무한 반복 듣다가 지하철에서 울컥했네요. 이번 주일 다 같이 크게 찬양해요!',
-          mediaUrl: '',
-          youtubeUrl: '',
-          likes: ['박준혁', '전도사님'],
-          comments: [{ id: 'cm1', author: '박준혁', text: '이번 주 E키로 진짜 따뜻하게 준비중입니다!' }],
-          createdAt: '방금 전'
-        }
-      ],
-      chat: [
-        { id: 'ch_y1', author: '전도사님', text: '청년부 아지트 오픈! 오늘 하루 다들 수고 많았어요', time: '22:00' }
-      ],
-      checkins: ['김서연', '박준혁']
-    };
-  }
-
+function getInitialDataForDept() {
   return {
-    stories: [
-      { id: 'st_s1', author: '김서연', text: '수학 수행평가 끝났다!!', bg: 'linear-gradient(135deg, #6D28D9, #4F46E5)', createdAt: today },
-      { id: 'st_s2', author: '박준혁', text: 'WELOVE 시간을 뚫고 무한반복중', bg: 'linear-gradient(135deg, #2563EB, #7C3AED)', createdAt: today },
-      { id: 'st_s3', author: '전도사님', text: '주일 학생부 간식 떡볶이+순대 갑니다', bg: 'linear-gradient(135deg, #DB2777, #7C3AED)', createdAt: today }
-    ],
-    songs: [
-      {
-        id: 'song_s1',
-        title: '시간을 뚫고 (The Time, Penetrated)',
-        artist: 'WELOVE (위러브)',
-        youtubeUrl: 'https://www.youtube.com/watch?v=9E4aG2oT4sY',
-        keySignature: 'G Key',
-        bpm: 74,
-        votes: 34,
-        votedBy: ['김서연', '박준혁'],
-        lyrics: '당신은 시간을 뚫고 이 땅 가운데 오셨네\n우리 없는 하늘 원치 않아 우리 삶에 오셨네\n자신의 편안 버리고 우리게 평안 주셨네\n가장 낮은 자의 모습으로 우리 삶에 오셨네',
-        partNotes: [{ id: 'pns1', part: '드럼', author: '박준혁', text: '2절 후렴부터 힘있게 빌드업!', at: '21:30' }],
-        partChecks: { 보컬: ['김서연'], 드럼: ['박준혁'] }
-      },
-      {
-        id: 'song_s2',
-        title: '나의 모습 나의 소유',
-        artist: '제이어스 (J-US)',
-        youtubeUrl: 'https://www.youtube.com/watch?v=P4a9v7E8f2A',
-        keySignature: 'A Key',
-        bpm: 76,
-        votes: 22,
-        votedBy: ['김서연'],
-        lyrics: '나의 모습 나의 소유 주님 앞에 모두 드립니다\n모든 아픔 모든 눈물 주님 앞에 모두 드립니다',
-        partNotes: [],
-        partChecks: {}
-      }
-    ],
-    prayers: [
-      { id: 'pr_s1', author: '익명의 촛불', isAnon: true, text: '기말고사 너무 떨리는데 긴장하지 않고 준비한 만큼 실력 발휘하게 해주세요!', candleCount: 8, prayedBy: ['김서연', '박준혁', '전도사님'] },
-      { id: 'pr_s2', author: '익명의 촛불', isAnon: true, text: '학교 친구들과 관계가 서먹해졌는데 지혜롭게 화해할 용기를 주세요.', candleCount: 5, prayedBy: ['김서연'] }
-    ],
-    crews: [
-      {
-        id: 'cr_s1',
-        title: '주일 예배 끝나고 역전 떡볶이 + 인생네컷 팟',
-        whenLabel: '이번 주일 12:30',
-        place: '교육관 3층 앞 집결',
-        maxMembers: 6,
-        vibeBg: 'linear-gradient(135deg, #4F46E5 0%, #7C3AED 100%)',
-        host: '김서연',
-        rsvps: { 김서연: 'going', 박준혁: 'going', 최하은: 'going' }
-      },
-      {
-        id: 'cr_s2',
-        title: '기말고사 D-7 야자 끝 25분 뽀모도로 번개',
-        whenLabel: '오늘 밤 10:30',
-        place: '아지트 공부방',
-        maxMembers: 12,
-        vibeBg: 'linear-gradient(135deg, #BE123C 0%, #EA580C 100%)',
-        host: '박준혁',
-        rsvps: { 박준혁: 'going' }
-      }
-    ],
-    polls: [
-      {
-        id: 'pl_s1',
-        question: '시험 전날 밤 12시 내 스타일은?',
-        optA: '10분 기도하고 일단 잔다 (새벽형)',
-        optB: '찬양 틀어놓고 밤새 벼락치기 간다',
-        votesA: ['김서연', '최하은'],
-        votesB: ['박준혁', '이민수', '정유진'],
-        comments: [
-          { id: 'pcs1', side: 'B', author: '박준혁', text: '밤 12시부터 진짜 집중력 터지는 거 국룰임' },
-          { id: 'pcs2', side: 'A', author: '김서연', text: '안 자면 시험지 보다가 졸아서 망함 ㅋㅋ' }
-        ]
-      }
-    ],
-    drops: [
-      { id: 'dr_s1', tag: 'DROP 01', ref: '빌립보서 4장 13절', text: '내게 능력 주시는 자 안에서 내가 모든 것을 할 수 있느니라.' },
-      { id: 'dr_s2', tag: 'DROP 02', ref: '여호수아 1장 9절', text: '강하고 담대하라 두려워하지 말며 놀라지 말라.' }
-    ],
-    posts: [
-      {
-        id: 'pt_s1',
-        type: 'reels',
-        author: '박준혁',
-        tag: '찬양연습릴스',
-        text: '이번 주 학생부 예배 찬양 브릿지 연습 영상! 다들 가사 외워와요 ㅎㅎ',
-        mediaUrl: '',
-        youtubeUrl: 'https://www.youtube.com/watch?v=9E4aG2oT4sY',
-        likes: ['김서연', '전도사님'],
-        comments: [{ id: 'cms1', author: '김서연', text: '와 분위기 미쳤다 주일 기대됨!' }],
-        createdAt: '10분 전'
-      }
-    ],
-    chat: [
-      { id: 'ch_s1', author: '전도사님', text: '학생부 야자 끝난 친구들 아지트로 모여라! 오늘 밸런스게임 투표 ㄱㄱ', time: '22:15' }
-    ],
-    checkins: ['김서연', '박준혁', '최하은']
+    stories: [],
+    songs: [],
+    prayers: [],
+    crews: [],
+    polls: [],
+    drops: [],
+    posts: [],
+    chat: [],
+    checkins: []
+  };
+}
+
+function sanitizeLoungeState(rawState) {
+  const base = getInitialDataForDept();
+  if (!rawState || typeof rawState !== 'object') return base;
+  const cleanArr = (arr) => (Array.isArray(arr) ? arr.filter((it) => it && !LOUNGE_MOCK_IDS.has(it.id)) : []);
+  return {
+    ...base,
+    ...rawState,
+    stories: cleanArr(rawState.stories),
+    songs: cleanArr(rawState.songs),
+    prayers: cleanArr(rawState.prayers),
+    crews: cleanArr(rawState.crews),
+    polls: cleanArr(rawState.polls),
+    drops: cleanArr(rawState.drops),
+    posts: cleanArr(rawState.posts),
+    chat: cleanArr(rawState.chat),
+    checkins: Array.isArray(rawState.checkins)
+      ? rawState.checkins.filter((nm) => nm && !LOUNGE_MOCK_NAMES.has(nm))
+      : []
   };
 }
 
@@ -275,10 +110,14 @@ function loadDeptState(dept) {
     const raw = localStorage.getItem(`${LOUNGE_STORAGE_PREFIX}${dept}`);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.songs)) return parsed;
+      if (parsed && typeof parsed === 'object') {
+        const cleaned = sanitizeLoungeState(parsed);
+        localStorage.setItem(`${LOUNGE_STORAGE_PREFIX}${dept}`, JSON.stringify(cleaned));
+        return cleaned;
+      }
     }
   } catch (_) {}
-  return getInitialDataForDept(dept);
+  return getInitialDataForDept();
 }
 
 function saveDeptState(dept, stateObj) {
@@ -349,7 +188,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
         .maybeSingle()
         .then(({ data, error }) => {
           if (!alive || error || !data?.payload) return;
-          const merged = { ...localInitial, ...data.payload };
+          const merged = sanitizeLoungeState({ ...localInitial, ...data.payload });
           setDeptData(merged);
           saveDeptState(dept, merged);
         })
@@ -568,14 +407,15 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
   const isYouth = dept === 'youth';
   const myCheckedIn = (deptData.checkins || []).includes(userName);
 
-  // 스쿼드 멤버 목록 구성 (체크인 연동)
+  // 스쿼드 멤버 목록 구성 (실제 접속자 · 체크인 멤버만 표시)
   const squadMembers = useMemo(() => {
-    const baseNames = Array.from(new Set([userName, ...(deptData.checkins || []), '김서연', '박준혁', '최하은', '전도사님'])).slice(0, 6);
+    const onlineNames = onlinePeers.map((p) => p?.name).filter(Boolean);
+    const baseNames = Array.from(new Set([userName, ...(deptData.checkins || []), ...onlineNames])).slice(0, 6);
     return baseNames.map((nm) => ({
       name: nm,
       done: (deptData.checkins || []).includes(nm)
     }));
-  }, [userName, deptData.checkins]);
+  }, [userName, deptData.checkins, onlinePeers]);
 
   // 온라인 + 기본 멤버 말풍선 스트립
   const presenceStrip = useMemo(() => {
@@ -604,7 +444,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
   const wrappedStats = useMemo(() => {
     const topSong = [...(deptData.songs || [])].sort((a, b) => (b.votes || 0) - (a.votes || 0))[0];
     return {
-      streakDays: 7 + (myCheckedIn ? 1 : 0),
+      streakDays: myCheckedIn ? 1 : 0,
       prayersCount: (deptData.prayers || []).reduce((acc, p) => acc + (p.candleCount || 1), 0),
       songsCount: (deptData.songs || []).length,
       postsCount: (deptData.posts || []).length + (deptData.chat || []).length,
@@ -623,7 +463,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
       <style>{`.no-sb::-webkit-scrollbar{display:none;}.no-sb{-ms-overflow-style:none;scrollbar-width:none;}`}</style>
 
       {/* 1. 상단 네비게이션 헤더 (학생부 1419 vs 청년부 2030 완전 이원화) */}
-      <header className={`shrink-0 border-b px-3.5 sm:px-5 py-2.5 space-y-2 z-30 ${darkLocal ? 'bg-[#0E1018]/95 border-white/10' : 'bg-white/95 border-slate-200'} backdrop-blur-md`}>
+      <header className={`shrink-0 border-b px-3.5 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 space-y-2 z-30 ${darkLocal ? 'bg-[#0E1018]/95 border-white/10' : 'bg-white/95 border-slate-200'} backdrop-blur-md`}>
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {onBack && (
@@ -671,6 +511,20 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={handleWorshipCheckIn}
+              className={`md:hidden h-8 px-2.5 rounded-full border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                myCheckedIn
+                  ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-500'
+                  : darkLocal
+                  ? 'bg-white/5 border-white/15 text-slate-200'
+                  : 'bg-slate-50 border-slate-200 text-slate-800'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{myCheckedIn ? '완료' : '출석'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setWrappedOpen(true)}
               className={`h-8 px-2.5 rounded-full border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${
                 darkLocal ? 'bg-amber-400/15 border-amber-400/40 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'
@@ -696,8 +550,8 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
           </div>
         </div>
 
-        {/* 서브 탭 + 예배 체크인 + 올리기 (학생부 1419 vs 청년부 2030 세대별 맞춤 언어) */}
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-2 flex-wrap">
+        {/* PC/태블릿 서브 탭 + 예배 체크인 + 올리기 (모바일은 하단 전용 5탭 네비게이션 사용) */}
+        <div className="hidden md:flex max-w-5xl mx-auto items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1 overflow-x-auto no-sb text-[12px] font-black">
             {(isYouth
               ? [
@@ -763,7 +617,7 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
       </header>
 
       {/* 2. 메인 스크롤 본문 (모바일 네이티브 앱감 + PC 2단 와이드 최적화) */}
-      <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 py-4 pb-20">
+      <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3.5 sm:px-5 py-3.5 sm:py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-12">
         <div className="max-w-5xl mx-auto space-y-4">
           {/* [슬롯 1] 세대별 실시간 상태 스트립 (1글자 줄바꿈 깨짐 완전 보정) */}
           <section className={`rounded-[24px] border p-3.5 shadow-xs ${cardBg}`}>
@@ -898,9 +752,9 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                   (() => {
                     const drops = deptData.drops || [];
                     const activeDrop = drops[activeDropIdx % Math.max(1, drops.length)] || {
-                      tag: 'DROP 01',
-                      ref: '로마서 12장 2절',
-                      text: '세상의 속도에 쫓겨 내 영혼의 방향을 잃지 않게 하소서.'
+                      tag: 'WORD DROP',
+                      ref: '말씀을 등록해 주세요',
+                      text: '이번 주 청년부와 함께 나눌 첫 말씀 문장을 등록해 보세요.'
                     };
                     return (
                       <section className="rounded-[24px] p-5 bg-gradient-to-br from-[#0F1117] via-[#151822] to-[#0B0D12] border border-white/10 text-white shadow-xl space-y-4 relative overflow-hidden">
@@ -1037,22 +891,45 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
                   notify={notify}
                 />
 
-                {/* 학생부 전용: 하단 오늘의 응원 말씀 카드 (청년부는 상단 매거진 히어로로 승격) */}
+                {/* 학생부 전용: 하단 오늘의 응원 말씀 카드 (목업 없이 실제 등록 말씀만 표시) */}
                 {!isYouth && (
                   <section className="space-y-2">
                     <div className="flex items-center justify-between px-1">
                       <span className="text-[12px] font-black tracking-wide uppercase text-indigo-400">1419 POWER VERSE · 오늘의 말씀</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ref = window.prompt('성경 구절을 입력하세요 (예: 빌립보서 4장 13절)');
+                          if (!ref || !ref.trim()) return;
+                          const txt = window.prompt('오늘의 말씀 본문을 입력하세요');
+                          if (!txt || !txt.trim()) return;
+                          commitDeptData((prev) => ({
+                            ...prev,
+                            drops: [{ id: `dr_${Date.now()}`, tag: `DROP ${String((prev.drops || []).length + 1).padStart(2, '0')}`, ref: ref.trim(), text: txt.trim() }, ...(prev.drops || [])]
+                          }));
+                          notify('오늘의 말씀이 등록되었어요!');
+                        }}
+                        className="text-[11px] font-black text-indigo-500 dark:text-indigo-300 hover:underline cursor-pointer"
+                      >
+                        + 말씀 등록
+                      </button>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {(deptData.drops || []).map((dr) => (
-                        <div key={dr.id} className="p-4 rounded-2xl bg-gradient-to-br from-[#191632] to-[#111424] border border-indigo-500/25 text-white space-y-2 shadow-md">
-                          <div className="text-[10.5px] font-mono font-black text-lime-300 tracking-wider">
-                            {dr.tag} · {dr.ref}
+                    {(deptData.drops || []).length > 0 ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {(deptData.drops || []).map((dr) => (
+                          <div key={dr.id} className="p-4 rounded-2xl bg-gradient-to-br from-[#191632] to-[#111424] border border-indigo-500/25 text-white space-y-2 shadow-md">
+                            <div className="text-[10.5px] font-mono font-black text-lime-300 tracking-wider">
+                              {dr.tag} · {dr.ref}
+                            </div>
+                            <p className="text-[14px] font-black leading-relaxed break-keep">"{dr.text}"</p>
                           </div>
-                          <p className="text-[14px] font-black leading-relaxed break-keep">"{dr.text}"</p>
-                        </div>
-                      ))}
-                    </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className={`p-4 rounded-2xl border border-dashed text-center text-[12px] ${cardBg} text-slate-400`}>
+                        등록된 오늘의 말씀이 없습니다. 우측 [+ 말씀 등록]으로 첫 말씀을 올려보세요.
+                      </div>
+                    )}
                   </section>
                 )}
               </div>
@@ -1641,8 +1518,49 @@ export default function HaesungLounge({ isDarkMode = false, onBack }) {
         notify={notify}
       />
 
+      {/* 모바일 전용 하단 5탭 네비게이션 바 (PC 화면 무영향 · 답답함 없는 원탭 탐색) */}
+      <nav
+        className={`md:hidden shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 z-30 backdrop-blur-lg ${
+          darkLocal ? 'bg-[#0E1018]/95 border-white/10' : 'bg-white/95 border-slate-200'
+        }`}
+      >
+        {[
+          { id: 'lounge', label: isYouth ? '라운지' : '아지트', icon: Home, onClick: () => setMainTab('lounge') },
+          { id: 'agit', label: isYouth ? '2AM기도' : '공부·기도', icon: Flame, onClick: () => setMainTab('agit') },
+          { id: 'compose', label: isYouth ? '글쓰기' : '올리기', icon: Plus, isPrimary: true, onClick: () => { setComposerType(mainTab === 'reels' ? 'reels' : 'feed'); setComposerOpen(true); } },
+          { id: 'conti', label: '워십·콘티', icon: Music, onClick: () => setMainTab('conti') },
+          { id: 'reels', label: isYouth ? '피드' : '릴스', icon: Video, onClick: () => setMainTab('reels') }
+        ].map((tb) => {
+          const IconC = tb.icon;
+          const act = !tb.isPrimary && mainTab === tb.id;
+          return (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={tb.onClick}
+              className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-black cursor-pointer transition-all active:scale-95 ${
+                tb.isPrimary
+                  ? isYouth
+                    ? 'bg-slate-950 dark:bg-amber-400 text-white dark:text-black shadow-sm'
+                    : 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm'
+                  : act
+                  ? isYouth
+                    ? 'text-amber-600 dark:text-amber-300 bg-amber-500/10'
+                    : 'text-indigo-600 dark:text-indigo-300 bg-indigo-500/10'
+                  : darkLocal
+                  ? 'text-slate-400'
+                  : 'text-slate-500'
+              }`}
+            >
+              <IconC className="w-[18px] h-[18px]" />
+              <span className="leading-tight whitespace-nowrap">{tb.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {toast && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[999] px-4 py-2.5 rounded-2xl bg-slate-950 dark:bg-amber-400 text-white dark:text-black text-[12px] font-black shadow-2xl border border-white/15 whitespace-nowrap">
+        <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-[999] px-4 py-2.5 rounded-2xl bg-slate-950 dark:bg-amber-400 text-white dark:text-black text-[12px] font-black shadow-2xl border border-white/15 whitespace-nowrap">
           {toast}
         </div>
       )}

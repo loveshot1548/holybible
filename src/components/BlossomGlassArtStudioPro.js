@@ -32,7 +32,9 @@ import {
   GLASS_LEADLINE_COLORS,
   GLASS_LEADLINE_SPECS,
   GLASS_LIFESTYLE_ITEMS,
-  GLASS_LIGHT_SOURCES
+  GLASS_LIGHT_SOURCES,
+  PAPER_SIZE_PRESETS,
+  getSafePunchHolePos
 } from './BlossomCraftSpecs';
 import {
   useThreeViewport,
@@ -45,8 +47,29 @@ import {
 } from './BlossomThreeCore';
 import {
   stabilizeStrokePoint,
-  recognizeQuickShape
+  recognizeQuickShape,
+  extractGlassAutoVectorParts
 } from './BlossomProCreativeEngine';
+import {
+  GLASS_10_STEPS,
+  ACRYLIC_THICKNESS_SPECS,
+  ACRYLIC_HOLE_PRESETS,
+  GLASS_3D_PARAMETRIC_MODELS,
+  validateAcrylicHoles,
+  extractAcrylicOuterContourFromImage,
+  computeGlass3DBlueprint,
+  computeGlassMultiSizeMatrix,
+  buildAcrylicCuttingOrderSvg,
+  buildAcrylicCuttingOrderDxf,
+  renderGlassFilmColorChartCanvas,
+  buildBlossomClassWorksheetHtml
+} from './BlossomSilhouetteKernel';
+import {
+  useCommercial,
+  applyCommercialWatermarkToCanvas,
+  buildSvgWatermarkGroup,
+  buildPrintWatermarkHtml
+} from './BlossomCommercialCore';
 import {
   renderGlassDiyKitSheetCanvas,
   renderGlassPromoShowcaseCanvas
@@ -57,6 +80,11 @@ import {
   convertPhotoToGlassArtwork,
   animateFlickerLights
 } from './BlossomCraft3DBuilders';
+import {
+  renderGlass3DParametricPreview,
+  buildGlassSolidPanelList,
+  buildGlassSolidFullNetSvg
+} from './BlossomPhotorealAssets';
 import {
   AdaptiveStudioFrame,
   safeStorage,
@@ -114,7 +142,7 @@ function buildPlateBoundaryPath(plateShape, w, h) {
 }
 
 const BLANK_PLATE_PRESETS = [
-  { id: 'blank_free', label: '백지(자유)', plateShape: 'blank', lifestyleId: 'flat_suncatcher', baseW: 150, baseH: 150, faces: 1, hardware: '자유 설계' },
+  { id: 'blank_free', label: 'A4 백지(210×297)', plateShape: 'blank', lifestyleId: 'flat_suncatcher', baseW: 210, baseH: 297, faces: 1, hardware: '자유 설계' },
   { id: 'circle_140', label: '원형 Ø140', plateShape: 'circle', lifestyleId: 'flat_suncatcher', baseW: 140, baseH: 140, faces: 1, hardware: '실버 체인 15cm + 흡착고리' },
   { id: 'arch_132', label: '아치 132×172', plateShape: 'arch', lifestyleId: 'flat_suncatcher', baseW: 132, baseH: 172, faces: 1, hardware: '황동 체인 + 원목 받침대' },
   { id: 'heart_145', label: '하트 145×145', plateShape: 'heart', lifestyleId: 'flat_suncatcher', baseW: 145, baseH: 145, faces: 1, hardware: '실버 체인 + 흡착고리' },
@@ -158,7 +186,7 @@ function createBlankGlassDoc(preset = BLANK_PLATE_PRESETS[0], customName = '') {
     baseW: bw,
     baseH: bh,
     acrylicShape: preset.plateShape || 'circle',
-    hole: preset.plateShape !== 'blank' && preset.lifestyleId === 'flat_suncatcher' ? { cx: Math.round(bw / 2), cy: 13, r: 2.6, label: '고리 타공 4mm' } : null,
+    hole: preset.plateShape !== 'blank' && preset.lifestyleId === 'flat_suncatcher' ? getSafePunchHolePos(preset.plateShape, bw, bh, 11) : null,
     hardware: preset.hardware || '전용 부자재',
     defaultLeadMm: 3.0,
     defaultLeadColor: 'antique',
@@ -173,7 +201,7 @@ function createBlankGlassDoc(preset = BLANK_PLATE_PRESETS[0], customName = '') {
 }
 
 function buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, options = {}) {
-  const { cutOnly = false, mirror = false, showNumbers = false, customSegments = [], customShapes = [] } = options;
+  const { cutOnly = false, mirror = false, showNumbers = false, customSegments = [], customShapes = [], commercialState = null } = options;
   const s = scalePct / 100;
   const rw = Number((doc.baseW * s).toFixed(1));
   const rh = Number((doc.baseH * s).toFixed(1));
@@ -210,11 +238,74 @@ function buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, options = {}
   }
   const openT = mirror ? `<g transform="translate(${doc.baseW} 0) scale(-1 1)">\n` : '';
   const closeT = mirror ? `</g>\n` : '';
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${rw}mm" height="${rh}mm" viewBox="0 0 ${doc.baseW} ${doc.baseH}">\n${openT}${body}${closeT}</svg>`;
+  const wmXml = buildSvgWatermarkGroup(doc.baseW, doc.baseH, commercialState);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${rw}mm" height="${rh}mm" viewBox="0 0 ${doc.baseW} ${doc.baseH}">\n${openT}${body}${closeT}${wmXml}</svg>`;
+}
+
+
+function buildIllustratorAcrylicExportSvg(doc, filmsMap, leadColorMap, scalePct, options = {}) {
+  const { customSegments = [], customShapes = [], commercialState = null } = options;
+  const s = scalePct / 100;
+  const rw = Number((doc.baseW * s).toFixed(1));
+  const rh = Number((doc.baseH * s).toFixed(1));
+  const outerD = doc.plateBoundaryD || `M 8 8 L ${doc.baseW - 8} 8 L ${doc.baseW - 8} ${doc.baseH - 8} L 8 ${doc.baseH - 8} Z`;
+
+  let partsXml = '';
+  let labelsXml = '';
+  (doc.cells || []).forEach((c) => {
+    const fm = filmsMap[c.filmId] || { color: '#CBD5E1' };
+    partsXml += `    <path id="cell_${c.order}" d="${c.d}" fill="${fm.color}" fill-opacity="0.72" stroke="none" />\n`;
+    if (c.labelPos && !c.hideNumber) {
+      labelsXml += `    <g id="lbl_cell_${c.order}"><circle cx="${c.labelPos[0]}" cy="${c.labelPos[1]}" r="4.2" fill="#FFFFFF" stroke="#111827" stroke-width="0.4" /><text x="${c.labelPos[0]}" y="${(c.labelPos[1] + 1.5).toFixed(1)}" text-anchor="middle" font-size="4.4" font-weight="800" fill="#111827">${c.order}</text></g>\n`;
+    }
+  });
+  customShapes.forEach((sh, i) => {
+    const fm = sh.filmId ? filmsMap[sh.filmId] : null;
+    const fillHex = fm?.color || sh.fillHex || 'none';
+    partsXml += `    <path id="part_${i + 1}" d="${sh.svgD}" fill="${fillHex}" fill-opacity="${fillHex === 'none' ? 0 : 0.72}" stroke="none" />\n`;
+    if (!sh.hideNumber && sh.numberTag != null && sh.numberTag !== '' && sh.cx != null) {
+      labelsXml += `    <g id="lbl_part_${i + 1}"><circle cx="${sh.cx}" cy="${sh.cy}" r="4.2" fill="#FFFFFF" stroke="#0F766E" stroke-width="0.4" /><text x="${sh.cx}" y="${(sh.cy + 1.5).toFixed(1)}" text-anchor="middle" font-size="4.4" font-weight="800" fill="#0F766E">${sh.numberTag}</text></g>\n`;
+    }
+  });
+
+  let leadsXml = '';
+  (doc.leads || []).forEach((l) => {
+    const col = leadColorMap[l.colorId] || GLASS_LEADLINE_COLORS[0];
+    leadsXml += `    <path id="lead_${l.order}" d="${l.d}" fill="none" stroke="${col.hex}" stroke-width="${l.widthMm}" stroke-linecap="round" stroke-linejoin="round" />\n`;
+  });
+  customShapes.forEach((sh, i) => {
+    const col = leadColorMap[sh.colorId || doc.defaultLeadColor] || GLASS_LEADLINE_COLORS[0];
+    leadsXml += `    <path id="part_lead_${i + 1}" d="${sh.svgD}" fill="none" stroke="${col.hex}" stroke-width="${sh.widthMm || doc.defaultLeadMm || 3}" stroke-linecap="round" stroke-linejoin="round" />\n`;
+  });
+  customSegments.forEach((seg, i) => {
+    const d = seg.kind === 'quad' ? `M ${seg.x1} ${seg.y1} Q ${seg.cx} ${seg.cy} ${seg.x2} ${seg.y2}` : `M ${seg.x1} ${seg.y1} L ${seg.x2} ${seg.y2}`;
+    const col = leadColorMap[seg.colorId || doc.defaultLeadColor] || GLASS_LEADLINE_COLORS[0];
+    leadsXml += `    <path id="seg_lead_${i + 1}" d="${d}" fill="none" stroke="${col.hex}" stroke-width="${seg.widthMm || doc.defaultLeadMm || 3}" stroke-linecap="round" />\n`;
+  });
+
+  const holeCutXml = doc.hole
+    ? `    <circle id="acrylic_punch_hole" cx="${doc.hole.cx}" cy="${doc.hole.cy}" r="${doc.hole.r || 2.0}" fill="none" stroke="#FF0000" stroke-width="0.025" />\n`
+    : '';
+  const wmXml = buildSvgWatermarkGroup(doc.baseW, doc.baseH, commercialState);
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!-- Blossom Atelier v27 — Adobe Illustrator & Acrylic Laser Cutter 1:1 mm Vector -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${rw}mm" height="${rh}mm" viewBox="0 0 ${doc.baseW} ${doc.baseH}">
+  <g id="02_COLOR_PARTS" inkscape:groupmode="layer" inkscape:label="COLOR_PARTS">
+${partsXml}  </g>
+  <g id="03_LEAD_LINES" inkscape:groupmode="layer" inkscape:label="LEAD_LINES">
+${leadsXml}  </g>
+  <g id="04_PART_LABELS" inkscape:groupmode="layer" inkscape:label="PART_LABELS">
+${labelsXml}  </g>
+  <g id="01_CUT_OUTLINE" inkscape:groupmode="layer" inkscape:label="CUT_OUTLINE_ACRYLIC_RED">
+    <path id="acrylic_outer_cut" d="${outerD}" fill="none" stroke="#FF0000" stroke-width="0.025" stroke-linejoin="round" />
+${holeCutXml}  </g>${wmXml}
+</svg>`;
 }
 
 export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const { containerRef, mode } = useAdaptiveStudioLayout();
+  const commercial = useCommercial();
 
   // 기본 시작: 100% 빈 화면(백지 아크릴 판)에서 2D CAD로 바로 직접 설계!
   const [activePlatePresetId, setActivePlatePresetId] = useState(BLANK_PLATE_PRESETS[0].id);
@@ -224,6 +315,22 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const [autoRotate3D, setAutoRotate3D] = useState(true);
 
   // 빈 화면(백지) 직접 제작 · 2D CAD 정밀 도구 상태
+  const [glassStep, setGlassStep] = useState('sketch');
+  const [acrylicThickId, setAcrylicThickId] = useState('3T');
+  const [acrylicOffsetMm, setAcrylicOffsetMm] = useState(3.5);
+  const [acrylicOutlineD, setAcrylicOutlineD] = useState('');
+  const [acrylicOutlineLoop, setAcrylicOutlineLoop] = useState([]);
+  const [acrylicHoles, setAcrylicHoles] = useState(() => ACRYLIC_HOLE_PRESETS[0].holes(210, 297));
+  const [newHoleDiaMm, setNewHoleDiaMm] = useState(3.5);
+  const [solidModelId, setSolidModelId] = useState('pyramid_lamp');
+  const [solidParams, setSolidParams] = useState({ w: 120, h: 145, topW: 48, faces: 6 });
+  const [flowchartSteps, setFlowchartSteps] = useState([
+    '1. 아크릴 앞면의 보호 시트지를 떼어내세요.',
+    '2. 글라스아트 시트지를 아크릴 뒤면에 번호 순서대로 붙여주세요. (공기가 들어가지 않도록 헤라로 밀어주세요)',
+    '3. 본인이 원하는 색상의 납선을 내부 짧은 선 → 곡선 → 외곽선 순서로 붙여주세요.',
+    '4. 납선 교차점은 45° 사선 컷팅 후 본폴더로 단단히 압착해 주세요.',
+    '5. 모든 작업을 완료한 뒤 타공 위치에 고리·체인·부자재를 걸어 완성하세요!'
+  ]);
   const [cadTool, setCadTool] = useState('smart_pen'); // 'smart_pen' | 'draw_line' | 'draw_curve' | 'paint_fill' | 'select' | 'number'
   const [activeFilmId, setActiveFilmId] = useState(GLASS_DEFAULT_FILMS[0].id);
   const [customSegments, setCustomSegments] = useState([]);
@@ -251,8 +358,8 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     presetId: BLANK_PLATE_PRESETS[0].id,
     plateShape: 'circle',
     lifestyleId: 'flat_suncatcher',
-    baseW: 140,
-    baseH: 140,
+    baseW: 210,
+    baseH: 297,
     faces: 1
   });
 
@@ -294,10 +401,13 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const filmFileRef = useRef(null);
   const photoTo3DRef = useRef(null);
   const underlayFileRef = useRef(null);
+  const autoTraceFileRef = useRef(null);
+  const acrylicNukkiFileRef = useRef(null);
   const threeHostRef = useRef(null);
   const previewCanvasRef = useRef(null);
   const diyKitCanvasRef = useRef(null);
   const promoCanvasRef = useRef(null);
+  const solidPreviewCanvasRef = useRef(null);
   const cadDragRef = useRef(null);
 
   const notify = useCallback((msg) => {
@@ -477,6 +587,181 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     return Object.values(map);
   }, [doc.cells, customShapes, filmsMap]);
 
+  const acrylicThickMeta = useMemo(
+    () => ACRYLIC_THICKNESS_SPECS.find((t) => t.id === acrylicThickId) || ACRYLIC_THICKNESS_SPECS[1],
+    [acrylicThickId]
+  );
+
+  const holeWarnings = useMemo(
+    () => validateAcrylicHoles(acrylicHoles, realW, realH, acrylicThickMeta.mm),
+    [acrylicHoles, realW, realH, acrylicThickMeta.mm]
+  );
+
+  const solidBlueprint = useMemo(
+    () => computeGlass3DBlueprint(solidModelId, solidParams),
+    [solidModelId, solidParams]
+  );
+
+  const solidPanelCards = useMemo(
+    () => buildGlassSolidPanelList(solidBlueprint),
+    [solidBlueprint]
+  );
+
+  useEffect(() => {
+    if (viewMode !== 'net_3d' || !solidPreviewCanvasRef.current) return;
+    renderGlass3DParametricPreview(solidPreviewCanvasRef.current, solidBlueprint, {
+      isDark,
+      lightOn,
+      leadHex: leadColorMap[doc.defaultLeadColor]?.hex || '#2C2A27'
+    });
+  }, [viewMode, solidBlueprint, isDark, lightOn, doc.defaultLeadColor, leadColorMap]);
+
+  const multiSizeMatrix = useMemo(() => {
+    const singleMm = Math.max(120, (leadAnalytics.totalWithMarginCm * 10) / Math.max(1, panelCount * 1.15));
+    return computeGlassMultiSizeMatrix({
+      baseW: doc.baseW,
+      baseH: doc.baseH,
+      singlePanelLeadMm: singleMm,
+      panelCount,
+      leadWidthMm: doc.defaultLeadMm || 3.0,
+      hardwareCost: lifestyleMeta.hardwareCost || 1100,
+      studentCount: classStudentCount
+    });
+  }, [doc.baseW, doc.baseH, doc.defaultLeadMm, leadAnalytics.totalWithMarginCm, panelCount, lifestyleMeta.hardwareCost, classStudentCount]);
+
+  // 아크릴 커팅 외곽선 자동 누끼 추출 (사진/스케치 -> +offsetMm 레이저 커팅 실루엣!)
+  const handleExtractAcrylicNukki = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        setUnderlayImg(im);
+        setUnderlayOpacity(0.32);
+        extractAcrylicOuterContourFromImage(im, {
+          boardW: doc.baseW,
+          heightMm: doc.baseH,
+          boardH: doc.baseH,
+          offsetMm: acrylicOffsetMm,
+          tolerance: 36
+        }).then((res) => {
+          setAcrylicOutlineD(res.outlineSvgD);
+          setAcrylicOutlineLoop(res.outlineLoop);
+          setViewMode('cad');
+          setRightTab('print');
+          notify(`누끼 아크릴 커팅 외곽선(+${acrylicOffsetMm}mm · 둘레 ${res.perimeterMm}mm) 자동 추출 완료!`);
+        });
+      };
+      im.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // 9단계: 도형 외곽선 -> 납선 세그먼트 자동 추출 (1클릭 납선 붙이기!)
+  const handleAutoGenerateLeadsFromParts = () => {
+    if (customShapes.length === 0) return notify('먼저 2단계 [선정밀화] 또는 도형을 추가해 주세요.');
+    const added = [];
+    customShapes.forEach((sh) => {
+      if (sh.x != null && sh.w != null && sh.h != null) {
+        const x1 = sh.x, y1 = sh.y, x2 = sh.x + sh.w, y2 = sh.y + sh.h;
+        added.push(
+          { id: uid('aln'), kind: 'line', x1, y1, x2, y2: y1, cx: (x1 + x2) / 2, cy: y1, widthMm: doc.defaultLeadMm || 3, colorId: doc.defaultLeadColor || 'antique' },
+          { id: uid('aln'), kind: 'line', x1: x2, y1, x2, y2, cx: x2, cy: (y1 + y2) / 2, widthMm: doc.defaultLeadMm || 3, colorId: doc.defaultLeadColor || 'antique' },
+          { id: uid('aln'), kind: 'line', x1: x2, y1: y2, x2: x1, y2, cx: (x1 + x2) / 2, cy: y2, widthMm: doc.defaultLeadMm || 3, colorId: doc.defaultLeadColor || 'antique' },
+          { id: uid('aln'), kind: 'line', x1, y1: y2, x2: x1, y2: y1, cx: x1, cy: (y1 + y2) / 2, widthMm: doc.defaultLeadMm || 3, colorId: doc.defaultLeadColor || 'antique' }
+        );
+      }
+    });
+    if (!added.length) return notify('추출할 사각/파츠 경계가 없습니다.');
+    pushCadSnapshot(undefined, [...customSegments, ...added]);
+    setGlassStep('leadline');
+    notify(`파츠 경계에서 납선 ${added.length}개 자동 배치 완료!`);
+  };
+
+  // 필름지 컬러차트 고해상도 PNG 다운로드 (IMG_4992 스타일)
+  const handleDownloadFilmColorChartPng = () => {
+    const c = document.createElement('canvas');
+    renderGlassFilmColorChartCanvas(c, allFilms, commercial?.license?.brandTag || '@blossom_topper_', commercial);
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = `Blossom_글라스아트_필름컬러차트_${allFilms.length}종.png`;
+    a.click();
+    notify('공방용 글라스아트 필름지 컬러차트 PNG 저장 완료!');
+  };
+
+  // @blossom_topper_ 실전 워크시트 A4 PDF 인쇄 (IMG_5002 레이아웃 그대로!)
+  const handlePrintBlossomWorksheet = (copies = 2) => {
+    const win = window.open('', '_blank', 'width=960,height=1100');
+    if (!win) return notify('팝업 차단을 해제해 주세요.');
+    const svgArt = buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, {
+      cutOnly: false,
+      mirror: false,
+      showNumbers: true,
+      customSegments,
+      customShapes
+    });
+    const html = buildBlossomClassWorksheetHtml({
+      title: doc.name,
+      realW,
+      realH,
+      acrylicThickMm: acrylicThickMeta.mm,
+      leadMm: doc.defaultLeadMm || 3.0,
+      leadTotalCm: leadAnalytics.totalWithMarginCm,
+      svgArtwork: svgArt,
+      flowchartSteps,
+      filmLegend: filmGroups.map((fg) => ({
+        name: fg.film.name,
+        color: fg.film.color,
+        nums: fg.cells.map((c) => c.order).join(',')
+      })),
+      copies,
+      brandName: 'blossom',
+      commercialState: commercial
+    });
+    win.document.write(html);
+    win.document.close();
+  };
+
+  // 아크릴 발주용 1:1 SVG / DXF 내보내기
+  const handleExportAcrylicOrderSvg = () => {
+    const allParts = [
+      ...(doc.cells || []).map((c) => ({ ...c, fillHex: filmsMap[c.filmId]?.color || '#CBD5E1' })),
+      ...customShapes.map((sh) => ({ ...sh, fillHex: (sh.filmId && filmsMap[sh.filmId]?.color) || sh.fillHex }))
+    ];
+    const allLeads = [
+      ...(doc.leads || []),
+      ...customSegments
+    ];
+    const xml = buildAcrylicCuttingOrderSvg({
+      title: doc.name,
+      widthMm: realW,
+      heightMm: realH,
+      acrylicThickMm: acrylicThickMeta.mm,
+      kerfMm: acrylicThickMeta.kerfMm,
+      outerCutPathD: acrylicOutlineD || doc.plateBoundaryD,
+      holes: acrylicHoles,
+      parts: allParts,
+      leadSegments: allLeads,
+      leadWidthMm: doc.defaultLeadMm || 3.0,
+      leadHex: leadColorMap[doc.defaultLeadColor]?.hex || '#1C1917',
+      includeFilmMirror: true,
+      commercialState: commercial
+    });
+    triggerFileDownload(xml, `${doc.name}_아크릴발주_${acrylicThickMeta.id}_1to1.svg`, 'image/svg+xml');
+    notify(`아크릴 발주용 일러스트 SVG(${acrylicThickMeta.id} · 타공 ${acrylicHoles.length}구 · 시트지 반전컷 포함) 저장 완료!`);
+  };
+
+  const handleExportAcrylicOrderDxf = () => {
+    const dxf = buildAcrylicCuttingOrderDxf({
+      widthMm: realW,
+      heightMm: realH,
+      outlineLoop: acrylicOutlineLoop,
+      holes: acrylicHoles
+    });
+    triggerFileDownload(dxf, `${doc.name}_아크릴발주_${acrylicThickMeta.id}.dxf`, 'application/dxf');
+    notify(`아크릴 레이저/CAD용 1:1 DXF(${acrylicThickMeta.id}) 저장 완료!`);
+  };
+
   // 필름 선택 시: 선택된 셀 또는 선택된 커스텀 도형에 즉시 적용!
   const handleSelectFilm = (filmId) => {
     setActiveFilmId(filmId);
@@ -555,6 +840,67 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     notify(`내 시트지 [${item.name}] 저장 완료`);
   };
 
+  const handleAutoNukkiLineTrace = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        setUnderlayImg(im);
+        setUnderlayOpacity(0.28);
+        extractGlassAutoVectorParts(im, {
+          widthMm: doc.baseW,
+          heightMm: doc.baseH,
+          tolerance: 36,
+          edgeThreshold: 130,
+          partCount: 5
+        }).then((res) => {
+          const baseNum = nextNumberTag;
+          const mappedShapes = res.shapes.map((sh, i) => ({
+            ...sh,
+            numberTag: baseNum + i,
+            widthMm: doc.defaultLeadMm || 3.0,
+            colorId: doc.defaultLeadColor || 'antique'
+          }));
+          const mappedSegs = res.segments.map((sg) => ({
+            ...sg,
+            widthMm: doc.defaultLeadMm || 3.0,
+            colorId: doc.defaultLeadColor || 'antique'
+          }));
+          pushCadSnapshot([...customShapes, ...mappedShapes], [...customSegments, ...mappedSegs]);
+          setNextNumberTag(baseNum + mappedShapes.length);
+          setGlassStep('parts');
+          setViewMode('cad');
+          setRightTab('specs');
+          notify(`자동 누끼 라인따기 완료! 파츠 ${mappedShapes.length}개 · 납선 ${mappedSegs.length}개 생성됨 (색상·번호 편집 가능)`);
+        });
+      };
+      im.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleUpdateCustomShapeNumber = (id, rawVal) => {
+    pushCadSnapshot(
+      customShapes.map((sh) => (sh.id === id ? { ...sh, numberTag: rawVal, hideNumber: rawVal === '' } : sh)),
+      undefined
+    );
+  };
+  const handleDeleteCustomShape = (id) => {
+    pushCadSnapshot(customShapes.filter((sh) => sh.id !== id), undefined);
+    if (selectedShapeId === id) setSelectedShapeId(null);
+    notify('선택 파츠가 삭제되었습니다.');
+  };
+  const handleRenumberAllShapes = () => {
+    let idx = 1;
+    pushCadSnapshot(
+      customShapes.map((sh) => ({ ...sh, numberTag: sh.hideNumber ? '' : idx++ })),
+      undefined
+    );
+    setNextNumberTag(idx);
+    notify('파츠 번호가 1번부터 자동 재정렬되었습니다.');
+  };
+
   const handleUploadUnderlay = (file) => {
     if (!file) return;
     const reader = new FileReader();
@@ -606,6 +952,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       chainLengthCm, customSegments, customShapes, photoOverlay, signText, signSubText,
       lineArtMode: kitLineArtMode, hiRes: true
     });
+    applyCommercialWatermarkToCanvas(c.getContext('2d'), c.width, c.height, commercial);
     const a = document.createElement('a');
     a.href = c.toDataURL('image/png');
     a.download = `${doc.name.replace(/\s+/g, '_')}_A4_DIY키트도안.png`;
@@ -621,6 +968,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       realW, realH, panelCount, lifestyleName: lifestyleMeta.name, promoHeadline, promoSubline,
       customSegments, customShapes, photoOverlay, signText, signSubText, hiRes: true
     });
+    applyCommercialWatermarkToCanvas(c.getContext('2d'), c.width, c.height, commercial);
     const a = document.createElement('a');
     a.href = c.toDataURL('image/png');
     a.download = `${doc.name.replace(/\s+/g, '_')}_${promoSceneId}_홍보물.png`;
@@ -635,6 +983,25 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     const svgArt = buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, {
       cutOnly: false, mirror: printMirror, showNumbers: true, customSegments, customShapes
     });
+    if (printLayout === 'tile_2x2') {
+      const tilesHtml = [
+        { idx: 1, label: '좌상단 (1/4)', tx: 0, ty: 0 },
+        { idx: 2, label: '우상단 (2/4)', tx: -realW / 2, ty: 0 },
+        { idx: 3, label: '좌하단 (3/4)', tx: 0, ty: -realH / 2 },
+        { idx: 4, label: '우하단 (4/4)', tx: -realW / 2, ty: -realH / 2 }
+      ].map((t) => `<div style="page-break-after:always;padding:8mm;">
+        <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:800;margin-bottom:4mm;border-bottom:1px solid #cbd5e1;padding-bottom:2mm;">
+          <span>${doc.name} — A4 2×2 대형 패널 분할 타일 ${t.label}</span>
+          <span style="font-family:monospace;color:#0F766E;">십자 정렬선 맞춰 이어붙이기 · 총 ${realW}×${realH}mm</span>
+        </div>
+        <div style="width:180mm;height:245mm;overflow:hidden;border:1px dashed #0F766E;position:relative;">
+          <div style="transform:translate(${t.tx}mm, ${t.ty}mm);transform-origin:top left;">${svgArt}</div>
+        </div>
+      </div>`).join('');
+      win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${doc.name} — A4 2×2 분할 타일</title><style>@page{size:A4;margin:6mm;}body{margin:0;font-family:'Pretendard','Malgun Gothic',sans-serif;}@media print{.no-print{display:none;}}</style></head><body><div class="no-print" style="padding:10px 14px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:800;">대형 패널 2×2 분할 타일 — 배율 100%로 4장 출력 후 이어붙이세요.</span><button onclick="window.print()" style="padding:7px 14px;font-weight:800;cursor:pointer;">4장 분할 인쇄 / PDF</button></div>${tilesHtml}</body></html>`);
+      win.document.close();
+      return;
+    }
     const copies = printLayout === '4up' ? 4 : printLayout === '2up' ? 2 : 1;
     const gridCols = printLayout === '4up' ? '1fr 1fr' : '1fr';
     const filmLegend = filmGroups
@@ -661,7 +1028,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         </div>
         <div class="grid">${Array.from({ length: copies }).map((_, idx) => `<div class="slot">${svgArt}<div style="font-size:9px;color:#64748B;margin-top:3px;">#${idx + 1} (${realW}×${realH}mm)</div></div>`).join('')}</div>
         <div class="legend">${filmLegend}</div>
-      </div></body></html>`);
+      </div>${buildPrintWatermarkHtml(commercial)}</body></html>`);
     win.document.close();
   };
 
@@ -728,9 +1095,12 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       photoOverlay,
       underlayImg,
       underlayOpacity,
+      acrylicOutlineD,
+      acrylicHoles,
+      holeWarningIds: holeWarnings.map((w) => w.holeId),
       isDark
     });
-  }, [viewMode, doc, filmsMap, leadColorMap, customSegments, customShapes, freehandDraft, showNumbersOnCad, selectedCellId, selectedShapeId, selectedSegId, draftSeg, snapIndicator, cadMiterPoints, photoOverlay, underlayImg, underlayOpacity, isDark]);
+  }, [viewMode, doc, filmsMap, leadColorMap, customSegments, customShapes, freehandDraft, showNumbersOnCad, selectedCellId, selectedShapeId, selectedSegId, draftSeg, snapIndicator, cadMiterPoints, photoOverlay, underlayImg, underlayOpacity, acrylicOutlineD, acrylicHoles, holeWarnings, isDark]);
 
   // DIY 키트 A4 도안지 실시간 렌더링
   useEffect(() => {
@@ -770,6 +1140,20 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const handleCadPointerDown = (e) => {
     const raw = getCadBoardPt(e);
     const ctx = previewCanvasRef.current?.getContext('2d');
+
+    // 0. 아크릴 타공 배치 모드: 클릭한 좌표에 실측 Ø 타공 즉시 추가!
+    if (cadTool === 'add_hole') {
+      const nh = {
+        id: uid('ahole'),
+        label: `타공 ${acrylicHoles.length + 1}`,
+        cx: Number(raw.x.toFixed(1)),
+        cy: Number(raw.y.toFixed(1)),
+        diaMm: Number(newHoleDiaMm) || 3.5
+      };
+      setAcrylicHoles((prev) => [...prev, nh]);
+      notify(`아크릴 타공 Ø${nh.diaMm}mm 배치됨 (${nh.cx}, ${nh.cy}mm)`);
+      return;
+    }
 
     // 1. 시트지 채우기 (페인트통): 클릭한 커스텀 도형 또는 템플릿 셀에 현재 선택 필름 입히기!
     if (cadTool === 'paint_fill') {
@@ -998,28 +1382,41 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     }`;
 
   const headerContent = (
-    <div className="flex items-center justify-between gap-2.5 w-full flex-nowrap whitespace-nowrap">
-      <div className="flex items-center gap-2 flex-nowrap shrink-0">
-        <span className="text-[11px] font-mono font-black tracking-widest text-[#0F766E] dark:text-[#5EEAD4] uppercase shrink-0">
-          GLASS STUDIO
-        </span>
-        <span className={`text-[10px] opacity-30`}>/</span>
-        <input
-          type="text"
-          value={doc.name}
-          onChange={(e) => setDoc((p) => ({ ...p, name: e.target.value }))}
-          className={`h-7 px-2 rounded-md border text-[12px] font-bold outline-none w-36 sm:w-52 ${ui.input}`}
-        />
-        <button
-          type="button"
-          onClick={() => setBlankModalOpen(true)}
-          className="h-7 px-2.5 rounded-md bg-[#0F766E] hover:bg-[#0D655E] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-        >
-          <FilePlus2 className="w-3.5 h-3.5" /> 새 백지
-        </button>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2.5 w-full">
+      <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
+        <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+          <span className="text-[11px] font-mono font-black tracking-widest text-[#0F766E] dark:text-[#5EEAD4] uppercase shrink-0">
+            GLASS PRO
+          </span>
+          <input
+            type="text"
+            value={doc.name}
+            onChange={(e) => setDoc((p) => ({ ...p, name: e.target.value }))}
+            className={`h-7 px-2 rounded-md border text-[12px] font-bold outline-none w-28 sm:w-48 min-w-0 ${ui.input}`}
+          />
+          <button
+            type="button"
+            onClick={() => setBlankModalOpen(true)}
+            className="h-7 px-2 rounded-md bg-[#0F766E] hover:bg-[#0D655E] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+          >
+            <FilePlus2 className="w-3.5 h-3.5" /> 새 백지
+          </button>
+        </div>
+
+        <div className="flex sm:hidden items-center gap-1 flex-nowrap shrink-0">
+          <button
+            type="button"
+            onClick={() => setLightOn((v) => !v)}
+            className={`h-7 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${lightOn ? 'bg-amber-400 text-slate-950 border-amber-400' : ui.btn}`}
+          >
+            {lightOn ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />} {lightOn ? '점등' : '자연광'}
+          </button>
+          <button type="button" onClick={handleExportAcrylicOrderSvg} className={`h-7 px-2 rounded-md text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
+            <FileCode2 className="w-3.5 h-3.5" /> 아크릴SVG
+          </button>
+        </div>
       </div>
 
-      {/* 깔끔한 세그먼트 탭 (박스 과잉 제거) */}
       <div className={`flex items-center p-0.5 rounded-lg overflow-x-auto no-sb ${isDark ? 'bg-white/[0.06]' : 'bg-[#ECEAE4]'}`}>
         {[
           { id: 'cad', label: '2D 백지·CAD' },
@@ -1054,7 +1451,28 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const subBarContent = (
     <div className={`px-3 py-1.5 flex items-center justify-between gap-2 overflow-x-auto no-sb ${ui.panel}`}>
       <div className="flex items-center gap-1 shrink-0">
-        <span className={`text-[10px] font-mono font-bold mr-1 shrink-0 ${ui.muted}`}>빈 판 형태</span>
+        <select
+          value={PAPER_SIZE_PRESETS.find((ps) => ps.w === doc.baseW && ps.h === doc.baseH)?.id || 'custom'}
+          onChange={(e) => {
+            const ps = PAPER_SIZE_PRESETS.find((x) => x.id === e.target.value);
+            if (!ps) return;
+            setDoc((prev) => ({
+              ...prev,
+              baseW: ps.w,
+              baseH: ps.h,
+              plateBoundaryD: buildPlateBoundaryPath(prev.plateShape || 'blank', ps.w, ps.h),
+              hole: prev.plateShape && prev.plateShape !== 'blank' && prev.lifestyleId === 'flat_suncatcher'
+                ? getSafePunchHolePos(prev.plateShape, ps.w, ps.h, 11)
+                : null
+            }));
+            notify(`용지 규격 → ${ps.label} (${ps.w}×${ps.h}mm)`);
+          }}
+          className={`h-[26px] px-2 rounded-md border text-[10.5px] font-mono font-bold outline-none shrink-0 cursor-pointer ${ui.input}`}
+        >
+          {PAPER_SIZE_PRESETS.map((ps) => <option key={ps.id} value={ps.id}>{ps.label} ({ps.w}×{ps.h})</option>)}
+          <option value="custom">사용자 ({doc.baseW}×{doc.baseH})</option>
+        </select>
+        <span className={`text-[10px] font-mono font-bold mx-1 shrink-0 ${ui.muted}`}>틀</span>
         {BLANK_PLATE_PRESETS.map((pr) => {
           const active = activePlatePresetId === pr.id;
           return (
@@ -1392,9 +1810,69 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
             )}
 
             <div className="p-3.5 space-y-2">
-              <span className={`text-[10px] font-mono font-bold uppercase tracking-wider block ${ui.muted}`}>제작 순서 가이드</span>
-              {(doc.instructions || []).map((ins, i) => (
-                <p key={i} className={`text-[10.5px] leading-relaxed ${ui.muted}`}>{ins}</p>
+              <div className="flex items-center justify-between">
+                <span className={`text-[10px] font-mono font-bold uppercase tracking-wider ${ui.muted}`}>파츠 색상·번호 관리 ({customShapes.length})</span>
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={handleRenumberAllShapes} className={`h-6 px-2 rounded border text-[9.5px] font-bold cursor-pointer ${ui.btn}`}>번호 재정렬</button>
+                  <button type="button" onClick={() => handleAddGlassStamp('circle', '새 파츠')} className={`h-6 px-2 rounded text-[9.5px] font-bold cursor-pointer ${ui.btnActive}`}>+ 파츠</button>
+                </div>
+              </div>
+              {customShapes.length === 0 ? (
+                <p className={`text-[10.5px] ${ui.muted}`}>2단계 [라인따기(누끼)] 또는 상단 유리 도형으로 파츠를 추가하면 번호와 색상을 편집할 수 있습니다.</p>
+              ) : (
+                <div className="space-y-1 max-h-[180px] overflow-y-auto pr-0.5">
+                  {customShapes.map((sh) => {
+                    const col = (sh.filmId && filmsMap[sh.filmId]?.color) || sh.fillHex || '#7DD3FC';
+                    return (
+                      <div key={sh.id} onClick={() => setSelectedShapeId(sh.id)} className={`px-2 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer ${selectedShapeId === sh.id ? 'border-[#0F766E] bg-[#0F766E]/10' : ui.border}`}>
+                        <input
+                          type="text"
+                          value={sh.hideNumber ? '' : String(sh.numberTag ?? '')}
+                          placeholder="-"
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => handleUpdateCustomShapeNumber(sh.id, e.target.value)}
+                          title="번호 직접 수정 (비우면 번호 삭제)"
+                          className={`w-8 h-6 rounded border text-center font-mono text-[10px] font-bold ${ui.input}`}
+                        />
+                        <input
+                          type="color"
+                          value={col.startsWith('#') ? col : '#7DD3FC'}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => pushCadSnapshot(customShapes.map((x) => (x.id === sh.id ? { ...x, filmId: '', fillHex: e.target.value } : x)), undefined)}
+                          className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                        />
+                        <span className="text-[10.5px] font-bold truncate flex-1">{sh.label || '유리 파츠'}</span>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteCustomShape(sh.id); }} className="p-0.5 text-rose-500 cursor-pointer" title="파츠 삭제">
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <div className={`pt-2 border-t text-[10.5px] font-mono space-y-0.5 ${ui.border}`}>
+                <div className="flex justify-between"><span className={ui.muted}>총 납선 길이 (+15%)</span><b className="text-[#0F766E] dark:text-[#5EEAD4]">{leadAnalytics.totalWithMarginCm} cm ({leadAnalytics.totalMeters}m)</b></div>
+                <div className="flex justify-between"><span className={ui.muted}>10m 롤 환산</span><b>{Math.max(1, Math.ceil(leadAnalytics.totalMeters / 10))}롤 ({doc.defaultLeadMm || 3}mm)</b></div>
+              </div>
+            </div>
+
+            <div className="p-3.5 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className={`text-[10px] font-mono font-bold uppercase tracking-wider ${ui.muted}`}>작업 순서도 (워크시트 자동 반영)</span>
+                <button type="button" onClick={() => setFlowchartSteps((prev) => [...prev, `${prev.length + 1}. 새 작업 단계를 입력하세요.`])} className={`h-5 px-1.5 rounded border text-[9.5px] font-bold cursor-pointer ${ui.btn}`}>+ 단계</button>
+              </div>
+              {flowchartSteps.map((stepTxt, i) => (
+                <div key={i} className="flex items-start gap-1">
+                  <textarea
+                    rows={2}
+                    value={stepTxt}
+                    onChange={(e) => setFlowchartSteps((prev) => prev.map((x, idx) => (idx === i ? e.target.value : x)))}
+                    className={`flex-1 p-1.5 rounded-md border text-[10px] leading-snug resize-none ${ui.input}`}
+                  />
+                  {flowchartSteps.length > 1 && (
+                    <button type="button" onClick={() => setFlowchartSteps((prev) => prev.filter((_, idx) => idx !== i))} className="p-1 text-rose-500 cursor-pointer"><X className="w-3 h-3" /></button>
+                  )}
+                </div>
               ))}
             </div>
           </>
@@ -1414,8 +1892,8 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
 
             <div className="p-3.5 space-y-2.5">
               <span className={`text-[10px] font-mono font-bold uppercase tracking-wider block ${ui.muted}`}>A4 1:1 실측 출강 PDF</span>
-              <div className="grid grid-cols-3 gap-1">
-                {[{ id: '1up', l: '1-up' }, { id: '2up', l: '2-up' }, { id: '4up', l: '4-up' }].map((ly) => (
+              <div className="grid grid-cols-4 gap-1">
+                {[{ id: '1up', l: '1-up' }, { id: '2up', l: '2-up' }, { id: '4up', l: '4-up' }, { id: 'tile_2x2', l: '2×2분할' }].map((ly) => (
                   <button key={ly.id} type="button" onClick={() => setPrintLayout(ly.id)} className={`h-7 rounded-md border font-mono text-[10.5px] font-bold cursor-pointer ${printLayout === ly.id ? ui.btnActive : ui.btn}`}>{ly.l}</button>
                 ))}
               </div>
@@ -1428,12 +1906,93 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               </button>
             </div>
 
+            {/* 아크릴 레이저 발주 · 타공 CAD & 실측 사이즈 매트릭스 */}
+            <div className="p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className={`text-[10px] font-mono font-bold uppercase tracking-wider ${ui.muted}`}>아크릴 커팅 · 타공 도면화</span>
+                <span className="font-mono text-[9.5px] text-[#0F766E] dark:text-[#5EEAD4]">Kerf {acrylicThickMeta.kerfMm}mm</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {ACRYLIC_THICKNESS_SPECS.map((ts) => (
+                  <button key={ts.id} type="button" onClick={() => setAcrylicThickId(ts.id)} className={`h-7 rounded-md border font-mono text-[10.5px] font-bold cursor-pointer ${acrylicThickId === ts.id ? ui.btnActive : ui.btn}`}>{ts.id}</button>
+                ))}
+              </div>
+              <label className="block space-y-0.5 text-[10px]">
+                <div className="flex justify-between"><span>누끼 외곽 아크릴 여백</span><b className="font-mono">+{acrylicOffsetMm}mm</b></div>
+                <input type="range" min={1.5} max={8.0} step={0.5} value={acrylicOffsetMm} onChange={(e) => setAcrylicOffsetMm(Number(e.target.value))} className="w-full" />
+              </label>
+              <button type="button" onClick={() => acrylicNukkiFileRef.current?.click()} className={`w-full h-8 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                <Scissors className="w-3.5 h-3.5 text-[#0F766E]" /> 사진 누끼 → 아크릴 커팅선 추출
+              </button>
+              <div className="space-y-1">
+                <span className={`text-[10px] font-bold block ${ui.muted}`}>타공 프리셋 · 캔버스 [타공찍기]로 자유 추가</span>
+                <select
+                  onChange={(e) => {
+                    const pr = ACRYLIC_HOLE_PRESETS.find((x) => x.id === e.target.value);
+                    if (pr) setAcrylicHoles(pr.holes(realW, realH));
+                  }}
+                  className={`w-full h-7 px-2 rounded-md border text-[10.5px] font-semibold ${ui.input}`}
+                >
+                  {ACRYLIC_HOLE_PRESETS.map((pr) => <option key={pr.id} value={pr.id}>{pr.label}</option>)}
+                </select>
+                <div className="flex items-center gap-1.5 text-[10px]">
+                  <span className={ui.muted}>새 타공 Ø</span>
+                  {[3.0, 3.5, 4.0, 8.5].map((d) => (
+                    <button key={d} type="button" onClick={() => { setNewHoleDiaMm(d); setCadTool('add_hole'); setViewMode('cad'); }} className={`h-6 px-1.5 rounded border font-mono font-bold cursor-pointer ${newHoleDiaMm === d ? ui.btnActive : ui.btn}`}>Ø{d}</button>
+                  ))}
+                </div>
+                {acrylicHoles.map((hl) => (
+                  <div key={hl.id} className={`px-2 py-1 rounded-md border flex items-center justify-between gap-1 text-[10px] font-mono ${ui.border}`}>
+                    <span className="truncate">{hl.label} ({hl.cx},{hl.cy})</span>
+                    <input type="number" step={0.5} min={2} max={20} value={hl.diaMm} onChange={(e) => setAcrylicHoles((prev) => prev.map((x) => (x.id === hl.id ? { ...x, diaMm: Number(e.target.value) } : x)))} className={`w-11 h-5 px-1 rounded border text-center ${ui.input}`} />
+                    <button type="button" onClick={() => setAcrylicHoles((prev) => prev.filter((x) => x.id !== hl.id))} className="text-rose-500 cursor-pointer"><X className="w-3 h-3" /></button>
+                  </div>
+                ))}
+                {holeWarnings.map((hw, i) => (
+                  <div key={i} className="p-1.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-bold leading-snug">{hw.text}</div>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" onClick={handleExportAcrylicOrderSvg} className={`h-8 rounded-lg text-[10.5px] font-extrabold cursor-pointer ${ui.btnActive}`}>아크릴 발주 SVG</button>
+                <button type="button" onClick={handleExportAcrylicOrderDxf} className={`h-8 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>레이저 CAD DXF</button>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button type="button" onClick={() => handlePrintBlossomWorksheet(2)} className={`h-8 rounded-lg border text-[10.5px] font-extrabold cursor-pointer ${ui.btn}`}>블라썸 워크시트 2up</button>
+                <button type="button" onClick={handleDownloadFilmColorChartPng} className={`h-8 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>필름 컬러차트 PNG</button>
+              </div>
+            </div>
+
+            {/* 10단계: 실측 사이즈별(S/M/L/XL) 필요 납선 길이 자동 산정표 */}
             <div className="p-3.5 space-y-1.5">
-              <span className={`text-[10px] font-mono font-bold uppercase tracking-wider block ${ui.muted}`}>실루엣 · 레이저 커팅 SVG</span>
-              <button type="button" onClick={() => triggerFileDownload(buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, { cutOnly: true, mirror: true, customSegments, customShapes }), `${doc.name}_시트지컷_반전.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
+              <span className={`text-[10px] font-mono font-bold uppercase tracking-wider block ${ui.muted}`}>실측 사이즈별 납선·원가 산정 ({classStudentCount}명)</span>
+              <div className="space-y-1 text-[10px] font-mono">
+                {multiSizeMatrix.map((row) => (
+                  <div key={row.id} onClick={() => setScalePct(row.pct)} className={`px-2 py-1 rounded-md border flex items-center justify-between cursor-pointer ${scalePct === row.pct ? 'border-[#0F766E] bg-[#0F766E]/10 font-extrabold' : ui.border}`}>
+                    <span>{row.id} {row.wMm}×{row.hMm}</span>
+                    <span className="text-[#0F766E] dark:text-[#5EEAD4]">{row.leadCm}cm ({row.rolls10m}롤)</span>
+                    <span>{row.unitCost.toLocaleString()}원</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3.5 space-y-1.5">
+              <span className={`text-[10px] font-mono font-bold uppercase tracking-wider block ${ui.muted}`}>아크릴 커팅 · 일러스트레이터 1:1 호환</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const xml = buildIllustratorAcrylicExportSvg(doc, filmsMap, leadColorMap, scalePct, { customSegments, customShapes, commercialState: commercial });
+                  triggerFileDownload(xml, `${doc.name}_아크릴커팅_일러스트1to1.svg`, 'image/svg+xml');
+                  notify('아크릴 레이저 커팅용 일러스트 호환 SVG(CUT_OUTLINE #FF0000 0.025mm + 파츠/납선/번호 분리) 저장 완료!');
+                }}
+                className={`w-full h-[34px] rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnActive}`}
+              >
+                <FileCode2 className="w-3.5 h-3.5" /> 아크릴 커팅용 일러스트 SVG (1:1 mm)
+              </button>
+              <button type="button" onClick={() => triggerFileDownload(buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, { cutOnly: true, mirror: true, customSegments, customShapes, commercialState: commercial }), `${doc.name}_시트지컷_반전.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
                 <FileCode2 className="w-3.5 h-3.5" /> 시트지 재단 SVG (좌우반전)
               </button>
-              <button type="button" onClick={() => triggerFileDownload(buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, { cutOnly: false, mirror: false, showNumbers: true, customSegments, customShapes }), `${doc.name}_완성벡터.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
+              <button type="button" onClick={() => triggerFileDownload(buildGlassExportSvg(doc, filmsMap, leadColorMap, scalePct, { cutOnly: false, mirror: false, showNumbers: true, customSegments, customShapes, commercialState: commercial }), `${doc.name}_완성벡터.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
                 <FileCode2 className="w-3.5 h-3.5" /> 완성 벡터 도안 SVG
               </button>
             </div>
@@ -1448,6 +2007,8 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       <input ref={filmFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleUploadFilmPhoto(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={photoTo3DRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handlePhotoTo3DConvert(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={underlayFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleUploadUnderlay(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={autoTraceFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleAutoNukkiLineTrace(e.target.files?.[0]); e.target.value = ''; }} />
+      <input ref={acrylicNukkiFileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleExtractAcrylicNukki(e.target.files?.[0]); e.target.value = ''; }} />
 
       <AdaptiveStudioFrame
         containerRef={containerRef}
@@ -1466,6 +2027,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         leftPanel={leftPanel}
         rightPanel={rightPanel}
         mobileSheetActions={[
+          { id: 'acrylic', label: '아크릴컷', icon: Scissors, onClick: handleExportAcrylicOrderSvg },
           { id: 'blank', label: '새백지', icon: FilePlus2, onClick: () => setBlankModalOpen(true) },
           { id: 'kit', label: '키트A4', icon: BookOpen, active: viewMode === 'diy_kit', onClick: () => setViewMode('diy_kit') }
         ]}
@@ -1475,6 +2037,38 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
           {/* [VIEW 1] 2D 백지 제작 & 정밀 CAD (플로팅 Procreate/Figma 스타일 툴 독!) */}
           {viewMode === 'cad' && (
             <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 relative">
+              {/* 10단계 글라스아트 실전 신규 도안 마스터 파이프라인 바 (전 단계 실동작!) */}
+              <div className={`w-full max-w-[780px] px-2 py-1.5 rounded-xl border flex items-center justify-between gap-1 overflow-x-auto no-sb text-[10px] ${isDark ? 'bg-[#14191A] border-white/10' : 'bg-[#F8FAF9] border-[#DDE6E3]'}`}>
+                <div className="flex items-center gap-1 shrink-0">
+                  {GLASS_10_STEPS.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      title={st.desc}
+                      onClick={() => {
+                        setGlassStep(st.id);
+                        if (st.id === 'sketch') { setViewMode('cad'); setCadTool('smart_pen'); }
+                        else if (st.id === 'refine') { autoTraceFileRef.current?.click(); }
+                        else if (st.id === 'structure') { setViewMode('cad'); setRightTab('specs'); }
+                        else if (st.id === 'flowchart') { setViewMode('cad'); setRightTab('specs'); }
+                        else if (st.id === 'solid3d') { setViewMode('net_3d'); }
+                        else if (st.id === 'film') { setViewMode('promo'); setLeftTab('films'); }
+                        else if (st.id === 'number') { setViewMode('cad'); setCadTool('number'); setShowNumbersOnCad(true); setRightTab('specs'); }
+                        else if (st.id === 'layers') { setViewMode('cad'); setRightTab('specs'); }
+                        else if (st.id === 'leadline') { setViewMode('cad'); setLeftTab('leads'); setCadTool('draw_line'); }
+                        else if (st.id === 'sizing') { setRightTab('print'); setLeftTab('class'); }
+                      }}
+                      className={`h-[24px] px-2 rounded-md font-extrabold whitespace-nowrap cursor-pointer transition-colors ${glassStep === st.id ? 'bg-[#0F766E] text-white' : `${ui.muted} hover:bg-black/5 dark:hover:bg-white/10`}`}
+                    >
+                      {st.num}.{st.short}
+                    </button>
+                  ))}
+                </div>
+                <span className="font-mono text-[10px] font-bold text-[#0F766E] dark:text-[#5EEAD4] shrink-0 px-1">
+                  {realW}×{realH}mm · {leadAnalytics.totalMeters}m
+                </span>
+              </div>
+
               {/* 상단 슬림 플로팅 툴바 */}
               <div className={`w-full max-w-[740px] px-2.5 py-1.5 rounded-xl border backdrop-blur-md flex flex-wrap items-center justify-between gap-1.5 shadow-sm ${isDark ? 'bg-[#181D1E]/90 border-white/10' : 'bg-white/92 border-[#E2DFD7]'}`}>
                 <div className="flex items-center gap-1 flex-wrap">
@@ -1484,7 +2078,8 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                     { id: 'draw_curve', label: '곡선', icon: Spline },
                     { id: 'paint_fill', label: '채우기', icon: PaintBucket },
                     { id: 'select', label: '선택', icon: MousePointer2 },
-                    { id: 'number', label: '번호', icon: Hash }
+                    { id: 'number', label: '번호', icon: Hash },
+                    { id: 'add_hole', label: '타공찍기', icon: CheckCircle2 }
                   ].map((tl) => {
                     const IC = tl.icon;
                     return (
@@ -1521,6 +2116,12 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                   )}
                   <button type="button" onClick={() => setShowNumbersOnCad((v) => !v)} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold cursor-pointer ${showNumbersOnCad ? ui.btnActive : ui.btn}`}>
                     번호
+                  </button>
+                  <button type="button" onClick={handleAutoGenerateLeadsFromParts} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>
+                    납선자동
+                  </button>
+                  <button type="button" onClick={() => acrylicNukkiFileRef.current?.click()} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>
+                    아크릴누끼
                   </button>
                   {selectedSeg && (
                     <>
@@ -1641,6 +2242,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                   <div className={`flex items-center p-0.5 rounded-lg flex-wrap ${isDark ? 'bg-white/[0.06]' : 'bg-[#EFECE6]'}`}>
                     {[
                       { id: 'window_table', l: '창가 원목테이블' },
+                      { id: 'acrylic_tissue', l: '아크릴 티슈케이스' },
                       { id: 'suncatcher_sunlight', l: '햇살 선캐처' },
                       { id: 'day_night_split', l: '낮↔밤 비교' },
                       { id: 'diy_kit_flatlay', l: '키트 구성표' }
@@ -1681,29 +2283,99 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
             </div>
           )}
 
-          {/* [VIEW 5] 입체 다면 전개도 */}
+          {/* [VIEW 5] 5단계 · 입체 다면 파라메트릭 도면 (3D 등각투상 투광 + 정밀 CAD 치수 + 전체 다면 전개도) */}
           {viewMode === 'net_3d' && (
-            <div className={`w-full max-w-[760px] rounded-xl border p-4 space-y-4 ${ui.panel} ${ui.border}`}>
+            <div className={`w-full max-w-[820px] rounded-xl border p-4 space-y-4 ${ui.panel} ${ui.border}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-black/[0.06] dark:border-white/[0.08]">
                 <div>
-                  <div className="text-[14px] font-extrabold">{lifestyleMeta.name} — {panelCount}면 입체 전개도</div>
-                  <div className={`text-[11px] ${ui.muted}`}>패널 1장 실측 {realW}×{realH}mm · 코너 이음매 {lifestyleMeta.cornerLeadMm || 3}mm 납선 보강</div>
+                  <div className="text-[14px] font-extrabold">5단계 · 입체 맞춤 파라메트릭 도면 &amp; 1:1 mm 전개도</div>
+                  <div className={`text-[11px] ${ui.muted}`}>선택 구조: {solidBlueprint.meta.name} · 경사높이 {solidBlueprint.slantH}mm · 베벨 {solidBlueprint.bevelDeg}° · 총 납선 {solidBlueprint.totalLeadCm}cm</div>
                 </div>
-                <button type="button" onClick={handlePrintClassWorksheet} className={`h-8 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
-                  <Printer className="w-3.5 h-3.5" /> 전개도 A4 출력
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fullSvg = buildGlassSolidFullNetSvg(solidBlueprint);
+                      const win = window.open('', '_blank', 'width=960,height=1100');
+                      if (!win) return notify('팝업 차단을 해제해 주세요.');
+                      win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${solidBlueprint.meta.name} 1:1 전개도</title><style>@page{size:A4;margin:8mm;}body{margin:0;font-family:Pretendard,sans-serif;text-align:center;}@media print{.no-print{display:none;}}</style></head><body><div class="no-print" style="padding:10px;background:#f5f4f0;display:flex;justify-content:space-between;align-items:center;"><span style="font-size:12px;font-weight:800;">인쇄 배율 100% (실제 크기)로 출력하세요.</span><button onclick="window.print()" style="padding:7px 14px;font-weight:800;cursor:pointer;">A4 실측 인쇄 / PDF</button></div><div style="padding:6mm;">${fullSvg}</div></body></html>`);
+                      win.document.close();
+                    }}
+                    className={`h-8 px-3 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}
+                  >
+                    <Printer className="w-3.5 h-3.5" /> 전개도 A4 출력
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const svg = buildGlassSolidFullNetSvg(solidBlueprint);
+                      triggerFileDownload(svg, `${solidBlueprint.meta.id}_전체입체전개도_1to1.svg`, 'image/svg+xml');
+                      notify(`입체 ${solidPanelCards.length}개 패널 1:1 mm 전체 전개도 SVG 저장 완료!`);
+                    }}
+                    className={`h-8 px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}
+                  >
+                    전체 전개도 SVG
+                  </button>
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {Array.from({ length: panelCount }).map((_, idx) => (
-                  <div key={idx} className={`p-3 rounded-lg flex flex-col items-center gap-1.5 ${ui.subtle}`}>
-                    <span className="text-[10px] font-mono font-bold text-[#0F766E] dark:text-[#5EEAD4]">PANEL #{idx + 1}</span>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {GLASS_3D_PARAMETRIC_MODELS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setSolidModelId(m.id);
+                      setSolidParams({ w: m.defaultW, h: m.defaultH, topW: m.defaultTopW, faces: m.faces });
+                      if (m.hasClockHole) setAcrylicHoles(ACRYLIC_HOLE_PRESETS.find((x) => x.id === 'clock_center').holes(m.defaultW, m.defaultH));
+                    }}
+                    className={`p-2 rounded-lg border text-left cursor-pointer ${solidModelId === m.id ? ui.btnActive : ui.btn}`}
+                  >
+                    <div className="text-[11px] font-extrabold truncate">{m.name}</div>
+                    <div className="text-[9.5px] opacity-75 truncate">{m.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-4 gap-2 text-[10.5px] font-mono">
+                <label className="space-y-0.5"><span className={ui.muted}>밑폭 W(mm)</span><input type="number" value={solidParams.w} onChange={(e) => setSolidParams((p) => ({ ...p, w: Number(e.target.value) }))} className={`w-full h-7 px-2 rounded border ${ui.input}`} /></label>
+                <label className="space-y-0.5"><span className={ui.muted}>윗폭 Top(mm)</span><input type="number" value={solidParams.topW} onChange={(e) => setSolidParams((p) => ({ ...p, topW: Number(e.target.value) }))} className={`w-full h-7 px-2 rounded border ${ui.input}`} /></label>
+                <label className="space-y-0.5"><span className={ui.muted}>높이 H(mm)</span><input type="number" value={solidParams.h} onChange={(e) => setSolidParams((p) => ({ ...p, h: Number(e.target.value) }))} className={`w-full h-7 px-2 rounded border ${ui.input}`} /></label>
+                <label className="space-y-0.5"><span className={ui.muted}>다면 수(면)</span><input type="number" min={1} max={12} value={solidParams.faces} onChange={(e) => setSolidParams((p) => ({ ...p, faces: Number(e.target.value) }))} className={`w-full h-7 px-2 rounded border ${ui.input}`} /></label>
+              </div>
+
+              <div className="space-y-2.5">
+                <canvas
+                  ref={solidPreviewCanvasRef}
+                  className="w-full aspect-[740/310] rounded-xl border shadow-sm"
+                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E2DFD7' }}
+                />
+                <div className={`p-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono ${ui.subtle}`}>
+                  <div className="flex flex-wrap gap-1.5">
+                    {solidBlueprint.dimCallouts.map((dc, idx) => (
+                      <span key={idx} className="px-2 py-0.5 rounded bg-[#0F766E]/15 text-[#0F766E] dark:text-[#5EEAD4] font-bold">{dc.label}</span>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-3">
+                    <span>단일 면적 <b>{solidBlueprint.singleAreaCm2}cm²</b></span>
+                    <span>전체 필름 <b>{solidBlueprint.totalAreaCm2}cm²</b></span>
+                    <span>총 납선(+15%) <b className="text-[#0F766E] dark:text-[#5EEAD4]">{solidBlueprint.totalLeadCm}cm ({solidBlueprint.totalLeadM}m)</b></span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                {solidPanelCards.map((pn, idx) => (
+                  <div key={`${pn.code}_${idx}`} className={`p-2.5 rounded-xl border flex flex-col items-center gap-1.5 ${ui.subtle} ${ui.border}`}>
+                    <div className="w-full flex items-center justify-between text-[9.5px] font-mono">
+                      <span className="font-extrabold text-[#0F766E] dark:text-[#5EEAD4]">{pn.code}</span>
+                      <span className={ui.muted}>{pn.role}</span>
+                    </div>
                     <div
-                      className="w-24 h-28 flex items-center justify-center"
-                      dangerouslySetInnerHTML={{
-                        __html: buildGlassExportSvg(doc, filmsMap, leadColorMap, 100, { customSegments, customShapes }).replace('<svg ', '<svg style="width:100%;height:100%;" ')
-                      }}
+                      className="w-24 h-28 bg-white rounded-lg border border-black/5 p-1.5 flex items-center justify-center"
+                      dangerouslySetInnerHTML={{ __html: pn.svgHtml }}
                     />
-                    <span className={`text-[10px] font-mono ${ui.muted}`}>{realW}×{realH}mm</span>
+                    <span className={`text-[9.5px] font-mono font-bold ${ui.muted}`}>{pn.dimLabel}</span>
                   </div>
                 ))}
               </div>

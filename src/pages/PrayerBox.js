@@ -1240,7 +1240,7 @@ export default function PrayerBox({
     }
   };
 
-  const handleSendPrayerToCell = (prayerText) => {
+  const handleSendPrayerToCell = async (prayerText) => {
     if (!prayerText || !prayerText.trim()) return showToast('전송할 기도제목이 없습니다.');
     try {
       const currentAuth = authUser || getLocal('church_auth_user', {});
@@ -1252,12 +1252,14 @@ export default function PrayerBox({
         currentAuth?.group ||
         '내 목장';
       const todayStr = targetDateYmd;
+      const entryId = `pb_${Date.now()}`;
+      const encryptedText = encryptField(prayerText.trim());
 
       const incoming = getLocal('cell_incoming_prayers', []);
       incoming.unshift({
-        id: `pb_${Date.now()}`,
+        id: entryId,
         name: uName,
-        text: encryptField(prayerText.trim()),
+        text: encryptedText,
         date: todayStr,
         targetCell: cellName,
         answered: false
@@ -1266,20 +1268,33 @@ export default function PrayerBox({
 
       const cellData = getLocal('global_cell_data', {});
       const curPrayers = Array.isArray(cellData.groupPrayers) ? [...cellData.groupPrayers] : [];
-      curPrayers.unshift({
-        id: `pb_${Date.now()}`,
+      const newEntry = {
+        id: entryId,
         name: uName,
-        text: encryptField(prayerText.trim()),
+        text: encryptedText,
         date: todayStr,
         scopeKey: cellName && cellName !== '목장 미배정' ? `cell::${cellName}` : '',
         answered: false
-      });
-      const nextCellData = { ...cellData, groupPrayers: curPrayers };
+      };
+      const nextCellData = { ...cellData, groupPrayers: [newEntry, ...curPrayers.filter((p) => p?.id !== entryId)] };
       setLocal('global_cell_data', nextCellData);
       window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new CustomEvent('cell-incoming-updated'));
 
-      if (supabase && cellName && cellName !== '목장 미배정') {
-        supabase.from('cell_groups').upsert([{ group_name: cellName, data: nextCellData }]).then(() => {});
+      // ★ 기존 클라우드 데이터(submissions·공지·중보·감사피드)를 보존한 채 기도제목만 안전 병합
+      if (supabase && cellName && cellName !== '목장 미배정' && cellName !== '내 목장') {
+        const { data: existingRow } = await supabase
+          .from('cell_groups')
+          .select('data')
+          .eq('group_name', cellName)
+          .maybeSingle();
+        const base = existingRow?.data && typeof existingRow.data === 'object' ? existingRow.data : {};
+        const basePrayers = Array.isArray(base.groupPrayers) ? base.groupPrayers : [];
+        const mergedPayload = {
+          ...base,
+          groupPrayers: [newEntry, ...basePrayers.filter((p) => p?.id !== entryId)].slice(0, 150)
+        };
+        await supabase.from('cell_groups').upsert([{ group_name: cellName, data: mergedPayload }], { onConflict: 'group_name' });
       }
       showToast(`[${cellName}] 목장 모임으로 기도제목이 전송되었습니다.`);
     } catch (_) {

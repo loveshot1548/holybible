@@ -5,6 +5,106 @@
 // - 제스모나이트 Pro: 10대 아이템 · 6대 캐스팅 기법 · AC100(2.5:1 · 1.845g/cm³) · 자체 실리콘 몰드(Shore A 15~20) 역설계 규격
 // - 슈링클스 · 발포세라믹 기존 엔지니어링 스펙 100% 유지
 
+
+// =====================================================================
+// 공용 A4 기본 종이 규격 프리셋 + 형태별 안전 타공 좌표 계산기 (하트·구름 공중부양 원천 차단!)
+// =====================================================================
+export const PAPER_SIZE_PRESETS = [
+  { id: 'a4_p', label: 'A4 세로', w: 210, h: 297, desc: '표준 A4 세로 (210×297mm)' },
+  { id: 'a4_l', label: 'A4 가로', w: 297, h: 210, desc: '표준 A4 가로 (297×210mm)' },
+  { id: 'a5_p', label: 'A5 세로', w: 148, h: 210, desc: '미니 A5 (148×210mm)' },
+  { id: 'b5_p', label: 'B5 세로', w: 176, h: 250, desc: '노트 B5 (176×250mm)' },
+  { id: 'sq_150', label: '150×150', w: 150, h: 150, desc: '정사각 소형 (150×150mm)' },
+  { id: 'sq_200', label: '200×200', w: 200, h: 200, desc: '정사각 중형 (200×200mm)' }
+];
+
+/**
+ * 어떤 판 형태(원형·아치·사각·하트·구름·사다리꼴)든 타공이 반드시 도형 '내부' 안전 영역에 위치하도록 계산
+ * @param {string} plateShape - 'blank' | 'circle' | 'arch' | 'rect' | 'heart' | 'cloud' | 'trapezoid'
+ * @param {number} w - 논리/실측 가로폭
+ * @param {number} h - 논리/실측 세로높이
+ * @param {number} margin - 외곽선에서 안쪽으로 들어올 안전 여백
+ */
+export function getSafePunchHolePos(plateShape, w, h, margin = 11) {
+  if (!plateShape || plateShape === 'blank') return null;
+  const cx = w / 2;
+  const m = Math.max(6, margin);
+  if (plateShape === 'heart') {
+    // 하트 중앙 V골(0.26*h) 바로 아래, 하트 몸통 상단 내부 안전 타공 (외곽 침범 0%)
+    return { cx: Number(cx.toFixed(1)), cy: Number((h * 0.28 + m * 1.05).toFixed(1)), r: 2.6, label: '하트 안전 타공 4mm' };
+  }
+  if (plateShape === 'cloud') {
+    // 구름 상단 중앙 봉우리(0.24*h) 내부 안전 타공 (외곽 침범 0%)
+    return { cx: Number(cx.toFixed(1)), cy: Number((h * 0.25 + m * 1.05).toFixed(1)), r: 2.6, label: '구름 안전 타공 4mm' };
+  }
+  if (plateShape === 'circle') {
+    const r = Math.min(w, h) / 2 - 8;
+    return { cx: Number(cx.toFixed(1)), cy: Number((h / 2 - r + m).toFixed(1)), r: 2.6, label: '원형 상단 타공 4mm' };
+  }
+  if (plateShape === 'arch') {
+    const rx = Math.min((w - 16) / 2, (h - 16) * 0.48);
+    const topY = Math.max(8, h * 0.5 - rx * 0.9);
+    return { cx: Number(cx.toFixed(1)), cy: Number((Math.min(18, topY + m)).toFixed(1)), r: 2.6, label: '아치 상단 타공 4mm' };
+  }
+  return { cx: Number(cx.toFixed(1)), cy: Number((8 + m).toFixed(1)), r: 2.6, label: '상단 타공 4mm' };
+}
+
+
+// =====================================================================
+// 제스모나이트 AC100 공식 첨가제 스펙 (Jesmonite Korea 공식 기술자료 기반)
+// =====================================================================
+export const JESMONITE_ADDITIVES_SPEC = {
+  mixRatioPowder: 2.5,
+  mixRatioLiquid: 1.0,
+  densityGcm3: 1.845,
+  initialCureMin: '15~20분 (18°C 기준)',
+  demoldMin: '30~60분',
+  fullCureHours: '24~48시간 (샌딩·실링 전 완전 경화 권장)',
+  maxPigmentPct: 2.0,
+  retarderMinGPerKg: 2,
+  retarderMaxGPerKg: 8,
+  thickenerMinGPerKg: 2,
+  thickenerMaxGPerKg: 6
+};
+
+// =====================================================================
+// 자체 실리콘 몰드 자작 — 원형 소재 × 실리콘 경화저해(Cure Inhibition) 진단 DB
+// =====================================================================
+export const SILICONE_MOLD_MATRIX = [
+  {
+    id: 'pla_petg',
+    masterLabel: 'FDM 3D프린터 (PLA · PETG)',
+    platinumRisk: 'safe',
+    platinumNote: '안전 통과 — 적층 결만 #400~#800 샌딩 + 서페이서/아크릴 클리어 코팅 후 백금 실리콘(Shore A 15~20) 즉시 작업 가능.',
+    tinRisk: 'safe',
+    tinNote: '안전 통과 — 단, 축합형(주석)은 수축률(0.3~0.5%)이 있어 정밀 조립 몰드보다 일반 트레이에 적합.'
+  },
+  {
+    id: 'sla_uv_resin',
+    masterLabel: 'SLA/DLP UV 광경화 레진 출력물',
+    platinumRisk: 'danger',
+    platinumNote: '[경화저해 고위험!] UV 레진 잔여 광개시제가 백금(부가형) 실리콘 접촉면을 끈적이게 만듭니다. 반드시 알코올 세척 -> 수중 50분 UV 후경화 -> 1~2주 탈가스 또는 축합형(주석) 실리콘으로 1차 복제 후 에폭시 마스터를 제작하세요.',
+    tinRisk: 'safe',
+    tinNote: '안전 통과 — 축합형(주석) 실리콘은 UV 레진 경화저해 영향을 받지 않습니다.'
+  },
+  {
+    id: 'sulfur_clay',
+    masterLabel: '유토 · 일반 점토 (유황 성분 주의)',
+    platinumRisk: 'danger',
+    platinumNote: '[경화저해 고위험!] 유황(Sulfur) 포함 유토는 백금 실리콘을 영구 미경화시킵니다. 무유황(Sulfur-Free) 유토 또는 주석(축합형) 실리콘을 사용하세요.',
+    tinRisk: 'safe',
+    tinNote: '안전 통과 — 유토 원형은 축합형(주석) 실리콘 사용이 안전합니다.'
+  },
+  {
+    id: 'acrylic_gypsum',
+    masterLabel: '아크릴 · 석고 · 에폭시 마스터',
+    platinumRisk: 'safe',
+    platinumNote: '최상 궁합 — 석고 원형은 실러(바니시)로 기공 밀봉 + 이형제 도포 후 백금 실리콘(Shore A 15~20) 주입 권장.',
+    tinRisk: 'safe',
+    tinNote: '안전 통과 — 석고 원형은 수분 완전 건조 및 기공 밀봉 필수.'
+  }
+];
+
 export const GLASS_LEADLINE_SPECS = [
   { mm: 2.0, label: '2.0mm (초미세 디테일)', minRadiusMm: 5, dualStrand: true, costPerM: 680, usage: '인물 눈·꽃잎·미니 키링·세밀 선캐처' },
   { mm: 3.0, label: '3.0mm (공방 표준)', minRadiusMm: 8, dualStrand: true, costPerM: 720, usage: '원데이클래스·도어벨·무드등 기본' },
@@ -75,7 +175,9 @@ export const GLASS_LIGHT_SOURCES = [
 
 // 제스모나이트 Pro 10대 아이템 프리셋 스펙
 export const JESMONITE_ITEMS = [
-  { id: 'oval_tray', name: '오벌 트레이 (클래식)', short: '오벌 트레이', w: 180, h: 95, depthMm: 16, wallMm: 9, baseThickMm: 7, waterWeightG: 118, partsType: 'none', shape: 'oval', desc: '테라조·마블 원데이클래스 베스트셀러' },
+  { id: 'oval_tray', name: '오벌 웨이비 트레이 (버터 마블)', short: '웨이비 오벌', w: 180, h: 108, depthMm: 16, wallMm: 9, baseThickMm: 7, waterWeightG: 124, partsType: 'decal', shape: 'oval', desc: '버터 마블 + 캘리 워터데칼 공방 시그니처' },
+  { id: 'tree_tray', name: '크리스마스 트리 트레이', short: '트리 트레이', w: 138, h: 165, depthMm: 22, wallMm: 9.5, baseThickMm: 7.5, waterWeightG: 138, partsType: 'none', shape: 'tree', desc: '민트 파스텔 테라조 · 골드 리프 베인 시그니처' },
+  { id: 'cat_tray', name: '고양이 귀 트레이 (키즈·감성)', short: '고양이 트레이', w: 135, h: 122, depthMm: 16, wallMm: 8.5, baseThickMm: 6.5, waterWeightG: 102, partsType: 'face_paint', shape: 'cat', desc: '미니멀 화이트 고양이 귀 실루엣 + 얼굴 페인팅' },
   { id: 'cloud_tray', name: '구름 트레이 (몽글)', short: '구름 트레이', w: 175, h: 115, depthMm: 18, wallMm: 9, baseThickMm: 7, waterWeightG: 132, partsType: 'none', shape: 'cloud', desc: '블랙 스톤 마블 · 파스텔 멀티컵 인기 몰드' },
   { id: 'flower_tray', name: '6잎 꽃 트레이', short: '꽃 트레이', w: 155, h: 155, depthMm: 18, wallMm: 9, baseThickMm: 7, waterWeightG: 145, partsType: 'none', shape: 'flower', desc: '공방 데이트 3~4색 파스텔 마블 트레이' },
   { id: 'heart_decal', name: '하트 데칼 · 키즈 트레이', short: '하트/키즈', w: 145, h: 135, depthMm: 16, wallMm: 8.5, baseThickMm: 6.5, waterWeightG: 108, partsType: 'decal', shape: 'heart', desc: '워터데칼·캐릭터 전사지 매립 키즈 클래스용' },
@@ -94,6 +196,7 @@ export const JESMONITE_TECHNIQUES = [
   { id: 'color_block', name: '2분할 투톤 컬러블록', desc: '1차 주입(15분 겔화) 후 2차 컬러 주입 경계 분리', sanding: false },
   { id: 'charcoal_swirl', name: '블랙 · 차콜 스톤 마블', desc: '차콜/블랙 피그먼트(2% 이내) + 화이트 드롭 마블', sanding: false },
   { id: 'solid_pastel', name: '솔리드 파스텔 + 페인팅', desc: '단색 바탕 탈형 후 아크릴 물감·데칼 마감', sanding: false },
+  { id: 'gold_vein', name: '골드 리프 마블 베인', desc: '파스텔 바탕 위 수작업 골드 리프/메탈릭 라인 포인트', sanding: false },
   { id: 'layered_dip', name: '그라데이션 레이어드', desc: '농도 단계별 순차 주입으로 부드러운 층감 표현', sanding: false }
 ];
 

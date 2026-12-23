@@ -1023,7 +1023,7 @@ function HaesungNextGenDashboard({
       )}
 
       {/* 상단 글로벌 통합 컨트롤 헤더 */}
-      <header className={`shrink-0 px-3 sm:px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${isDarkMode ? 'bg-[#111520] border-white/10' : 'bg-white border-slate-200'}`}>
+      <header className={`shrink-0 px-3 sm:px-5 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${isDarkMode ? 'bg-[#111520] border-white/10' : 'bg-white border-slate-200'}`}>
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -1117,7 +1117,7 @@ function HaesungNextGenDashboard({
       )}
 
       {/* 5대 기능 서브 탭 바 */}
-      <nav className={`shrink-0 px-3 sm:px-5 py-2 border-b flex items-center gap-1.5 overflow-x-auto hide-scrollbar ${isDarkMode ? 'bg-[#0F131C] border-white/10' : 'bg-white border-slate-200'}`}>
+      <nav className={`hidden md:flex shrink-0 px-3 sm:px-5 py-2 border-b items-center gap-1.5 overflow-x-auto hide-scrollbar ${isDarkMode ? 'bg-[#0F131C] border-white/10' : 'bg-white border-slate-200'}`}>
         {[
           { id: 'sunday', label: '주일 1-패스 · 출석·호출', icon: ClipboardCheck },
           { id: 'talent', label: '달란트 통장 · 시장 POS', icon: ShoppingBag },
@@ -1146,8 +1146,8 @@ function HaesungNextGenDashboard({
       </nav>
 
       {/* 메인 스크롤 콘텐츠 */}
-      <main className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
-        <div className="max-w-[1340px] mx-auto space-y-4 pb-16">
+      <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5">
+        <div className="max-w-[1340px] mx-auto space-y-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-16">
 
           {/* =============================================================== */}
           {/* TAB 1: 주일 1-패스 통합 + 출석 · 알레르기 · 본당 호출 · 하원 · 생일 · 장기결석 */}
@@ -2629,6 +2629,39 @@ function HaesungNextGenDashboard({
           </div>
         </div>
       )}
+      {/* 모바일 전용 하단 5탭 네비게이션 바 (PC 화면 무영향 · 출결/POS/송출/미션/행사 원탭 전환) */}
+      <nav className={`md:hidden shrink-0 border-t px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 z-40 backdrop-blur-lg ${isDarkMode ? 'bg-[#111520]/95 border-white/10' : 'bg-white/95 border-slate-200'}`}>
+        {[
+          { id: 'sunday', label: '출석·호출', icon: ClipboardCheck, badge: state.activeCalls?.length || 0 },
+          { id: 'talent', label: '달란트·POS', icon: ShoppingBag },
+          { id: 'stage', label: '송출리모컨', icon: Tv },
+          { id: 'mission', label: '미션·포토', icon: Heart, badge: (state.parentMissions || []).filter((m) => !m.approved).length },
+          { id: 'events', label: '행사·VBS', icon: Calendar }
+        ].map((tb) => {
+          const IconC = tb.icon;
+          const act = activeTab === tb.id;
+          return (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => setActiveTab(tb.id)}
+              className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-black cursor-pointer transition-colors ${
+                act
+                  ? 'bg-teal-600/15 text-teal-700 dark:text-emerald-300'
+                  : 'opacity-65'
+              }`}
+            >
+              <IconC className="w-[18px] h-[18px]" />
+              <span className="leading-tight whitespace-nowrap">{tb.label}</span>
+              {tb.badge > 0 && (
+                <span className="absolute top-1 right-2 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-mono font-black flex items-center justify-center">
+                  {tb.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }

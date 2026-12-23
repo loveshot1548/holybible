@@ -1,5 +1,5 @@
 // src/components/BlossomTopperStudioPro.js
-// 블라썸토퍼 아틀리에 Pro v15.0 — 능동형 UI · 모바일 최적화 · 글로벌 상용급 올인원 토퍼 스튜디오
+// 블라썸토퍼 아틀리에 Pro v28.0 — 실루엣 스튜디오 비즈니스급 벡터 커널 + 글로벌 상용급 올인원 토퍼 스튜디오
 // - 10대 토퍼 장르(케이크·용돈·쉐이커·여행·사진합성·마이크·머리끈/핀·꽃다발·스탠드·단체이름) & 5대 공법
 // - 실행취소(Undo/Redo) · 내 토퍼 도안 보관함 저장/불러오기 · 1클릭 수평정렬/스택정렬
 // - 모듈형 파츠 조합기 + 실루엣 SVG/DXF 양방향 호환 + 커스텀 색지/반짝이지 사진 업로드함
@@ -10,7 +10,12 @@ import {
   AlertTriangle,
   AlignCenterHorizontal,
   CheckCircle2,
+  Copy,
   FileCode2,
+  Grid,
+  MousePointer2,
+  PenTool,
+  Scissors,
   ImagePlus,
   Layers,
   Printer,
@@ -28,11 +33,26 @@ import {
 import {
   SILHOUETTE_CUT_PRESETS,
   TOPPER_GENRES,
-  TOPPER_METHODS
+  TOPPER_METHODS,
+  PAPER_SIZE_PRESETS
 } from './BlossomCraftSpecs';
-import { useThreeViewport, snapStep } from './BlossomThreeCore';
+import { useThreeViewport, snapStep, renderSdfSmoothWeldCanvas, extractSdfContourPolygons } from './BlossomThreeCore';
 import { buildTopper3DScene, renderTopperPrecision2DCad } from './BlossomCraft3DBuilders';
+import {
+  PHOTOREAL_TOPPER_PARTS,
+  getTopperPartThumbDataUrl,
+  TOPPER_COMMERCIAL_PRESETS
+} from './BlossomPhotorealAssets';
 import { vectorizePhotoToTopperLayers } from './BlossomProCreativeEngine';
+import { useCommercial, applyCommercialWatermarkToCanvas, buildSvgWatermarkGroup } from './BlossomCommercialCore';
+import {
+  slicePolygonByLine,
+  computeAutoNesting300Mat,
+  buildWeedingLinesForBounds,
+  buildCurvedTextLayout,
+  buildReplicateTransforms,
+  buildSilhouetteBusinessMatSvg
+} from './BlossomSilhouetteKernel';
 import {
   AdaptiveStudioFrame,
   safeStorage,
@@ -48,34 +68,17 @@ function uid(prefix = 'tp') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
-const BUILTIN_TOPPER_PARTS = [
-  { id: 'part_laurel', cat: '보태니컬', name: '월계수 잎', w: 56, h: 52, defaultPaper: 'paper_foil_champagne', defaultColor: '#B89B5E', path: 'M 28 48 C 12 40 6 24 12 8 C 18 14 20 22 18 30 C 14 24 10 22 8 24 C 12 34 18 42 28 48 Z M 28 48 C 44 40 50 24 44 8 C 38 14 36 22 38 30 C 42 24 46 22 48 24 C 44 34 38 42 28 48 Z' },
-  { id: 'part_tree', cat: '아이콘', name: '크리스마스 트리', w: 52, h: 60, defaultPaper: 'paper_mermaid_210', defaultColor: '#2F855A', path: 'M 26 2 L 42 22 L 34 22 L 46 40 L 36 40 L 50 56 L 2 56 L 16 40 L 6 40 L 18 22 L 10 22 Z' },
-  { id: 'part_crown', cat: '아이콘', name: '골드 왕관', w: 58, h: 36, defaultPaper: 'paper_foil_champagne', defaultColor: '#D4B475', path: 'M 4 32 L 8 10 L 20 20 L 29 4 L 38 20 L 50 10 L 54 32 Z' },
-  { id: 'part_grad_cap', cat: '아이콘', name: '졸업 학사모', w: 66, h: 40, defaultPaper: 'paper_mermaid_350', defaultColor: '#2B3A67', path: 'M 33 4 L 64 16 L 33 28 L 2 16 Z M 15 22 L 15 33 C 24 38 42 38 51 33 L 51 22 L 33 29 Z' },
-  { id: 'part_airplane', cat: '여행', name: '비행기', w: 62, h: 52, defaultPaper: 'paper_snow_white', defaultColor: '#3B82F6', path: 'M 58 6 L 36 22 L 10 18 L 4 24 L 26 32 L 18 44 L 10 42 L 6 46 L 18 50 L 24 58 L 28 54 L 26 46 L 38 38 L 46 58 L 52 52 L 48 28 Z' },
-  { id: 'part_heart', cat: '프레임', name: '볼륨 하트', w: 68, h: 62, defaultPaper: 'paper_mermaid_210', defaultColor: '#F472B6', path: 'M 34 58 C 12 44 2 30 2 18 C 2 8 10 2 20 2 C 27 2 32 6 34 11 C 36 6 41 2 48 2 C 58 2 66 8 66 18 C 66 30 56 44 34 58 Z' },
-  { id: 'part_ribbon_banner', cat: '리본', name: '리본 배너', w: 112, h: 32, defaultPaper: 'paper_foil_rose', defaultColor: '#E57A93', path: 'M 14 6 Q 56 0 98 6 L 110 4 L 102 18 L 110 30 L 94 26 Q 56 20 18 26 L 2 30 L 10 18 L 2 4 Z' },
-  { id: 'part_wreath', cat: '프레임', name: '원형 리스', w: 86, h: 86, defaultPaper: 'paper_mermaid_210', defaultColor: '#38A169', path: 'M 43 4 A 39 39 0 1 0 43.1 4 Z M 43 18 A 25 25 0 1 1 42.9 18 Z' },
-  { id: 'part_arch_frame', cat: '프레임', name: '웨딩 아치', w: 94, h: 110, defaultPaper: 'paper_stardream', defaultColor: '#EDE1D1', path: 'M 6 106 L 6 48 A 41 41 0 0 1 88 48 L 88 106 Z' },
-  { id: 'part_scallop_badge', cat: '프레임', name: '스캘럽 뱃지', w: 84, h: 84, defaultPaper: 'paper_mermaid_210', defaultColor: '#FDE68A', path: 'M 42 4 C 50 4 52 10 60 12 C 68 14 74 20 74 28 C 80 34 80 42 78 50 C 76 58 70 64 64 68 C 58 76 50 80 42 80 C 34 80 26 76 20 68 C 14 64 8 58 6 50 C 4 42 4 34 10 28 C 10 20 16 14 24 12 C 32 10 34 4 42 4 Z' },
-  { id: 'part_star', cat: '데코', name: '반짝 별', w: 28, h: 28, defaultPaper: 'paper_glitter_gold', defaultColor: '#F59E0B', path: 'M 14 1 L 18 10 L 27 11 L 20 17 L 22 27 L 14 22 L 6 27 L 8 17 L 1 11 L 10 10 Z' },
-  { id: 'part_sparkle', cat: '데코', name: '4각 스파클', w: 22, h: 22, defaultPaper: 'paper_foil_champagne', defaultColor: '#FBBF24', path: 'M 11 1 Q 12 10 21 11 Q 12 12 11 21 Q 10 12 1 11 Q 10 10 11 1 Z' },
-  { id: 'part_mini_heart', cat: '데코', name: '미니 하트(핀셋)', w: 16, h: 15, defaultPaper: 'paper_glitter_red', defaultColor: '#EF4444', path: 'M 8 14 C 3 10 1 7 1 4.5 C 1 2 3 1 5 1 C 6.5 1 7.5 2 8 3 C 8.5 2 9.5 1 11 1 C 13 1 15 2 15 4.5 C 15 7 13 10 8 14 Z' },
-  { id: 'part_cloud', cat: '데코', name: '뭉게 구름', w: 64, h: 36, defaultPaper: 'paper_snow_white', defaultColor: '#FFFFFF', path: 'M 16 32 L 50 32 C 57 32 62 27 62 21 C 62 15 57 11 51 11 C 49 5 43 2 36 2 C 28 2 22 7 20 13 C 12 13 4 17 4 23 C 4 28 9 32 16 32 Z' },
-  { id: 'part_flower', cat: '데코', name: '5잎 꽃', w: 32, h: 32, defaultPaper: 'paper_mermaid_210', defaultColor: '#F9A8D4', path: 'M 16 2 C 20 2 22 7 19 11 C 24 8 29 11 29 16 C 29 20 24 22 20 19 C 23 24 20 30 16 30 C 12 30 9 24 12 19 C 8 22 3 20 3 16 C 3 11 8 8 13 11 C 10 7 12 2 16 2 Z' },
-  { id: 'part_oval_frame', cat: '프레임', name: '오벌 메달리온', w: 88, h: 64, defaultPaper: 'paper_stardream', defaultColor: '#EDE1D1', path: 'M 44 4 A 40 28 0 1 0 44.1 4 Z M 44 14 A 30 18 0 1 1 43.9 14 Z' }
-];
+const BUILTIN_TOPPER_PARTS = PHOTOREAL_TOPPER_PARTS;
 
-function createBlankTopperDoc(genreId = 'cake') {
+function createBlankTopperDoc(genreId = 'cake', paperW = 210, paperH = 297) {
   const gMeta = TOPPER_GENRES.find((g) => g.id === genreId) || TOPPER_GENRES[0];
   return {
     id: uid('proj'),
     title: `새 ${gMeta.short} 토퍼 도안`,
     genre: genreId,
     method: genreId === 'shaker' ? 'shaker_3d' : genreId === 'photo' ? 'print_cut' : 'layered',
-    boardW: gMeta.w || 165,
-    boardH: gMeta.h || 135,
+    boardW: paperW || gMeta.w || 210,
+    boardH: paperH || gMeta.h || 297,
     baseColor: '#1B1A19',
     basePaperId: 'paper_black_350',
     baseOffsetMm: 4.5,
@@ -94,15 +97,65 @@ function createBlankTopperDoc(genreId = 'cake') {
   };
 }
 
+function getPolyBounds(nodes = []) {
+  if (!nodes || nodes.length === 0) return { x: 0, y: 0, w: 30, h: 30 };
+  const xs = nodes.map((n) => Number(n.x) || 0);
+  const ys = nodes.map((n) => Number(n.y) || 0);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  return {
+    x: Number(minX.toFixed(1)),
+    y: Number(minY.toFixed(1)),
+    w: Number(Math.max(8, Math.max(...xs) - minX).toFixed(1)),
+    h: Number(Math.max(8, Math.max(...ys) - minY).toFixed(1))
+  };
+}
+
 function getPartBounds(p) {
+  if (p.kind === 'poly' && p.nodes?.length >= 3) {
+    return getPolyBounds(p.nodes);
+  }
   if (p.kind === 'text') {
     const str = String(p.text || '문구');
     const fs = Number(p.fontSize) || 18;
-    const estW = Math.max(24, str.length * fs * 0.88);
-    const estH = fs * 1.25;
+    const sp = Number(p.letterSpacing) || 0;
+    const estW = Math.max(24, str.length * (fs * 0.88 + sp));
+    const curveLift = Math.abs(Number(p.curveDeg) || 0) >= 8 ? fs * 0.35 : 0;
+    const estH = fs * 1.25 + curveLift;
     return { x: p.x - estW / 2, y: p.y - estH * 0.78, w: estW, h: estH };
   }
   return { x: Number(p.x) || 0, y: Number(p.y) || 0, w: Number(p.w) || 40, h: Number(p.h) || 40 };
+}
+
+function partToPolygonNodes(p) {
+  if (p.kind === 'poly' && p.nodes?.length >= 3) {
+    return p.nodes.map((n) => ({ x: Number(n.x), y: Number(n.y) }));
+  }
+  const b = getPartBounds(p);
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  const rad = ((Number(p.rot) || 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const raw = [
+    { x: b.x, y: b.y },
+    { x: b.x + b.w * 0.5, y: b.y },
+    { x: b.x + b.w, y: b.y },
+    { x: b.x + b.w, y: b.y + b.h * 0.5 },
+    { x: b.x + b.w, y: b.y + b.h },
+    { x: b.x + b.w * 0.5, y: b.y + b.h },
+    { x: b.x, y: b.y + b.h },
+    { x: b.x, y: b.y + b.h * 0.5 }
+  ];
+  if (!rad) return raw;
+  return raw.map((pt) => {
+    const dx = pt.x - cx;
+    const dy = pt.y - cy;
+    return {
+      x: Number((cx + dx * cos - dy * sin).toFixed(2)),
+      y: Number((cy + dx * sin + dy * cos).toFixed(2))
+    };
+  });
 }
 
 function generateMoneyHoles(doc) {
@@ -122,8 +175,111 @@ function generateMoneyHoles(doc) {
   return holes;
 }
 
+
+// 진짜 통합 용접(Weld) 외곽선 벡터 폴리곤 추출기 (겹친 사각형 대신 실루엣 카메오 단일 커팅선 생성!)
+function computeTrueWeldedBasePolygons(doc) {
+  if (!doc || !doc.parts || doc.parts.length === 0 || typeof document === 'undefined') return [];
+  const scale = 2.5;
+  const pad = Math.max(2, Number(doc.baseOffsetMm) || 4.5);
+  const offX = pad * scale + 16;
+  const offY = pad * scale + 16;
+  const cw = Math.ceil(doc.boardW * scale + offX * 2);
+  const ch = Math.ceil(doc.boardH * scale + offY * 2);
+  const src = document.createElement('canvas');
+  src.width = cw;
+  src.height = ch;
+  const sctx = src.getContext('2d');
+  sctx.save();
+  sctx.translate(offX, offY);
+  doc.parts.forEach((p) => {
+    sctx.save();
+    if (p.kind === 'text') {
+      const fs = (Number(p.fontSize) || 18) * scale;
+      sctx.font = `900 ${fs}px "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+      sctx.textAlign = 'center';
+      sctx.textBaseline = 'middle';
+      sctx.fillStyle = '#000000';
+      sctx.strokeStyle = '#000000';
+      sctx.lineWidth = Math.max(2, scale * 1.4);
+      sctx.lineJoin = 'round';
+      const curveDeg = Number(p.curveDeg) || 0;
+      const letterSp = Number(p.letterSpacing) || 0;
+      if (Math.abs(curveDeg) >= 4 || Math.abs(letterSp) >= 0.2) {
+        const glyphs = buildCurvedTextLayout(p.text || '', p.x, p.y - (Number(p.fontSize) || 18) * 0.22, curveDeg, Number(p.fontSize) || 18, letterSp);
+        glyphs.forEach((g) => {
+          sctx.save();
+          sctx.translate(g.x * scale, g.y * scale);
+          sctx.rotate((((p.rot || 0) + g.rotDeg) * Math.PI) / 180);
+          sctx.strokeText(g.ch, 0, 0);
+          sctx.fillText(g.ch, 0, 0);
+          sctx.restore();
+        });
+      } else {
+        const tx = p.x * scale;
+        const ty = (p.y - (Number(p.fontSize) || 18) * 0.22) * scale;
+        sctx.translate(tx, ty);
+        if (p.rot) sctx.rotate((p.rot * Math.PI) / 180);
+        sctx.strokeText(p.text || '', 0, 0);
+        sctx.fillText(p.text || '', 0, 0);
+      }
+    } else if (p.kind === 'poly' && p.nodes?.length >= 3) {
+      sctx.beginPath();
+      p.nodes.forEach((pt, idx) => {
+        if (idx === 0) sctx.moveTo(pt.x * scale, pt.y * scale);
+        else sctx.lineTo(pt.x * scale, pt.y * scale);
+      });
+      sctx.closePath();
+      sctx.fillStyle = '#000000';
+      sctx.fill();
+    } else if (p.kind === 'shape' && p.path) {
+      const x = p.x * scale, y = p.y * scale, w = p.w * scale, h = p.h * scale;
+      sctx.translate(x + w / 2, y + h / 2);
+      if (p.rot) sctx.rotate((p.rot * Math.PI) / 180);
+      sctx.translate(-w / 2, -h / 2);
+      sctx.scale(w / 60, h / 60);
+      sctx.fillStyle = '#000000';
+      sctx.fill(new Path2D(p.path));
+    } else {
+      const b = getPartBounds(p);
+      sctx.fillStyle = '#000000';
+      sctx.beginPath();
+      sctx.roundRect(b.x * scale, b.y * scale, b.w * scale, b.h * scale, 6);
+      sctx.fill();
+    }
+    sctx.restore();
+  });
+  sctx.restore();
+  const sdfC = renderSdfSmoothWeldCanvas(src, Math.max(4, pad * scale), '#000000', false);
+  return extractSdfContourPolygons(sdfC, doc.boardW, doc.boardH, offX, offY, scale);
+}
+
+// 단체 이름 30종 일괄 300×300mm 실루엣 카메오 매트 SVG 생성기
+function buildBatchNamesMatSvg(doc, names) {
+  const list = (names || []).slice(0, 30);
+  const cols = 3;
+  const cellW = 94;
+  const cellH = 34;
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const rows = [];
+  list.forEach((nm, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const cx = 10 + col * cellW + cellW / 2;
+    const cy = 10 + row * cellH + cellH / 2;
+    rows.push(`  <g id="batch_${idx + 1}_${esc(nm)}">`);
+    rows.push(`    <rect x="${(cx - 42).toFixed(1)}" y="${(cy - 13).toFixed(1)}" width="84" height="26" rx="10" fill="none" stroke="#DC2626" stroke-width="0.4" />`);
+    rows.push(`    <text x="${cx.toFixed(1)}" y="${(cy + 4).toFixed(1)}" text-anchor="middle" font-size="14" font-weight="900" font-family="'Pretendard', sans-serif" fill="#18181B" stroke="#2563EB" stroke-width="0.25">${esc(nm)}</text>`);
+    rows.push(`  </g>`);
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="300mm" viewBox="0 0 300 300">
+  <rect x="0" y="0" width="300" height="300" fill="none" stroke="#CBD5E1" stroke-width="0.4" />
+${rows.join('\n')}
+</svg>`;
+}
+
 function buildTopperExportSvg(doc, papersMap, options = {}) {
-  const { mirrorForBackCut = false, cutLinesOnly = false, activeSheetPaperId = null } = options;
+  const { mirrorForBackCut = false, cutLinesOnly = false, activeSheetPaperId = null, commercialState = null, showWeedingLines = false, regMarksOn = false } = options;
   const bw = doc.boardW;
   const bh = doc.boardH;
   const visibleParts = activeSheetPaperId ? doc.parts.filter((p) => p.paperId === activeSheetPaperId) : doc.parts;
@@ -132,11 +288,19 @@ function buildTopperExportSvg(doc, papersMap, options = {}) {
 
   if (!activeSheetPaperId || activeSheetPaperId === doc.basePaperId) {
     layersXml += `  <g id="01_BASE_${esc(doc.basePaperId)}" stroke="#C84B31" stroke-width="${cutLinesOnly ? 0.35 : 0.6}" fill="${cutLinesOnly ? 'none' : doc.baseColor}">\n`;
-    doc.parts.forEach((p) => {
-      const b = getPartBounds(p);
-      const pad = doc.baseOffsetMm || 4.5;
-      layersXml += `    <rect x="${(b.x - pad).toFixed(2)}" y="${(b.y - pad).toFixed(2)}" width="${(b.w + pad * 2).toFixed(2)}" height="${(b.h + pad * 2).toFixed(2)}" rx="${(pad * 1.4).toFixed(2)}" />\n`;
-    });
+    const weldedLoops = computeTrueWeldedBasePolygons(doc);
+    if (weldedLoops.length > 0) {
+      weldedLoops.forEach((loop, li) => {
+        const dStr = loop.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ') + ' Z';
+        layersXml += `    <path id="welded_base_${li + 1}" d="${dStr}" />\n`;
+      });
+    } else {
+      doc.parts.forEach((p) => {
+        const b = getPartBounds(p);
+        const pad = doc.baseOffsetMm || 4.5;
+        layersXml += `    <rect x="${(b.x - pad).toFixed(2)}" y="${(b.y - pad).toFixed(2)}" width="${(b.w + pad * 2).toFixed(2)}" height="${(b.h + pad * 2).toFixed(2)}" rx="${(pad * 1.4).toFixed(2)}" />\n`;
+      });
+    }
     if (doc.genre === 'money') {
       generateMoneyHoles(doc).forEach((h, idx) => {
         layersXml += `    <circle id="money_hole_${idx + 1}" cx="${h.cx}" cy="${h.cy}" r="${h.r}" fill="#FFFFFF" stroke="#7C3AED" stroke-width="0.35" />\n`;
@@ -163,7 +327,21 @@ function buildTopperExportSvg(doc, papersMap, options = {}) {
       const fill = cutLinesOnly ? 'none' : (p.color || pSpec.color || '#FFFFFF');
       const stroke = cutLinesOnly ? '#2563EB' : '#111111';
       if (p.kind === 'text') {
-        layersXml += `    <text x="${p.x}" y="${p.y}" text-anchor="middle" font-size="${p.fontSize}" font-weight="${p.fontWeight || 900}" font-family="'Jua', 'Pretendard', sans-serif" fill="${fill}" stroke="${stroke}" stroke-width="${cutLinesOnly ? 0.3 : 0.25}">${esc(p.text)}</text>\n`;
+        const curveDeg = Number(p.curveDeg) || 0;
+        const letterSp = Number(p.letterSpacing) || 0;
+        if (Math.abs(curveDeg) >= 4 || Math.abs(letterSp) >= 0.2) {
+          const glyphs = buildCurvedTextLayout(p.text || '', p.x, p.y, curveDeg, Number(p.fontSize) || 18, letterSp);
+          layersXml += `    <g id="curved_${esc(p.id)}">\n`;
+          glyphs.forEach((g) => {
+            layersXml += `      <text transform="translate(${g.x} ${g.y}) rotate(${((p.rot || 0) + g.rotDeg).toFixed(1)})" text-anchor="middle" font-size="${p.fontSize}" font-weight="${p.fontWeight || 900}" font-family="'Jua', 'Pretendard', sans-serif" fill="${fill}" stroke="${stroke}" stroke-width="${cutLinesOnly ? 0.3 : 0.25}">${esc(g.ch)}</text>\n`;
+          });
+          layersXml += `    </g>\n`;
+        } else {
+          layersXml += `    <text x="${p.x}" y="${p.y}" text-anchor="middle" font-size="${p.fontSize}" font-weight="${p.fontWeight || 900}" font-family="'Jua', 'Pretendard', sans-serif" fill="${fill}" stroke="${stroke}" stroke-width="${cutLinesOnly ? 0.3 : 0.25}">${esc(p.text)}</text>\n`;
+        }
+      } else if (p.kind === 'poly' && p.nodes?.length >= 3) {
+        const dStr = p.nodes.map((pt, ni) => `${ni === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ') + ' Z';
+        layersXml += `    <path d="${dStr}" fill="${fill}" stroke="${stroke}" stroke-width="${cutLinesOnly ? 0.35 : 0.4}" />\n`;
       } else if (p.kind === 'shape' && p.path) {
         const sx = (p.w / 60).toFixed(3);
         const sy = (p.h / 60).toFixed(3);
@@ -173,7 +351,19 @@ function buildTopperExportSvg(doc, papersMap, options = {}) {
     layersXml += `  </g>\n`;
   });
 
-  if (doc.method === 'print_cut' || doc.genre === 'photo') {
+  if (showWeedingLines && visibleParts.length > 0) {
+    const wd = buildWeedingLinesForBounds(visibleParts.map((p) => getPartBounds(p)), 3);
+    if (wd.box) {
+      layersXml += `  <g id="WEEDING_LINES" stroke="#16A34A" stroke-width="0.25" stroke-dasharray="2 1.5" fill="none">\n`;
+      layersXml += `    <rect x="${wd.box.x}" y="${wd.box.y}" width="${wd.box.w}" height="${wd.box.h}" />\n`;
+      wd.lines.forEach((l) => {
+        layersXml += `    <line x1="${l.x1}" y1="${l.y1}" x2="${l.x2}" y2="${l.y2}" />\n`;
+      });
+      layersXml += `  </g>\n`;
+    }
+  }
+
+  if (regMarksOn || doc.method === 'print_cut' || doc.genre === 'photo') {
     layersXml += `  <g id="REGISTRATION_MARKS" fill="#000000" stroke="#000000" stroke-width="0.6">\n`;
     layersXml += `    <rect x="6" y="6" width="5" height="5" />\n`;
     layersXml += `    <path d="M ${bw - 16} 6 L ${bw - 6} 6 L ${bw - 6} 16" fill="none" />\n`;
@@ -183,7 +373,8 @@ function buildTopperExportSvg(doc, papersMap, options = {}) {
 
   const transformOpen = mirrorForBackCut ? `<g transform="translate(${bw} 0) scale(-1 1)">\n` : '';
   const transformClose = mirrorForBackCut ? `</g>\n` : '';
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bw}mm" height="${bh}mm" viewBox="0 0 ${bw} ${bh}">\n${transformOpen}${layersXml}${transformClose}</svg>`;
+  const wmXml = buildSvgWatermarkGroup(bw, bh, commercialState);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bw}mm" height="${bh}mm" viewBox="0 0 ${bw} ${bh}">\n${transformOpen}${layersXml}${transformClose}${wmXml}</svg>`;
 }
 
 function buildTopperSilhouetteDxf(doc, papersMap) {
@@ -206,20 +397,41 @@ function buildTopperSilhouetteDxf(doc, papersMap) {
     lines.push('0', 'CIRCLE', '8', layer, '62', String(colorIdx), '10', cx.toFixed(3), '20', (bh - cy).toFixed(3), '40', r.toFixed(3));
   };
 
-  const pad = doc.baseOffsetMm || 4.5;
-  doc.parts.forEach((p) => {
-    const b = getPartBounds(p);
-    addPolyRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2, '01_BASE_CUT', 1);
-  });
+  const weldedLoops = computeTrueWeldedBasePolygons(doc);
+  if (weldedLoops.length > 0) {
+    weldedLoops.forEach((loop) => {
+      lines.push('0', 'POLYLINE', '8', '01_BASE_WELDED_CUT', '62', '1', '66', '1', '70', '1');
+      loop.forEach((pt) => {
+        lines.push('0', 'VERTEX', '8', '01_BASE_WELDED_CUT', '10', pt.x.toFixed(3), '20', (bh - pt.y).toFixed(3));
+      });
+      lines.push('0', 'SEQEND');
+    });
+  } else {
+    const pad = doc.baseOffsetMm || 4.5;
+    doc.parts.forEach((p) => {
+      const b = getPartBounds(p);
+      addPolyRect(b.x - pad, b.y - pad, b.w + pad * 2, b.h + pad * 2, '01_BASE_CUT', 1);
+    });
+  }
   if (doc.genre === 'money') {
     generateMoneyHoles(doc).forEach((h) => addCircle(h.cx, h.cy, h.r, '02_MONEY_HOLES', 6));
   }
   const paperIds = Array.from(new Set(doc.parts.map((p) => p.paperId)));
   doc.parts.forEach((p) => {
-    const b = getPartBounds(p);
     const pIdx = paperIds.indexOf(p.paperId);
     const pName = (papersMap[p.paperId]?.name || p.paperId).replace(/[^a-zA-Z0-9_]/g, '').slice(0, 14) || `SHEET_${pIdx + 1}`;
-    addPolyRect(b.x, b.y, b.w, b.h, `S${pIdx + 1}_${pName}`, ((pIdx % 5) + 2));
+    const layer = `S${pIdx + 1}_${pName}`;
+    const colIdx = ((pIdx % 5) + 2);
+    if (p.kind === 'poly' && p.nodes?.length >= 3) {
+      lines.push('0', 'POLYLINE', '8', layer, '62', String(colIdx), '66', '1', '70', '1');
+      p.nodes.forEach((pt) => {
+        lines.push('0', 'VERTEX', '8', layer, '10', Number(pt.x).toFixed(3), '20', (bh - Number(pt.y)).toFixed(3));
+      });
+      lines.push('0', 'SEQEND');
+    } else {
+      const b = getPartBounds(p);
+      addPolyRect(b.x, b.y, b.w, b.h, layer, colIdx);
+    }
   });
 
   lines.push('0', 'ENDSEC', '0', 'EOF');
@@ -228,6 +440,7 @@ function buildTopperSilhouetteDxf(doc, papersMap) {
 
 export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoDataUrl = '' }) {
   const { containerRef, mode } = useAdaptiveStudioLayout();
+  const commercial = useCommercial();
   const [doc, setDoc] = useState(() => createBlankTopperDoc('cake'));
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
@@ -246,6 +459,12 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   const [showContextBg, setShowContextBg] = useState(true);
   const [mirrorBackCut, setMirrorBackCut] = useState(true);
   const [partCatFilter, setPartCatFilter] = useState('전체');
+  const [cadTool, setCadTool] = useState('select'); // 'select' | 'knife' | 'sketch'
+  const [knifeDraft, setKnifeDraft] = useState(null);
+  const [sketchDraft, setSketchDraft] = useState([]);
+  const [showWeedingLines, setShowWeedingLines] = useState(false);
+  const [regMarksOn, setRegMarksOn] = useState(false);
+  const [nestGapMm, setNestGapMm] = useState(4);
 
   const [customPapers, setCustomPapers] = useState(() => safeStorage.load(CUSTOM_PAPER_STORAGE_KEY, []));
   const [newPaperName, setNewPaperName] = useState('');
@@ -412,8 +631,14 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     if (Math.abs(cogOffsetMm) > 14 && doc.stickType !== 'none') {
       warnings.push({ level: 'warn', text: `무게중심이 ${cogOffsetMm > 0 ? '오른쪽' : '왼쪽'}으로 ${Math.abs(cogOffsetMm)}mm 치우침 — 아크릴 2개 지지 권장` });
     }
-    if (doc.genre === 'money' && doc.moneyHoleCount >= 7 && doc.boardW < 190) {
-      warnings.push({ level: 'warn', text: `용돈 ${doc.moneyHoleCount}홀 기준 가로폭이 좁아 지폐 간섭 위험 (200mm 이상 권장)` });
+    if (doc.genre === 'money') {
+      const mh = generateMoneyHoles(doc);
+      if (mh.length >= 2) {
+        const pitchMm = Number(Math.hypot(mh[1].cx - mh[0].cx, mh[1].cy - mh[0].cy).toFixed(1));
+        if (pitchMm < 22) {
+          warnings.push({ level: 'warn', text: `5만원권(154×68mm) 지폐 말기 홀 간격(${pitchMm}mm)이 좁아 지폐끼리 겹칩니다 (최소 24mm 이상 권장)` });
+        }
+      }
     }
 
     const paperCost = gundamSheets.reduce((acc, g) => acc + Math.round((g.paper?.costPerSheet || 500) * 0.45), 0);
@@ -430,6 +655,81 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       .filter(Boolean)
       .slice(0, 30);
   }, [doc.batchNamesText]);
+
+  // 실루엣 비즈니스 300×300mm 자동 네스팅 (Bin-Packing) 실시간 연산
+  const autoNestingResult = useMemo(() => {
+    const nestParts = (doc.parts || []).map((p) => {
+      const b = getPartBounds(p);
+      return {
+        id: p.id,
+        name: p.name || p.text || '파츠',
+        text: p.text || '',
+        w: Math.max(8, Math.round(b.w)),
+        h: Math.max(8, Math.round(b.h)),
+        color: p.color || papersMap[p.paperId]?.color || '#F4C2C2',
+        paperId: p.paperId
+      };
+    });
+    return computeAutoNesting300Mat(nestParts, 300, 300, nestGapMm, 8);
+  }, [doc.parts, papersMap, nestGapMm]);
+
+  const handleDownloadNestedMatSvg = () => {
+    if (!doc.parts.length) return notify('먼저 캔버스에 토퍼 파츠나 문구를 배치해 주세요.');
+    const svgXml = buildSilhouetteBusinessMatSvg(autoNestingResult, {
+      title: `${doc.title}_300Mat`,
+      weedingOn: showWeedingLines,
+      regMarksOn: regMarksOn || doc.method === 'print_cut' || doc.genre === 'photo',
+      commercialState: commercial
+    });
+    triggerFileDownload(svgXml, `${doc.title.replace(/\s+/g, '_')}_300x300_AutoNest.svg`, 'image/svg+xml');
+    notify(`300×300mm 자동 네스팅 매트 SVG 저장 완료 (충진율 ${autoNestingResult.fillPct}% · 절약 ${autoNestingResult.savedHeightMm}mm)`);
+  };
+
+  // 실루엣 Replicate 복제 패턴 (가로3 / 2×2 / 좌우대칭 / 방사형6)
+  const handleReplicateSelected = (repMode) => {
+    if (!selectedPart) return notify('복제할 파츠를 먼저 선택해 주세요.');
+    const b = getPartBounds(selectedPart);
+    const transforms = buildReplicateTransforms(b, repMode, doc.boardW, doc.boardH);
+    if (!transforms.length) return;
+    const clones = transforms.map((tr, idx) => {
+      const dx = tr.absX != null ? tr.absX - b.x : (tr.dx || 0);
+      const dy = tr.absY != null ? tr.absY - b.y : (tr.dy || 0);
+      const nextRot = ((Number(selectedPart.rot) || 0) + (tr.rot || 0)) % 360;
+      if (selectedPart.kind === 'poly' && selectedPart.nodes?.length >= 3) {
+        const cx = b.x + b.w / 2;
+        const nextNodes = selectedPart.nodes.map((pt) => {
+          const sx = tr.flipX ? (cx - (pt.x - cx)) : pt.x;
+          return {
+            x: Number((sx + dx).toFixed(1)),
+            y: Number((pt.y + dy).toFixed(1))
+          };
+        });
+        const nb = getPolyBounds(nextNodes);
+        return {
+          ...selectedPart,
+          id: uid('rep'),
+          name: `${selectedPart.name || '도형'} 복제${idx + 1}`,
+          nodes: nextNodes,
+          x: nb.x,
+          y: nb.y,
+          w: nb.w,
+          h: nb.h,
+          rot: nextRot
+        };
+      }
+      return {
+        ...selectedPart,
+        id: uid('rep'),
+        name: `${selectedPart.name || selectedPart.text || '파츠'} 복제${idx + 1}`,
+        x: snapStep((Number(selectedPart.x) || 0) + dx, 0.5),
+        y: snapStep((Number(selectedPart.y) || 0) + dy, 0.5),
+        rot: tr.flipX ? -nextRot : nextRot
+      };
+    });
+    commitDoc((prev) => ({ ...prev, parts: [...prev.parts, ...clones] }), true);
+    const labelMap = { row3: '가로 3개', grid2x2: '2×2 격자', mirror_right: '좌우대칭', radial6: '방사형 6개' };
+    notify(`실루엣 Replicate [${labelMap[repMode] || repMode}] +${clones.length}개 복제 완료!`);
+  };
 
   const handleSelectGenre = (genreId) => {
     const preset = createBlankTopperDoc(genreId);
@@ -448,6 +748,15 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
 
   const handleCenterAlignSelected = () => {
     if (!selectedPart) return;
+    if (selectedPart.kind === 'poly' && selectedPart.nodes?.length >= 3) {
+      const b = getPolyBounds(selectedPart.nodes);
+      const targetX = Math.round((doc.boardW - b.w) / 2);
+      const dx = targetX - b.x;
+      const movedNodes = selectedPart.nodes.map((pt) => ({ x: Number((pt.x + dx).toFixed(1)), y: pt.y }));
+      updateSelectedPart({ nodes: movedNodes, x: targetX }, true);
+      notify('선택 폴리곤 파츠를 수평 정중앙에 맞췄습니다.');
+      return;
+    }
     const cx = selectedPart.kind === 'text' ? Math.round(doc.boardW / 2) : Math.round((doc.boardW - selectedPart.w) / 2);
     updateSelectedPart({ x: cx }, true);
     notify('선택 파츠를 수평 정중앙에 맞췄습니다.');
@@ -468,11 +777,12 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       paperId: bp.defaultPaper || 'paper_mermaid_210',
       color: bp.defaultColor || '#F472B6',
       path: bp.path,
+      subLayers: bp.subLayers || null,
       applyMode: bp.w <= 22 ? 'tweezer' : 'manual'
     };
     commitDoc((prev) => ({ ...prev, parts: [...prev.parts, np] }), true);
     setSelectedPartId(np.id);
-    notify(`파츠 [${bp.name}] 추가됨`);
+    notify(`다층 파츠 [${bp.name}] 추가됨`);
   };
 
   const handleAddTextPart = () => {
@@ -702,6 +1012,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         ctx.fillText(`${g.sheetCode}. ${g.paper.name.slice(0, 8)}`, sx + 34, 1061);
       });
 
+      applyCommercialWatermarkToCanvas(ctx, 1200, 1200, commercial, true);
       const a = document.createElement('a');
       a.href = c.toDataURL('image/png');
       a.download = `${doc.title.replace(/\s+/g, '_')}_고객시안_워터마크.png`;
@@ -785,15 +1096,34 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       paperId: bp.defaultPaper || 'paper_mermaid_210',
       color: bp.defaultColor || '#F472B6',
       path: bp.path,
+      subLayers: bp.subLayers || null,
       applyMode: bp.w <= 22 ? 'tweezer' : 'manual'
     };
     commitDoc((prev) => ({ ...prev, parts: [...prev.parts, np] }), true);
     setSelectedPartId(np.id);
-    notify(`파츠 [${bp.name}] 드롭 배치 완료`);
+    notify(`다층 파츠 [${bp.name}] 드롭 배치 완료`);
   };
 
   const handleCanvasPointerDown = (e) => {
     const { bx, by } = getCanvasBoardCoords(e);
+
+    // 1) 나이프(Knife) 2분할 도구: 드래그 절단선 시작
+    if (cadTool === 'knife') {
+      const p1 = { x: snapStep(bx, 0.5), y: snapStep(by, 0.5) };
+      setKnifeDraft({ x1: p1.x, y1: p1.y, x2: p1.x, y2: p1.y });
+      draggingRef.current = { mode: 'knife', startBx: p1.x, startBy: p1.y };
+      return;
+    }
+
+    // 2) 자유 스케치(Freehand Poly) 도구: 다각형 파츠 드로잉 시작
+    if (cadTool === 'sketch') {
+      const pt = { x: snapStep(bx, 0.5), y: snapStep(by, 0.5) };
+      setSketchDraft([pt]);
+      draggingRef.current = { mode: 'sketch', lastX: pt.x, lastY: pt.y };
+      return;
+    }
+
+    // 3) 선택/이동/리사이즈 도구
     if (selectedPart) {
       const sb = getPartBounds(selectedPart);
       if (Math.hypot(bx - (sb.x + sb.w), by - (sb.y + sb.h)) <= 8) {
@@ -804,9 +1134,12 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
           kind: selectedPart.kind,
           startBx: bx,
           startBy: by,
-          origW: selectedPart.w || 40,
-          origH: selectedPart.h || 40,
-          origFs: selectedPart.fontSize || 18
+          origX: sb.x,
+          origY: sb.y,
+          origW: sb.w || 40,
+          origH: sb.h || 40,
+          origFs: selectedPart.fontSize || 18,
+          origNodes: selectedPart.nodes ? selectedPart.nodes.map((n) => ({ ...n })) : null
         };
         return;
       }
@@ -817,7 +1150,15 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       if (bx >= b.x - 6 && bx <= b.x + b.w + 6 && by >= b.y - 6 && by <= b.y + b.h + 6) {
         setSelectedPartId(p.id);
         setUndoStack((u) => [doc, ...u.slice(0, 24)]);
-        draggingRef.current = { mode: 'move', partId: p.id, startBx: bx, startBy: by, origX: p.x, origY: p.y };
+        draggingRef.current = {
+          mode: 'move',
+          partId: p.id,
+          startBx: bx,
+          startBy: by,
+          origX: p.x,
+          origY: p.y,
+          origNodes: p.nodes ? p.nodes.map((n) => ({ ...n })) : null
+        };
         return;
       }
     }
@@ -833,6 +1174,23 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     if (!draggingRef.current) return;
     const { bx, by } = getCanvasBoardCoords(e);
     const d = draggingRef.current;
+
+    if (d.mode === 'knife') {
+      setKnifeDraft({ x1: d.startBx, y1: d.startBy, x2: snapStep(bx, 0.5), y2: snapStep(by, 0.5) });
+      return;
+    }
+
+    if (d.mode === 'sketch') {
+      const sx = snapStep(bx, 0.5);
+      const sy = snapStep(by, 0.5);
+      if (Math.hypot(sx - d.lastX, sy - d.lastY) >= 2.5) {
+        d.lastX = sx;
+        d.lastY = sy;
+        setSketchDraft((prev) => [...prev, { x: sx, y: sy }]);
+      }
+      return;
+    }
+
     if (d.mode === 'resize') {
       const delta = Math.max(bx - d.startBx, by - d.startBy);
       setDoc((prev) => ({
@@ -842,19 +1200,154 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
           if (p.kind === 'text') return { ...p, fontSize: Math.max(8, Math.min(64, Math.round(d.origFs + delta * 0.45))) };
           const nw = Math.max(12, Math.min(180, Math.round(d.origW + delta)));
           const nh = Math.max(12, Math.round(nw * (d.origH / Math.max(1, d.origW))));
+          if (p.kind === 'poly' && d.origNodes) {
+            const sx = nw / Math.max(1, d.origW);
+            const sy = nh / Math.max(1, d.origH);
+            const scaledNodes = d.origNodes.map((n) => ({
+              x: Number((d.origX + (n.x - d.origX) * sx).toFixed(1)),
+              y: Number((d.origY + (n.y - d.origY) * sy).toFixed(1))
+            }));
+            const nb = getPolyBounds(scaledNodes);
+            return { ...p, nodes: scaledNodes, x: nb.x, y: nb.y, w: nb.w, h: nb.h };
+          }
           return { ...p, w: nw, h: nh };
         })
       }));
       return;
     }
+    const dx = snapStep(bx - d.startBx, 0.5);
+    const dy = snapStep(by - d.startBy, 0.5);
     setDoc((prev) => ({
       ...prev,
-      parts: prev.parts.map((p) => (p.id === d.partId ? { ...p, x: snapStep(d.origX + (bx - d.startBx), 0.5), y: snapStep(d.origY + (by - d.startBy), 0.5) } : p))
+      parts: prev.parts.map((p) => {
+        if (p.id !== d.partId) return p;
+        if (p.kind === 'poly' && d.origNodes) {
+          const movedNodes = d.origNodes.map((n) => ({
+            x: Number((n.x + dx).toFixed(1)),
+            y: Number((n.y + dy).toFixed(1))
+          }));
+          const nb = getPolyBounds(movedNodes);
+          return { ...p, nodes: movedNodes, x: nb.x, y: nb.y, w: nb.w, h: nb.h };
+        }
+        return { ...p, x: snapStep(d.origX + dx, 0.5), y: snapStep(d.origY + dy, 0.5) };
+      })
     }));
   };
 
   const handleSvgPointerUp = () => {
+    const d = draggingRef.current;
     draggingRef.current = null;
+    if (!d) return;
+
+    // 나이프 2분할 최종 절단 실행 (Sutherland-Hodgman)
+    if (d.mode === 'knife' && knifeDraft) {
+      const p1 = { x: knifeDraft.x1, y: knifeDraft.y1 };
+      const p2 = { x: knifeDraft.x2, y: knifeDraft.y2 };
+      setKnifeDraft(null);
+      const cutLen = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      if (cutLen < 6) return;
+
+      const nx = -(p2.y - p1.y) / cutLen;
+      const ny = (p2.x - p1.x) / cutLen;
+      let splitCount = 0;
+      let firstNewId = null;
+
+      const targetIds = selectedPart ? [selectedPart.id] : doc.parts.map((p) => p.id);
+      const nextParts = [];
+      doc.parts.forEach((p) => {
+        if (!targetIds.includes(p.id)) {
+          nextParts.push(p);
+          return;
+        }
+        const nodes = partToPolygonNodes(p);
+        const sliced = slicePolygonByLine(nodes, p1, p2);
+        if (sliced && sliced[0].length >= 3 && sliced[1].length >= 3) {
+          splitCount += 1;
+          const nudge = 1.2;
+          const nodesA = sliced[0].map((pt) => ({ x: Number((pt.x + nx * nudge).toFixed(1)), y: Number((pt.y + ny * nudge).toFixed(1)) }));
+          const nodesB = sliced[1].map((pt) => ({ x: Number((pt.x - nx * nudge).toFixed(1)), y: Number((pt.y - ny * nudge).toFixed(1)) }));
+          const bA = getPolyBounds(nodesA);
+          const bB = getPolyBounds(nodesB);
+          const idA = uid('knfA');
+          const idB = uid('knfB');
+          if (!firstNewId) firstNewId = idA;
+          nextParts.push(
+            {
+              id: idA,
+              kind: 'poly',
+              name: `${p.name || p.text || '파츠'}-A`,
+              nodes: nodesA,
+              x: bA.x,
+              y: bA.y,
+              w: bA.w,
+              h: bA.h,
+              rot: 0,
+              layerIdx: p.layerIdx || 2,
+              paperId: p.paperId || 'paper_mermaid_210',
+              color: p.color || '#F472B6',
+              applyMode: p.applyMode || 'manual'
+            },
+            {
+              id: idB,
+              kind: 'poly',
+              name: `${p.name || p.text || '파츠'}-B`,
+              nodes: nodesB,
+              x: bB.x,
+              y: bB.y,
+              w: bB.w,
+              h: bB.h,
+              rot: 0,
+              layerIdx: p.layerIdx || 2,
+              paperId: p.paperId || 'paper_mermaid_210',
+              color: p.color === '#F472B6' ? '#FBBF24' : '#E57A93',
+              applyMode: p.applyMode || 'manual'
+            }
+          );
+        } else {
+          nextParts.push(p);
+        }
+      });
+
+      if (splitCount > 0) {
+        commitDoc((prev) => ({ ...prev, parts: nextParts }), true);
+        if (firstNewId) setSelectedPartId(firstNewId);
+        setCadTool('select');
+        notify(`나이프 분할 완료! ${splitCount}개 파츠가 2개의 독립 색지 조각으로 절단되었습니다.`);
+      } else {
+        notify('파츠를 가로지르도록 나이프 선을 길게 드래그해 주세요.');
+      }
+      return;
+    }
+
+    // 자유 스케치 닫힌 폴리곤 파츠 확정
+    if (d.mode === 'sketch') {
+      const pts = sketchDraft;
+      setSketchDraft([]);
+      if (pts.length >= 3) {
+        const b = getPolyBounds(pts);
+        if (b.w >= 6 && b.h >= 6) {
+          const np = {
+            id: uid('sk'),
+            kind: 'poly',
+            name: `자유도형 ${doc.parts.length + 1}`,
+            nodes: pts,
+            x: b.x,
+            y: b.y,
+            w: b.w,
+            h: b.h,
+            rot: 0,
+            layerIdx: 2,
+            paperId: 'paper_mermaid_210',
+            color: '#F472B6',
+            applyMode: 'manual'
+          };
+          commitDoc((prev) => ({ ...prev, parts: [...prev.parts, np] }), true);
+          setSelectedPartId(np.id);
+          setCadTool('select');
+          notify(`자유 스케치 색지 파츠 (${b.w}×${b.h}mm) 생성 완료!`);
+        }
+      }
+    }
   };
 
   const ui = {
@@ -916,41 +1409,58 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       isDark,
       moneyHoles,
       cogX: physicsReport.cogX,
+      knifeDraft,
+      sketchDraft,
+      showWeedingLines,
       imgCache: imgCacheRef.current
     });
-  }, [doc, papersMap, viewMode, shimmerAngle, selectedPart, isDark, moneyHoles, physicsReport.cogX, imgCacheTick]);
+  }, [doc, papersMap, viewMode, shimmerAngle, selectedPart, isDark, moneyHoles, physicsReport.cogX, knifeDraft, sketchDraft, showWeedingLines, imgCacheTick]);
   const partCats = ['전체', '보태니컬', '프레임', '아이콘', '리본', '데코', '여행'];
 
   const headerContent = (
-    <div className="flex items-center justify-between gap-2.5 w-full flex-nowrap whitespace-nowrap">
-      <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-        <span className="px-2 py-0.5 rounded-md bg-[#C47B6A] text-white font-mono text-[10px] font-black tracking-wider shrink-0">TOPPER PRO</span>
-        <input
-          type="text"
-          value={doc.title}
-          onChange={(e) => setDoc((p) => ({ ...p, title: e.target.value }))}
-          className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-36 sm:w-52 ${ui.input}`}
-        />
-        <button type="button" disabled={!undoStack.length} onClick={handleUndo} title="되돌리기" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`}>
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-        <button type="button" disabled={!redoStack.length} onClick={handleRedo} title="다시실행" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`}>
-          <RotateCw className="w-3.5 h-3.5" />
-        </button>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2.5 w-full">
+      <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
+        <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+          <span className="px-2 py-0.5 rounded-md bg-[#C47B6A] text-white font-mono text-[10px] font-black tracking-wider shrink-0">TOPPER PRO</span>
+          <input
+            type="text"
+            value={doc.title}
+            onChange={(e) => setDoc((p) => ({ ...p, title: e.target.value }))}
+            className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-28 sm:w-48 min-w-0 ${ui.input}`}
+          />
+          <button type="button" disabled={!undoStack.length} onClick={handleUndo} title="되돌리기" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}>
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" disabled={!redoStack.length} onClick={handleRedo} title="다시실행" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}>
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <div className="flex sm:hidden items-center gap-1 flex-nowrap shrink-0">
+          <button type="button" onClick={handleSaveToVault} className={`h-[30px] px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+            <Save className="w-3.5 h-3.5" /> 저장
+          </button>
+          <button
+            type="button"
+            onClick={() => triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf')}
+            className={`h-[30px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
+          >
+            <FileCode2 className="w-3.5 h-3.5 text-[#C47B6A]" /> DXF
+          </button>
+        </div>
       </div>
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
           { id: 'cad', label: '1. 2D 정밀CAD' },
           { id: '3d', label: '2. 3D 실물' },
-          { id: 'xray', label: 'X-Ray' },
-          { id: 'gundam', label: `건담(${gundamSheets.length})` }
+          { id: 'xray', label: 'X-Ray 커팅확인' },
+          { id: 'gundam', label: `건담매트(${gundamSheets.length})` }
         ].map((vm) => (
           <button
             key={vm.id}
             type="button"
             onClick={() => setViewMode(vm.id)}
-            className={`h-[26px] px-2 sm:px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${viewMode === vm.id ? ui.btnActive : ui.muted}`}
+            className={`flex-1 sm:flex-none h-[28px] sm:h-[26px] px-2 sm:px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${viewMode === vm.id ? ui.btnActive : ui.muted}`}
           >
             {vm.label}
           </button>
@@ -977,6 +1487,19 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
 
   const subBarContent = (
     <div className={`px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-sb ${ui.subPanel}`}>
+      <select
+        value={PAPER_SIZE_PRESETS.find((ps) => ps.w === doc.boardW && ps.h === doc.boardH)?.id || 'custom'}
+        onChange={(e) => {
+          const ps = PAPER_SIZE_PRESETS.find((x) => x.id === e.target.value);
+          if (!ps) return;
+          commitDoc({ boardW: ps.w, boardH: ps.h }, true);
+          notify(`용지 규격 → ${ps.label} (${ps.w}×${ps.h}mm)`);
+        }}
+        className={`h-7 px-2 rounded-lg border text-[10.5px] font-mono font-bold outline-none cursor-pointer shrink-0 ${ui.input}`}
+      >
+        {PAPER_SIZE_PRESETS.map((ps) => <option key={ps.id} value={ps.id}>{ps.label} ({ps.w}×{ps.h})</option>)}
+        <option value="custom">사용자 ({doc.boardW}×{doc.boardH})</option>
+      </select>
       <select
         value={doc.method}
         onChange={(e) => commitDoc({ method: e.target.value }, true)}
@@ -1032,6 +1555,34 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
               </button>
             </div>
 
+            {/* 상업용 다층 적층 토퍼 원클릭 완제품 구도 프리셋 6종 */}
+            <div className={`p-2.5 rounded-xl border space-y-1.5 ${ui.subPanel}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-extrabold text-[#C47B6A]">상업용 다층 구도 프리셋</span>
+                <span className={`text-[9px] font-mono ${ui.muted}`}>문구·색상 즉시편집</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {TOPPER_COMMERCIAL_PRESETS.map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    title={pr.desc}
+                    onClick={() => {
+                      const nextDoc = { ...createBlankTopperDoc(pr.genre), ...pr.buildDoc(), id: uid('proj') };
+                      commitDoc(nextDoc, true);
+                      setSelectedPartId(nextDoc.parts?.[0]?.id || null);
+                      if (viewMode === 'gundam') setViewMode('cad');
+                      notify(`[${pr.label}] 다층 상업 구도 적용 완료 — 문구를 눌러 자유 수정하세요!`);
+                    }}
+                    className={`px-2 py-1.5 rounded-lg border text-left cursor-pointer hover:border-[#C47B6A] ${ui.btn}`}
+                  >
+                    <div className="text-[10px] font-extrabold truncate">{pr.label}</div>
+                    <div className={`text-[8.5px] truncate ${ui.muted}`}>{pr.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-1">
               {partCats.map((c) => (
                 <button key={c} type="button" onClick={() => setPartCatFilter(c)} className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer ${partCatFilter === c ? ui.btnActive : ui.btn}`}>
@@ -1043,9 +1594,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             <div className="grid grid-cols-2 gap-1.5">
               {BUILTIN_TOPPER_PARTS.filter((bp) => partCatFilter === '전체' || bp.cat === partCatFilter).map((bp) => (
                 <button key={bp.id} type="button" draggable onDragStart={(e) => { e.dataTransfer.setData('text/blossom-topper-part', bp.id); if (viewMode !== 'cad') setViewMode('cad'); }} onClick={() => { if (viewMode === 'gundam') setViewMode('cad'); handleAddBuiltinPart(bp); }} title="클릭하거나 캔버스로 드래그해 배치하세요" className={`p-2 rounded-xl border flex flex-col items-center gap-1 cursor-grab active:cursor-grabbing hover:border-[#C47B6A] ${ui.subPanel}`}>
-                  <svg viewBox={`0 0 ${bp.w} ${bp.h}`} className="w-9 h-9">
-                    <path d={bp.path} fill={bp.defaultColor} stroke="#1B1A19" strokeWidth="1.4" />
-                  </svg>
+                  <img src={getTopperPartThumbDataUrl(bp)} alt={bp.name} className="w-11 h-11 object-contain drop-shadow-sm" />
                   <span className="text-[10.5px] font-bold truncate w-full text-center">{bp.name}</span>
                 </button>
               ))}
@@ -1174,8 +1723,19 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                 </button>
               ))}
             </div>
-            <button type="button" onClick={() => setViewMode('gundam')} className={`w-full h-9 rounded-xl text-[11.5px] font-extrabold cursor-pointer ${ui.btnActive}`}>
-              {batchNames.length}종 단체 커팅 시트 보기
+            <button type="button" onClick={() => setViewMode('gundam')} className={`w-full h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
+              {batchNames.length}종 단체 커팅 시트 미리보기
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!batchNames.length) return notify('이름 목록을 먼저 입력해 주세요.');
+                triggerFileDownload(buildBatchNamesMatSvg(doc, batchNames), `${doc.title.replace(/\s+/g, '_')}_단체${batchNames.length}명_300mm매트.svg`, 'image/svg+xml');
+                notify(`단체 ${batchNames.length}명 300×300mm 실루엣 매트 SVG 저장 완료!`);
+              }}
+              className={`w-full h-9 rounded-xl text-[11.5px] font-extrabold cursor-pointer ${ui.btnActive}`}
+            >
+              단체 {batchNames.length}명 일괄 커팅 매트 SVG 저장
             </button>
           </div>
         )}
@@ -1252,10 +1812,22 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                   </div>
                 </div>
                 {selectedPart.kind === 'text' && (
-                  <label className="block space-y-1">
-                    <span className={`text-[10px] font-bold ${ui.muted}`}>문구 내용</span>
-                    <input type="text" value={selectedPart.text || ''} onChange={(e) => updateSelectedPart({ text: e.target.value })} className={`w-full h-8 px-2.5 rounded-lg border font-bold outline-none ${ui.input}`} />
-                  </label>
+                  <>
+                    <label className="block space-y-1">
+                      <span className={`text-[10px] font-bold ${ui.muted}`}>문구 내용</span>
+                      <input type="text" value={selectedPart.text || ''} onChange={(e) => updateSelectedPart({ text: e.target.value })} className={`w-full h-8 px-2.5 rounded-lg border font-bold outline-none ${ui.input}`} />
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="space-y-0.5">
+                        <div className="flex justify-between text-[10px]"><span className={ui.muted}>곡선 아치</span><b className="font-mono">{selectedPart.curveDeg || 0}°</b></div>
+                        <input type="range" min={-120} max={120} step={5} value={selectedPart.curveDeg || 0} onChange={(e) => updateSelectedPart({ curveDeg: Number(e.target.value) })} className="w-full" />
+                      </label>
+                      <label className="space-y-0.5">
+                        <div className="flex justify-between text-[10px]"><span className={ui.muted}>자간(mm)</span><b className="font-mono">{selectedPart.letterSpacing || 0}</b></div>
+                        <input type="range" min={-2} max={8} step={0.5} value={selectedPart.letterSpacing || 0} onChange={(e) => updateSelectedPart({ letterSpacing: Number(e.target.value) })} className="w-full" />
+                      </label>
+                    </div>
+                  </>
                 )}
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
@@ -1289,6 +1861,21 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                     <span className={`text-[10px] ${ui.muted}`}>색상 미세조정</span>
                     <input type="color" value={selectedPart.color || '#FFFFFF'} onChange={(e) => updateSelectedPart({ color: e.target.value })} className="w-full h-[30px] rounded-lg border cursor-pointer" />
                   </label>
+                </div>
+                <div className="pt-1 border-t space-y-1" style={{ borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#E6DDD3' }}>
+                  <span className={`text-[10px] font-bold flex items-center gap-1 ${ui.muted}`}><Copy className="w-3 h-3 text-[#C47B6A]" /> 실루엣 Replicate 복제</span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {[
+                      { id: 'row3', l: '가로3' },
+                      { id: 'grid2x2', l: '2×2' },
+                      { id: 'mirror_right', l: '대칭' },
+                      { id: 'radial6', l: '방사6' }
+                    ].map((rp) => (
+                      <button key={rp.id} type="button" onClick={() => handleReplicateSelected(rp.id)} className={`h-6 rounded-md border text-[10px] font-bold cursor-pointer ${ui.btn}`}>
+                        {rp.l}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -1398,11 +1985,37 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
               <button type="button" onClick={() => triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf')} className={`w-full h-[34px] rounded-xl text-[11px] font-extrabold cursor-pointer ${ui.btnActive}`}>
                 실루엣 무료(Basic) DXF (1:1 mm)
               </button>
-              <button type="button" onClick={() => triggerFileDownload(buildTopperExportSvg(doc, papersMap, { mirrorForBackCut: false }), `${doc.title.replace(/\s+/g, '_')}_SilhouettePro.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
+              <button type="button" onClick={() => triggerFileDownload(buildTopperExportSvg(doc, papersMap, { mirrorForBackCut: false, commercialState: commercial, showWeedingLines, regMarksOn }), `${doc.title.replace(/\s+/g, '_')}_SilhouettePro.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
                 실루엣 유료·크리컷·일러스트 SVG
               </button>
-              <button type="button" onClick={() => triggerFileDownload(buildTopperExportSvg(doc, papersMap, { mirrorForBackCut: true, cutLinesOnly: true }), `${doc.title.replace(/\s+/g, '_')}_MirrorBackCut.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
+              <button type="button" onClick={() => triggerFileDownload(buildTopperExportSvg(doc, papersMap, { mirrorForBackCut: true, cutLinesOnly: true, commercialState: commercial, showWeedingLines, regMarksOn }), `${doc.title.replace(/\s+/g, '_')}_MirrorBackCut.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
                 호일·글리터 뒷면컷 반전 SVG
+              </button>
+            </div>
+            <div className={`p-3 rounded-xl border space-y-2 ${ui.subPanel}`}>
+              <div className="flex items-center justify-between">
+                <span className="font-extrabold text-[#16A34A] dark:text-emerald-400">300×300 자동 네스팅 매트</span>
+                <span className="font-mono text-[10px] font-bold">{autoNestingResult.fillPct}% 충진</span>
+              </div>
+              <div className={`text-[10.5px] font-mono ${ui.muted}`}>
+                사용 높이 {autoNestingResult.usedHeightMm}mm · 종이 절약 {autoNestingResult.savedHeightMm}mm
+              </div>
+              <label className="block space-y-0.5 text-[10px]">
+                <div className="flex justify-between"><span>파츠 간격 (Gap)</span><b className="font-mono">{nestGapMm}mm</b></div>
+                <input type="range" min={2} max={10} step={1} value={nestGapMm} onChange={(e) => setNestGapMm(Number(e.target.value))} className="w-full" />
+              </label>
+              <div className="flex items-center gap-3 text-[10.5px] font-bold">
+                <label className="inline-flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={showWeedingLines} onChange={(e) => setShowWeedingLines(e.target.checked)} />
+                  <span>위딩 제초선</span>
+                </label>
+                <label className="inline-flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={regMarksOn} onChange={(e) => setRegMarksOn(e.target.checked)} />
+                  <span>등록마크</span>
+                </label>
+              </div>
+              <button type="button" onClick={handleDownloadNestedMatSvg} className={`w-full h-[34px] rounded-xl text-[11px] font-extrabold cursor-pointer ${ui.btnActive}`}>
+                300×300 비즈니스 매트 SVG
               </button>
             </div>
             <div className={`p-3 rounded-xl border space-y-2 ${ui.subPanel}`}>
@@ -1444,14 +2057,40 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         leftPanel={leftPanel}
         rightPanel={rightPanel}
         mobileSheetActions={[
-          { id: 'gundam', label: '건담시트', icon: Layers, active: viewMode === 'gundam', onClick: () => setViewMode((v) => (v === 'gundam' ? '3d' : 'gundam')) },
-          { id: 'proof', label: '시안저장', icon: ShieldCheck, onClick: handleDownloadClientProofPng }
+          { id: 'xray', label: 'X-Ray커팅', icon: Scissors, active: viewMode === 'xray', onClick: () => setViewMode((v) => (v === 'xray' ? 'cad' : 'xray')) },
+          { id: 'gundam', label: '건담매트', icon: Layers, active: viewMode === 'gundam', onClick: () => setViewMode((v) => (v === 'gundam' ? '3d' : 'gundam')) },
+          { id: 'proof', label: '고객시안', icon: ShieldCheck, onClick: handleDownloadClientProofPng }
         ]}
       >
         {/* 뷰포트 보조 컨트롤 바 */}
         <div className={`shrink-0 px-3 py-1.5 border-b flex items-center justify-between gap-2 text-[11px] overflow-x-auto no-sb ${ui.panel} ${ui.border}`}>
           <div className="flex items-center gap-2 shrink-0">
             <span className="font-mono font-bold">{doc.boardW}×{doc.boardH}mm</span>
+            {(viewMode === 'cad' || viewMode === 'xray') && (
+              <div className={`flex items-center p-0.5 rounded-lg border ${ui.subPanel}`}>
+                {[
+                  { id: 'select', label: '선택', icon: MousePointer2 },
+                  { id: 'knife', label: '나이프2분할', icon: Scissors },
+                  { id: 'sketch', label: '자유도형', icon: PenTool }
+                ].map((tl) => {
+                  const Icon = tl.icon;
+                  return (
+                    <button
+                      key={tl.id}
+                      type="button"
+                      onClick={() => setCadTool(tl.id)}
+                      className={`h-6 px-2 rounded-md text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${cadTool === tl.id ? ui.btnActive : ui.muted}`}
+                    >
+                      <Icon className="w-3 h-3" /> {tl.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <label className="inline-flex items-center gap-1 cursor-pointer">
+              <input type="checkbox" checked={showWeedingLines} onChange={(e) => setShowWeedingLines(e.target.checked)} />
+              <span className="font-bold text-emerald-700 dark:text-emerald-400">위딩선</span>
+            </label>
             <label className="inline-flex items-center gap-1 cursor-pointer">
               <input type="checkbox" checked={showStick} onChange={(e) => setShowStick(e.target.checked)} />
               <span className="font-bold">막대</span>
@@ -1485,7 +2124,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         </div>
 
         {/* 메인 캔버스 / 건담 키트 뷰 */}
-        <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-4 flex items-center justify-center relative">
+        <div className="flex-1 min-h-0 overflow-auto p-1.5 sm:p-4 flex items-center justify-center relative">
           {viewMode === '3d' ? (
             <div className="w-full h-full relative rounded-2xl border overflow-hidden shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E5DDD4' }}>
               <div ref={threeHostRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
@@ -1511,12 +2150,12 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                 onPointerUp={handleSvgPointerUp}
                 onPointerCancel={handleSvgPointerUp}
                 onPointerLeave={handleSvgPointerUp}
-                className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm cursor-grab active:cursor-grabbing touch-none"
+                className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${cadTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
                 style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E5DDD4' }}
               />
               <div className="absolute top-2.5 right-2.5 pointer-events-none">
                 <span className={`px-2.5 py-1 rounded-full border text-[10px] font-mono font-bold backdrop-blur-sm ${ui.panel} ${ui.border}`}>
-                  0.5mm 스냅 CAD · 드래그 배치
+                  {cadTool === 'knife' ? '나이프 분할: 파츠를 가로질러 드래그' : cadTool === 'sketch' ? '자유 도형: 드래그하여 닫힌 색지 생성' : '0.5mm 스냅 CAD · 드래그 배치'}
                 </span>
               </div>
             </div>
@@ -1524,13 +2163,49 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             <div className="w-full h-full overflow-y-auto space-y-3 pr-1">
               <div className={`p-3 rounded-2xl border flex flex-wrap items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
                 <div>
-                  <div className="text-[13px] font-extrabold">건담 키트식 색지별 커팅 시트 ({gundamSheets.length}장 분리 완료)</div>
-                  <div className={`text-[11px] ${ui.muted}`}>실루엣 카메오 30×30cm 매트 기준 · 시트별 칼날/강도/좌우반전 자동 적용</div>
+                  <div className="text-[13px] font-extrabold">건담 키트식 색지별 커팅 시트 ({gundamSheets.length}장) · 300×300 자동 네스팅</div>
+                  <div className={`text-[11px] ${ui.muted}`}>실루엣 카메오 30×30cm 매트 · 충진율 {autoNestingResult.fillPct}% · 시트 절약 {autoNestingResult.savedHeightMm}mm</div>
                 </div>
-                <button type="button" onClick={handleOpenCteeManualPrint} className={`h-8 px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnActive}`}>
-                  <Printer className="w-3.5 h-3.5" /> 건담 매뉴얼 A4 출력
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={handleDownloadNestedMatSvg} className={`h-8 px-3 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                    <Grid className="w-3.5 h-3.5 text-[#16A34A]" /> 자동네스팅 매트 SVG
+                  </button>
+                  <button type="button" onClick={handleOpenCteeManualPrint} className={`h-8 px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnActive}`}>
+                    <Printer className="w-3.5 h-3.5" /> 건담 매뉴얼 A4 출력
+                  </button>
+                </div>
               </div>
+
+              {autoNestingResult.placements.length > 0 && (
+                <div className={`p-3 rounded-2xl border flex flex-wrap items-center gap-3 ${ui.panel} ${ui.border}`}>
+                  <svg viewBox="0 0 300 300" className="w-40 h-40 rounded-xl border bg-white shrink-0">
+                    <rect x="0" y="0" width="300" height="300" fill="#FFFFFF" />
+                    <rect x="8" y="8" width="284" height={Math.max(10, autoNestingResult.usedHeightMm - 8)} fill="rgba(22,163,74,0.06)" stroke="#16A34A" strokeWidth="1" strokeDasharray="4 3" />
+                    {autoNestingResult.placements.map((pl) => (
+                      <g key={pl.id}>
+                        <rect x={pl.packedX} y={pl.packedY} width={pl.packedW} height={pl.packedH} rx="3" fill={pl.color || '#F4C2C2'} fillOpacity="0.4" stroke={pl.overflow ? '#DC2626' : '#C47B6A'} strokeWidth="1.2" />
+                        <text x={pl.packedX + pl.packedW / 2} y={pl.packedY + pl.packedH / 2 + 3} textAnchor="middle" fontSize="9" fontWeight="800" fill="#18181B">{(pl.name || '').slice(0, 5)}{pl.rot90 ? '↻' : ''}</text>
+                      </g>
+                    ))}
+                  </svg>
+                  <div className="flex-1 min-w-[200px] space-y-1 text-[11px]">
+                    <div className="font-extrabold text-[#16A34A] dark:text-emerald-400">300×300mm 실루엣 비즈니스 자동 네스팅 실시간 배치</div>
+                    <div className={`font-mono text-[10.5px] ${ui.muted}`}>
+                      배치 파츠 {autoNestingResult.placements.length}개 · 자동 90° 회전 최적화 {autoNestingResult.placements.filter((x) => x.rot90).length}건
+                    </div>
+                    <div className={`font-mono text-[10.5px] ${ui.muted}`}>
+                      매트 사용 높이: <b>{autoNestingResult.usedHeightMm}mm / 300mm</b> (여분 시트 {autoNestingResult.savedHeightMm}mm 절약)
+                    </div>
+                    <div className="flex flex-wrap gap-1 pt-1">
+                      {autoNestingResult.placements.map((pl) => (
+                        <span key={pl.id} className={`px-1.5 py-0.5 rounded border text-[9.5px] font-mono ${ui.subPanel}`}>
+                          {pl.name} ({pl.packedW}×{pl.packedH}{pl.rot90 ? ' ↻' : ''})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                 {gundamSheets.map((sheet) => {

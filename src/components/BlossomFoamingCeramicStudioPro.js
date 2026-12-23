@@ -33,6 +33,7 @@ import {
   animateFlickerLights
 } from './BlossomCraft3DBuilders';
 import { smartRemoveBackground } from './BlossomProCreativeEngine';
+import { useCommercial, applyCommercialWatermarkToCanvas, buildPrintWatermarkHtml } from './BlossomCommercialCore';
 import {
   AdaptiveStudioFrame,
   safeStorage,
@@ -48,6 +49,8 @@ import {
   saveCustomPowderBrands,
   saveSharedMoldVault
 } from './BlossomMoldCalculatorDB';
+import { PAPER_SIZE_PRESETS } from './BlossomCraftSpecs';
+import { getPhotorealFoamPartDataUrl, FOAM_DIORAMA_PRESETS } from './BlossomPhotorealAssets';
 
 const CUSTOM_FOAM_PARTS_KEY = 'blossom_foam_custom_parts_v16';
 
@@ -56,6 +59,7 @@ function uid(prefix = 'fm') {
 }
 
 const CERAMIC_BODIES = [
+  { id: 'cocoa_volcano', name: '코코아 브라운 화산석 (시그니처)', base: '#7B5F58', mid: '#987B72', dark: '#4A3631', rim: '#B49A92', pore: '#2B1D19', desc: '실제 공방 베스트셀러 다육이·모스 코코아 화산석 화분' },
   { id: 'basalt', name: '제주 현무암 (다크그레이)', base: '#3F4144', mid: '#56595E', dark: '#1E2022', rim: '#6D7075', pore: '#141517', desc: '가장 인기 있는 제주 현무암 화산석 질감' },
   { id: 'white', name: '화이트 발포세라믹', base: '#ECEAE4', mid: '#F7F5F0', dark: '#C4C0B8', rim: '#FFFFFF', pore: '#9E9A92', desc: '밝고 화사한 인테리어 화분·미니정원용' },
   { id: 'sandstone', name: '베이지 사암 (샌드스톤)', base: '#C7B59B', mid: '#DACAB2', dark: '#8F7D63', rim: '#E8DBC7', pore: '#6E5E49', desc: '크리스마스 정원·따뜻한 원예 오브제 인기' },
@@ -72,6 +76,22 @@ const MOSS_COLORS = [
 
 // 아틀리에 에디토리얼 발포세라믹 공방 파츠 12종 (조잡한 이모지·캐릭터 얼굴 0% · 보태니컬/오브제 정밀 벡터)
 const BUILTIN_FOAM_PARTS = [
+  {
+    id: 'fp_succulent', cat: '보태니컬', name: '에케베리아 다육이', w: 56, h: 48, cost: 2200,
+    svg: '<g stroke="#3E613E" stroke-width="0.7"><ellipse cx="18" cy="24" rx="14" ry="8" fill="#77A36B"/><path d="M18 22 C8 14 3 22 9 29 C13 26 16 25 18 22 Z" fill="#89B47C"/><path d="M18 22 C28 14 33 22 27 29 C23 26 20 25 18 22 Z" fill="#81AD74"/><path d="M18 20 C11 8 25 8 18 20 Z" fill="#9BC48E"/><path d="M18 21 C8 11 5 17 12 22 Z" fill="#A6CE99"/><path d="M18 21 C28 11 31 17 24 22 Z" fill="#9EC791"/><circle cx="18" cy="19" r="3.6" fill="#B9DDA9"/></g>'
+  },
+  {
+    id: 'fp_mini_bench', cat: '오브제', name: '화이트 미니 우드벤치', w: 46, h: 34, cost: 1100,
+    svg: '<g stroke="#B8B2A8" stroke-width="0.8"><rect x="5" y="10" width="26" height="3.2" rx="1" fill="#F8F7F4"/><rect x="5" y="15" width="26" height="3.2" rx="1" fill="#F4F2EE"/><rect x="4" y="21" width="28" height="4" rx="1.2" fill="#FFFFFF"/><rect x="7" y="9" width="2.6" height="23" rx="0.8" fill="#EAE6DF"/><rect x="26.4" y="9" width="2.6" height="23" rx="0.8" fill="#EAE6DF"/></g>'
+  },
+  {
+    id: 'fp_moss_bush', cat: '보태니컬', name: '마젠타·라임 모스 부쉬', w: 46, h: 40, cost: 1300,
+    svg: '<g><circle cx="13" cy="25" r="7" fill="#5D9A2F"/><circle cx="23" cy="25" r="7" fill="#4E8A26"/><circle cx="18" cy="19" r="8.5" fill="#D82A7B"/><circle cx="12" cy="17" r="6" fill="#E6448F"/><circle cx="24" cy="17" r="6" fill="#C41E6B"/><circle cx="18" cy="13" r="5.5" fill="#EC63A3"/></g>'
+  },
+  {
+    id: 'fp_ceramic_buddy', cat: '오브제', name: '미니 세라믹 피규어', w: 28, h: 34, cost: 1200,
+    svg: '<g><path d="M12 11 L14 4 L16 11 Z M20 11 L22 4 L24 11 Z" fill="#8B8D92"/><ellipse cx="18" cy="22" rx="9.5" ry="11.5" fill="#92959B" stroke="#686B70" stroke-width="0.9"/><ellipse cx="18" cy="25" rx="6.5" ry="6.8" fill="#E8E4DC"/><circle cx="14.8" cy="16.5" r="1.4" fill="#FFFFFF"/><circle cx="21.2" cy="16.5" r="1.4" fill="#FFFFFF"/><circle cx="14.8" cy="16.5" r="0.7" fill="#1F2024"/><circle cx="21.2" cy="16.5" r="0.7" fill="#1F2024"/><ellipse cx="18" cy="18.2" rx="1.2" ry="0.7" fill="#3B3D42"/></g>'
+  },
   {
     id: 'fp_glass_candle', cat: '유리·조명', name: '유리 티라이트 홀더', w: 46, h: 38, cost: 1200, isLight: true,
     svg: '<defs><linearGradient id="gc1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#E6F4FA" stop-opacity="0.72"/><stop offset="100%" stop-color="#B6D3E3" stop-opacity="0.38"/></linearGradient></defs><path d="M7 10 L29 10 L27 32 Q18 35 9 32 Z" fill="url(#gc1)" stroke="#7B93A3" stroke-width="1.1"/><ellipse cx="18" cy="10" rx="11" ry="2.2" fill="#F8FCFF" stroke="#8CA3B2" stroke-width="0.9"/><path d="M9.5 21 L26.5 21 L25.4 30.5 Q18 33 10.6 30.5 Z" fill="#F5E9CE"/><line x1="18" y1="15" x2="18" y2="21" stroke="#4A3B31" stroke-width="0.9"/><path d="M18 9 C20.4 13 20.2 16.5 18 17.5 C15.8 16.5 15.6 13 18 9 Z" fill="#E89A34"/>'
@@ -124,13 +144,15 @@ const BUILTIN_FOAM_PARTS = [
 
 export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotify }) {
   const { containerRef, mode } = useAdaptiveStudioLayout();
+  const commercial = useCommercial();
 
   // 프로젝트 · 몰드 · 커스텀 분말 브랜드 상태
   const [title, setTitle] = useState('새 발포세라믹 도안');
+  const [paperSpec, setPaperSpec] = useState(() => ({ ...PAPER_SIZE_PRESETS[0] }));
   const [hasSelectedBase, setHasSelectedBase] = useState(false);
   const [moldSpec, setMoldSpec] = useState(() => ({ ...HOUSEHOLD_MOLD_PRESETS[0] }));
   const [waterOverrideG, setWaterOverrideG] = useState(0); // 0이면 실측 치수 부피 사용
-  const [bodyId, setBodyId] = useState('basalt');
+  const [bodyId, setBodyId] = useState('cocoa_volcano');
   const [poreDensity, setPoreDensity] = useState(72);
 
   // 커스텀 브랜드 분말 저장소 (물비율 · 팽창률 · 밀도 · 탈형시간 · kg단가)
@@ -158,6 +180,8 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
   const [viewMode, setViewMode] = useState('cad'); // 첫 화면: 2D 정밀 배치 스튜디오 (드래그&드롭) | 'diorama' (3D) | 'photo_studio' | 'section_cad' | 'budget'
   const [realBaseImg, setRealBaseImg] = useState(null);
   const [realBaseScalePct, setRealBaseScalePct] = useState(100);
+  const [realBaseOffset, setRealBaseOffset] = useState({ x: 0, y: 0 });
+  const [moveBaseMode, setMoveBaseMode] = useState(false);
   const [cutoutTargetMode, setCutoutTargetMode] = useState('part'); // 'part' | 'base_form'
   const basePhotoUploadRef = useRef(null);
   const [autoRotate3D, setAutoRotate3D] = useState(false);
@@ -310,12 +334,16 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
   const handleSelectHouseholdMold = (mId) => {
     if (mId === 'blank') {
       setHasSelectedBase(false);
+      setRealBaseImg(null);
+      setMoveBaseMode(false);
       notify('순수 백지 캔버스로 초기화되었습니다.');
       return;
     }
     const found = HOUSEHOLD_MOLD_PRESETS.find((x) => x.id === mId);
     if (!found) return;
     setHasSelectedBase(true);
+    setRealBaseImg(null);
+    setMoveBaseMode(false);
     setMoldSpec({ ...found });
     setWaterOverrideG(0);
     setBodyId(found.defaultBody || 'basalt');
@@ -430,9 +458,10 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       const im = new Image();
       im.onload = () => {
         setRealBaseImg(im);
+        setRealBaseOffset({ x: 0, y: 0 });
+        setHasSelectedBase(true);
         setCutoutOpen(false);
-        setViewMode('photo_studio');
-        notify('실사 세라믹 기본 폼의 배경이 스마트 삭제되었습니다! 이제 위에서 파츠를 자유롭게 튜닝하세요.');
+        notify('실생활 몰드(실사 틀) 배경 스마트 제거 완료! 이제 파츠를 올리고 자유롭게 이동하세요.');
       };
       im.src = finalUrl;
       return;
@@ -516,6 +545,14 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
 
   useEffect(() => {
     placedParts.forEach((p) => {
+      if (p.kind !== 'custom_img' && p.sourceId && !imgCacheRef.current[`pr_${p.sourceId}`]) {
+        const prUrl = getPhotorealFoamPartDataUrl(p.sourceId);
+        if (prUrl) {
+          const im = new Image();
+          im.onload = () => { imgCacheRef.current[`pr_${p.sourceId}`] = im; setImgCacheTick((t) => t + 1); };
+          im.src = prUrl;
+        }
+      }
       if (p.kind !== 'custom_img' && p.svg && !imgCacheRef.current[`svg_${p.sourceId}`]) {
         const im = new Image();
         im.onload = () => { imgCacheRef.current[`svg_${p.sourceId}`] = im; setImgCacheTick((t) => t + 1); };
@@ -585,12 +622,14 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       nightGlowOn,
       isDark,
       baseScalePct: realBaseScalePct,
+      baseOffsetX: realBaseOffset.x,
+      baseOffsetY: realBaseOffset.y,
       mossClusters,
       placedParts,
       selectedPlacedId: selectedPlaced?.id || null,
       imgCache: imgCacheRef.current
     });
-  }, [viewMode, realBaseImg, nightGlowOn, isDark, realBaseScalePct, mossClusters, placedParts, selectedPlaced, imgCacheTick]);
+  }, [viewMode, realBaseImg, nightGlowOn, isDark, realBaseScalePct, realBaseOffset, mossClusters, placedParts, selectedPlaced, imgCacheTick]);
 
   useEffect(() => {
     if (viewMode !== 'cad' || !stageCanvasRef.current) return;
@@ -604,9 +643,15 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       nightGlowOn,
       isDark,
       hasSelectedBase,
+      realBaseImg,
+      realBaseScalePct,
+      realBaseOffsetX: realBaseOffset.x,
+      realBaseOffsetY: realBaseOffset.y,
+      paperW: paperSpec.w,
+      paperH: paperSpec.h,
       imgCache: imgCacheRef.current
     });
-  }, [viewMode, moldSpec, bodyMeta, mossClusters, placedParts, selectedPlaced, poreDensity, gelStreamOn, gelColor, nightGlowOn, isDark, hasSelectedBase, imgCacheTick]);
+  }, [viewMode, moldSpec, bodyMeta, mossClusters, placedParts, selectedPlaced, poreDensity, gelStreamOn, gelColor, nightGlowOn, isDark, hasSelectedBase, realBaseImg, realBaseScalePct, realBaseOffset, paperSpec, imgCacheTick]);
 
   // 정밀 캔버스 좌표 변환 (2D CAD 룰러/오프셋 100% 일치!)
   const getLogicalStageCoords = (clientX, clientY) => {
@@ -618,8 +663,8 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
     if (viewMode === 'photo_studio') {
       return { x: (cx / 720) * 300, y: (cy / 560) * 220 };
     }
-    const bw = Math.max(90, (moldSpec.w || 170) + 34);
-    const bh = Math.max(90, (moldSpec.h || 105) + 34);
+    const bw = !hasSelectedBase && paperSpec?.w ? paperSpec.w : Math.max(90, (moldSpec.w || 170) + 34);
+    const bh = !hasSelectedBase && paperSpec?.h ? paperSpec.h : Math.max(90, (moldSpec.h || 105) + 34);
     const padL = 42, padT = 36, padR = 24, padB = 34;
     const scale = Math.min((720 - padL - padR) / bw, (560 - padT - padB) / bh);
     const offX = padL + (720 - padL - padR - bw * scale) / 2;
@@ -673,6 +718,10 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       setMossClusters((prev) => [...prev.slice(-45), { id: uid('ms'), x: Math.round(pt.x), y: Math.round(pt.y), r: 10 + Math.round(Math.random() * 6), colorId: activeMossColor }]);
       return;
     }
+    if (moveBaseMode && realBaseImg) {
+      dragRef.current = { mode: 'move_base', sx: e.clientX, sy: e.clientY, ox: realBaseOffset.x, oy: realBaseOffset.y };
+      return;
+    }
     // 1. 선택된 파츠 우하단 리사이즈 핸들 체크
     if (selectedPlaced) {
       const hx = selectedPlaced.x + selectedPlaced.w;
@@ -707,6 +756,13 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
     if (!dragRef.current || !stageCanvasRef.current) return;
     const pt = getLogicalStageCoords(e.clientX, e.clientY);
     const d = dragRef.current;
+    if (d.mode === 'move_base') {
+      const rect = stageCanvasRef.current.getBoundingClientRect();
+      const dx = ((e.clientX - d.sx) / Math.max(1, rect.width)) * 720;
+      const dy = ((e.clientY - d.sy) / Math.max(1, rect.height)) * 560;
+      setRealBaseOffset({ x: Math.round(d.ox + dx), y: Math.round(d.oy + dy) });
+      return;
+    }
     if (d.mode === 'resize') {
       const delta = Math.max(pt.x - d.sx, pt.y - d.sy);
       const nw = Math.max(12, Math.min(130, Math.round(d.ow + delta)));
@@ -742,6 +798,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       ctx.fillText(`몰드: ${moldSpec.short} (${moldSpec.w}×${moldSpec.h}×H${moldSpec.depthMm}mm) | 바디: ${bodyMeta.name}`, 70, 906);
       ctx.fillText(`선택 파츠 (${placedParts.length}종): ${placedParts.map((p) => p.name).join(', ').slice(0, 48)}`, 70, 948);
       ctx.fillText(`@blossom_topper_ · 세상 단 하나뿐인 커스텀 발포세라믹 오브제`, 70, 1004);
+      applyCommercialWatermarkToCanvas(ctx, 1080, 1080, commercial);
       const a = document.createElement('a');
       a.href = c.toDataURL('image/png');
       a.download = `${title.replace(/\s+/g, '_')}_발포세라믹시안.png`;
@@ -767,6 +824,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
 
     const drawNext = (idx) => {
       if (idx >= items.length) {
+        applyCommercialWatermarkToCanvas(ctx, 1080, 1280, commercial);
         const a = document.createElement('a');
         a.href = c.toDataURL('image/png');
         a.download = `Blossom_발포세라믹_파츠메뉴판.png`;
@@ -797,7 +855,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
         drawNext(idx + 1);
       };
       im.onerror = () => drawNext(idx + 1);
-      im.src = it.imageUrl || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 40">${it.svg}</svg>`)}`;
+      im.src = it.imageUrl || getPhotorealFoamPartDataUrl(it.id) || `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 40">${it.svg}</svg>`)}`;
     };
     drawNext(0);
   };
@@ -833,7 +891,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
         <span style="font-size:12px;font-weight:800;">A4 8-up 미니 케어카드 (9×6cm × 8장) — 점선 따라 재단해 포장 동봉</span>
         <button onclick="window.print()" style="padding:7px 14px;font-weight:800;cursor:pointer;">A4 PDF 저장 / 인쇄</button>
       </div>
-      <div class="grid">${Array.from({ length: 8 }).map(() => cardHtml).join('')}</div></body></html>`);
+      ${buildPrintWatermarkHtml(commercial)}<div class="grid">${Array.from({ length: 8 }).map(() => cardHtml).join('')}</div></body></html>`);
     win.document.close();
   };
 
@@ -853,12 +911,22 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
   const timerStr = `${String(Math.floor(timerSec / 60)).padStart(2, '0')}:${String(timerSec % 60).padStart(2, '0')}`;
 
   const headerContent = (
-    <div className="flex items-center justify-between gap-2.5 w-full flex-nowrap whitespace-nowrap">
-      <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-        <span className="px-2 py-0.5 rounded-md bg-[#8C5B44] text-white font-mono text-[10px] font-black tracking-wider shrink-0">FOAM CERAMIC PRO</span>
-        <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-36 sm:w-52 ${ui.input}`} />
-        <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`}><RotateCcw className="w-3.5 h-3.5" /></button>
-        <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`}><RotateCw className="w-3.5 h-3.5" /></button>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2.5 w-full">
+      <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
+        <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+          <span className="px-2 py-0.5 rounded-md bg-[#8C5B44] text-white font-mono text-[10px] font-black tracking-wider shrink-0">FOAM PRO</span>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-28 sm:w-44 min-w-0 ${ui.input}`} />
+          <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCcw className="w-3.5 h-3.5" /></button>
+          <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCw className="w-3.5 h-3.5" /></button>
+        </div>
+        <div className="flex sm:hidden items-center gap-1 flex-nowrap shrink-0">
+          <button type="button" onClick={() => setNightGlowOn((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${nightGlowOn ? 'bg-amber-500 text-slate-950 border-amber-400' : ui.btn}`}>
+            <Flame className="w-3.5 h-3.5" /> {nightGlowOn ? 'ON' : '점등'}
+          </button>
+          <button type="button" onClick={handleExportClientProofPng} className={`h-[28px] px-2 rounded-lg text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
+            <ShieldCheck className="w-3.5 h-3.5" /> 시안PNG
+          </button>
+        </div>
       </div>
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
@@ -869,7 +937,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
           { id: 'section_cad', label: '단면·주입선' },
           { id: 'budget', label: `출강견적(${studentCount}명)` }
         ].map((vm) => (
-          <button key={vm.id} type="button" onClick={() => setViewMode(vm.id)} className={`h-[26px] px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${viewMode === vm.id ? ui.btnActive : ui.muted}`}>
+          <button key={vm.id} type="button" onClick={() => setViewMode(vm.id)} className={`h-[28px] sm:h-[26px] px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 ${viewMode === vm.id ? ui.btnActive : ui.muted}`}>
             {vm.label}
           </button>
         ))}
@@ -888,9 +956,22 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
 
   const subBarContent = (
     <div className={`px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-sb ${ui.subPanel}`}>
-      <span className={`text-[10px] font-mono font-black uppercase shrink-0 mr-1 ${ui.muted}`}>용기 몰드</span>
-      <button type="button" onClick={() => handleSelectHouseholdMold('blank')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${!hasSelectedBase ? ui.btnActive : ui.btn}`}>
+      <select
+        value={paperSpec.id}
+        onChange={(e) => {
+          const ps = PAPER_SIZE_PRESETS.find((x) => x.id === e.target.value);
+          if (ps) { setPaperSpec({ ...ps }); notify(`도면 용지 → ${ps.label} (${ps.w}×${ps.h}mm)`); }
+        }}
+        className={`h-7 px-2 rounded-lg border text-[10.5px] font-mono font-bold outline-none cursor-pointer shrink-0 ${ui.input}`}
+      >
+        {PAPER_SIZE_PRESETS.map((ps) => <option key={ps.id} value={ps.id}>{ps.label} ({ps.w}×{ps.h})</option>)}
+      </select>
+      <span className={`text-[10px] font-mono font-black uppercase shrink-0 mx-1 ${ui.muted}`}>용기</span>
+      <button type="button" onClick={() => handleSelectHouseholdMold('blank')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${!hasSelectedBase && !realBaseImg ? ui.btnActive : ui.btn}`}>
         백지
+      </button>
+      <button type="button" onClick={() => basePhotoUploadRef.current?.click()} className={`h-7 px-2.5 rounded-lg border text-[11px] font-extrabold shrink-0 cursor-pointer inline-flex items-center gap-1 ${realBaseImg ? ui.btnActive : ui.btn}`}>
+        <ImagePlus className="w-3 h-3" /> 내 실사 틀
       </button>
       {HOUSEHOLD_MOLD_PRESETS.map((hm) => (
         <button key={hm.id} type="button" onClick={() => handleSelectHouseholdMold(hm.id)} title={hm.desc} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${hasSelectedBase && moldSpec.id === hm.id ? ui.btnActive : ui.btn}`}>
@@ -930,6 +1011,50 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
               </button>
             </div>
 
+            {/* 원클릭 실사 디오라마 추천 구도 3종 */}
+            <div className={`p-2 rounded-xl border space-y-1.5 ${ui.subPanel}`}>
+              <div className="text-[10px] font-mono font-bold uppercase text-[#8C5B44] dark:text-[#E2A88B]">원클릭 실사 디오라마 구도</div>
+              <div className="grid grid-cols-3 gap-1">
+                {FOAM_DIORAMA_PRESETS.map((pr) => (
+                  <button
+                    key={pr.id}
+                    type="button"
+                    title={pr.desc}
+                    onClick={() => {
+                      setHasSelectedBase(true);
+                      const loaded = pr.parts.map((pt, idx) => {
+                        const meta = BUILTIN_FOAM_PARTS.find((b) => b.id === pt.sourceId) || {};
+                        return {
+                          id: uid(`pr${idx}`),
+                          sourceId: pt.sourceId,
+                          kind: 'builtin',
+                          name: pt.name,
+                          imageUrl: '',
+                          svg: meta.svg || '',
+                          isLight: Boolean(pt.isLight || meta.isLight),
+                          x: pt.x,
+                          y: pt.y,
+                          w: pt.w,
+                          h: pt.h,
+                          rot: pt.rot || 0,
+                          flipX: false,
+                          embedPct: 8,
+                          cost: pt.cost || meta.cost || 0
+                        };
+                      });
+                      commitParts(loaded, true);
+                      setSelectedPlacedId(loaded[0]?.id || null);
+                      if (viewMode === 'section_cad' || viewMode === 'budget') setViewMode('cad');
+                      notify(`[${pr.label}] 실사 디오라마 구도(${loaded.length}개 소품) 배치 완료!`);
+                    }}
+                    className={`h-7 px-1.5 rounded-lg border text-[10px] font-extrabold truncate cursor-pointer ${ui.btn}`}
+                  >
+                    {pr.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-1">
               {partCats.map((c) => (
                 <button key={c} type="button" onClick={() => setPartCatFilter(c)} className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer ${partCatFilter === c ? ui.btnActive : ui.btn}`}>
@@ -949,9 +1074,9 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
                 >
                   <button type="button" onClick={() => { if (viewMode === 'section_cad' || viewMode === 'budget') setViewMode('cad'); handleDropPartToStage(it); }} className="w-full flex flex-col items-center gap-1 cursor-pointer">
                     {it.imageUrl ? (
-                      <img src={it.imageUrl} alt={it.name} className="w-11 h-11 object-contain" />
+                      <img src={it.imageUrl} alt={it.name} className="w-12 h-12 object-contain drop-shadow-sm" />
                     ) : (
-                      <svg viewBox="0 0 36 40" className="w-10 h-10" dangerouslySetInnerHTML={{ __html: it.svg }} />
+                      <img src={getPhotorealFoamPartDataUrl(it.id)} alt={it.name} className="w-12 h-12 object-contain drop-shadow-sm" />
                     )}
                     <span className="text-[10.5px] font-bold truncate w-full text-center">{it.name}</span>
                     <span className={`text-[9px] font-mono ${ui.muted}`}>{it.w}mm · {Number(it.cost || 0).toLocaleString()}원</span>
@@ -1192,6 +1317,10 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
                 <span>안전 주입선 (+{recipe.expandPct}% 대비)</span>
                 <b className="text-rose-600 dark:text-rose-400">바닥 {recipe.safeFillHeightMm}mm ({recipe.safeFillPct}%)</b>
               </div>
+              <div className="flex justify-between font-mono text-[10.5px] text-amber-700 dark:text-amber-300">
+                <span>권장 배합 수온</span>
+                <b>35~40°C 미온수 (찬물 시 발포 저하)</b>
+              </div>
             </div>
 
             {safetyWarnings.map((w, i) => (
@@ -1278,8 +1407,16 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
               {mossBrushOn ? '이끼 톡톡 모드 ON' : '+ 이끼 찍기'}
             </button>
             <button type="button" onClick={() => basePhotoUploadRef.current?.click()} className={`h-[26px] px-2.5 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
-              <ImagePlus className="w-3 h-3" /> 실사 세라믹 폼 올리기
+              <ImagePlus className="w-3 h-3" /> 내 틀(종이컵·캔) 업로드
             </button>
+            {realBaseImg && (
+              <>
+                <button type="button" onClick={() => { setMoveBaseMode((v) => !v); setMossBrushOn(false); }} className={`h-[26px] px-2 rounded-lg border text-[10.5px] font-extrabold cursor-pointer ${moveBaseMode ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`}>
+                  {moveBaseMode ? '틀 이동 ON' : '틀 이동'}
+                </button>
+                <input type="range" min={50} max={150} value={realBaseScalePct} onChange={(e) => setRealBaseScalePct(Number(e.target.value))} className="w-16" title="실사 틀 크기 조절" />
+              </>
+            )}
             <button type="button" onClick={() => partUploadRef.current?.click()} className={`h-[26px] px-2.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
               <Scissors className="w-3 h-3" /> 누끼 파츠
             </button>

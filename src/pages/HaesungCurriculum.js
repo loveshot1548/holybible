@@ -831,7 +831,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
       className={
         embedded
           ? `w-full max-w-full pb-20 touch-pan-y ${t.page} font-sans antialiased`
-          : `h-full min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y pb-24 ${t.page} font-sans antialiased`
+          : `h-full min-h-0 w-full max-w-full overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-12 ${t.page} font-sans antialiased`
       }
     >
       <style>{`
@@ -854,7 +854,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
       `}</style>
 
       {/* 1. 초슬림 1줄 헤더 (포탈 내장 시 중복 고정 헤더 방지) */}
-      <header className={`no-print ${embedded ? 'relative' : 'sticky top-0 z-30'} h-12 border-b backdrop-blur-md px-3 sm:px-5 ${t.header}`}>
+      <header className={`no-print ${embedded ? 'relative' : 'sticky top-0 z-30 pt-[env(safe-area-inset-top)]'} min-h-[48px] border-b backdrop-blur-md px-3 sm:px-5 ${t.header}`}>
         <div className="max-w-[1200px] h-full mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {onBack && (
@@ -990,7 +990,7 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
                   <span className={`hidden sm:inline text-[10.5px] truncate ${t.muted}`}>· {activeLesson.updated_by || '전도사님'}</span>
                 </div>
 
-                <div className="no-print flex items-center gap-1 overflow-x-auto no-scrollbar">
+                <div className="no-print flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full pb-0.5">
                   <button type="button" onClick={openLiveClass} className="h-7 px-2.5 rounded-lg bg-zinc-900 dark:bg-emerald-500 text-white dark:text-zinc-950 text-[11px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer shrink-0">
                     <Timer className="w-3 h-3" /> 수업모드
                   </button>
@@ -1510,6 +1510,52 @@ export default function HaesungCurriculum({ isDarkMode, onBack, setActiveScreen,
             </div>
           </form>
         </div>
+      )}
+
+      {/* 모바일 전용 하단 원터치 수업 실행 바 (포탈 단독 진입 시 노출 · PC 무영향) */}
+      {!embedded && activeLesson && !liveClassOpen && (
+        <nav className={`no-print md:hidden fixed bottom-0 inset-x-0 z-40 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 backdrop-blur-lg ${t.header}`}>
+          <button
+            type="button"
+            onClick={openLiveClass}
+            className="py-1.5 rounded-xl bg-zinc-900 dark:bg-emerald-500 text-white dark:text-zinc-950 flex flex-col items-center justify-center gap-0.5 text-[10px] font-black cursor-pointer active:scale-95"
+          >
+            <Timer className="w-[17px] h-[17px]" />
+            <span className="whitespace-nowrap">수업모드</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopySubBriefing}
+            className={`py-1.5 rounded-xl border flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer active:scale-95 ${t.btnGhost}`}
+          >
+            <UserCheck className="w-[17px] h-[17px]" />
+            <span className="whitespace-nowrap">대타공유</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyTeacherKakao}
+            className="py-1.5 rounded-xl bg-[#FEE500] text-[#191919] flex flex-col items-center justify-center gap-0.5 text-[10px] font-black cursor-pointer active:scale-95"
+          >
+            <Share2 className="w-[17px] h-[17px]" />
+            <span className="whitespace-nowrap">교사방</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSendToWorshipLive}
+            className="py-1.5 rounded-xl bg-amber-400 text-black flex flex-col items-center justify-center gap-0.5 text-[10px] font-black cursor-pointer active:scale-95"
+          >
+            <Monitor className="w-[17px] h-[17px]" />
+            <span className="whitespace-nowrap">송출창</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSendToJubo}
+            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-black cursor-pointer active:scale-95 ${t.btnPrimary}`}
+          >
+            <Send className="w-[17px] h-[17px]" />
+            <span className="whitespace-nowrap">주보전송</span>
+          </button>
+        </nav>
       )}
 
       {toastMsg && (

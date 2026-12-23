@@ -1553,7 +1553,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* ===================================================================== */}
       {/* 1. 상단 능동형 마스터 트랜스포트 & 리세스드 OLED 바 */}
       {/* ===================================================================== */}
-      <header className={`shrink-0 border-b px-2.5 sm:px-3 py-2 ${th.headerBg}`}>
+      <header className={`shrink-0 border-b pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 px-2.5 sm:px-3 ${th.headerBg}`}>
         <div className="max-w-[1560px] mx-auto flex flex-wrap items-center justify-between gap-2">
           {/* 좌측: 네비 + 5대 탭 + 듀얼 콘셉트 스위치 */}
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
@@ -1702,7 +1702,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* 2. 모드 A: 프로 7채널 MIX 콘솔 (6악기 + MASTER BUS + Tonic Drone Pad) */}
       {/* ===================================================================== */}
       {studioMode === 'easy' && (
-        <main className="flex-1 min-h-0 overflow-y-auto xl:overflow-hidden p-3 sm:p-3.5">
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto xl:overflow-hidden p-3 sm:p-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] xl:pb-3.5">
           <div className="h-full max-w-[1560px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-3.5">
             {/* 좌측 8열 (데스크톱 독립 스크롤) */}
             <div className="xl:col-span-8 xl:h-full xl:overflow-y-auto overscroll-contain space-y-3 pr-0.5">
@@ -1950,7 +1950,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* 3. 모드 B: PRO 연주 · 6현 기타 지판 · 시퀀서 · 정밀 DSP 튜닝 */}
       {/* ===================================================================== */}
       {studioMode === 'pro' && (
-        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5">
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-3.5">
           <div className="max-w-[1560px] mx-auto space-y-3">
             {/* v6.0 SMART ARRANGER & BAND COMBO DECK (피아노 1건반 풀밴드 자동반주 · 6종 조합 · 라이브 섹션 · FILL-IN) */}
             <section className={`p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
@@ -2392,7 +2392,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* 3-B. 모드 D: 0-크래시 알고리즘 패턴 랩 (Star · Number · Tree) */}
       {/* ===================================================================== */}
       {studioMode === 'pattern' && (
-        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5">
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-3.5">
           <AlgorithmicPatternLab
             engineRef={engineRef}
             bpm={bpm}
@@ -2412,7 +2412,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* 3-C. 모드 E: 콘티 · 송폼 분석 & A4 악보 오선 단 분리 스튜디오 */}
       {/* ===================================================================== */}
       {studioMode === 'tuner' && (
-        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
           <WorshipTunerAndPracticeRack
             engineRef={engineRef}
             bpm={bpm}
@@ -2464,7 +2464,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* 3-D. 모드 F: 유튜브 · 로컬 음원 DSP 데크 · 악보 704샘플 밴드 연주 */}
       {/* ===================================================================== */}
       {studioMode === 'media_sheet' && (
-        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
           <MusicMediaSheetDeck
             engineRef={engineRef}
             bpm={bpm}
@@ -2662,7 +2662,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* 4-B. 모드 G: 예배 방송 자막 콘솔 & 유치부 플랫폼 실시간 연동 */}
       {/* ===================================================================== */}
       {studioMode === 'sync' && (
-        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4">
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
           <MusicBroadcastSyncPanel
             vjOverlayTitle={vjOverlayTitle}
             vjOverlaySub={vjOverlaySub}
@@ -2998,8 +2998,49 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
         </div>
       )}
 
+      {/* 모바일 전용 하단 퀵 컨트롤 & 5모드 전환 바 (PC 무영향) */}
+      {!pianoFullscreen && (
+        <nav className={`md:hidden shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-1 ${th.headerBg}`}>
+          <button
+            type="button"
+            onClick={() => setIsPlaying((v) => !v)}
+            className={`h-10 w-12 rounded-xl flex flex-col items-center justify-center shrink-0 cursor-pointer font-mono text-[9px] font-black ${
+              isPlaying ? 'bg-[#EF4444] text-white' : 'bg-[#22C55E] text-black'
+            }`}
+          >
+            {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+            <span>{isPlaying ? 'STOP' : 'PLAY'}</span>
+          </button>
+          <div className="flex-1 grid grid-cols-5 gap-1">
+            {[
+              { id: 'easy', label: '믹스', icon: Sliders },
+              { id: 'pro', label: '연주', icon: Keyboard },
+              { id: 'pattern', label: '패턴', icon: Zap },
+              { id: 'conti', label: '콘티', icon: BookOpen },
+              { id: 'vj', label: 'VJ', icon: Monitor }
+            ].map((tb) => {
+              const IconC = tb.icon;
+              const act = studioMode === tb.id;
+              return (
+                <button
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setStudioMode(tb.id)}
+                  className={`py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer ${
+                    act ? th.btnActiveTab : th.btnInactiveTab
+                  }`}
+                >
+                  <IconC className="w-4 h-4" />
+                  <span className="leading-tight whitespace-nowrap">{tb.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
       {toast && (
-        <div className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-[999] px-4 py-2 rounded-xl border text-[11.5px] font-bold shadow-2xl whitespace-nowrap max-w-[92vw] truncate ${th.oledBg}`}>
+        <div className={`fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-[999] px-4 py-2 rounded-xl border text-[11.5px] font-bold shadow-2xl whitespace-nowrap max-w-[92vw] truncate ${th.oledBg}`}>
           {toast}
         </div>
       )}

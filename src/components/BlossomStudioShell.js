@@ -1,5 +1,5 @@
 // src/components/BlossomStudioShell.js
-// 블라썸토퍼 아틀리에 Pro v23.0 — 찌그러짐·짤림·줄바뀜 ZERO 에디토리얼 능동형 레이아웃 쉘 + 장애 격리 커널
+// 블라썸토퍼 아틀리에 Pro v28.1 — PC·태블릿·모바일 완전 최적화 능동형 레이아웃 쉘 + 장애 격리 커널
 import React, { Component, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -144,6 +144,7 @@ export function AdaptiveStudioFrame({
   const [desktopLeftOpen, setDesktopLeftOpen] = useState(true);
   const [desktopRightOpen, setDesktopRightOpen] = useState(true);
   const [overlayDrawer, setOverlayDrawer] = useState('');
+  const [mobileSheetTall, setMobileSheetTall] = useState(false);
 
   useEffect(() => {
     if (mode === 'desktop') setOverlayDrawer('');
@@ -154,9 +155,9 @@ export function AdaptiveStudioFrame({
 
   return (
     <div ref={containerRef} className={`h-full w-full min-w-0 flex flex-col overflow-hidden relative ${bgClass}`}>
-      {/* 단일 행 고정 스튜디오 헤더 (줄바뀜·찌그러짐 원천 차단) */}
+      {/* 반응형 스튜디오 헤더 (PC 1단 고정 · 모바일 자연 2단 배치로 상단 버튼·커팅탭 100% 원클릭 노출) */}
       <div className={`shrink-0 border-b ${panelClass} ${borderClass}`}>
-        <div className="h-[46px] px-3 flex items-center justify-between gap-2 flex-nowrap">
+        <div className={mode === 'mobile' ? 'px-2.5 py-1.5 flex items-center justify-between gap-1.5' : 'h-[46px] px-3 flex items-center justify-between gap-2 flex-nowrap'}>
           {mode !== 'mobile' && (
             <button
               type="button"
@@ -168,7 +169,7 @@ export function AdaptiveStudioFrame({
             </button>
           )}
 
-          <div className="flex-1 min-w-0 overflow-x-auto no-sb flex items-center flex-nowrap">
+          <div className={mode === 'mobile' ? 'flex-1 min-w-0' : 'flex-1 min-w-0 overflow-x-auto no-sb flex items-center flex-nowrap'}>
             {headerContent}
           </div>
 
@@ -235,16 +236,24 @@ export function AdaptiveStudioFrame({
         )}
       </div>
 
-      {/* 모바일 전용 하단 바텀시트 */}
+      {/* 모바일 전용 하단 바텀시트 (높이 전환 지원: 반화면 ↔ 크게 보기) */}
       {mode === 'mobile' && overlayDrawer && (
-        <div className={`shrink-0 h-[44dvh] max-h-[390px] border-t shadow-[0_-10px_28px_rgba(0,0,0,0.18)] flex flex-col z-40 ${panelClass} ${borderClass}`}>
-          <div className={`shrink-0 h-[40px] px-3.5 border-b flex items-center justify-between ${borderClass}`}>
-            <span className="text-[12px] font-extrabold whitespace-nowrap" style={{ color: accentColor }}>
+        <div className={`shrink-0 ${mobileSheetTall ? 'h-[70dvh] max-h-[620px]' : 'h-[46dvh] max-h-[410px]'} transition-[height] duration-150 border-t shadow-[0_-10px_28px_rgba(0,0,0,0.20)] flex flex-col z-40 overscroll-contain ${panelClass} ${borderClass}`}>
+          <div className="shrink-0 pt-1.5 flex justify-center">
+            <button type="button" aria-label="시트 높이 전환" onClick={() => setMobileSheetTall((v) => !v)} className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25 cursor-pointer" />
+          </div>
+          <div className={`shrink-0 h-[38px] px-3.5 border-b flex items-center justify-between gap-2 ${borderClass}`}>
+            <span className="text-[12px] font-extrabold whitespace-nowrap truncate" style={{ color: accentColor }}>
               {overlayDrawer === 'left' ? leftTitle : rightTitle}
             </span>
-            <button type="button" onClick={() => setOverlayDrawer('')} className={`h-[28px] px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
-              닫기
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button type="button" onClick={() => setMobileSheetTall((v) => !v)} className={`h-[28px] px-2.5 rounded-lg border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
+                {mobileSheetTall ? '반화면' : '크게보기'}
+              </button>
+              <button type="button" onClick={() => setOverlayDrawer('')} className={`h-[28px] px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
+                닫기
+              </button>
+            </div>
           </div>
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {overlayDrawer === 'left' ? leftPanel : rightPanel}
@@ -252,24 +261,24 @@ export function AdaptiveStudioFrame({
         </div>
       )}
 
-      {/* 모바일 슬림 하단 도크 */}
+      {/* 모바일 터치 최적화 하단 도크 (메뉴 축약 없이 전체 원클릭 접근) */}
       {mode === 'mobile' && (
-        <nav className={`shrink-0 border-t px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid gap-1.5 z-40 ${panelClass} ${borderClass}`} style={{ gridTemplateColumns: `repeat(${2 + mobileSheetActions.length}, minmax(0, 1fr))` }}>
+        <nav className={`shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 overflow-x-auto no-sb z-40 ${panelClass} ${borderClass}`}>
           <button
             type="button"
             onClick={() => setOverlayDrawer((d) => (d === 'left' ? '' : 'left'))}
-            className={`h-[42px] rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${overlayDrawer === 'left' ? btnActiveClass : btnClass}`}
+            className={`flex-1 min-w-[64px] h-[46px] px-1.5 rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${overlayDrawer === 'left' ? btnActiveClass : btnClass}`}
           >
-            <PanelLeft className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full px-1 whitespace-nowrap">{leftTitle.split('·')[0].trim()}</span>
+            <PanelLeft className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">{leftTitle.split('·')[0].trim()}</span>
           </button>
           <button
             type="button"
             onClick={() => setOverlayDrawer((d) => (d === 'right' ? '' : 'right'))}
-            className={`h-[42px] rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${overlayDrawer === 'right' ? btnActiveClass : btnClass}`}
+            className={`flex-1 min-w-[64px] h-[46px] px-1.5 rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${overlayDrawer === 'right' ? btnActiveClass : btnClass}`}
           >
-            <PanelRight className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate max-w-full px-1 whitespace-nowrap">{rightTitle.split('·')[0].trim()}</span>
+            <PanelRight className="w-4 h-4 shrink-0" />
+            <span className="whitespace-nowrap">{rightTitle.split('·')[0].trim()}</span>
           </button>
           {mobileSheetActions.map((act) => {
             const IC = act.icon;
@@ -278,10 +287,10 @@ export function AdaptiveStudioFrame({
                 key={act.id}
                 type="button"
                 onClick={act.onClick}
-                className={`h-[42px] rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer ${act.active ? btnActiveClass : btnClass}`}
+                className={`flex-1 min-w-[66px] h-[46px] px-1.5 rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${act.active ? btnActiveClass : btnClass}`}
               >
-                {IC && <IC className="w-3.5 h-3.5 shrink-0" />}
-                <span className="truncate max-w-full px-1 whitespace-nowrap">{act.label}</span>
+                {IC && <IC className="w-4 h-4 shrink-0" />}
+                <span className="whitespace-nowrap">{act.label}</span>
               </button>
             );
           })}

@@ -928,6 +928,8 @@ export default function ThanksDiaryBook({
   initialDate,
   updateDay,
   currDay,
+  globalPrayers,
+  setGlobalPrayers,
   sidebarWidth,
   setActiveScreen,
   authUser
@@ -969,6 +971,14 @@ export default function ThanksDiaryBook({
 
   const todayYmd = getTodayYmd();
   const [currentDate, setCurrentDate] = useState(initialDate || todayYmd);
+
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (isOpen && !prevOpenRef.current && initialDate) {
+      setCurrentDate(initialDate);
+    }
+    prevOpenRef.current = isOpen;
+  }, [isOpen, initialDate]);
   const [viewMode, setViewMode] = useState('monthly'); // 'monthly' | 'daily' | 'sketch' | 'pinboard'
   const [pinNotes, setPinNotes] = useState(() => {
     try {
@@ -1690,8 +1700,9 @@ export default function ThanksDiaryBook({
           safeDiaryLocalSet('days_data', daysData, false);
         } catch (_) {}
 
-        if (currentDate === initialDate && updateDay) {
-          updateDay({ thanksText: formattedThanks, checks: { ...(currDayRef.current?.checks || {}), ...nextChecks } });
+        if (updateDay) {
+          const baseChecks = currentDate === initialDate ? (currDayRef.current?.checks || {}) : (allDaily[currentDate]?.checks || {});
+          updateDay({ thanksText: formattedThanks, checks: { ...baseChecks, ...nextChecks } }, currentDate);
         }
         setRefreshTick((t) => t + 1);
       } catch (_) {}
@@ -1788,13 +1799,14 @@ export default function ThanksDiaryBook({
       ];
       safeDiaryLocalSet('cell_shared_thanks', next, false);
       window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new CustomEvent('cell-incoming-updated'));
       showToast(`감사 제목 ${lines.length}건이 목장 나눔으로 전송되었습니다.`);
       return lines.length;
     } catch (_) {
       showToast('목장 전송 중 오류가 발생했습니다.');
       return 0;
     }
-  }, [diaryData.thanksItems, currentDate, showToast]);
+  }, [diaryData.thanksItems, currentDate, authUser, showToast]);
 
   const sendPrayersToCell = useCallback((customTexts = null) => {
     const texts = Array.isArray(customTexts)
@@ -1815,13 +1827,14 @@ export default function ThanksDiaryBook({
       }));
       safeDiaryLocalSet('cell_incoming_prayers', [...(Array.isArray(existing) ? existing : []), ...added], false);
       window.dispatchEvent(new Event('storage'));
+      window.dispatchEvent(new CustomEvent('cell-incoming-updated'));
       showToast(`기도제목 ${added.length}건이 목장 기도 보드로 전송되었습니다.`);
       return added.length;
     } catch (_) {
       showToast('기도제목 목장 전송 중 오류가 발생했습니다.');
       return 0;
     }
-  }, [personalPrayers, currentDate, showToast]);
+  }, [personalPrayers, currentDate, authUser, showToast]);
 
   const sendAllTodayToCell = useCallback(() => {
     const thanksLines = (diaryData.thanksItems || []).map((x) => (x?.text || '').trim()).filter(Boolean);
@@ -2598,23 +2611,56 @@ export default function ThanksDiaryBook({
       safeDiaryLocalSet('globalPrayers', next, false);
       safeDiaryLocalSet('qt_prayers', next, false);
 
-      // 감사다이어리 일별 기록(qt_daily)에도 기도 체크 & 기도목록 동시 반영
+      if (typeof setGlobalPrayers === 'function') {
+        try { setGlobalPrayers(next); } catch (_) {}
+      }
+
+      const prayerCheckPatch = { 기도하기: true, 기도: true, _manualOff_기도하기: false };
+      let nextDiaryPrayers = [{ id: newEntry.id, text: txt, date: currentDate, status: 'praying' }];
+
+      // 감사다이어리 일별 기록(qt_daily & days_data)에도 기도 체크 & 기도목록 동시 반영
       try {
         const allDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}') || {};
         const curRec = allDaily[currentDate] || {};
         const prevDp = Array.isArray(curRec.diaryPrayers) ? curRec.diaryPrayers : [];
+        nextDiaryPrayers = [{ id: newEntry.id, text: txt, date: currentDate, status: 'praying' }, ...prevDp];
         allDaily[currentDate] = {
           ...curRec,
-          diaryPrayers: [{ id: newEntry.id, text: txt, date: currentDate, status: 'praying' }, ...prevDp],
-          checks: { ...(curRec.checks || {}), 기도하기: true, 기도: true }
+          diaryPrayers: nextDiaryPrayers,
+          checks: { ...(curRec.checks || {}), ...prayerCheckPatch }
         };
         safeDiaryLocalSet('qt_daily', allDaily, false);
       } catch (_) {}
+
+      try {
+        const daysData = JSON.parse(localStorage.getItem('days_data') || '{}') || {};
+        const curDayRec = daysData[currentDate] || {};
+        daysData[currentDate] = {
+          ...curDayRec,
+          diaryPrayers: nextDiaryPrayers,
+          checks: { ...(curDayRec.checks || {}), ...prayerCheckPatch }
+        };
+        safeDiaryLocalSet('days_data', daysData, false);
+      } catch (_) {}
+
+      // ★ App.js currDay / dailyData 상태 즉시 갱신 -> 홈 영적 5종세트 '기도' 즉시 활성화
+      if (typeof updateDay === 'function') {
+        const baseChecks = currentDate === initialDate ? (currDayRef.current?.checks || {}) : {};
+        updateDay(
+          {
+            diaryPrayers: nextDiaryPrayers,
+            checks: { ...baseChecks, ...prayerCheckPatch }
+          },
+          currentDate
+        );
+      }
 
       setPersonalPrayers((prev) => [{ ...newEntry, text: txt }, ...prev.filter((p) => p.id !== newEntry.id)]);
       setNewPrayerInput('');
       window.dispatchEvent(new Event('storage'));
       window.dispatchEvent(new CustomEvent('prayer-updated', { detail: { date: currentDate } }));
+      window.dispatchEvent(new CustomEvent('routine-updated', { detail: { date: currentDate, key: '기도하기' } }));
+      window.dispatchEvent(new CustomEvent('days-data-updated', { detail: { date: currentDate } }));
       setRefreshTick((t) => t + 1);
       showToast(`${currentDate} 개인기도함에 저장되었습니다.`);
     } catch (err) {
@@ -2639,6 +2685,9 @@ export default function ThanksDiaryBook({
       safeDiaryLocalSet('goodtree_global_prayers', next, true);
       safeDiaryLocalSet('globalPrayers', next, false);
       safeDiaryLocalSet('qt_prayers', next, false);
+      if (typeof setGlobalPrayers === 'function') {
+        try { setGlobalPrayers(next); } catch (_) {}
+      }
       setPersonalPrayers((prev) =>
         prev.map((p) => (p.id === prayerId ? { ...p, status: p.status === 'answered' ? 'praying' : 'answered' } : p))
       );

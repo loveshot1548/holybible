@@ -23,7 +23,10 @@ import {
 } from 'lucide-react';
 import {
   JESMONITE_ITEMS,
-  JESMONITE_TECHNIQUES
+  JESMONITE_TECHNIQUES,
+  PAPER_SIZE_PRESETS,
+  JESMONITE_ADDITIVES_SPEC,
+  SILICONE_MOLD_MATRIX
 } from './BlossomCraftSpecs';
 import { useThreeViewport } from './BlossomThreeCore';
 import {
@@ -32,6 +35,7 @@ import {
   renderRealPhotoBaseCompositor
 } from './BlossomCraft3DBuilders';
 import { smartRemoveBackground } from './BlossomProCreativeEngine';
+import { useCommercial, buildPrintWatermarkHtml, buildSvgWatermarkGroup } from './BlossomCommercialCore';
 import {
   AdaptiveStudioFrame,
   triggerFileDownload,
@@ -72,39 +76,89 @@ function getJesmoniteShapePath(shape, inset = 0) {
   if (shape === 'wavy') {
     return `M 100 ${22 + s} C ${122} ${16 + s} ${146 - s} ${22 + s} ${158 - s} ${38 + s} C ${172 - s} ${56} ${176 - s} ${78} ${168 - s} ${100} C ${174 - s} ${122} ${162 - s} ${146 - s} ${142 - s} ${154 - s} C ${122} ${162 - s} ${100} ${156 - s} ${78} ${158 - s} C ${54 + s} ${160 - s} ${34 + s} ${144 - s} ${30 + s} ${120} C ${24 + s} ${96} ${26 + s} ${74} ${34 + s} ${54 + s} C ${42 + s} ${32 + s} ${74 + s} ${28 + s} 100 ${22 + s} Z`;
   }
+  if (shape === 'tree') {
+    return `M 100 ${18 + s} L ${146 - s} ${74 + s * 0.4} L ${128 - s * 0.5} ${74 + s * 0.4} L ${162 - s} ${118} L ${140 - s * 0.5} ${118} L ${174 - s} ${158 - s} L ${26 + s} ${158 - s} L ${60 + s * 0.5} ${118} L ${38 + s} ${118} L ${72 + s * 0.5} ${74 + s * 0.4} L ${54 + s} ${74 + s * 0.4} Z`;
+  }
+  if (shape === 'cat') {
+    return `M ${42 + s} ${68 + s} L ${52 + s} ${26 + s} L ${82 + s * 0.4} ${52 + s} Q 100 ${46 + s} ${118 - s * 0.4} ${52 + s} L ${148 - s} ${26 + s} L ${158 - s} ${68 + s} C ${174 - s} ${92} ${168 - s} ${154 - s} 100 ${156 - s} C ${32 + s} ${154 - s} ${26 + s} ${92} ${42 + s} ${68 + s} Z`;
+  }
   // 기본 oval
   const rx = Math.max(20, 82 - s);
   const ry = Math.max(16, 46 - s);
   return `M ${100 - rx} 90 A ${rx} ${ry} 0 1 0 ${100 + rx} 90 A ${rx} ${ry} 0 1 0 ${100 - rx} 90 Z`;
 }
 
-// 3D 프린터/CNC 원형 제작용 Wavefront .OBJ 메쉬 생성기 (실제 타원/라운드 트레이 솔리드 모델)
-function buildMasterObjMesh(wMm, hMm, depthMm, wallMm, baseThickMm) {
-  const segs = 36;
+// 3D 프린터/CNC 원형 제작용 Wavefront .OBJ 메쉬 생성기 (실제 선택 형태 10종 + 탈형 구배각 Draft Taper 100% 반영!)
+function sampleJesmonite2DRing(shape, rx, ry, segs = 48) {
+  if (shape === 'tree') {
+    const raw = [
+      [0, ry], [rx * 0.56, ry * 0.24], [rx * 0.34, ry * 0.24], [rx * 0.78, -ry * 0.32],
+      [rx * 0.52, -ry * 0.32], [rx * 0.96, -ry * 0.92], [-rx * 0.96, -ry * 0.92],
+      [-rx * 0.52, -ry * 0.32], [-rx * 0.78, -ry * 0.32], [-rx * 0.34, ry * 0.24], [-rx * 0.56, ry * 0.24]
+    ];
+    return raw;
+  }
+  if (shape === 'cat') {
+    const pts = [
+      [-rx * 0.76, ry * 0.32], [-rx * 0.62, ry * 0.98], [-rx * 0.22, ry * 0.54],
+      [0, ry * 0.58], [rx * 0.22, ry * 0.54], [rx * 0.62, ry * 0.98], [rx * 0.76, ry * 0.32]
+    ];
+    for (let i = 1; i <= 18; i++) {
+      const a = 0.22 - (i / 19) * (Math.PI + 0.44);
+      pts.push([Math.cos(a) * rx * 0.94, Math.sin(a) * ry * 0.95]);
+    }
+    return pts;
+  }
+  const pts = [];
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    let x = Math.cos(a) * rx;
+    let y = Math.sin(a) * ry;
+    if (shape === 'flower') {
+      const m = 0.82 + 0.18 * Math.cos(6 * a);
+      x *= m; y *= m;
+    } else if (shape === 'cloud') {
+      const m = 0.86 + 0.14 * Math.sin(5 * a + 0.4) * Math.cos(2 * a);
+      x *= m; y *= m;
+    } else if (shape === 'wavy') {
+      const m = 0.90 + 0.10 * Math.sin(7 * a);
+      x *= m; y *= m;
+    } else if (shape === 'heart') {
+      x = (16 * Math.pow(Math.sin(a), 3) / 16) * rx;
+      y = ((13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 15) * ry;
+    } else if (shape === 'split_rect') {
+      const ca = Math.cos(a), sa = Math.sin(a);
+      x = Math.sign(ca) * Math.pow(Math.abs(ca), 0.35) * rx;
+      y = Math.sign(sa) * Math.pow(Math.abs(sa), 0.35) * ry;
+    } else if (shape === 'shell') {
+      const m = 0.86 + 0.14 * Math.sin(9 * a) * (Math.sin(a) > 0 ? 1 : 0.2);
+      x *= m; y *= m;
+    }
+    pts.push([x, y]);
+  }
+  return pts;
+}
+
+function buildMasterObjMesh(wMm, hMm, depthMm, wallMm, baseThickMm, shape = 'oval', draftAngleDeg = 4.0) {
   const rx = wMm / 2;
   const ry = hMm / 2;
-  const irx = Math.max(8, rx - wallMm);
-  const iry = Math.max(8, ry - wallMm);
+  const taperOut = Math.min(wallMm * 0.45, depthMm * Math.tan((Math.max(0, draftAngleDeg) * Math.PI) / 180));
+  const cavityH = Math.max(2, depthMm - baseThickMm);
+  const taperIn = Math.min(wallMm * 0.35, cavityH * Math.tan((Math.max(0, draftAngleDeg) * Math.PI) / 180));
+
+  const ring0 = sampleJesmonite2DRing(shape, rx, ry, 48); // z=0 outer bottom
+  const ring1 = sampleJesmonite2DRing(shape, Math.max(8, rx - taperOut), Math.max(8, ry - taperOut), 48); // z=depth outer top (draft!)
+  const ring2 = sampleJesmonite2DRing(shape, Math.max(6, rx - taperOut - wallMm), Math.max(6, ry - taperOut - wallMm), 48); // z=depth inner top
+  const ring3 = sampleJesmonite2DRing(shape, Math.max(4, rx - taperOut - wallMm - taperIn), Math.max(4, ry - taperOut - wallMm - taperIn), 48); // z=baseThick inner floor (draft!)
+
+  const segs = ring0.length;
   const verts = [];
   const faces = [];
+  ring0.forEach(([x, y]) => verts.push([x, y, 0]));
+  ring1.forEach(([x, y]) => verts.push([x, y, depthMm]));
+  ring2.forEach(([x, y]) => verts.push([x, y, depthMm]));
+  ring3.forEach(([x, y]) => verts.push([x, y, baseThickMm]));
 
-  // Ring 0: bottom outer (z=0), Ring 1: top outer (z=depth), Ring 2: top inner (z=depth), Ring 3: cavity floor (z=baseThick)
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    verts.push([rx * Math.cos(a), ry * Math.sin(a), 0]);
-  }
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    verts.push([rx * Math.cos(a), ry * Math.sin(a), depthMm]);
-  }
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    verts.push([irx * Math.cos(a), iry * Math.sin(a), depthMm]);
-  }
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    verts.push([irx * Math.cos(a), iry * Math.sin(a), baseThickMm]);
-  }
   const cBot = verts.length + 1;
   verts.push([0, 0, 0]);
   const cCav = verts.length + 1;
@@ -116,21 +170,41 @@ function buildMasterObjMesh(wMm, hMm, depthMm, wallMm, baseThickMm) {
     const t0 = segs + i + 1, t1 = segs + n + 1;
     const ti0 = segs * 2 + i + 1, ti1 = segs * 2 + n + 1;
     const f0 = segs * 3 + i + 1, f1 = segs * 3 + n + 1;
-    faces.push([b0, b1, t1, t0]); // outer wall
-    faces.push([t0, t1, ti1, ti0]); // top rim
-    faces.push([ti0, ti1, f1, f0]); // inner wall
-    faces.push([cBot, b1, b0]); // bottom cap
-    faces.push([cCav, f0, f1]); // cavity floor
+    faces.push([b0, b1, t1, t0]);
+    faces.push([t0, t1, ti1, ti0]);
+    faces.push([ti0, ti1, f1, f0]);
+    faces.push([cBot, b1, b0]);
+    faces.push([cCav, f0, f1]);
   }
 
-  let obj = `# Blossom Jesmonite Master Mold 3D Mesh (${wMm}x${hMm}x${depthMm}mm, wall ${wallMm}mm)\n`;
+  let obj = `# Blossom Jesmonite Master Mold 3D Mesh (shape=${shape}, ${wMm}x${hMm}x${depthMm}mm, wall=${wallMm}mm, draft=${draftAngleDeg}deg)\n`;
   verts.forEach(([x, y, z]) => { obj += `v ${x.toFixed(2)} ${y.toFixed(2)} ${z.toFixed(2)}\n`; });
   faces.forEach((f) => { obj += `f ${f.join(' ')}\n`; });
   return obj;
 }
 
+// 자체 실리콘 몰드 가벽 박스(폼보드/아크릴) 1:1 mm 재단 전개도 SVG 생성기
+function buildMoldBoxNetSvg(boxW, boxH, boxD, itemName, commercialState = null) {
+  const totalW = boxW + boxD * 2 + 20;
+  const totalH = boxH + boxD * 2 + 28;
+  const bx = boxD + 10;
+  const by = boxD + 10;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}mm" height="${totalH}mm" viewBox="0 0 ${totalW} ${totalH}">
+  <rect x="${bx}" y="${by}" width="${boxW}" height="${boxH}" fill="#F8FAFC" stroke="#0F766E" stroke-width="0.6" stroke-dasharray="3 2" />
+  <rect x="${bx}" y="${by - boxD}" width="${boxW}" height="${boxD}" fill="none" stroke="#DC2626" stroke-width="0.6" />
+  <rect x="${bx}" y="${by + boxH}" width="${boxW}" height="${boxD}" fill="none" stroke="#DC2626" stroke-width="0.6" />
+  <rect x="${bx - boxD}" y="${by}" width="${boxD}" height="${boxH}" fill="none" stroke="#DC2626" stroke-width="0.6" />
+  <rect x="${bx + boxW}" y="${by}" width="${boxD}" height="${boxH}" fill="none" stroke="#DC2626" stroke-width="0.6" />
+  <text x="${bx + boxW / 2}" y="${by + boxH / 2}" text-anchor="middle" font-size="7" font-weight="800" fill="#1E293B">${itemName} 가벽 박스 (${boxW}×${boxH}×H${boxD}mm)</text>
+  <text x="${bx + boxW / 2}" y="${by + boxH / 2 + 10}" text-anchor="middle" font-size="5" fill="#64748B">빨강=재단선 / 청록점선=접힘선 (사방 +12mm 여유)</text>${buildSvgWatermarkGroup(totalW, totalH, commercialState)}
+</svg>`;
+}
+
 export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) {
   const { containerRef, mode } = useAdaptiveStudioLayout();
+  const commercial = useCommercial();
+  const [paperSpec, setPaperSpec] = useState(() => ({ ...PAPER_SIZE_PRESETS[0] }));
   const [hasSelectedMold, setHasSelectedMold] = useState(false);
   const [itemId, setItemId] = useState(JESMONITE_ITEMS[0].id);
   const [itemSpec, setItemSpec] = useState(() => ({ ...JESMONITE_ITEMS[0] }));
@@ -182,6 +256,8 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
   // 자체 실리콘 몰드 역설계 파라미터
   const [draftAngleDeg, setDraftAngleDeg] = useState(4.0);
   const [siliconeRatio, setSiliconeRatio] = useState('100:10'); // '100:10' | '1:1'
+  const [siliconeType, setSiliconeType] = useState('platinum'); // 'platinum' (부가형 백금) | 'tin' (축합형 주석)
+  const [masterMatId, setMasterMatId] = useState('pla_petg');
   const [myMolds, setMyMolds] = useState(() => loadSharedMoldVault());
   const [useDimAutoVol, setUseDimAutoVol] = useState(false);
   const [newMoldName, setNewMoldName] = useState('');
@@ -387,13 +463,25 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
     const materialCost = Math.round(totalAcG * 14) + (itemSpec.partsType === 'mirror_keyring' ? 1400 : 400);
     const recPrice = Math.ceil((materialCost * 4.2 + 7000) / 1000) * 1000;
 
+    // Jesmonite Korea 공식 첨가제 계산 (리타더 2~8g/kg, 점도조절제 2~6g/kg)
+    const retarderMinG = Number(((totalAcG / 1000) * JESMONITE_ADDITIVES_SPEC.retarderMinGPerKg).toFixed(1));
+    const retarderMaxG = Number(((totalAcG / 1000) * JESMONITE_ADDITIVES_SPEC.retarderMaxGPerKg).toFixed(1));
+    const thickenerMinG = Number(((totalAcG / 1000) * JESMONITE_ADDITIVES_SPEC.thickenerMinGPerKg).toFixed(1));
+    const thickenerMaxG = Number(((totalAcG / 1000) * JESMONITE_ADDITIVES_SPEC.thickenerMaxGPerKg).toFixed(1));
+
+    const masterCompat = SILICONE_MOLD_MATRIX.find((x) => x.id === masterMatId) || SILICONE_MOLD_MATRIX[0];
+    const cureRisk = siliconeType === 'platinum' ? masterCompat.platinumRisk : masterCompat.tinRisk;
+    const cureNote = siliconeType === 'platinum' ? masterCompat.platinumNote : masterCompat.tinNote;
+
     return {
       totalAcG, powderG, liquidG, pigmentG, chipG,
+      retarderMinG, retarderMaxG, thickenerMinG, thickenerMaxG,
       activeCups, perCupG, perCupPowder, perCupLiquid, perCupDrops,
       boxW, boxH, boxD, siliconeTotalG, silPartA, silPartB,
+      cureRisk, cureNote,
       dimVolCm3: dimVol.netCm3, effectiveWaterG, warnings, materialCost, recPrice
     };
-  }, [itemSpec, technique, pigmentPct, chipDensity, cupCount, draftAngleDeg, siliconeRatio, cardGapMm, useDimAutoVol]);
+  }, [itemSpec, technique, pigmentPct, chipDensity, cupCount, draftAngleDeg, siliconeRatio, siliconeType, masterMatId, cardGapMm, useDimAutoVol]);
 
   const handleSaveMyMold = () => {
     const item = {
@@ -467,7 +555,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
           <tr><th>원형 치수</th><td>가로 ${itemSpec.w}mm × 세로 ${itemSpec.h}mm × 높이 ${itemSpec.depthMm}mm</td><th>측벽 / 바닥 / 구배각</th><td>벽 ${itemSpec.wallMm}mm / 바닥 ${itemSpec.baseThickMm}mm / ${draftAngleDeg}°</td></tr>
           <tr><th>몰드 가벽(Box)</th><td>${calc.boxW} × ${calc.boxH} × ${calc.boxD} mm (사방 +12mm 여유)</td><th>실리콘 소요 (${siliconeRatio})</th><td><b>총 ${calc.siliconeTotalG}g</b> (주제 ${calc.silPartA}g + 경화제 ${calc.silPartB}g)</td></tr>
         </table>
-      </div></body></html>`);
+      </div>${buildPrintWatermarkHtml(commercial)}</body></html>`);
     win.document.close();
   };
 
@@ -533,22 +621,49 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
     if (viewMode !== 'cad' || !jesmoCanvasRef.current) return;
     renderJesmonitePrecision2DCad(jesmoCanvasRef.current, itemSpec, outerPath, innerPath, {
       isDark,
+      technique,
       cupColors,
+      cupCount,
+      swirlPct,
+      chipColors,
+      chipDensity,
+      chipScale,
+      sandingGrit,
+      sealerFinish,
+      splitAngle,
+      bubbleText,
+      bubbleColors,
       decalImg: decalImgObj,
-      hasSelectedMold
+      hasSelectedMold,
+      paperW: paperSpec.w,
+      paperH: paperSpec.h
     });
-  }, [viewMode, itemSpec, outerPath, innerPath, isDark, cupColors, decalImgObj, hasSelectedMold]);
+  }, [viewMode, itemSpec, outerPath, innerPath, isDark, technique, cupColors, cupCount, swirlPct, chipColors, chipDensity, chipScale, sandingGrit, sealerFinish, splitAngle, bubbleText, bubbleColors, decalImgObj, hasSelectedMold, paperSpec]);
   const timerStr = `${String(Math.floor(timerSec / 60)).padStart(2, '0')}:${String(timerSec % 60).padStart(2, '0')}`;
 
   const headerContent = (
-    <div className="flex items-center justify-between gap-2.5 w-full flex-nowrap whitespace-nowrap">
-      <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-        <span className="px-2 py-0.5 rounded-md bg-[#5A6E5C] text-white font-mono text-[10px] font-black tracking-wider shrink-0">JESMONITE PRO</span>
-        <span className="text-[12px] font-extrabold truncate max-w-[140px] sm:max-w-[200px]">{itemSpec.name}</span>
-        <span className="hidden md:inline font-mono text-[11px] font-bold text-[#5A6E5C] dark:text-[#A3C4A6]">AC100 {calc.totalAcG}g</span>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2.5 w-full">
+      <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
+        <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+          <span className="px-2 py-0.5 rounded-md bg-[#5A6E5C] text-white font-mono text-[10px] font-black tracking-wider shrink-0">JESMONITE PRO</span>
+          <span className="text-[12px] font-extrabold truncate max-w-[130px] sm:max-w-[200px]">{itemSpec.name}</span>
+          <span className="hidden md:inline font-mono text-[11px] font-bold text-[#5A6E5C] dark:text-[#A3C4A6]">AC100 {calc.totalAcG}g</span>
+        </div>
+        <div className="flex sm:hidden items-center gap-1 flex-nowrap shrink-0">
+          <button
+            type="button"
+            onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm, itemSpec.shape, draftAngleDeg), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
+            className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
+          >
+            <Box className="w-3.5 h-3.5 text-[#5A6E5C]" /> OBJ
+          </button>
+          <button type="button" onClick={handlePrintMoldSpecPdf} className={`h-[28px] px-2 rounded-lg text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
+            <Printer className="w-3.5 h-3.5" /> 스펙PDF
+          </button>
+        </div>
       </div>
 
-      <div className={`flex items-center p-0.5 rounded-xl border ${ui.subPanel}`}>
+      <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
           { id: 'cad', label: '1. 2D 몰드CAD' },
           { id: 'object', label: '2. 3D 실물' },
@@ -556,7 +671,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
           { id: 'mold_cad', label: '몰드 단면' },
           { id: 'recipe', label: '컵별 배합' }
         ].map((vm) => (
-          <button key={vm.id} type="button" onClick={() => setViewMode(vm.id)} className={`h-[26px] px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${viewMode === vm.id ? ui.btnActive : ui.muted}`}>
+          <button key={vm.id} type="button" onClick={() => setViewMode(vm.id)} className={`h-[28px] sm:h-[26px] px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap shrink-0 ${viewMode === vm.id ? ui.btnActive : ui.muted}`}>
             {vm.label}
           </button>
         ))}
@@ -565,7 +680,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
       <div className="hidden sm:flex items-center gap-1.5 flex-nowrap shrink-0">
         <button
           type="button"
-          onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
+          onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm, itemSpec.shape, draftAngleDeg), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
           className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
         >
           <Box className="w-3.5 h-3.5 text-[#5A6E5C]" /> 3D OBJ
@@ -579,7 +694,17 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
 
   const subBarContent = (
     <div className={`px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-sb ${ui.subPanel}`}>
-      <span className={`text-[10px] font-mono font-black uppercase shrink-0 mr-1 ${ui.muted}`}>몰드 선택</span>
+      <select
+        value={paperSpec.id}
+        onChange={(e) => {
+          const ps = PAPER_SIZE_PRESETS.find((x) => x.id === e.target.value);
+          if (ps) { setPaperSpec({ ...ps }); notify(`도면 용지 → ${ps.label} (${ps.w}×${ps.h}mm)`); }
+        }}
+        className={`h-7 px-2 rounded-lg border text-[10.5px] font-mono font-bold outline-none cursor-pointer shrink-0 ${ui.input}`}
+      >
+        {PAPER_SIZE_PRESETS.map((ps) => <option key={ps.id} value={ps.id}>{ps.label} ({ps.w}×{ps.h})</option>)}
+      </select>
+      <span className={`text-[10px] font-mono font-black uppercase shrink-0 mx-1 ${ui.muted}`}>몰드</span>
       <button type="button" onClick={() => handleSelectItem('blank')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${!hasSelectedMold ? ui.btnActive : ui.btn}`}>
         백지
       </button>
@@ -823,6 +948,8 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
                 <div className="flex justify-between"><span>리퀴드 (1.0)</span><b>{calc.liquidG} g</b></div>
                 <div className="flex justify-between"><span>피그먼트 안료</span><b>{calc.pigmentG} g</b></div>
                 {calc.chipG > 0 && <div className="flex justify-between text-[#5A6E5C] dark:text-[#A3C4A6]"><span>테라조 칩</span><b>{calc.chipG} g</b></div>}
+                <div className="flex justify-between text-[10px] opacity-85"><span>경화지연제(리타더)</span><b>{calc.retarderMinG}~{calc.retarderMaxG} g</b></div>
+                <div className="flex justify-between text-[10px] opacity-85"><span>점도조절제(틱소)</span><b>{calc.thickenerMinG}~{calc.thickenerMaxG} g</b></div>
               </div>
             </div>
 
@@ -865,6 +992,28 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
               <div className="flex justify-between font-mono text-[10.5px]"><span>가벽 박스(+12mm)</span><b>{calc.boxW}×{calc.boxH}×{calc.boxD}mm</b></div>
               <div className="flex justify-between font-mono text-[10.5px] text-[#5A6E5C] dark:text-[#A3C4A6]"><span>실리콘 총량(Shore A 15~20)</span><b>{calc.siliconeTotalG} g</b></div>
               <div className="flex justify-between font-mono text-[10.5px]"><span>주제 A / 경화제 B</span><b>{calc.silPartA}g / {calc.silPartB}g</b></div>
+              <button
+                type="button"
+                onClick={() => triggerFileDownload(buildMoldBoxNetSvg(calc.boxW, calc.boxH, calc.boxD, itemSpec.short, commercial), `${itemSpec.short}_가벽박스전개도.svg`, 'image/svg+xml')}
+                className={`w-full h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer mt-1 ${ui.btn}`}
+              >
+                가벽 박스 1:1 재단 전개도 (.SVG)
+              </button>
+            </div>
+
+            {/* 원형 소재 × 실리콘 경화저해(Cure Inhibition) 정밀 진단 */}
+            <div className={`p-3 rounded-xl border space-y-2 ${ui.subPanel}`}>
+              <div className="font-extrabold text-[#5A6E5C] dark:text-[#A3C4A6]">실리콘 경화저해(Cure Inhibition) 진단</div>
+              <div className="grid grid-cols-2 gap-1 text-[10px]">
+                <button type="button" onClick={() => setSiliconeType('platinum')} className={`h-[26px] rounded-lg border font-bold cursor-pointer ${siliconeType === 'platinum' ? ui.btnActive : ui.btn}`}>백금(부가형)</button>
+                <button type="button" onClick={() => setSiliconeType('tin')} className={`h-[26px] rounded-lg border font-bold cursor-pointer ${siliconeType === 'tin' ? ui.btnActive : ui.btn}`}>주석(축합형)</button>
+              </div>
+              <select value={masterMatId} onChange={(e) => setMasterMatId(e.target.value)} className={`w-full h-7 px-2 rounded-lg border text-[10.5px] font-bold ${ui.input}`}>
+                {SILICONE_MOLD_MATRIX.map((m) => <option key={m.id} value={m.id}>{m.masterLabel}</option>)}
+              </select>
+              <div className={`p-2 rounded-lg text-[10px] font-bold leading-relaxed ${calc.cureRisk === 'danger' ? 'bg-rose-500/15 text-rose-600 dark:text-rose-300 border border-rose-500/30' : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'}`}>
+                {calc.cureNote}
+              </div>
             </div>
 
             {calc.warnings.length > 0 ? (
@@ -907,7 +1056,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
               </button>
               <button
                 type="button"
-                onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
+                onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm, itemSpec.shape, draftAngleDeg), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
                 className={`w-full h-8 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}
               >
                 <Box className="w-3.5 h-3.5" /> 3D 프린터 원형 메쉬 (.OBJ)
@@ -1033,7 +1182,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
                   </div>
                   <button
                     type="button"
-                    onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
+                    onClick={() => triggerFileDownload(buildMasterObjMesh(itemSpec.w, itemSpec.h, itemSpec.depthMm, itemSpec.wallMm, itemSpec.baseThickMm, itemSpec.shape, draftAngleDeg), `${itemSpec.short}_Master3D.obj`, 'text/plain')}
                     className={`h-8 px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${ui.btnActive}`}
                   >
                     <Download className="w-3.5 h-3.5" /> 3D 프린터 .OBJ 저장

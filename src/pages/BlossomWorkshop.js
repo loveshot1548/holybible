@@ -134,6 +134,7 @@ import BlossomBusinessOS, { getBusinessOsSnapshot } from '../components/BlossomB
 import BlossomPhotoCutout from '../components/BlossomPhotoCutout';
 import BlossomNaverBlogStudio from '../components/BlossomNaverBlogStudio';
 import { StudioErrorBoundary } from '../components/BlossomStudioShell';
+import { CommercialProvider, CommercialPlanBadge } from '../components/BlossomCommercialCore';
 import BlossomSimpleStudio from '../components/BlossomSimpleStudio';
 import BlossomTopperStudioPro from '../components/BlossomTopperStudioPro';
 import BlossomGlassArtStudioPro from '../components/BlossomGlassArtStudioPro';
@@ -242,7 +243,7 @@ function playGentleChime() {
   } catch (_) {}
 }
 
-export default function BlossomWorkshop({
+function BlossomWorkshopInner({
   authUser = null,
   isDarkMode = false,
   setIsSidebarOpen,
@@ -1463,55 +1464,110 @@ export default function BlossomWorkshop({
       <input ref={stepVideoInputRef} type="file" accept="video/*" className="hidden" onChange={(e) => { handleStepVideoUpload(e.target.files?.[0]); e.target.value = ''; }} />
 
       {/* =====================================================================
-          [0] v23.0 근본 듀얼 모드 마스터 헤더 (심플 도안 ↔ 전문가 모드 · 찌그러짐/줄바뀜 ZERO)
+          [0] v28.1 반응형 마스터 헤더 (PC 1단 · 모바일/태블릿 2단 분리 · 메뉴 축약/숨김 0%)
       ===================================================================== */}
-      <header className={`shrink-0 h-[48px] px-3 sm:px-4 border-b flex items-center justify-between gap-3 flex-nowrap z-50 ${isDark ? 'bg-[#151719] border-white/[0.08] text-[#F2F3F2]' : 'bg-white border-[#E5E1D8] text-[#1C2120]'}`}>
-        {/* 좌측: 로고 + [심플 도안 | 전문가 모드] 듀얼 스위치 */}
-        <div className="flex items-center gap-2.5 flex-nowrap shrink-0">
-          {onBack && (
-            <button type="button" onClick={onBack} title="앱 메인으로 돌아가기" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
-              <ArrowLeft className="w-4 h-4" />
+      <header className={`shrink-0 border-b z-50 ${isDark ? 'bg-[#151719] border-white/[0.08] text-[#F2F3F2]' : 'bg-white border-[#E5E1D8] text-[#1C2120]'}`}>
+        <div className="min-h-[46px] px-2.5 sm:px-4 py-1.5 lg:py-0 lg:h-[48px] flex items-center justify-between gap-2 lg:gap-3 flex-nowrap">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 flex-nowrap shrink-0 min-w-0">
+            {onBack && (
+              <button type="button" onClick={onBack} title="앱 메인으로 돌아가기" className={`w-[32px] h-[32px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            {typeof setIsSidebarOpen === 'function' && (
+              <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-[32px] h-[32px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
+                <Menu className="w-4 h-4" />
+              </button>
+            )}
+            <button type="button" onClick={() => setWorkspaceMode('simple')} className="hidden sm:flex items-center shrink-0 cursor-pointer hover:opacity-80">
+              {logoDataUrl ? <img src={logoDataUrl} alt="블라썸토퍼" className="h-[22px] max-w-[110px] object-contain" /> : <BlossomDefaultLogo dark={isDark} size="sm" />}
             </button>
-          )}
-          {typeof setIsSidebarOpen === 'function' && (
-            <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
-              <Menu className="w-4 h-4" />
-            </button>
-          )}
-          <button type="button" onClick={() => setWorkspaceMode('simple')} className="flex items-center shrink-0 cursor-pointer hover:opacity-80">
-            {logoDataUrl ? <img src={logoDataUrl} alt="블라썸토퍼" className="h-[22px] max-w-[110px] object-contain" /> : <BlossomDefaultLogo dark={isDark} size="sm" />}
-          </button>
 
-          {/* 근본 2단 모드 전환 스위치 */}
-          <div className={`flex items-center p-0.5 rounded-lg flex-nowrap shrink-0 ${isDark ? 'bg-white/[0.07]' : 'bg-[#EFECE6]'}`}>
-            <button
-              type="button"
-              onClick={() => { setWorkspaceMode('simple'); setProMoreMenuOpen(false); }}
-              className={`h-[28px] px-3 rounded-md text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                isSimpleMode
-                  ? isDark ? 'bg-[#0F766E] text-white' : 'bg-white text-[#0F766E] shadow-sm'
-                  : ui.muted
-              }`}
-            >
-              심플 도안
-            </button>
-            <button
-              type="button"
-              onClick={() => selectProWorkspace(lastProMode || 'glass_pro')}
-              className={`h-[28px] px-3 rounded-md text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                !isSimpleMode
-                  ? isDark ? 'bg-[#C47B6A] text-white' : 'bg-[#1C2120] text-white shadow-sm'
-                  : ui.muted
-              }`}
-            >
-              전문가 모드
+            <div className={`flex items-center p-0.5 rounded-lg flex-nowrap shrink-0 ${isDark ? 'bg-white/[0.07]' : 'bg-[#EFECE6]'}`}>
+              <button
+                type="button"
+                onClick={() => { setWorkspaceMode('simple'); setProMoreMenuOpen(false); }}
+                className={`h-[30px] sm:h-[28px] px-2.5 sm:px-3 rounded-md text-[11.5px] sm:text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  isSimpleMode
+                    ? isDark ? 'bg-[#0F766E] text-white' : 'bg-white text-[#0F766E] shadow-sm'
+                    : ui.muted
+                }`}
+              >
+                심플 도안
+              </button>
+              <button
+                type="button"
+                onClick={() => selectProWorkspace(lastProMode || 'glass_pro')}
+                className={`h-[30px] sm:h-[28px] px-2.5 sm:px-3 rounded-md text-[11.5px] sm:text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  !isSimpleMode
+                    ? isDark ? 'bg-[#C47B6A] text-white' : 'bg-[#1C2120] text-white shadow-sm'
+                    : ui.muted
+                }`}
+              >
+                전문가 모드
+              </button>
+            </div>
+          </div>
+
+          {!isSimpleMode ? (
+            <div className="hidden lg:flex flex-1 min-w-0 items-center justify-center gap-1.5 overflow-x-auto no-sb flex-nowrap">
+              {proCraftNavItems.map((nav) => {
+                const IC = nav.icon;
+                const isAct = workspaceMode === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    type="button"
+                    onClick={() => selectProWorkspace(nav.id)}
+                    className={`h-[30px] px-3 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      isAct
+                        ? isDark ? 'bg-white/15 text-white' : 'bg-[#F2EFEA] text-[#1C2120]'
+                        : `${ui.muted} hover:text-current`
+                    }`}
+                  >
+                    <IC className="w-3.5 h-3.5 shrink-0" />
+                    <span>{nav.label}</span>
+                  </button>
+                );
+              })}
+
+              <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setProMoreMenuOpen((v) => !v)}
+                  className={`h-[30px] px-3 rounded-lg border text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                    proUtilityNavItems.some((u) => u.id === workspaceMode) || proMoreMenuOpen ? ui.btnAccent : ui.btn
+                  }`}
+                >
+                  <span>{proUtilityNavItems.find((u) => u.id === workspaceMode)?.label || '공방 도구'}</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="hidden md:flex items-center justify-center flex-1 min-w-0">
+              <span className={`text-[11.5px] font-semibold whitespace-nowrap truncate ${ui.muted}`}>
+                누구나 3초 만에 시작하는 근본 도안 스튜디오 · 언제든 전문가 모드로 확장하세요
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
+            <CommercialPlanBadge isDark={isDark} />
+            {!isSimpleMode && (
+              <button type="button" onClick={() => traceUploadInputRef.current?.click()} title="스케치·PDF 자동 벡터 인식" className={`inline-flex h-[30px] px-2 sm:px-2.5 rounded-lg border text-[11px] sm:text-[11.5px] font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}>
+                <ScanLine className="w-3.5 h-3.5 shrink-0" />
+                <span>도안 인식</span>
+              </button>
+            )}
+            <button type="button" onClick={cycleThemePref} title="다크/라이트 테마 전환" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
+              {themePref === 'system' ? <Monitor className="w-3.5 h-3.5" /> : isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
 
-        {/* 중앙: 전문가 모드일 때만 깔끔한 5대 공방 탭 + [공방 도구] 1개 드롭다운 */}
-        {!isSimpleMode ? (
-          <div className="flex-1 min-w-0 flex items-center justify-start lg:justify-center gap-1.5 overflow-x-auto no-sb flex-nowrap">
+        {!isSimpleMode && (
+          <div className={`lg:hidden px-2.5 py-1.5 border-t flex items-center gap-1.5 overflow-x-auto no-sb flex-nowrap ${isDark ? 'border-white/[0.08] bg-[#181B1E]' : 'border-[#EAE4DC] bg-[#FAF8F4]'}`}>
             {proCraftNavItems.map((nav) => {
               const IC = nav.icon;
               const isAct = workspaceMode === nav.id;
@@ -1520,10 +1576,10 @@ export default function BlossomWorkshop({
                   key={nav.id}
                   type="button"
                   onClick={() => selectProWorkspace(nav.id)}
-                  className={`h-[30px] px-3 rounded-lg text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  className={`h-[32px] px-3 rounded-lg text-[11.5px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     isAct
-                      ? isDark ? 'bg-white/15 text-white' : 'bg-[#F2EFEA] text-[#1C2120]'
-                      : `${ui.muted} hover:text-current`
+                      ? isDark ? 'bg-[#C47B6A] text-white shadow-sm' : 'bg-[#1C2120] text-white shadow-sm'
+                      : isDark ? 'bg-white/[0.05] text-[#D8D3CE]' : 'bg-white border border-[#E5DDD4] text-[#3F3732]'
                   }`}
                 >
                   <IC className="w-3.5 h-3.5 shrink-0" />
@@ -1531,40 +1587,18 @@ export default function BlossomWorkshop({
                 </button>
               );
             })}
-
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setProMoreMenuOpen((v) => !v)}
-                className={`h-[30px] px-3 rounded-lg border text-[12px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
-                  proUtilityNavItems.some((u) => u.id === workspaceMode) || proMoreMenuOpen ? ui.btnAccent : ui.btn
-                }`}
-              >
-                <span>{proUtilityNavItems.find((u) => u.id === workspaceMode)?.label || '공방 도구'}</span>
-                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="hidden md:flex items-center justify-center flex-1 min-w-0">
-            <span className={`text-[11.5px] font-semibold whitespace-nowrap truncate ${ui.muted}`}>
-              누구나 3초 만에 시작하는 근본 도안 스튜디오 · 언제든 우측에서 전문가 모드로 확장하세요
-            </span>
+            <button
+              type="button"
+              onClick={() => setProMoreMenuOpen((v) => !v)}
+              className={`h-[32px] px-3 rounded-lg border text-[11.5px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+                proUtilityNavItems.some((u) => u.id === workspaceMode) || proMoreMenuOpen ? ui.btnAccent : ui.btn
+              }`}
+            >
+              <span>{proUtilityNavItems.find((u) => u.id === workspaceMode)?.label || '공방 도구'}</span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            </button>
           </div>
         )}
-
-        {/* 우측: 벡터 인식(전문가) + 라이트/다크 테마 전환 */}
-        <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-          {!isSimpleMode && (
-            <button type="button" onClick={() => traceUploadInputRef.current?.click()} title="스케치·PDF 자동 벡터 인식" className={`hidden sm:inline-flex h-[30px] px-2.5 rounded-lg border text-[11.5px] font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}>
-              <ScanLine className="w-3.5 h-3.5 shrink-0" />
-              <span>도안 인식</span>
-            </button>
-          )}
-          <button type="button" onClick={cycleThemePref} title="다크/라이트 테마 전환" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
-            {themePref === 'system' ? <Monitor className="w-3.5 h-3.5" /> : isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
-        </div>
       </header>
 
       {/* 전문가 모드 [공방 도구] 깔끔한 플로팅 메뉴 */}
@@ -3422,5 +3456,13 @@ export default function BlossomWorkshop({
         </div>
       )}
     </div>
+  );
+}
+
+export default function BlossomWorkshop(props) {
+  return (
+    <CommercialProvider>
+      <BlossomWorkshopInner {...props} />
+    </CommercialProvider>
   );
 }

@@ -781,6 +781,7 @@ export default function HaesungPlatform({
   const [showSearchModal, setShowSearchModal] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [apiKeyDraft, setApiKeyDraft] = useState('');
   const backupFileRef = useRef(null);
 
@@ -2459,7 +2460,7 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
       <main
         ref={mainScrollRef}
         style={{ WebkitOverflowScrolling: 'touch' }}
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y px-3.5 sm:px-6 py-4 sm:py-5 pb-24 md:pb-10 overscroll-contain hp4-no-scroll"
+        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden touch-pan-y px-3.5 sm:px-6 py-4 sm:py-5 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-10 overscroll-contain hp4-no-scroll"
       >
         <div className="max-w-[1440px] mx-auto space-y-4 min-w-0">
           {/* ================================================================= */}
@@ -4005,18 +4006,20 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                     {/* 6-1. 드래그 정렬 + 담당자 원클릭 알림 지원 이슈 트래커 */}
                     {eventDetailTab === 'issues' && (
                       <div className="space-y-3">
-                        <form onSubmit={handleAddIssueToEvent} className="grid grid-cols-12 gap-2">
-                          <input type="text" value={newIssueForm.title} onChange={(e) => setNewIssueForm((p) => ({ ...p, title: e.target.value }))} placeholder="새 준비 태스크 / 이슈 입력..." className={`col-span-12 sm:col-span-5 h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
-                          <select value={newIssueForm.priority} onChange={(e) => setNewIssueForm((p) => ({ ...p, priority: e.target.value }))} className={`col-span-4 sm:col-span-2 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
-                            <option value="긴급">긴급</option>
-                            <option value="높음">높음</option>
-                            <option value="보통">보통</option>
-                          </select>
-                          <select value={newIssueForm.assignee} onChange={(e) => setNewIssueForm((p) => ({ ...p, assignee: e.target.value }))} className={`col-span-5 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
-                            <option value="미지정">담당 교사</option>
-                            {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
-                          </select>
-                          <button type="submit" className={`col-span-3 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>추가</button>
+                        <form onSubmit={handleAddIssueToEvent} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <input type="text" value={newIssueForm.title} onChange={(e) => setNewIssueForm((p) => ({ ...p, title: e.target.value }))} placeholder="새 준비 태스크 / 이슈 입력..." className={`sm:col-span-5 h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
+                          <div className="grid grid-cols-12 gap-2 sm:contents">
+                            <select value={newIssueForm.priority} onChange={(e) => setNewIssueForm((p) => ({ ...p, priority: e.target.value }))} className={`col-span-4 sm:col-span-2 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
+                              <option value="긴급">긴급</option>
+                              <option value="높음">높음</option>
+                              <option value="보통">보통</option>
+                            </select>
+                            <select value={newIssueForm.assignee} onChange={(e) => setNewIssueForm((p) => ({ ...p, assignee: e.target.value }))} className={`col-span-5 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}>
+                              <option value="미지정">담당 교사</option>
+                              {teacherNames.map((nm) => <option key={nm} value={nm}>{nm}</option>)}
+                            </select>
+                            <button type="submit" className={`col-span-3 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>추가</button>
+                          </div>
                         </form>
 
                         <div className="space-y-2">
@@ -4150,33 +4153,37 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                           ))}
                         </div>
 
-                        <form onSubmit={handleAddEventComment} className="grid grid-cols-12 gap-2">
-                          <select
-                            value={collabAuthor || teacherNames[0] || ''}
-                            onChange={(e) => setCollabAuthor(e.target.value)}
-                            className={`col-span-6 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
-                          >
-                            <option value="운영팀">작성: 운영팀</option>
-                            {teacherNames.map((nm) => <option key={nm} value={nm}>작성: {nm}</option>)}
-                          </select>
-                          <select
-                            value={collabMention}
-                            onChange={(e) => setCollabMention(e.target.value)}
-                            className={`col-span-6 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
-                          >
-                            <option value="">@알림 없음</option>
-                            {teacherNames.map((nm) => <option key={nm} value={nm}>@{nm} 알림</option>)}
-                          </select>
-                          <input
-                            type="text"
-                            value={collabText}
-                            onChange={(e) => setCollabText(e.target.value)}
-                            placeholder="진행 상황 공유 또는 선생님께 요청 남기기..."
-                            className={`col-span-9 sm:col-span-4 h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`}
-                          />
-                          <button type="submit" className={`col-span-3 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>
-                            등록
-                          </button>
+                        <form onSubmit={handleAddEventComment} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <div className="grid grid-cols-2 gap-2 sm:contents">
+                            <select
+                              value={collabAuthor || teacherNames[0] || ''}
+                              onChange={(e) => setCollabAuthor(e.target.value)}
+                              className={`sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
+                            >
+                              <option value="운영팀">작성: 운영팀</option>
+                              {teacherNames.map((nm) => <option key={nm} value={nm}>작성: {nm}</option>)}
+                            </select>
+                            <select
+                              value={collabMention}
+                              onChange={(e) => setCollabMention(e.target.value)}
+                              className={`sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-bold border outline-none ${ui.input}`}
+                            >
+                              <option value="">@알림 없음</option>
+                              {teacherNames.map((nm) => <option key={nm} value={nm}>@{nm} 알림</option>)}
+                            </select>
+                          </div>
+                          <div className="flex gap-2 sm:contents">
+                            <input
+                              type="text"
+                              value={collabText}
+                              onChange={(e) => setCollabText(e.target.value)}
+                              placeholder="진행 상황 공유 또는 요청 남기기..."
+                              className={`flex-1 min-w-0 sm:col-span-4 h-10 px-3 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`}
+                            />
+                            <button type="submit" className={`px-4 sm:px-0 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold shrink-0 cursor-pointer ${ui.primaryBtn}`}>
+                              등록
+                            </button>
+                          </div>
                         </form>
 
                         <div className="space-y-2 max-h-[280px] overflow-y-auto">
@@ -4283,12 +4290,14 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
                             updateEvent(activeEvent.id, { budgetItems: next });
                             setNewBudgetRow({ item: '', planned: '', actual: '' });
                           }}
-                          className="grid grid-cols-12 gap-2"
+                          className="grid grid-cols-1 sm:grid-cols-12 gap-2"
                         >
-                          <input type="text" value={newBudgetRow.item} onChange={(e) => setNewBudgetRow((p) => ({ ...p, item: e.target.value }))} placeholder="지출 항목 (예: 성탄 선물)" className={`col-span-5 h-10 px-2.5 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
-                          <input type="number" step="1000" value={newBudgetRow.planned} onChange={(e) => setNewBudgetRow((p) => ({ ...p, planned: e.target.value }))} placeholder="계획(원)" className={`col-span-3 h-10 px-2 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
-                          <input type="number" step="1000" value={newBudgetRow.actual} onChange={(e) => setNewBudgetRow((p) => ({ ...p, actual: e.target.value }))} placeholder="집행(원)" className={`col-span-2 h-10 px-2 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
-                          <button type="submit" className={`col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>추가</button>
+                          <input type="text" value={newBudgetRow.item} onChange={(e) => setNewBudgetRow((p) => ({ ...p, item: e.target.value }))} placeholder="지출 항목 (예: 성탄 선물)" className={`sm:col-span-5 h-10 px-2.5 rounded-xl text-[12.5px] font-semibold border outline-none ${ui.input}`} />
+                          <div className="grid grid-cols-12 gap-2 sm:contents">
+                            <input type="number" step="1000" value={newBudgetRow.planned} onChange={(e) => setNewBudgetRow((p) => ({ ...p, planned: e.target.value }))} placeholder="계획(원)" className={`col-span-5 sm:col-span-3 h-10 px-2 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
+                            <input type="number" step="1000" value={newBudgetRow.actual} onChange={(e) => setNewBudgetRow((p) => ({ ...p, actual: e.target.value }))} placeholder="집행(원)" className={`col-span-4 sm:col-span-2 h-10 px-2 rounded-xl text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
+                            <button type="submit" className={`col-span-3 sm:col-span-2 h-10 rounded-xl text-[12px] font-extrabold cursor-pointer ${ui.primaryBtn}`}>추가</button>
+                          </div>
                         </form>
 
                         {(activeEvent.budgetItems || []).length > 0 && (
@@ -4321,21 +4330,107 @@ ${open.length ? open.map((i) => `- [${i.priority}] ${i.title} (담당: ${i.assig
         </div>
       </main>
 
-      {/* 4. 모바일 하단 썸존 바 */}
-      <nav className={`md:hidden hp4-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-1 pt-1.5`}>
-        <div className="grid grid-cols-7 gap-0.5">
-          {PORTAL_TABS.map((t) => {
-            const Icon = t.icon;
-            const act = activeTab === t.id;
+      {/* 4. 모바일 전용 하단 썸존 바 (5슬롯 여유 배치 + 전체메뉴 드로어 · PC 무영향) */}
+      <nav className={`md:hidden hp4-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-2 pt-1.5`}>
+        <div className="grid grid-cols-5 gap-1">
+          {[
+            { id: 'overview', label: '관제', icon: LayoutGrid },
+            { id: 'curriculum', label: '공과', icon: BookOpen },
+            { id: 'comms', label: '알림·QR', icon: MessageSquare, badge: warnQrCount },
+            { id: 'people', label: '교사·달란트', icon: Users, badge: telemetry.careStudents.length },
+            { id: '__more__', label: '전체메뉴', icon: Menu, badge: globalEventRisks.length }
+          ].map((item) => {
+            const Icon = item.icon;
+            const isMoreActive = item.id === '__more__' && (mobileMoreOpen || ['art', 'activity', 'events'].includes(activeTab));
+            const act = activeTab === item.id || isMoreActive;
             return (
-              <button key={t.id} type="button" onClick={() => setActiveTab(t.id)} className={`py-1 rounded-lg flex flex-col items-center justify-center gap-0.5 cursor-pointer ${act ? (isDark ? 'text-white font-black' : 'text-[#111827] font-black') : `${ui.textMuted} font-semibold`}`}>
-                <Icon className="w-[17px] h-[17px]" />
-                <span className="text-[9.5px] leading-tight whitespace-nowrap">{t.shortLabel}</span>
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === '__more__') setMobileMoreOpen(true);
+                  else setActiveTab(item.id);
+                }}
+                className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors ${
+                  act
+                    ? isDark ? 'bg-white/10 text-white font-black' : 'bg-[#F3EEE7] text-[#1F1C1A] font-black'
+                    : `${ui.textMuted} font-semibold`
+                }`}
+              >
+                <Icon className="w-[18px] h-[18px]" />
+                <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="absolute top-1 right-2.5 min-w-[14px] h-[14px] px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-mono font-black flex items-center justify-center">
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
       </nav>
+
+      {/* 모바일 전용 전체메뉴 & 빠른 실행 바텀시트 */}
+      {mobileMoreOpen && (
+        <div onClick={() => setMobileMoreOpen(false)} className="md:hidden fixed inset-0 z-[400] bg-black/55 backdrop-blur-[2px] flex items-end">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full rounded-t-3xl border-t p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[82dvh] overflow-y-auto shadow-2xl ${ui.card}`}>
+            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto -mt-1" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-[15px] font-black">해성유치부 포탈 전체 메뉴</h3>
+                <p className={`text-[11px] ${ui.textSub}`}>
+                  {telemetry.connectedAtt ? `재적 ${telemetry.regularCount}명 · 교사 ${telemetry.teacherCount}명 · ${telemetry.totalTalentPool.toLocaleString()}T` : '출석부 연동 대기 중'}
+                </p>
+              </div>
+              <button type="button" onClick={() => setMobileMoreOpen(false)} className={`w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer ${ui.ghostBtn}`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {PORTAL_TABS.map((t) => {
+                const Icon = t.icon;
+                const act = activeTab === t.id;
+                const bdg = t.id === 'people' ? telemetry.careStudents.length : t.id === 'events' ? globalEventRisks.length : t.id === 'comms' ? warnQrCount : 0;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => { setActiveTab(t.id); setMobileMoreOpen(false); }}
+                    className={`p-3 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer ${
+                      act ? ui.primaryBtn + ' border-transparent' : ui.inset
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="text-[12.5px] font-black truncate">{t.label}</span>
+                    </span>
+                    {bdg > 0 && <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-mono font-black shrink-0">{bdg}</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className={`pt-3 border-t space-y-2 ${ui.border}`}>
+              <div className={`text-[11px] font-bold ${ui.textSub}`}>빠른 이동 · 도구</div>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => { setMobileMoreOpen(false); goScreen('kindergartenAttendance'); }} className={`h-10 rounded-xl text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.forestBtn}`}>
+                  <ClipboardList className="w-4 h-4" /> 유치부 출석부
+                </button>
+                <button type="button" onClick={() => { setMobileMoreOpen(false); goScreen('juboStudio'); }} className={`h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                  <BookOpen className="w-4 h-4" /> 주보 스튜디오
+                </button>
+                <button type="button" onClick={() => { setMobileMoreOpen(false); goScreen('haesungAdminHub'); }} className={`h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                  <FileText className="w-4 h-4" /> 운영 허브
+                </button>
+                <button type="button" onClick={() => { setMobileMoreOpen(false); setShowSearchModal(true); }} className={`h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                  <Search className="w-4 h-4" /> 통합 검색
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 5. 확대 QR 스캔 테스트 모달 */}
       {scanModalQr && (

@@ -23,6 +23,7 @@ import {
   RotateCcw,
   RotateCw,
   Save,
+  Scissors,
   Shapes,
   ShieldCheck,
   Trash2,
@@ -35,10 +36,12 @@ import {
 import {
   SHRINKLES_ITEMS,
   SHRINKLES_MEDIA_TOOLS,
-  SHRINKLES_SHEET_TYPES
+  SHRINKLES_SHEET_TYPES,
+  PAPER_SIZE_PRESETS
 } from './BlossomCraftSpecs';
 import { useThreeViewport } from './BlossomThreeCore';
 import { buildShrinkles3DScene, renderShrinklesPrecision2DCad } from './BlossomCraft3DBuilders';
+import { SHRINK_BOUTIQUE_STAMPS, getShrinkBoutiqueStampDataUrl } from './BlossomPhotorealAssets';
 import { renderShrinklesDiyKitSheetHtml } from './BlossomDiyKitRenderer';
 import {
   POSCA_PRO_NIBS,
@@ -46,6 +49,7 @@ import {
   stabilizeStrokePoint,
   recognizeQuickShape
 } from './BlossomProCreativeEngine';
+import { useCommercial, applyCommercialWatermarkToCanvas, buildPrintWatermarkHtml, buildSvgWatermarkGroup } from './BlossomCommercialCore';
 import {
   AdaptiveStudioFrame,
   safeStorage,
@@ -128,7 +132,7 @@ function pointsToSvgPolyline(pts) {
 }
 
 // 실루엣 카메오 커팅용 1:1 mm 원판 외곽선 + 타공 원 SVG 생성
-function buildShrinklesCutSvg(rawW, rawH, itemSpec, cutMarginMm, holePoints) {
+function buildShrinklesCutSvg(rawW, rawH, itemSpec, cutMarginMm, holePoints, commercialState = null) {
   const contourD = getCutContourPath(itemSpec.id, cutMarginMm);
   const holesXml = holePoints
     .map((hp, i) => `  <circle id="punch_hole_${i + 1}" cx="${hp.cx}" cy="${hp.cy}" r="${hp.rSvg.toFixed(2)}" fill="none" stroke="#2563EB" stroke-width="0.6" />`)
@@ -140,14 +144,16 @@ function buildShrinklesCutSvg(rawW, rawH, itemSpec, cutMarginMm, holePoints) {
   </g>
   <g id="02_PUNCH_HOLES">
 ${holesXml}
-  </g>
+  </g>${buildSvgWatermarkGroup(240, 240, commercialState)}
 </svg>`;
 }
 
 export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) {
   const { containerRef, mode } = useAdaptiveStudioLayout();
+  const commercial = useCommercial();
 
   // 1. 아이템 & 용지(이방성 X/Y 수축률 커스텀 등록) 상태
+  const [paperSpec, setPaperSpec] = useState(() => ({ ...PAPER_SIZE_PRESETS[0] }));
   const [contourMode, setContourMode] = useState('blank'); // 'blank' (순수 백지 기본!) | 'item'
   const [itemId, setItemId] = useState(SHRINKLES_ITEMS[0].id);
   const [itemSpec, setItemSpec] = useState(() => ({ ...SHRINKLES_ITEMS[0] }));
@@ -167,6 +173,9 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
   const [title, setTitle] = useState('새 슈링클스 도안');
   const [strokes, setStrokes] = useState([]);
   const [shapes, setShapes] = useState([]);
+  const [stickers, setStickers] = useState([]);
+  const stickerImgCacheRef = useRef({});
+  const [stickerTick, setStickerTick] = useState(0);
   const [textItems, setTextItems] = useState([]);
   const [selectedObjId, setSelectedObjId] = useState(null);
   const dragObjRef = useRef(null);
@@ -217,6 +226,8 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
   const [uvTimerRunning, setUvTimerRunning] = useState(false);
   const [studentCount, setStudentCount] = useState(20);
   const [printUpCount, setPrintUpCount] = useState(4);
+  const [printableBrightBoost, setPrintableBrightBoost] = useState(false);
+  const [mirrorForRoughSide, setMirrorForRoughSide] = useState(false);
 
   const canvasRef = useRef(null);
   const [underlayImgObj, setUnderlayImgObj] = useState(null);
@@ -318,17 +329,28 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
     };
   }, [activeSheet, itemSpec, anisotropicComp, holeMode, punchMm, oringMm, cutMarginMm, uvResinOn, activeMedia, mediaId]);
 
-  // 타공 좌표 계산 (SVG 240×240 좌표계)
+  // 타공 좌표 계산 (SVG 240×240 좌표계 — 외곽선 내부 안전 여백 준수!)
   const holePoints = useMemo(() => {
     if (holeMode === 'none') return [];
-    const rSvg = Math.max(3, (physics.effPunch / Math.max(30, physics.rawW)) * 164 * 0.5);
+    const rSvg = Math.max(3.2, (physics.effPunch / Math.max(30, physics.rawW)) * 164 * 0.5);
+    const topByItem = {
+      name_tag: 42,
+      bookmark: 46,
+      doorbell: 44,
+      griptok: 56,
+      hairpin: 94,
+      keyring: 52,
+      jibbitz: 52,
+      magnet: 52
+    };
+    const topY = topByItem[itemSpec.id] || 52;
     if (holeMode === 'dual_tb') {
+      const botY = itemSpec.id === 'doorbell' ? 194 : 188;
       return [
-        { cx: 120, cy: 40, rSvg },
-        { cx: 120, cy: 200, rSvg }
+        { cx: 120, cy: topY, rSvg },
+        { cx: 120, cy: botY, rSvg }
       ];
     }
-    const topY = itemSpec.id === 'name_tag' ? 40 : itemSpec.id === 'bookmark' ? 44 : 46;
     return [{ cx: 120, cy: topY, rSvg }];
   }, [holeMode, physics.effPunch, physics.rawW, itemSpec.id]);
 
@@ -382,28 +404,64 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
     notify('도형 스탬프 추가됨 — 드래그로 위치를 옮기거나 색칠해 보세요.');
   };
 
+  useEffect(() => {
+    stickers.forEach((sk) => {
+      if (sk.src && !stickerImgCacheRef.current[sk.src]) {
+        const im = new Image();
+        im.onload = () => {
+          stickerImgCacheRef.current[sk.src] = im;
+          setStickerTick((t) => t + 1);
+        };
+        im.src = sk.src;
+      }
+    });
+  }, [stickers]);
+
+  const handleAddBoutiqueStamp = (st) => {
+    const src = getShrinkBoutiqueStampDataUrl(st.id);
+    if (!src) return;
+    pushUndo();
+    const ns = {
+      id: uid('shst'),
+      stampId: st.id,
+      name: st.name,
+      src,
+      x: 72 + Math.round((Math.random() - 0.5) * 16),
+      y: 72 + Math.round((Math.random() - 0.5) * 16),
+      w: 96,
+      h: 96
+    };
+    setStickers((prev) => [...prev, ns]);
+    setSelectedObjId(ns.id);
+    setDrawTool('move');
+    setViewMode('sketch');
+    notify(`부티크 일러스트 [${st.name}] 추가됨 — 드래그로 위치를 조절하세요.`);
+  };
+
   const pushUndo = useCallback(() => {
-    setUndoStack((u) => [{ strokes, shapes, textItems }, ...u.slice(0, 24)]);
+    setUndoStack((u) => [{ strokes, shapes, stickers, textItems }, ...u.slice(0, 24)]);
     setRedoStack([]);
-  }, [strokes, shapes, textItems]);
+  }, [strokes, shapes, stickers, textItems]);
 
   const handleUndo = () => {
     if (!undoStack.length) return;
     const [prev, ...rest] = undoStack;
-    setRedoStack((r) => [{ strokes, shapes, textItems }, ...r.slice(0, 24)]);
+    setRedoStack((r) => [{ strokes, shapes, stickers, textItems }, ...r.slice(0, 24)]);
     setUndoStack(rest);
     setStrokes(prev.strokes || []);
     setShapes(prev.shapes || []);
+    setStickers(prev.stickers || []);
     setTextItems(prev.textItems || []);
   };
 
   const handleRedo = () => {
     if (!redoStack.length) return;
     const [next, ...rest] = redoStack;
-    setUndoStack((u) => [{ strokes, shapes, textItems }, ...u.slice(0, 24)]);
+    setUndoStack((u) => [{ strokes, shapes, stickers, textItems }, ...u.slice(0, 24)]);
     setRedoStack(rest);
     setStrokes(next.strokes || []);
     setShapes(next.shapes || []);
+    setStickers(next.stickers || []);
     setTextItems(next.textItems || []);
   };
 
@@ -414,8 +472,8 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
     const rect = c.getBoundingClientRect();
     const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 720;
     const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 560;
-    const boardW = Math.max(60, Math.round(physics.rawW + 24));
-    const boardH = Math.max(60, Math.round(physics.rawH + 24));
+    const boardW = contourMode === 'blank' ? paperSpec.w : Math.max(60, Math.round(physics.rawW + 24));
+    const boardH = contourMode === 'blank' ? paperSpec.h : Math.max(60, Math.round(physics.rawH + 24));
     const padL = 42, padT = 36, padR = 24, padB = 34;
     const scale = Math.min((720 - padL - padR) / boardW, (560 - padT - padB) / boardH);
     const offX = padL + (720 - padL - padR - boardW * scale) / 2;
@@ -456,6 +514,15 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       return;
     }
     if (drawTool === 'move') {
+      for (let i = stickers.length - 1; i >= 0; i--) {
+        const sk = stickers[i];
+        if (pt.x >= sk.x && pt.x <= sk.x + sk.w && pt.y >= sk.y && pt.y <= sk.y + sk.h) {
+          pushUndo();
+          setSelectedObjId(sk.id);
+          dragObjRef.current = { type: 'sticker', id: sk.id, sx: pt.x, sy: pt.y, ox: sk.x, oy: sk.y };
+          return;
+        }
+      }
       for (let i = textItems.length - 1; i >= 0; i--) {
         const tx = textItems[i];
         if (Math.abs(pt.x - tx.x) < 42 && Math.abs(pt.y - tx.y) < 14) {
@@ -487,6 +554,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       if (ctx) {
         setShapes((prev) => prev.filter((s) => !ctx.isPointInPath(new Path2D(s.d), pt.x, pt.y)));
       }
+      setStickers((prev) => prev.filter((sk) => !(pt.x >= sk.x && pt.x <= sk.x + sk.w && pt.y >= sk.y && pt.y <= sk.y + sk.h)));
       setTextItems((prev) => prev.filter((tx) => Math.hypot(tx.x - pt.x, tx.y - pt.y) > 18));
       return;
     }
@@ -522,7 +590,9 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       const d = dragObjRef.current;
       const dx = pt.x - d.sx;
       const dy = pt.y - d.sy;
-      if (d.type === 'text') {
+      if (d.type === 'sticker') {
+        setStickers((prev) => prev.map((sk) => (sk.id === d.id ? { ...sk, x: Math.round(d.ox + dx), y: Math.round(d.oy + dy) } : sk)));
+      } else if (d.type === 'text') {
         setTextItems((prev) => prev.map((t) => (t.id === d.id ? { ...t, x: Math.round(d.ox + dx), y: Math.round(d.oy + dy) } : t)));
       } else if (d.type === 'shape') {
         setShapes((prev) => prev.map((s) => (s.id === d.id ? { ...s, cx: Math.round(d.ox + dx), cy: Math.round(d.oy + dy), d: buildShrinkStampPath(s.kind, Math.round(d.ox + dx), Math.round(d.oy + dy), s.r) } : s)));
@@ -694,7 +764,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
   const handlePrintTracingSheetPdf = () => {
     const win = window.open('', '_blank', 'width=980,height=1100');
     if (!win) return notify('팝업 차단을 해제해 주세요.');
-    const contourD = getCutContourPath(itemSpec.id, cutMarginMm);
+    const contourD = contourMode === 'blank' ? '' : getCutContourPath(itemSpec.id, cutMarginMm);
     const shapesXml = shapes.map((s) => `<path d="${s.d}" fill="${s.fill || 'none'}" stroke="${s.stroke || '#1F1D1B'}" stroke-width="${s.strokeWidth || 2}" />`).join('');
     const strokesXml = shapesXml + strokes
       .map((st) => {
@@ -710,7 +780,12 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       .join('');
 
     const html = renderShrinklesDiyKitSheetHtml({
-      title, itemSpec, activeSheet, physics, contourD, strokesXml, textsXml, holesXml, holeMode, activeMedia, uvResinOn
+      title, itemSpec, activeSheet, physics, contourD, strokesXml, textsXml, holesXml, holeMode, activeMedia, uvResinOn,
+      printUpCount,
+      printableBrightBoost: printableBrightBoost || activeSheet.id === 'inkjet_matte',
+      refinedUrl: refinePreviewUrl && refinedBlueprintImg ? refinePreviewUrl : '',
+      mirrorForRoughSide,
+      watermarkHtml: buildPrintWatermarkHtml(commercial)
     });
     win.document.write(html);
     win.document.close();
@@ -734,6 +809,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       ctx.fillStyle = '#6B5E57';
       ctx.fillText(`품목: ${itemSpec.name} | 원판 ${physics.rawW}×${physics.rawH}mm -> 완성 ${physics.targetW}×${physics.targetH}mm (두께 ${physics.postThick}mm)`, 76, 946);
       ctx.fillText(`용지: ${activeSheet.name} | 마감: ${uvResinOn ? `UV레진 도밍 (${physics.uvResinG}g)` : '무광 마감'} | @blossom_topper_`, 76, 988);
+      applyCommercialWatermarkToCanvas(ctx, 1080, 1080, commercial);
       const a = document.createElement('a');
       a.href = c.toDataURL('image/png');
       a.download = `${title.replace(/\s+/g, '_')}_슈링클스시안.png`;
@@ -782,14 +858,16 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
         uvResinOn,
         showHardwareMockup,
         refinedBlueprintImg,
-        shapes
+        shapes,
+        stickers,
+        imgCache: stickerImgCacheRef.current
       });
     },
-    deps: [itemSpec, activeSheet, contourPath, strokes, shapes, textItems, holePoints, bakeProgress, physics, uvResinOn, showHardwareMockup, refinedBlueprintImg]
+    deps: [itemSpec, activeSheet, contourPath, strokes, shapes, stickers, textItems, holePoints, bakeProgress, physics, uvResinOn, showHardwareMockup, refinedBlueprintImg, stickerTick]
   });
 
   useEffect(() => {
-    if (viewMode !== 'sketch' || !canvasRef.current) return;
+    if ((viewMode !== 'sketch' && viewMode !== 'cut_xray') || !canvasRef.current) return;
     renderShrinklesPrecision2DCad(canvasRef.current, itemSpec, activeSheet, contourPath, strokes, textItems, holePoints, {
       physics,
       mirrorDraw,
@@ -798,27 +876,43 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       showUnderlay,
       refinedBlueprintImg,
       shapes,
+      stickers,
+      imgCache: stickerImgCacheRef.current,
       selectedObjId,
+      paperW: contourMode === 'blank' ? paperSpec.w : null,
+      paperH: contourMode === 'blank' ? paperSpec.h : null,
+      cutPreviewMode: viewMode === 'cut_xray',
       isDark
     });
-  }, [viewMode, itemSpec, activeSheet, contourPath, strokes, shapes, textItems, selectedObjId, holePoints, physics, mirrorDraw, underlayImgObj, underlayOpacity, showUnderlay, refinedBlueprintImg, isDark]);
+  }, [viewMode, itemSpec, activeSheet, contourPath, contourMode, paperSpec, strokes, shapes, stickers, textItems, selectedObjId, holePoints, physics, mirrorDraw, underlayImgObj, underlayOpacity, showUnderlay, refinedBlueprintImg, isDark, stickerTick]);
   const uvTimerStr = `${String(Math.floor(uvTimerSec / 60)).padStart(2, '0')}:${String(uvTimerSec % 60).padStart(2, '0')}`;
   const quickSwatches = ['#1F1D1B', '#FFFFFF', '#DC2626', '#F472B6', '#FB923C', '#FACC15', '#4ADE80', '#38BDF8', '#818CF8', '#A78BFA', '#FDE2C8', '#9A6B4F'];
 
   const headerContent = (
-    <div className="flex items-center justify-between gap-2.5 w-full flex-nowrap whitespace-nowrap">
-      <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-        <span className="px-2 py-0.5 rounded-md bg-[#6E4E65] text-white font-mono text-[10px] font-black tracking-wider shrink-0">SHRINKLES PRO</span>
-        <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-36 sm:w-52 ${ui.input}`} />
-        <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`}><RotateCcw className="w-3.5 h-3.5" /></button>
-        <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer ${ui.btn}`}><RotateCw className="w-3.5 h-3.5" /></button>
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2.5 w-full">
+      <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
+        <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
+          <span className="px-2 py-0.5 rounded-md bg-[#6E4E65] text-white font-mono text-[10px] font-black tracking-wider shrink-0">SHRINKLES PRO</span>
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-28 sm:w-44 min-w-0 ${ui.input}`} />
+          <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCcw className="w-3.5 h-3.5" /></button>
+          <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCw className="w-3.5 h-3.5" /></button>
+        </div>
+        <div className="flex sm:hidden items-center gap-1 flex-nowrap shrink-0">
+          <button type="button" onClick={handleSaveProjectVault} className={`h-[30px] px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+            <Save className="w-3.5 h-3.5" /> 저장
+          </button>
+          <button type="button" onClick={handlePrintTracingSheetPdf} className={`h-[30px] px-2 rounded-lg text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
+            <Printer className="w-3.5 h-3.5" /> 1:1 PDF
+          </button>
+        </div>
       </div>
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
-          { id: 'sketch', label: '1. 원판 2D CAD' },
-          { id: 'bake', label: '2. 3D 열수축·UV' },
-          { id: 'class_order', label: `3. 출강발주(${studentCount}명)` }
+          { id: 'sketch', label: '1. 원판 2D' },
+          { id: 'cut_xray', label: 'X-Ray 커팅확인' },
+          { id: 'bake', label: '2. 3D 열수축' },
+          { id: 'class_order', label: `3. 출강(${studentCount}명)` }
         ].map((vm) => (
           <button
             key={vm.id}
@@ -829,7 +923,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                 setBakePlaying(true);
               }
             }}
-            className={`h-[26px] px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${viewMode === vm.id ? ui.btnActive : ui.muted}`}
+            className={`flex-1 sm:flex-none h-[28px] sm:h-[26px] px-2 sm:px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer whitespace-nowrap ${viewMode === vm.id ? ui.btnActive : ui.muted}`}
           >
             {vm.label}
           </button>
@@ -840,6 +934,13 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
         <button type="button" onClick={handleSaveProjectVault} className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
           <Save className="w-3.5 h-3.5" /> 저장
         </button>
+        <button
+          type="button"
+          onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
+          className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
+        >
+          <FileCode2 className="w-3.5 h-3.5 text-[#6E4E65]" /> 커팅SVG
+        </button>
         <button type="button" onClick={handlePrintTracingSheetPdf} className={`h-[30px] px-2.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
           <Printer className="w-3.5 h-3.5" /> 1:1 도안PDF
         </button>
@@ -849,7 +950,17 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
 
   const subBarContent = (
     <div className={`px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-sb ${ui.subPanel}`}>
-      <span className={`text-[10px] font-mono font-black uppercase shrink-0 mr-1 ${ui.muted}`}>원판 외곽</span>
+      <select
+        value={paperSpec.id}
+        onChange={(e) => {
+          const ps = PAPER_SIZE_PRESETS.find((x) => x.id === e.target.value);
+          if (ps) { setPaperSpec({ ...ps }); notify(`원판 용지 → ${ps.label} (${ps.w}×${ps.h}mm)`); }
+        }}
+        className={`h-7 px-2 rounded-lg border text-[10.5px] font-mono font-bold outline-none cursor-pointer shrink-0 ${ui.input}`}
+      >
+        {PAPER_SIZE_PRESETS.map((ps) => <option key={ps.id} value={ps.id}>{ps.label} ({ps.w}×{ps.h})</option>)}
+      </select>
+      <span className={`text-[10px] font-mono font-black uppercase shrink-0 mx-1 ${ui.muted}`}>외곽</span>
       <button type="button" onClick={() => handleSelectItem('blank')} className={`h-7 px-2.5 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer ${contourMode === 'blank' ? ui.btnActive : ui.btn}`}>
         백지(자유)
       </button>
@@ -926,6 +1037,22 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                 <button type="button" onClick={() => { setDrawTool('eraser'); setViewMode('sketch'); }} className={`h-[30px] rounded-lg border text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${drawTool === 'eraser' ? 'bg-rose-600 text-white border-rose-600' : ui.btn}`}><Eraser className="w-3 h-3" /> 지우개</button>
               </div>
               <button type="button" onClick={() => setMirrorDraw((v) => !v)} className={`w-full h-[28px] rounded-lg border text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${mirrorDraw ? ui.btnActive : ui.btn}`}><FlipHorizontal2 className="w-3 h-3" /> 좌우 대칭 그리기 {mirrorDraw ? 'ON' : 'OFF'}</button>
+              <div className="space-y-1.5 pt-1">
+                <span className={`text-[10px] font-extrabold inline-flex items-center gap-1 text-[#6E4E65] dark:text-[#DFB8D3]`}><Sparkles className="w-3 h-3" /> 부티크 일러스트 스탬프 10종</span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {SHRINK_BOUTIQUE_STAMPS.map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => handleAddBoutiqueStamp(st)}
+                      className={`p-1.5 rounded-xl border flex flex-col items-center gap-0.5 cursor-pointer hover:border-[#6E4E65] ${ui.btn}`}
+                    >
+                      <img src={getShrinkBoutiqueStampDataUrl(st.id)} alt={st.name} className="w-11 h-11 object-contain drop-shadow-sm" />
+                      <span className="text-[9.5px] font-extrabold truncate w-full text-center">{st.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="space-y-1 pt-1">
                 <span className={`text-[10px] font-bold inline-flex items-center gap-1 ${ui.muted}`}><Shapes className="w-3 h-3" /> 기본 도형 스탬프 추가</span>
                 <div className="grid grid-cols-3 gap-1">
@@ -953,7 +1080,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                 <span>스마트 도형 보정 (원·사각·직선 자동)</span>
               </label>
               <div>
-                <button type="button" onClick={() => { pushUndo(); setStrokes([]); setShapes([]); setTextItems([]); setRefinedBlueprintImg(null); setSelectedObjId(null); }} className="text-[10px] text-rose-500 font-bold underline cursor-pointer">캔버스 전체 지우기</button>
+                <button type="button" onClick={() => { pushUndo(); setStrokes([]); setShapes([]); setStickers([]); setTextItems([]); setRefinedBlueprintImg(null); setSelectedObjId(null); }} className="text-[10px] text-rose-500 font-bold underline cursor-pointer">캔버스 전체 지우기</button>
               </div>
             </div>
 
@@ -1174,12 +1301,16 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                   <button key={n} type="button" onClick={() => setPrintUpCount(n)} className={`h-7 rounded-lg border font-mono font-bold cursor-pointer ${printUpCount === n ? ui.btnActive : ui.btn}`}>{n}up</button>
                 ))}
               </div>
+              <label className="flex items-center gap-1.5 text-[10.5px] font-bold cursor-pointer">
+                <input type="checkbox" checked={printableBrightBoost || activeSheet.id === 'inkjet_matte'} onChange={(e) => setPrintableBrightBoost(e.target.checked)} />
+                <span>프린터블 슈링클지 밝기 +35% 사전 보정</span>
+              </label>
               <button type="button" onClick={handlePrintTracingSheetPdf} className={`w-full h-[34px] rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnActive}`}>
-                <Printer className="w-3.5 h-3.5" /> A4 따라그리기 실측 도안 PDF
+                <Printer className="w-3.5 h-3.5" /> A4 {printUpCount}-up 실측 도안 PDF
               </button>
               <button
                 type="button"
-                onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
+                onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
                 className={`w-full h-8 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}
               >
                 <FileCode2 className="w-3.5 h-3.5" /> 실루엣 카메오 외곽·타공 SVG
@@ -1220,6 +1351,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
         leftPanel={leftPanel}
         rightPanel={rightPanel}
         mobileSheetActions={[
+          { id: 'cut_xray', label: '커팅확인', icon: Scissors, active: viewMode === 'cut_xray', onClick: () => setViewMode((v) => (v === 'cut_xray' ? 'sketch' : 'cut_xray')) },
           { id: 'bake', label: viewMode === 'bake' ? '스케치' : '열수축굽기', icon: Flame, active: viewMode === 'bake', onClick: () => setViewMode((v) => (v === 'bake' ? 'sketch' : 'bake')) },
           { id: 'pdf', label: '1:1도안', icon: Printer, onClick: handlePrintTracingSheetPdf }
         ]}
@@ -1254,13 +1386,19 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
             </div>
           ) : (
             <div className="flex items-center gap-1.5 shrink-0">
-              <span className={`text-[10.5px] font-bold ${ui.muted}`}>현재 도구: {activeMedia.name}</span>
+              <button type="button" onClick={() => setMirrorForRoughSide((v) => !v)} className={`h-[26px] px-2 rounded-lg border text-[10.5px] font-bold cursor-pointer ${mirrorForRoughSide ? ui.btnActive : ui.btn}`}>
+                거친면 좌우반전 {mirrorForRoughSide ? 'ON' : 'OFF'}
+              </button>
+              <button type="button" onClick={() => refineFileRef.current?.click()} className={`h-[26px] px-2 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>
+                선화 정밀화
+              </button>
+              <span className={`hidden md:inline text-[10.5px] font-bold ${ui.muted}`}>손그림 도안 우선 · {activeMedia.name}</span>
             </div>
           )}
         </div>
 
         {/* 중앙 메인 뷰포트 */}
-        <div className="flex-1 min-h-0 overflow-auto p-3 sm:p-4 flex items-center justify-center">
+        <div className="flex-1 min-h-0 overflow-auto p-1.5 sm:p-4 flex items-center justify-center">
           {viewMode === 'bake' ? (
             <div className="w-full h-full relative rounded-2xl border overflow-hidden shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DCE4' }}>
               <div ref={threeHostRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
@@ -1275,8 +1413,22 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                 </span>
               </div>
             </div>
-          ) : viewMode === 'sketch' ? (
-            <div className="w-full h-full flex flex-col items-center justify-center relative">
+          ) : (viewMode === 'sketch' || viewMode === 'cut_xray') ? (
+            <div className="w-full h-full flex flex-col items-center justify-center relative gap-2">
+              {viewMode === 'cut_xray' && (
+                <div className="w-full max-w-[760px] px-2.5 py-1.5 rounded-xl bg-[#0D131F] text-white border border-white/15 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                  <span className="font-bold text-rose-300">
+                    X-Ray 커팅 확인 · 빨강=외곽재단(+{cutMarginMm}mm) · 노랑=타공(Ø{physics.effPunch || 0}→Ø{physics.minPostHole}mm) · 하늘=부자재공차
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
+                    className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <FileCode2 className="w-3.5 h-3.5" /> 외곽·타공 SVG 즉시 저장
+                  </button>
+                </div>
+              )}
               <canvas
                 ref={canvasRef}
                 onPointerDown={handleCanvasPointerDown}
@@ -1289,7 +1441,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
               />
               <div className="absolute top-2.5 right-2.5 pointer-events-none">
                 <span className={`px-2.5 py-1 rounded-full border text-[10px] font-mono font-bold backdrop-blur-sm ${ui.panel} ${ui.border}`}>
-                  원판 100% ({physics.rawW}×{physics.rawH}mm) · 스무스 곡선 브러시
+                  {viewMode === 'cut_xray' ? `커팅선 X-Ray · 원판 ${physics.rawW}×${physics.rawH}mm` : `원판 100% (${physics.rawW}×${physics.rawH}mm) · 스무스 곡선`}
                 </span>
               </div>
             </div>

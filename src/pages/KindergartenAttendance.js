@@ -498,9 +498,9 @@ function PersonDetailDrawer({ person, isTeacher, onClose, state, setState, yearS
     <div onClick={onClose} className="fixed inset-0 z-[340] bg-slate-900/50 backdrop-blur-sm flex justify-end">
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full max-w-[440px] h-full border-l shadow-2xl flex flex-col overflow-hidden ${ui.card}`}
+        className={`w-full sm:max-w-[440px] h-full sm:h-full border-l shadow-2xl flex flex-col overflow-hidden ${ui.card}`}
       >
-        <div className={`px-4 py-3 border-b ${ui.border} flex items-center justify-between gap-2`}>
+        <div className={`px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b ${ui.border} flex items-center justify-between gap-2`}>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <h3 className="text-[15.5px] font-black truncate">{person.name}</h3>
@@ -518,7 +518,7 @@ function PersonDetailDrawer({ person, isTeacher, onClose, state, setState, yearS
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
+        <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 pb-[calc(2rem+env(safe-area-inset-bottom))] space-y-4">
           <form onSubmit={handleSaveProfile} className={`p-3 rounded-xl border ${ui.subCard} space-y-2`}>
             <div className="text-[12px] font-black flex items-center justify-between">
               <span>기본 정보 수정</span>
@@ -606,10 +606,29 @@ function PersonDetailDrawer({ person, isTeacher, onClose, state, setState, yearS
                 <span className="text-[12px] font-black">달란트 즉시 조정</span>
                 <span className="font-mono font-black text-[13px] text-[#2B5329] dark:text-emerald-400">잔액 {person.totalTalent.toLocaleString()}T</span>
               </div>
+              <div className="grid grid-cols-4 gap-1">
+                {[
+                  { d: 5, l: '암송 +5T' },
+                  { d: 10, l: '출석 +10T' },
+                  { d: 20, l: '칭찬 +20T' },
+                  { d: -10, l: '사용 -10T' }
+                ].map((chip) => (
+                  <button
+                    key={chip.d}
+                    type="button"
+                    onClick={() => onTalentAdd(person.id, chip.d, chip.d > 0 ? chip.l.split(' ')[0] : '달란트 사용')}
+                    className={`h-8 rounded-lg text-[10.5px] font-bold border cursor-pointer active:scale-95 ${
+                      chip.d > 0 ? ui.pillActive : ui.ghostBtn
+                    }`}
+                  >
+                    {chip.l}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-12 gap-1.5">
-                <input type="number" value={quickTalentAmt} onChange={(e) => setQuickTalentAmt(Number(e.target.value))} className={`col-span-3 px-2 py-1.5 rounded-lg text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
-                <input type="text" value={quickTalentReason} onChange={(e) => setQuickTalentReason(e.target.value)} placeholder="사유" className={`col-span-6 px-2.5 py-1.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
-                <button type="button" onClick={() => onTalentAdd(person.id, quickTalentAmt, quickTalentReason)} className={`col-span-3 rounded-lg text-[11.5px] font-bold cursor-pointer ${ui.accentBtn}`}>반영</button>
+                <input type="number" value={quickTalentAmt} onChange={(e) => setQuickTalentAmt(Number(e.target.value))} className={`col-span-3 h-9 px-2 rounded-lg text-[12px] font-mono font-bold border outline-none ${ui.input}`} />
+                <input type="text" value={quickTalentReason} onChange={(e) => setQuickTalentReason(e.target.value)} placeholder="사유" className={`col-span-6 h-9 px-2.5 rounded-lg text-[12px] border outline-none ${ui.input}`} />
+                <button type="button" onClick={() => onTalentAdd(person.id, quickTalentAmt, quickTalentReason)} className={`col-span-3 h-9 rounded-lg text-[11.5px] font-bold cursor-pointer ${ui.accentBtn}`}>반영</button>
               </div>
               {myTalentLogs.length > 0 && (
                 <div className="space-y-1 max-h-24 overflow-y-auto pt-1">
@@ -817,9 +836,9 @@ function RosterManagerModal({ open, onClose, state, setState, isDark, ui, onToas
                 </button>
               </form>
 
-              <div className="space-y-1">
+              <div className="space-y-1 overflow-x-auto">
                 {state.students.map((s, idx) => (
-                  <div key={s.id} className={`p-1.5 rounded-lg border ${ui.subCard} grid grid-cols-12 gap-1.5 items-center`}>
+                  <div key={s.id} className={`min-w-[520px] sm:min-w-0 p-1.5 rounded-lg border ${ui.subCard} grid grid-cols-12 gap-1.5 items-center`}>
                     <span className={`col-span-1 text-center font-mono text-[11px] font-bold ${ui.textMuted}`}>{idx + 1}</span>
                     <input type="text" value={s.name} onChange={(e) => updateStudent(s.id, { name: e.target.value })} className={`col-span-3 px-2 py-1 rounded-md text-[12px] font-bold border outline-none ${ui.input}`} />
                     <select value={s.className} onChange={(e) => updateStudent(s.id, { className: e.target.value })} className={`col-span-3 px-1.5 py-1 rounded-md text-[11.5px] font-semibold border outline-none ${ui.input}`}>
@@ -847,9 +866,9 @@ function RosterManagerModal({ open, onClose, state, setState, isDark, ui, onToas
                   <UserPlus className="w-3.5 h-3.5" /> 추가
                 </button>
               </form>
-              <div className="space-y-1">
+              <div className="space-y-1 overflow-x-auto">
                 {state.teachers.map((t, idx) => (
-                  <div key={t.id} className={`p-1.5 rounded-lg border ${ui.subCard} grid grid-cols-12 gap-1.5 items-center`}>
+                  <div key={t.id} className={`min-w-[440px] sm:min-w-0 p-1.5 rounded-lg border ${ui.subCard} grid grid-cols-12 gap-1.5 items-center`}>
                     <span className={`col-span-1 text-center font-mono text-[11px] font-bold ${ui.textMuted}`}>{idx + 1}</span>
                     <input type="text" value={t.name} onChange={(e) => updateTeacher(t.id, { name: e.target.value })} className={`col-span-4 px-2 py-1 rounded-md text-[12px] font-bold border outline-none ${ui.input}`} />
                     <input type="text" value={t.role} onChange={(e) => updateTeacher(t.id, { role: e.target.value })} className={`col-span-6 px-2 py-1 rounded-md text-[12px] border outline-none ${ui.input}`} />
@@ -966,6 +985,7 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileHubOpen, setMobileHubOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
@@ -1691,16 +1711,20 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
 
         <div className={`pt-2 border-t ${ui.border} space-y-1.5`}>
           <div className={`text-[10.5px] font-bold ${ui.textSub}`}>특별헌금 (감사 · 십일조 · 생일)</div>
-          <form onSubmit={addSpecialOffering} className="grid grid-cols-12 gap-1">
-            <select value={specialForm.type} onChange={(e) => setSpecialForm((p) => ({ ...p, type: e.target.value }))} className={`col-span-4 px-1 py-1 rounded-md text-[11px] font-bold border outline-none ${ui.input}`}>
-              <option value="감사헌금">감사헌금</option>
-              <option value="십일조">십일조</option>
-              <option value="생일헌금">생일헌금</option>
-              <option value="절기헌금">절기헌금</option>
-            </select>
-            <input type="text" value={specialForm.donor} onChange={(e) => setSpecialForm((p) => ({ ...p, donor: e.target.value }))} placeholder="이름" className={`col-span-4 px-2 py-1 rounded-md text-[11.5px] border outline-none ${ui.input}`} />
-            <input type="number" value={specialForm.amount} onChange={(e) => setSpecialForm((p) => ({ ...p, amount: e.target.value }))} placeholder="금액" className={`col-span-3 px-1.5 py-1 rounded-md text-[11.5px] font-mono border outline-none ${ui.input}`} />
-            <button type="submit" className={`col-span-1 rounded-md flex items-center justify-center cursor-pointer ${ui.accentBtn}`} aria-label="특별헌금 추가"><Plus className="w-3.5 h-3.5" /></button>
+          <form onSubmit={addSpecialOffering} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5 sm:contents">
+              <select value={specialForm.type} onChange={(e) => setSpecialForm((p) => ({ ...p, type: e.target.value }))} className={`sm:col-span-4 h-8 px-1.5 rounded-md text-[11.5px] font-bold border outline-none ${ui.input}`}>
+                <option value="감사헌금">감사헌금</option>
+                <option value="십일조">십일조</option>
+                <option value="생일헌금">생일헌금</option>
+                <option value="절기헌금">절기헌금</option>
+              </select>
+              <input type="text" value={specialForm.donor} onChange={(e) => setSpecialForm((p) => ({ ...p, donor: e.target.value }))} placeholder="이름" className={`sm:col-span-4 h-8 px-2 rounded-md text-[12px] border outline-none ${ui.input}`} />
+            </div>
+            <div className="flex gap-1.5 sm:contents">
+              <input type="number" value={specialForm.amount} onChange={(e) => setSpecialForm((p) => ({ ...p, amount: e.target.value }))} placeholder="금액(원)" className={`flex-1 min-w-0 sm:col-span-3 h-8 px-2 rounded-md text-[12px] font-mono border outline-none ${ui.input}`} />
+              <button type="submit" className={`w-12 sm:w-auto sm:col-span-1 h-8 rounded-md flex items-center justify-center shrink-0 cursor-pointer ${ui.accentBtn}`} aria-label="특별헌금 추가"><Plus className="w-4 h-4" /></button>
+            </div>
           </form>
 
           {(currentWeekRecord.specialOfferings || []).length > 0 && (
@@ -1881,7 +1905,7 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
       {/* ===================================================================== */}
       {/* 3. 메인 스크롤 콘텐츠 뷰포트 (컴팩트 호흡 패딩)                          */}
       {/* ===================================================================== */}
-      <main className="flex-1 w-full max-w-full overflow-y-auto overflow-x-hidden px-2.5 sm:px-4 py-2.5 sm:py-3 pb-20 md:pb-6 hide-scrollbar">
+      <main className="flex-1 w-full max-w-full overflow-y-auto overflow-x-hidden px-2.5 sm:px-4 py-2.5 sm:py-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 hide-scrollbar">
         <div className="max-w-[1440px] w-full min-w-0 mx-auto space-y-2.5 sm:space-y-3">
           {/* ================================================================= */}
           {/* TAB 1: 주간 출결 (통합 1박스 커맨드바 + 고밀도 1-Tap 출결 카드)      */}
@@ -2158,7 +2182,37 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
                 )}
               </div>
 
-              <div className={`rounded-xl border overflow-hidden ${ui.card}`}>
+              {/* 모바일 전용 달란트 카드 리스트 (PC 테이블 무영향) */}
+              <div className="md:hidden space-y-2 att-tabular">
+                {[...analytics.studentStats].filter((s) => !s.isGuest).sort((a, b) => b.totalTalent - a.totalTalent).map((s, idx) => (
+                  <div key={`mt_${s.id}`} className={`p-3 rounded-xl border space-y-2 ${ui.card}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <button type="button" onClick={() => setDetailTarget({ id: s.id, isTeacher: false })} className="flex items-center gap-2 min-w-0 text-left cursor-pointer">
+                        <span className={`w-6 h-6 rounded-full text-[11px] font-mono font-black flex items-center justify-center shrink-0 ${idx < 3 ? 'bg-amber-500/20 text-amber-600 dark:text-amber-300' : ui.subCard}`}>
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-black truncate">{s.name}</div>
+                          <div className={`text-[10.5px] ${ui.textSub}`}>{s.className} · 자동 {s.autoTalent}T / 보너스 +{s.manualBonus}T / 사용 -{s.manualSpent}T</div>
+                        </div>
+                      </button>
+                      <span className="text-[17px] font-mono font-black text-[#2B5329] dark:text-emerald-400 shrink-0">
+                        {s.totalTalent.toLocaleString()}T
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button type="button" onClick={() => addTalentTransaction(s.id, state.talentRules.recite, '말씀 암송')} className={`h-9 rounded-lg text-[12px] font-bold border cursor-pointer ${ui.pillActive}`}>
+                        말씀 암송 +{state.talentRules.recite}T
+                      </button>
+                      <button type="button" onClick={() => { setTalentTarget(s); setTalentDelta(10); setTalentReason('보너스 지급'); }} className={`h-9 rounded-lg text-[12px] font-bold border cursor-pointer ${ui.ghostBtn}`}>
+                        달란트 조정
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className={`hidden md:block rounded-xl border overflow-hidden ${ui.card}`}>
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-[12px] att-tabular">
                     <thead>
@@ -2704,21 +2758,90 @@ export default function KindergartenAttendance({ isDarkMode, setActiveScreen, on
       {/* ===================================================================== */}
       {/* 4. 모바일 전용 하단 고정 썸존 네비게이션 바 (md 미만에서만 노출)          */}
       {/* ===================================================================== */}
-      <nav className={`md:hidden att-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-1.5 pt-1`}>
-        <div className="grid grid-cols-6 gap-0.5">
-          {TABS.map((t) => {
-            const Icon = t.icon;
-            const act = activeTab === t.id;
+      <nav className={`md:hidden att-safe-bottom fixed bottom-0 inset-x-0 z-40 border-t ${ui.header} backdrop-blur-lg px-2 pt-1.5`}>
+        <div className="grid grid-cols-5 gap-1">
+          {[
+            { id: 'weekly', label: '출결 체크', icon: UserCheck },
+            { id: 'matrix', label: '월간표', icon: Calendar },
+            { id: 'talent', label: '달란트', icon: Award },
+            { id: 'analytics', label: '분석', icon: BarChart3, dot: analytics.careList.length > 0 },
+            { id: '__more__', label: '더보기', icon: Menu, dot: pastoralCareAlerts.length > 0 }
+          ].map((item) => {
+            const Icon = item.icon;
+            const isMoreAct = item.id === '__more__' && (mobileMoreOpen || ['register', 'report'].includes(activeTab));
+            const act = activeTab === item.id || isMoreAct;
             return (
-              <button key={t.id} type="button" onClick={() => setActiveTab(t.id)} className={`py-1 rounded-lg flex flex-col items-center justify-center gap-0.5 cursor-pointer relative ${act ? (isDark ? 'text-emerald-400 font-black' : 'text-[#2B5329] font-black') : `${ui.textSub} font-semibold`}`}>
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === '__more__') setMobileMoreOpen(true);
+                  else setActiveTab(item.id);
+                }}
+                className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer relative transition-colors ${
+                  act
+                    ? isDark ? 'bg-emerald-500/15 text-emerald-300 font-black' : 'bg-[#EFF6EE] text-[#1F3D1E] font-black'
+                    : `${ui.textSub} font-semibold`
+                }`}
+              >
                 <Icon className="w-[18px] h-[18px]" />
-                <span className="text-[10px] leading-tight">{t.shortLabel}</span>
-                {t.id === 'analytics' && analytics.careList.length > 0 && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 absolute top-1 right-4" />}
+                <span className="text-[10px] leading-tight whitespace-nowrap">{item.label}</span>
+                {item.dot && <span className="w-1.5 h-1.5 rounded-full bg-rose-500 absolute top-1.5 right-3" />}
               </button>
             );
           })}
         </div>
       </nav>
+
+      {/* 모바일 출석부 더보기 바텀시트 */}
+      {mobileMoreOpen && (
+        <div onClick={() => setMobileMoreOpen(false)} className="md:hidden fixed inset-0 z-[360] bg-slate-900/55 backdrop-blur-sm flex items-end">
+          <div onClick={(e) => e.stopPropagation()} className={`w-full rounded-t-3xl border-t p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl ${ui.card}`}>
+            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto -mt-1" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-[15px] font-black">{state.departmentName} 전체 메뉴</h3>
+                <p className={`text-[11px] font-mono ${ui.textSub}`}>
+                  재적 {analytics.regularCount}명 · 교사 {state.teachers.length}명 · {selectedYear}년 평균 {analytics.overallStudentRate}%
+                </p>
+              </div>
+              <button type="button" onClick={() => setMobileMoreOpen(false)} className={`w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer ${ui.ghostBtn}`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {TABS.map((t) => {
+                const Icon = t.icon;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => { setActiveTab(t.id); setMobileMoreOpen(false); }}
+                    className={`p-3 rounded-xl border text-left flex items-center gap-2 cursor-pointer ${activeTab === t.id ? ui.pillActive : ui.subCard}`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="text-[12.5px] font-bold truncate">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className={`pt-2.5 border-t ${ui.border} grid grid-cols-2 gap-2`}>
+              <button type="button" onClick={() => { setMobileMoreOpen(false); setMobileHubOpen(true); }} className={`h-10 rounded-xl text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.accentBtn}`}>
+                <Smartphone className="w-4 h-4" /> 모바일 현장뷰
+              </button>
+              <button type="button" onClick={() => { setMobileMoreOpen(false); setShowRosterModal(true); }} className={`h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                <Edit3 className="w-4 h-4" /> 명단 · 설정
+              </button>
+              <button type="button" onClick={() => { setMobileMoreOpen(false); setMobilePanelOpen(true); }} className={`h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                <Coins className="w-4 h-4" /> 헌금 · 마감
+              </button>
+              <button type="button" onClick={() => { setMobileMoreOpen(false); handleExportCsv(); }} className={`h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.ghostBtn}`}>
+                <Download className="w-4 h-4" /> 엑셀 저장
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 모바일/태블릿 헌금·마감 바텀 시트 */}
       {mobilePanelOpen && (

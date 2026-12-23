@@ -685,3 +685,163 @@ export function drawCadRulersAndGrid(ctx, W, H, offX, offY, scale, boardW, board
   ctx.fillText('mm', rulerSize / 2, 13.5);
   ctx.restore();
 }
+
+
+// =====================================================================
+// 공용 SDF 통합 실루엣(Weld) -> 진짜 1:1 mm 벡터 외곽선 추출기 (Moore-Neighbor + RDP)
+// - 실루엣 스튜디오 SVG/DXF 출력 시 겹친 사각형(<rect>) 대신 실제 통합 용접 윤곽선을 출력!
+// =====================================================================
+function rdpPolySimplify(pts, eps = 0.7) {
+  if (!pts || pts.length <= 3) return pts || [];
+  let maxD = 0;
+  let idx = 0;
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy || 1;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const t = Math.max(0, Math.min(1, ((pts[i].x - a.x) * dx + (pts[i].y - a.y) * dy) / lenSq));
+    const px = a.x + t * dx;
+    const py = a.y + t * dy;
+    const d = Math.hypot(pts[i].x - px, pts[i].y - py);
+    if (d > maxD) {
+      maxD = d;
+      idx = i;
+    }
+  }
+  if (maxD > eps) {
+    const l = rdpPolySimplify(pts.slice(0, idx + 1), eps);
+    const r = rdpPolySimplify(pts.slice(idx), eps);
+    return [...l.slice(0, -1), ...r];
+  }
+  return [a, b];
+}
+
+export function extractSdfContourPolygons(sdfCanvas, boardW, boardH, offX, offY, scale) {
+  if (!sdfCanvas) return [];
+  const w = sdfCanvas.width;
+  const h = sdfCanvas.height;
+  const data = sdfCanvas.getContext('2d').getImageData(0, 0, w, h).data;
+  const mask = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    mask[i] = data[i * 4 + 3] > 120 ? 1 : 0;
+  }
+
+  // Moore-Neighbor 8방향 시계방향 윤곽 추적 (주요 외곽 루프 최대 8개 추출)
+  const visited = new Uint8Array(w * h);
+  const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+  const loops = [];
+
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const idx = y * w + x;
+      if (mask[idx] === 1 && mask[idx - 1] === 0 && !visited[idx]) {
+        const rawPts = [];
+        let cx = x;
+        let cy = y;
+        let backDir = 4; // 왼쪽(배경)에서 진입
+        let guard = 0;
+        const maxSteps = w * h;
+        while (guard++ < maxSteps) {
+          visited[cy * w + cx] = 1;
+          rawPts.push({
+            x: Number(((cx - offX) / Math.max(0.01, scale)).toFixed(2)),
+            y: Number(((cy - offY) / Math.max(0.01, scale)).toFixed(2))
+          });
+          let found = false;
+          for (let k = 1; k <= 8; k++) {
+            const dIdx = (backDir + k) % 8;
+            const nx = cx + dirs[dIdx][0];
+            const ny = cy + dirs[dIdx][1];
+            if (nx >= 0 && nx < w && ny >= 0 && ny < h && mask[ny * w + nx] === 1) {
+              cx = nx;
+              cy = ny;
+              backDir = (dIdx + 4) % 8;
+              found = true;
+              break;
+            }
+          }
+          if (!found || (cx === x && cy === y && rawPts.length > 3)) break;
+        }
+        if (rawPts.length >= 16) {
+          // 2픽셀 간격 다운샘플 + RDP 정밀 단순화 (0.45mm 오차 이내)
+          const sub = rawPts.filter((_, i) => i % 2 === 0);
+          const simp = rdpPolySimplify([...sub, sub[0]], 0.45).slice(0, -1);
+          if (simp.length >= 4) {
+            // 면적 계산(너무 작은 잡티 제외)
+            let area2 = 0;
+            for (let i = 0; i < simp.length; i++) {
+              const p1 = simp[i];
+              const p2 = simp[(i + 1) % simp.length];
+              area2 += p1.x * p2.y - p2.x * p1.y;
+            }
+            if (Math.abs(area2) * 0.5 > 25) {
+              loops.push(simp);
+              if (loops.length >= 8) break;
+            }
+          }
+        }
+      }
+    }
+    if (loops.length >= 8) break;
+  }
+  return loops;
+}
+
+// =====================================================================
+// 공용 진짜 폴리곤 법선 오프셋 엔진 (오목/볼록 도형 모두 균일한 +/- mm 두께 오프셋!)
+// =====================================================================
+export function offsetPolygonNodes(nodes, deltaMm = 4.0, closed = true) {
+  if (!nodes || nodes.length < 3) return nodes || [];
+  const n = nodes.length;
+  // 부호 있는 면적(Signed Area)으로 감김 방향(CW/CCW) 자동 판별
+  let signedArea = 0;
+  for (let i = 0; i < n; i++) {
+    const a = nodes[i];
+    const b = nodes[(i + 1) % n];
+    signedArea += a.x * b.y - b.x * a.y;
+  }
+  // 화면 좌표계(Y 아래 증가): signedArea > 0이면 시계방향(CW), 외곽 법선은 (dy, -dx)
+  const orient = signedArea >= 0 ? 1 : -1;
+
+  const getNormal = (a, b) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy) || 1;
+    return { x: (orient * dy) / len, y: (-orient * dx) / len };
+  };
+
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const prev = nodes[(i - 1 + n) % n];
+    const cur = nodes[i];
+    const next = nodes[(i + 1) % n];
+    const n1 = getNormal(prev, cur);
+    const n2 = getNormal(cur, next);
+    let bx = n1.x + n2.x;
+    let by = n1.y + n2.y;
+    const blen = Math.hypot(bx, by);
+    let shiftX = 0;
+    let shiftY = 0;
+    if (blen < 0.001) {
+      shiftX = n1.x * deltaMm;
+      shiftY = n1.y * deltaMm;
+    } else {
+      bx /= blen;
+      by /= blen;
+      const dot = Math.max(0.38, bx * n1.x + by * n1.y); // Miter Limit 2.6x 클램핑 (뾰족 뿔 방지)
+      const dist = deltaMm / dot;
+      shiftX = bx * dist;
+      shiftY = by * dist;
+    }
+    out.push({
+      x: Number((cur.x + shiftX).toFixed(2)),
+      y: Number((cur.y + shiftY).toFixed(2)),
+      cpIn: cur.cpIn ? { x: Number((cur.cpIn.x + shiftX).toFixed(2)), y: Number((cur.cpIn.y + shiftY).toFixed(2)) } : undefined,
+      cpOut: cur.cpOut ? { x: Number((cur.cpOut.x + shiftX).toFixed(2)), y: Number((cur.cpOut.y + shiftY).toFixed(2)) } : undefined
+    });
+  }
+  void closed;
+  return out;
+}

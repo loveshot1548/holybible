@@ -115,6 +115,47 @@ function mkId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+
+const MOCK_SERMON_TITLES = [
+  '목자 되신 주님과 함께 걷는 광야',
+  '샘플 설교',
+  '예시 설교'
+];
+
+function isMockSermonItem(s) {
+  if (!s) return false;
+  const id = String(s.id || '').toLowerCase();
+  const title = String(s.title || '').trim();
+  const bigIdea = String(s.bigIdea || '').trim();
+  if (id.includes('sample') || id.includes('mock') || id.includes('demo') || id.includes('seed') || id === 'sermon_init_1') return true;
+  if (MOCK_SERMON_TITLES.some((mt) => title.includes(mt))) return true;
+  if (bigIdea.includes('환경의 넉넉함이 아니라 목자 되신 주님과의 동행이 내 영혼을 소생시킨다')) return true;
+  return false;
+}
+
+function isMockIllustrationItem(it) {
+  if (!it) return false;
+  const id = String(it.id || '').toLowerCase();
+  return id.includes('sample') || id.includes('mock') || id.includes('demo') || id.includes('seed') || id === 'ill_init_1' || id === 'ill_1';
+}
+
+function sanitizeVaultPayload(payload) {
+  if (!payload || typeof payload !== 'object') return { cleaned: payload, removedCount: 0 };
+  const origSermons = Array.isArray(payload.sermons) ? payload.sermons : [];
+  const origIlls = Array.isArray(payload.illustrations) ? payload.illustrations : [];
+  const cleanSermons = origSermons.filter((s) => !isMockSermonItem(s));
+  const cleanIlls = origIlls.filter((it) => !isMockIllustrationItem(it));
+  return {
+    cleaned: {
+      ...payload,
+      sermons: cleanSermons,
+      illustrations: cleanIlls,
+      mockPurgedV1: true
+    },
+    removedCount: (origSermons.length - cleanSermons.length) + (origIlls.length - cleanIlls.length)
+  };
+}
+
 function formatTimerClock(secSigned) {
   const neg = secSigned < 0;
   const abs = Math.abs(Math.floor(secSigned));
@@ -540,16 +581,22 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       const avail = await checkVaultAvailability(accountKey || cleanName, cleanName);
       if (avail.exists) {
         const opened = await openEncryptedVault(accountKey || cleanName, cleanName, cleanPass);
+        const { cleaned: sanitizedPayload, removedCount } = sanitizeVaultPayload(opened.payload);
         sessionCredRef.current = { name: cleanName, pass: cleanPass };
-        setVaultData(opened.payload);
+        setVaultData(sanitizedPayload);
+        if (removedCount > 0) {
+          saveEncryptedVault(accountKey || cleanName, cleanName, cleanPass, sanitizedPayload, { syncCloud: true }).catch(() => {});
+        }
         setCryptoAlgLabel(opened.alg || 'AES-256-GCM');
         setCloudSynced(Boolean(opened.cloudSynced));
-        setSelectedSermonId(opened.payload?.sermons?.[0]?.id || '');
+        setSelectedSermonId(sanitizedPayload?.sermons?.[0]?.id || '');
         setUnlocked(true);
         lastActivityRef.current = Date.now();
         setLastSavedTime(new Date(opened.savedAt || Date.now()).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false }));
         notify(
-          opened.source === 'cloud'
+          removedCount > 0
+            ? `${cleanName} 님의 설교 서재 열림 (목업 샘플 ${removedCount}건 자동 정리 완료)`
+            : opened.source === 'cloud'
             ? `${cleanName} 님의 설교 금고를 동일 계정 클라우드에서 불러왔습니다.`
             : `${cleanName} 님의 개인 설교 금고가 열렸습니다.`
         );
@@ -558,13 +605,14 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           setAuthLoading(false);
           return setAuthError('암호 확인이 일치하지 않습니다.');
         }
-        const initial = createInitialVaultData(cleanName);
+        const baseInitial = createInitialVaultData(cleanName);
+        const initial = { ...baseInitial, sermons: [], illustrations: [], mockPurgedV1: true };
         const env = await saveEncryptedVault(accountKey || cleanName, cleanName, cleanPass, initial, { syncCloud: true });
         sessionCredRef.current = { name: cleanName, pass: cleanPass };
         setVaultData(initial);
         setCryptoAlgLabel(env.alg || 'AES-256-GCM');
         setCloudSynced(Boolean(env.cloudSynced));
-        setSelectedSermonId(initial.sermons[0].id);
+        setSelectedSermonId('');
         setUnlocked(true);
         lastActivityRef.current = Date.now();
         notify(`${cleanName} 님 전용 암호화 금고가 생성되었습니다.${env.cloudSynced ? ' (동일 계정 멀티기기 동기화 ON)' : ''}`);
@@ -584,9 +632,10 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
     try {
       const opened = await openEncryptedVault(accountKey || name, name, pass);
       if (opened.source === 'cloud' && opened.payload) {
-        setVaultData(opened.payload);
-        if (!opened.payload.sermons?.some((s) => s.id === selectedSermonId)) {
-          setSelectedSermonId(opened.payload.sermons?.[0]?.id || '');
+        const { cleaned } = sanitizeVaultPayload(opened.payload);
+        setVaultData(cleaned);
+        if (!cleaned.sermons?.some((s) => s.id === selectedSermonId)) {
+          setSelectedSermonId(cleaned.sermons?.[0]?.id || '');
         }
         setCloudSynced(true);
         notify('다른 기기(PC/모바일)의 최신 암호화 원고를 불러왔습니다.');
@@ -841,7 +890,6 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   };
 
   const handleDeleteSermon = (sId) => {
-    if (sermons.length <= 1) return notify('최소 1편의 설교 노트는 유지되어야 합니다.');
     if (!window.confirm('이 설교 원고를 금고에서 영구 삭제할까요?')) return;
     const remaining = sermons.filter((s) => s.id !== sId);
     commitVaultUpdate((prev) => ({ ...prev, sermons: remaining }));
@@ -1332,7 +1380,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
           @media (max-width: 767px) { input, textarea, select { font-size: 16px; } }
         `}</style>
 
-        <header className={`shrink-0 h-12 px-3 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+        <header className={`shrink-0 min-h-[48px] pt-[env(safe-area-inset-top)] px-3 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
           <div className="flex items-center gap-2 min-w-0">
             {typeof setIsSidebarOpen === 'function' && (
               <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
@@ -1739,7 +1787,41 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   // C. 원고 본문 에디터 렌더러 (일반 모드 & 풀스크린 원고 집중 모드 공용)
   // =====================================================================
   const renderManuscriptEditorBody = (isFocusOverlay = false) => {
-    if (!activeSermon) return null;
+    if (!activeSermon) {
+      return (
+        <div className="max-w-[680px] mx-auto py-8 sm:py-14 space-y-5">
+          <div className={`p-5 sm:p-7 rounded-2xl border space-y-4 ${ui.panel} ${ui.borderStrong}`}>
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-[10.5px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">
+                <BookOpen className="w-3.5 h-3.5" /> PRIVATE SERMON VAULT · READY
+              </div>
+              <h2 className="text-[20px] sm:text-[22px] font-black tracking-tight break-keep">
+                깨끗한 설교 서재가 준비되었습니다
+              </h2>
+              <p className={`text-[12.5px] leading-relaxed break-keep ${ui.textMuted}`}>
+                목업 데이터 없이 바로 첫 설교를 집필할 수 있습니다. 아래 설교학 템플릿을 선택해 새 설교를 시작하세요.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {SERMON_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => handleCreateSermonFromTemplate(tpl)}
+                  className={`p-3.5 rounded-xl border text-left transition-all active:scale-[0.99] cursor-pointer space-y-1 ${ui.chrome} ${ui.border} hover:border-[#D4A853]`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-black">{tpl.label}</span>
+                    <Plus className="w-4 h-4 text-[#D4A853] shrink-0" />
+                  </div>
+                  <p className={`text-[11px] leading-snug break-keep ${ui.textMuted}`}>{tpl.desc}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
     const widthCls = isFocusOverlay
       ? focusWidth === 'narrow'
         ? 'max-w-[640px]'
@@ -2606,7 +2688,21 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-current/[0.06]">
+      <div className="flex-1 min-h-0 overflow-y-auto pb-20 md:pb-4 divide-y divide-current/[0.06]">
+        {filteredSermons.length === 0 && (
+          <div className="p-6 text-center space-y-2.5">
+            <div className={`text-[12.5px] font-bold ${ui.textMuted}`}>
+              {searchQuery.trim() ? '검색된 설교가 없습니다.' : '등록된 설교가 아직 없습니다.'}
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCreateSermonFromTemplate(SERMON_TEMPLATES[0])}
+              className={`h-9 px-3.5 rounded-lg border text-[11.5px] font-black inline-flex items-center gap-1.5 cursor-pointer ${ui.accentBtn}`}
+            >
+              <Plus className="w-3.5 h-3.5" /> 첫 설교 바로 작성하기
+            </button>
+          </div>
+        )}
         {filteredSermons.map((s) => {
           const sel = activeSermon?.id === s.id;
           const stMeta = SERMON_STATUS_OPTIONS.find((o) => o.id === s.status) || SERMON_STATUS_OPTIONS[0];
@@ -2655,7 +2751,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
         ))}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+      <div style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 pb-24 md:pb-6 space-y-3">
         {assistTab === 'bible' && (
           <div className="space-y-3">
             <form onSubmit={handleLookupBible} className="space-y-2">
@@ -2995,7 +3091,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       `}</style>
 
       {/* 1. 정돈된 상단 커맨드 바 (앱 사이드바 접기 핸들과 겹침 방지 md:pl-5) */}
-      <header className={`shrink-0 h-11 px-2.5 sm:px-4 md:pl-5 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+      <header className={`shrink-0 min-h-[44px] pt-[env(safe-area-inset-top)] px-2.5 sm:px-4 md:pl-5 border-b flex items-center justify-between gap-1.5 ${ui.chrome} ${ui.border}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           {typeof setIsSidebarOpen === 'function' && (
             <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-7 h-7 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
@@ -3146,8 +3242,8 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
 
         {/* 시리즈 · 연간 설교 일정 */}
         {activeView === 'series' && (
-          <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-7">
-            <div className="max-w-[1040px] mx-auto space-y-6 pb-16">
+          <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-7">
+            <div className="max-w-[1040px] mx-auto space-y-5 pb-24 md:pb-16">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">SERMON CALENDAR & SERIES PLANNER</span>
@@ -3206,8 +3302,8 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
 
         {/* 금고 · E2EE 멀티기기 동기화 · PC 로컬 폴더 자동 백업 관리 */}
         {activeView === 'vault' && (
-          <main className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-7">
-            <div className="max-w-[780px] mx-auto space-y-6 pb-20">
+          <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 sm:p-7">
+            <div className="max-w-[780px] mx-auto space-y-5 pb-24 md:pb-20">
               <div>
                 <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-[#D4A853]">E2EE MULTI-DEVICE SYNC & PC LOCAL BACKUP</span>
                 <h2 className="text-[20px] font-black mt-0.5">개인 설교 금고 · PC 백업 · 보안 관리</h2>
@@ -3306,6 +3402,27 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 <button type="submit" className={`h-8 px-4 rounded-md border text-[11.5px] font-bold cursor-pointer ${ui.btnActive}`}>새 암호로 재암호화 저장</button>
               </form>
 
+              <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${ui.chrome} ${ui.border}`}>
+                <div className="min-w-0">
+                  <div className="text-[12.5px] font-bold">샘플 · 목업 데이터 일괄 정리</div>
+                  <div className={`text-[11px] mt-0.5 ${ui.textMuted}`}>기존 금고에 남아있는 목업 설교·샘플 예화만 깔끔하게 일괄 삭제합니다.</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { cleaned, removedCount } = sanitizeVaultPayload(vaultData);
+                    commitVaultUpdate(cleaned);
+                    if (!cleaned.sermons.some((s) => s.id === selectedSermonId)) {
+                      setSelectedSermonId(cleaned.sermons[0]?.id || '');
+                    }
+                    notify(removedCount > 0 ? `목업 데이터 ${removedCount}건을 일괄 삭제했습니다.` : '남아있는 목업 데이터가 없습니다.');
+                  }}
+                  className={`h-8 px-3 rounded-md border text-[11px] font-bold cursor-pointer shrink-0 ${ui.btn}`}
+                >
+                  목업 정리 실행
+                </button>
+              </div>
+
               <div className="p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 border-rose-500/30 bg-rose-500/[0.04]">
                 <div>
                   <div className="text-[12.5px] font-bold text-rose-400">이 기기 및 동기화 금고 영구 삭제</div>
@@ -3380,7 +3497,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             { id: 'editor', label: '집필', icon: FileText, action: () => { setActiveView('editor'); setMobileSubTab('editor'); } },
             { id: 'assist', label: '성경·원어', icon: BookOpen, action: () => { setActiveView('editor'); setMobileSubTab('assist'); } },
             { id: 'analytics', label: '분석', icon: BarChart3, action: () => setActiveView('analytics') },
-            { id: 'pulpit', label: '강단', icon: Play, action: () => setActiveView('pulpit') }
+            { id: 'pulpit', label: '강단', icon: Play, action: () => { if (!activeSermon) return notify('먼저 새 설교를 작성해 주세요.'); setActiveView('pulpit'); } }
           ].map((tb) => {
             const IC = tb.icon;
             const isAct = (tb.id === 'analytics' && activeView === 'analytics') || (activeView === 'editor' && mobileSubTab === tb.id);

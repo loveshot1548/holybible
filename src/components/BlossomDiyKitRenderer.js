@@ -750,6 +750,80 @@ export function renderGlassPromoShowcaseCanvas(canvas, doc, filmsMap, leadColorM
     ctx.font = '600 12px "Pretendard", sans-serif';
     ctx.fillText(`조명각 ${lightAngleDeg}° · 고도 ${lightElevDeg}° · 실측 ${realW}×${realH}mm · ${promoSubline}`, W / 2, H - 40);
 
+  } else if (sceneId === 'acrylic_tissue') {
+    // IMG_2138 스타일: 투명 아크릴 큐브 티슈케이스 + 상단 티슈 웨이브 + 전면 스테인드글라스!
+    const bg = ctx.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, '#F7F5F0');
+    bg.addColorStop(1, '#E9E2D8');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const tblY = H * 0.78;
+    const wood = ctx.createLinearGradient(0, tblY, 0, H);
+    wood.addColorStop(0, '#E3C9A3');
+    wood.addColorStop(1, '#C4A072');
+    ctx.fillStyle = wood;
+    ctx.fillRect(0, tblY, W, H - tblY);
+
+    const bw = 388;
+    const bh = 376;
+    const bx = (W - bw) / 2;
+    const by = tblY - bh + 10;
+
+    // 상단 티슈 실루엣
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.08)';
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(W / 2 - 74, by + 8);
+    ctx.bezierCurveTo(W / 2 - 86, by - 94, W / 2 + 18, by - 122, W / 2 + 114, by - 58);
+    ctx.bezierCurveTo(W / 2 + 76, by - 14, W / 2 + 62, by + 6, W / 2 + 48, by + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 아크릴 큐브 그림자 & 투명 본체
+    ctx.save();
+    ctx.shadowColor = 'rgba(30,24,18,0.22)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = 'rgba(248,252,255,0.62)';
+    ctx.strokeStyle = 'rgba(148,163,184,0.65)';
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 18); ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // 내부 티슈 롤 은은한 비침
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.beginPath(); ctx.roundRect(bx + 36, by + 32, bw - 72, bh - 56, 12); ctx.fill();
+
+    // 전면 스테인드글라스 아트워크
+    const artS = Math.min((bw - 36) / (doc.baseW || 140), (bh - 36) / (doc.baseH || 150));
+    ctx.save();
+    ctx.translate(bx + (bw - (doc.baseW || 140) * artS) / 2, by + (bh - (doc.baseH || 150) * artS) / 2);
+    ctx.scale(artS, artS);
+    drawGlassArtwork(ctx, doc, filmsMap, leadColorMap, {
+      litMode: true, dimmerFactor: dim * 0.82, customSegments, customShapes, photoOverlay, signText, signSubText, bubbleTexture: true
+    });
+    ctx.restore();
+
+    // 아크릴 유광 대각선 하이라이트
+    const sheen = ctx.createLinearGradient(bx, by, bx + bw, by + bh);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.46)');
+    sheen.addColorStop(0.32, 'rgba(255,255,255,0)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0.18)');
+    ctx.fillStyle = sheen;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 18); ctx.fill();
+
+    ctx.fillStyle = '#18181B';
+    ctx.font = '900 22px "Pretendard", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(promoHeadline || `${doc.name} · 아크릴 티슈케이스`, W / 2, H - 72);
+    ctx.fillStyle = '#57534E';
+    ctx.font = '600 13px "Pretendard", sans-serif';
+    ctx.fillText(`실측 ${realW}×${realH}mm · ${promoSubline}`, W / 2, H - 44);
+
   } else if (sceneId === 'day_night_split') {
     const drawHalf = (isNight) => {
       ctx.fillStyle = isNight ? '#0B0E17' : '#F4F7FA';
@@ -883,12 +957,18 @@ export function renderGlassPromoShowcaseCanvas(canvas, doc, filmsMap, leadColorM
 // =====================================================================
 // [3] 에디토리얼급 슈링클스 A4 4-up DIY 키트 도안지
 // =====================================================================
-export function renderShrinklesDiyKitSheetHtml({ title, itemSpec, activeSheet, physics, contourD, strokesXml, textsXml, holesXml, holeMode, activeMedia, uvResinOn }) {
+export function renderShrinklesDiyKitSheetHtml({ title, itemSpec, activeSheet, physics, contourD, strokesXml, textsXml, holesXml, holeMode, activeMedia, uvResinOn, printUpCount = 4, printableBrightBoost = false, refinedUrl = '', mirrorForRoughSide = false, watermarkHtml = '' }) {
   const preCm = (physics.rawW / 10).toFixed(1);
   const postCm = (physics.targetW / 10).toFixed(1);
-  const cardSvg = `<svg viewBox="0 0 240 240" style="width:${Math.min(82, physics.rawW)}mm;height:${Math.min(82, physics.rawH)}mm;display:block;">
-    <path d="${contourD}" fill="#FFFFFF" stroke="#1F1D1B" stroke-width="2.4" stroke-dasharray="5 3" />
-    ${strokesXml}${textsXml}${holesXml}
+  const count = Math.max(1, Math.min(6, Number(printUpCount) || 4));
+  const cols = count === 1 ? '1fr' : '1fr 1fr';
+  const maxBoxMm = count === 1 ? 155 : count === 2 ? 110 : count === 6 ? 66 : 82;
+  const brightCss = `${printableBrightBoost ? 'filter:brightness(1.35) contrast(0.92);' : ''}${mirrorForRoughSide ? 'transform:scaleX(-1);' : ''}`;
+  const contourEl = contourD ? `<path d="${contourD}" fill="#FFFFFF" stroke="#1F1D1B" stroke-width="2.4" stroke-dasharray="5 3" />` : '<rect x="10" y="10" width="220" height="220" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2" />';
+  const refinedEl = refinedUrl ? `<image href="${refinedUrl}" x="36" y="36" width="168" height="168" preserveAspectRatio="xMidYMid meet" />` : '';
+  const cardSvg = `<svg viewBox="0 0 240 240" style="width:${Math.min(maxBoxMm, physics.rawW)}mm;height:${Math.min(maxBoxMm, physics.rawH)}mm;display:block;${brightCss}">
+    ${contourEl}
+    ${strokesXml}${refinedEl}${textsXml}${holesXml}
   </svg>`;
   const miniAfterSvg = `<svg viewBox="0 0 240 240" style="width:26mm;height:26mm;display:block;">
     <path d="${contourD}" fill="${activeSheet.bgHex || '#F8FAFC'}" stroke="#6E4E65" stroke-width="3.2" />
@@ -902,7 +982,7 @@ export function renderShrinklesDiyKitSheetHtml({ title, itemSpec, activeSheet, p
     .page{width:194mm;min-height:278mm;margin:0 auto;padding:7mm;box-sizing:border-box;border:1px solid #e2d9e0;background-image:linear-gradient(#f1ecf0 1px,transparent 1px),linear-gradient(90deg,#f1ecf0 1px,transparent 1px);background-size:6mm 6mm;}
     .title{text-align:center;font-size:21px;font-weight:900;margin:0 0 2mm;}
     .sub{text-align:center;font-size:12px;font-weight:700;color:#6E4E65;margin-bottom:6mm;}
-    .grid4{display:grid;grid-template-columns:1fr 1fr;gap:6mm;justify-items:center;margin-bottom:6mm;}
+    .grid4{display:grid;grid-template-columns:${cols};gap:5mm;justify-items:center;margin-bottom:6mm;}
     .slot{display:flex;flex-direction:column;align-items:center;gap:1.5mm;}
     .badge{background:#1F1D1B;color:#fff;font-size:10px;font-weight:900;width:18px;height:18px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;margin-right:4px;}
     .dim{font-size:10px;font-weight:800;font-family:monospace;color:#334155;}
@@ -917,11 +997,11 @@ export function renderShrinklesDiyKitSheetHtml({ title, itemSpec, activeSheet, p
     <span style="font-size:12px;font-weight:800;">인쇄 시 반드시 [배율 100% / 실제 크기]로 출력하세요! (슈링클스 DIY 키트 A4 도안지)</span>
     <button onclick="window.print()" style="padding:7px 14px;font-weight:800;cursor:pointer;">A4 1:1 실측 PDF / 인쇄</button>
   </div>
-  <div class="page">
+  ${watermarkHtml}<div class="page">
     <div class="title">${title}</div>
-    <div class="sub">(A4 용지 규격 · 210×297mm · ${itemSpec.name} 4종 세트)</div>
+    <div class="sub">(A4 용지 규격 · 210×297mm · ${itemSpec.name} ${count}-up 세트${printableBrightBoost ? ' · 프린터블 밝기 +35% 보정 적용' : ''})</div>
     <div class="grid4">
-      ${[1, 2, 3, 4].map((n) => `<div class="slot">${cardSvg}<div class="dim"><span class="badge">${n}</span>← 원판 ${preCm}cm (${physics.rawW}×${physics.rawH}mm) →</div></div>`).join('')}
+      ${Array.from({ length: count }, (_, i) => i + 1).map((n) => `<div class="slot">${cardSvg}<div class="dim"><span class="badge">${n}</span>← 원판 ${preCm}cm (${physics.rawW}×${physics.rawH}mm) →</div></div>`).join('')}
     </div>
     <div class="notice">
       * 수축 전 크기: 약 ${preCm}cm (${physics.rawW}×${physics.rawH}mm), * 오븐 가열 후 약 ${postCm}cm (${physics.targetW}×${physics.targetH}mm · 두께 ${physics.postThick}mm)로 수축됩니다!<br/>

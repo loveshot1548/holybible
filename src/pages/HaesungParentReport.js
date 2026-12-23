@@ -35,6 +35,12 @@ import {
   UserPlus,
   Users,
   Video,
+  Palette,
+  Plus,
+  Bookmark,
+  Type,
+  Sliders,
+  ArrowUp,
   X
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
@@ -60,94 +66,237 @@ function stripJuboHighlightTags(str) {
   return String(str || '').replace(/\[[rbopgy]:([^\]]+)\]/g, '$1').trim();
 }
 
+const DESIGN_PRESETS_KEY = 'haesung_parent_card_design_presets_v1';
+
+const CARD_DESIGN_STYLES = [
+  { id: 'classic', label: '보태니컬 초대장', desc: '우아한 모바일 초대장 감성', defaultFont: 'batang' },
+  { id: 'magazine', label: '킨포크 매거진', desc: '감성 에디토리얼 화보 표지', defaultFont: 'serif' },
+  { id: 'postcard', label: '아뜰리에 편지지', desc: '줄노트 손편지 · 왁스 실링', defaultFont: 'dodum' },
+  { id: 'storybook', label: '동화 그림책', desc: '파스텔 웨이브 · 일러스트풍', defaultFont: 'dodum' },
+  { id: 'polaroid', label: '35mm 포토저널', desc: '마스킹테이프 폴라로이드', defaultFont: 'dodum' },
+  { id: 'minimal', label: '모던 프리미엄', desc: '깔끔한 애플·키즈노트 감성', defaultFont: 'pretendard' }
+];
+
+const CARD_FONTS = [
+  { id: 'auto', label: '디자인 맞춤 (추천)', titleFont: '', bodyFont: '' },
+  { id: 'batang', label: '고운바탕 (우아한)', titleFont: "'Gowun Batang', 'Noto Serif KR', serif", bodyFont: "'Pretendard', -apple-system, sans-serif" },
+  { id: 'serif', label: '노토 세리프 (잡지)', titleFont: "'Noto Serif KR', 'Gowun Batang', serif", bodyFont: "'Pretendard', -apple-system, sans-serif" },
+  { id: 'dodum', label: '고운돋움 (따뜻한)', titleFont: "'Gowun Dodum', 'Pretendard', sans-serif", bodyFont: "'Gowun Dodum', 'Pretendard', sans-serif" },
+  { id: 'pretendard', label: '프리텐다드 (모던)', titleFont: "'Pretendard', -apple-system, sans-serif", bodyFont: "'Pretendard', -apple-system, sans-serif" },
+  { id: 'jua', label: '주아체 (귀여운)', titleFont: "'Jua', 'Gowun Dodum', sans-serif", bodyFont: "'Pretendard', -apple-system, sans-serif" }
+];
+
+const CARD_PATTERNS = [
+  { id: 'none', label: '없음' },
+  { id: 'dots', label: '도트' },
+  { id: 'grid', label: '모눈' },
+  { id: 'stripes', label: '빗금' },
+  { id: 'confetti', label: '별빛' }
+];
+
+function getHeaderPatternCss(patternId, isDarkHero) {
+  const c = isDarkHero ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.045)';
+  if (patternId === 'dots') return { backgroundImage: `radial-gradient(${c} 1.2px, transparent 1.2px)`, backgroundSize: '14px 14px' };
+  if (patternId === 'grid') return { backgroundImage: `linear-gradient(${c} 1px, transparent 1px), linear-gradient(90deg, ${c} 1px, transparent 1px)`, backgroundSize: '20px 20px' };
+  if (patternId === 'stripes') return { backgroundImage: `repeating-linear-gradient(-45deg, ${c}, ${c} 1.5px, transparent 1.5px, transparent 12px)` };
+  if (patternId === 'confetti') return { backgroundImage: `radial-gradient(${c} 1.8px, transparent 1.8px), radial-gradient(${c} 1.2px, transparent 1.2px)`, backgroundSize: '26px 26px', backgroundPosition: '0 0, 13px 13px' };
+  return {};
+}
+
 const CARD_THEMES = [
   {
     id: 'sunny',
-    label: '햇살 크림',
+    label: '햇살 버터',
     isDarkCard: false,
-    pageBg: '#FFFDF5',
-    heroGrad: 'linear-gradient(145deg, #FFFBEB 0%, #FEF08A 55%, #FED7AA 100%)',
+    pageBg: '#FCF9F3',
+    heroGrad: 'linear-gradient(160deg, #FBF2E1 0%, #F4E0BE 100%)',
+    softTint: '#F8EFE0',
     cardBg: '#FFFFFF',
-    insetBg: '#FFFBEB',
-    border: '#F3E3B8',
-    primary: '#B45309',
-    accent: '#D97706',
-    textMain: '#291D14',
-    textSub: '#786250'
+    insetBg: '#FAF5EC',
+    border: '#EAE0CE',
+    primary: '#8A541C',
+    accent: '#C4833B',
+    textMain: '#282018',
+    textSub: '#7A6C5D'
   },
   {
     id: 'sky',
-    label: '하늘 솜사탕',
+    label: '하늘 파스텔',
     isDarkCard: false,
-    pageBg: '#F4FAFF',
-    heroGrad: 'linear-gradient(145deg, #F0F9FF 0%, #BAE6FD 55%, #FEF3C7 100%)',
+    pageBg: '#F6FAFD',
+    heroGrad: 'linear-gradient(160deg, #EAF3FB 0%, #D5E8F7 100%)',
+    softTint: '#EDF5FC',
     cardBg: '#FFFFFF',
-    insetBg: '#F0F9FF',
-    border: '#CBE3F5',
-    primary: '#0369A1',
-    accent: '#0284C7',
-    textMain: '#0F172A',
-    textSub: '#475569'
+    insetBg: '#F1F7FC',
+    border: '#D7E6F2',
+    primary: '#1E5A85',
+    accent: '#3B82B6',
+    textMain: '#142230',
+    textSub: '#5A7085'
   },
   {
     id: 'meadow',
-    label: '새싹 초원',
+    label: '세이지 초원',
     isDarkCard: false,
-    pageBg: '#F4FBF7',
-    heroGrad: 'linear-gradient(145deg, #ECFDF5 0%, #A7F3D0 55%, #FEF9C3 100%)',
+    pageBg: '#F6FAF7',
+    heroGrad: 'linear-gradient(160deg, #E7F2EB 0%, #D1E7DA 100%)',
+    softTint: '#ECF5EF',
     cardBg: '#FFFFFF',
-    insetBg: '#ECFDF5',
-    border: '#C6EBD8',
-    primary: '#166534',
-    accent: '#059669',
-    textMain: '#143322',
-    textSub: '#4B6B58'
+    insetBg: '#F0F7F2',
+    border: '#D4E6DA',
+    primary: '#23593E',
+    accent: '#428A65',
+    textMain: '#16291F',
+    textSub: '#577061'
   },
   {
     id: 'berry',
-    label: '딸기 우유',
+    label: '로즈 밀크',
     isDarkCard: false,
-    pageBg: '#FFF8F9',
-    heroGrad: 'linear-gradient(145deg, #FFF1F2 0%, #FECDD3 55%, #FEF3C7 100%)',
+    pageBg: '#FCF8F9',
+    heroGrad: 'linear-gradient(160deg, #FAECEF 0%, #F3D5DD 100%)',
+    softTint: '#F9EFF2',
     cardBg: '#FFFFFF',
-    insetBg: '#FFF1F2',
-    border: '#F5CFD6',
-    primary: '#BE123C',
-    accent: '#E11D48',
-    textMain: '#3B0F1E',
-    textSub: '#7A4C5B'
+    insetBg: '#FBF2F4',
+    border: '#EED8DE',
+    primary: '#983550',
+    accent: '#C9627D',
+    textMain: '#2F171F',
+    textSub: '#7E5E68'
+  },
+  {
+    id: 'lavender',
+    label: '라벤더 미스트',
+    isDarkCard: false,
+    pageBg: '#FAF8FD',
+    heroGrad: 'linear-gradient(160deg, #EFEBF9 0%, #DFD6F4 100%)',
+    softTint: '#F3EFFB',
+    cardBg: '#FFFFFF',
+    insetBg: '#F5F2FB',
+    border: '#E2DAF2',
+    primary: '#593C94',
+    accent: '#8264C2',
+    textMain: '#221836',
+    textSub: '#6B6082'
+  },
+  {
+    id: 'peach',
+    label: '살구 코랄',
+    isDarkCard: false,
+    pageBg: '#FDF9F6',
+    heroGrad: 'linear-gradient(160deg, #FCEEE3 0%, #F6D8C2 100%)',
+    softTint: '#FBF1E8',
+    cardBg: '#FFFFFF',
+    insetBg: '#FCF4ED',
+    border: '#EEDCCF',
+    primary: '#A14824',
+    accent: '#D1744D',
+    textMain: '#2E1C14',
+    textSub: '#7D6357'
+  },
+  {
+    id: 'linen',
+    label: '린넨 베이지',
+    isDarkCard: false,
+    pageBg: '#F8F6F1',
+    heroGrad: 'linear-gradient(160deg, #EFEAE0 0%, #E1D7C7 100%)',
+    softTint: '#F2EEE6',
+    cardBg: '#FFFFFF',
+    insetBg: '#F6F3EC',
+    border: '#E3DACB',
+    primary: '#574636',
+    accent: '#8F7356',
+    textMain: '#251F19',
+    textSub: '#73675B'
   },
   {
     id: 'forest',
-    label: '포레스트',
+    label: '보태니컬 포레스트',
     isDarkCard: false,
-    pageBg: '#F6F7F5',
-    heroGrad: 'linear-gradient(145deg, #163826 0%, #1F4E35 60%, #10261B 100%)',
+    pageBg: '#F5F6F3',
+    heroGrad: 'linear-gradient(155deg, #1B3B2B 0%, #244F39 58%, #132A1E 100%)',
+    softTint: '#EDF2EE',
     cardBg: '#FFFFFF',
-    insetBg: '#F3F6F4',
+    insetBg: '#F2F5F2',
     border: '#DCE3DC',
-    primary: '#1E4D32',
-    accent: '#B45309',
+    primary: '#1E4A33',
+    accent: '#B38849',
     textMain: '#18241D',
     textSub: '#5A6B60',
+    darkHero: true
+  },
+  {
+    id: 'ocean',
+    label: '미드나잇 네이비',
+    isDarkCard: false,
+    pageBg: '#F4F6FA',
+    heroGrad: 'linear-gradient(155deg, #132742 0%, #1E3E66 58%, #0E1D33 100%)',
+    softTint: '#ECF1F7',
+    cardBg: '#FFFFFF',
+    insetBg: '#EFF4F9',
+    border: '#D5DFEB',
+    primary: '#1B3B61',
+    accent: '#B88F52',
+    textMain: '#111D2D',
+    textSub: '#55677D',
     darkHero: true
   },
   {
     id: 'night',
     label: '별빛 다크',
     isDarkCard: true,
-    pageBg: '#0E121A',
-    heroGrad: 'linear-gradient(145deg, #172033 0%, #1E293B 60%, #0F172A 100%)',
-    cardBg: '#161C28',
-    insetBg: '#1E2636',
-    border: '#2B3548',
-    primary: '#F59E0B',
-    accent: '#FBBF24',
-    textMain: '#F8FAFC',
+    pageBg: '#0D1118',
+    heroGrad: 'linear-gradient(155deg, #182133 0%, #111827 100%)',
+    softTint: '#182030',
+    cardBg: '#151B26',
+    insetBg: '#1C2434',
+    border: '#283246',
+    primary: '#E6B86A',
+    accent: '#F3CF8A',
+    textMain: '#F4F6FA',
     textSub: '#94A3B8',
     darkHero: true
   }
 ];
+
+function formatKoreanDateParts(dateStr) {
+  const s = String(dateStr || '').trim();
+  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return { year: '2026', month: '12', day: '20', dotted: s || '주일', shortMd: 'SUNDAY' };
+  const y = m[1];
+  const mo = String(Number(m[2])).padStart(2, '0');
+  const d = String(Number(m[3])).padStart(2, '0');
+  return { year: y, month: mo, day: d, dotted: `${y}.${mo}.${d}`, shortMd: `${mo}.${d}` };
+}
+
+function BotanicalSprigSvg({ color = 'currentColor', className = '' }) {
+  return (
+    <svg viewBox="0 0 120 26" fill="none" className={className} aria-hidden="true">
+      <path d="M12 13H48M72 13H108" stroke={color} strokeWidth="0.9" strokeOpacity="0.4" strokeLinecap="round" />
+      <path d="M60 22C60 15 60 8 60 4" stroke={color} strokeWidth="1.2" strokeLinecap="round" />
+      <path d="M60 16C54 14 51 10 52 7C56 7 59 11 60 16Z" fill={color} fillOpacity="0.22" stroke={color} strokeWidth="1" />
+      <path d="M60 16C66 14 69 10 68 7C64 7 61 11 60 16Z" fill={color} fillOpacity="0.22" stroke={color} strokeWidth="1" />
+      <circle cx="60" cy="4" r="1.8" fill={color} />
+    </svg>
+  );
+}
+
+function WaxSealSvg({ label = '12.20', primary = '#8A541C', textCol = '#FFFFFF' }) {
+  return (
+    <div
+      className="w-14 h-14 rounded-full flex flex-col items-center justify-center shrink-0 select-none relative"
+      style={{
+        background: `radial-gradient(circle at 35% 30%, ${primary} 0%, ${primary}dd 75%, ${primary}bb 100%)`,
+        boxShadow: '0 4px 12px rgba(15,23,42,0.18), inset 0 1px 2px rgba(255,255,255,0.35)',
+        color: textCol
+      }}
+    >
+      <div className="absolute inset-[4px] rounded-full border border-white/35 pointer-events-none" />
+      <span className="text-[7px] font-mono tracking-[0.16em] uppercase opacity-85">SUNDAY</span>
+      <span className="text-[11px] font-mono font-black leading-none mt-0.5">{label}</span>
+    </div>
+  );
+}
 
 const COLLAGE_LAYOUTS = [
   { id: 'scrapbook', label: '스크랩북' },
@@ -172,12 +321,7 @@ const ABSENT_CHIPS = [
   '가정에서도 평안한 주일 보내시길 기도합니다. 다음 주일에 반갑게 만나요!'
 ];
 
-const DEFAULT_SAMPLE_STUDENTS = [
-  { id: 'stu_1', name: '김하율', className: '믿음반', parentPhone: '' },
-  { id: 'stu_2', name: '이서준', className: '믿음반', parentPhone: '' },
-  { id: 'stu_3', name: '박지아', className: '소망반', parentPhone: '' },
-  { id: 'stu_4', name: '최도윤', className: '사랑반', parentPhone: '' }
-];
+const DEFAULT_SAMPLE_STUDENTS = [];
 
 function loadJson(key, fallback) {
   try {
@@ -827,10 +971,25 @@ function SmartParentPhotoGallery({ photos, layout, theme, isCardDark, onOpenLigh
 // =====================================================================
 export function ParentReportCardView({ cardData, isPreview = false, onSubmitParentReply }) {
   const baseTheme = CARD_THEMES.find((t) => t.id === cardData?.themeId) || CARD_THEMES[0];
-  // 학부모가 아이폰 다크모드에서도 원하면 다크/라이트 즉시 전환 가능 (기본은 선생님 선택 테마 유지 + iOS 강제 반전 차단)
   const [viewerNightOverride, setViewerNightOverride] = useState(false);
-  const theme = viewerNightOverride ? CARD_THEMES.find((t) => t.id === 'night') || baseTheme : baseTheme;
+  const rawTheme = viewerNightOverride ? CARD_THEMES.find((t) => t.id === 'night') || baseTheme : baseTheme;
+  const customAccentHex = cardData?.customAccent && /^#[0-9a-fA-F]{6}$/.test(cardData.customAccent) ? cardData.customAccent : '';
+  const theme = customAccentHex && !viewerNightOverride
+    ? { ...rawTheme, primary: customAccentHex, accent: customAccentHex }
+    : rawTheme;
   const isCardDark = Boolean(theme.isDarkCard);
+
+  const designStyle = cardData?.designStyle || 'classic';
+  const styleMeta = CARD_DESIGN_STYLES.find((s) => s.id === designStyle) || CARD_DESIGN_STYLES[0];
+  const requestedFontId = cardData?.fontId || 'auto';
+  const resolvedFontId = requestedFontId === 'auto' ? styleMeta.defaultFont : requestedFontId;
+  const fontPreset = CARD_FONTS.find((f) => f.id === resolvedFontId) || CARD_FONTS[1];
+
+  const headerPatternCss = getHeaderPatternCss(cardData?.headerPattern || 'none', Boolean(theme.darkHero));
+  const headerSubtitleText = cardData?.customHeaderSubtitle || '해성교회 유치부 주간 활동 알림장';
+  const footerBlessingText = cardData?.customFooterMessage || '해성교회 유치부 · 사랑하고 축복합니다';
+  const showExpireBanner = cardData?.showExpireBanner !== false;
+  const dateParts = formatKoreanDateParts(cardData?.date);
 
   const [lightboxIdx, setLightboxIdx] = useState(-1);
   const [activeVideoIdx, setActiveVideoIdx] = useState(0);
@@ -849,15 +1008,19 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
       : cardData?.includeCommonPhotos !== false
       ? [...personalPhotos, ...commonPhotos]
       : personalPhotos;
+  const heroPhoto = allPhotos[0] || null;
   const videos = (cardData?.videos || []).filter(isPlayableVideoItem);
   const notices = (cardData?.notices || []).filter((n) => String(n || '').trim());
+
+  // 커버에 대표사진 1장을 이미 크게 노출하는 레이아웃에서 사진이 딱 1장이면 중복 갤러리 섹션 생략(커버에 바로 저장 버튼 제공)
+  const usesHeroPhotoCover = Boolean(heroPhoto && ['classic', 'magazine', 'polaroid'].includes(designStyle));
+  const showGallerySection = allPhotos.length > (usesHeroPhotoCover ? 1 : 0);
 
   const safeVidIdx = videos.length > 0 ? Math.min(activeVideoIdx, videos.length - 1) : 0;
   const curVideo = videos[safeVidIdx] || null;
   const curYtId = curVideo && curVideo.type !== 'mp4' ? parseYoutubeId(curVideo.url) : '';
   const curDriveId = curVideo && curVideo.type !== 'mp4' && !curYtId ? parseDriveFileId(curVideo.url) : '';
   const isDirectMp4 = Boolean(curVideo && (curVideo.type === 'mp4' || /\.(mp4|mov|webm)(\?|$)/i.test(curVideo.url || '')));
-
   const isExpired = Boolean(!isPreview && cardData?.expiresAt && Date.now() > new Date(cardData.expiresAt).getTime());
 
   const handleDownloadAllPhotos = () => {
@@ -878,13 +1041,138 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
     setReplyText('');
   };
 
+  // 디자인 스타일별 공통 섹션 껍데기 & 섹션 타이틀 헬퍼
+  const cardSurfaceStyle =
+    designStyle === 'magazine'
+      ? { backgroundColor: 'transparent', borderColor: theme.border }
+      : designStyle === 'polaroid'
+      ? { backgroundColor: theme.cardBg, borderColor: theme.border, boxShadow: '0 8px 24px -10px rgba(15,23,42,0.10)' }
+      : designStyle === 'storybook'
+      ? { backgroundColor: theme.cardBg, borderColor: theme.border, boxShadow: '0 6px 20px -10px rgba(15,23,42,0.08)' }
+      : { backgroundColor: theme.cardBg, borderColor: theme.border, boxShadow: '0 2px 12px -4px rgba(15,23,42,0.05)' };
+
+  const cardSurfaceCls =
+    designStyle === 'magazine'
+      ? 'py-5 border-t space-y-3'
+      : designStyle === 'storybook'
+      ? 'p-4 rounded-[22px] border space-y-3 overflow-hidden relative'
+      : designStyle === 'polaroid'
+      ? 'p-4 rounded-xl border space-y-3 overflow-hidden'
+      : designStyle === 'postcard'
+      ? 'p-4 rounded-2xl border space-y-3 overflow-hidden'
+      : designStyle === 'classic'
+      ? 'p-5 rounded-2xl border space-y-3 overflow-hidden'
+      : 'p-4 rounded-2xl border space-y-3 overflow-hidden';
+
+  const renderSectionHeading = (numCode, engLabel, koLabel, IconComp, rightEl = null) => {
+    if (designStyle === 'classic') {
+      return (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex-1 text-center">
+              <div className="text-[9.5px] font-mono tracking-[0.22em] uppercase opacity-65" style={{ color: theme.primary }}>
+                {engLabel}
+              </div>
+              <h2 className="text-[14.5px] font-bold mt-0.5 tracking-tight" style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}>
+                {koLabel}
+              </h2>
+            </div>
+            {rightEl && <div className="shrink-0">{rightEl}</div>}
+          </div>
+          <div className="w-8 h-[1.5px] mx-auto rounded-full opacity-40" style={{ backgroundColor: theme.primary }} />
+        </div>
+      );
+    }
+    if (designStyle === 'magazine') {
+      return (
+        <div className="flex items-baseline justify-between gap-2 pb-2 border-b" style={{ borderColor: theme.border }}>
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="text-[10.5px] font-mono font-bold tracking-widest shrink-0" style={{ color: theme.primary }}>
+              {numCode}
+            </span>
+            <h2 className="text-[14px] font-bold truncate tracking-tight" style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}>
+              {koLabel}
+            </h2>
+          </div>
+          {rightEl ? <div className="shrink-0">{rightEl}</div> : <span className="text-[9px] font-mono tracking-[0.18em] uppercase shrink-0 opacity-50">{engLabel}</span>}
+        </div>
+      );
+    }
+    if (designStyle === 'polaroid') {
+      return (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black tracking-wider shrink-0" style={{ backgroundColor: theme.insetBg, color: theme.primary, border: `1px solid ${theme.border}` }}>
+              {engLabel} {numCode}
+            </span>
+            <h2 className="text-[13px] font-black truncate" style={{ color: theme.textMain }}>{koLabel}</h2>
+          </div>
+          {rightEl && <div className="shrink-0">{rightEl}</div>}
+        </div>
+      );
+    }
+    if (designStyle === 'storybook') {
+      return (
+        <>
+          <div className="absolute top-0 inset-x-0 h-[3px]" style={{ background: theme.heroGrad }} />
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: theme.insetBg, color: theme.primary }}>
+                <IconComp className="w-3.5 h-3.5" />
+              </span>
+              <span className="text-[13.5px] font-black truncate" style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}>{koLabel}</span>
+            </span>
+            {rightEl && <div className="shrink-0">{rightEl}</div>}
+          </div>
+        </>
+      );
+    }
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-2 min-w-0">
+          <span className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: theme.insetBg, color: theme.primary }}>
+            <IconComp className="w-3.5 h-3.5" />
+          </span>
+          <span className="text-[13px] font-black truncate" style={{ color: theme.textMain }}>{koLabel}</span>
+        </span>
+        {rightEl && <div className="shrink-0">{rightEl}</div>}
+      </div>
+    );
+  };
+
+  const renderChurchLogo = (invertWhite = false) => (
+    <img
+      src={HAESUNG_WORDMARK_KO_HD}
+      alt="해성교회"
+      style={{ height: '18px', width: 'auto', maxWidth: '118px' }}
+      className={`h-[18px] w-auto object-contain shrink-0 block ${invertWhite ? 'brightness-0 invert' : ''}`}
+    />
+  );
+
+  const renderNightBtn = (darkBg = false) =>
+    !isPreview ? (
+      <button
+        type="button"
+        onClick={() => setViewerNightOverride((v) => !v)}
+        aria-label="야간 모드 전환"
+        className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer border"
+        style={{
+          backgroundColor: darkBg ? 'rgba(255,255,255,0.12)' : theme.cardBg,
+          borderColor: darkBg ? 'rgba(255,255,255,0.2)' : theme.border,
+          color: darkBg ? '#FDE68A' : theme.primary
+        }}
+      >
+        {isCardDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+      </button>
+    ) : null;
+
   if (isExpired) {
     return (
       <div
         style={{ backgroundColor: theme.pageBg, color: theme.textMain, colorScheme: isCardDark ? 'dark' : 'light' }}
         className="min-h-[100dvh] w-full flex flex-col items-center justify-center p-6 text-center space-y-3"
       >
-        <img src={HAESUNG_WORDMARK_KO_HD} alt="해성교회" className={`h-6 object-contain ${isCardDark ? 'brightness-0 invert' : ''}`} />
+        {renderChurchLogo(isCardDark)}
         <div className="text-[17px] font-black">알림장 보관 기간이 종료되었습니다</div>
         <p className="text-[13px] leading-relaxed max-w-[320px]" style={{ color: theme.textSub }}>
           아이들의 사진과 영상 보호 및 용량 관리를 위해 다음 주일 오전 7시에 자동 정리되었습니다.
@@ -899,26 +1187,24 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
         backgroundColor: theme.pageBg,
         color: theme.textMain,
         colorScheme: isCardDark ? 'dark' : 'light',
+        fontFamily: fontPreset.bodyFont,
         WebkitTextSizeAdjust: '100%',
         ...(isPreview
           ? {}
           : {
-              position: 'fixed',
-              inset: 0,
+              minHeight: '100dvh',
               width: '100%',
-              height: '100dvh',
-              overflowY: 'auto',
               overflowX: 'hidden',
+              overflowY: 'visible',
               WebkitOverflowScrolling: 'touch',
-              touchAction: 'pan-y',
-              overscrollBehaviorY: 'contain',
-              zIndex: 50
+              touchAction: 'pan-y'
             })
       }}
-      className={`w-full max-w-full ${isPreview ? 'overflow-x-hidden' : 'hpr-standalone-scroll'} font-sans antialiased`}
+      className={`w-full max-w-full ${isPreview ? 'overflow-x-hidden' : 'hpr-standalone-scroll'} antialiased`}
     >
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Jua&family=Gowun+Dodum&display=swap');
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+        @import url('https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=Jua&family=Noto+Serif+KR:wght@500;700;900&display=swap');
         .no-sb::-webkit-scrollbar{display:none;}
         .no-sb{-ms-overflow-style:none;scrollbar-width:none;}
         ${
@@ -928,120 +1214,520 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
         html, body, #root {
           position: static !important;
           width: 100% !important;
-          height: 100% !important;
+          min-height: 100% !important;
+          height: auto !important;
           margin: 0 !important;
           padding: 0 !important;
-          overflow: hidden !important;
-          background-color: ${theme.pageBg} !important;
-        }
-        .hpr-standalone-scroll {
+          overflow-x: hidden !important;
+          overflow-y: auto !important;
           -webkit-overflow-scrolling: touch !important;
-          touch-action: pan-y !important;
+          background-color: ${theme.pageBg} !important;
         }
         `
         }
       `}</style>
 
-      <div className="max-w-[460px] mx-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-        {/* 1. 상단 히어로 배너 (네거티브 마진 겹침 제거 · iOS Safe Area 상단 대응) */}
-        <header
-          className="px-5 pt-[calc(1.5rem+env(safe-area-inset-top))] pb-6 rounded-b-[28px] shadow-sm space-y-3"
-          style={{ background: theme.heroGrad, color: theme.darkHero ? '#FFFFFF' : theme.textMain }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <img
-              src={HAESUNG_WORDMARK_KO_HD}
-              alt="해성교회"
-              className={`h-5 object-contain shrink-0 ${theme.darkHero ? 'brightness-0 invert' : ''}`}
-            />
-            <div className="flex items-center gap-1.5 min-w-0">
-              <span
-                className="px-2.5 py-0.5 rounded-full text-[10.5px] font-bold truncate"
-                style={{
-                  backgroundColor: theme.darkHero ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.86)',
-                  color: theme.darkHero ? '#FDE68A' : theme.primary
-                }}
+      <div className={`max-w-[460px] mx-auto ${isPreview ? 'pb-8' : 'pb-[calc(5rem+env(safe-area-inset-bottom))]'}`}>
+        {/* ================================================================= */}
+        {/* 1. 상단 히어로 커버 — 6종 프리미엄 부티크 디자인 아키텍처             */}
+        {/* ================================================================= */}
+
+        {/* [디자인 1] 보태니컬 초대장 (classic) — 프리미엄 모바일 청첩장/초대장 감성 */}
+        {designStyle === 'classic' && (
+          <header
+            className="relative px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-7 overflow-hidden"
+            style={{ background: theme.heroGrad, color: theme.darkHero ? '#FFFFFF' : theme.textMain }}
+          >
+            <div className="absolute inset-0 pointer-events-none" style={headerPatternCss} />
+            {/* 미세 이중 초대장 프레임 */}
+            <div
+              className="relative z-10 rounded-[22px] border px-4 py-5 text-center space-y-3.5"
+              style={{
+                borderColor: theme.darkHero ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.10)',
+                backgroundColor: theme.darkHero ? 'rgba(255,255,255,0.04)' : 'rgba(255,255,255,0.52)',
+                backdropFilter: 'blur(4px)'
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="w-7 shrink-0" />
+                {renderChurchLogo(Boolean(theme.darkHero))}
+                <div className="w-7 flex justify-end shrink-0">{renderNightBtn(Boolean(theme.darkHero))}</div>
+              </div>
+
+              <BotanicalSprigSvg color={theme.darkHero ? '#F3CF8A' : theme.primary} className="w-28 h-6 mx-auto" />
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono tracking-[0.22em] uppercase opacity-75">
+                  {dateParts.dotted} · {cardData?.className || '유치부'}
+                </div>
+                <h1
+                  className="text-[22px] font-bold leading-[1.4] break-keep whitespace-pre-line tracking-tight"
+                  style={{ fontFamily: fontPreset.titleFont }}
+                >
+                  {cardData?.studentName ? `${cardData.studentName} 어린이의\n주일 이야기` : '우리 아이의\n행복한 주일 이야기'}
+                </h1>
+                <div className="text-[11px] opacity-75">{headerSubtitleText}</div>
+              </div>
+
+              {heroPhoto && (
+                <div className="pt-1">
+                  <div
+                    onClick={() => setLightboxIdx(0)}
+                    className="relative mx-auto max-w-[260px] aspect-[4/4.3] rounded-t-[130px] rounded-b-2xl overflow-hidden border-4 shadow-md cursor-pointer group"
+                    style={{ borderColor: theme.darkHero ? 'rgba(255,255,255,0.25)' : '#FFFFFF' }}
+                  >
+                    <img src={heroPhoto.url} alt="" className="w-full h-full object-cover" />
+                    {allPhotos.length === 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleDownloadAllPhotos(); }}
+                        className="absolute bottom-2.5 right-2.5 h-7 px-2.5 rounded-full bg-black/55 backdrop-blur-sm text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" /> 저장
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {cardData?.attendanceBadge && (
+                <div className="pt-0.5">
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[10.5px] font-bold tracking-wide"
+                    style={{
+                      backgroundColor: theme.darkHero ? 'rgba(255,255,255,0.14)' : theme.cardBg,
+                      color: theme.darkHero ? '#F3CF8A' : theme.primary,
+                      border: `1px solid ${theme.darkHero ? 'rgba(255,255,255,0.22)' : theme.border}`
+                    }}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: theme.darkHero ? '#F3CF8A' : theme.primary }} />
+                    {cardData.attendanceBadge}
+                  </span>
+                </div>
+              )}
+            </div>
+          </header>
+        )}
+
+        {/* [디자인 2] 킨포크 매거진 (magazine) — 라이프스타일 에디토리얼 잡지 표지 */}
+        {designStyle === 'magazine' && (
+          <header
+            className="px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-5 space-y-4"
+            style={{ backgroundColor: theme.pageBg, color: theme.textMain }}
+          >
+            {/* 매거진 마스트헤드 */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                {renderChurchLogo(isCardDark)}
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-[10px] font-mono font-bold tracking-[0.16em] uppercase whitespace-nowrap" style={{ color: theme.textSub }}>
+                    VOL. {dateParts.dotted}
+                  </span>
+                  {renderNightBtn(false)}
+                </div>
+              </div>
+              <div className="border-t-2 border-b py-1 flex items-center justify-between text-[9.5px] font-mono tracking-[0.14em] uppercase" style={{ borderColor: theme.primary, color: theme.primary }}>
+                <span className="truncate">{headerSubtitleText}</span>
+                <span className="shrink-0 ml-2 font-bold">{cardData?.className || '유치부'}</span>
+              </div>
+            </div>
+
+            {/* 에디토리얼 대형 타이틀 */}
+            <div className="space-y-2">
+              <h1
+                className="text-[26px] font-bold leading-[1.28] tracking-tight break-keep whitespace-pre-line"
+                style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}
               >
-                {cardData?.date || '주일'} · {cardData?.className || '유치부'}
-              </span>
-              {!isPreview && (
-                <button
-                  type="button"
-                  onClick={() => setViewerNightOverride((v) => !v)}
-                  aria-label="야간 모드 전환"
-                  className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                {cardData?.studentName ? `${cardData.studentName} 어린이의\n주일 포토 에세이` : '우리 아이의\n주간 포토 매거진'}
+              </h1>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium" style={{ color: theme.textSub }}>
+                  Edited by {cardData?.teacherName || '유치부 교사 일동'}
+                </span>
+                {cardData?.attendanceBadge && (
+                  <span
+                    className="px-2.5 py-0.5 rounded text-[10px] font-bold whitespace-nowrap shrink-0"
+                    style={{ backgroundColor: theme.primary, color: isCardDark ? '#0F172A' : '#FFFFFF' }}
+                  >
+                    {cardData.attendanceBadge}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* 매거진 커버 사진 또는 에디토리얼 타이포 플레이트 */}
+            {heroPhoto ? (
+              <div
+                onClick={() => setLightboxIdx(0)}
+                className="relative w-full aspect-[4/3.2] rounded-xl overflow-hidden shadow-md cursor-pointer"
+                style={{ border: `1px solid ${theme.border}` }}
+              >
+                <img src={heroPhoto.url} alt="" className="w-full h-full object-cover" />
+                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/65 via-black/25 to-transparent flex items-end justify-between p-3 text-white">
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-mono tracking-[0.18em] uppercase opacity-80">COVER STORY</div>
+                    <div className="text-[12px] font-bold truncate">{cardData?.sermonTitle || `${dateParts.dotted} 주일 활동`}</div>
+                  </div>
+                  {allPhotos.length === 1 && (
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleDownloadAllPhotos(); }}
+                      className="h-7 px-2.5 rounded-full bg-white/20 backdrop-blur-md text-white text-[10px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" /> 저장
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                className="relative p-5 rounded-xl overflow-hidden border space-y-2"
+                style={{ background: theme.heroGrad, borderColor: theme.border, color: theme.darkHero ? '#FFFFFF' : theme.textMain }}
+              >
+                <div className="absolute inset-0 pointer-events-none" style={headerPatternCss} />
+                <div className="relative z-10 text-[9.5px] font-mono tracking-[0.2em] uppercase opacity-75">SUNDAY EDITORIAL</div>
+                <div className="relative z-10 text-[15px] font-bold leading-snug break-keep" style={{ fontFamily: fontPreset.titleFont }}>
+                  {cardData?.sermonTitle || '하나님과 함께 자라가는 행복한 주일'}
+                </div>
+                {cardData?.scriptureRef && <div className="relative z-10 text-[11px] opacity-80">{cardData.scriptureRef}</div>}
+              </div>
+            )}
+          </header>
+        )}
+
+        {/* [디자인 3] 아뜰리에 편지지 (postcard) — 수채화 엽서 & 왁스 실링 */}
+        {designStyle === 'postcard' && (
+          <header className="px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-2">
+            <div
+              className="rounded-2xl border overflow-hidden shadow-sm relative"
+              style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}
+            >
+              {/* 상단 3px 톤온톤 리본 바 */}
+              <div className="h-1.5 w-full" style={{ background: theme.heroGrad }} />
+              <div
+                className="px-5 py-5 relative overflow-hidden space-y-4"
+                style={{ background: theme.softTint || theme.insetBg }}
+              >
+                <div className="absolute inset-0 pointer-events-none" style={headerPatternCss} />
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    {renderChurchLogo(isCardDark)}
+                    <div className="text-[10.5px] font-medium truncate" style={{ color: theme.textSub }}>
+                      {headerSubtitleText}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {renderNightBtn(false)}
+                    <WaxSealSvg label={dateParts.shortMd} primary={theme.primary} textCol={isCardDark ? '#0F172A' : '#FFFFFF'} />
+                  </div>
+                </div>
+
+                <div className="relative z-10 pt-1 border-t space-y-1.5" style={{ borderColor: theme.border }}>
+                  <div className="text-[10px] font-mono tracking-[0.18em] uppercase" style={{ color: theme.accent }}>
+                    A LETTER FROM KINDERGARTEN
+                  </div>
+                  <h1
+                    className="text-[21px] font-bold leading-snug break-keep whitespace-pre-line"
+                    style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}
+                  >
+                    {cardData?.studentName ? `사랑하는 ${cardData.studentName} 가정으로\n도착한 주일 편지` : '사랑을 담아 보내는\n주일 활동 편지'}
+                  </h1>
+                  <div className="flex items-center justify-between gap-2 pt-1 text-[11px]" style={{ color: theme.textSub }}>
+                    <span className="truncate">{cardData?.className || '유치부'} · {cardData?.teacherName || '유치부 교사 일동'}</span>
+                    {cardData?.attendanceBadge && (
+                      <span
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0"
+                        style={{ backgroundColor: theme.cardBg, color: theme.primary, border: `1px solid ${theme.border}` }}
+                      >
+                        {cardData.attendanceBadge}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </header>
+        )}
+
+        {/* [디자인 4] 동화 그림책 (storybook) — 부드러운 SVG 웨이브 + 그림책 커버 */}
+        {designStyle === 'storybook' && (
+          <header className="relative overflow-hidden">
+            <div
+              className="px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-10 relative space-y-4 text-center"
+              style={{ background: theme.heroGrad, color: theme.darkHero ? '#FFFFFF' : theme.textMain }}
+            >
+              <div className="absolute inset-0 pointer-events-none" style={headerPatternCss} />
+              {/* 은은한 반짝이 SVG 포인트 */}
+              <svg viewBox="0 0 360 120" className="absolute inset-x-0 top-0 w-full h-28 pointer-events-none opacity-35" fill="none" aria-hidden="true">
+                <path d="M46 42L48 48L54 50L48 52L46 58L44 52L38 50L44 48L46 42Z" fill={theme.darkHero ? '#FDE68A' : theme.primary} />
+                <path d="M312 30L314 35L319 37L314 39L312 44L310 39L305 37L310 35L312 30Z" fill={theme.darkHero ? '#FDE68A' : theme.primary} />
+                <circle cx="290" cy="78" r="2.5" fill={theme.darkHero ? '#FFFFFF' : theme.accent} />
+                <circle cx="72" cy="86" r="2" fill={theme.darkHero ? '#FFFFFF' : theme.accent} />
+              </svg>
+
+              <div className="relative z-10 flex items-center justify-between gap-2">
+                {renderChurchLogo(Boolean(theme.darkHero))}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className="px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap"
+                    style={{
+                      backgroundColor: theme.darkHero ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.85)',
+                      color: theme.darkHero ? '#FDE68A' : theme.primary
+                    }}
+                  >
+                    {dateParts.dotted} · {cardData?.className || '유치부'}
+                  </span>
+                  {renderNightBtn(Boolean(theme.darkHero))}
+                </div>
+              </div>
+
+              <div className="relative z-10 space-y-2 pt-1">
+                <span
+                  className="inline-block px-3 py-0.5 rounded-full text-[10.5px] font-bold"
                   style={{
-                    backgroundColor: theme.darkHero ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.85)',
+                    backgroundColor: theme.darkHero ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.75)',
                     color: theme.darkHero ? '#FDE68A' : theme.primary
                   }}
                 >
-                  {isCardDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-1.5 pt-1">
-            <div className="text-[11.5px] font-bold opacity-80">해성교회 유치부 주간 활동 알림장</div>
-            <h1 className="text-[22px] font-black leading-snug break-keep whitespace-pre-line" style={{ fontFamily: "'Jua', sans-serif" }}>
-              {cardData?.studentName ? `${cardData.studentName} 어린이의\n행복한 주일 이야기` : '우리 아이 행복한 주일 이야기'}
-            </h1>
-            {cardData?.attendanceBadge && (
-              <div className="pt-0.5">
-                <span
-                  className="inline-block px-3 py-1 rounded-full text-[11px] font-black"
-                  style={{ backgroundColor: theme.primary, color: isCardDark ? '#0F172A' : '#FFFFFF' }}
-                >
-                  {cardData.attendanceBadge}
+                  {headerSubtitleText}
                 </span>
+                <h1
+                  className="text-[23px] font-bold leading-snug break-keep whitespace-pre-line"
+                  style={{ fontFamily: fontPreset.titleFont }}
+                >
+                  {cardData?.studentName ? `${cardData.studentName} 어린이의\n반짝이는 주일 일기` : '우리 아이의\n반짝이는 주일 일기'}
+                </h1>
+                {cardData?.attendanceBadge && (
+                  <div className="pt-1">
+                    <span
+                      className="inline-block px-3.5 py-1 rounded-full text-[11px] font-bold shadow-xs"
+                      style={{ backgroundColor: theme.primary, color: isCardDark ? '#0F172A' : '#FFFFFF' }}
+                    >
+                      {cardData.attendanceBadge}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+            {/* 부드러운 SVG 웨이브 컷 */}
+            <svg viewBox="0 0 460 28" preserveAspectRatio="none" className="w-full h-7 -mt-6 relative z-10 block" aria-hidden="true">
+              <path d="M0,12 C115,32 345,-6 460,16 L460,28 L0,28 Z" fill={theme.pageBg} />
+            </svg>
+          </header>
+        )}
+
+        {/* [디자인 5] 35mm 포토저널 (polaroid) — 마스킹테이프 폴라로이드 커버 */}
+        {designStyle === 'polaroid' && (
+          <header className="px-4 pt-[calc(1rem+env(safe-area-inset-top))] pb-2 space-y-3">
+            {/* 상단 필름 인덱스 바 */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              {renderChurchLogo(isCardDark)}
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[10px] font-mono font-bold tracking-wider whitespace-nowrap" style={{ color: theme.textSub }}>
+                  ROLL · {dateParts.dotted}
+                </span>
+                {renderNightBtn(false)}
+              </div>
+            </div>
+
+            {/* 실제 폴라로이드 인화지 + 상단 반투명 마스킹테이프 */}
+            <div className="relative pt-2.5">
+              {/* 반투명 마스킹테이프 */}
+              <div
+                className="w-24 h-5 mx-auto -mb-2.5 relative z-20 rounded-[2px] -rotate-1"
+                style={{
+                  backgroundColor: isCardDark ? 'rgba(230,184,106,0.35)' : 'rgba(196,131,59,0.22)',
+                  backdropFilter: 'blur(2px)',
+                  borderLeft: '1px dashed rgba(255,255,255,0.45)',
+                  borderRight: '1px dashed rgba(255,255,255,0.45)'
+                }}
+              />
+              <div
+                className="p-3 pb-4 rounded-xl border relative z-10"
+                style={{
+                  backgroundColor: isCardDark ? '#1B2230' : '#FFFFFF',
+                  borderColor: theme.border,
+                  boxShadow: '0 12px 28px -10px rgba(15,23,42,0.14)'
+                }}
+              >
+                {heroPhoto ? (
+                  <div
+                    onClick={() => setLightboxIdx(0)}
+                    className="relative w-full aspect-[4/3.6] rounded-md overflow-hidden bg-slate-100 cursor-pointer"
+                  >
+                    <img src={heroPhoto.url} alt="" className="w-full h-full object-cover" />
+                    {allPhotos.length === 1 && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleDownloadAllPhotos(); }}
+                        className="absolute bottom-2 right-2 h-7 px-2.5 rounded-full bg-black/55 backdrop-blur-sm text-white text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" /> 저장
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div
+                    className="w-full aspect-[4/2.4] rounded-md p-4 flex flex-col justify-between relative overflow-hidden"
+                    style={{ background: theme.heroGrad, color: theme.darkHero ? '#FFFFFF' : theme.textMain }}
+                  >
+                    <div className="absolute inset-0 pointer-events-none" style={headerPatternCss} />
+                    <span className="relative z-10 text-[9.5px] font-mono tracking-[0.2em] uppercase opacity-75">SUNDAY ARCHIVE</span>
+                    <div className="relative z-10 text-[18px] font-bold leading-snug break-keep" style={{ fontFamily: fontPreset.titleFont }}>
+                      {cardData?.sermonTitle || headerSubtitleText}
+                    </div>
+                  </div>
+                )}
+
+                {/* 폴라로이드 하단 화이트 여백 캡션 */}
+                <div className="pt-3 px-1 flex items-end justify-between gap-2">
+                  <div className="min-w-0">
+                    <h1
+                      className="text-[18px] font-bold leading-snug break-keep"
+                      style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}
+                    >
+                      {cardData?.studentName ? `${cardData.studentName}의 주일 기록` : '우리 아이 주일 기록'}
+                    </h1>
+                    <div className="text-[10.5px] mt-0.5 truncate" style={{ color: theme.textSub }}>
+                      {cardData?.className || '유치부'} · {dateParts.dotted}
+                    </div>
+                  </div>
+                  {cardData?.attendanceBadge && (
+                    <span
+                      className="px-2.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 whitespace-nowrap"
+                      style={{ backgroundColor: theme.insetBg, color: theme.primary, border: `1px solid ${theme.border}` }}
+                    >
+                      {cardData.attendanceBadge}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </header>
+        )}
+
+        {/* [디자인 6] 모던 프리미엄 (minimal) — 애플/토스 감성 초정갈 카드 */}
+        {designStyle === 'minimal' && (
+          <header
+            className="px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-5 border-b space-y-4"
+            style={{ backgroundColor: theme.cardBg, borderColor: theme.border, color: theme.textMain }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              {renderChurchLogo(isCardDark)}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span
+                  className="px-2.5 py-1 rounded-full text-[10.5px] font-mono font-bold whitespace-nowrap"
+                  style={{ backgroundColor: theme.insetBg, color: theme.primary }}
+                >
+                  {dateParts.dotted}
+                </span>
+                {renderNightBtn(false)}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold tracking-tight" style={{ color: theme.primary }}>
+                {headerSubtitleText}
+              </div>
+              <h1
+                className="text-[23px] font-black leading-[1.3] tracking-[-0.03em] break-keep whitespace-pre-line"
+                style={{ fontFamily: fontPreset.titleFont }}
+              >
+                {cardData?.studentName ? `${cardData.studentName} 어린이의\n행복한 주일 이야기` : '우리 아이의\n행복한 주일 이야기'}
+              </h1>
+            </div>
+
+            {/* 깔끔한 3단 요약 스트립 */}
+            <div
+              className="grid grid-cols-3 divide-x rounded-xl border py-2.5 text-center"
+              style={{ backgroundColor: theme.insetBg, borderColor: theme.border }}
+            >
+              <div className="px-1.5 min-w-0">
+                <div className="text-[9.5px] font-bold opacity-60">소속</div>
+                <div className="text-[11.5px] font-black truncate mt-0.5">{cardData?.className || '유치부'}</div>
+              </div>
+              <div className="px-1.5 min-w-0" style={{ borderColor: theme.border }}>
+                <div className="text-[9.5px] font-bold opacity-60">작성</div>
+                <div className="text-[11.5px] font-black truncate mt-0.5">{(cardData?.teacherName || '교사 일동').replace(/\s*일동$/, '')}</div>
+              </div>
+              <div className="px-1.5 min-w-0" style={{ borderColor: theme.border }}>
+                <div className="text-[9.5px] font-bold opacity-60">상태</div>
+                <div className="text-[11px] font-black truncate mt-0.5" style={{ color: theme.primary }}>
+                  {cardData?.attendanceBadge ? (cardData.attendanceBadge.includes('결석') ? '결석 안부' : '예배 출석') : '주간 알림'}
+                </div>
+              </div>
+            </div>
+          </header>
+        )}
+
+        {/* ================================================================= */}
+        {/* 본문 콘텐츠 스택 — 각 디자인 스타일에 맞춘 일관된 리듬 & 여백         */}
+        {/* ================================================================= */}
+        <div className={`${designStyle === 'magazine' ? 'px-5 pt-2 space-y-1' : 'px-4 pt-4 space-y-3.5'}`}>
+
+          {/* 2. 선생님 편지 */}
+          <section className={cardSurfaceCls} style={cardSurfaceStyle}>
+            {renderSectionHeading(
+              '01',
+              'LETTER',
+              cardData?.studentName ? `${cardData.studentName} 어머님·아버님께` : '학부모님께 드리는 편지',
+              Heart,
+              designStyle !== 'classic' && designStyle !== 'postcard' ? (
+                <span className="text-[10.5px] font-semibold" style={{ color: theme.textSub }}>
+                  {cardData?.teacherName || '유치부 교사 일동'}
+                </span>
+              ) : null
+            )}
+
+            {designStyle === 'postcard' ? (
+              <div
+                className="px-3 py-2 rounded-xl"
+                style={{
+                  backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent 27px, ${theme.border} 27px, ${theme.border} 28px)`,
+                  lineHeight: '28px'
+                }}
+              >
+                <p className="text-[13.5px] whitespace-pre-line break-keep" style={{ color: theme.textMain }}>
+                  {cardData?.personalNote || cardData?.commonGreeting || '오늘도 하나님 안에서 기쁘게 예배하고 활동했어요!'}
+                </p>
+                <div className="text-right text-[11.5px] font-bold pt-2" style={{ color: theme.primary, fontFamily: fontPreset.titleFont }}>
+                  — {cardData?.teacherName || '유치부 교사 일동'} 드림
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p
+                  className={`text-[13.5px] leading-[1.82] whitespace-pre-line break-keep ${designStyle === 'classic' ? 'text-center px-1' : ''}`}
+                  style={{ color: theme.textMain }}
+                >
+                  {cardData?.personalNote || cardData?.commonGreeting || '오늘도 하나님 안에서 기쁘게 예배하고 활동했어요!'}
+                </p>
+                {designStyle === 'classic' && (
+                  <div className="text-center text-[11px] font-semibold pt-1" style={{ color: theme.textSub }}>
+                    {cardData?.teacherName || '유치부 교사 일동'} 드림
+                  </div>
+                )}
               </div>
             )}
-          </div>
-        </header>
-
-        {/* 본문 카드 스택 (명확한 pt-4 간격 · 박스 겹침 원천 차단) */}
-        <div className="px-4 pt-4 space-y-3.5">
-          {/* 보관 기한 안내 배너 (다음 주일 오전 7시 자동 파기) */}
-          <div
-            className="px-3.5 py-2.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2"
-            style={{ backgroundColor: theme.insetBg, borderColor: theme.border, color: theme.textSub }}
-          >
-            <span className="break-keep">
-              사진·영상은 <strong style={{ color: theme.primary }}>{formatExpireLabel(cardData?.expiresAt)}</strong>까지 저장 가능 (이후 자동 파기)
-            </span>
-          </div>
-          {/* 2. 선생님 개별 편지 */}
-          <section className="p-4 rounded-2xl border shadow-xs space-y-2 overflow-hidden" style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[12px] font-black inline-flex items-center gap-1.5 min-w-0 truncate" style={{ color: theme.primary }}>
-                <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
-                <span className="truncate">{cardData?.studentName ? `${cardData.studentName} 어머님·아버님께` : '학부모님께 드리는 편지'}</span>
-              </span>
-              <span className="text-[10.5px] font-bold shrink-0" style={{ color: theme.textSub }}>
-                {cardData?.teacherName || '유치부 담임교사'}
-              </span>
-            </div>
-            <p className="text-[13.5px] leading-[1.75] whitespace-pre-line break-keep" style={{ color: theme.textMain }}>
-              {cardData?.personalNote || cardData?.commonGreeting || '오늘도 하나님 안에서 기쁘게 예배하고 활동했어요!'}
-            </p>
           </section>
 
-          {/* 3. 이번 주 활동 사진 콜라주 (6종 레이아웃) */}
-          {allPhotos.length > 0 && (
-            <section className="p-4 rounded-2xl border shadow-xs space-y-3 overflow-hidden" style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-black inline-flex items-center gap-1.5" style={{ color: theme.primary }}>
-                  <ImageIcon className="w-4 h-4 shrink-0" /> 이번 주 활동 사진 ({allPhotos.length}장)
-                </span>
+          {/* 3. 이번 주 활동 사진 콜라주 (커버에 단독 1장이 이미 노출된 경우 중복 방지) */}
+          {showGallerySection && (
+            <section className={cardSurfaceCls} style={cardSurfaceStyle}>
+              {renderSectionHeading(
+                '02',
+                'GALLERY',
+                `이번 주 활동 사진 (${allPhotos.length}장)`,
+                ImageIcon,
                 <button
                   type="button"
                   onClick={handleDownloadAllPhotos}
-                  className="h-7 px-2.5 rounded-full text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer border"
+                  className="h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer border"
                   style={{ backgroundColor: theme.insetBg, borderColor: theme.border, color: theme.primary }}
                 >
                   <Download className="w-3 h-3" /> 전체 저장
                 </button>
-              </div>
+              )}
               <SmartParentPhotoGallery
                 photos={allPhotos}
                 layout={cardData?.collageLayout || 'scrapbook'}
@@ -1054,13 +1740,14 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
 
           {/* 4. 이달의 챈트 · 찬양 영상 · 유튜브 */}
           {videos.length > 0 && (
-            <section className="p-4 rounded-2xl border shadow-xs space-y-3 overflow-hidden" style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[13px] font-black inline-flex items-center gap-1.5" style={{ color: theme.primary }}>
-                  <Music className="w-4 h-4 shrink-0" /> 챈트 · 이달의 찬양 영상
-                </span>
-                <span className="text-[10.5px] font-bold shrink-0" style={{ color: theme.textSub }}>함께 불러요</span>
-              </div>
+            <section className={cardSurfaceCls} style={cardSurfaceStyle}>
+              {renderSectionHeading(
+                '03',
+                'WORSHIP',
+                '챈트 · 이달의 찬양 영상',
+                Music,
+                <span className="text-[10.5px] font-semibold" style={{ color: theme.textSub }}>함께 불러요</span>
+              )}
 
               {videos.length > 1 && (
                 <div className="flex items-center gap-1.5 overflow-x-auto no-sb pb-0.5">
@@ -1129,7 +1816,7 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
                         download={`해성유치부_${curVideo.label || '챈트영상'}.mp4`}
                         target="_blank"
                         rel="noreferrer"
-                        className="h-7 px-2.5 rounded-full text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 border"
+                        className="h-7 px-2.5 rounded-full text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 border"
                         style={{ backgroundColor: theme.insetBg, borderColor: theme.border, color: theme.primary }}
                       >
                         <Download className="w-3 h-3" /> 영상 저장
@@ -1143,47 +1830,72 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
 
           {/* 5. 이번 주 말씀 & 암송 구절 */}
           {(cardData?.sermonTitle || cardData?.memoryVerse) && (
-            <section className="p-4 rounded-2xl border shadow-xs space-y-2.5 overflow-hidden" style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}>
-              <span className="text-[13px] font-black inline-flex items-center gap-1.5" style={{ color: theme.primary }}>
-                <BookOpen className="w-4 h-4 shrink-0" /> 이번 주 말씀 · 암송
-              </span>
+            <section className={cardSurfaceCls} style={cardSurfaceStyle}>
+              {renderSectionHeading('04', 'SCRIPTURE', '이번 주 말씀 · 암송', BookOpen)}
+
               {cardData?.sermonTitle && (
-                <div>
-                  <div className="text-[14.5px] font-black break-keep">{cardData.sermonTitle}</div>
-                  {cardData?.scriptureRef && <div className="text-[11.5px] font-bold mt-0.5" style={{ color: theme.accent }}>{cardData.scriptureRef}</div>}
+                <div className={designStyle === 'classic' ? 'text-center' : ''}>
+                  <div className="text-[15px] font-bold leading-snug break-keep" style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}>
+                    {cardData.sermonTitle}
+                  </div>
+                  {cardData?.scriptureRef && (
+                    <div className="text-[11.5px] font-bold mt-1" style={{ color: theme.accent }}>
+                      {cardData.scriptureRef}
+                    </div>
+                  )}
                 </div>
               )}
+
               {cardData?.memoryVerse && (
-                <div className="p-3 rounded-xl text-[12.5px] font-bold leading-relaxed break-keep" style={{ backgroundColor: theme.insetBg, border: `1px solid ${theme.border}`, color: theme.textMain }}>
-                  “{cardData.memoryVerse}”
-                </div>
+                designStyle === 'magazine' ? (
+                  <blockquote className="pl-3.5 border-l-2 py-1 space-y-1" style={{ borderColor: theme.primary }}>
+                    <div className="text-[22px] leading-none font-serif opacity-40" style={{ color: theme.primary }}>“</div>
+                    <p className="text-[13.5px] font-medium leading-[1.75] break-keep -mt-2" style={{ fontFamily: fontPreset.titleFont, color: theme.textMain }}>
+                      {cardData.memoryVerse}
+                    </p>
+                  </blockquote>
+                ) : (
+                  <div
+                    className={`p-3.5 rounded-xl text-[12.5px] font-medium leading-[1.75] break-keep ${designStyle === 'classic' ? 'text-center' : ''}`}
+                    style={{
+                      backgroundColor: theme.insetBg,
+                      border: `1px solid ${theme.border}`,
+                      borderLeftWidth: designStyle === 'minimal' ? '3.5px' : '1px',
+                      borderLeftColor: designStyle === 'minimal' ? theme.primary : theme.border,
+                      color: theme.textMain
+                    }}
+                  >
+                    “{cardData.memoryVerse}”
+                  </div>
+                )
               )}
             </section>
           )}
 
           {/* 6. 주간 광고 · 안내사항 */}
           {notices.length > 0 && (
-            <section className="p-4 rounded-2xl border shadow-xs space-y-2.5 overflow-hidden" style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}>
-              <span className="text-[13px] font-black inline-flex items-center gap-1.5" style={{ color: theme.primary }}>
-                <Megaphone className="w-4 h-4 shrink-0" /> 주간 광고 · 안내사항
-              </span>
-              <ul className="space-y-2 text-[12.5px] leading-relaxed">
+            <section className={cardSurfaceCls} style={cardSurfaceStyle}>
+              {renderSectionHeading('05', 'NOTICE', '주간 광고 · 안내사항', Megaphone)}
+              <ul className="space-y-2.5 text-[12.5px] leading-relaxed">
                 {notices.map((n, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <span className="font-black shrink-0" style={{ color: theme.accent }}>{i + 1}.</span>
-                    <span className="break-keep min-w-0">{n}</span>
+                  <li key={i} className="flex items-start gap-2.5">
+                    <span
+                      className="w-5 h-5 rounded-full text-[10px] font-mono font-black flex items-center justify-center shrink-0 mt-0.5"
+                      style={{ backgroundColor: theme.insetBg, color: theme.primary, border: `1px solid ${theme.border}` }}
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="break-keep min-w-0 pt-0.5" style={{ color: theme.textMain }}>{n}</span>
                   </li>
                 ))}
               </ul>
             </section>
           )}
 
-          {/* 7. 부모님 한 줄 답장 / 기도제목 (iOS Safari 자동 확대 방지 16px 입력창) */}
+          {/* 7. 부모님 한 줄 답장 / 기도제목 */}
           {!isPreview && (
-            <section className="p-4 rounded-2xl border shadow-xs space-y-2.5 overflow-hidden" style={{ backgroundColor: theme.cardBg, borderColor: theme.border }}>
-              <span className="text-[13px] font-black inline-flex items-center gap-1.5" style={{ color: theme.primary }}>
-                <MessageCircle className="w-4 h-4 shrink-0" /> 선생님께 한마디 · 기도제목
-              </span>
+            <section className={cardSurfaceCls} style={cardSurfaceStyle}>
+              {renderSectionHeading('06', 'REPLY', '선생님께 한마디 · 기도제목', MessageCircle)}
               {replySent ? (
                 <div className="py-3 text-center text-[13px] font-bold" style={{ color: theme.primary }}>
                   따뜻한 답장이 선생님께 전달되었습니다!
@@ -1214,13 +1926,22 @@ export function ParentReportCardView({ cardData, isPreview = false, onSubmitPare
             </section>
           )}
 
-          <footer className="pt-3 text-center space-y-1.5">
-            <img
-              src={HAESUNG_WORDMARK_KO_HD}
-              alt="해성교회"
-              className={`h-4 mx-auto opacity-70 object-contain ${isCardDark ? 'brightness-0 invert' : ''}`}
-            />
-            <div className="text-[11px]" style={{ color: theme.textSub }}>해성교회 유치부 · 사랑하고 축복합니다</div>
+          {/* 8. 보관 기한 마이크로 안내 & 시그니처 푸터 */}
+          <footer className="pt-4 pb-2 text-center space-y-3">
+            {showExpireBanner && (
+              <div
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[10.5px] font-medium"
+                style={{ backgroundColor: theme.insetBg, borderColor: theme.border, color: theme.textSub }}
+              >
+                <span>
+                  사진·영상은 <strong style={{ color: theme.primary }}>{formatExpireLabel(cardData?.expiresAt)}</strong>까지 저장 가능
+                </span>
+              </div>
+            )}
+            <div className="space-y-1.5 flex flex-col items-center">
+              <div className="opacity-70">{renderChurchLogo(isCardDark)}</div>
+              <div className="text-[11px] font-medium" style={{ color: theme.textSub }}>{footerBlessingText}</div>
+            </div>
           </footer>
         </div>
       </div>
@@ -1351,6 +2072,13 @@ export default function HaesungParentReport({
       date: thisSunday,
       teacherName: '유치부 교사 일동',
       themeId: 'sunny',
+      designStyle: 'classic',
+      fontId: 'auto',
+      headerPattern: 'none',
+      customAccent: '',
+      customHeaderSubtitle: '해성교회 유치부 주간 활동 알림장',
+      customFooterMessage: '해성교회 유치부 · 사랑하고 축복합니다',
+      showExpireBanner: true,
       collageLayout: 'scrapbook',
       photoMode: 'group', // 'group' (단체 일괄) | 'hybrid' (단체+1:1 혼합) | 'individual' (1:1 개별 전용)
       sermonTitle: '하나님이 사람을 남자와 여자로 만드셨어요',
@@ -1376,7 +2104,8 @@ export default function HaesungParentReport({
         : !loaded?.date || getSundayOfWeek(loaded.date) < thisSunday
         ? thisSunday
         : loaded.date;
-    return { ...loaded, date: resolvedDate };
+    const migratedFont = !loaded?.designEngineV && (!loaded?.fontId || loaded.fontId === 'jua') ? 'auto' : (loaded?.fontId || 'auto');
+    return { ...loaded, date: resolvedDate, fontId: migratedFont, designEngineV: 3 };
   });
 
   // 출석부 원아 목록 자동 연동
@@ -1418,6 +2147,10 @@ export default function HaesungParentReport({
   const [weeklyAlbumAll, setWeeklyAlbumAll] = useState(() => readLocalWeeklyPhotos());
   const [loadingWeeklyAlbum, setLoadingWeeklyAlbum] = useState(false);
   const [showRepliesInbox, setShowRepliesInbox] = useState(false);
+  const [customDesignPresets, setCustomDesignPresets] = useState(() => loadJson(DESIGN_PRESETS_KEY, []));
+  const [newDesignPresetName, setNewDesignPresetName] = useState('');
+  const [showDesignCustomBox, setShowDesignCustomBox] = useState(false);
+  const previewScrollRef = useRef(null);
   const [toastMsg, setToastMsg] = useState('');
 
   const commonPhotoRef = useRef(null);
@@ -1720,6 +2453,13 @@ export default function HaesungParentReport({
         expiresAt: getNextSundayMorningIso(studio.date),
         teacherName: studio.teacherName,
         themeId: studio.themeId,
+        designStyle: studio.designStyle || 'classic',
+        fontId: studio.fontId || 'auto',
+        headerPattern: studio.headerPattern || 'none',
+        customAccent: studio.customAccent || '',
+        customHeaderSubtitle: studio.customHeaderSubtitle || '해성교회 유치부 주간 활동 알림장',
+        customFooterMessage: studio.customFooterMessage || '해성교회 유치부 · 사랑하고 축복합니다',
+        showExpireBanner: studio.showExpireBanner !== false,
         collageLayout: studio.collageLayout,
         photoMode: studio.photoMode || 'group',
         sermonTitle: studio.sermonTitle,
@@ -1747,6 +2487,13 @@ export default function HaesungParentReport({
       expiresAt: getNextSundayMorningIso(studio.date),
       teacherName: studio.teacherName,
       themeId: studio.themeId,
+      designStyle: studio.designStyle || 'classic',
+      fontId: studio.fontId || 'auto',
+      headerPattern: studio.headerPattern || 'none',
+      customAccent: studio.customAccent || '',
+      customHeaderSubtitle: studio.customHeaderSubtitle || '해성교회 유치부 주간 활동 알림장',
+      customFooterMessage: studio.customFooterMessage || '해성교회 유치부 · 사랑하고 축복합니다',
+      showExpireBanner: studio.showExpireBanner !== false,
       collageLayout: studio.collageLayout,
       photoMode: 'group',
       sermonTitle: studio.sermonTitle,
@@ -1768,7 +2515,7 @@ export default function HaesungParentReport({
   );
 
   const previewCardPayload = useMemo(
-    () => (previewCardMode === 'group' ? buildGroupCardPayload() : buildCardPayload(activeStudent)),
+    () => (previewCardMode === 'group' || !activeStudent ? buildGroupCardPayload() : buildCardPayload(activeStudent)),
     [previewCardMode, buildGroupCardPayload, buildCardPayload, activeStudent]
   );
 
@@ -2064,7 +2811,7 @@ export default function HaesungParentReport({
   return (
     <div
       style={{ colorScheme: isDark ? 'dark' : 'light', WebkitTextSizeAdjust: '100%' }}
-      className={`${embedded ? 'lg:h-[780px] rounded-2xl border ' + ui.divider + ' lg:overflow-hidden' : 'h-full overflow-hidden'} w-full max-w-full flex flex-col ${isDark ? 'dark' : ''} ${ui.page} font-sans antialiased`}
+      className={`${embedded ? 'min-h-[82dvh] lg:h-[780px] rounded-2xl border ' + ui.divider + ' lg:overflow-hidden' : 'h-[100dvh] overflow-hidden'} w-full max-w-full flex flex-col ${isDark ? 'dark' : ''} ${ui.page} font-sans antialiased`}
     >
       <style>{`
         .no-sb::-webkit-scrollbar{display:none;}
@@ -2142,9 +2889,9 @@ export default function HaesungParentReport({
       </header>
 
       {/* 2. 메인 3단 워크스페이스 (PC: 좌 공통 + 중 개별 + 우 실시간 폰 프리뷰 / 모바일: 탭별 독립 스크롤) */}
-      <main className={`flex-1 min-h-0 ${embedded ? 'lg:overflow-hidden' : 'overflow-hidden'} max-w-[1320px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12`}>
+      <main className={`flex-1 min-h-0 ${embedded ? 'lg:overflow-hidden' : 'overflow-hidden'} max-w-[1320px] w-full mx-auto flex flex-col lg:grid lg:grid-cols-12`}>
         {/* [좌측 4열] STEP 1: 전체 공통 · 자동화 영역 */}
-        <section className={`${studioTab === 'common' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto touch-pan-y p-3 sm:p-4 space-y-3.5 lg:border-r ${ui.divider} pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
+        <section style={{ WebkitOverflowScrolling: 'touch' }} className={`${studioTab === 'common' ? 'block flex-1' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-3 sm:p-4 space-y-3.5 lg:border-r ${ui.divider} pb-[calc(7rem+env(safe-area-inset-bottom))] lg:pb-8`}>
           <div className="flex items-center justify-between">
             <span className="text-[12.5px] font-black inline-flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-emerald-500 shrink-0" /> 1단계 · 이번 주 공통 내용 (일괄 자동)
@@ -2170,14 +2917,46 @@ export default function HaesungParentReport({
               <input type="text" value={studio.teacherName} onChange={(e) => updateStudio({ teacherName: e.target.value })} placeholder="발신 교사/부서명" className={ui.input} />
             </div>
 
+            {/* 발송장 디자인 스킨 (6종 레이아웃) */}
             <div className="space-y-1.5">
-              <span className={`text-[11px] font-bold block ${ui.muted}`}>카드 테마 (화사한 유치부 · 야간 다크)</span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`text-[11px] font-bold inline-flex items-center gap-1 ${ui.muted}`}>
+                  <Palette className="w-3.5 h-3.5 text-emerald-500" /> 발송장 디자인 레이아웃 (6종)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowDesignCustomBox((v) => !v)}
+                  className={`h-6 px-2 rounded-md border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${showDesignCustomBox ? ui.btnDark : ui.btnGhost}`}
+                >
+                  <Sliders className="w-3 h-3" /> {showDesignCustomBox ? '닫기' : '세부 디자인·추가'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {CARD_DESIGN_STYLES.map((ds) => (
+                  <button
+                    key={ds.id}
+                    type="button"
+                    onClick={() => updateStudio({ designStyle: ds.id })}
+                    className={`p-2 rounded-lg border text-left cursor-pointer transition-colors min-w-0 ${
+                      (studio.designStyle || 'classic') === ds.id ? ui.btnActiveSoft : ui.btnGhost
+                    }`}
+                  >
+                    <div className="text-[11px] font-black truncate">{ds.label}</div>
+                    <div className={`text-[9.5px] truncate mt-0.5 ${ui.muted}`}>{ds.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 컬러 테마 10종 */}
+            <div className="space-y-1.5">
+              <span className={`text-[11px] font-bold block ${ui.muted}`}>카드 컬러 테마 (10종)</span>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                 {CARD_THEMES.map((th) => (
                   <button
                     key={th.id}
                     type="button"
-                    onClick={() => updateStudio({ themeId: th.id })}
+                    onClick={() => updateStudio({ themeId: th.id, customAccent: '' })}
                     className={`h-8 px-2 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 truncate cursor-pointer transition-colors ${
                       studio.themeId === th.id ? ui.btnActiveSoft : ui.btnGhost
                     }`}
@@ -2188,6 +2967,172 @@ export default function HaesungParentReport({
                 ))}
               </div>
             </div>
+
+            {/* 서체 · 헤더 패턴 · 커스텀 색상 · 나만의 발송장 프리셋 추가/저장 */}
+            {showDesignCustomBox && (
+              <div className={`p-3 rounded-xl border space-y-2.5 ${ui.inset}`}>
+                <div className="space-y-1">
+                  <span className={`text-[10.5px] font-bold inline-flex items-center gap-1 ${ui.muted}`}><Type className="w-3 h-3" /> 카드 서체</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {CARD_FONTS.map((ft) => (
+                      <button
+                        key={ft.id}
+                        type="button"
+                        onClick={() => updateStudio({ fontId: ft.id })}
+                        className={`h-8 px-2 rounded-lg border text-[11px] font-bold truncate cursor-pointer ${
+                          (studio.fontId || 'auto') === ft.id ? ui.btnDark : ui.btnGhost
+                        }`}
+                      >
+                        {ft.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <span className={`text-[10.5px] font-bold block ${ui.muted}`}>배너 배경 패턴</span>
+                  <div className="grid grid-cols-5 gap-1">
+                    {CARD_PATTERNS.map((pt) => (
+                      <button
+                        key={pt.id}
+                        type="button"
+                        onClick={() => updateStudio({ headerPattern: pt.id })}
+                        className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${
+                          (studio.headerPattern || 'none') === pt.id ? ui.btnDark : ui.btnGhost
+                        }`}
+                      >
+                        {pt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className={`text-[10.5px] font-bold ${ui.muted}`}>커스텀 포인트 색상</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      value={studio.customAccent || (CARD_THEMES.find((t) => t.id === studio.themeId)?.primary || '#1E4D32')}
+                      onChange={(e) => updateStudio({ customAccent: e.target.value })}
+                      className="w-8 h-7 rounded border border-slate-300 cursor-pointer bg-transparent"
+                    />
+                    {studio.customAccent && (
+                      <button type="button" onClick={() => updateStudio({ customAccent: '' })} className={`h-7 px-2 rounded-lg border text-[10px] font-bold cursor-pointer ${ui.btnGhost}`}>
+                        기본색
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5">
+                  <input
+                    type="text"
+                    value={studio.customHeaderSubtitle ?? '해성교회 유치부 주간 활동 알림장'}
+                    onChange={(e) => updateStudio({ customHeaderSubtitle: e.target.value })}
+                    placeholder="상단 부제목 문구"
+                    className={ui.input}
+                  />
+                  <input
+                    type="text"
+                    value={studio.customFooterMessage ?? '해성교회 유치부 · 사랑하고 축복합니다'}
+                    onChange={(e) => updateStudio({ customFooterMessage: e.target.value })}
+                    placeholder="하단 축복 인사 문구"
+                    className={ui.input}
+                  />
+                  <label className="inline-flex items-center gap-2 text-[11px] font-bold cursor-pointer pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={studio.showExpireBanner !== false}
+                      onChange={(e) => updateStudio({ showExpireBanner: e.target.checked })}
+                      className="w-3.5 h-3.5 accent-emerald-600"
+                    />
+                    <span>보관 기한 안내 배너 표시</span>
+                  </label>
+                </div>
+
+                {/* 나만의 발송장 디자인 프리셋 저장 & 불러오기 */}
+                <div className={`pt-2 border-t space-y-2 ${ui.divider}`}>
+                  <span className="text-[11px] font-black inline-flex items-center gap-1">
+                    <Bookmark className="w-3.5 h-3.5 text-emerald-500" /> 나만의 발송장 디자인 저장 ({customDesignPresets.length})
+                  </span>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newDesignPresetName}
+                      onChange={(e) => setNewDesignPresetName(e.target.value)}
+                      placeholder="예: 봄소풍 엽서형, 성탄 매거진..."
+                      className={`${ui.input} flex-1`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nm = newDesignPresetName.trim();
+                        if (!nm) return notify('저장할 디자인 이름을 입력해 주세요.');
+                        const entry = {
+                          id: `dp_${Date.now()}`,
+                          name: nm,
+                          designStyle: studio.designStyle || 'classic',
+                          themeId: studio.themeId || 'sunny',
+                          fontId: studio.fontId || 'auto',
+                          headerPattern: studio.headerPattern || 'none',
+                          customAccent: studio.customAccent || '',
+                          collageLayout: studio.collageLayout || 'scrapbook',
+                          customHeaderSubtitle: studio.customHeaderSubtitle || '',
+                          customFooterMessage: studio.customFooterMessage || ''
+                        };
+                        const next = [entry, ...customDesignPresets].slice(0, 20);
+                        setCustomDesignPresets(next);
+                        saveJson(DESIGN_PRESETS_KEY, next);
+                        setNewDesignPresetName('');
+                        notify(`[${nm}] 발송장 디자인 프리셋 저장 완료!`);
+                      }}
+                      className={`h-10 sm:h-9 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.btnPrimary}`}
+                    >
+                      <Plus className="w-3.5 h-3.5" /> 추가
+                    </button>
+                  </div>
+                  {customDesignPresets.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {customDesignPresets.map((dp) => (
+                        <div key={dp.id} className={`inline-flex items-center rounded-lg border overflow-hidden text-[10.5px] font-bold ${ui.card}`}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateStudio({
+                                designStyle: dp.designStyle,
+                                themeId: dp.themeId,
+                                fontId: dp.fontId,
+                                headerPattern: dp.headerPattern,
+                                customAccent: dp.customAccent,
+                                collageLayout: dp.collageLayout,
+                                ...(dp.customHeaderSubtitle ? { customHeaderSubtitle: dp.customHeaderSubtitle } : {}),
+                                ...(dp.customFooterMessage ? { customFooterMessage: dp.customFooterMessage } : {})
+                              });
+                              notify(`[${dp.name}] 디자인 적용됨`);
+                            }}
+                            className="px-2.5 py-1 hover:opacity-80 cursor-pointer"
+                          >
+                            {dp.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = customDesignPresets.filter((x) => x.id !== dp.id);
+                              setCustomDesignPresets(next);
+                              saveJson(DESIGN_PRESETS_KEY, next);
+                            }}
+                            className="px-1.5 py-1 text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                            aria-label="프리셋 삭제"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <span className={`text-[11px] font-bold block ${ui.muted}`}>사진 콜라주 스타일 (초대장 v7 엔진)</span>
@@ -2503,7 +3448,7 @@ export default function HaesungParentReport({
         </section>
 
         {/* [중앙 4열] STEP 2: 개별 맞춤 발송 + 전체·반별 일괄 전송 통합 보드 */}
-        <section className={`${studioTab === 'kids' ? 'block' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto touch-pan-y p-3 sm:p-4 space-y-3 lg:border-r ${ui.divider} pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-8`}>
+        <section style={{ WebkitOverflowScrolling: 'touch' }} className={`${studioTab === 'kids' ? 'block flex-1' : 'hidden'} lg:block lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-y-contain touch-pan-y p-3 sm:p-4 space-y-3 lg:border-r ${ui.divider} pb-[calc(7.5rem+env(safe-area-inset-bottom))] lg:pb-8`}>
           <div className="flex items-center justify-between gap-2">
             <span className="text-[12.5px] font-black inline-flex items-center gap-1.5">
               <Users className="w-4 h-4 text-sky-500 shrink-0" /> 2단계 · 개별 &amp; 전체 일괄 전송
@@ -2615,6 +3560,16 @@ export default function HaesungParentReport({
 
             {/* === [트랙 A: 개별 발송 (1:1)] 원아 선택 그리드 === */}
             {sendMode === 'individual' ? (
+              filteredStudents.length === 0 ? (
+                <div className={`p-4 rounded-xl border border-dashed text-center space-y-2 ${ui.inset}`}>
+                  <div className={`text-[12px] font-bold ${ui.muted}`}>
+                    연동된 원아 명단이 아직 없습니다.
+                  </div>
+                  <div className={`text-[10.5px] leading-snug ${ui.muted}`}>
+                    우측 상단 [추가] 버튼으로 원아를 등록하거나 [주보·공과·출석부 자동 채움]을 눌러 출석부 명단을 가져오세요.
+                  </div>
+                </div>
+              ) : (
               <div className="grid grid-cols-2 gap-2 max-h-[208px] overflow-y-auto p-0.5">
                 {filteredStudents.map((st) => {
                   const ch = studio.perChild?.[st.id] || {};
@@ -2644,6 +3599,7 @@ export default function HaesungParentReport({
                   );
                 })}
               </div>
+              )
             ) : (
               /* === [트랙 B: 전체 일괄 전송] 대상 원아 체크 선택 === */
               <div className="space-y-2">
@@ -2964,9 +3920,13 @@ export default function HaesungParentReport({
           )}
         </section>
 
-        {/* [우측 4열] STEP 3: 능동형 미리보기 (모바일: 풀폭 자연 스크롤 / PC: 스마트폰 프레임) */}
-        <section className={`${studioTab === 'preview' ? 'flex' : 'hidden'} lg:flex lg:col-span-4 h-full min-h-0 flex-col items-center overflow-y-auto touch-pan-y p-3 sm:p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-8`}>
-          <div className="w-full max-w-[380px] flex items-center justify-between gap-2 mb-2.5">
+        {/* [우측 4열] STEP 3: 능동형 미리보기 (모바일: 하단 끝까지 100% 자연 스크롤 / PC: 스마트폰 프레임) */}
+        <section
+          ref={previewScrollRef}
+          style={{ WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+          className={`${studioTab === 'preview' ? 'block flex-1' : 'hidden'} lg:flex lg:flex-col lg:items-center lg:col-span-4 h-full min-h-0 overflow-y-auto overscroll-y-contain p-3 sm:p-4 pb-[calc(8.5rem+env(safe-area-inset-bottom))] lg:pb-8`}
+        >
+          <div className="w-full max-w-[380px] mx-auto shrink-0 flex items-center justify-between gap-2 mb-2.5">
             <span className="text-[12px] font-black truncate">
               {previewCardMode === 'group'
                 ? `${classFilter === '전체' ? '유치부 전체' : classFilter} 공통 카드 미리보기`
@@ -2992,11 +3952,35 @@ export default function HaesungParentReport({
             </div>
           </div>
 
-          {/* 모바일에서는 이중 스크롤 없이 카드 그대로 노출, PC에서는 폰 베젤 안에 노출 */}
-          <div className="w-full max-w-[380px] rounded-2xl lg:rounded-[34px] border lg:border-[6px] border-slate-300 dark:border-slate-700 lg:border-slate-900 shadow-xl overflow-hidden">
-            <div className="lg:h-[640px] lg:overflow-y-auto lg:overscroll-contain no-sb">
+          <div className="lg:hidden w-full max-w-[380px] mx-auto shrink-0 flex items-center gap-1.5 overflow-x-auto no-sb pb-2.5">
+            {CARD_DESIGN_STYLES.map((ds) => (
+              <button
+                key={ds.id}
+                type="button"
+                onClick={() => updateStudio({ designStyle: ds.id })}
+                className={`h-7 px-2.5 rounded-full border text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                  (studio.designStyle || 'classic') === ds.id ? ui.btnDark : ui.btnGhost
+                }`}
+              >
+                {ds.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="w-full max-w-[380px] mx-auto shrink-0 rounded-2xl lg:rounded-[34px] border lg:border-[6px] border-slate-300 dark:border-slate-700 lg:border-slate-900 shadow-xl overflow-visible lg:overflow-hidden">
+            <div className="lg:h-[640px] lg:overflow-y-auto lg:overscroll-contain no-sb rounded-2xl lg:rounded-none overflow-x-hidden">
               <ParentReportCardView cardData={previewCardPayload} isPreview />
             </div>
+          </div>
+
+          <div className="lg:hidden w-full max-w-[380px] mx-auto pt-3 flex justify-center">
+            <button
+              type="button"
+              onClick={() => previewScrollRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })}
+              className={`h-8 px-3.5 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btnGhost}`}
+            >
+              <ArrowUp className="w-3.5 h-3.5" /> 미리보기 맨 위로
+            </button>
           </div>
         </section>
       </main>

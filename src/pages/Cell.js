@@ -292,9 +292,13 @@ export default function Cell({
 
   const [myAssignedCells, setMyAssignedCells] = useState([]);
   const [selectedCellIndex, setSelectedCellIndex] = useState(0);
+  const [isCellMappingReady, setIsCellMappingReady] = useState(!supabase);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) {
+      setIsCellMappingReady(true);
+      return;
+    }
     let isMounted = true;
     const fetchUserCellMapping = async () => {
       try {
@@ -326,6 +330,8 @@ export default function Cell({
         setMyAssignedCells(uniqueList.length > 0 ? uniqueList : ['목장 미배정']);
       } catch (_) {
         if (isMounted) setMyAssignedCells(['목장 미배정']);
+      } finally {
+        if (isMounted) setIsCellMappingReady(true);
       }
     };
     fetchUserCellMapping();
@@ -339,33 +345,49 @@ export default function Cell({
 
   const [allShepherdList, setAllShepherdList] = useState([]);
   const [operatorSelectedShepherd, setOperatorSelectedShepherd] = useState('');
+  const [isShepherdListReady, setIsShepherdListReady] = useState(!supabase || !isSuperAdmin);
 
   useEffect(() => {
-    if (!supabase || !isSuperAdmin) return;
+    if (!supabase || !isSuperAdmin) {
+      setIsShepherdListReady(true);
+      return;
+    }
     let isMounted = true;
     const fetchShepherds = async () => {
-      const { data } = await supabase.from('cells').select('name');
-      if (data && isMounted) {
-        const names = Array.from(new Set(data.map((d) => d.name)));
-        setAllShepherdList(names);
-        if (!operatorSelectedShepherd && names.length > 0) {
-          setOperatorSelectedShepherd(names[0]);
+      try {
+        const { data } = await supabase.from('cells').select('name');
+        if (data && isMounted) {
+          const names = Array.from(new Set(data.map((d) => d.name).filter(Boolean)));
+          setAllShepherdList(names);
+          if (!operatorSelectedShepherd && names.length > 0) {
+            const savedActive = localStorage.getItem('active_cell_name');
+            const preferred =
+              (savedActive && names.includes(savedActive) && savedActive) ||
+              (authUser?.shepherdName && names.includes(authUser.shepherdName) && authUser.shepherdName) ||
+              (authUser?.group && names.includes(authUser.group) && authUser.group) ||
+              names[0];
+            setOperatorSelectedShepherd(preferred);
+          }
         }
+      } finally {
+        if (isMounted) setIsShepherdListReady(true);
       }
     };
     fetchShepherds();
     return () => {
       isMounted = false;
     };
-  }, [isSuperAdmin, operatorSelectedShepherd]);
+  }, [isSuperAdmin, operatorSelectedShepherd, authUser?.shepherdName, authUser?.group]);
 
   useEffect(() => {
     const handleStorageChange = () => setSyncTick((prev) => prev + 1);
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('bible-progress-updated', handleStorageChange);
+    window.addEventListener('cell-incoming-updated', handleStorageChange);
     return () => {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('bible-progress-updated', handleStorageChange);
+      window.removeEventListener('cell-incoming-updated', handleStorageChange);
     };
   }, []);
 
@@ -575,9 +597,9 @@ export default function Cell({
     }
   }, [isUnassignedCell, targetCellName]);
 
-  // ★ 기도보관함에서 전송된 기도제목 1회성 안전 수신 (중복 차단 · 상단 팝업 없음)
+  // ★ 기도보관함·다이어리 전송 기도제목 수신 (목장 매핑 확정 후 1회 반영 + Supabase 동기화)
   useEffect(() => {
-    if (isUnassignedCell) return;
+    if (!isCellMappingReady || !isShepherdListReady || isUnassignedCell) return;
     try {
       const rawIncoming = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]');
       if (!Array.isArray(rawIncoming) || rawIncoming.length === 0) return;
@@ -595,7 +617,7 @@ export default function Cell({
           id: item.id,
           name: item.name || userName,
           text: plain,
-          date: item.date || date,
+          date: item.date || safeDate,
           weekRange: currentWeek.fullRange,
           scopeKey,
           author: item.name || userName,
@@ -618,6 +640,12 @@ export default function Cell({
         if (filteredNew.length > 0) {
           const mergedPrayers = [...filteredNew, ...existingPrayers];
           safeLocalSet('global_cell_data', JSON.stringify({ ...localGlobal, groupPrayers: mergedPrayers }));
+          setCloudCellData((prev) => {
+            const prevList = safeGetArr(prev.groupPrayers);
+            const prevIds = new Set(prevList.map((p) => p?.id));
+            const addList = filteredNew.filter((x) => !prevIds.has(x.id));
+            return { ...prev, groupPrayers: [...addList, ...prevList] };
+          });
           if (handleUpdateCell) {
             handleUpdateCell((prev) => {
               const prevList = safeGetArr(prev.groupPrayers);
@@ -626,11 +654,30 @@ export default function Cell({
               return { ...prev, groupPrayers: [...addList, ...prevList] };
             });
           }
+          upsertCloudCellData((base) => {
+            const baseList = safeGetArr(base.groupPrayers);
+            const baseIds = new Set(baseList.map((p) => p?.id));
+            const addList = filteredNew.filter((x) => !baseIds.has(x.id));
+            return { ...base, groupPrayers: [...addList, ...baseList].slice(0, 150) };
+          });
           setSyncTick((p) => p + 1);
         }
       }
     } catch (_) {}
-  }, [isUnassignedCell, scopeKey, userName, date, currentWeek.fullRange, syncTick, handleUpdateCell, safeGetArr, mirrorOwnerShare]);
+  }, [
+    isCellMappingReady,
+    isShepherdListReady,
+    isUnassignedCell,
+    scopeKey,
+    userName,
+    safeDate,
+    currentWeek.fullRange,
+    syncTick,
+    handleUpdateCell,
+    safeGetArr,
+    mirrorOwnerShare,
+    upsertCloudCellData
+  ]);
 
   const [selectedMemberForPrayer, setSelectedMemberForPrayer] = useState('');
   const [adminPrayerInput, setAdminPrayerInput] = useState('');
@@ -782,9 +829,9 @@ export default function Cell({
     }
   }, [isUnassignedCell, feedStorageKey, syncTick]);
 
-  // ★ 외부 감사제목 수신: 1회만 반영 + 즉시 큐 삭제 + 중복 차단 + 상단 알림 팝업 없음
+  // ★ 외부 감사제목 수신: 목장 매핑 확정 후 1회 반영 + 감사피드/드래프트/Supabase 동시 저장
   useEffect(() => {
-    if (isUnassignedCell) return;
+    if (!isCellMappingReady || !isShepherdListReady || isUnassignedCell) return;
     try {
       const rawShared = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
       if (!Array.isArray(rawShared) || rawShared.length === 0) return;
@@ -799,7 +846,7 @@ export default function Cell({
 
       rawShared.forEach((item) => {
         if (!item) return;
-        const itemId = item.id || `${item.date || date}_${item.text || ''}`;
+        const itemId = item.id || `${item.date || safeDate}_${item.text || ''}`;
         if (importedIds.has(itemId)) return;
         importedIds.add(itemId);
 
@@ -812,7 +859,7 @@ export default function Cell({
             id: `imp_${itemId}`,
             name: item.writer || userName,
             text: plain,
-            date: item.date || date,
+            date: item.date || safeDate,
             weekRange: currentWeek.fullRange,
             likes: 0,
             importedFrom: item.source || '외부 전송'
@@ -831,18 +878,41 @@ export default function Cell({
         const mergedFeed = dedupeFeedItems([...newFeedItems, ...existingFeed]);
         safeLocalSet(feedStorageKey, JSON.stringify(mergedFeed));
         setGratitudeFeed(mergedFeed);
+        upsertCloudCellData((base) => ({
+          ...base,
+          gratitudeFeed: dedupeFeedItems([...newFeedItems, ...safeGetArr(base.gratitudeFeed)]).slice(0, 80)
+        }));
       }
 
       if (newDraftLines.length > 0) {
+        let storedDraft = {};
+        try {
+          storedDraft = JSON.parse(localStorage.getItem(draftKey) || '{}') || {};
+        } catch (_) {}
         setDrafts((prev) => {
-          const dedupedThanks = dedupeLines([prev.thanksShare, ...newDraftLines].filter(Boolean).join('\n'));
-          const next = { ...prev, thanksShare: dedupedThanks };
+          const baseThanks = prev.thanksShare || storedDraft.thanksShare || '';
+          const dedupedThanks = dedupeLines([baseThanks, ...newDraftLines].filter(Boolean).join('\n'));
+          const next = { ...storedDraft, ...prev, thanksShare: dedupedThanks };
           safeLocalSet(draftKey, JSON.stringify(next));
           return next;
         });
       }
     } catch (_) {}
-  }, [isUnassignedCell, scopeKey, feedStorageKey, draftKey, userName, date, currentWeek.fullRange, syncTick, mirrorOwnerShare]);
+  }, [
+    isCellMappingReady,
+    isShepherdListReady,
+    isUnassignedCell,
+    scopeKey,
+    feedStorageKey,
+    draftKey,
+    userName,
+    safeDate,
+    currentWeek.fullRange,
+    syncTick,
+    mirrorOwnerShare,
+    upsertCloudCellData,
+    safeGetArr
+  ]);
 
   const handleLikeFeed = (id) => {
     const updated = gratitudeFeed.map((f) => (f.id === id ? { ...f, likes: (f.likes || 0) + 1 } : f));
