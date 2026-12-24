@@ -11,6 +11,7 @@ import {
   AlignCenterHorizontal,
   CheckCircle2,
   Copy,
+  Download,
   FileCode2,
   Grid,
   MousePointer2,
@@ -43,8 +44,18 @@ import {
   getTopperPartThumbDataUrl,
   TOPPER_COMMERCIAL_PRESETS
 } from './BlossomPhotorealAssets';
+import { drawSilhouetteRegMarksCanvas, buildSilhouetteRegMarksSvg } from './BlossomPrecisionVectorKernel';
+import {
+  extractTopperBlueprintLayers,
+  renderTopperBlueprintFlat2D,
+  renderTopperAssemblyDiagram,
+  renderTopperPopupExploded3D,
+  renderTopperAngledStack3D,
+  buildSingleLayerCutSvg,
+  buildAllLayersSeparatedDxf
+} from './BlossomTopperBlueprintEngine';
 import { vectorizePhotoToTopperLayers } from './BlossomProCreativeEngine';
-import { useCommercial, applyCommercialWatermarkToCanvas, buildSvgWatermarkGroup } from './BlossomCommercialCore';
+import { useCommercial, PlanLockPill, applyCommercialWatermarkToCanvas, buildSvgWatermarkGroup } from './BlossomCommercialCore';
 import {
   slicePolygonByLine,
   computeAutoNesting300Mat,
@@ -55,6 +66,7 @@ import {
 } from './BlossomSilhouetteKernel';
 import {
   AdaptiveStudioFrame,
+  ZoomableCanvasViewport,
   safeStorage,
   triggerFileDownload,
   useAdaptiveStudioLayout
@@ -374,7 +386,8 @@ function buildTopperExportSvg(doc, papersMap, options = {}) {
   const transformOpen = mirrorForBackCut ? `<g transform="translate(${bw} 0) scale(-1 1)">\n` : '';
   const transformClose = mirrorForBackCut ? `</g>\n` : '';
   const wmXml = buildSvgWatermarkGroup(bw, bh, commercialState);
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bw}mm" height="${bh}mm" viewBox="0 0 ${bw} ${bh}">\n${transformOpen}${layersXml}${transformClose}${wmXml}</svg>`;
+  const regXml = opts.includeRegMarks ? buildSilhouetteRegMarksSvg(bw, bh, 8) : '';
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${bw}mm" height="${bh}mm" viewBox="0 0 ${bw} ${bh}">\n${transformOpen}${layersXml}${transformClose}${regXml}${wmXml}</svg>`;
 }
 
 function buildTopperSilhouetteDxf(doc, papersMap) {
@@ -463,6 +476,11 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   const [knifeDraft, setKnifeDraft] = useState(null);
   const [sketchDraft, setSketchDraft] = useState([]);
   const [showWeedingLines, setShowWeedingLines] = useState(false);
+  const [showRegMarks, setShowRegMarks] = useState(false);
+  const [bpMode, setBpMode] = useState('flat2d'); // 'flat2d' | 'assembly' | 'popup3d' | 'stack3d'
+  const [bpDepthPx, setBpDepthPx] = useState(11);
+  const [bpHighlightLayerId, setBpHighlightLayerId] = useState(null);
+  const blueprintCanvasRef = useRef(null);
   const [regMarksOn, setRegMarksOn] = useState(false);
   const [nestGapMm, setNestGapMm] = useState(4);
 
@@ -540,6 +558,45 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     () => doc.parts.find((p) => p.id === selectedPartId) || doc.parts[0] || null,
     [doc.parts, selectedPartId]
   );
+
+  const blueprintLayers = useMemo(() => extractTopperBlueprintLayers(doc, papersMap), [doc, papersMap]);
+
+  useEffect(() => {
+    if (viewMode !== 'blueprint' || !blueprintCanvasRef.current) return;
+    const c = blueprintCanvasRef.current;
+    const imgCache = imgCacheRef.current;
+    if (bpMode === 'flat2d') {
+      renderTopperBlueprintFlat2D(c, doc, papersMap, { isDark, highlightLayerId: bpHighlightLayerId, imgCache });
+    } else if (bpMode === 'assembly') {
+      renderTopperAssemblyDiagram(c, doc, papersMap, { isDark, imgCache });
+    } else if (bpMode === 'popup3d') {
+      renderTopperPopupExploded3D(c, doc, papersMap, { depthPx: bpDepthPx, imgCache });
+    } else {
+      renderTopperAngledStack3D(c, doc, papersMap, { stackLift: bpDepthPx, imgCache });
+    }
+    applyCommercialWatermarkToCanvas(c.getContext('2d'), c.width, c.height, commercial);
+  }, [viewMode, bpMode, bpDepthPx, bpHighlightLayerId, doc, papersMap, isDark, commercial, imgCacheTick]);
+
+  const handleDownloadBlueprintPng = () => {
+    const c = blueprintCanvasRef.current;
+    if (!c) return;
+    c.toBlob((blob) => {
+      if (blob) triggerFileDownload(blob, `${(doc.title || 'topper').replace(/\s+/g, '_')}_평면도_${bpMode}.png`, 'image/png');
+      notify('평면도 분리 레이아웃 PNG 저장 완료!');
+    }, 'image/png');
+  };
+
+  const handlePrintBlueprintA4 = () => {
+    const c = blueprintCanvasRef.current;
+    if (!c) return;
+    const url = c.toDataURL('image/png');
+    const w = window.open('', '_blank', 'width=880,height=1100');
+    if (!w) return notify('팝업 차단을 해제해 주세요.');
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${doc.title} 평면도 분리 설계도</title>
+      <style>@page{size:A4 portrait;margin:6mm;}body{margin:0;display:flex;justify-content:center;align-items:center;min-height:100vh;background:#fff;}img{max-width:100%;max-height:282mm;object-fit:contain;}</style>
+    </head><body><img src="${url}"/><script>window.onload=()=>setTimeout(()=>window.print(),250);</script></body></html>`);
+    w.document.close();
+  };
 
   const gundamSheets = useMemo(() => {
     const groups = [];
@@ -944,24 +1001,34 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const np = {
-        id: uid('photo'),
-        kind: 'image',
-        name: file.name.replace(/\.[^.]+$/, '').slice(0, 14),
-        imageUrl: String(reader.result || ''),
-        x: Math.round(doc.boardW / 2 - 26),
-        y: 12,
-        w: 52,
-        h: 52,
-        rot: 0,
-        layerIdx: 2,
-        paperId: 'paper_snow_white',
-        color: '#FFFFFF',
-        applyMode: 'manual'
+      const dataUrl = String(reader.result || '');
+      const im = new Image();
+      im.onload = () => {
+        imgCacheRef.current[dataUrl] = im;
+        const baseW = 54;
+        const ratio = im.height > 0 && im.width > 0 ? im.height / im.width : 1;
+        const calcH = Math.max(18, Math.min(96, Math.round(baseW * ratio)));
+        const np = {
+          id: uid('photo'),
+          kind: 'image',
+          name: file.name.replace(/\.[^.]+$/, '').slice(0, 14),
+          imageUrl: dataUrl,
+          x: Math.round(doc.boardW / 2 - baseW / 2),
+          y: 12,
+          w: baseW,
+          h: calcH,
+          rot: 0,
+          layerIdx: 2,
+          paperId: 'paper_snow_white',
+          color: '#FFFFFF',
+          applyMode: 'manual'
+        };
+        commitDoc((prev) => ({ ...prev, parts: [...prev.parts, np] }), true);
+        setSelectedPartId(np.id);
+        setImgCacheTick((t) => t + 1);
+        notify('사진 파츠 추가됨 (원본 비율 유지 · Print & Cut 자동 실루엣)');
       };
-      commitDoc((prev) => ({ ...prev, parts: [...prev.parts, np] }), true);
-      setSelectedPartId(np.id);
-      notify('사진 파츠 추가됨 (Print & Cut 흰 테두리 자동 적용)');
+      im.src = dataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -1414,7 +1481,20 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       showWeedingLines,
       imgCache: imgCacheRef.current
     });
-  }, [doc, papersMap, viewMode, shimmerAngle, selectedPart, isDark, moneyHoles, physicsReport.cogX, knifeDraft, sketchDraft, showWeedingLines, imgCacheTick]);
+    if (showRegMarks && mainCanvasRef.current) {
+      const c = mainCanvasRef.current;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const rctx = c.getContext('2d');
+      const padL = 42, padT = 36, padR = 24, padB = 34;
+      const sc = Math.min((720 - padL - padR) / doc.boardW, (560 - padT - padB) / doc.boardH);
+      const ox = padL + (720 - padL - padR - doc.boardW * sc) / 2;
+      const oy = padT + (560 - padT - padB - doc.boardH * sc) / 2;
+      rctx.save();
+      rctx.scale(dpr, dpr);
+      drawSilhouetteRegMarksCanvas(rctx, ox, oy, doc.boardW, doc.boardH, sc, 8);
+      rctx.restore();
+    }
+  }, [doc, papersMap, viewMode, shimmerAngle, selectedPart, isDark, moneyHoles, physicsReport.cogX, knifeDraft, sketchDraft, showWeedingLines, imgCacheTick, showRegMarks]);
   const partCats = ['전체', '보태니컬', '프레임', '아이콘', '리본', '데코', '여행'];
 
   const headerContent = (
@@ -1441,20 +1521,21 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
           </button>
           <button
             type="button"
-            onClick={() => triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf')}
+            onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '실루엣 1:1 DXF 내보내기')) return; triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf'); }}
             className={`h-[30px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
           >
-            <FileCode2 className="w-3.5 h-3.5 text-[#C47B6A]" /> DXF
+            <FileCode2 className="w-3.5 h-3.5 text-[#C47B6A]" /> DXF<PlanLockPill featureKey="dxf_svg_export" />
           </button>
         </div>
       </div>
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
-          { id: 'cad', label: '1. 2D 정밀CAD' },
-          { id: '3d', label: '2. 3D 실물' },
-          { id: 'xray', label: 'X-Ray 커팅확인' },
-          { id: 'gundam', label: `건담매트(${gundamSheets.length})` }
+          { id: 'cad', label: '1. 2D CAD' },
+          { id: 'blueprint', label: `2. 평면도 분리(${blueprintLayers.length})` },
+          { id: '3d', label: '3. 3D 실물' },
+          { id: 'xray', label: 'X-Ray 커팅' },
+          { id: 'gundam', label: `매트(${gundamSheets.length})` }
         ].map((vm) => (
           <button
             key={vm.id}
@@ -1473,10 +1554,10 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         </button>
         <button
           type="button"
-          onClick={() => triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf')}
+          onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '실루엣 1:1 DXF 내보내기')) return; triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf'); }}
           className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
         >
-          <FileCode2 className="w-3.5 h-3.5 text-[#C47B6A]" /> DXF
+          <FileCode2 className="w-3.5 h-3.5 text-[#C47B6A]" /> DXF<PlanLockPill featureKey="dxf_svg_export" />
         </button>
         <button type="button" onClick={handleDownloadClientProofPng} className={`h-[30px] px-2.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
           <ShieldCheck className="w-3.5 h-3.5" /> 고객시안
@@ -1730,7 +1811,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
               type="button"
               onClick={() => {
                 if (!batchNames.length) return notify('이름 목록을 먼저 입력해 주세요.');
-                triggerFileDownload(buildBatchNamesMatSvg(doc, batchNames), `${doc.title.replace(/\s+/g, '_')}_단체${batchNames.length}명_300mm매트.svg`, 'image/svg+xml');
+                if (!commercial.requireFeature('batch_30_kit', '단체 이름 일괄 커팅 매트')) return; triggerFileDownload(buildBatchNamesMatSvg(doc, batchNames), `${doc.title.replace(/\s+/g, '_')}_단체${batchNames.length}명_300mm매트.svg`, 'image/svg+xml');
                 notify(`단체 ${batchNames.length}명 300×300mm 실루엣 매트 SVG 저장 완료!`);
               }}
               className={`w-full h-9 rounded-xl text-[11.5px] font-extrabold cursor-pointer ${ui.btnActive}`}
@@ -1982,7 +2063,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
           <div className="space-y-2.5">
             <div className={`p-3 rounded-xl border space-y-2 ${ui.subPanel}`}>
               <div className="font-extrabold text-[#C47B6A]">실루엣 스튜디오 양방향 출력</div>
-              <button type="button" onClick={() => triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf')} className={`w-full h-[34px] rounded-xl text-[11px] font-extrabold cursor-pointer ${ui.btnActive}`}>
+              <button type="button" onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '실루엣 1:1 DXF 내보내기')) return; triggerFileDownload(buildTopperSilhouetteDxf(doc, papersMap), `${doc.title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf'); }} className={`w-full h-[34px] rounded-xl text-[11px] font-extrabold cursor-pointer ${ui.btnActive}`}>
                 실루엣 무료(Basic) DXF (1:1 mm)
               </button>
               <button type="button" onClick={() => triggerFileDownload(buildTopperExportSvg(doc, papersMap, { mirrorForBackCut: false, commercialState: commercial, showWeedingLines, regMarksOn }), `${doc.title.replace(/\s+/g, '_')}_SilhouettePro.svg`, 'image/svg+xml')} className={`w-full h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
@@ -2125,7 +2206,111 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
 
         {/* 메인 캔버스 / 건담 키트 뷰 */}
         <div className="flex-1 min-h-0 overflow-auto p-1.5 sm:p-4 flex items-center justify-center relative">
-          {viewMode === '3d' ? (
+          {viewMode === 'blueprint' ? (
+            <div className="w-full h-full flex flex-col gap-2.5 overflow-hidden">
+              {/* 상단 평면도 4대 모드 전환 + 두께 조절 + 출력 바 */}
+              <div className={`shrink-0 p-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
+                <div className="flex items-center gap-1 overflow-x-auto no-sb">
+                  {[
+                    { id: 'flat2d', label: '2D 평면 분리도' },
+                    { id: 'assembly', label: '조립 단면도' },
+                    { id: 'popup3d', label: '3D 팝업 전개도' },
+                    { id: 'stack3d', label: '3D 사선 적층도' }
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setBpMode(m.id)}
+                      className={`h-8 px-2.5 rounded-lg border text-[11px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${bpMode === m.id ? ui.btnActive : ui.btn}`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(bpMode === 'popup3d' || bpMode === 'stack3d') && (
+                    <label className="inline-flex items-center gap-1.5 px-2 text-[10.5px] font-mono">
+                      <span className={ui.muted}>적층 두께</span>
+                      <input type="range" min={5} max={20} value={bpDepthPx} onChange={(e) => setBpDepthPx(Number(e.target.value))} className="w-16 accent-[#C47B6A]" />
+                    </label>
+                  )}
+                  <button type="button" onClick={handleDownloadBlueprintPng} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+                    <Download className="w-3.5 h-3.5" /> 도면 PNG
+                  </button>
+                  <button type="button" onClick={handlePrintBlueprintA4} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+                    <Printer className="w-3.5 h-3.5" /> A4 인쇄
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!commercial.requireFeature('dxf_svg_export', '다층 분리 R12 DXF 내보내기')) return;
+                      triggerFileDownload(buildAllLayersSeparatedDxf(doc, papersMap, imgCacheRef.current), `${(doc.title || 'topper').replace(/\s+/g, '_')}_SeparatedLayers_R12.dxf`, 'application/dxf');
+                      notify('레이어 분리 다층 R12 DXF 저장 완료!');
+                    }}
+                    className={`h-8 px-2.5 rounded-lg text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}
+                  >
+                    <FileCode2 className="w-3.5 h-3.5" /> 다층 DXF<PlanLockPill featureKey="dxf_svg_export" />
+                  </button>
+                </div>
+              </div>
+
+              {/* 메인 2분할: 좌측 고해상도 평면도 뷰포트(줌/핀치) + 우측 분리 레이어별 개별 커팅 시트 */}
+              <div className="flex-1 min-h-0 flex flex-col xl:flex-row gap-2.5 overflow-hidden">
+                <div className="flex-1 min-h-[280px] rounded-2xl border overflow-hidden relative flex items-center justify-center bg-[#F8FBFC] dark:bg-[#0D131C]" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#D6E4EA' }}>
+                  <ZoomableCanvasViewport isDark={isDark} accentColor="#C47B6A">
+                    <canvas
+                      ref={blueprintCanvasRef}
+                      className="max-w-full max-h-full w-auto h-auto rounded-lg shadow-md"
+                    />
+                  </ZoomableCanvasViewport>
+                </div>
+
+                {/* 분리된 레이어별 개별 SVG 커팅 & 제작 가이드 패널 */}
+                <div className={`xl:w-[252px] shrink-0 max-h-[190px] xl:max-h-full overflow-y-auto rounded-2xl border p-2.5 space-y-1.5 ${ui.panel} ${ui.border}`}>
+                  <div className="flex items-center justify-between px-1 pb-1 border-b border-black/10 dark:border-white/10">
+                    <span className="text-[11.5px] font-black">분리 레이어 ({blueprintLayers.length}층)</span>
+                    <span className={`text-[10px] font-mono ${ui.muted}`}>개별 SVG 출력</span>
+                  </div>
+                  {blueprintLayers.map((ly) => {
+                    const hl = bpHighlightLayerId === ly.id;
+                    return (
+                      <div
+                        key={ly.id}
+                        onClick={() => setBpHighlightLayerId((cur) => (cur === ly.id ? null : ly.id))}
+                        className={`p-2 rounded-xl border transition-colors cursor-pointer space-y-1 ${hl ? 'border-sky-500 bg-sky-500/10' : `${ui.subPanel} ${ui.border}`}`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="w-3.5 h-3.5 rounded-sm border border-black/20 shrink-0" style={{ backgroundColor: ly.paperColor }} />
+                            <span className="text-[11px] font-black truncate">{ly.code}: {ly.title.split('(')[0].trim()}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (!commercial.requireFeature('dxf_svg_export', `${ly.code} 단독 커팅 SVG`)) return;
+                              const wm = buildSvgWatermarkGroup(doc.boardW, doc.boardH, commercial);
+                              triggerFileDownload(
+                                buildSingleLayerCutSvg(doc, ly, papersMap, wm, imgCacheRef.current),
+                                `${(doc.title || 'topper').replace(/\s+/g, '_')}_${ly.id}.svg`,
+                                'image/svg+xml'
+                              );
+                              notify(`${ly.code} 단독 1:1 SVG 저장 완료`);
+                            }}
+                            className={`h-6 px-2 rounded-md border text-[9.5px] font-extrabold shrink-0 cursor-pointer ${ui.btn}`}
+                          >
+                            SVG
+                          </button>
+                        </div>
+                        <div className={`text-[9.5px] truncate ${ui.muted}`}>{ly.subLabel}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : viewMode === '3d' ? (
             <div className="w-full h-full relative rounded-2xl border overflow-hidden shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E5DDD4' }}>
               <div ref={threeHostRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
               {threeStatus === 'loading' && (
@@ -2141,18 +2326,20 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             </div>
           ) : viewMode !== 'gundam' ? (
             <div className="w-full h-full flex items-center justify-center relative">
-              <canvas
-                ref={mainCanvasRef}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={handleDropPartOnCanvas}
-                onPointerDown={handleCanvasPointerDown}
-                onPointerMove={handleSvgPointerMove}
-                onPointerUp={handleSvgPointerUp}
-                onPointerCancel={handleSvgPointerUp}
-                onPointerLeave={handleSvgPointerUp}
-                className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${cadTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
-                style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E5DDD4' }}
-              />
+              <ZoomableCanvasViewport isDark={isDark} accentColor="#C47B6A">
+                <canvas
+                  ref={mainCanvasRef}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={handleDropPartOnCanvas}
+                  onPointerDown={handleCanvasPointerDown}
+                  onPointerMove={handleSvgPointerMove}
+                  onPointerUp={handleSvgPointerUp}
+                  onPointerCancel={handleSvgPointerUp}
+                  onPointerLeave={handleSvgPointerUp}
+                  className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${cadTool === 'select' ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'}`}
+                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E5DDD4' }}
+                />
+              </ZoomableCanvasViewport>
               <div className="absolute top-2.5 right-2.5 pointer-events-none">
                 <span className={`px-2.5 py-1 rounded-full border text-[10px] font-mono font-bold backdrop-blur-sm ${ui.panel} ${ui.border}`}>
                   {cadTool === 'knife' ? '나이프 분할: 파츠를 가로질러 드래그' : cadTool === 'sketch' ? '자유 도형: 드래그하여 닫힌 색지 생성' : '0.5mm 스냅 CAD · 드래그 배치'}

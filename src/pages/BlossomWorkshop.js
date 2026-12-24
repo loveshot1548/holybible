@@ -134,7 +134,7 @@ import BlossomBusinessOS, { getBusinessOsSnapshot } from '../components/BlossomB
 import BlossomPhotoCutout from '../components/BlossomPhotoCutout';
 import BlossomNaverBlogStudio from '../components/BlossomNaverBlogStudio';
 import { StudioErrorBoundary } from '../components/BlossomStudioShell';
-import { CommercialProvider, CommercialPlanBadge } from '../components/BlossomCommercialCore';
+import { CommercialProvider, CommercialPlanBadge, PlanLockPill, useCommercial } from '../components/BlossomCommercialCore';
 import BlossomSimpleStudio from '../components/BlossomSimpleStudio';
 import BlossomTopperStudioPro from '../components/BlossomTopperStudioPro';
 import BlossomGlassArtStudioPro from '../components/BlossomGlassArtStudioPro';
@@ -249,6 +249,7 @@ function BlossomWorkshopInner({
   setIsSidebarOpen,
   onBack
 }) {
+  const commercial = useCommercial();
   const currentUserName =
     typeof authUser === 'string'
       ? authUser.trim()
@@ -1385,16 +1386,23 @@ function BlossomWorkshopInner({
     { id: 'foam_pro', label: '발포세라믹', icon: Layers }
   ];
   const proUtilityNavItems = [
-    { id: 'studio', label: '자유 벡터 도안', icon: PenTool },
-    { id: 'home', label: '홈 런치패드', icon: Home },
-    { id: 'business', label: '공방 경영 OS', icon: BarChart3 },
-    { id: 'blog', label: '네이버 블로그', icon: BookOpen },
-    { id: 'present', label: '원데이 클래스 PT', icon: Presentation },
-    { id: 'social', label: 'SNS 홍보물', icon: LayoutTemplate },
-    { id: 'media', label: '영상 송출 콘솔', icon: Tv }
+    { id: 'studio', label: '자유 벡터 도안', icon: PenTool, featureKey: 'basic_draw' },
+    { id: 'home', label: '홈 런치패드', icon: Home, featureKey: 'basic_draw' },
+    { id: 'business', label: '공방 경영 OS · 원가/견적', icon: BarChart3, featureKey: 'business_quote' },
+    { id: 'blog', label: '네이버 블로그 SEO', icon: BookOpen, featureKey: 'blog_studio' },
+    { id: 'social', label: '인스타 홍보물 PNG', icon: LayoutTemplate, featureKey: 'social_hd' },
+    { id: 'present', label: '원데이 클래스 PT', icon: Presentation, featureKey: 'class_console' },
+    { id: 'media', label: '영상 송출 콘솔', icon: Tv, featureKey: 'class_console' }
   ];
   const isSimpleMode = workspaceMode === 'simple';
   const selectProWorkspace = (id) => {
+    const util = proUtilityNavItems.find((u) => u.id === id);
+    if (util?.featureKey && util.featureKey !== 'basic_draw') {
+      if (!commercial.requireFeature(util.featureKey, util.label)) {
+        setProMoreMenuOpen(false);
+        return;
+      }
+    }
     setLastProMode(id);
     setWorkspaceMode(id);
     setProMoreMenuOpen(false);
@@ -1547,7 +1555,7 @@ function BlossomWorkshopInner({
           ) : (
             <div className="hidden md:flex items-center justify-center flex-1 min-w-0">
               <span className={`text-[11.5px] font-semibold whitespace-nowrap truncate ${ui.muted}`}>
-                누구나 3초 만에 시작하는 근본 도안 스튜디오 · 언제든 전문가 모드로 확장하세요
+                5대 공방 독립 도안 스튜디오
               </span>
             </div>
           )}
@@ -1555,9 +1563,18 @@ function BlossomWorkshopInner({
           <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
             <CommercialPlanBadge isDark={isDark} />
             {!isSimpleMode && (
-              <button type="button" onClick={() => traceUploadInputRef.current?.click()} title="스케치·PDF 자동 벡터 인식" className={`inline-flex h-[30px] px-2 sm:px-2.5 rounded-lg border text-[11px] sm:text-[11.5px] font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!commercial.requireFeature('auto_trace', '스케치·PDF 자동 벡터 도안 인식')) return;
+                  traceUploadInputRef.current?.click();
+                }}
+                title="스케치·PDF 자동 벡터 인식"
+                className={`inline-flex h-[30px] px-2 sm:px-2.5 rounded-lg border text-[11px] sm:text-[11.5px] font-bold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}
+              >
                 <ScanLine className="w-3.5 h-3.5 shrink-0" />
                 <span>도안 인식</span>
+                <PlanLockPill featureKey="auto_trace" />
               </button>
             )}
             <button type="button" onClick={cycleThemePref} title="다크/라이트 테마 전환" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
@@ -1623,7 +1640,8 @@ function BlossomWorkshopInner({
                   }`}
                 >
                   <IC className="w-4 h-4 shrink-0" />
-                  <span>{ut.label}</span>
+                  <span className="flex-1 text-left truncate">{ut.label}</span>
+                  {ut.featureKey && ut.featureKey !== 'basic_draw' && <PlanLockPill featureKey={ut.featureKey} />}
                 </button>
               );
             })}

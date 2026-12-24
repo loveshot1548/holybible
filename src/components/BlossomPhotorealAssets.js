@@ -1064,7 +1064,175 @@ function paintNamePlate(ctx, S) {
   ctx.strokeStyle = '#6E5032'; ctx.lineWidth = 1.0; ctx.stroke();
 }
 
+
+function paintMiniHouse(ctx, S) {
+  paintGroundContactShadow(ctx, S * 0.5, S * 0.84, 72, 18, 0.30);
+  // 본체 아이보리 세라믹 벽면 (좌측 밝은면 + 우측 음영면)
+  const gLeft = ctx.createLinearGradient(54, 108, 138, 210);
+  gLeft.addColorStop(0, '#FDFBF7');
+  gLeft.addColorStop(1, '#E7DFD3');
+  ctx.fillStyle = gLeft;
+  ctx.beginPath();
+  ctx.moveTo(58, 114); ctx.lineTo(138, 114); ctx.lineTo(138, 210); ctx.lineTo(58, 210); ctx.closePath();
+  ctx.fill();
+
+  const gRight = ctx.createLinearGradient(138, 114, 200, 210);
+  gRight.addColorStop(0, '#DFD6C7');
+  gRight.addColorStop(1, '#C4B7A4');
+  ctx.fillStyle = gRight;
+  ctx.beginPath();
+  ctx.moveTo(138, 114); ctx.lineTo(196, 106); ctx.lineTo(196, 202); ctx.lineTo(138, 210); ctx.closePath();
+  ctx.fill();
+
+  // 테라코타 박공 지붕 + 기와 질감
+  const gRoof = ctx.createLinearGradient(44, 52, 204, 122);
+  gRoof.addColorStop(0, '#C77B5B');
+  gRoof.addColorStop(0.55, '#A65B3E');
+  gRoof.addColorStop(1, '#7A3E28');
+  ctx.fillStyle = gRoof;
+  ctx.beginPath();
+  ctx.moveTo(46, 118); ctx.lineTo(98, 56); ctx.lineTo(150, 118); ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#8F4C33';
+  ctx.beginPath();
+  ctx.moveTo(98, 56); ctx.lineTo(164, 52); ctx.lineTo(206, 108); ctx.lineTo(150, 118); ctx.closePath();
+  ctx.fill();
+
+  // 굴뚝
+  ctx.fillStyle = '#E5DDD0';
+  ctx.fillRect(156, 48, 18, 28);
+  ctx.fillStyle = '#8A4A32';
+  ctx.fillRect(154, 44, 22, 6);
+
+  // 따뜻한 웜라이트 아치 창문 & 문
+  const drawGlowArch = (x, y, w, h) => {
+    const gr = ctx.createRadialGradient(x + w / 2, y + h * 0.45, 2, x + w / 2, y + h * 0.5, w * 0.9);
+    gr.addColorStop(0, '#FFF7CC');
+    gr.addColorStop(0.65, '#F5B841');
+    gr.addColorStop(1, '#C47920');
+    ctx.fillStyle = gr;
+    ctx.beginPath();
+    ctx.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0);
+    ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#7C583B';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  };
+  drawGlowArch(82, 152, 28, 58);
+  drawGlowArch(86, 106, 20, 24);
+  drawGlowArch(154, 134, 24, 34);
+}
+
+function paintLedFairy(ctx, S) {
+  paintGroundContactShadow(ctx, S * 0.5, S * 0.85, 62, 14, 0.22);
+  // 얇은 구리 와이어 곡선
+  ctx.strokeStyle = '#B87333';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(46, 186);
+  ctx.bezierCurveTo(64, 96, 118, 62, 148, 122);
+  ctx.bezierCurveTo(176, 174, 208, 104, 214, 68);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(64, 168);
+  ctx.bezierCurveTo(112, 198, 174, 186, 208, 148);
+  ctx.stroke();
+
+  const bulbs = [
+    [66, 136], [96, 92], [134, 104], [164, 146], [198, 106], [212, 72], [108, 178], [162, 178], [196, 152]
+  ];
+  bulbs.forEach(([bx, by], i) => {
+    const rad = i % 2 === 0 ? 28 : 22;
+    const gl = ctx.createRadialGradient(bx, by, 1.5, bx, by, rad);
+    gl.addColorStop(0, 'rgba(255,252,224,0.96)');
+    gl.addColorStop(0.28, 'rgba(254,224,120,0.58)');
+    gl.addColorStop(0.65, 'rgba(245,158,11,0.16)');
+    gl.addColorStop(1, 'rgba(245,158,11,0)');
+    ctx.fillStyle = gl;
+    ctx.beginPath(); ctx.arc(bx, by, rad, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#FFFDF5';
+    ctx.beginPath(); ctx.arc(bx, by, 3.6, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
+function paintDryHydrangea(ctx, S) {
+  paintGroundContactShadow(ctx, S * 0.5, S * 0.86, 68, 18, 0.24);
+  const rng = mulberry32(3091);
+  // 가지
+  ctx.strokeStyle = '#6B5A48';
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(128, 224); ctx.lineTo(128, 142); ctx.stroke();
+
+  const pal = ['#DCE8F2', '#C5D8EA', '#E8E3F2', '#B7CCE0', '#F2EFF8', '#9FB9D2'];
+  for (let i = 0; i < 42; i++) {
+    const ang = rng() * Math.PI * 2;
+    const dist = Math.sqrt(rng()) * 72;
+    const fx = 128 + Math.cos(ang) * dist;
+    const fy = 114 + Math.sin(ang) * dist * 0.86;
+    const baseCol = pal[Math.floor(rng() * pal.length)];
+    const r = 10 + rng() * 6;
+    ctx.save();
+    ctx.translate(fx, fy);
+    ctx.rotate(rng() * Math.PI);
+    for (let p = 0; p < 4; p++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.fillStyle = baseCol;
+      ctx.beginPath();
+      ctx.ellipse(r * 0.65, 0, r * 0.72, r * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(85,105,130,0.22)';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#F3E5AB';
+    ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function paintStoneBridge(ctx, S) {
+  paintGroundContactShadow(ctx, S * 0.5, S * 0.84, 88, 20, 0.30);
+  // 아치형 석교 본체
+  const gStone = ctx.createLinearGradient(34, 96, 222, 198);
+  gStone.addColorStop(0, '#D4CFC7');
+  gStone.addColorStop(0.5, '#ADA69C');
+  gStone.addColorStop(1, '#7D766D');
+  ctx.fillStyle = gStone;
+  ctx.beginPath();
+  ctx.moveTo(32, 186);
+  ctx.quadraticCurveTo(128, 76, 224, 186);
+  ctx.lineTo(224, 202);
+  ctx.lineTo(186, 202);
+  ctx.quadraticCurveTo(128, 124, 70, 202);
+  ctx.lineTo(32, 202);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(60,55,48,0.35)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // 석재 블록 절개선 & 이끼 포인트
+  for (let i = 0; i < 9; i++) {
+    const t = 0.1 + (i / 8) * 0.8;
+    const x = 36 + t * 184;
+    const y = 182 - Math.sin(t * Math.PI) * 52;
+    ctx.strokeStyle = 'rgba(55,50,45,0.32)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x, y + 18); ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(101,163,13,0.45)';
+  [[58, 174, 8], [192, 176, 7], [116, 134, 6]].forEach(([mx, my, mr]) => {
+    ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+  });
+}
+
 const FOAM_PAINTERS = {
+  fp_mini_house: paintMiniHouse,
+  fp_led_fairy: paintLedFairy,
+  fp_dry_hydrangea: paintDryHydrangea,
+  fp_stone_bridge: paintStoneBridge,
   fp_succulent: paintSucculent,
   fp_mini_bench: paintMiniBench,
   fp_moss_bush: paintMossBush,
@@ -1089,9 +1257,12 @@ export function getPhotorealFoamPartDataUrl(partId) {
   const painter = FOAM_PAINTERS[partId];
   if (!painter) return '';
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.scale(2, 2);
   painter(ctx, 256);
   const url = c.toDataURL('image/png');
   FOAM_SPRITE_CACHE[partId] = url;
@@ -1704,6 +1875,43 @@ export function renderJesmonite2DPhotorealSurface(ctx, outerD, innerD, opts = {}
 // =====================================================================
 export const PHOTOREAL_TOPPER_PARTS = [
   {
+    id: 'part_party_bear', cat: '캐릭터', name: '생일 곰돌이 몸통', w: 54, h: 62,
+    defaultPaper: 'paper_snow_white', defaultColor: '#FFF5E4',
+    path: 'M 20 8 C 25 6 28 11 32 11 C 36 11 39 6 44 8 C 50 11 52 18 48 24 C 52 32 52 46 44 54 C 36 58 22 58 14 52 C 8 44 10 30 14 24 C 10 18 14 11 20 8 Z',
+    subLayers: [
+      { kind: 'circle', cx: 18, cy: 14, r: 7, fill: '#FFF5E4', stroke: '#231F20', sw: 2.2, finish: 'matte' },
+      { kind: 'circle', cx: 42, cy: 14, r: 7, fill: '#FFF5E4', stroke: '#231F20', sw: 2.2, finish: 'matte' },
+      { kind: 'path', d: 'M 14 26 C 14 13 46 13 46 26 C 48 34 49 46 42 54 C 36 58 22 58 16 54 C 10 46 11 34 14 26 Z', fill: '#FFF5E4', stroke: '#231F20', sw: 2.4, finish: 'matte' },
+      { kind: 'circle', cx: 24, cy: 26, r: 2.1, fill: '#231F20', finish: 'matte' },
+      { kind: 'circle', cx: 35, cy: 24, r: 2.1, fill: '#231F20', finish: 'matte' },
+      { kind: 'circle', cx: 30, cy: 29, r: 2.6, fill: '#231F20', finish: 'matte' },
+      { kind: 'circle', cx: 19, cy: 30, r: 3.5, fill: '#F9A8B8', finish: 'matte' },
+      { kind: 'circle', cx: 40, cy: 29, r: 3.5, fill: '#F9A8B8', finish: 'matte' },
+      { kind: 'path', d: 'M 36 39 C 46 37 48 45 38 47', fill: '#FFF5E4', stroke: '#231F20', sw: 2.2, finish: 'matte' }
+    ]
+  },
+  {
+    id: 'part_party_hat', cat: '캐릭터', name: '줄무늬 고깔모자', w: 30, h: 32,
+    defaultPaper: 'paper_mermaid_210', defaultColor: '#8E7CC3',
+    path: 'M 30 6 L 52 50 Q 30 56 8 50 Z',
+    subLayers: [
+      { kind: 'path', d: 'M 30 10 L 50 50 Q 30 55 10 50 Z', fill: '#8E7CC3', stroke: '#231F20', sw: 2.4, finish: 'matte' },
+      { kind: 'path', d: 'M 23 24 L 39 29 M 17 36 L 44 41 M 12 46 L 48 49', fill: 'none', stroke: '#EDE7F6', sw: 3.2 },
+      { kind: 'circle', cx: 30, cy: 8, r: 5.2, fill: '#F9C5D1', stroke: '#231F20', sw: 2.0, finish: 'pearl' }
+    ]
+  },
+  {
+    id: 'part_birthday_candle', cat: '캐릭터', name: '생일 촛불 파츠', w: 28, h: 48,
+    defaultPaper: 'paper_foil_champagne', defaultColor: '#FDE047',
+    path: 'M 30 4 C 38 14 38 22 30 24 C 22 22 22 14 30 4 Z M 18 26 L 42 26 L 42 56 L 18 56 Z',
+    subLayers: [
+      { kind: 'path', d: 'M 30 4 C 39 14 38 23 30 24 C 22 23 21 14 30 4 Z', fill: '#FDE047', stroke: '#231F20', sw: 2.2, finish: 'foil' },
+      { kind: 'path', d: 'M 19 27 L 41 27 L 41 55 L 19 55 Z', fill: '#FDE68A', stroke: '#231F20', sw: 2.4, finish: 'matte' },
+      { kind: 'path', d: 'M 19 36 L 41 31 M 19 46 L 41 41 M 19 54 L 41 49', fill: 'none', stroke: '#EA8C55', sw: 3.6 },
+      { kind: 'path', d: 'M 19 27 Q 25 33 30 28 Q 35 34 41 27 L 41 32 L 19 32 Z', fill: '#FFFFFF', stroke: '#231F20', sw: 1.4, finish: 'matte' }
+    ]
+  },
+  {
     id: 'part_rose_cluster', cat: '보태니컬', name: '다층 장미 부케', w: 58, h: 48,
     defaultPaper: 'paper_mermaid_210', defaultColor: '#E15B78',
     path: 'M 30 6 C 42 4 54 12 56 26 C 58 40 46 54 30 56 C 14 54 2 40 4 26 C 6 12 18 4 30 6 Z',
@@ -2107,6 +2315,36 @@ function makePartInstance(presetId, x, y, w, h, overrides = {}) {
 
 export const TOPPER_COMMERCIAL_PRESETS = [
   {
+    id: 'tp_bear_birthday_layered',
+    genre: 'cake',
+    label: '곰돌이 생일 다층 (평면도 추천)',
+    desc: '8레이어 완전 분리 · 베이스 + 검정아웃라인 + 고깔곰돌이 + 촛불 + 4단 문구',
+    buildDoc: () => ({
+      title: '여보 생일 축하해 곰돌이 토퍼',
+      genre: 'cake',
+      method: 'layered',
+      boardW: 170,
+      boardH: 136,
+      baseColor: '#1B1A19',
+      basePaperId: 'paper_black_350',
+      baseOffsetMm: 5.5,
+      foamMm: 1.5,
+      stickType: 'acrylic_single',
+      stickLenMm: 150,
+      includeBackCover: true,
+      cakeSize: 'size1',
+      parts: [
+        makePartInstance('part_party_hat', 20, 12, 26, 28, { rot: -22, layerIdx: 3 }),
+        makePartInstance('part_party_bear', 14, 30, 52, 62, { rot: -4, layerIdx: 3 }),
+        makePartInstance('part_birthday_candle', 56, 46, 26, 46, { rot: 4, layerIdx: 3 }),
+        { id: 't_b_1', kind: 'text', name: '1단 강조', text: '여보생일', x: 118, y: 34, fontSize: 19, fontWeight: 900, rot: 0, curveDeg: 0, letterSpacing: 0, layerIdx: 3, paperId: 'paper_mermaid_210', color: '#FBCFE8', applyMode: 'transfer' },
+        { id: 't_b_2', kind: 'text', name: '2단 메인', text: '축하해', x: 118, y: 58, fontSize: 18, fontWeight: 900, rot: 0, curveDeg: 0, letterSpacing: 0.2, layerIdx: 3, paperId: 'paper_snow_white', color: '#FFFFFF', applyMode: 'transfer' },
+        { id: 't_b_3', kind: 'text', name: '3단 서브', text: '평생함께', x: 118, y: 80, fontSize: 17, fontWeight: 900, rot: 0, curveDeg: 0, letterSpacing: 0, layerIdx: 3, paperId: 'paper_mermaid_210', color: '#FBCFE8', applyMode: 'transfer' },
+        { id: 't_b_4', kind: 'text', name: '4단 하단', text: '행복하자', x: 118, y: 102, fontSize: 18, fontWeight: 900, rot: 0, curveDeg: 0, letterSpacing: 0.2, layerIdx: 3, paperId: 'paper_snow_white', color: '#FFFFFF', applyMode: 'transfer' }
+      ]
+    })
+  },
+  {
     id: 'tp_retire_flower',
     genre: 'cake',
     label: '감사 · 꽃길 퇴임',
@@ -2115,25 +2353,25 @@ export const TOPPER_COMMERCIAL_PRESETS = [
       title: '감사 꽃길 기념 토퍼',
       genre: 'cake',
       method: 'layered',
-      boardW: 165,
+      boardW: 175,
       boardH: 138,
       baseColor: '#1B1A19',
       basePaperId: 'paper_black_350',
-      baseOffsetMm: 5.0,
+      baseOffsetMm: 6.2,
       foamMm: 1.5,
       stickType: 'acrylic_single',
       stickLenMm: 150,
       includeBackCover: true,
       cakeSize: 'size1',
       parts: [
-        makePartInstance('part_rose_cluster', 20, 8, 42, 34, { rot: -10, layerIdx: 3 }),
-        makePartInstance('part_rose_cluster', 104, 10, 40, 32, { rot: 12, layerIdx: 3 }),
-        { id: 't_r1', kind: 'text', name: '상단 강조', text: '그동안 고생 많으셨습니다', x: 82, y: 46, fontSize: 13.5, fontWeight: 900, rot: 0, curveDeg: 18, letterSpacing: 0.4, layerIdx: 2, paperId: 'paper_foil_champagne', color: '#F3D283', applyMode: 'transfer' },
-        { id: 't_r2', kind: 'text', name: '메인 문구', text: '꽃길만 걸으세요', x: 82, y: 74, fontSize: 22, fontWeight: 900, rot: -2, curveDeg: 0, letterSpacing: 0.6, layerIdx: 3, paperId: 'paper_mermaid_210', color: '#FBCFE8', applyMode: 'transfer' },
-        makePartInstance('part_ribbon_banner', 26, 90, 112, 26, { layerIdx: 2 }),
-        { id: 't_r3', kind: 'text', name: '리본 문구', text: '존경하고 사랑합니다', x: 82, y: 105, fontSize: 11.5, fontWeight: 900, rot: 0, layerIdx: 3, paperId: 'paper_snow_white', color: '#FFFFFF', applyMode: 'transfer' },
-        makePartInstance('part_sparkle_set', 12, 62, 18, 18, { layerIdx: 3 }),
-        makePartInstance('part_sparkle_set', 136, 60, 18, 18, { layerIdx: 3 })
+        makePartInstance('part_rose_cluster', 38, 10, 40, 32, { rot: -10, layerIdx: 3 }),
+        makePartInstance('part_rose_cluster', 97, 10, 40, 32, { rot: 10, layerIdx: 3 }),
+        { id: 't_r1', kind: 'text', name: '상단 강조', text: '그동안 고생 많으셨습니다', x: 87.5, y: 48, fontSize: 12.5, fontWeight: 900, rot: 0, curveDeg: 12, letterSpacing: -0.2, layerIdx: 2, paperId: 'paper_foil_champagne', color: '#F3D283', applyMode: 'transfer' },
+        { id: 't_r2', kind: 'text', name: '메인 문구', text: '꽃길만 걸으세요', x: 87.5, y: 74, fontSize: 21, fontWeight: 900, rot: 0, curveDeg: 0, letterSpacing: -0.3, layerIdx: 3, paperId: 'paper_mermaid_210', color: '#FBCFE8', applyMode: 'transfer' },
+        makePartInstance('part_ribbon_banner', 32, 88, 111, 26, { layerIdx: 2 }),
+        { id: 't_r3', kind: 'text', name: '리본 문구', text: '존경하고 사랑합니다', x: 87.5, y: 103, fontSize: 11, fontWeight: 900, rot: 0, layerIdx: 3, paperId: 'paper_snow_white', color: '#FFFFFF', applyMode: 'transfer' },
+        makePartInstance('part_sparkle_set', 20, 62, 16, 16, { layerIdx: 3 }),
+        makePartInstance('part_sparkle_set', 139, 62, 16, 16, { layerIdx: 3 })
       ]
     })
   },
@@ -2146,20 +2384,20 @@ export const TOPPER_COMMERCIAL_PRESETS = [
       title: '홀로그램 주인공 머리띠 토퍼',
       genre: 'hairpin',
       method: 'layered',
-      boardW: 155,
-      boardH: 105,
+      boardW: 180,
+      boardH: 118,
       baseColor: '#161618',
       basePaperId: 'paper_black_350',
-      baseOffsetMm: 5.2,
+      baseOffsetMm: 6.0,
       foamMm: 1.5,
       stickType: 'none',
       includeBackCover: true,
       parts: [
-        makePartInstance('part_shooting_stars', 8, 16, 40, 34, { rot: -12, layerIdx: 3 }),
-        makePartInstance('part_royal_crown', 96, 4, 38, 28, { rot: 12, layerIdx: 3 }),
-        { id: 't_h1', kind: 'text', name: '서브 문구', text: '오늘의 주인공', x: 76, y: 40, fontSize: 15.5, fontWeight: 900, rot: -7, curveDeg: 10, letterSpacing: 0.5, layerIdx: 2, paperId: 'paper_snow_white', color: '#FFFFFF', applyMode: 'transfer' },
-        { id: 't_h2', kind: 'text', name: '메인 홀로그램', text: 'HAPPY DAY!', x: 80, y: 74, fontSize: 23, fontWeight: 900, rot: -7, curveDeg: 0, letterSpacing: 0.8, layerIdx: 3, paperId: 'paper_hologram', color: '#C7E0F4', applyMode: 'transfer' },
-        makePartInstance('part_holo_heart', 124, 54, 22, 20, { rot: 14, layerIdx: 3 })
+        makePartInstance('part_shooting_stars', 22, 16, 36, 30, { rot: -10, layerIdx: 3 }),
+        makePartInstance('part_royal_crown', 106, 8, 36, 26, { rot: 10, layerIdx: 3 }),
+        { id: 't_h1', kind: 'text', name: '서브 문구', text: '오늘의 주인공', x: 90, y: 46, fontSize: 15.5, fontWeight: 900, rot: -4, curveDeg: 8, letterSpacing: 0.2, layerIdx: 2, paperId: 'paper_snow_white', color: '#FFFFFF', applyMode: 'transfer' },
+        { id: 't_h2', kind: 'text', name: '메인 홀로그램', text: 'HAPPY DAY!', x: 84, y: 78, fontSize: 19.5, fontWeight: 900, rot: -4, curveDeg: 0, letterSpacing: 0.3, layerIdx: 3, paperId: 'paper_hologram', color: '#C7E0F4', applyMode: 'transfer' },
+        makePartInstance('part_holo_heart', 142, 62, 20, 18, { rot: 12, layerIdx: 3 })
       ]
     })
   },

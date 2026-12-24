@@ -214,7 +214,12 @@ const formatDateYmd = (dt) =>
   `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 
 const getWeekRangeForDate = (baseDateInput, offsetWeeks = 0) => {
-  const baseDate = baseDateInput ? new Date(baseDateInput) : new Date();
+  const rawStr = typeof baseDateInput === 'string' ? baseDateInput.trim() : '';
+  const baseDate = /^\d{4}-\d{2}-\d{2}$/.test(rawStr)
+    ? new Date(`${rawStr}T00:00:00`)
+    : baseDateInput
+    ? new Date(baseDateInput)
+    : new Date();
   const day = baseDate.getDay();
   const diffToMon = (day === 0 ? -6 : 1) - day;
   const mon = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + diffToMon + offsetWeeks * 7);
@@ -516,9 +521,19 @@ export default function Cell({
           .maybeSingle();
         if (!alive || !data?.data) return;
         const payload = data.data || {};
-        setCloudCellData({
-          submissions: safeGetArr(payload.submissions),
-          groupPrayers: safeGetArr(payload.groupPrayers)
+        setCloudCellData((prev) => {
+          const mergeById = (cloudArr, prevArr) => {
+            const m = new Map();
+            [...safeGetArr(prevArr), ...safeGetArr(cloudArr)].forEach((x) => {
+              if (x && x.id !== undefined) m.set(String(x.id), x);
+            });
+            return Array.from(m.values());
+          };
+          return {
+            ...prev,
+            submissions: mergeById(payload.submissions, prev?.submissions),
+            groupPrayers: mergeById(payload.groupPrayers, prev?.groupPrayers)
+          };
         });
         // 공지·중보·감사피드도 클라우드에 더 최신 데이터가 있으면 반영
         if (typeof payload.notice === 'string' && payload.notice && !localStorage.getItem(`cell_notice_v2_${scopeKey}`)) {
@@ -597,12 +612,27 @@ export default function Cell({
     }
   }, [isUnassignedCell, targetCellName]);
 
-  // ★ 기도보관함·다이어리 전송 기도제목 수신 (목장 매핑 확정 후 1회 반영 + Supabase 동기화)
+  // ★ 기도보관함·다이어리 전송 기도제목 수신 (localStorage + 공유 IndexedDB 이중 큐 수신 + 날짜별 정확한 주차 매칭)
   useEffect(() => {
     if (!isCellMappingReady || !isShepherdListReady || isUnassignedCell) return;
+    let alive = true;
+    const drainIncomingPrayers = async () => {
     try {
-      const rawIncoming = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]');
-      if (!Array.isArray(rawIncoming) || rawIncoming.length === 0) return;
+      let lsIncoming = [];
+      try { lsIncoming = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]'); } catch (_) {}
+      let idbIncoming = [];
+      try {
+        const rawIdb = await cellIdbGet('queue_cell_incoming_prayers');
+        if (rawIdb) idbIncoming = typeof rawIdb === 'string' ? JSON.parse(rawIdb) : rawIdb;
+      } catch (_) {}
+      if (!alive) return;
+
+      const combinedMap = new Map();
+      [...(Array.isArray(lsIncoming) ? lsIncoming : []), ...(Array.isArray(idbIncoming) ? idbIncoming : [])].forEach((it) => {
+        if (it && it.id) combinedMap.set(String(it.id), it);
+      });
+      const rawIncoming = Array.from(combinedMap.values());
+      if (rawIncoming.length === 0) return;
 
       const importedKey = `cell_imported_prayer_ids_${scopeKey}`;
       const importedIds = new Set(JSON.parse(localStorage.getItem(importedKey) || '[]'));
@@ -613,12 +643,14 @@ export default function Cell({
         const plain = decryptField(item.text || '').trim();
         if (!plain) return;
         importedIds.add(item.id);
+        const itemDate = item.date || safeDate;
+        const itemWeekRange = getWeekRangeForDate(itemDate, 0).fullRange;
         const entry = {
           id: item.id,
           name: item.name || userName,
           text: plain,
-          date: item.date || safeDate,
-          weekRange: currentWeek.fullRange,
+          date: itemDate,
+          weekRange: itemWeekRange,
           scopeKey,
           author: item.name || userName,
           answered: false
@@ -627,15 +659,17 @@ export default function Cell({
         if (entry.name === '정신동') mirrorOwnerShare('prayer', entry);
       });
 
-      // 처리 완료 즉시 큐 비우기 → 재진입 시 절대 재등록되지 않음
+      // 처리 완료 즉시 양쪽 큐 비우기 → 재진입 시 절대 재등록되지 않음
       safeLocalSet('cell_incoming_prayers', '[]');
+      cellIdbSet('queue_cell_incoming_prayers', '[]').catch(() => {});
       safeLocalSet(importedKey, JSON.stringify(Array.from(importedIds).slice(-200)));
 
       if (toAdd.length > 0) {
         const localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
         const existingPrayers = safeGetArr(localGlobal.groupPrayers);
         const existingIds = new Set(existingPrayers.map((p) => p?.id));
-        const filteredNew = toAdd.filter((x) => !existingIds.has(x.id));
+        const existingSigs = new Set(existingPrayers.map((p) => `${p?.name || ''}::${p?.date || ''}::${decryptField(p?.text || '').trim()}`));
+        const filteredNew = toAdd.filter((x) => !existingIds.has(x.id) && !existingSigs.has(`${x.name}::${x.date}::${x.text.trim()}`));
 
         if (filteredNew.length > 0) {
           const mergedPrayers = [...filteredNew, ...existingPrayers];
@@ -664,6 +698,9 @@ export default function Cell({
         }
       }
     } catch (_) {}
+    };
+    drainIncomingPrayers();
+    return () => { alive = false; };
   }, [
     isCellMappingReady,
     isShepherdListReady,
@@ -817,24 +854,49 @@ export default function Cell({
       setGratitudeFeed([]);
       return;
     }
-    try {
-      const savedFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]');
-      const cleaned = dedupeFeedItems(savedFeed);
+    let alive = true;
+    const loadFeed = async () => {
+      let savedFeed = [];
+      try { savedFeed = JSON.parse(localStorage.getItem(feedStorageKey) || '[]'); } catch (_) {}
+      let idbFeed = [];
+      try {
+        const rawIdb = await cellIdbGet(feedStorageKey);
+        if (rawIdb) idbFeed = typeof rawIdb === 'string' ? JSON.parse(rawIdb) : rawIdb;
+      } catch (_) {}
+      if (!alive) return;
+      const cleaned = dedupeFeedItems([...(Array.isArray(savedFeed) ? savedFeed : []), ...(Array.isArray(idbFeed) ? idbFeed : [])]);
       setGratitudeFeed(cleaned);
-      if (Array.isArray(savedFeed) && cleaned.length !== savedFeed.length) {
+      if (cleaned.length > 0 && (!Array.isArray(savedFeed) || cleaned.length !== savedFeed.length)) {
         safeLocalSet(feedStorageKey, JSON.stringify(cleaned));
       }
-    } catch (_) {
-      setGratitudeFeed([]);
-    }
+    };
+    loadFeed();
+    return () => { alive = false; };
   }, [isUnassignedCell, feedStorageKey, syncTick]);
 
-  // ★ 외부 감사제목 수신: 목장 매핑 확정 후 1회 반영 + 감사피드/드래프트/Supabase 동시 저장
+  // ★ 외부 감사제목 수신: localStorage + 공유 IndexedDB 이중 큐 수신 + 감사피드·제출나눔·드래프트·Supabase 동시 저장
   useEffect(() => {
     if (!isCellMappingReady || !isShepherdListReady || isUnassignedCell) return;
+    let alive = true;
+    const drainIncomingThanks = async () => {
     try {
-      const rawShared = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
-      if (!Array.isArray(rawShared) || rawShared.length === 0) return;
+      let lsShared = [];
+      try { lsShared = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]'); } catch (_) {}
+      let idbShared = [];
+      try {
+        const rawIdb = await cellIdbGet('queue_cell_shared_thanks');
+        if (rawIdb) idbShared = typeof rawIdb === 'string' ? JSON.parse(rawIdb) : rawIdb;
+      } catch (_) {}
+      if (!alive) return;
+
+      const combinedMap = new Map();
+      [...(Array.isArray(lsShared) ? lsShared : []), ...(Array.isArray(idbShared) ? idbShared : [])].forEach((it, idx) => {
+        if (!it) return;
+        const k = String(it.id || `${it.date || safeDate}_${idx}`);
+        combinedMap.set(k, it);
+      });
+      const rawShared = Array.from(combinedMap.values());
+      if (rawShared.length === 0) return;
 
       const importedIdsKey = `cell_imported_thanks_ids_${scopeKey}`;
       const importedIds = new Set(JSON.parse(localStorage.getItem(importedIdsKey) || '[]'));
@@ -853,14 +915,16 @@ export default function Cell({
         const plain = decryptField(item.text || '').trim();
         if (!plain) return;
 
+        const itemDate = item.date || safeDate;
+        const itemWeekRange = getWeekRangeForDate(itemDate, 0).fullRange;
         if (!existingTextSet.has(plain)) {
           existingTextSet.add(plain);
           const feedObj = {
             id: `imp_${itemId}`,
             name: item.writer || userName,
             text: plain,
-            date: item.date || safeDate,
-            weekRange: currentWeek.fullRange,
+            date: itemDate,
+            weekRange: itemWeekRange,
             likes: 0,
             importedFrom: item.source || '외부 전송'
           };
@@ -870,16 +934,61 @@ export default function Cell({
         newDraftLines.push(plain);
       });
 
-      // 처리 완료 즉시 원본 큐 비우기 + ID 기록 → 창 나갔다 들어와도 절대 재복사 안 됨
+      // 처리 완료 즉시 양쪽 큐 비우기 + ID 기록 → 창 나갔다 들어와도 절대 재복사 안 됨
       safeLocalSet('cell_shared_thanks', '[]');
+      cellIdbSet('queue_cell_shared_thanks', '[]').catch(() => {});
       safeLocalSet(importedIdsKey, JSON.stringify(Array.from(importedIds).slice(-200)));
 
       if (newFeedItems.length > 0) {
         const mergedFeed = dedupeFeedItems([...newFeedItems, ...existingFeed]);
         safeLocalSet(feedStorageKey, JSON.stringify(mergedFeed));
         setGratitudeFeed(mergedFeed);
+
+        // 메인 화면 [제출된 나눔]에도 감사 기록 자동 병합 (목장 들어갔을 때 바로 보이도록)
+        const mergeThanksIntoSubs = (subsArr) => {
+          const list = [...safeGetArr(subsArr)];
+          newFeedItems.forEach((fi) => {
+            const idx = list.findIndex(
+              (s) =>
+                s &&
+                s.name === fi.name &&
+                (s.weekRange ? s.weekRange === fi.weekRange : s.date === fi.date) &&
+                (s.scopeKey || `cell::${s.shepherdName || ''}`) === scopeKey
+            );
+            if (idx >= 0) {
+              const prevT = decryptField(list[idx].thanksShare || '');
+              list[idx] = {
+                ...list[idx],
+                thanksShare: encryptField(dedupeLines([prevT, fi.text].filter(Boolean).join('\n')))
+              };
+            } else {
+              list.unshift({
+                id: Date.now() + Math.floor(Math.random() * 1000),
+                name: fi.name,
+                shepherdName: targetCellName,
+                scopeKey,
+                weekRange: fi.weekRange,
+                wordShare: encryptField(''),
+                thanksShare: encryptField(fi.text),
+                prayerReq: encryptField(''),
+                date: fi.date
+              });
+            }
+          });
+          return list;
+        };
+
+        try {
+          const lg = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+          safeLocalSet('global_cell_data', JSON.stringify({ ...lg, submissions: mergeThanksIntoSubs(lg.submissions) }));
+        } catch (_) {}
+        setCloudCellData((prev) => ({ ...prev, submissions: mergeThanksIntoSubs(prev.submissions) }));
+        if (handleUpdateCell) {
+          handleUpdateCell((prev) => ({ ...prev, submissions: mergeThanksIntoSubs(prev.submissions) }));
+        }
         upsertCloudCellData((base) => ({
           ...base,
+          submissions: mergeThanksIntoSubs(base.submissions).slice(0, 120),
           gratitudeFeed: dedupeFeedItems([...newFeedItems, ...safeGetArr(base.gratitudeFeed)]).slice(0, 80)
         }));
       }
@@ -898,6 +1007,9 @@ export default function Cell({
         });
       }
     } catch (_) {}
+    };
+    drainIncomingThanks();
+    return () => { alive = false; };
   }, [
     isCellMappingReady,
     isShepherdListReady,
@@ -909,6 +1021,8 @@ export default function Cell({
     safeDate,
     currentWeek.fullRange,
     syncTick,
+    targetCellName,
+    handleUpdateCell,
     mirrorOwnerShare,
     upsertCloudCellData,
     safeGetArr
@@ -955,15 +1069,21 @@ export default function Cell({
     const localPrayers = safeGetArr(localGlobal?.groupPrayers);
     const cloudPrayers = safeGetArr(cloudCellData?.groupPrayers);
     const prayerMap = new Map();
+    const seenPrayerSig = new Set();
     [...cloudPrayers, ...propPrayers, ...localPrayers].forEach((p) => {
       if (!p) return;
-      const pid = String(p.id || `${p.name}_${p.text}`);
+      const plainTxt = decryptField(p.text || '').trim();
+      const pDate = p.date || safeDate;
+      const sig = `${p.name || ''}::${pDate}::${plainTxt}`;
+      if (plainTxt && seenPrayerSig.has(sig)) return;
+      if (plainTxt) seenPrayerSig.add(sig);
+      const pid = String(p.id || sig);
       prayerMap.set(pid, {
         ...p,
         id: p.id || pid,
-        text: decryptField(p.text || ''),
-        date: p.date || safeDate,
-        weekRange: p.weekRange || currentWeek.fullRange,
+        text: plainTxt,
+        date: pDate,
+        weekRange: p.weekRange || getWeekRangeForDate(pDate, 0).fullRange,
         scopeKey: p.scopeKey || (p.shepherdName ? `cell::${p.shepherdName}` : '')
       });
     });
@@ -1584,7 +1704,17 @@ export default function Cell({
       if (dayRec.thanksText && !pulledThanks.includes(dayRec.thanksText)) {
         pulledThanks += (pulledThanks ? '\n' : '') + dayRec.thanksText;
       }
+      try {
+        const diaryPage = JSON.parse(localStorage.getItem(`thanks_book_page_${dStr}`) || 'null');
+        const diaryLines = (diaryPage?.thanksItems || []).map((x) => (x?.text || '').trim()).filter(Boolean).join('\n');
+        if (diaryLines && !pulledThanks.includes(diaryLines)) {
+          pulledThanks += (pulledThanks ? '\n' : '') + diaryLines;
+        }
+      } catch (_) {}
       if (!pulledPrayer && dayRec.prayerReq) pulledPrayer = dayRec.prayerReq;
+      if (!pulledPrayer && Array.isArray(dayRec.diaryPrayers) && dayRec.diaryPrayers.length > 0) {
+        pulledPrayer = dayRec.diaryPrayers.map((p) => (typeof p === 'string' ? p : p?.text || '')).filter(Boolean).join('\n');
+      }
     }
 
     handleDraftChange('wordShare', pulledWord || drafts.wordShare || '말씀을 통해 주님의 은혜를 구했습니다.');

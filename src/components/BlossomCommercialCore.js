@@ -1,54 +1,80 @@
 // src/components/BlossomCommercialCore.js
-// 블라썸토퍼 아틀리에 Pro v27 — 상용 결제 · 라이선스 · 워터마크 통합 엔진 (심플모드 & 5대 전문가 모드 공용)
+// Blossom Atelier v30 — 실기능 티어 권한 게이팅 · 라이선스 · 고객시안 워터마크 엔진
 import React, { createContext, useContext, useMemo, useState } from 'react';
-import { Check, Crown, KeyRound, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { Check, Crown, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
 import { safeStorage } from './BlossomStudioShell';
 
 export const LICENSE_STORAGE_KEY = 'blossom_atelier_commercial_license_v27';
 
+export const FEATURE_TIER_MAP = {
+  basic_draw: 'free',
+  preview_png: 'free',
+  basic_calc: 'free',
+  clean_export: 'pro_monthly',
+  dxf_svg_export: 'pro_monthly',
+  acrylic_vector: 'pro_monthly',
+  vector_pathfinder: 'pro_monthly',
+  auto_trace: 'pro_monthly',
+  reg_marks: 'pro_monthly',
+  business_quote: 'pro_monthly',
+  blog_studio: 'pro_monthly',
+  social_hd: 'pro_monthly',
+  custom_watermark: 'pro_monthly',
+  auto_nest_300: 'master_lifetime',
+  batch_30_kit: 'master_lifetime',
+  obj_3d_export: 'master_lifetime',
+  class_console: 'master_lifetime'
+};
+
+const TIER_RANK = { free: 0, pro_monthly: 1, master_lifetime: 2 };
+
 export const COMMERCIAL_PLANS = [
   {
     id: 'free',
-    name: 'Free 체험판',
+    name: 'Free 기본',
+    badge: 'FREE',
     priceLabel: '무료',
     watermarkRemoved: false,
     acrylicVectorExport: false,
     customBrandWatermark: false,
     features: [
-      '심플/전문가 모드 5대 공방 전체 설계',
-      '실측 치수 · 납선 · 배합비 자동 계산',
-      '내보내기 시 체험판 보호 워터마크 각인'
+      '심플/전문가 5대 공방 2D 설계 · 스마트펜',
+      'PNG 시안 미리보기 (체험판 워터마크 포함)',
+      '기본 치수·납선·배합비 자동 계산'
     ]
   },
   {
     id: 'pro_monthly',
     name: 'Pro 공방 플랜',
+    badge: 'PRO',
     priceLabel: '월 19,900원',
     watermarkRemoved: true,
     acrylicVectorExport: true,
     customBrandWatermark: true,
     features: [
-      'PNG · PDF · SVG · DXF 워터마크 완전 제거',
-      '아크릴 커팅용 일러스트(.svg) 레이어 분리 출력',
-      '공방 자체 고객시안 워터마크(@계정) 커스텀'
+      '워터마크 완전 제거 + @계정 고객시안 워터마크',
+      '실루엣 1:1 DXF/SVG · 3점 인쇄후커팅 마크 · 아크릴 레이어 분리',
+      '패스파인더(합치기/빼기/교차/오프셋) · 자동 도안인식',
+      '공방 경영 OS 출강견적 PDF · 네이버 블로그 SEO · 인스타 1080px PNG'
     ]
   },
   {
     id: 'master_lifetime',
     name: 'Atelier 마스터',
+    badge: 'MASTER',
     priceLabel: '연 179,000원',
     watermarkRemoved: true,
     acrylicVectorExport: true,
     customBrandWatermark: true,
     features: [
-      'Pro 전체 기능 + 상업 판매·출강 영구 라이선스',
-      '단체 30명 일괄 커팅 매트 & 8-up 케어카드 출력',
-      '공방 전용 마스터 키 오프라인 즉시 인증'
+      'Pro 전체 기능 포함',
+      '300×300 실루엣 자동 네스팅 매트 · 단체 30명 일괄 커팅/케어카드',
+      '3D 프린터용 OBJ 몰드 출력 · 원데이 PT & 영상 송출 콘솔'
     ]
   }
 ];
 
-const MASTER_LICENSE_KEYS = ['BLOSSOM-PRO-2026', 'BLOSSOM-MASTER-V27', 'ATELIER-ADMIN-KEY'];
+const MASTER_LICENSE_KEYS = ['BLOSSOM-PRO-2026', 'BLOSSOM-MASTER-V27', 'BLOSSOM-MASTER-V30', 'ATELIER-ADMIN-KEY'];
 
 const CommercialContext = createContext(null);
 
@@ -63,8 +89,28 @@ export function CommercialProvider({ children }) {
     })
   );
   const [billingModalOpen, setBillingModalOpen] = useState(false);
+  const [lockedPrompt, setLockedPrompt] = useState(null);
 
-  const isPro = license.planId !== 'free';
+  const planId = license?.planId || 'free';
+  const isPro = TIER_RANK[planId] >= 1;
+  const isMaster = TIER_RANK[planId] >= 2;
+
+  const hasFeature = (featureKey) => {
+    const reqTier = FEATURE_TIER_MAP[featureKey] || 'free';
+    return (TIER_RANK[planId] || 0) >= (TIER_RANK[reqTier] || 0);
+  };
+
+  const requireFeature = (featureKey, featureLabel = '') => {
+    if (hasFeature(featureKey)) return true;
+    const reqTier = FEATURE_TIER_MAP[featureKey] || 'pro_monthly';
+    setLockedPrompt({
+      featureKey,
+      featureLabel: featureLabel || featureKey,
+      requiredPlan: reqTier
+    });
+    setBillingModalOpen(true);
+    return false;
+  };
 
   const updateLicense = (patch) => {
     setLicense((prev) => {
@@ -74,12 +120,13 @@ export function CommercialProvider({ children }) {
     });
   };
 
-  const activatePlan = (planId, meta = {}) => {
+  const activatePlan = (nextPlanId, meta = {}) => {
     updateLicense({
-      planId,
-      activatedAt: new Date().toISOString(),
+      planId: nextPlanId,
+      activatedAt: nextPlanId === 'free' ? null : new Date().toISOString(),
       ...meta
     });
+    setLockedPrompt(null);
     setBillingModalOpen(false);
   };
 
@@ -93,14 +140,20 @@ export function CommercialProvider({ children }) {
   const value = useMemo(
     () => ({
       license,
+      planId,
       isPro,
+      isMaster,
+      hasFeature,
+      requireFeature,
+      lockedPrompt,
+      setLockedPrompt,
       billingModalOpen,
       setBillingModalOpen,
       activatePlan,
       activateByKey,
       updateLicense
     }),
-    [license, isPro, billingModalOpen]
+    [license, planId, isPro, isMaster, billingModalOpen, lockedPrompt]
   );
 
   return (
@@ -116,7 +169,13 @@ export function useCommercial() {
   if (!ctx) {
     return {
       license: { planId: 'free', brandTag: '@blossom_topper_', useBrandProofWatermark: false },
+      planId: 'free',
       isPro: false,
+      isMaster: false,
+      hasFeature: (k) => (FEATURE_TIER_MAP[k] || 'free') === 'free',
+      requireFeature: () => true,
+      lockedPrompt: null,
+      setLockedPrompt: () => {},
       billingModalOpen: false,
       setBillingModalOpen: () => {},
       activatePlan: () => {},
@@ -127,23 +186,45 @@ export function useCommercial() {
   return ctx;
 }
 
+export function PlanLockPill({ featureKey }) {
+  const { hasFeature } = useCommercial();
+  if (hasFeature(featureKey)) return null;
+  const req = FEATURE_TIER_MAP[featureKey] || 'pro_monthly';
+  const isM = req === 'master_lifetime';
+  return (
+    <span
+      className={`ml-1 px-1 py-[1px] rounded text-[8.5px] font-black tracking-tight inline-flex items-center gap-0.5 shrink-0 ${
+        isM ? 'bg-violet-600 text-white' : 'bg-amber-500 text-white'
+      }`}
+    >
+      <Lock className="w-2.5 h-2.5" />
+      {isM ? 'M' : 'PRO'}
+    </span>
+  );
+}
+
 export function CommercialPlanBadge({ isDark = false }) {
-  const { isPro, license, setBillingModalOpen } = useCommercial();
+  const { planId, isPro, isMaster, setBillingModalOpen, setLockedPrompt } = useCommercial();
   return (
     <button
       type="button"
-      onClick={() => setBillingModalOpen(true)}
-      title="상용 라이선스 · 결제 및 워터마크 설정"
+      onClick={() => {
+        setLockedPrompt(null);
+        setBillingModalOpen(true);
+      }}
+      title="플랜 전환 · 기능 권한 · 워터마크 설정"
       className={`h-[28px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-        isPro
+        isMaster
+          ? 'bg-violet-600/15 border-violet-500/40 text-violet-700 dark:text-violet-300'
+          : isPro
           ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
           : isDark
           ? 'bg-white/[0.06] border-white/15 text-stone-200 hover:bg-white/10'
           : 'bg-[#FAF6EE] border-[#E2D6C5] text-[#6B4E2E] hover:bg-[#F3EBD8]'
       }`}
     >
-      <Crown className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-      <span>{isPro ? (license.planId === 'master_lifetime' ? 'MASTER' : 'PRO') : 'FREE · 결제'}</span>
+      <Crown className={`w-3.5 h-3.5 shrink-0 ${isMaster ? 'text-violet-500' : 'text-amber-500'}`} />
+      <span>{planId === 'master_lifetime' ? 'MASTER' : planId === 'pro_monthly' ? 'PRO' : 'FREE'}</span>
     </button>
   );
 }
@@ -157,9 +238,9 @@ export function applyCommercialWatermarkToCanvas(ctx, width, height, commercialS
   if (isPro && !showProof) return;
 
   ctx.save();
-  const text = isPro ? `${brandTag} · DESIGN PROOF` : 'BLOSSOM ATELIER · FREE PREVIEW';
+  const text = isPro ? `${brandTag} · PROOF` : 'BLOSSOM FREE PREVIEW';
   const fontSize = Math.max(14, Math.round(Math.min(width, height) * 0.03));
-  ctx.font = `700 ${fontSize}px "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  ctx.font = `700 ${fontSize}px "Pretendard", "Apple SD Gothic Neo", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
@@ -179,13 +260,13 @@ export function applyCommercialWatermarkToCanvas(ctx, width, height, commercialS
 
   if (!isPro) {
     ctx.save();
-    ctx.fillStyle = 'rgba(24, 24, 27, 0.80)';
-    ctx.fillRect(0, height - 28, width, 28);
+    ctx.fillStyle = 'rgba(24, 24, 27, 0.82)';
+    ctx.fillRect(0, height - 26, width, 26);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 11.5px "Pretendard", sans-serif';
+    ctx.font = '700 11px "Pretendard", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('BLOSSOM ATELIER FREE — Pro 플랜 전환 시 워터마크 제거 및 상업용 실측 원고 활성화', width / 2, height - 14);
+    ctx.fillText('FREE 체험판 출력 — PRO 전환 시 워터마크 제거 및 1:1 DXF/SVG 개방', width / 2, height - 13);
     ctx.restore();
   }
 }
@@ -196,8 +277,8 @@ export function buildSvgWatermarkGroup(widthMm, heightMm, commercialState) {
   if (isPro && !showProof) return '';
   const label = isPro
     ? `${commercialState?.license?.brandTag || '@blossom_topper_'} PROOF`
-    : 'BLOSSOM ATELIER FREE WATERMARK';
-  const fs = Math.max(5, Math.min(widthMm || 150, heightMm || 150) * 0.062);
+    : 'BLOSSOM FREE WATERMARK';
+  const fs = Math.max(5, Math.min(widthMm || 150, heightMm || 150) * 0.06);
   const cx = ((widthMm || 150) / 2).toFixed(2);
   const cy = ((heightMm || 150) / 2).toFixed(2);
   return `\n  <g id="COMMERCIAL_WATERMARK" opacity="${isPro ? '0.14' : '0.24'}">\n    <text x="${cx}" y="${cy}" transform="rotate(-28 ${cx} ${cy})" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="${fs.toFixed(2)}" fill="#B91C1C">${label}</text>\n  </g>`;
@@ -208,25 +289,20 @@ export function buildPrintWatermarkHtml(commercialState) {
   const showProof = Boolean(commercialState?.license?.useBrandProofWatermark);
   if (isPro && !showProof) return '';
   const label = isPro
-    ? `${commercialState?.license?.brandTag || '@blossom_topper_'} · SAMPLE PROOF`
-    : 'BLOSSOM ATELIER · FREE PREVIEW';
+    ? `${commercialState?.license?.brandTag || '@blossom_topper_'} · SAMPLE`
+    : 'BLOSSOM FREE PREVIEW';
   return `<div style="position:fixed;inset:0;pointer-events:none;z-index:999;display:flex;align-items:center;justify-content:center;overflow:hidden;"><div style="transform:rotate(-28deg);font-size:32px;font-weight:900;letter-spacing:0.12em;color:${isPro ? 'rgba(60,50,45,0.09)' : 'rgba(185,28,28,0.16)'};white-space:nowrap;">${label}</div></div>`;
 }
 
 function CommercialBillingModal() {
-  const { license, isPro, setBillingModalOpen, activatePlan, activateByKey, updateLicense } = useCommercial();
-  const [selectedPlan, setSelectedPlan] = useState('pro_monthly');
-  const [payMethod, setPayMethod] = useState('toss');
+  const { license, planId, isPro, lockedPrompt, setLockedPrompt, setBillingModalOpen, activatePlan, activateByKey, updateLicense } = useCommercial();
+  const [selectedPlan, setSelectedPlan] = useState(lockedPrompt?.requiredPlan || (planId === 'free' ? 'pro_monthly' : planId));
   const [keyInput, setKeyInput] = useState('');
   const [keyError, setKeyError] = useState('');
 
-  const handleCheckout = () => {
-    activatePlan(selectedPlan, { payMethod });
-  };
-
   const handleKeySubmit = () => {
     if (!activateByKey(keyInput)) {
-      setKeyError('유효하지 않은 라이선스 키입니다. (테스트 키: BLOSSOM-PRO-2026)');
+      setKeyError('키가 일치하지 않습니다. (마스터 키: BLOSSOM-PRO-2026)');
       return;
     }
     setKeyError('');
@@ -234,47 +310,68 @@ function CommercialBillingModal() {
 
   return (
     <div
-      className="fixed inset-0 z-[960] bg-black/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-      onClick={() => setBillingModalOpen(false)}
+      className="fixed inset-0 z-[700] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3"
+      onClick={() => { setLockedPrompt(null); setBillingModalOpen(false); }}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-white dark:bg-[#1B1917] text-[#1C2120] dark:text-[#F4EFEA] border border-stone-200 dark:border-white/10 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[540px] max-h-[88dvh] overflow-y-auto rounded-2xl bg-white dark:bg-[#1C1A18] text-[#1C2120] dark:text-[#F4EFEA] border border-[#E5DDD4] dark:border-white/10 shadow-2xl"
       >
-        <div className="px-5 py-4 border-b border-stone-200 dark:border-white/10 flex items-center justify-between">
+        <div className="sticky top-0 z-10 px-4 py-3 border-b border-[#EAE3DA] dark:border-white/10 bg-white/95 dark:bg-[#1C1A18]/95 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Crown className="w-5 h-5 text-amber-500" />
-            <h3 className="text-[15px] font-extrabold">블라썸 아틀리에 상용 결제 · 워터마크 관리</h3>
+            <Crown className="w-4 h-4 text-amber-500" />
+            <span className="text-[14px] font-black">플랜 · 기능 권한 관리</span>
           </div>
-          <button type="button" onClick={() => setBillingModalOpen(false)} className="p-1.5 rounded-lg hover:bg-black/5 cursor-pointer">
+          <button
+            type="button"
+            onClick={() => { setLockedPrompt(null); setBillingModalOpen(false); }}
+            className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {COMMERCIAL_PLANS.map((p) => {
-              const active = license.planId === p.id;
-              const picked = selectedPlan === p.id;
+        <div className="p-4 space-y-3.5">
+          {lockedPrompt && (
+            <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-500/40 flex items-center gap-2 text-[12px] font-bold text-amber-800 dark:text-amber-300">
+              <Lock className="w-4 h-4 shrink-0" />
+              <span>
+                [{lockedPrompt.featureLabel}] 기능은 {lockedPrompt.requiredPlan === 'master_lifetime' ? 'Atelier 마스터' : 'Pro 공방'} 플랜에서 활성화됩니다.
+              </span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-2">
+            {COMMERCIAL_PLANS.map((pl) => {
+              const current = planId === pl.id;
+              const picked = selectedPlan === pl.id;
               return (
                 <button
-                  key={p.id}
+                  key={pl.id}
                   type="button"
-                  onClick={() => setSelectedPlan(p.id)}
-                  className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
-                    picked ? 'border-amber-500 bg-amber-50/70 dark:bg-amber-500/10' : 'border-stone-200 dark:border-white/10'
+                  onClick={() => setSelectedPlan(pl.id)}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    picked
+                      ? pl.id === 'master_lifetime'
+                        ? 'border-violet-500 bg-violet-500/[0.07] ring-1 ring-violet-500/40'
+                        : 'border-amber-500 bg-amber-500/[0.07] ring-1 ring-amber-500/40'
+                      : 'border-[#E5DDD4] dark:border-white/10 hover:bg-black/[0.02] dark:hover:bg-white/[0.03]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="text-[12.5px] font-extrabold">{p.name}</span>
-                    {active && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-600 text-white font-bold">사용중</span>}
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[13px] font-black">{pl.name}</span>
+                      <span className="text-[11px] font-mono font-bold opacity-70">{pl.priceLabel}</span>
+                    </div>
+                    {current && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold">적용중</span>
+                    )}
                   </div>
-                  <div className="text-[15px] font-black mt-1">{p.priceLabel}</div>
-                  <ul className="mt-2.5 space-y-1 text-[11px] opacity-80">
-                    {p.features.map((f) => (
-                      <li key={f} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                        <span>{f}</span>
+                  <ul className="space-y-0.5">
+                    {pl.features.map((ft) => (
+                      <li key={ft} className="text-[11px] opacity-85 flex items-start gap-1.5">
+                        <Check className="w-3 h-3 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>{ft}</span>
                       </li>
                     ))}
                   </ul>
@@ -283,84 +380,69 @@ function CommercialBillingModal() {
             })}
           </div>
 
-          <div className="rounded-xl border border-stone-200 dark:border-white/10 p-3.5 space-y-2.5">
-            <div className="text-[12px] font-extrabold flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-teal-600" /> 공방 자체 고객 시안 워터마크 (Pro 전용)
+          <button
+            type="button"
+            onClick={() => activatePlan(selectedPlan)}
+            className="w-full h-10 rounded-xl bg-[#1C2120] dark:bg-amber-500 text-white dark:text-[#141210] text-[12.5px] font-black cursor-pointer"
+          >
+            {selectedPlan === 'free'
+              ? 'Free 기본 모드로 전환 (잠금 체험)'
+              : selectedPlan === 'pro_monthly'
+              ? 'Pro 공방 플랜 즉시 적용'
+              : 'Atelier 마스터 전체 기능 즉시 적용'}
+          </button>
+
+          <div className="p-3 rounded-xl border border-[#E5DDD4] dark:border-white/10 space-y-2">
+            <div className="flex items-center justify-between text-[11.5px] font-extrabold">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-teal-600" />
+                공방 고객시안 워터마크
+              </span>
+              {!isPro && <span className="text-[10px] text-amber-600 font-bold">PRO 전용</span>}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2">
               <input
                 type="text"
-                value={license.brandTag || ''}
+                value={license.brandTag || '@blossom_topper_'}
                 onChange={(e) => updateLicense({ brandTag: e.target.value })}
+                disabled={!isPro}
                 placeholder="@blossom_topper_"
-                className="flex-1 min-w-[160px] h-8 px-2.5 rounded-lg border border-stone-300 dark:border-white/15 bg-transparent text-[12px]"
+                className="flex-1 h-8 px-2.5 rounded-lg border border-[#DED5C8] dark:border-white/15 bg-transparent text-[12px] font-mono outline-none disabled:opacity-50"
               />
-              <label className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold cursor-pointer">
+              <label className="flex items-center gap-1.5 text-[11.5px] font-bold cursor-pointer shrink-0">
                 <input
                   type="checkbox"
-                  disabled={!isPro}
                   checked={Boolean(license.useBrandProofWatermark)}
+                  disabled={!isPro}
                   onChange={(e) => updateLicense({ useBrandProofWatermark: e.target.checked })}
+                  className="w-4 h-4 accent-[#0F766E]"
                 />
-                <span>시안 전송용 공방 워터마크 각인</span>
+                <span>시안 각인</span>
               </label>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div className="flex items-center gap-1.5">
-              {[
-                { id: 'toss', label: '토스페이' },
-                { id: 'kakao', label: '카카오페이' },
-                { id: 'card', label: '신용/체크카드' }
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setPayMethod(m.id)}
-                  className={`h-8 px-3 rounded-lg border text-[11.5px] font-bold cursor-pointer ${
-                    payMethod === m.id ? 'bg-stone-900 text-white border-stone-900 dark:bg-amber-600 dark:border-amber-600' : 'border-stone-300 dark:border-white/15'
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+          <div className="p-3 rounded-xl bg-black/[0.03] dark:bg-white/[0.04] space-y-1.5">
+            <div className="text-[11px] font-bold opacity-75 flex items-center gap-1">
+              <KeyRound className="w-3.5 h-3.5" /> 오프라인 마스터 키 인증 (BLOSSOM-PRO-2026)
             </div>
-            <button
-              type="button"
-              onClick={handleCheckout}
-              className="h-9 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[12.5px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Sparkles className="w-4 h-4" /> 선택한 플랜 즉시 적용
-            </button>
-          </div>
-
-          <div className="border-t border-stone-200 dark:border-white/10 pt-3 flex flex-wrap items-center gap-2">
-            <KeyRound className="w-4 h-4 opacity-60" />
-            <input
-              type="text"
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              placeholder="마스터 키 입력 (예: BLOSSOM-PRO-2026)"
-              className="flex-1 min-w-[180px] h-8 px-2.5 rounded-lg border border-stone-300 dark:border-white/15 bg-transparent text-[12px]"
-            />
-            <button
-              type="button"
-              onClick={handleKeySubmit}
-              className="h-8 px-3 rounded-lg bg-stone-800 text-white text-[11.5px] font-bold cursor-pointer"
-            >
-              키 인증
-            </button>
-            {isPro && (
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                value={keyInput}
+                onChange={(e) => { setKeyInput(e.target.value); setKeyError(''); }}
+                placeholder="BLOSSOM-PRO-2026"
+                className="flex-1 h-8 px-2.5 rounded-lg border border-[#DED5C8] dark:border-white/15 bg-white dark:bg-[#141210] text-[12px] font-mono uppercase outline-none"
+              />
               <button
                 type="button"
-                onClick={() => activatePlan('free')}
-                className="h-8 px-2.5 rounded-lg border border-stone-300 dark:border-white/20 text-[11px] font-semibold cursor-pointer"
+                onClick={handleKeySubmit}
+                className="h-8 px-3 rounded-lg bg-[#0F766E] text-white text-[11.5px] font-extrabold cursor-pointer shrink-0"
               >
-                Free 복귀
+                인증
               </button>
-            )}
-            {keyError && <p className="w-full text-[11px] text-rose-600 font-semibold">{keyError}</p>}
+            </div>
+            {keyError && <div className="text-[11px] text-rose-600 font-bold">{keyError}</div>}
           </div>
         </div>
       </div>

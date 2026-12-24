@@ -61,12 +61,22 @@ import {
 } from './BlossomProCreativeEngine';
 import {
   useCommercial,
+  PlanLockPill,
   applyCommercialWatermarkToCanvas,
   buildSvgWatermarkGroup,
   buildPrintWatermarkHtml
 } from './BlossomCommercialCore';
-import { triggerFileDownload } from './BlossomStudioShell';
+import { triggerFileDownload, safeStorage } from './BlossomStudioShell';
 import { offsetPolygonNodes } from './BlossomThreeCore';
+import {
+  OneEuroStabilizer,
+  fitStrokeToBezierNodes,
+  sampleBezierNodesToPolygon,
+  computeBooleanPolygons,
+  computePolygonOffset
+} from './BlossomPrecisionVectorKernel';
+
+const SIMPLE_DOCS_STORAGE_KEY = 'blossom_simple_craft_docs_v30';
 
 function uid(prefix = 'v') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -652,6 +662,32 @@ export default function BlossomSimpleStudio({
   const imgCacheRef = useRef({});
   const [imgTick, setImgTick] = useState(0);
   const dragRef = useRef(null);
+  const stabilizerRef = useRef(null);
+  const pinchRef = useRef(null);
+  const craftDocsRef = useRef(safeStorage.load(SIMPLE_DOCS_STORAGE_KEY, {}));
+
+  useEffect(() => {
+    const saved = craftDocsRef.current?.['glass'];
+    if (saved && Array.isArray(saved.items)) {
+      setItems(saved.items);
+      if (saved.title) setTitle(saved.title);
+      if (saved.paperId) setPaperId(saved.paperId);
+      if (saved.paperW) setPaperW(saved.paperW);
+      if (saved.paperH) setPaperH(saved.paperH);
+      if (saved.plateShape) setPlateShape(saved.plateShape);
+    }
+  }, []);
+
+  useEffect(() => {
+    craftDocsRef.current = {
+      ...craftDocsRef.current,
+      [craftKey]: {
+        title, paperId, paperW, paperH, plateShape, zoom, pan,
+        items: items.slice(0, 220), history: [], future: []
+      }
+    };
+    safeStorage.save(SIMPLE_DOCS_STORAGE_KEY, craftDocsRef.current);
+  }, [craftKey, title, paperId, paperW, paperH, plateShape, zoom, pan, items]);
 
   const notify = useCallback((msg) => {
     if (typeof onNotify === 'function') onNotify(msg);
@@ -729,14 +765,42 @@ export default function BlossomSimpleStudio({
     notify(`용지 규격 → ${found.label} (${found.w}×${found.h}mm)`);
   };
 
-  // 공방 전환 시 해당 공방의 대표 팔레트·선 스타일 자동 연동 (백지 유지!)
+  // 5대 공방별 완전 독립 도안 페이지 전환
   const handleSelectCraft = (key) => {
+    if (key === craftKey) return;
     const found = CRAFTS.find((c) => c.key === key);
     if (!found) return;
+
+    craftDocsRef.current[craftKey] = {
+      title, paperId, paperW, paperH, plateShape, zoom, pan, items, history, future, underlayImg
+    };
+    safeStorage.save(SIMPLE_DOCS_STORAGE_KEY, craftDocsRef.current);
+
+    const nextDoc = craftDocsRef.current[key] || {
+      title: `새 ${found.label} 도안`,
+      paperId: 'a4_p', paperW: 210, paperH: 297, plateShape: 'blank',
+      zoom: 1, pan: { x: 0, y: 0 }, items: [], history: [], future: [], underlayImg: null
+    };
+
     setCraftKey(key);
+    setTitle(nextDoc.title || `새 ${found.label} 도안`);
+    setPaperId(nextDoc.paperId || 'a4_p');
+    setPaperW(nextDoc.paperW || 210);
+    setPaperH(nextDoc.paperH || 297);
+    setPlateShape(nextDoc.plateShape || 'blank');
+    setZoom(nextDoc.zoom || 1);
+    setPan(nextDoc.pan || { x: 0, y: 0 });
+    setItems(Array.isArray(nextDoc.items) ? nextDoc.items : []);
+    setHistory(Array.isArray(nextDoc.history) ? nextDoc.history : []);
+    setFuture(Array.isArray(nextDoc.future) ? nextDoc.future : []);
+    setUnderlayImg(nextDoc.underlayImg || null);
+    setSelectedIds([]);
+    setLiveStroke(null);
+    setBezierDraft(null);
+    setCustomHolePos(null);
     setFillColor(found.defaultFill);
     setStrokeColor(found.defaultStroke);
-    notify(`[${found.label}] 전용 스튜디오 모드로 전환되었습니다.`);
+    notify(`[${found.label}] 독립 도안 (${(nextDoc.items || []).length}개 요소)`);
   };
 
   // 스티커 이미지 캐시
@@ -927,83 +991,131 @@ export default function BlossomSimpleStudio({
     setTool('select');
   };
 
-  // 일러스트레이터: 오프셋 패스 생성 (+/- mm)
+  // 일러스트레이터: 정밀 법선 오프셋 패스 생성 (+/- mm)
   const handleRunOffsetPath = (deltaMm = offsetValMm) => {
+    if (!commercial.requireFeature('vector_pathfinder', '정밀 오프셋 패스')) return;
     if (!primarySel) return notify('오프셋을 적용할 도형이나 글자를 먼저 선택하세요.');
-    const b = getItemBounds(primarySel);
-    const sx = Math.max(0.25, (b.w + deltaMm * 2) / Math.max(4, b.w));
-    const sy = Math.max(0.25, (b.h + deltaMm * 2) / Math.max(4, b.h));
-    let offItem = null;
-    if (primarySel.kind === 'path' && primarySel.nodes?.length >= 3) {
-      const offsetNodes = offsetPolygonNodes(primarySel.nodes, deltaMm, primarySel.closed !== false);
-      offItem = {
-        ...primarySel,
-        nodes: offsetNodes,
-        id: uid('off'),
-        name: `${primarySel.name} 법선오프셋(${deltaMm > 0 ? '+' : ''}${deltaMm}mm)`,
-        fill: deltaMm > 0 ? (craftKey === 'topper' ? topperBaseColor : 'none') : 'none',
-        stroke: deltaMm > 0 ? '#DC2626' : '#0F766E',
-        strokeWidth: 1.0,
-        strokeDash: deltaMm < 0 ? 'dashed' : 'solid'
-      };
-      void sx; void sy;
-    } else {
-      const rx = (b.w + deltaMm * 2) / 2;
-      const ry = (b.h + deltaMm * 2) / 2;
-      const cx = b.x + b.w / 2;
-      const cy = b.y + b.h / 2;
-      offItem = {
-        id: uid('off'),
-        kind: 'path',
-        name: `${primarySel.name} 오프셋`,
-        closed: true,
-        nodes: [
-          { x: cx - rx, y: cy - ry },
-          { x: cx + rx, y: cy - ry },
-          { x: cx + rx, y: cy + ry },
-          { x: cx - rx, y: cy + ry }
-        ],
-        fill: deltaMm > 0 && craftKey === 'topper' ? topperBaseColor : 'none',
-        stroke: '#DC2626',
-        strokeWidth: 1.0,
-        strokeDash: 'solid',
-        rotate: 0
-      };
+
+    const itemToPolys = (it) => {
+      if (it.kind === 'path' && it.nodes?.length >= 3) {
+        const sampled = sampleBezierNodesToPolygon(
+          it.nodes.map((n) => ({
+            x: n.x, y: n.y,
+            inX: n.cpIn?.x ?? n.x, inY: n.cpIn?.y ?? n.y,
+            outX: n.cpOut?.x ?? n.x, outY: n.cpOut?.y ?? n.y
+          })),
+          it.closed !== false,
+          8
+        );
+        return sampled.length >= 3 ? [sampled] : [];
+      }
+      if (it.kind === 'compound' && it.subPaths?.length) {
+        return it.subPaths.map((sp) => sp.nodes || []).filter((n) => n.length >= 3);
+      }
+      const b = getItemBounds(it);
+      return [[
+        { x: b.x, y: b.y }, { x: b.x + b.w, y: b.y },
+        { x: b.x + b.w, y: b.y + b.h }, { x: b.x, y: b.y + b.h }
+      ]];
+    };
+
+    const srcPolys = itemToPolys(primarySel);
+    const outLoops = computePolygonOffset(srcPolys, deltaMm);
+    const fallbackNodes = primarySel.kind === 'path' && primarySel.nodes?.length >= 3
+      ? offsetPolygonNodes(primarySel.nodes, deltaMm, primarySel.closed !== false)
+      : null;
+
+    const resultNodes = outLoops[0] || fallbackNodes;
+    if (!resultNodes || resultNodes.length < 3) {
+      return notify('내부 오프셋 폭이 도형보다 커서 생성할 수 없습니다.');
     }
+
+    const offItem = {
+      id: uid('off'),
+      kind: 'path',
+      name: `${primarySel.name} 오프셋(${deltaMm > 0 ? '+' : ''}${deltaMm}mm)`,
+      closed: true,
+      nodes: resultNodes,
+      fill: deltaMm > 0 && craftKey === 'topper' ? topperBaseColor : 'none',
+      stroke: deltaMm > 0 ? '#DC2626' : '#0F766E',
+      strokeWidth: 1.0,
+      strokeDash: deltaMm < 0 ? 'dashed' : 'solid',
+      rotate: 0
+    };
     const idx = items.findIndex((it) => it.id === primarySel.id);
     const next = [...items];
     next.splice(Math.max(0, deltaMm > 0 ? idx : idx + 1), 0, offItem);
     commitItems(next);
     setSelectedIds([offItem.id]);
-    notify(`${deltaMm > 0 ? `+${deltaMm}` : deltaMm}mm 오프셋 패스 생성 완료`);
+    notify(`${deltaMm > 0 ? `+${deltaMm}` : deltaMm}mm 정밀 오프셋 생성`);
   };
 
-  // 일러스트레이터: 패스파인더 (복합 합치기 Unite / 구멍 뚫기 Subtract Even-Odd!)
+  // 일러스트레이터: 진짜 패스파인더 Boolean (합치기 / 앞면빼기 / 교차)
   const handlePathfinder = (mode) => {
+    if (!commercial.requireFeature('vector_pathfinder', '패스파인더 Boolean 연산')) return;
     const picked = items.filter((it) => selectedIds.includes(it.id) && (it.kind === 'path' || it.kind === 'compound'));
-    if (picked.length < 2) return notify('2개 이상의 벡터 도형을 Shift+클릭 또는 드래그로 선택하세요.');
-    const subPaths = [];
-    picked.forEach((it) => {
-      if (it.kind === 'path') subPaths.push({ nodes: it.nodes, closed: it.closed !== false });
-      else (it.subPaths || []).forEach((sp) => subPaths.push(sp));
-    });
-    const base = picked[0];
-    const combined = {
-      id: uid('cmp'),
-      kind: 'compound',
-      name: mode === 'subtract' ? '구멍뚫기 복합도형' : '합친 복합도형',
-      fillRule: mode === 'subtract' ? 'evenodd' : 'nonzero',
-      subPaths,
-      fill: base.fill || fillColor,
-      stroke: base.stroke || strokeColor,
-      strokeWidth: base.strokeWidth || strokeMm,
-      strokeDash: base.strokeDash || 'solid',
-      rotate: 0
+    if (picked.length < 2) return notify('2개 이상의 벡터 도형을 선택하세요.');
+
+    const toPolys = (it) => {
+      if (it.kind === 'path' && it.nodes?.length >= 3) {
+        const s = sampleBezierNodesToPolygon(
+          it.nodes.map((n) => ({
+            x: n.x, y: n.y,
+            inX: n.cpIn?.x ?? n.x, inY: n.cpIn?.y ?? n.y,
+            outX: n.cpOut?.x ?? n.x, outY: n.cpOut?.y ?? n.y
+          })),
+          true,
+          8
+        );
+        return s.length >= 3 ? [s] : [];
+      }
+      if (it.kind === 'compound') return (it.subPaths || []).map((sp) => sp.nodes || []).filter((n) => n.length >= 3);
+      return [];
     };
+
+    const base = picked[0];
+    let loops = [];
+    if (mode === 'unite') {
+      loops = computeBooleanPolygons(picked.flatMap(toPolys), [], 'union', 0);
+    } else if (mode === 'subtract') {
+      loops = computeBooleanPolygons(toPolys(picked[0]), picked.slice(1).flatMap(toPolys), 'subtract', 0);
+    } else if (mode === 'intersect') {
+      loops = computeBooleanPolygons(toPolys(picked[0]), picked.slice(1).flatMap(toPolys), 'intersect', 0);
+    }
+
+    if (!loops.length) return notify('겹치는 영역이 없어 연산 결과가 비어 있습니다.');
+
+    const resultItem =
+      loops.length === 1
+        ? {
+            id: uid('bool'),
+            kind: 'path',
+            name: mode === 'subtract' ? '빼기 도형' : mode === 'intersect' ? '교차 도형' : '용접 합친 도형',
+            closed: true,
+            nodes: loops[0],
+            fill: base.fill || fillColor,
+            stroke: base.stroke || strokeColor,
+            strokeWidth: base.strokeWidth || strokeMm,
+            strokeDash: base.strokeDash || 'solid',
+            rotate: 0
+          }
+        : {
+            id: uid('cmp'),
+            kind: 'compound',
+            name: mode === 'subtract' ? '구멍뚫기 복합패스' : '복합 합친 도형',
+            fillRule: 'evenodd',
+            subPaths: loops.map((lp) => ({ nodes: lp, closed: true })),
+            fill: base.fill || fillColor,
+            stroke: base.stroke || strokeColor,
+            strokeWidth: base.strokeWidth || strokeMm,
+            strokeDash: base.strokeDash || 'solid',
+            rotate: 0
+          };
+
     const selSet = new Set(picked.map((p) => p.id));
-    commitItems([...items.filter((it) => !selSet.has(it.id)), combined]);
-    setSelectedIds([combined.id]);
-    notify(mode === 'subtract' ? '패스파인더: 구멍 뚫기(빼기) 완료!' : '패스파인더: 복합 합치기 완료!');
+    commitItems([...items.filter((it) => !selSet.has(it.id)), resultItem]);
+    setSelectedIds([resultItem.id]);
+    notify(mode === 'subtract' ? '앞면 빼기 완료' : mode === 'intersect' ? '교차 추출 완료' : '단일 외곽선 합치기 완료');
   };
 
   // 일러스트레이터: 6방향 정렬 (단일=아트보드 기준 / 다중=선택 영역 기준!)
@@ -2146,6 +2258,7 @@ export default function BlossomSimpleStudio({
 
     // 리얼 손떨림 보정 브러시 (B)
     if (tool === 'pen') {
+      stabilizerRef.current = new OneEuroStabilizer(stabilizerPct);
       setLiveStroke({
         color: strokeColor,
         width: craftKey === 'glass' ? glassLeadMm * 0.55 : strokeMm,
@@ -2209,9 +2322,11 @@ export default function BlossomSimpleStudio({
 
     if (liveStroke) {
       const prev = liveStroke.points[liveStroke.points.length - 1];
-      const st = stabilizeStrokePoint(prev, { x: mmPt.x, y: mmPt.y, t: Date.now() }, stabilizerPct);
-      if (Math.hypot(st.x - prev.x, st.y - prev.y) >= 0.8) {
-        setLiveStroke((p) => (p ? { ...p, points: [...p.points, st] } : null));
+      const filt = stabilizerRef.current
+        ? stabilizerRef.current.filter(mmPt.x, mmPt.y, Date.now())
+        : stabilizeStrokePoint(prev, { x: mmPt.x, y: mmPt.y, t: Date.now() }, stabilizerPct);
+      if (Math.hypot(filt.x - prev.x, filt.y - prev.y) >= 0.7) {
+        setLiveStroke((p) => (p ? { ...p, points: [...p.points, filt] } : null));
       }
       return;
     }
@@ -2328,16 +2443,39 @@ export default function BlossomSimpleStudio({
           }
         }
         if (!primaryAdded) {
-          primaryAdded = {
-            id: uid('st'),
-            kind: 'stroke',
-            name: '브러시 선',
-            points: smoothPts,
-            stroke: liveStroke.color,
-            strokeWidth: liveStroke.width,
-            strokeDash,
-            rotate: 0
-          };
+          const isClosedStroke =
+            smoothPts.length >= 6 &&
+            Math.hypot(smoothPts[0].x - smoothPts[smoothPts.length - 1].x, smoothPts[0].y - smoothPts[smoothPts.length - 1].y) < 7;
+          const bzNodes = fitStrokeToBezierNodes(smoothPts, stabilizerPct, isClosedStroke);
+          if (bzNodes.length >= 2) {
+            primaryAdded = {
+              id: uid('bzs'),
+              kind: 'path',
+              name: isClosedStroke ? '스마트 닫힌곡선' : '스마트 베지어선',
+              closed: isClosedStroke,
+              nodes: bzNodes.map((bn) => ({
+                x: bn.x, y: bn.y,
+                cpIn: bn.smooth ? { x: bn.inX, y: bn.inY } : undefined,
+                cpOut: bn.smooth ? { x: bn.outX, y: bn.outY } : undefined
+              })),
+              fill: isClosedStroke ? fillColor : 'none',
+              stroke: liveStroke.color,
+              strokeWidth: liveStroke.width,
+              strokeDash,
+              rotate: 0
+            };
+          } else {
+            primaryAdded = {
+              id: uid('st'),
+              kind: 'stroke',
+              name: '브러시 선',
+              points: smoothPts,
+              stroke: liveStroke.color,
+              strokeWidth: liveStroke.width,
+              strokeDash,
+              rotate: 0
+            };
+          }
         }
         addedList.push(primaryAdded);
 
@@ -2396,6 +2534,7 @@ export default function BlossomSimpleStudio({
   };
 
   const handleSaveAcrylicIllustratorSvg = () => {
+    if (!commercial.requireFeature('acrylic_vector', '아크릴 커팅 일러스트 SVG')) return;
     const outerD = plateGuide ? plateGuide.d : `M 10 10 L ${paperW - 10} 10 L ${paperW - 10} ${paperH - 10} L 10 ${paperH - 10} Z`;
     const partsXml = [];
     const leadsXml = [];
@@ -2440,6 +2579,7 @@ ${holeXml}  </g>${wmXml}
   };
 
   const handleSaveSvg = () => {
+    if (!commercial.requireFeature('dxf_svg_export', '1:1 실측 SVG 내보내기')) return;
     const body = [];
     if (plateGuide) body.push(`  <path id="plate_guide" d="${plateGuide.d}" fill="none" stroke="${craftMeta.accent}" stroke-width="0.6" stroke-dasharray="3 2" />`);
     if (activeHolePos) {
@@ -2467,6 +2607,7 @@ ${holeXml}  </g>${wmXml}
   };
 
   const handleSaveDxf = () => {
+    if (!commercial.requireFeature('dxf_svg_export', '실루엣 DXF 내보내기')) return;
     const dxf = buildSimpleDxf(items, paperW, paperH, plateGuide, activeHolePos, craftKey === 'shrinkles' ? shrinkPunchMm : 4);
     triggerFileDownload(dxf, `${title.replace(/\s+/g, '_')}_SilhouetteBasic.dxf`, 'application/dxf');
     setExportOpen(false);
@@ -2782,11 +2923,47 @@ ${holeXml}  </g>${wmXml}
       </div>
 
       {/* 3단: 중앙 풀블리드 실측 mm 캔버스 + 일러스트레이터 플로팅 선택 바 & 레이어 서랍 */}
-      <div ref={canvasBoxRef} className="flex-1 min-h-[240px] w-full relative overflow-hidden">
+      <div
+        ref={canvasBoxRef}
+        onWheel={(e) => {
+          if (viewMode !== 'draw') return;
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            const f = e.deltaY < 0 ? 1.12 : 0.9;
+            setZoom((z) => Math.max(0.4, Math.min(4.0, Number((z * f).toFixed(2)))));
+          }
+        }}
+        onTouchStart={(e) => {
+          if (e.touches.length === 2) {
+            setLiveStroke(null);
+            dragRef.current = null;
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            pinchRef.current = { dist: Math.hypot(dx, dy), z0: zoom, mx, my, px0: pan.x, py0: pan.y };
+          }
+        }}
+        onTouchMove={(e) => {
+          if (e.touches.length === 2 && pinchRef.current) {
+            e.preventDefault();
+            const dx = e.touches[0].clientX - e.touches[1].clientX;
+            const dy = e.touches[0].clientY - e.touches[1].clientY;
+            const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+            const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+            const dist = Math.hypot(dx, dy);
+            const nz = Math.max(0.4, Math.min(4.0, Number((pinchRef.current.z0 * (dist / Math.max(12, pinchRef.current.dist))).toFixed(2))));
+            setZoom(nz);
+            setPan({ x: Math.round(pinchRef.current.px0 + (mx - pinchRef.current.mx)), y: Math.round(pinchRef.current.py0 + (my - pinchRef.current.my)) });
+          }
+        }}
+        onTouchEnd={(e) => { if (e.touches.length < 2) pinchRef.current = null; }}
+        className="flex-1 min-h-[240px] w-full relative overflow-hidden"
+      >
         <canvas
           ref={canvasRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
+          onPointerDown={(e) => { if (pinchRef.current) return; handlePointerDown(e); }}
+          onPointerMove={(e) => { if (pinchRef.current) return; handlePointerMove(e); }}
           onPointerUp={handlePointerUp}
           onPointerCancel={handlePointerUp}
           style={{ width: `${boxPx.w}px`, height: `${boxPx.h}px` }}
@@ -2794,6 +2971,14 @@ ${holeXml}  </g>${wmXml}
             viewMode === 'preview' ? 'cursor-default' : tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
           }`}
         />
+
+        {viewMode === 'draw' && (
+          <div className={`absolute bottom-2.5 right-2.5 z-20 inline-flex items-center gap-0.5 p-1 rounded-xl border shadow-lg backdrop-blur-md ${ui.dock}`}>
+            <button type="button" onClick={() => setZoom((z) => Math.max(0.4, Number((z - 0.2).toFixed(2))))} title="축소" className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"><ZoomOut className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} title="100% 맞춤" className="h-7 px-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 font-mono text-[10.5px] font-black cursor-pointer min-w-[42px]">{Math.round(zoom * 100)}%</button>
+            <button type="button" onClick={() => setZoom((z) => Math.min(4.0, Number((z + 0.2).toFixed(2))))} title="확대" className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"><ZoomIn className="w-3.5 h-3.5" /></button>
+          </div>
+        )}
 
         {/* 실물 미리보기 시 상단 플로팅 씬 컨트롤 */}
         {viewMode === 'preview' && (
@@ -2844,8 +3029,9 @@ ${holeXml}  </g>${wmXml}
             <input type="number" min={1} max={20} step={0.5} value={offsetValMm} onChange={(e) => setOffsetValMm(Number(e.target.value))} className={`w-11 h-[26px] px-1 rounded border font-mono text-center ${ui.input}`} />
             {selectedIds.length >= 2 && (
               <>
-                <button type="button" onClick={() => handlePathfinder('unite')} className="h-[26px] px-2 rounded-md bg-[#1C2120] text-white inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"><Combine className="w-3 h-3" /> 합치기</button>
-                <button type="button" onClick={() => handlePathfinder('subtract')} className="h-[26px] px-2 rounded-md bg-[#C47B6A] text-white whitespace-nowrap cursor-pointer">구멍뚫기</button>
+                <button type="button" onClick={() => handlePathfinder('unite')} className="h-[26px] px-2 rounded-md bg-[#1C2120] text-white inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"><Combine className="w-3 h-3" /> 합치기<PlanLockPill featureKey="vector_pathfinder" /></button>
+                <button type="button" onClick={() => handlePathfinder('subtract')} className="h-[26px] px-2 rounded-md bg-[#C47B6A] text-white whitespace-nowrap cursor-pointer">앞면빼기</button>
+                <button type="button" onClick={() => handlePathfinder('intersect')} className="h-[26px] px-2 rounded-md bg-[#0F766E] text-white whitespace-nowrap cursor-pointer">교차</button>
               </>
             )}
             {selectedIds.length === 1 && primarySel?.kind === 'path' && (
@@ -3124,13 +3310,13 @@ ${holeXml}  </g>${wmXml}
               <Download className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 300DPI 고해상도 PNG
             </button>
             <button type="button" onClick={handleSaveAcrylicIllustratorSvg} className={`w-full h-[36px] px-3 rounded-xl flex items-center gap-2 text-[12px] font-extrabold cursor-pointer ${isDark ? 'hover:bg-white/10' : 'hover:bg-[#F4F2ED]'}`}>
-              <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 아크릴 커팅 일러스트 SVG (1:1)
+              <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 아크릴 커팅 일러스트 SVG <PlanLockPill featureKey="acrylic_vector" />
             </button>
             <button type="button" onClick={handleSaveSvg} className={`w-full h-[36px] px-3 rounded-xl flex items-center gap-2 text-[12px] font-bold cursor-pointer ${isDark ? 'hover:bg-white/10' : 'hover:bg-[#F4F2ED]'}`}>
-              <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 일러스트·실루엣 1:1 SVG
+              <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 일러스트·실루엣 1:1 SVG <PlanLockPill featureKey="dxf_svg_export" />
             </button>
             <button type="button" onClick={handleSaveDxf} className={`w-full h-[36px] px-3 rounded-xl flex items-center gap-2 text-[12px] font-bold cursor-pointer ${isDark ? 'hover:bg-white/10' : 'hover:bg-[#F4F2ED]'}`}>
-              <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 실루엣 무료(Basic) DXF
+              <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 실루엣 Basic DXF <PlanLockPill featureKey="dxf_svg_export" />
             </button>
           </div>
         </div>

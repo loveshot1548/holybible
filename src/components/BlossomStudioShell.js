@@ -3,10 +3,16 @@
 import React, { Component, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  Hand,
+  Maximize2,
   PanelLeft,
   PanelRight,
   RefreshCw,
-  X
+  X,
+  ZoomIn,
+  ZoomOut
 } from 'lucide-react';
 
 export const safeStorage = {
@@ -145,6 +151,7 @@ export function AdaptiveStudioFrame({
   const [desktopRightOpen, setDesktopRightOpen] = useState(true);
   const [overlayDrawer, setOverlayDrawer] = useState('');
   const [mobileSheetTall, setMobileSheetTall] = useState(false);
+  const [mobileSubBarOpen, setMobileSubBarOpen] = useState(false);
 
   useEffect(() => {
     if (mode === 'desktop') setOverlayDrawer('');
@@ -186,9 +193,27 @@ export function AdaptiveStudioFrame({
         </div>
 
         {subBarContent && (
-          <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
-            {subBarContent}
-          </div>
+          mode === 'mobile' ? (
+            <div className={`border-t ${borderClass}`}>
+              <button
+                type="button"
+                onClick={() => setMobileSubBarOpen((v) => !v)}
+                className="w-full h-[26px] px-3 flex items-center justify-between text-[10.5px] font-extrabold opacity-80 cursor-pointer"
+              >
+                <span>규격 · 세부 도구 {mobileSubBarOpen ? '접기' : '펼치기'}</span>
+                {mobileSubBarOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+              {mobileSubBarOpen && (
+                <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
+                  {subBarContent}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
+              {subBarContent}
+            </div>
+          )
         )}
       </div>
 
@@ -296,6 +321,168 @@ export function AdaptiveStudioFrame({
           })}
         </nav>
       )}
+    </div>
+  );
+}
+
+export function ZoomableCanvasViewport({
+  isDark = false,
+  accentColor = '#0F766E',
+  minZoom = 0.5,
+  maxZoom = 3.5,
+  className = '',
+  children
+}) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [panMode, setPanMode] = useState(false);
+  const panDragRef = useRef(null);
+  const pinchRef = useRef(null);
+
+  const clampZoom = (z) => Math.max(minZoom, Math.min(maxZoom, Number(z.toFixed(2))));
+
+  const handleWheel = (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.12 : 0.9;
+      setZoom((z) => clampZoom(z * factor));
+    }
+  };
+
+  const handleTouchStart = (e) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      pinchRef.current = { dist: Math.hypot(dx, dy), z0: zoom, mx, my, px0: pan.x, py0: pan.y };
+    }
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches.length === 2 && pinchRef.current) {
+      e.preventDefault();
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+      const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const dist = Math.hypot(dx, dy);
+      const nextZ = clampZoom(pinchRef.current.z0 * (dist / Math.max(12, pinchRef.current.dist)));
+      setZoom(nextZ);
+      setPan({
+        x: Math.round(pinchRef.current.px0 + (mx - pinchRef.current.mx)),
+        y: Math.round(pinchRef.current.py0 + (my - pinchRef.current.my))
+      });
+    }
+  };
+
+  const handleTouchEnd = (e) => {
+    if (e.touches.length < 2) pinchRef.current = null;
+  };
+
+  const handlePanPointerDown = (e) => {
+    if (!panMode) return;
+    e.stopPropagation();
+    panDragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y };
+  };
+
+  const handlePanPointerMove = (e) => {
+    if (!panDragRef.current) return;
+    e.stopPropagation();
+    setPan({
+      x: Math.round(panDragRef.current.ox + (e.clientX - panDragRef.current.sx)),
+      y: Math.round(panDragRef.current.oy + (e.clientY - panDragRef.current.sy))
+    });
+  };
+
+  const handlePanPointerUp = () => {
+    panDragRef.current = null;
+  };
+
+  const resetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setPanMode(false);
+  };
+
+  return (
+    <div
+      onWheel={handleWheel}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      className={`relative flex-1 w-full min-h-0 overflow-hidden flex items-center justify-center select-none ${className}`}
+    >
+      <div
+        style={{
+          transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
+          transformOrigin: 'center center',
+          transition: pinchRef.current || panDragRef.current ? 'none' : 'transform 90ms ease-out'
+        }}
+        className="w-full h-full flex items-center justify-center relative"
+      >
+        {children}
+        {panMode && (
+          <div
+            onPointerDown={handlePanPointerDown}
+            onPointerMove={handlePanPointerMove}
+            onPointerUp={handlePanPointerUp}
+            onPointerCancel={handlePanPointerUp}
+            className="absolute inset-0 z-20 cursor-grab active:cursor-grabbing touch-none"
+          />
+        )}
+      </div>
+
+      <div
+        className={`absolute bottom-2.5 right-2.5 z-30 inline-flex items-center gap-0.5 p-1 rounded-xl border shadow-lg backdrop-blur-md ${
+          isDark ? 'bg-[#1A1D20]/90 border-white/15 text-[#F4EFEA]' : 'bg-white/95 border-[#DED6CA] text-[#1F1C1A]'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => setZoom((z) => clampZoom(z - 0.2))}
+          title="축소"
+          className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+        >
+          <ZoomOut className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={resetView}
+          title="100% 화면 맞춤"
+          className="h-7 px-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 font-mono text-[10.5px] font-black cursor-pointer min-w-[44px]"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => clampZoom(z + 0.2))}
+          title="확대"
+          className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+        >
+          <ZoomIn className="w-3.5 h-3.5" />
+        </button>
+        <span className="w-px h-4 bg-black/10 dark:bg-white/15 mx-0.5" />
+        <button
+          type="button"
+          onClick={() => setPanMode((v) => !v)}
+          title="화면 이동(손바닥)"
+          style={panMode ? { backgroundColor: accentColor, color: '#FFFFFF' } : undefined}
+          className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+        >
+          <Hand className="w-3.5 h-3.5" />
+        </button>
+        {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
+          <button
+            type="button"
+            onClick={resetView}
+            title="원래 위치"
+            className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

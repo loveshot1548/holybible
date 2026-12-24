@@ -49,6 +49,7 @@ import {
   StickyNote
 } from 'lucide-react';
 import CryptoJS from 'crypto-js';
+import { supabase } from '../lib/supabase';
 import { BIBLE_66_CANON } from '../pages/BibleKnowledgeGalaxy';
 import {
   ensureKrv4TxtLoaded,
@@ -921,6 +922,294 @@ function resolveCurrentDiaryWriterName(authUserProp = null) {
   return '성도';
 }
 
+
+// ★ Cell.js와 공유하는 IndexedDB 백업 큐 (localStorage 5MB 초과 시에도 목장 전송 100% 보장)
+const SHARED_CELL_IDB_NAME = 'gtc_cell_backup_idb_v1';
+const SHARED_CELL_IDB_STORE = 'cell_kv';
+
+function openSharedCellIdb() {
+  if (typeof window === 'undefined' || !window.indexedDB) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(SHARED_CELL_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(SHARED_CELL_IDB_STORE)) db.createObjectStore(SHARED_CELL_IDB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function sharedCellIdbGet(key) {
+  const db = await openSharedCellIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SHARED_CELL_IDB_STORE, 'readonly');
+      const req = tx.objectStore(SHARED_CELL_IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function sharedCellIdbSet(key, val) {
+  const db = await openSharedCellIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(SHARED_CELL_IDB_STORE, 'readwrite');
+      tx.objectStore(SHARED_CELL_IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+function getDiaryWeekRangeStr(ymdStr) {
+  const clean = String(ymdStr || '').slice(0, 10);
+  const dt = /^\d{4}-\d{2}-\d{2}$/.test(clean) ? new Date(`${clean}T00:00:00`) : new Date();
+  const day = dt.getDay();
+  const diffToMon = (day === 0 ? -6 : 1) - day;
+  const mon = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate() + diffToMon);
+  const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
+  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return `${fmt(mon)} ~ ${fmt(sun)}`;
+}
+
+async function resolveDiaryUserCellName(authUserProp = null, writerName = '') {
+  try {
+    const activeCell = localStorage.getItem('active_cell_name');
+    if (activeCell && activeCell !== '목장 미배정' && activeCell !== '리더십 연합') return activeCell;
+  } catch (_) {}
+
+  const direct = authUserProp?.shepherdName || authUserProp?.group;
+  if (direct && direct !== '목장 미배정') return direct;
+
+  try {
+    const stored = JSON.parse(localStorage.getItem('church_auth_user') || 'null');
+    const sGroup = stored?.shepherdName || stored?.group;
+    if (sGroup && sGroup !== '목장 미배정') return sGroup;
+  } catch (_) {}
+
+  if (supabase && writerName && writerName !== '성도') {
+    try {
+      const { data: mRows } = await supabase.from('cell_members').select('cell_id').eq('user_name', writerName);
+      const cellIds = (mRows || []).map((r) => r.cell_id).filter(Boolean);
+      if (cellIds.length > 0) {
+        const { data: cRows } = await supabase.from('cells').select('name').in('id', cellIds);
+        const found = cRows?.[0]?.name;
+        if (found) {
+          try { localStorage.setItem('active_cell_name', found); } catch (_) {}
+          return found;
+        }
+      }
+    } catch (_) {}
+  }
+  return '';
+}
+
+async function syncDiaryPayloadToCellCloud({ kind, writer, date, thanksText = '', prayerTexts = [], authUserProp = null }) {
+  const cellName = await resolveDiaryUserCellName(authUserProp, writer);
+  const weekRange = getDiaryWeekRangeStr(date);
+  const scopeKey = cellName ? `cell::${cellName}` : '';
+  const nowId = Date.now();
+
+  const newPrayerEntries = (prayerTexts || []).filter(Boolean).map((txt, idx) => ({
+    id: `diary_pr_${date}_${nowId}_${idx}`,
+    name: writer,
+    author: writer,
+    text: txt,
+    date,
+    weekRange,
+    scopeKey,
+    answered: false,
+    source: '감사 다이어리'
+  }));
+
+  const newGratitudeEntry = thanksText
+    ? {
+        id: `imp_diary_th_${date}_${nowId}`,
+        name: writer,
+        text: thanksText,
+        date,
+        weekRange,
+        likes: 0,
+        importedFrom: '감사 다이어리'
+      }
+    : null;
+
+  const mergeSubmission = (subsArr) => {
+    const list = Array.isArray(subsArr) ? [...subsArr] : [];
+    const existingIdx = list.findIndex(
+      (s) =>
+        s &&
+        s.name === writer &&
+        (s.weekRange ? s.weekRange === weekRange : s.date === date) &&
+        (!scopeKey || !s.scopeKey || s.scopeKey === scopeKey)
+    );
+    const dedupeJoin = (a, b) => {
+      const seen = new Set();
+      return [a, b]
+        .filter(Boolean)
+        .join('\n')
+        .split('\n')
+        .map((x) => x.trim())
+        .filter((x) => {
+          if (!x || seen.has(x)) return false;
+          seen.add(x);
+          return true;
+        })
+        .join('\n');
+    };
+    const addedPrayerText = (prayerTexts || []).filter(Boolean).join('\n');
+    if (existingIdx >= 0) {
+      const prev = list[existingIdx];
+      const prevThanks = decryptField(prev.thanksShare || '');
+      const prevPrayer = decryptField(prev.prayerReq || '');
+      const nextThanks = thanksText ? dedupeJoin(prevThanks, thanksText) : prevThanks;
+      const nextPrayer = addedPrayerText ? dedupeJoin(prevPrayer, addedPrayerText) : prevPrayer;
+      list[existingIdx] = {
+        ...prev,
+        shepherdName: prev.shepherdName || cellName,
+        scopeKey: prev.scopeKey || scopeKey,
+        weekRange: prev.weekRange || weekRange,
+        thanksShare: encryptField(nextThanks),
+        prayerReq: encryptField(nextPrayer)
+      };
+      return list;
+    }
+    return [
+      {
+        id: nowId,
+        name: writer,
+        shepherdName: cellName,
+        scopeKey,
+        weekRange,
+        wordShare: encryptField(''),
+        thanksShare: encryptField(thanksText || ''),
+        prayerReq: encryptField(addedPrayerText || ''),
+        date,
+        source: '감사 다이어리'
+      },
+      ...list
+    ];
+  };
+
+  // 1) 로컬 global_cell_data + 공유 Cell IndexedDB 즉시 동기화
+  try {
+    let localGlobal = {};
+    try {
+      localGlobal = JSON.parse(localStorage.getItem('global_cell_data') || '{}') || {};
+    } catch (_) {}
+    if (!localGlobal.submissions && !localGlobal.groupPrayers) {
+      const idbRaw = await sharedCellIdbGet('global_cell_data');
+      if (idbRaw) {
+        try { localGlobal = typeof idbRaw === 'string' ? JSON.parse(idbRaw) : idbRaw; } catch (_) {}
+      }
+    }
+    const prevPrayers = Array.isArray(localGlobal.groupPrayers) ? localGlobal.groupPrayers : [];
+    const existingPKeys = new Set(prevPrayers.map((p) => `${p?.name}::${p?.date}::${decryptField(p?.text || '').trim()}`));
+    const addPrayers = newPrayerEntries.filter((p) => !existingPKeys.has(`${p.name}::${p.date}::${p.text.trim()}`));
+    const nextSubs = (thanksText || prayerTexts.length > 0) && cellName ? mergeSubmission(localGlobal.submissions) : (localGlobal.submissions || []);
+    const nextGlobal = {
+      ...localGlobal,
+      submissions: nextSubs,
+      groupPrayers: [...addPrayers, ...prevPrayers].slice(0, 150)
+    };
+    safeDiaryLocalSet('global_cell_data', nextGlobal, false);
+    await sharedCellIdbSet('global_cell_data', JSON.stringify(nextGlobal));
+
+    if (newGratitudeEntry && scopeKey) {
+      const feedKey = `gratitude_feed_v2_${scopeKey}`;
+      let curFeed = [];
+      try { curFeed = JSON.parse(localStorage.getItem(feedKey) || '[]'); } catch (_) {}
+      if (!Array.isArray(curFeed) || curFeed.length === 0) {
+        const idbFeed = await sharedCellIdbGet(feedKey);
+        if (idbFeed) {
+          try { curFeed = typeof idbFeed === 'string' ? JSON.parse(idbFeed) : idbFeed; } catch (_) {}
+        }
+      }
+      const exists = (Array.isArray(curFeed) ? curFeed : []).some(
+        (f) => f && f.name === newGratitudeEntry.name && f.date === newGratitudeEntry.date && decryptField(f.text || '').trim() === newGratitudeEntry.text.trim()
+      );
+      if (!exists) {
+        const nextFeed = [newGratitudeEntry, ...(Array.isArray(curFeed) ? curFeed : [])].slice(0, 80);
+        safeDiaryLocalSet(feedKey, nextFeed, false);
+        await sharedCellIdbSet(feedKey, JSON.stringify(nextFeed));
+      }
+    }
+  } catch (_) {}
+
+  // 2) Supabase cell_groups 직접 read-merge-upsert (목장 화면 열지 않아도 클라우드에 영구 저장!)
+  let cloudOk = false;
+  if (supabase && cellName) {
+    try {
+      const { data: existingRow } = await supabase
+        .from('cell_groups')
+        .select('data')
+        .eq('group_name', cellName)
+        .maybeSingle();
+      const base = existingRow?.data && typeof existingRow.data === 'object' ? existingRow.data : {};
+      const basePrayers = Array.isArray(base.groupPrayers) ? base.groupPrayers : [];
+      const basePKeys = new Set(basePrayers.map((p) => `${p?.name}::${p?.date}::${decryptField(p?.text || '').trim()}`));
+      const addCloudPrayers = newPrayerEntries.filter((p) => !basePKeys.has(`${p.name}::${p.date}::${p.text.trim()}`));
+
+      const baseFeed = Array.isArray(base.gratitudeFeed) ? base.gratitudeFeed : [];
+      const feedExists = newGratitudeEntry
+        ? baseFeed.some((f) => f && f.name === newGratitudeEntry.name && f.date === newGratitudeEntry.date && decryptField(f.text || '').trim() === newGratitudeEntry.text.trim())
+        : true;
+
+      const nextPayload = {
+        ...base,
+        submissions: mergeSubmission(base.submissions).slice(0, 120),
+        groupPrayers: [...addCloudPrayers, ...basePrayers].slice(0, 150),
+        gratitudeFeed: !feedExists && newGratitudeEntry ? [newGratitudeEntry, ...baseFeed].slice(0, 80) : baseFeed
+      };
+
+      const { error } = await supabase
+        .from('cell_groups')
+        .upsert([{ group_name: cellName, data: nextPayload }], { onConflict: 'group_name' });
+      if (error) {
+        const { data: updRows } = await supabase
+          .from('cell_groups')
+          .update({ data: nextPayload })
+          .eq('group_name', cellName)
+          .select('group_name');
+        if (!updRows || updRows.length === 0) {
+          await supabase.from('cell_groups').insert([{ group_name: cellName, data: nextPayload }]);
+        }
+      }
+      cloudOk = true;
+    } catch (_) {}
+  }
+
+  // 3) 전용 미러링 대상('정신동')인 경우 __shared_owner_feed__에도 동시 미러링
+  if (supabase && writer === '정신동') {
+    try {
+      const { data } = await supabase.from('cell_groups').select('data').eq('group_name', '__shared_owner_feed__').maybeSingle();
+      const prev = data?.data || { prayers: [], gratitudes: [] };
+      const nextOwner = {
+        prayers: newPrayerEntries.length > 0 ? [...newPrayerEntries, ...(prev.prayers || [])].slice(0, 40) : (prev.prayers || []),
+        gratitudes: newGratitudeEntry ? [newGratitudeEntry, ...(prev.gratitudes || [])].slice(0, 40) : (prev.gratitudes || [])
+      };
+      await supabase.from('cell_groups').upsert([{ group_name: '__shared_owner_feed__', data: nextOwner }], { onConflict: 'group_name' });
+    } catch (_) {}
+  }
+
+  window.dispatchEvent(new Event('storage'));
+  window.dispatchEvent(new CustomEvent('cell-incoming-updated'));
+  return { cellName, cloudOk };
+}
+
 export default function ThanksDiaryBook({
   isOpen,
   onClose,
@@ -1774,46 +2063,59 @@ export default function ThanksDiaryBook({
     }
   };
 
-  // ★ 감사 다이어리 -> 목장 나눔(Cell.js) 직결 전송 (cell_shared_thanks & cell_incoming_prayers 규격 100% 매칭)
-  const sendThanksToCell = useCallback((customLines = null) => {
+  // ★ 감사 다이어리 -> 목장 나눔(Cell.js) 3중 직결 전송 (localStorage + 공유 IndexedDB + Supabase cell_groups 즉시 저장)
+  const sendThanksToCell = useCallback((customLines = null, silent = false) => {
     const lines = Array.isArray(customLines)
       ? customLines.map((x) => String(x || '').trim()).filter(Boolean)
       : (diaryData.thanksItems || []).map((x) => (x?.text || '').trim()).filter(Boolean);
     if (lines.length === 0) {
-      showToast('전송할 감사 내용을 먼저 적어 주세요.');
+      if (!silent) showToast('전송할 감사 내용을 먼저 적어 주세요.');
       return 0;
     }
     const writer = resolveCurrentDiaryWriterName(authUser);
     const combinedText = lines.map((l, idx) => (lines.length > 1 ? `${idx + 1}. ${l}` : l)).join('\n');
     try {
       const existing = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
-      const next = [
-        ...(Array.isArray(existing) ? existing : []),
-        {
-          id: `diary_th_${currentDate}_${Date.now()}`,
-          writer,
-          text: encryptField(combinedText),
-          date: currentDate,
-          source: '감사 다이어리'
+      const entry = {
+        id: `diary_th_${currentDate}_${Date.now()}`,
+        writer,
+        text: encryptField(combinedText),
+        date: currentDate,
+        source: '감사 다이어리'
+      };
+      const next = [...(Array.isArray(existing) ? existing : []), entry];
+      safeDiaryLocalSet('cell_shared_thanks', next, true);
+      sharedCellIdbSet('queue_cell_shared_thanks', JSON.stringify(next)).catch(() => {});
+
+      syncDiaryPayloadToCellCloud({
+        kind: 'thanks',
+        writer,
+        date: currentDate,
+        thanksText: combinedText,
+        prayerTexts: [],
+        authUserProp: authUser
+      }).then((res) => {
+        if (!silent) {
+          showToast(
+            res.cloudOk && res.cellName
+              ? `[${res.cellName}]에 감사 ${lines.length}건 저장 완료!`
+              : `감사 ${lines.length}건이 목장 나눔으로 전송되었습니다.`
+          );
         }
-      ];
-      safeDiaryLocalSet('cell_shared_thanks', next, false);
-      window.dispatchEvent(new Event('storage'));
-      window.dispatchEvent(new CustomEvent('cell-incoming-updated'));
-      showToast(`감사 제목 ${lines.length}건이 목장 나눔으로 전송되었습니다.`);
+      });
       return lines.length;
     } catch (_) {
-      showToast('목장 전송 중 오류가 발생했습니다.');
+      if (!silent) showToast('목장 전송 중 오류가 발생했습니다.');
       return 0;
     }
   }, [diaryData.thanksItems, currentDate, authUser, showToast]);
 
-  const sendPrayersToCell = useCallback((customTexts = null) => {
+  const sendPrayersToCell = useCallback((customTexts = null, silent = false) => {
     const texts = Array.isArray(customTexts)
       ? customTexts.map((x) => String(x || '').trim()).filter(Boolean)
       : personalPrayers.filter((pr) => pr.date === currentDate).map((pr) => pr.text.trim()).filter(Boolean);
     if (texts.length === 0) {
-      showToast('전송할 오늘의 기도제목을 먼저 등록해 주세요.');
+      if (!silent) showToast('전송할 오늘의 기도제목을 먼저 등록해 주세요.');
       return 0;
     }
     const writer = resolveCurrentDiaryWriterName(authUser);
@@ -1825,13 +2127,29 @@ export default function ThanksDiaryBook({
         text: encryptField(txt),
         date: currentDate
       }));
-      safeDiaryLocalSet('cell_incoming_prayers', [...(Array.isArray(existing) ? existing : []), ...added], false);
-      window.dispatchEvent(new Event('storage'));
-      window.dispatchEvent(new CustomEvent('cell-incoming-updated'));
-      showToast(`기도제목 ${added.length}건이 목장 기도 보드로 전송되었습니다.`);
+      const next = [...(Array.isArray(existing) ? existing : []), ...added];
+      safeDiaryLocalSet('cell_incoming_prayers', next, true);
+      sharedCellIdbSet('queue_cell_incoming_prayers', JSON.stringify(next)).catch(() => {});
+
+      syncDiaryPayloadToCellCloud({
+        kind: 'prayer',
+        writer,
+        date: currentDate,
+        thanksText: '',
+        prayerTexts: texts,
+        authUserProp: authUser
+      }).then((res) => {
+        if (!silent) {
+          showToast(
+            res.cloudOk && res.cellName
+              ? `[${res.cellName}] 기도 보드에 ${added.length}건 저장 완료!`
+              : `기도제목 ${added.length}건이 목장 기도 보드로 전송되었습니다.`
+          );
+        }
+      });
       return added.length;
     } catch (_) {
-      showToast('기도제목 목장 전송 중 오류가 발생했습니다.');
+      if (!silent) showToast('기도제목 목장 전송 중 오류가 발생했습니다.');
       return 0;
     }
   }, [personalPrayers, currentDate, authUser, showToast]);
@@ -1843,10 +2161,51 @@ export default function ThanksDiaryBook({
       showToast('전송할 오늘의 감사나 기도제목을 먼저 작성해 주세요.');
       return;
     }
-    const tCnt = thanksLines.length ? sendThanksToCell(thanksLines) : 0;
-    const pCnt = prayerLines.length ? sendPrayersToCell(prayerLines) : 0;
-    showToast(`목장 전송 완료 (감사 ${tCnt}건 · 기도 ${pCnt}건)`);
-  }, [diaryData.thanksItems, personalPrayers, currentDate, sendThanksToCell, sendPrayersToCell, showToast]);
+    const writer = resolveCurrentDiaryWriterName(authUser);
+    const combinedThanks = thanksLines.map((l, idx) => (thanksLines.length > 1 ? `${idx + 1}. ${l}` : l)).join('\n');
+
+    // 로컬/IDB 큐 동시 적재
+    if (thanksLines.length > 0) {
+      try {
+        const exT = JSON.parse(localStorage.getItem('cell_shared_thanks') || '[]');
+        const nextT = [
+          ...(Array.isArray(exT) ? exT : []),
+          { id: `diary_th_${currentDate}_${Date.now()}`, writer, text: encryptField(combinedThanks), date: currentDate, source: '감사 다이어리' }
+        ];
+        safeDiaryLocalSet('cell_shared_thanks', nextT, true);
+        sharedCellIdbSet('queue_cell_shared_thanks', JSON.stringify(nextT)).catch(() => {});
+      } catch (_) {}
+    }
+    if (prayerLines.length > 0) {
+      try {
+        const exP = JSON.parse(localStorage.getItem('cell_incoming_prayers') || '[]');
+        const addedP = prayerLines.map((txt, idx) => ({
+          id: `diary_pr_${currentDate}_${Date.now()}_${idx}`,
+          name: writer,
+          text: encryptField(txt),
+          date: currentDate
+        }));
+        const nextP = [...(Array.isArray(exP) ? exP : []), ...addedP];
+        safeDiaryLocalSet('cell_incoming_prayers', nextP, true);
+        sharedCellIdbSet('queue_cell_incoming_prayers', JSON.stringify(nextP)).catch(() => {});
+      } catch (_) {}
+    }
+
+    syncDiaryPayloadToCellCloud({
+      kind: 'all',
+      writer,
+      date: currentDate,
+      thanksText: combinedThanks,
+      prayerTexts: prayerLines,
+      authUserProp: authUser
+    }).then((res) => {
+      showToast(
+        res.cloudOk && res.cellName
+          ? `[${res.cellName}] 저장 완료 (감사 ${thanksLines.length}건 · 기도 ${prayerLines.length}건)`
+          : `목장 전송 완료 (감사 ${thanksLines.length}건 · 기도 ${prayerLines.length}건)`
+      );
+    });
+  }, [diaryData.thanksItems, personalPrayers, currentDate, authUser, showToast]);
 
   const handleQuickAddThanksOnDate = useCallback((targetDate, text) => {
     const clean = text.trim();

@@ -41,6 +41,7 @@ import {
 } from './BlossomCraftSpecs';
 import { useThreeViewport } from './BlossomThreeCore';
 import { buildShrinkles3DScene, renderShrinklesPrecision2DCad } from './BlossomCraft3DBuilders';
+import { OneEuroStabilizer } from './BlossomPrecisionVectorKernel';
 import { SHRINK_BOUTIQUE_STAMPS, getShrinkBoutiqueStampDataUrl } from './BlossomPhotorealAssets';
 import { renderShrinklesDiyKitSheetHtml } from './BlossomDiyKitRenderer';
 import {
@@ -52,6 +53,7 @@ import {
 import { useCommercial, applyCommercialWatermarkToCanvas, buildPrintWatermarkHtml, buildSvgWatermarkGroup } from './BlossomCommercialCore';
 import {
   AdaptiveStudioFrame,
+  ZoomableCanvasViewport,
   safeStorage,
   triggerFileDownload,
   useAdaptiveStudioLayout
@@ -179,6 +181,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
   const [textItems, setTextItems] = useState([]);
   const [selectedObjId, setSelectedObjId] = useState(null);
   const dragObjRef = useRef(null);
+  const shrinkStabRef = useRef(null);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [savedProjects, setSavedProjects] = useState(() => safeStorage.load(SAVED_SHRINKLES_KEY, []));
@@ -559,6 +562,8 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       return;
     }
     pushUndo();
+    shrinkStabRef.current = new OneEuroStabilizer(stabilizerPct);
+    shrinkStabRef.current.filter(pt.x, pt.y, Date.now());
     isDrawingRef.current = true;
     const newId = uid('st');
     activeStrokeIdRef.current = newId;
@@ -605,7 +610,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       const target = prev.find((s) => s.id === sid);
       if (!target) return prev;
       const last = target.points[target.points.length - 1];
-      const stPt = stabilizeStrokePoint(last, pt, stabilizerPct);
+      const stPt = shrinkStabRef.current ? shrinkStabRef.current.filter(pt.x, pt.y, Date.now()) : stabilizeStrokePoint(last, pt, stabilizerPct);
       if (last && Math.hypot(last.x - stPt.x, last.y - stPt.y) < 1.3) return prev;
       const mId = target.mirrorPairId;
       return prev.map((s) => {
@@ -936,7 +941,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
         </button>
         <button
           type="button"
-          onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
+          onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '슈링클스 외곽·타공 SVG')) return; triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
           className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
         >
           <FileCode2 className="w-3.5 h-3.5 text-[#6E4E65]" /> 커팅SVG
@@ -1310,7 +1315,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
               </button>
               <button
                 type="button"
-                onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
+                onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '슈링클스 외곽·타공 SVG')) return; triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
                 className={`w-full h-8 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}
               >
                 <FileCode2 className="w-3.5 h-3.5" /> 실루엣 카메오 외곽·타공 SVG
@@ -1422,23 +1427,25 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                   </span>
                   <button
                     type="button"
-                    onClick={() => triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml')}
+                    onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '슈링클스 외곽·타공 SVG')) return; triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
                     className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <FileCode2 className="w-3.5 h-3.5" /> 외곽·타공 SVG 즉시 저장
                   </button>
                 </div>
               )}
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handleCanvasPointerDown}
-                onPointerMove={handleCanvasPointerMove}
-                onPointerUp={handleCanvasPointerUp}
-                onPointerCancel={handleCanvasPointerUp}
-                onPointerLeave={handleCanvasPointerUp}
-                className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-crosshair"
-                style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DCE4' }}
-              />
+              <ZoomableCanvasViewport isDark={isDark} accentColor="#6E4E65">
+                <canvas
+                  ref={canvasRef}
+                  onPointerDown={handleCanvasPointerDown}
+                  onPointerMove={handleCanvasPointerMove}
+                  onPointerUp={handleCanvasPointerUp}
+                  onPointerCancel={handleCanvasPointerUp}
+                  onPointerLeave={handleCanvasPointerUp}
+                  className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-crosshair"
+                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DCE4' }}
+                />
+              </ZoomableCanvasViewport>
               <div className="absolute top-2.5 right-2.5 pointer-events-none">
                 <span className={`px-2.5 py-1 rounded-full border text-[10px] font-mono font-bold backdrop-blur-sm ${ui.panel} ${ui.border}`}>
                   {viewMode === 'cut_xray' ? `커팅선 X-Ray · 원판 ${physics.rawW}×${physics.rawH}mm` : `원판 100% (${physics.rawW}×${physics.rawH}mm) · 스무스 곡선`}

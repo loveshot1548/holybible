@@ -2963,34 +2963,47 @@ export function renderFoamingPrecision2DCad(canvas, moldSpec, bodyMeta, opts = {
     }
   });
 
-  // 3. 배치된 파츠 렌더링 (고선명 SVG/PNG + 접지 그림자 + 회전/반전 + 크기/회전 핸들!)
-  placedParts.forEach((p) => {
-    const px = offX + ((p.x / 300) * bw) * scale;
-    const py = offY + ((p.y / 220) * bh) * scale;
-    const pw = Math.max(20, (p.w / 300) * bw * scale);
-    const ph = Math.max(20, (p.h / 220) * bh * scale);
+  // 3. 배치된 파츠 렌더링 (등방성 비율 고정: A4 세로/가로 어느 용지에서도 상하 늘어남 0%!)
+  const partUnitPx = Math.min((bw * scale) / 300, (bh * scale) / 220);
+  const drawContainImg = (img, boxW, boxH) => {
+    const iw = Math.max(1, img.naturalWidth || img.width || boxW);
+    const ih = Math.max(1, img.naturalHeight || img.height || boxH);
+    const r = Math.min(boxW / iw, boxH / ih);
+    const dw = iw * r;
+    const dh = ih * r;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, (boxW - dw) / 2, (boxH - dh) / 2, dw, dh);
+  };
 
-    // 접지 소프트 그림자
+  placedParts.forEach((p) => {
+    const centerPxX = offX + ((p.x + p.w / 2) / 300) * bw * scale;
+    const centerPxY = offY + ((p.y + p.h / 2) / 220) * bh * scale;
+    const pw = Math.max(20, p.w * partUnitPx);
+    const ph = Math.max(20, p.h * partUnitPx);
+    const px = centerPxX - pw / 2;
+    const py = centerPxY - ph / 2;
+
     ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
     ctx.beginPath();
-    ctx.ellipse(px + pw / 2, py + ph * 0.90, pw * 0.44, Math.max(4, ph * 0.15), 0, 0, Math.PI * 2);
+    ctx.ellipse(centerPxX, py + ph * 0.90, pw * 0.42, Math.max(4, ph * 0.13), 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
-    ctx.translate(px + pw / 2, py + ph / 2);
+    ctx.translate(centerPxX, centerPxY);
     if (p.rot) ctx.rotate((p.rot * Math.PI) / 180);
     if (p.flipX) ctx.scale(-1, 1);
     ctx.translate(-pw / 2, -ph / 2);
 
     const prImg = imgCache[`pr_${p.sourceId}`] || getPhotorealFoamPartImg(p.sourceId);
     if (p.kind === 'custom_img' && imgCache[p.imageUrl]) {
-      ctx.drawImage(imgCache[p.imageUrl], 0, 0, pw, ph);
+      drawContainImg(imgCache[p.imageUrl], pw, ph);
     } else if (prImg) {
-      ctx.drawImage(prImg, 0, 0, pw, ph);
+      drawContainImg(prImg, pw, ph);
     } else if (p.svg && imgCache[`svg_${p.sourceId}`]) {
-      ctx.drawImage(imgCache[`svg_${p.sourceId}`], 0, 0, pw, ph);
+      drawContainImg(imgCache[`svg_${p.sourceId}`], pw, ph);
     } else {
       ctx.fillStyle = 'rgba(140,91,68,0.85)';
       ctx.beginPath(); ctx.roundRect(0, 0, pw, ph, 8); ctx.fill();
@@ -3147,11 +3160,14 @@ export function renderRealPhotoBaseCompositor(canvas, realBaseImg, opts = {}) {
   });
 
   // 임의로 올린 커스텀 파츠 + 내장 파츠 실사 합성 (매립 깊이 + 접지 그림자 + 회전 + 좌우반전)
+  const isoUnit = Math.min(sx, sy);
   (placedParts || []).forEach((p) => {
-    const px = p.x * sx;
-    const py = p.y * sy;
-    const pw = p.w * sx;
-    const ph = p.h * sy;
+    const cxP = (p.x + p.w / 2) * sx;
+    const cyP = (p.y + p.h / 2) * sy;
+    const pw = p.w * isoUnit;
+    const ph = p.h * isoUnit;
+    const px = cxP - pw / 2;
+    const py = cyP - ph / 2;
     const visH = ph * (1 - (p.embedPct || 0) / 100);
 
     // 접지 앰비언트 그림자
@@ -3166,13 +3182,27 @@ export function renderRealPhotoBaseCompositor(canvas, realBaseImg, opts = {}) {
     if (p.flipX) ctx.scale(-1, 1);
     ctx.translate(-pw / 2, -visH / 2);
 
+    const drawClipContain = (im) => {
+      const iw = Math.max(1, im.naturalWidth || im.width || pw);
+      const ih = Math.max(1, im.naturalHeight || im.height || ph);
+      const r = Math.min(pw / iw, ph / ih);
+      const dw = iw * r, dh = ih * r;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, pw, visH);
+      ctx.clip();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(im, (pw - dw) / 2, (ph - dh) / 2, dw, dh);
+      ctx.restore();
+    };
     const prImg2 = imgCache[`pr_${p.sourceId}`] || getPhotorealFoamPartImg(p.sourceId);
     if (p.kind === 'custom_img' && imgCache[p.imageUrl]) {
-      ctx.drawImage(imgCache[p.imageUrl], 0, 0, pw, visH);
+      drawClipContain(imgCache[p.imageUrl]);
     } else if (prImg2) {
-      ctx.drawImage(prImg2, 0, 0, pw, visH);
+      drawClipContain(prImg2);
     } else if (p.svg && imgCache[`svg_${p.sourceId}`]) {
-      ctx.drawImage(imgCache[`svg_${p.sourceId}`], 0, 0, pw, visH);
+      drawClipContain(imgCache[`svg_${p.sourceId}`]);
     } else {
       ctx.fillStyle = 'rgba(140,91,68,0.85)';
       ctx.beginPath(); ctx.roundRect(0, 0, pw, visH, 8); ctx.fill();

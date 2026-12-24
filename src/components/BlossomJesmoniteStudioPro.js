@@ -38,6 +38,7 @@ import { smartRemoveBackground } from './BlossomProCreativeEngine';
 import { useCommercial, buildPrintWatermarkHtml, buildSvgWatermarkGroup } from './BlossomCommercialCore';
 import {
   AdaptiveStudioFrame,
+  ZoomableCanvasViewport,
   triggerFileDownload,
   useAdaptiveStudioLayout
 } from './BlossomStudioShell';
@@ -1128,15 +1129,17 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
           {viewMode === 'photo_studio' && (
             realBaseImg ? (
               <div className="w-full h-full flex flex-col items-center justify-center relative">
-                <canvas
-                  ref={jesmoCanvasRef}
-                  onPointerDown={handlePhotoStageDown}
-                  onPointerMove={handlePhotoStageMove}
-                  onPointerUp={() => { dragPartRef.current = null; }}
-                  onPointerCancel={() => { dragPartRef.current = null; }}
-                  className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-grab active:cursor-grabbing"
-                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
-                />
+                <ZoomableCanvasViewport isDark={isDark} accentColor="#5A6E5C">
+                  <canvas
+                    ref={jesmoCanvasRef}
+                    onPointerDown={handlePhotoStageDown}
+                    onPointerMove={handlePhotoStageMove}
+                    onPointerUp={() => { dragPartRef.current = null; }}
+                    onPointerCancel={() => { dragPartRef.current = null; }}
+                    className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-grab active:cursor-grabbing"
+                    style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
+                  />
+                </ZoomableCanvasViewport>
                 <div className="absolute top-2.5 left-2.5 pointer-events-none">
                   <span className={`px-2.5 py-1 rounded-full border text-[10px] font-extrabold backdrop-blur-sm ${ui.panel} ${ui.border}`}>
                     실사 제스모나이트 기본 폼 · 파츠/데칼 자유 튜닝
@@ -1163,11 +1166,13 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
 
           {viewMode === 'cad' && (
             <div className="w-full h-full flex flex-col items-center justify-center relative">
-              <canvas
-                ref={jesmoCanvasRef}
-                className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm"
-                style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
-              />
+              <ZoomableCanvasViewport isDark={isDark} accentColor="#5A6E5C">
+                <canvas
+                  ref={jesmoCanvasRef}
+                  className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm"
+                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
+                />
+              </ZoomableCanvasViewport>
             </div>
           )}
 

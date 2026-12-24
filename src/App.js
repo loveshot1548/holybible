@@ -117,9 +117,95 @@ const safeParse = (key, def) => {
     return def;
   }
 };
+// IndexedDB 영구 백업 (모바일 Safari 5MB localStorage 초과 시에도 QT/일일 기록 100% 보존)
+const GTC_DAILY_IDB_NAME = 'gtc_daily_vault_v1';
+const GTC_DAILY_IDB_STORE = 'kv';
+const openDailyIdb = () =>
+  new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('no_idb'));
+    const req = indexedDB.open(GTC_DAILY_IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(GTC_DAILY_IDB_STORE)) {
+        req.result.createObjectStore(GTC_DAILY_IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+const idbSaveDaily = async (dailyObj) => {
+  try {
+    const db = await openDailyIdb();
+    await new Promise((res, rej) => {
+      const tx = db.transaction(GTC_DAILY_IDB_STORE, 'readwrite');
+      tx.objectStore(GTC_DAILY_IDB_STORE).put(dailyObj, 'qt_daily');
+      tx.oncomplete = () => res(true);
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (_) {}
+};
+
+const idbLoadDaily = async () => {
+  try {
+    const db = await openDailyIdb();
+    return await new Promise((res) => {
+      const tx = db.transaction(GTC_DAILY_IDB_STORE, 'readonly');
+      const req = tx.objectStore(GTC_DAILY_IDB_STORE).get('qt_daily');
+      req.onsuccess = () => res(req.result && typeof req.result === 'object' ? req.result : null);
+      req.onerror = () => res(null);
+    });
+  } catch (_) {
+    return null;
+  }
+};
+
+// 두 날짜 기록 객체를 병합할 때 빈 문자열이 기존 텍스트를 지우지 않도록 보호 병합
+const mergeDayRecordSafely = (baseObj = {}, incomingObj = {}) => {
+  const a = baseObj && typeof baseObj === 'object' ? baseObj : {};
+  const b = incomingObj && typeof incomingObj === 'object' ? incomingObj : {};
+  const textKeys = [
+    'qtTitle', 'qtReference', 'qtMeditation', 'qtApplication', 'qtAppQuestion',
+    'qtVideoUrl', 'qtVideoId', 'qtGoldenVerse', 'qtVerse', 'qtNotes',
+    'thanksText', 'testimony', 'sermonTitle', 'sermonReference', 'sermonNotes',
+    'prayerReq', 'prayer', 'attendees', 'meditate'
+  ];
+  const merged = { ...a, ...b };
+  textKeys.forEach((k) => {
+    const bv = typeof b[k] === 'string' ? b[k].trim() : '';
+    const av = typeof a[k] === 'string' ? a[k].trim() : '';
+    if (!bv && av) merged[k] = a[k];
+  });
+  const aChecks = a.checks && typeof a.checks === 'object' ? a.checks : {};
+  const bChecks = b.checks && typeof b.checks === 'object' ? b.checks : {};
+  const mergedChecks = { ...aChecks, ...bChecks };
+  ['감사', '성경읽기', 'QTin', '기도하기', '기도', '가정예배'].forEach((ck) => {
+    if (aChecks[ck] === true && bChecks[ck] !== false && !bChecks[`_manualOff_${ck}`]) {
+      mergedChecks[ck] = true;
+    }
+  });
+  merged.checks = mergedChecks;
+  return merged;
+};
+
+const hasQtRecordContent = (obj = {}) => {
+  if (!obj || typeof obj !== 'object') return false;
+  return Boolean(
+    String(obj.qtTitle || '').trim() ||
+    String(obj.qtReference || '').trim() ||
+    String(obj.qtMeditation || '').trim() ||
+    String(obj.qtApplication || '').trim() ||
+    String(obj.qtAppQuestion || '').trim() ||
+    String(obj.qtGoldenVerse || '').trim() ||
+    String(obj.qtVerse || '').trim() ||
+    String(obj.qtNotes || '').trim() ||
+    obj.qtWatched === true ||
+    obj.videoWatched === true
+  );
+};
+
 const cleanHeavyLocalStorage = () => {
   try {
-    // 1) 용량 큰 그림·캡처·스티커 찌꺼기 키만 선별 삭제 (글 기록은 건드리지 않음)
+    // 1) 용량 큰 임시 이미지·캐시 키만 선별 삭제 (글 기록은 건드리지 않음)
     const heavyPrefixes = [
       'thanks_book_photo_',
       'thanks_book_sketch_',
@@ -128,7 +214,9 @@ const cleanHeavyLocalStorage = () => {
       'diary_custom_sticker_lib_',
       'sermon_captures_',
       'canvas_',
-      'draw_'
+      'draw_',
+      'haesung_parent_card_pub_v1_',
+      'haesung_weekly_activity_photos_cache_'
     ];
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
@@ -139,7 +227,7 @@ const cleanHeavyLocalStorage = () => {
 
     // 2) qt_daily 안에 섞여 들어간 무거운 이미지(base64)만 제거하고 텍스트 100% 보존
     const rawDaily = localStorage.getItem('qt_daily');
-    if (rawDaily && rawDaily.length > 1500000) {
+    if (rawDaily && rawDaily.length > 800000) {
       const parsed = JSON.parse(rawDaily);
       Object.keys(parsed).forEach((dKey) => {
         if (parsed[dKey]?.stickers) parsed[dKey].stickers = [];
@@ -155,12 +243,15 @@ const cleanHeavyLocalStorage = () => {
 const safeSetItem = (key, value) => {
   try {
     localStorage.setItem(key, value);
+    return true;
   } catch (e) {
     cleanHeavyLocalStorage();
     try {
       localStorage.setItem(key, value);
+      return true;
     } catch (_) {
-      console.warn(`[용량 방어] ${key} 저장 건너뜀`);
+      console.warn(`[용량 방어] ${key} localStorage 저장 실패 (IndexedDB/클라우드 백업 유지)`);
+      return false;
     }
   }
 };
@@ -1509,7 +1600,7 @@ export function Home({
   const statsSummary = useMemo(() => {
     const qtTitle = (currDay?.qtTitle || '').trim();
     const qtReference = (currDay?.qtReference || '').trim();
-    const qtDone = Boolean(currentChecks['QTin'] || qtTitle || qtReference || (currDay?.qtMeditation || '').trim());
+    const qtDone = Boolean(currentChecks['QTin'] || currentChecks['큐티'] || hasQtRecordContent(currDay));
     const qtSubLabel = [qtTitle, qtReference].filter(Boolean).join(' · ') || '오늘 묵상 작성하기';
 
     const genNotesArr = Array.isArray(generalNotes) ? generalNotes : [];
@@ -1612,7 +1703,7 @@ export function Home({
       성경읽기: Boolean(currentChecks['성경읽기']),
       QTin: currentChecks['_manualOff_QTin']
         ? false
-        : Boolean(currentChecks['QTin'] || (currDay?.qtTitle || '').trim().length > 0 || (currDay?.qtMeditation || '').trim().length > 0),
+        : Boolean(currentChecks['QTin'] || currentChecks['큐티'] || hasQtRecordContent(currDay)),
       기도하기: currentChecks['_manualOff_기도하기']
         ? false
         : Boolean(currentChecks['기도하기'] || currentChecks['기도'] || datePrayerCount > 0),
@@ -3151,9 +3242,11 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
 
   const setIsDarkMode = toggleDarkMode;
   const setDailyData = (updater) => {
-    const next = typeof updater === 'function' ? updater(dailyData) : updater;
+    const latest = useAppStore.getState().dailyData || {};
+    const next = typeof updater === 'function' ? updater(latest) : updater;
     useAppStore.setState({ dailyData: next });
-    localStorage.setItem('qt_daily', JSON.stringify(next));
+    safeSetItem('qt_daily', JSON.stringify(next));
+    idbSaveDaily(next);
   };
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
@@ -3172,6 +3265,42 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
   };
   const internalStorageDispatchRef = useRef(false);
   const prayerCountByDateRef = useRef({});
+
+  const qtCloudSaveTimerRef = useRef({});
+  const savePersonalDailyToCloud = useCallback((keyDate, dayObj) => {
+    if (!supabase || !currentAuthName || !keyDate || !dayObj) return;
+    const cloudKey = `qt_user_${currentAuthName}_${keyDate}`;
+    // 이미지(base64) 제외한 경량 텍스트 + 영적5종 체크만 클라우드 동기화
+    const lightPayload = {
+      updatedAt: Date.now(),
+      checks: dayObj.checks || {},
+      qtTitle: dayObj.qtTitle || '',
+      qtReference: dayObj.qtReference || '',
+      qtGoldenVerse: dayObj.qtGoldenVerse || '',
+      qtVerse: dayObj.qtVerse || '',
+      qtMeditation: dayObj.qtMeditation || '',
+      qtApplication: dayObj.qtApplication || '',
+      qtAppQuestion: dayObj.qtAppQuestion || '',
+      qtNotes: dayObj.qtNotes || '',
+      qtVideoUrl: dayObj.qtVideoUrl || '',
+      qtVideoId: dayObj.qtVideoId || '',
+      qtWatched: Boolean(dayObj.qtWatched || dayObj.checks?.['QTin']),
+      thanksText: dayObj.thanksText || '',
+      thanksDeclarations: Array.isArray(dayObj.thanksDeclarations) ? dayObj.thanksDeclarations : undefined,
+      prayerReq: dayObj.prayerReq || '',
+      prayer: dayObj.prayer || '',
+      attendees: dayObj.attendees || '',
+      meditate: dayObj.meditate || ''
+    };
+    clearTimeout(qtCloudSaveTimerRef.current[keyDate]);
+    qtCloudSaveTimerRef.current[keyDate] = setTimeout(() => {
+      supabase
+        .from('shared_qt')
+        .upsert([{ date: cloudKey, video_id: JSON.stringify(lightPayload) }], { onConflict: 'date' })
+        .then(() => {})
+        .catch(() => {});
+    }, 350);
+  }, [currentAuthName]);
 
   const updateDay = useCallback(
     (d, targetDate) => {
@@ -3199,23 +3328,115 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
         }
       }
 
+      // 큐티(QTin) 자동 활성화 & 수동해제 플래그 자동 복구 (영상 시청 체크 / 제목 / 본문 / 묵상 / 황금구절 입력 시)
+      if (d.checks?.['QTin'] === true || d.checks?.['큐티'] === true || d.qtWatched === true || d.videoWatched === true) {
+        nextChecks['QTin'] = true;
+        nextChecks['_manualOff_QTin'] = false;
+      }
+      if (hasQtRecordContent(d) && d.checks?.['QTin'] !== false) {
+        nextChecks['QTin'] = true;
+        nextChecks['_manualOff_QTin'] = false;
+      }
+
       const mergedDay = {
         ...prevDay,
         ...d,
-        checks: nextChecks
+        checks: nextChecks,
+        _updatedAt: Date.now()
       };
       const nextDaily = { ...latestDaily, [keyDate]: mergedDay };
+
+      // 1) Zustand 메모리 + localStorage + IndexedDB 3중 즉시 저장
       useAppStore.setState({ dailyData: nextDaily });
       safeSetItem('qt_daily', JSON.stringify(nextDaily));
+      idbSaveDaily(nextDaily);
+
+      // 2) storeUpdateDay 호출 후 혹시 시그니처 차이/덮어쓰기로 유실되면 즉시 복원
+      if (typeof storeUpdateDay === 'function') {
+        try {
+          storeUpdateDay(keyDate, mergedDay);
+          const afterStore = useAppStore.getState().dailyData?.[keyDate];
+          if (!afterStore || (mergedDay.checks?.['QTin'] && !afterStore.checks?.['QTin']) || (mergedDay.qtTitle && !afterStore.qtTitle)) {
+            useAppStore.setState({ dailyData: nextDaily });
+            safeSetItem('qt_daily', JSON.stringify(nextDaily));
+          }
+        } catch (_) {}
+      }
+
+      // 3) Supabase 개인 QT 클라우드 경량 백업 (앱 재실행·기기 이동 시에도 100% 복원)
+      savePersonalDailyToCloud(keyDate, mergedDay);
+
       internalStorageDispatchRef.current = true;
       window.dispatchEvent(new Event('storage'));
       internalStorageDispatchRef.current = false;
-      if (typeof storeUpdateDay === 'function') {
-        try { storeUpdateDay(keyDate, mergedDay); } catch (_) {}
-      }
     },
-    [date, storeUpdateDay]
+    [date, storeUpdateDay, savePersonalDailyToCloud]
   );
+
+  // 앱 진입 / 날짜 변경 / 홈 복귀 시 IndexedDB + localStorage + Supabase 개인 QT 자동 복원 (유실 0% 방어)
+  useEffect(() => {
+    let alive = true;
+    const hydratePersonalDaily = async () => {
+      const storeDaily = useAppStore.getState().dailyData || {};
+      const lsDaily = safeParse('qt_daily', {}) || {};
+      const idbDaily = (await idbLoadDaily()) || {};
+      if (!alive) return;
+
+      const allKeys = new Set([
+        ...Object.keys(idbDaily),
+        ...Object.keys(lsDaily),
+        ...Object.keys(storeDaily),
+        date
+      ]);
+
+      let mergedDaily = { ...storeDaily };
+      let needsCommit = false;
+
+      allKeys.forEach((dKey) => {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dKey)) return;
+        const fromIdb = idbDaily[dKey] || {};
+        const fromLs = lsDaily[dKey] || {};
+        const fromStore = storeDaily[dKey] || {};
+        const combined = mergeDayRecordSafely(mergeDayRecordSafely(fromIdb, fromLs), fromStore);
+        // 기존 store에 비어 있던 QT 기록/체크가 복원되었으면 즉시 반영
+        if (JSON.stringify(combined) !== JSON.stringify(fromStore) && Object.keys(combined).length > 0) {
+          mergedDaily[dKey] = combined;
+          needsCommit = true;
+        }
+      });
+
+      // Supabase 개인 QT 클라우드 백업 조회 (현재 선택 날짜 기준)
+      if (supabase && currentAuthName && date) {
+        try {
+          const cloudKey = `qt_user_${currentAuthName}_${date}`;
+          const { data: row } = await supabase
+            .from('shared_qt')
+            .select('video_id')
+            .eq('date', cloudKey)
+            .maybeSingle();
+          if (alive && row?.video_id) {
+            const parsed = JSON.parse(row.video_id);
+            if (parsed && typeof parsed === 'object') {
+              const curTarget = mergedDaily[date] || {};
+              const withCloud = mergeDayRecordSafely(parsed, curTarget);
+              if (JSON.stringify(withCloud) !== JSON.stringify(curTarget)) {
+                mergedDaily[date] = withCloud;
+                needsCommit = true;
+              }
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (alive && needsCommit) {
+        useAppStore.setState({ dailyData: mergedDaily });
+        safeSetItem('qt_daily', JSON.stringify(mergedDaily));
+        idbSaveDaily(mergedDaily);
+      }
+    };
+    hydratePersonalDaily();
+    return () => { alive = false; };
+  }, [date, currentAuthName, activeScreen]);
 
   // 감사다이어리(PRAYER LOG) · 기도 보관함(globalPrayers) · localStorage 변경 -> 메인 영적5종세트 실시간 동기화
   const syncDiaryAndPrayersToDaily = useCallback(() => {
@@ -3314,10 +3535,12 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     if (changed) {
       useAppStore.setState({ dailyData: nextDaily });
       safeSetItem('qt_daily', JSON.stringify(nextDaily));
+      idbSaveDaily(nextDaily);
       if (typeof storeUpdateDay === 'function') {
         changedDates.forEach(([dKey, dObj]) => {
           try { storeUpdateDay(dKey, dObj); } catch (_) {}
         });
+        useAppStore.setState({ dailyData: nextDaily });
       }
     }
   }, [date, setGlobalPrayers, storeUpdateDay]);
@@ -3464,7 +3687,8 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
       const { data: qtData } = await supabase
         .from('shared_qt')
         .select('date, video_id')
-        .not('date', 'like', 'haesung_nextgen_%');
+        .not('date', 'like', 'haesung_nextgen_%')
+        .not('date', 'like', 'qt_user_%');
       if (qtData) {
         const qtObj = {};
         getArr(qtData).forEach((d) => {

@@ -36,6 +36,7 @@ import { smartRemoveBackground } from './BlossomProCreativeEngine';
 import { useCommercial, applyCommercialWatermarkToCanvas, buildPrintWatermarkHtml } from './BlossomCommercialCore';
 import {
   AdaptiveStudioFrame,
+  ZoomableCanvasViewport,
   safeStorage,
   useAdaptiveStudioLayout
 } from './BlossomStudioShell';
@@ -77,7 +78,23 @@ const MOSS_COLORS = [
 // 아틀리에 에디토리얼 발포세라믹 공방 파츠 12종 (조잡한 이모지·캐릭터 얼굴 0% · 보태니컬/오브제 정밀 벡터)
 const BUILTIN_FOAM_PARTS = [
   {
-    id: 'fp_succulent', cat: '보태니컬', name: '에케베리아 다육이', w: 56, h: 48, cost: 2200,
+    id: 'fp_mini_house', cat: '오브제', name: '유럽풍 세라믹 하우스', w: 48, h: 48, cost: 1800, isLight: true,
+    svg: '<rect x="8" y="14" width="20" height="20" fill="#F5F0E6"/><polygon points="6,15 18,4 30,15" fill="#B56547"/>'
+  },
+  {
+    id: 'fp_led_fairy', cat: '유리·조명', name: 'LED 와이어 요정등', w: 46, h: 46, cost: 1400, isLight: true,
+    svg: '<circle cx="12" cy="18" r="3" fill="#FDE047"/><circle cx="24" cy="14" r="3" fill="#FDE047"/>'
+  },
+  {
+    id: 'fp_dry_hydrangea', cat: '보태니컬', name: '프리저브드 수국 다발', w: 46, h: 46, cost: 1600,
+    svg: '<circle cx="18" cy="16" r="11" fill="#C5D8EA"/>'
+  },
+  {
+    id: 'fp_stone_bridge', cat: '자연물', name: '미니어처 스톤 아치교', w: 54, h: 40, cost: 1300,
+    svg: '<path d="M4,28 Q18,8 32,28 Z" fill="#A8A29E"/>'
+  },
+  {
+    id: 'fp_succulent', cat: '보태니컬', name: '에케베리아 다육이', w: 52, h: 52, cost: 2200,
     svg: '<g stroke="#3E613E" stroke-width="0.7"><ellipse cx="18" cy="24" rx="14" ry="8" fill="#77A36B"/><path d="M18 22 C8 14 3 22 9 29 C13 26 16 25 18 22 Z" fill="#89B47C"/><path d="M18 22 C28 14 33 22 27 29 C23 26 20 25 18 22 Z" fill="#81AD74"/><path d="M18 20 C11 8 25 8 18 20 Z" fill="#9BC48E"/><path d="M18 21 C8 11 5 17 12 22 Z" fill="#A6CE99"/><path d="M18 21 C28 11 31 17 24 22 Z" fill="#9EC791"/><circle cx="18" cy="19" r="3.6" fill="#B9DDA9"/></g>'
   },
   {
@@ -466,13 +483,17 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       im.src = finalUrl;
       return;
     }
+    const baseW = Math.max(12, Number(cutoutWidthMm) || 32);
+    const natW = Math.max(1, c?.width || 1);
+    const natH = Math.max(1, c?.height || 1);
+    const baseH = Math.max(12, Math.round(baseW * (natH / natW)));
     const partItem = {
       id: uid('cpart'),
       kind: 'custom_img',
       cat: cutoutCat,
       name: cutoutName.trim() || '내 커스텀 파츠',
-      w: Math.max(12, Number(cutoutWidthMm) || 32),
-      h: Math.max(12, Number(cutoutWidthMm) || 32),
+      w: baseW,
+      h: baseH,
       cost: Math.max(0, Number(cutoutCost) || 0),
       imageUrl: finalUrl
     };
@@ -1447,16 +1468,18 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
           {viewMode === 'photo_studio' && (
             realBaseImg ? (
               <div className="w-full h-full flex flex-col items-center justify-center relative">
-                <canvas
-                  ref={stageCanvasRef}
-                  onPointerDown={handleStagePointerDown}
-                  onPointerMove={handleStagePointerMove}
-                  onPointerUp={handleStagePointerUp}
-                  onPointerCancel={handleStagePointerUp}
-                  onPointerLeave={handleStagePointerUp}
-                  className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
-                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
-                />
+                <ZoomableCanvasViewport isDark={isDark} accentColor="#8C5B44">
+                  <canvas
+                    ref={stageCanvasRef}
+                    onPointerDown={handleStagePointerDown}
+                    onPointerMove={handleStagePointerMove}
+                    onPointerUp={handleStagePointerUp}
+                    onPointerCancel={handleStagePointerUp}
+                    onPointerLeave={handleStagePointerUp}
+                    className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                    style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
+                  />
+                </ZoomableCanvasViewport>
                 <div className="absolute top-2.5 left-2.5 flex items-center gap-2">
                   <span className={`px-2.5 py-1 rounded-full border text-[10px] font-extrabold backdrop-blur-sm ${ui.panel} ${ui.border}`}>
                     실사 세라믹 기본 폼 · 파츠 자유 튜닝 (드래그/크기/매립/이끼)
@@ -1482,18 +1505,20 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
 
           {viewMode === 'cad' && (
             <div className="w-full h-full flex flex-col items-center justify-center relative">
-              <canvas
-                ref={stageCanvasRef}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={handleStageDropPart}
-                onPointerDown={handleStagePointerDown}
-                onPointerMove={handleStagePointerMove}
-                onPointerUp={handleStagePointerUp}
-                onPointerCancel={handleStagePointerUp}
-                onPointerLeave={handleStagePointerUp}
-                className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
-                style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
-              />
+              <ZoomableCanvasViewport isDark={isDark} accentColor="#8C5B44">
+                <canvas
+                  ref={stageCanvasRef}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={handleStageDropPart}
+                  onPointerDown={handleStagePointerDown}
+                  onPointerMove={handleStagePointerMove}
+                  onPointerUp={handleStagePointerUp}
+                  onPointerCancel={handleStagePointerUp}
+                  onPointerLeave={handleStagePointerUp}
+                  className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                  style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
+                />
+              </ZoomableCanvasViewport>
               {mossBrushOn && (
                 <div className="absolute top-2.5 left-2.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-[10.5px] font-extrabold shadow pointer-events-none">
                   발포세라믹 위를 탭/클릭해 스칸디아모스 이끼를 심어보세요 (3D 즉시 반영)
