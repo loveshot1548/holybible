@@ -14,6 +14,13 @@ import * as THREE from 'three';
 import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
 import {
+  dampAngleY,
+  getAbsMicroRoughnessTexture,
+  SafeWebGLContextGuard,
+  WebGLRecoveryOverlay,
+  useSafeCanvasStatus
+} from './LegoBrickCore';
+import {
   SharedChibiAvatar,
   LegoStudGrid,
   SafeLegoGlb,
@@ -47,10 +54,13 @@ const SANCTUARY_BUILD_CATALOG = [
 ];
 
 const ABS_PLASTIC = {
-  roughness: 0.16,
-  metalness: 0.02,
-  clearcoat: 0.86,
-  clearcoatRoughness: 0.12
+  roughness: 0.145,
+  metalness: 0.0,
+  ior: 1.54,
+  clearcoat: 0.90,
+  clearcoatRoughness: 0.095,
+  envMapIntensity: 1.15,
+  get roughnessMap() { return getAbsMicroRoughnessTexture(); }
 };
 
 // =====================================================================
@@ -1393,6 +1403,7 @@ function PlayerController3F({
   const playerGroupRef = useRef();
   const wpIndexRef = useRef(0);
   const walkingRef = useRef(false);
+  const camTargetScratchRef = useRef(new THREE.Vector3());
   const [isWalkingState, setIsWalkingState] = useState(false);
 
   useEffect(() => { wpIndexRef.current = 0; }, [waypoints]);
@@ -1430,20 +1441,22 @@ function PlayerController3F({
     const [tx, tz] = currentTarget;
     const dx = tx - cx, dz = tz - cz, dist = Math.hypot(dx, dz);
 
+    const dt = Math.min(delta, 0.05);
     if (dist > 0.08) {
-      const step = Math.min(dist, delta * 4.4);
+      const step = Math.min(dist, dt * 4.6);
       const [nx, nz] = resolveCollision3F(cx + (dx / dist) * step, cz + (dz / dist) * step);
       const angle = Math.atan2(dx, dz);
       playerIdxRef.current = [nx, 0, nz];
       playerGroupRef.current.position.set(nx, 0, nz);
-      playerGroupRef.current.rotation.y = angle;
+      playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, angle, 12.0, dt);
       if (!walkingRef.current) { walkingRef.current = true; setIsWalkingState(true); }
       onPositionUpdate(nx, nz, angle);
 
       if (cameraFollowMode && controlsRef?.current) {
-        camera.position.x += (nx - cx) * 0.85;
-        camera.position.z += (nz - cz) * 0.85;
-        controlsRef.current.target.lerp(new THREE.Vector3(nx, 0.95, nz), delta * 6.0);
+        camera.position.x += (nx - cx) * 0.88;
+        camera.position.z += (nz - cz) * 0.88;
+        camTargetScratchRef.current.set(nx, 0.95, nz);
+        controlsRef.current.target.lerp(camTargetScratchRef.current, Math.min(1, dt * 7.5));
         controlsRef.current.update();
       }
     } else {
@@ -1496,6 +1509,7 @@ const DEFAULT_AVATAR_3F = {
 
 export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome }) {
   const authUser = useAppStore((state) => state.authUser);
+  const { ctxStatus, setCtxStatus, canvasKey, recover } = useSafeCanvasStatus();
   const dailyData = useAppStore((state) => state.dailyData);
   const isMobile = useMemo(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false), []);
   const playerName = authUser?.name || localStorage.getItem('login_user_name') || '정신동';
@@ -1896,11 +1910,14 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
       </div>
 
       {/* 5. 스튜디오 HDRI 유광 반사 + 선명 2x DPR 3D 캔버스 */}
+      <WebGLRecoveryOverlay status={ctxStatus} onReload={recover} />
       <Canvas
-        shadows
-        dpr={[1, 1.5]}
-        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
+        key={canvasKey}
+        shadows="percentage"
+        dpr={isMobile ? [1, 1.5] : [1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.10 }}
       >
+        <SafeWebGLContextGuard onContextStatus={setCtxStatus} />
         <color attach="background" args={['#E9EDF2']} />
         <PerspectiveCamera makeDefault position={[0, 10.2, 11.4]} fov={36} near={0.1} far={220} />
         <InitialCameraSetup controlsRef={controlsRef} />
@@ -1913,7 +1930,7 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
 
         <ambientLight intensity={0.74} color="#FFFFFF" />
         <hemisphereLight args={['#FFFDF7', '#CBD5E1', 0.65]} />
-        <directionalLight position={[-6, 15, 11]} intensity={1.55} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [512, 512] : [1024, 1024]} shadow-bias={-0.0005} />
+        <directionalLight position={[-6, 15, 11]} intensity={1.55} color="#FFF8EB" castShadow shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]} shadow-bias={-0.0005} />
         <pointLight position={[-0.2, 4.4, -3.5]} intensity={1.6} distance={18} color="#FEF3C7" />
 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 1.0]} onClick={(e) => { e.stopPropagation(); if (isBuilderMode) handlePlacePropAt(e.point.x, e.point.z); else handleWalkToPoint(e.point.x, e.point.z); }}>

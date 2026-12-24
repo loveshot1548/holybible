@@ -18,11 +18,14 @@ const ACTIVE_FLOORS = [
   { id: '7F', label: '7F 브릭월드', channel: 'metaverse_skygarden_7f' }
 ];
 
+let _hubAudioCtx = null;
 const playHubElevatorChime = () => {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!_hubAudioCtx) _hubAudioCtx = new AudioCtx();
+    if (_hubAudioCtx.state === 'suspended') _hubAudioCtx.resume().catch(() => {});
+    const ctx = _hubAudioCtx;
     const now = ctx.currentTime;
     [659.25, 523.25].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
@@ -71,7 +74,7 @@ export default function MetaverseHub({ setActiveScreen }) {
     <div className="w-full h-full flex flex-col relative overflow-hidden select-none">
       {transitionBanner && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-emerald-950/90 border border-emerald-400/50 text-emerald-200 text-xs font-black shadow-2xl flex items-center gap-2 animate-fade-in pointer-events-none">
-          <span>🛗</span>
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
           <span>{transitionBanner}</span>
         </div>
       )}
@@ -103,7 +106,7 @@ export default function MetaverseHub({ setActiveScreen }) {
               onClick={() => setIsFloorBarOpen(false)}
               style={{ backgroundColor: 'rgba(255,255,255,0.1)', color: '#9CA3AF' }}
               className="w-7 h-7 rounded-xl text-xs font-bold flex items-center justify-center cursor-pointer ml-0.5 shrink-0"
-              title="층별 이동 바 숨기기"
+              title="층 이동 바 접기"
             >
               ✕
             </button>
@@ -114,7 +117,7 @@ export default function MetaverseHub({ setActiveScreen }) {
             style={{ backgroundColor: 'rgba(20, 22, 28, 0.94)', color: '#34D399', borderColor: 'rgba(255,255,255,0.2)' }}
             className="px-3 py-2 rounded-full border shadow-2xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
           >
-            <span>🛗 {currentFloor} 층이동 ▲</span>
+            <span>{currentFloor} 층 이동</span>
           </button>
         )}
       </div>

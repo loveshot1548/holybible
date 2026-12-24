@@ -2,6 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { SharedChibiAvatar } from '../pages/VirtualChurchLobby';
+import { dampAngleY } from './LegoBrickCore';
 
 export default function BlenderChibiAvatar({
   position = [0, 0, 0],
@@ -52,7 +53,7 @@ export default function BlenderChibiAvatar({
         st.pauseTimer = 2.4;
       }
       xPatrolGroupRef.current.position.x = st.x;
-      xPatrolGroupRef.current.rotation.y = st.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      xPatrolGroupRef.current.rotation.y = dampAngleY(xPatrolGroupRef.current.rotation.y, st.dir > 0 ? Math.PI / 2 : -Math.PI / 2, 10, delta);
     }
   });
 

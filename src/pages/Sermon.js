@@ -1523,336 +1523,6 @@ export default function Sermon({
     }
   };
 
-  // 캡처된 캔버스를 유튜브 플레이어 바로 위 인라인 드래그 OCR 오버레이로 즉시 전환
-  const openInlineVideoFreezeFromCanvas = useCallback(
-    (sourceCanvas, label = '영상 바로 스캔') => {
-      const fullDataUrl = sourceCanvas.toDataURL('image/jpeg', 0.9);
-      const newItem = {
-        id: `cap_${Date.now()}`,
-        timestamp: activeYoutubeId
-          ? `${formatSecondsToMMSS(ytCurrentSec)} · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`
-          : new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        label,
-        imageUrl: fullDataUrl,
-        subtitleCropUrl: fullDataUrl,
-        preprocessedUrl: '',
-        ocrText: ''
-      };
-      setInlineDragBox(null);
-      setInlineFreezeItem(newItem);
-      setStudioDraftItem(newItem);
-      syncCapturesToDay([newItem, ...sermonCaptures]);
-      showToast('화면이 멈췄습니다! 영상 위에서 글자 부분만 드래그하세요.');
-    },
-    [activeYoutubeId, ytCurrentSec, sermonCaptures, syncCapturesToDay, showToast]
-  );
-
-  // ★ 유튜브 영상 재생 중 바로 스캔 (PC: 무서버 1회 공유 Region Capture / 모바일·태블릿: 단발 프레임 API)
-  const handleDirectTabCapture = async () => {
-    if (isCapturingScreen) return;
-
-    if (inlineFreezeItem) {
-      setInlineFreezeItem(null);
-      setInlineDragBox(null);
-      controlYoutubePlayback('playVideo');
-      return;
-    }
-
-    const isMobileOrTablet =
-      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
-      (navigator.maxTouchPoints && navigator.maxTouchPoints > 2) ||
-      !navigator.mediaDevices ||
-      typeof navigator.mediaDevices.getDisplayMedia !== 'function';
-
-    const cleanApiBase = String(ytFrameApiUrl || '').trim().replace(/\/+$/, '');
-
-    // [경로 1] 모바일·아이패드: 단발 프레임 API로 현재 재생 초 1장 추출 -> 영상 위 바로 드래그 OCR
-    if (isMobileOrTablet) {
-      if (!cleanApiBase) {
-        setMinimizedModals((prev) => ({ ...prev, ocr: false }));
-        setIsOcrStudioOpen(true);
-        showToast('모바일 영상 직접 스캔을 쓰려면 스캔창에서 프레임 API 주소를 1회 입력해 주세요.');
-        return;
-      }
-      if (!activeYoutubeId) {
-        showToast('먼저 유튜브 설교 영상 주소를 입력해 주세요.');
-        return;
-      }
-      setIsCapturingScreen(true);
-      controlYoutubePlayback('pauseVideo');
-      showToast(`${formatSecondsToMMSS(ytCurrentSec)} 시점 영상 프레임을 불러오는 중...`);
-      try {
-        const res = await fetch(
-          `${cleanApiBase}/api/youtube-frame?v=${encodeURIComponent(activeYoutubeId)}&sec=${Math.max(0, Math.floor(ytCurrentSec || 0))}`
-        );
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        const objUrl = URL.createObjectURL(blob);
-        const img = new Image();
-        await new Promise((resolve, reject) => {
-          img.onload = resolve;
-          img.onerror = reject;
-          img.src = objUrl;
-        });
-        const canvas = document.createElement('canvas');
-        canvas.width = img.width || 1280;
-        canvas.height = img.height || 720;
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        URL.revokeObjectURL(objUrl);
-        openInlineVideoFreezeFromCanvas(canvas, `영상 스캔 (${formatSecondsToMMSS(ytCurrentSec)})`);
-      } catch (err) {
-        console.error('Frame API error:', err);
-        showToast('프레임 API 연결 실패 — 서버 주소·상태를 확인하거나 사진으로 스캔해 주세요.');
-        setMinimizedModals((prev) => ({ ...prev, ocr: false }));
-        setIsOcrStudioOpen(true);
-      } finally {
-        setIsCapturingScreen(false);
-      }
-      return;
-    }
-
-    // [경로 2] PC(Chrome/Edge): 최초 1회만 현재 탭 공유 + 유튜브 플레이어 Region Capture 크롭 -> 이후 0.05초 즉시 스캔!
-    if (isOcrStudioOpen) {
-      setIsOcrStudioOpen(false);
-      await new Promise((r) => setTimeout(r, 150));
-    }
-
-    setIsCapturingScreen(true);
-    try {
-      const targetBoxEl = isLiveCinemaMode ? cinemaPlayerBoxRef.current : ytPlayerBoxRef.current;
-      const modeKey = isLiveCinemaMode ? 'cinema' : 'normal';
-      let stream = liveTabStreamRef.current;
-      let vTrack = stream?.getVideoTracks?.()?.[0];
-
-      if (!stream || !vTrack || vTrack.readyState !== 'live') {
-        showToast('공유 창에서 [현재 탭]을 1회만 선택하면 예배 내내 팝업 없이 바로 스캔됩니다.');
-        stream = await navigator.mediaDevices.getDisplayMedia({
-          video: { displaySurface: 'browser', frameRate: { ideal: 15, max: 30 } },
-          audio: false,
-          preferCurrentTab: true
-        });
-        vTrack = stream.getVideoTracks()[0];
-        vTrack.onended = () => disconnectLiveTabCapture();
-        liveTabStreamRef.current = stream;
-        liveCroppedModeRef.current = null;
-        setIsLiveCaptureLinked(true);
-
-        const vid = document.createElement('video');
-        vid.srcObject = stream;
-        vid.muted = true;
-        vid.playsInline = true;
-        await vid.play();
-        liveCaptureVideoRef.current = vid;
-      }
-
-      let didRegionCrop = false;
-      if (window.CropTarget && targetBoxEl && typeof vTrack.cropTo === 'function') {
-        if (liveCroppedModeRef.current !== modeKey) {
-          try {
-            const cropTarget = await window.CropTarget.fromElement(targetBoxEl);
-            await vTrack.cropTo(cropTarget);
-            liveCroppedModeRef.current = modeKey;
-            await new Promise((r) => setTimeout(r, 120));
-          } catch (_) {
-            liveCroppedModeRef.current = null;
-          }
-        }
-        didRegionCrop = liveCroppedModeRef.current === modeKey;
-      }
-
-      controlYoutubePlayback('pauseVideo');
-      await new Promise((r) => setTimeout(r, 80));
-
-      const video = liveCaptureVideoRef.current;
-      if (!video || !video.videoWidth) throw new Error('캡처 비디오 프레임 준비 실패');
-
-      const canvas = document.createElement('canvas');
-      if (didRegionCrop || !targetBoxEl) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
-        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-      } else {
-        const rect = targetBoxEl.getBoundingClientRect();
-        const sx = Math.max(0, (rect.left / Math.max(1, window.innerWidth)) * video.videoWidth);
-        const sy = Math.max(0, (rect.top / Math.max(1, window.innerHeight)) * video.videoHeight);
-        const sw = Math.min(video.videoWidth - sx, (rect.width / Math.max(1, window.innerWidth)) * video.videoWidth);
-        const sh = Math.min(video.videoHeight - sy, (rect.height / Math.max(1, window.innerHeight)) * video.videoHeight);
-        canvas.width = Math.max(320, Math.round(sw));
-        canvas.height = Math.max(180, Math.round(sh));
-        canvas.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-      }
-
-      openInlineVideoFreezeFromCanvas(canvas, `영상 바로 스캔 (${formatSecondsToMMSS(ytCurrentSec)})`);
-    } catch (_) {
-      showToast('화면 캡처가 취소되었습니다.');
-    } finally {
-      setIsCapturingScreen(false);
-    }
-  };
-
-  // 유튜브 플레이어 바로 위 인라인 드래그 OCR 오버레이 (일반 뷰 & 전체화면 시네마 뷰 공용)
-  const renderInlineVideoFreezeOverlay = () => {
-    if (!inlineFreezeItem) return null;
-    const isReading = ocrLoadingId === inlineFreezeItem.id;
-    return (
-      <div
-        className="absolute inset-0 z-30 bg-black select-none touch-none cursor-crosshair flex items-center justify-center"
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-          inlineDragStartRef.current = { x, y };
-          setInlineDragBox({ x, y, w: 0.01, h: 0.01 });
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!inlineDragStartRef.current) return;
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const curX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-          const curY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-          setInlineDragBox({
-            x: Math.min(inlineDragStartRef.current.x, curX),
-            y: Math.min(inlineDragStartRef.current.y, curY),
-            w: Math.abs(curX - inlineDragStartRef.current.x),
-            h: Math.abs(curY - inlineDragStartRef.current.y)
-          });
-        }}
-        onPointerUp={(e) => {
-          e.stopPropagation();
-          e.currentTarget.releasePointerCapture?.(e.pointerId);
-          const finalBox = inlineDragBox;
-          inlineDragStartRef.current = null;
-          if (finalBox && finalBox.w > 0.04 && finalBox.h > 0.03) {
-            runOcrOnCaptureItem(inlineFreezeItem, null, finalBox);
-          }
-        }}
-      >
-        <img
-          src={inlineFreezeItem.imageUrl}
-          alt="영상 정지 스캔 프레임"
-          draggable={false}
-          className="w-full h-full object-contain pointer-events-none"
-        />
-
-        {inlineDragBox && (
-          <div
-            style={{
-              left: `${inlineDragBox.x * 100}%`,
-              top: `${inlineDragBox.y * 100}%`,
-              width: `${inlineDragBox.w * 100}%`,
-              height: `${inlineDragBox.h * 100}%`
-            }}
-            className="absolute border-2 border-amber-400 bg-amber-400/20 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none rounded"
-          />
-        )}
-
-        <div
-          onPointerDown={(e) => e.stopPropagation()}
-          className="absolute top-2 inset-x-2 flex items-center justify-between gap-2 pointer-events-auto"
-        >
-          <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-stone-950 text-[11px] font-black shadow">
-            {isReading ? 'OCR 판독 중...' : '영상 위에서 글자 부분만 드래그하세요'}
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => runOcrOnCaptureItem(inlineFreezeItem, 'question_box')}
-              className="px-2 py-1 rounded-lg bg-black/75 border border-white/20 text-white text-[10.5px] font-bold cursor-pointer"
-            >
-              하단 자동스캔
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setInlineFreezeItem(null);
-                setInlineDragBox(null);
-                controlYoutubePlayback('playVideo');
-              }}
-              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black cursor-pointer flex items-center gap-1"
-            >
-              <X className="w-3 h-3" /> 재생 복귀
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  // 인라인 드래그 OCR 결과 즉시 삽입 바
-  const renderInlineFreezeResultBar = () => {
-    if (!inlineFreezeItem) return null;
-    const isReading = ocrLoadingId === inlineFreezeItem.id;
-    return (
-      <div className={`p-3 rounded-xl border-2 border-amber-500/70 ${subSurfaceBg} space-y-2`}>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11.5px] font-black text-[#D97706]">
-            {isReading ? 'PRO OCR 판독 중...' : '영상 드래그 OCR 추출 결과 (바로 수정·삽입)'}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleInsertCaptureImageToNotes(inlineFreezeItem, false)}
-              className="px-2 py-0.5 rounded-md bg-[#0D9488]/15 text-[#0D9488] text-[10.5px] font-bold cursor-pointer"
-            >
-              자른 이미지 삽입
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setInlineFreezeItem(null);
-                setInlineDragBox(null);
-                controlYoutubePlayback('playVideo');
-              }}
-              className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer ${surfaceBg} ${textSub}`}
-            >
-              닫기
-            </button>
-          </div>
-        </div>
-
-        <textarea
-          rows={2}
-          value={inlineFreezeItem.ocrText || ''}
-          onChange={(e) => {
-            const val = e.target.value;
-            setInlineFreezeItem((prev) => (prev ? { ...prev, ocrText: val } : null));
-            setStudioDraftItem((prev) => (prev && prev.id === inlineFreezeItem.id ? { ...prev, ocrText: val } : prev));
-          }}
-          placeholder="영상 위에서 원하는 자막·PPT 영역을 드래그하면 여기에 글자가 바로 추출됩니다."
-          className={`w-full p-2.5 rounded-lg border text-[13.5px] leading-snug outline-none resize-none ${surfaceBg} ${textMain} ${borderClass}`}
-        />
-
-        <div className="flex flex-wrap items-center gap-1">
-          {[
-            { label: '적용질문', field: 'apply', cls: 'bg-[#0D9488] text-white' },
-            { label: '핵심요약', field: 'conviction', cls: amberPillClass },
-            { label: '제1대지', field: 'point1', cls: bluePillClass },
-            { label: '제2대지', field: 'point2', cls: bluePillClass },
-            { label: '제3대지', field: 'point3', cls: bluePillClass },
-            { label: '설교노트 본문', field: 'notes', cls: 'bg-[#2563EB] text-white' }
-          ].map((act) => (
-            <button
-              key={act.field}
-              type="button"
-              disabled={!inlineFreezeItem.ocrText?.trim() || isReading}
-              onClick={() => {
-                handleDispatchOcrTextToField(act.field, inlineFreezeItem.ocrText, inlineFreezeItem);
-                setInlineFreezeItem(null);
-                setInlineDragBox(null);
-                controlYoutubePlayback('playVideo');
-              }}
-              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer disabled:opacity-40 ${act.cls}`}
-            >
-              {act.label}
-            </button>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
   const handleUploadCaptureFile = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -2288,6 +1958,336 @@ export default function Sermon({
           {activeTitleStr && (
             <div className="text-[12.5px] font-bold text-white truncate leading-tight">{activeTitleStr}</div>
           )}
+        </div>
+      </div>
+    );
+  };
+
+  // 캡처된 캔버스를 유튜브 플레이어 바로 위 인라인 드래그 OCR 오버레이로 즉시 전환
+  const openInlineVideoFreezeFromCanvas = useCallback(
+    (sourceCanvas, label = '영상 바로 스캔') => {
+      const fullDataUrl = sourceCanvas.toDataURL('image/jpeg', 0.9);
+      const newItem = {
+        id: `cap_${Date.now()}`,
+        timestamp: activeYoutubeId
+          ? `${formatSecondsToMMSS(ytCurrentSec)} · ${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}`
+          : new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+        label,
+        imageUrl: fullDataUrl,
+        subtitleCropUrl: fullDataUrl,
+        preprocessedUrl: '',
+        ocrText: ''
+      };
+      setInlineDragBox(null);
+      setInlineFreezeItem(newItem);
+      setStudioDraftItem(newItem);
+      syncCapturesToDay([newItem, ...sermonCaptures]);
+      showToast('화면이 멈췄습니다! 영상 위에서 글자 부분만 드래그하세요.');
+    },
+    [activeYoutubeId, ytCurrentSec, sermonCaptures, syncCapturesToDay, showToast]
+  );
+
+  // ★ 유튜브 영상 재생 중 바로 스캔 (PC: 무서버 1회 공유 Region Capture / 모바일·태블릿: 단발 프레임 API)
+  const handleDirectTabCapture = async () => {
+    if (isCapturingScreen) return;
+
+    if (inlineFreezeItem) {
+      setInlineFreezeItem(null);
+      setInlineDragBox(null);
+      controlYoutubePlayback('playVideo');
+      return;
+    }
+
+    const isMobileOrTablet =
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') ||
+      (navigator.maxTouchPoints && navigator.maxTouchPoints > 2) ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getDisplayMedia !== 'function';
+
+    const cleanApiBase = String(ytFrameApiUrl || '').trim().replace(/\/+$/, '');
+
+    // [경로 1] 모바일·아이패드: 단발 프레임 API로 현재 재생 초 1장 추출 -> 영상 위 바로 드래그 OCR
+    if (isMobileOrTablet) {
+      if (!cleanApiBase) {
+        setMinimizedModals((prev) => ({ ...prev, ocr: false }));
+        setIsOcrStudioOpen(true);
+        showToast('모바일 영상 직접 스캔을 쓰려면 스캔창에서 프레임 API 주소를 1회 입력해 주세요.');
+        return;
+      }
+      if (!activeYoutubeId) {
+        showToast('먼저 유튜브 설교 영상 주소를 입력해 주세요.');
+        return;
+      }
+      setIsCapturingScreen(true);
+      controlYoutubePlayback('pauseVideo');
+      showToast(`${formatSecondsToMMSS(ytCurrentSec)} 시점 영상 프레임을 불러오는 중...`);
+      try {
+        const res = await fetch(
+          `${cleanApiBase}/api/youtube-frame?v=${encodeURIComponent(activeYoutubeId)}&sec=${Math.max(0, Math.floor(ytCurrentSec || 0))}`
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const objUrl = URL.createObjectURL(blob);
+        const img = new Image();
+        await new Promise((resolve, reject) => {
+          img.onload = resolve;
+          img.onerror = reject;
+          img.src = objUrl;
+        });
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width || 1280;
+        canvas.height = img.height || 720;
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(objUrl);
+        openInlineVideoFreezeFromCanvas(canvas, `영상 스캔 (${formatSecondsToMMSS(ytCurrentSec)})`);
+      } catch (err) {
+        console.error('Frame API error:', err);
+        showToast('프레임 API 연결 실패 — 서버 주소·상태를 확인하거나 사진으로 스캔해 주세요.');
+        setMinimizedModals((prev) => ({ ...prev, ocr: false }));
+        setIsOcrStudioOpen(true);
+      } finally {
+        setIsCapturingScreen(false);
+      }
+      return;
+    }
+
+    // [경로 2] PC(Chrome/Edge): 최초 1회만 현재 탭 공유 + 유튜브 플레이어 Region Capture 크롭 -> 이후 0.05초 즉시 스캔!
+    if (isOcrStudioOpen) {
+      setIsOcrStudioOpen(false);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    setIsCapturingScreen(true);
+    try {
+      const targetBoxEl = isLiveCinemaMode ? cinemaPlayerBoxRef.current : ytPlayerBoxRef.current;
+      const modeKey = isLiveCinemaMode ? 'cinema' : 'normal';
+      let stream = liveTabStreamRef.current;
+      let vTrack = stream?.getVideoTracks?.()?.[0];
+
+      if (!stream || !vTrack || vTrack.readyState !== 'live') {
+        showToast('공유 창에서 [현재 탭]을 1회만 선택하면 예배 내내 팝업 없이 바로 스캔됩니다.');
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: { displaySurface: 'browser', frameRate: { ideal: 15, max: 30 } },
+          audio: false,
+          preferCurrentTab: true
+        });
+        vTrack = stream.getVideoTracks()[0];
+        vTrack.onended = () => disconnectLiveTabCapture();
+        liveTabStreamRef.current = stream;
+        liveCroppedModeRef.current = null;
+        setIsLiveCaptureLinked(true);
+
+        const vid = document.createElement('video');
+        vid.srcObject = stream;
+        vid.muted = true;
+        vid.playsInline = true;
+        await vid.play();
+        liveCaptureVideoRef.current = vid;
+      }
+
+      let didRegionCrop = false;
+      if (window.CropTarget && targetBoxEl && typeof vTrack.cropTo === 'function') {
+        if (liveCroppedModeRef.current !== modeKey) {
+          try {
+            const cropTarget = await window.CropTarget.fromElement(targetBoxEl);
+            await vTrack.cropTo(cropTarget);
+            liveCroppedModeRef.current = modeKey;
+            await new Promise((r) => setTimeout(r, 120));
+          } catch (_) {
+            liveCroppedModeRef.current = null;
+          }
+        }
+        didRegionCrop = liveCroppedModeRef.current === modeKey;
+      }
+
+      controlYoutubePlayback('pauseVideo');
+      await new Promise((r) => setTimeout(r, 80));
+
+      const video = liveCaptureVideoRef.current;
+      if (!video || !video.videoWidth) throw new Error('캡처 비디오 프레임 준비 실패');
+
+      const canvas = document.createElement('canvas');
+      if (didRegionCrop || !targetBoxEl) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      } else {
+        const rect = targetBoxEl.getBoundingClientRect();
+        const sx = Math.max(0, (rect.left / Math.max(1, window.innerWidth)) * video.videoWidth);
+        const sy = Math.max(0, (rect.top / Math.max(1, window.innerHeight)) * video.videoHeight);
+        const sw = Math.min(video.videoWidth - sx, (rect.width / Math.max(1, window.innerWidth)) * video.videoWidth);
+        const sh = Math.min(video.videoHeight - sy, (rect.height / Math.max(1, window.innerHeight)) * video.videoHeight);
+        canvas.width = Math.max(320, Math.round(sw));
+        canvas.height = Math.max(180, Math.round(sh));
+        canvas.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      }
+
+      openInlineVideoFreezeFromCanvas(canvas, `영상 바로 스캔 (${formatSecondsToMMSS(ytCurrentSec)})`);
+    } catch (_) {
+      showToast('화면 캡처가 취소되었습니다.');
+    } finally {
+      setIsCapturingScreen(false);
+    }
+  };
+
+  // 유튜브 플레이어 바로 위 인라인 드래그 OCR 오버레이 (일반 뷰 & 전체화면 시네마 뷰 공용)
+  const renderInlineVideoFreezeOverlay = () => {
+    if (!inlineFreezeItem) return null;
+    const isReading = ocrLoadingId === inlineFreezeItem.id;
+    return (
+      <div
+        className="absolute inset-0 z-30 bg-black select-none touch-none cursor-crosshair flex items-center justify-center"
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+          inlineDragStartRef.current = { x, y };
+          setInlineDragBox({ x, y, w: 0.01, h: 0.01 });
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!inlineDragStartRef.current) return;
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          const curX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+          const curY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+          setInlineDragBox({
+            x: Math.min(inlineDragStartRef.current.x, curX),
+            y: Math.min(inlineDragStartRef.current.y, curY),
+            w: Math.abs(curX - inlineDragStartRef.current.x),
+            h: Math.abs(curY - inlineDragStartRef.current.y)
+          });
+        }}
+        onPointerUp={(e) => {
+          e.stopPropagation();
+          e.currentTarget.releasePointerCapture?.(e.pointerId);
+          const finalBox = inlineDragBox;
+          inlineDragStartRef.current = null;
+          if (finalBox && finalBox.w > 0.04 && finalBox.h > 0.03) {
+            runOcrOnCaptureItem(inlineFreezeItem, null, finalBox);
+          }
+        }}
+      >
+        <img
+          src={inlineFreezeItem.imageUrl}
+          alt="영상 정지 스캔 프레임"
+          draggable={false}
+          className="w-full h-full object-contain pointer-events-none"
+        />
+
+        {inlineDragBox && (
+          <div
+            style={{
+              left: `${inlineDragBox.x * 100}%`,
+              top: `${inlineDragBox.y * 100}%`,
+              width: `${inlineDragBox.w * 100}%`,
+              height: `${inlineDragBox.h * 100}%`
+            }}
+            className="absolute border-2 border-amber-400 bg-amber-400/20 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)] pointer-events-none rounded"
+          />
+        )}
+
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="absolute top-2 inset-x-2 flex items-center justify-between gap-2 pointer-events-auto"
+        >
+          <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-stone-950 text-[11px] font-black shadow">
+            {isReading ? 'OCR 판독 중...' : '영상 위에서 글자 부분만 드래그하세요'}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => runOcrOnCaptureItem(inlineFreezeItem, 'question_box')}
+              className="px-2 py-1 rounded-lg bg-black/75 border border-white/20 text-white text-[10.5px] font-bold cursor-pointer"
+            >
+              하단 자동스캔
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInlineFreezeItem(null);
+                setInlineDragBox(null);
+                controlYoutubePlayback('playVideo');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black cursor-pointer flex items-center gap-1"
+            >
+              <X className="w-3 h-3" /> 재생 복귀
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // 인라인 드래그 OCR 결과 즉시 삽입 바
+  const renderInlineFreezeResultBar = () => {
+    if (!inlineFreezeItem) return null;
+    const isReading = ocrLoadingId === inlineFreezeItem.id;
+    return (
+      <div className={`p-3 rounded-xl border-2 border-amber-500/70 ${subSurfaceBg} space-y-2`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11.5px] font-black text-[#D97706]">
+            {isReading ? 'PRO OCR 판독 중...' : '영상 드래그 OCR 추출 결과 (바로 수정·삽입)'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleInsertCaptureImageToNotes(inlineFreezeItem, false)}
+              className="px-2 py-0.5 rounded-md bg-[#0D9488]/15 text-[#0D9488] text-[10.5px] font-bold cursor-pointer"
+            >
+              자른 이미지 삽입
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInlineFreezeItem(null);
+                setInlineDragBox(null);
+                controlYoutubePlayback('playVideo');
+              }}
+              className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer ${surfaceBg} ${textSub}`}
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+
+        <textarea
+          rows={2}
+          value={inlineFreezeItem.ocrText || ''}
+          onChange={(e) => {
+            const val = e.target.value;
+            setInlineFreezeItem((prev) => (prev ? { ...prev, ocrText: val } : null));
+            setStudioDraftItem((prev) => (prev && prev.id === inlineFreezeItem.id ? { ...prev, ocrText: val } : prev));
+          }}
+          placeholder="영상 위에서 원하는 자막·PPT 영역을 드래그하면 여기에 글자가 바로 추출됩니다."
+          className={`w-full p-2.5 rounded-lg border text-[13.5px] leading-snug outline-none resize-none ${surfaceBg} ${textMain} ${borderClass}`}
+        />
+
+        <div className="flex flex-wrap items-center gap-1">
+          {[
+            { label: '적용질문', field: 'apply', cls: 'bg-[#0D9488] text-white' },
+            { label: '핵심요약', field: 'conviction', cls: amberPillClass },
+            { label: '제1대지', field: 'point1', cls: bluePillClass },
+            { label: '제2대지', field: 'point2', cls: bluePillClass },
+            { label: '제3대지', field: 'point3', cls: bluePillClass },
+            { label: '설교노트 본문', field: 'notes', cls: 'bg-[#2563EB] text-white' }
+          ].map((act) => (
+            <button
+              key={act.field}
+              type="button"
+              disabled={!inlineFreezeItem.ocrText?.trim() || isReading}
+              onClick={() => {
+                handleDispatchOcrTextToField(act.field, inlineFreezeItem.ocrText, inlineFreezeItem);
+                setInlineFreezeItem(null);
+                setInlineDragBox(null);
+                controlYoutubePlayback('playVideo');
+              }}
+              className={`px-2.5 py-1 rounded-lg text-[11.5px] font-bold cursor-pointer disabled:opacity-40 ${act.cls}`}
+            >
+              {act.label}
+            </button>
+          ))}
         </div>
       </div>
     );

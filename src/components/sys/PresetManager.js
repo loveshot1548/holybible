@@ -25,6 +25,8 @@ import {
 } from '../../lib/privateVault';
 
 const LOCAL_STORAGE_KEY = 'gtc_cfg_presets_v5';
+const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
+const generateSafeInt4Id = () => Math.floor(10000 + Math.random() * 890000);
 
 const TAG_FILTERS = ['전체', '수치/고수위', '인증샷', '자세유지', '노출/거울', '목소리/고백', '역전'];
 
@@ -882,20 +884,38 @@ export default function PresetManager() {
   const fetchTemplates = useCallback(async () => {
     if (!supabase || !tbl.missionSession) return;
     try {
-      const [{ data: sessionData }, { data: statusData }] = await Promise.all([
-        supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle(),
+      const [{ data: sessionData }, { data: statusData }, { data: cloudMissionRow }] = await Promise.all([
+        tbl.missionSession
+          ? supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle()
+          : Promise.resolve({ data: null }),
         tbl.missionStatus
           ? supabase.from(tbl.missionStatus).select('*').eq('id', 1).maybeSingle()
-          : Promise.resolve({ data: null })
+          : Promise.resolve({ data: null }),
+        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle()
       ]);
 
-      if (sessionData) {
-        if (sessionData.expires_at && new Date(sessionData.expires_at) < new Date()) {
+      let cloudMission = null;
+      if (cloudMissionRow?.payload) {
+        try {
+          cloudMission = JSON.parse(decryptSecret(cloudMissionRow.payload));
+        } catch (_) {}
+      }
+
+      const activeSource = (() => {
+        const sTs = sessionData?.updated_at ? new Date(sessionData.updated_at).getTime() : 0;
+        const cTs = cloudMission?.updated_at ? new Date(cloudMission.updated_at).getTime() : (cloudMission?.dispatchedAt || 0);
+        if (cloudMission && cTs >= sTs) return cloudMission;
+        return sessionData || cloudMission;
+      })();
+
+      if (activeSource) {
+        if (activeSource.expires_at && new Date(activeSource.expires_at) < new Date()) {
           setIsMissionActiveOnPartnerPhone(false);
         } else {
-          setIsMissionActiveOnPartnerPhone(!!sessionData.is_active);
-          setPartnerStatus(sessionData.step_status || 'unread');
-          setPartnerAuthPhoto(sessionData.auth_photo_url ? decryptSecret(sessionData.auth_photo_url) : null);
+          setIsMissionActiveOnPartnerPhone(!!activeSource.is_active);
+          setPartnerStatus(activeSource.step_status || 'unread');
+          const rawPhoto = activeSource.auth_photo_url;
+          setPartnerAuthPhoto(rawPhoto ? decryptSecret(rawPhoto) : null);
         }
       }
       if (statusData?.partner_quick_reply) {
@@ -927,6 +947,9 @@ export default function PresetManager() {
         const k = payload.new?.key;
         if (k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY || k === CLOUD_SCRATCH_KEY) {
           loadExtendedStores();
+        }
+        if (k === CLOUD_ACTIVE_MISSION_KEY) {
+          fetchTemplates();
         }
       });
 
@@ -964,76 +987,162 @@ export default function PresetManager() {
     };
   }, [fetchTemplates, loadExtendedStores, tbl.missionSession, tbl.missionStatus]);
 
-  // 특정 미션 객체 즉시 발령 공용 헬퍼 (일반 발령 · 코스 자동 연쇄 · 예약 발동 공용)
+  // 특정 미션 객체 즉시 발령 공용 헬퍼 (E2EE private_sync_store 이중채널 + 기존 테이블 병행 동기화)
   const dispatchMissionObject = useCallback(async (targetMission, silent = false) => {
     if (!supabase || !targetMission) return false;
-    const validUUID = toValidUUID(targetMission.uuid || targetMission.id);
+    const rawNum = Number(targetMission.id);
+    const safeDbId = Number.isInteger(rawNum) && rawNum > 0 && rawNum < 2000000000 ? rawNum : generateSafeInt4Id();
+    const validUUID = toValidUUID(safeDbId);
+    const nowIso = new Date().toISOString();
     const expiresAt = missionTtlHours > 0
       ? new Date(Date.now() + missionTtlHours * 60 * 60 * 1000).toISOString()
       : null;
 
+    const cleanSteps = (targetMission.steps && targetMission.steps.length > 0
+      ? targetMission.steps
+      : [{ id: 1, step_order: 1, instruction: targetMission.partner_mission || '지시에 따라 수행하세요.', requires_photo_auth: false }]
+    ).map((s, i) => ({
+      id: s.id || i + 1,
+      step_order: i + 1,
+      instruction: String(s.instruction || ''),
+      requires_photo_auth: !!s.requires_photo_auth
+    }));
+
+    const encRefImg = targetMission.reference_image_url ? encryptSecret(targetMission.reference_image_url) : '';
+
     try {
-      await supabase.from(tbl.missionTemplates).upsert([{
-        id: targetMission.id,
-        leader_type: targetMission.leader_type || resolvedLeaderKey,
-        title: encryptSecret(targetMission.title),
-        space: encryptSecret(targetMission.space || '기본'),
-        leader_guide: encryptSecret(targetMission.leader_guide || ''),
-        partner_mission: encryptSecret(targetMission.partner_mission || ''),
-        reference_image_url: targetMission.reference_image_url || '',
-        time_limit_sec: targetMission.time_limit_sec || 120
-      }], { onConflict: 'id' });
-
-      if (targetMission.steps && targetMission.steps.length > 0) {
-        await supabase.from(tbl.missionSteps).delete().eq('mission_id', targetMission.id);
-        await supabase.from(tbl.missionSteps).insert(
-          targetMission.steps.map((s, i) => ({
-            mission_id: targetMission.id,
-            step_order: i + 1,
-            instruction: encryptSecret(s.instruction),
-            requires_photo_auth: !!s.requires_photo_auth
-          }))
-        );
-      }
-
-      if (targetMission.penalty && targetMission.penalty.title) {
-        await supabase.from(tbl.penalty).delete().eq('mission_id', targetMission.id);
-        await supabase.from(tbl.penalty).insert([{
-          mission_id: targetMission.id,
-          title: encryptSecret(targetMission.penalty.title),
-          description: encryptSecret(targetMission.penalty.description)
-        }]);
-      }
-
-      try { await saveMissionNegotiation(null); } catch (_) {}
-      setNegotiation(null);
-
-      const { error: sessionError } = await supabase.from(tbl.missionSession).upsert({
-        id: 1,
+      // 1) 최우선: AES-256 암호화 통합 미션 스냅샷을 private_sync_store에 저장 (수신 대상: targetName 고정)
+      const cloudMissionSnapshot = {
+        id: safeDbId,
+        uuid: validUUID,
         is_active: true,
         current_mission_id: validUUID,
         step_status: 'reading',
         current_step_order: 1,
         auth_photo_url: null,
         expires_at: expiresAt,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'id' });
+        updated_at: nowIso,
+        dispatchedAt: Date.now(),
+        targetUser: targetName,
+        mission: {
+          id: safeDbId,
+          leader_type: targetMission.leader_type || resolvedLeaderKey,
+          title: targetMission.title || '미션 안내',
+          space: targetMission.space || '기본',
+          leader_guide: targetMission.leader_guide || '',
+          partner_mission: targetMission.partner_mission || '',
+          reference_image_url: targetMission.reference_image_url || '',
+          time_limit_sec: Number(targetMission.time_limit_sec) || 120,
+          points: Number(targetMission.points) || 35,
+          steps: cleanSteps,
+          penalty: targetMission.penalty || { title: '', description: '' }
+        }
+      };
 
-      if (sessionError) throw sessionError;
+      const { error: cloudErr } = await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_ACTIVE_MISSION_KEY,
+        payload: encryptSecret(JSON.stringify(cloudMissionSnapshot))
+      }], { onConflict: 'key' });
+
+      // 2) 기존 테이블(missionTemplates / missionSteps / penalty / missionSession / missionStatus) 병행 동기화
+      let legacySessionErr = null;
+      if (tbl.missionTemplates) {
+        const { error: tplErr } = await supabase.from(tbl.missionTemplates).upsert([{
+          id: safeDbId,
+          leader_type: targetMission.leader_type || resolvedLeaderKey,
+          title: encryptSecret(targetMission.title),
+          space: encryptSecret(targetMission.space || '기본'),
+          leader_guide: encryptSecret(targetMission.leader_guide || ''),
+          partner_mission: encryptSecret(targetMission.partner_mission || ''),
+          reference_image_url: encRefImg,
+          time_limit_sec: Number(targetMission.time_limit_sec) || 120
+        }], { onConflict: 'id' });
+        if (tplErr) console.warn('[PresetManager] missionTemplates upsert warn:', tplErr.message);
+      }
+
+      if (tbl.missionSteps && cleanSteps.length > 0) {
+        await supabase.from(tbl.missionSteps).delete().eq('mission_id', safeDbId);
+        const { error: stpErr } = await supabase.from(tbl.missionSteps).insert(
+          cleanSteps.map((s) => ({
+            mission_id: safeDbId,
+            step_order: s.step_order,
+            instruction: encryptSecret(s.instruction),
+            requires_photo_auth: !!s.requires_photo_auth
+          }))
+        );
+        if (stpErr) console.warn('[PresetManager] missionSteps insert warn:', stpErr.message);
+      }
+
+      if (tbl.penalty && targetMission.penalty && targetMission.penalty.title) {
+        await supabase.from(tbl.penalty).delete().eq('mission_id', safeDbId);
+        const { error: penErr } = await supabase.from(tbl.penalty).insert([{
+          mission_id: safeDbId,
+          title: encryptSecret(targetMission.penalty.title),
+          description: encryptSecret(targetMission.penalty.description || '')
+        }]);
+        if (penErr) console.warn('[PresetManager] penalty insert warn:', penErr.message);
+      }
+
+      if (tbl.missionSession) {
+        const { error: sErr } = await supabase.from(tbl.missionSession).upsert({
+          id: 1,
+          is_active: true,
+          current_mission_id: validUUID,
+          step_status: 'reading',
+          current_step_order: 1,
+          auth_photo_url: null,
+          expires_at: expiresAt,
+          updated_at: nowIso
+        }, { onConflict: 'id' });
+        legacySessionErr = sErr || null;
+      }
+
+      if (tbl.missionStatus) {
+        try {
+          await supabase.from(tbl.missionStatus).upsert({
+            id: 1,
+            partner_status: 'reading',
+            partner_quick_reply: null,
+            updated_at: nowIso
+          }, { onConflict: 'id' });
+        } catch (_) {}
+      }
+
+      if (cloudErr && legacySessionErr) {
+        throw new Error(`동기화 실패 (${cloudErr.message} / ${legacySessionErr.message})`);
+      }
+
+      try { await saveMissionNegotiation(null); } catch (_) {}
+      setNegotiation(null);
+
+      // 실시간 펄스 알림도 암호화 전송
+      if (sk.pulse) {
+        supabase.from('private_sync_store').upsert([{
+          key: sk.pulse,
+          payload: encryptSecret(JSON.stringify({
+            sender: currentUserName,
+            targetUser: targetName,
+            message: '🔥 새 미션 알림이 도착했습니다.',
+            temp: 39.8,
+            timestamp: Date.now()
+          }))
+        }], { onConflict: 'key' }).then(() => {}).catch(() => {});
+      }
+
       setIsMissionActiveOnPartnerPhone(true);
       setPartnerStatus('reading');
       Promise.resolve(appendVaultAuditLog({
         type: 'mission_dispatch',
         severity: 'info',
-        detail: `미션 발동: ${targetMission.title}`
+        detail: `미션 발동 완료 (#${safeDbId} · 대상:${targetName})`
       })).catch(() => {});
-      if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 발동되었습니다!`);
+      if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 암호화 발동되었습니다!`);
       return true;
     } catch (e) {
       if (!silent) alert('미션 발령 오류: ' + e.message);
       return false;
     }
-  }, [missionTtlHours, resolvedLeaderKey, targetName, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, tbl.missionSession]);
+  }, [missionTtlHours, resolvedLeaderKey, targetName, currentUserName, sk.pulse, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, tbl.missionSession, tbl.missionStatus]);
 
   // 예약 발동 스케줄러 (10초마다 체크)
   useEffect(() => {
@@ -1099,19 +1208,23 @@ export default function PresetManager() {
     if (!trimmed) return alert('전송할 문구를 입력하거나 선택해주세요.');
     if (!supabase) return;
     try {
-      await supabase.from('private_sync_store').upsert([{
+      const { error: pulseErr } = await supabase.from('private_sync_store').upsert([{
         key: sk.pulse,
         payload: encryptSecret(JSON.stringify({
           sender: currentUserName,
+          targetUser: targetName,
           message: `⚡ [즉석 명령] ${trimmed}`,
           temp: 40.5,
           timestamp: Date.now()
         }))
       }], { onConflict: 'key' });
+      if (pulseErr) throw pulseErr;
       if (navigator.vibrate) try { navigator.vibrate([100, 80, 150]); } catch (_) {}
       setCustomInstantCommand('');
-      alert(`상대방 화면에 [${trimmed}] 즉석 명령이 전송되었습니다.`);
-    } catch (_) {}
+      alert(`${targetName} 화면에 [${trimmed}] 즉석 명령이 암호화 전송되었습니다.`);
+    } catch (err) {
+      alert('즉석 명령 전송 실패: ' + (err?.message || 'DB 오류'));
+    }
   };
 
   const handleImageUpload = async (e) => {
@@ -1144,7 +1257,7 @@ export default function PresetManager() {
           points: Number(editPoints) || 35,
           leader_guide: editLeaderGuide.trim(),
           partner_mission: editPartnerMission.trim(),
-          reference_image_url: editImageUrl,
+          reference_image_url: editImageUrl ? encryptSecret(editImageUrl) : '',
           time_limit_sec: editTimeLimit,
           steps: editSteps.map((s, idx) => ({ ...s, step_order: idx + 1 })),
           penalty: editPenalty
@@ -1195,7 +1308,7 @@ export default function PresetManager() {
   };
 
   const handleCreateNewMission = async () => {
-    const newId = Date.now();
+    const newId = generateSafeInt4Id();
     const isPrimaryLead = activeLeaderTab === 'primary';
     const newMission = {
       id: newId,
@@ -1220,7 +1333,7 @@ export default function PresetManager() {
   };
 
   const handleDuplicateMission = async (sourceMission) => {
-    const newId = Date.now();
+    const newId = generateSafeInt4Id();
     const duplicated = {
       ...sourceMission,
       id: newId,
@@ -1271,8 +1384,8 @@ export default function PresetManager() {
     setEditSteps(editSteps.filter((_, idx) => idx !== idxToRemove).map((s, i) => ({ ...s, step_order: i + 1 })));
   };
 
-  const handleToggleDispatch = async () => {
-    const nextStatus = !isMissionActiveOnPartnerPhone;
+  const handleToggleDispatch = async (forceAction = 'toggle') => {
+    const nextStatus = forceAction === 'dispatch' ? true : forceAction === 'revoke' ? false : !isMissionActiveOnPartnerPhone;
     const parsedTags = editTagsStr.split(',').map((t) => t.trim()).filter(Boolean);
     const targetMission = {
       id: selectedMissionId,
@@ -1300,17 +1413,26 @@ export default function PresetManager() {
       await dispatchMissionObject(targetMission, false);
     } else if (supabase) {
       try {
-        const { error: revokeError } = await supabase.from(tbl.missionSession).upsert({
-          id: 1,
-          is_active: false,
-          current_mission_id: null,
-          step_status: 'idle',
-          current_step_order: 1,
-          auth_photo_url: null,
-          expires_at: null,
-          updated_at: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (revokeError) throw revokeError;
+        const nowIso = new Date().toISOString();
+        const { error: cloudRevokeErr } = await supabase.from('private_sync_store').upsert([{
+          key: CLOUD_ACTIVE_MISSION_KEY,
+          payload: encryptSecret(JSON.stringify({ is_active: false, step_status: 'idle', updated_at: nowIso, revokedAt: Date.now(), targetUser: targetName }))
+        }], { onConflict: 'key' });
+        let legacyRevokeErr = null;
+        if (tbl.missionSession) {
+          const { error: rErr } = await supabase.from(tbl.missionSession).upsert({
+            id: 1,
+            is_active: false,
+            current_mission_id: null,
+            step_status: 'idle',
+            current_step_order: 1,
+            auth_photo_url: null,
+            expires_at: null,
+            updated_at: nowIso
+          }, { onConflict: 'id' });
+          legacyRevokeErr = rErr || null;
+        }
+        if (cloudRevokeErr && legacyRevokeErr) throw (cloudRevokeErr || legacyRevokeErr);
         if (tbl.missionStatus) {
           try {
             await supabase.from(tbl.missionStatus).upsert({
@@ -1341,6 +1463,7 @@ export default function PresetManager() {
     const card = {
       id: `sc_${Date.now()}`,
       active: true,
+      targetUser: targetName,
       badge: '🔞 시크릿 수치 스크래치',
       title: editTitle.trim() || '시크릿 미션',
       body: `${editPartnerMission.trim() || editLeaderGuide.trim()}\n\n📍 장소: ${editSpace || '침실'}\n⏱️ 제한시간: ${editTimeLimit}초`,
@@ -1358,6 +1481,7 @@ export default function PresetManager() {
       ...preset,
       id: `sc_${Date.now()}`,
       active: true,
+      targetUser: targetName,
       createdAt: new Date().toISOString()
     };
     await saveScratchCard(card);
@@ -1439,12 +1563,35 @@ export default function PresetManager() {
         }
       }
 
-      await supabase.from(tbl.missionSession).update({
-        step_status: isApproved ? (isLast ? 'completed' : 'acting') : 'failed',
-        current_step_order: isApproved && !isLast ? nextStep : session.current_step_order,
-        auth_photo_url: isApproved ? null : session.auth_photo_url,
-        updated_at: new Date().toISOString()
-      }).eq('id', 1);
+      const nextStepStatus = isApproved ? (isLast ? 'completed' : 'acting') : 'failed';
+      const nextStepOrder = isApproved && !isLast ? nextStep : (session.current_step_order || 1);
+      const nextPhotoUrl = isApproved ? null : session.auth_photo_url;
+      const nowIso = new Date().toISOString();
+
+      if (tbl.missionSession) {
+        await supabase.from(tbl.missionSession).update({
+          step_status: nextStepStatus,
+          current_step_order: nextStepOrder,
+          auth_photo_url: nextPhotoUrl,
+          updated_at: nowIso
+        }).eq('id', 1);
+      }
+      try {
+        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+        if (cmRow?.payload) {
+          const cmObj = JSON.parse(decryptSecret(cmRow.payload));
+          await supabase.from('private_sync_store').upsert([{
+            key: CLOUD_ACTIVE_MISSION_KEY,
+            payload: encryptSecret(JSON.stringify({
+              ...cmObj,
+              step_status: nextStepStatus,
+              current_step_order: nextStepOrder,
+              auth_photo_url: nextPhotoUrl,
+              updated_at: nowIso
+            }))
+          }], { onConflict: 'key' });
+        }
+      } catch (_) {}
 
       if (isApproved) {
         setPartnerAuthPhoto(null);
@@ -1787,7 +1934,7 @@ export default function PresetManager() {
               </div>
               <button
                 type="button"
-                onClick={handleToggleDispatch}
+                onClick={() => handleToggleDispatch('revoke')}
                 className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-black cursor-pointer"
               >
                 즉시 회수 ⏹
@@ -1853,16 +2000,20 @@ export default function PresetManager() {
               {testPreviewActive ? '✕ 시뮬 닫기' : '📱 수신 화면 미리보기'}
             </button>
             <button
-              onClick={handleToggleDispatch}
-              className={`col-span-2 sm:col-auto flex-1 py-2.5 px-4 rounded-xl font-black text-[11.5px] transition-all cursor-pointer shadow-md flex items-center justify-center gap-1.5 ${
-                isMissionActiveOnPartnerPhone
-                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.8)] animate-pulse'
-                  : 'bg-gradient-to-r from-rose-700 to-red-700 hover:from-rose-600 text-white border border-rose-500/50'
-              }`}
+              onClick={() => handleToggleDispatch('dispatch')}
+              className="col-span-2 sm:col-auto flex-1 py-2.5 px-4 rounded-xl font-black text-[11.5px] transition-all cursor-pointer shadow-md flex items-center justify-center gap-1.5 bg-gradient-to-r from-rose-700 to-red-700 hover:from-rose-600 text-white border border-rose-500/50"
             >
-              <span className={`w-2 h-2 rounded-full shrink-0 ${isMissionActiveOnPartnerPhone ? 'bg-white' : 'bg-rose-300'}`} />
-              {isMissionActiveOnPartnerPhone ? '활성화 중 (클릭 시 즉시 회수)' : `[${editTitle.slice(0, 18)}...] 즉시 발동`}
+              <span className={`w-2 h-2 rounded-full shrink-0 ${isMissionActiveOnPartnerPhone ? 'bg-amber-300 animate-ping' : 'bg-rose-300'}`} />
+              {`[${editTitle.slice(0, 18)}...] ${targetName}에게 즉시 발동`}
             </button>
+            {isMissionActiveOnPartnerPhone && (
+              <button
+                onClick={() => handleToggleDispatch('revoke')}
+                className="col-span-2 sm:col-auto py-2.5 px-3 rounded-xl font-black text-[11px] bg-amber-600 hover:bg-amber-500 text-white cursor-pointer shrink-0"
+              >
+                회수 ⏹
+              </button>
+            )}
           </div>
 
           {testPreviewActive && (

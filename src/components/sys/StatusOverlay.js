@@ -1,6 +1,7 @@
 // src/components/sys/StatusOverlay.js
 // 서버 검증 세션 전용 실시간 미션 · Canvas 스크래치 복권 · 연장/스킵 협상 · 소원권 지갑 모달
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import {
   usePrivateVault,
@@ -21,6 +22,8 @@ import {
   fetchScratchCard,
   saveScratchCard
 } from '../../lib/privateVault';
+
+const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
 
 const SPICY_QUICK_REPLIES = [
   '지금 벗고 준비 중이야',
@@ -204,9 +207,11 @@ export default function StatusOverlay() {
   const sk = manifest?.syncKeys || {};
   const bkt = manifest?.buckets || {};
   const lk = manifest?.leaderKeys || {};
-  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
   const ownerName = vault.ownerName || 'ADMIN';
   const targetName = vault.targetName || 'USER';
+  const isTargetIdentityMatch =
+    !vault.userName || !vault.targetName || String(vault.userName).trim().startsWith(String(vault.targetName).trim());
+  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest && isTargetIdentityMatch);
 
   const [fallbackTemplates, setFallbackTemplates] = useState([]);
   const [quickReplies, setQuickReplies] = useState(SPICY_QUICK_REPLIES);
@@ -300,7 +305,8 @@ export default function StatusOverlay() {
       fetchMissionNegotiation()
     ]);
     if (w) setWallet(w);
-    if (sc && sc.active && sc.id !== dismissedScratchId) {
+    const scTargetOk = !sc?.targetUser || !targetName || String(targetName).startsWith(String(sc.targetUser));
+    if (sc && sc.active && scTargetOk && sc.id !== dismissedScratchId) {
       setScratchCard(sc);
     } else if (!sc || !sc.active) {
       setScratchCard(null);
@@ -327,13 +333,31 @@ export default function StatusOverlay() {
   const fetchSessionData = useCallback(async (forceOpen = false) => {
     if (!supabase || !isPartner) return;
     try {
-      const { data: sessionData, error: sessionErr } = await supabase
-        .from(tbl.missionSession)
-        .select('*')
-        .eq('id', 1)
-        .maybeSingle();
+      const [{ data: legacySession }, { data: cloudRow }] = await Promise.all([
+        tbl.missionSession
+          ? supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle()
+          : Promise.resolve({ data: null }),
+        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle()
+      ]);
 
-      if (sessionErr || !sessionData || !sessionData.is_active) {
+      let cloudSnap = null;
+      if (cloudRow?.payload) {
+        try {
+          cloudSnap = JSON.parse(decryptSecret(cloudRow.payload));
+        } catch (_) {}
+      }
+
+      // 수신 대상자 이중 검증 (targetUser가 지정돼 있으면 모하나 본인에게만 표시)
+      if (cloudSnap?.targetUser && targetName && !String(targetName).startsWith(String(cloudSnap.targetUser))) {
+        cloudSnap = null;
+      }
+
+      const legacyTs = legacySession?.updated_at ? new Date(legacySession.updated_at).getTime() : 0;
+      const cloudTs = cloudSnap?.updated_at ? new Date(cloudSnap.updated_at).getTime() : (cloudSnap?.dispatchedAt || 0);
+      const useCloudPrimary = Boolean(cloudSnap && cloudTs >= legacyTs);
+      const sessionData = useCloudPrimary ? cloudSnap : (legacySession || cloudSnap);
+
+      if (!sessionData || !sessionData.is_active) {
         setShowModal(false);
         setPanicMode(false);
         setSession(null);
@@ -355,53 +379,62 @@ export default function StatusOverlay() {
         }
       }
 
-      const sessionStamp = `${sessionData.current_mission_id}_${sessionData.step_status}_${sessionData.current_step_order}`;
+      const sessionStamp = `${sessionData.current_mission_id}_${sessionData.step_status}_${sessionData.current_step_order}_${sessionData.updated_at || sessionData.dispatchedAt || ''}`;
       if (lastSessionTimestampRef.current !== sessionStamp) {
         lastSessionTimestampRef.current = sessionStamp;
         if (sessionData.step_status === 'reading') {
           setIsAccepted(false);
           setTimeLeft(null);
           setNegPending(false);
+          setPanicMode(false);
           manuallyDismissedAtRef.current = null;
         }
       }
 
-      const currentMissionId = parseMissionIdFromDb(sessionData.current_mission_id);
-      let templatePayload = fallbackTemplates.find(t => t.id === currentMissionId) || fallbackTemplates[0] || {
+      const currentMissionId = parseMissionIdFromDb(sessionData.current_mission_id || sessionData.id);
+      const embeddedMission = cloudSnap?.mission && cloudSnap.is_active ? cloudSnap.mission : null;
+      let templatePayload = embeddedMission || fallbackTemplates.find(t => t.id === currentMissionId) || fallbackTemplates[0] || {
         id: currentMissionId, leader_type: lk.primary, title: '안내 항목', space: '', leader_guide: '', partner_mission: '', time_limit_sec: 120, steps: [], penalty: { title: '', description: '' }
       };
 
-      try {
-        const { data: mData } = await supabase
-          .from(tbl.missionTemplates)
-          .select('*')
-          .eq('id', currentMissionId)
-          .maybeSingle();
+      if (!embeddedMission && tbl.missionTemplates) {
+        try {
+          const { data: mData } = await supabase
+            .from(tbl.missionTemplates)
+            .select('*')
+            .eq('id', currentMissionId)
+            .maybeSingle();
 
-        if (mData) {
-          templatePayload = {
-            ...templatePayload,
-            ...mData,
-            title: decryptSecret(mData.title) || templatePayload.title,
-            space: decryptSecret(mData.space) || templatePayload.space,
-            leader_guide: decryptSecret(mData.leader_guide) || templatePayload.leader_guide,
-            partner_mission: decryptSecret(mData.partner_mission) || templatePayload.partner_mission
-          };
-        }
-      } catch (e) {}
+          if (mData) {
+            templatePayload = {
+              ...templatePayload,
+              ...mData,
+              title: decryptSecret(mData.title) || templatePayload.title,
+              space: decryptSecret(mData.space) || templatePayload.space,
+              leader_guide: decryptSecret(mData.leader_guide) || templatePayload.leader_guide,
+              partner_mission: decryptSecret(mData.partner_mission) || templatePayload.partner_mission,
+              reference_image_url: mData.reference_image_url ? decryptSecret(mData.reference_image_url) : templatePayload.reference_image_url
+            };
+          }
+        } catch (e) {}
+      }
 
-      let decryptedSteps = [];
-      try {
-        const { data: sData } = await supabase
-          .from(tbl.missionSteps)
-          .select('*')
-          .eq('mission_id', currentMissionId)
-          .order('step_order', { ascending: true });
+      let decryptedSteps = Array.isArray(embeddedMission?.steps) && embeddedMission.steps.length > 0
+        ? embeddedMission.steps
+        : [];
+      if (decryptedSteps.length === 0 && tbl.missionSteps) {
+        try {
+          const { data: sData } = await supabase
+            .from(tbl.missionSteps)
+            .select('*')
+            .eq('mission_id', currentMissionId)
+            .order('step_order', { ascending: true });
 
-        if (sData && sData.length > 0) {
-          decryptedSteps = sData.map(s => ({ ...s, instruction: decryptSecret(s.instruction) }));
-        }
-      } catch (e) {}
+          if (sData && sData.length > 0) {
+            decryptedSteps = sData.map(s => ({ ...s, instruction: decryptSecret(s.instruction) }));
+          }
+        } catch (e) {}
+      }
 
       if (decryptedSteps.length === 0) {
         decryptedSteps = templatePayload.steps || [
@@ -409,21 +442,23 @@ export default function StatusOverlay() {
         ];
       }
 
-      let penaltyPayload = templatePayload.penalty || { title: '추가 안내', description: '지정된 항목을 확인하세요.' };
-      try {
-        const { data: pData } = await supabase
-          .from(tbl.penalty)
-          .select('*')
-          .eq('mission_id', currentMissionId)
-          .maybeSingle();
+      let penaltyPayload = embeddedMission?.penalty || templatePayload.penalty || { title: '추가 안내', description: '지정된 항목을 확인하세요.' };
+      if (!embeddedMission?.penalty?.title && tbl.penalty) {
+        try {
+          const { data: pData } = await supabase
+            .from(tbl.penalty)
+            .select('*')
+            .eq('mission_id', currentMissionId)
+            .maybeSingle();
 
-        if (pData) {
-          penaltyPayload = {
-            title: decryptSecret(pData.title),
-            description: decryptSecret(pData.description)
-          };
-        }
-      } catch (e) {}
+          if (pData) {
+            penaltyPayload = {
+              title: decryptSecret(pData.title),
+              description: decryptSecret(pData.description)
+            };
+          }
+        } catch (e) {}
+      }
 
       setSession(sessionData);
       setMissionData({
@@ -432,6 +467,7 @@ export default function StatusOverlay() {
         space: decryptSecret(templatePayload.space),
         leader_guide: decryptSecret(templatePayload.leader_guide),
         partner_mission: decryptSecret(templatePayload.partner_mission),
+        reference_image_url: templatePayload.reference_image_url ? decryptSecret(templatePayload.reference_image_url) : '',
         time_limit_sec: templatePayload.time_limit_sec || 120,
         penalty: penaltyPayload
       });
@@ -516,13 +552,19 @@ export default function StatusOverlay() {
           manuallyDismissedAtRef.current = null;
           releaseWakeLock();
         } else {
+          setPanicMode(false);
           manuallyDismissedAtRef.current = null;
           fetchSessionData(true);
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store' }, (payload) => {
         const k = payload.new?.key;
-        if (k === CLOUD_SCRATCH_KEY || k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY) {
+        if (k === CLOUD_ACTIVE_MISSION_KEY) {
+          setPanicMode(false);
+          manuallyDismissedAtRef.current = null;
+          fetchSessionData(true);
+        } else if (k === CLOUD_SCRATCH_KEY || k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY) {
+          if (k === CLOUD_SCRATCH_KEY) setPanicMode(false);
           syncExtraStores();
         }
       })
@@ -567,11 +609,21 @@ export default function StatusOverlay() {
     const limit = missionData?.time_limit_sec || 120;
     setTimeLeft(limit);
     reportStatusToOwner('acting', selectedQuickReply || '미션을 확인하고 즉시 수행을 시작했습니다.');
+    const nowIso = new Date().toISOString();
     if (supabase) {
-      await supabase.from(tbl.missionSession).update({
-        step_status: 'acting',
-        updated_at: new Date().toISOString()
-      }).eq('id', 1);
+      if (tbl.missionSession) {
+        await supabase.from(tbl.missionSession).update({ step_status: 'acting', updated_at: nowIso }).eq('id', 1);
+      }
+      try {
+        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+        if (cmRow?.payload) {
+          const cmObj = JSON.parse(decryptSecret(cmRow.payload));
+          await supabase.from('private_sync_store').upsert([{
+            key: CLOUD_ACTIVE_MISSION_KEY,
+            payload: encryptSecret(JSON.stringify({ ...cmObj, step_status: 'acting', updated_at: nowIso }))
+          }], { onConflict: 'key' });
+        }
+      } catch (_) {}
     }
     if (navigator.vibrate) try { navigator.vibrate([120, 80, 250, 80, 400]); } catch (e) {}
   };
@@ -660,11 +712,25 @@ export default function StatusOverlay() {
 
       const { data: { publicUrl } } = supabase.storage.from(bucketName).getPublicUrl(fileName);
 
-      await supabase.from(tbl.missionSession).update({
-        step_status: 'pending_approval',
-        auth_photo_url: encryptSecret(publicUrl),
-        updated_at: new Date().toISOString()
-      }).eq('id', 1);
+      const encPhoto = encryptSecret(publicUrl);
+      const nowIso = new Date().toISOString();
+      if (tbl.missionSession) {
+        await supabase.from(tbl.missionSession).update({
+          step_status: 'pending_approval',
+          auth_photo_url: encPhoto,
+          updated_at: nowIso
+        }).eq('id', 1);
+      }
+      try {
+        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+        if (cmRow?.payload) {
+          const cmObj = JSON.parse(decryptSecret(cmRow.payload));
+          await supabase.from('private_sync_store').upsert([{
+            key: CLOUD_ACTIVE_MISSION_KEY,
+            payload: encryptSecret(JSON.stringify({ ...cmObj, step_status: 'pending_approval', auth_photo_url: encPhoto, updated_at: nowIso }))
+          }], { onConflict: 'key' });
+        }
+      } catch (_) {}
 
       reportStatusToOwner('pending_approval', '📸 인증샷을 암호화 전송했습니다.');
     } catch (err) {
@@ -677,11 +743,26 @@ export default function StatusOverlay() {
   const handleNextStepWithoutAuth = async () => {
     if (!session || !steps) return;
     const isLastStep = session.current_step_order >= steps.length;
-    await supabase.from(tbl.missionSession).update({
-      step_status: isLastStep ? 'completed' : 'acting',
-      current_step_order: isLastStep ? session.current_step_order : session.current_step_order + 1,
-      updated_at: new Date().toISOString()
-    }).eq('id', 1);
+    const nextSt = isLastStep ? 'completed' : 'acting';
+    const nextOrd = isLastStep ? session.current_step_order : session.current_step_order + 1;
+    const nowIso = new Date().toISOString();
+    if (tbl.missionSession) {
+      await supabase.from(tbl.missionSession).update({
+        step_status: nextSt,
+        current_step_order: nextOrd,
+        updated_at: nowIso
+      }).eq('id', 1);
+    }
+    try {
+      const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+      if (cmRow?.payload) {
+        const cmObj = JSON.parse(decryptSecret(cmRow.payload));
+        await supabase.from('private_sync_store').upsert([{
+          key: CLOUD_ACTIVE_MISSION_KEY,
+          payload: encryptSecret(JSON.stringify({ ...cmObj, step_status: nextSt, current_step_order: nextOrd, updated_at: nowIso }))
+        }], { onConflict: 'key' });
+      }
+    } catch (_) {}
 
     if (isLastStep) {
       const nextW = await awardMissionPoints(35, { won: true });
@@ -705,8 +786,10 @@ export default function StatusOverlay() {
   if (!isPartner) return null;
 
   // 스크래치 복권이 활성 상태이고 미션 모달이 닫혀 있어도 독립 팝업 표시
+  const portalWrap = (node) => (typeof document !== 'undefined' ? createPortal(node, document.body) : node);
+
   if (scratchCard && scratchCard.active && !panicMode) {
-    return (
+    return portalWrap(
       <ScratchCardModal
         card={scratchCard}
         ownerName={ownerName}
@@ -730,7 +813,7 @@ export default function StatusOverlay() {
   const isPending = session.step_status === 'pending_approval';
 
   if (panicMode) {
-    return (
+    return portalWrap(
       <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/90 backdrop-blur-2xl select-none animate-fade-in font-sans text-xs">
         <div className="w-full max-w-[380px] rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-6 text-zinc-800 dark:text-zinc-200 shadow-2xl flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
@@ -765,7 +848,7 @@ export default function StatusOverlay() {
 
   if (isFailed) {
     const penalty = missionData.penalty;
-    return (
+    return portalWrap(
       <div className="fixed inset-0 z-[99999] flex flex-col items-center justify-center p-6 bg-red-950/95 backdrop-blur-3xl animate-fade-in select-none">
         <h1 className="text-4xl font-black text-red-500 mb-2 animate-pulse">TIME OVER</h1>
         <p className="text-red-300 font-bold mb-8">제한 시간 초과 · 페널티 확정</p>
@@ -795,7 +878,7 @@ export default function StatusOverlay() {
   }
 
   if (isCompleted) {
-    return (
+    return portalWrap(
       <div className="fixed inset-0 z-[99999] flex flex-col items-center justify-center p-6 bg-emerald-950/95 backdrop-blur-3xl animate-fade-in select-none">
         <h1 className="text-4xl font-black text-emerald-400 mb-2">COMPLETE</h1>
         <p className="text-emerald-200 font-bold mb-2">모든 단계 수행 완료!</p>
@@ -814,7 +897,7 @@ export default function StatusOverlay() {
     );
   }
 
-  return (
+  return portalWrap(
     <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/85 backdrop-blur-2xl animate-fade-in select-none font-sans text-xs">
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[90vw] max-w-[420px] h-[300px] rounded-full bg-rose-600/25 blur-[100px] animate-pulse" />

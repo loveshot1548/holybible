@@ -3,28 +3,36 @@
 import React, { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox } from '@react-three/drei';
+import { getBeveledLegoStudGeo, getAbsMicroRoughnessTexture } from './LegoBrickCore';
 
 const ABS_GLOSS = {
-  roughness: 0.14,
-  metalness: 0.04,
-  clearcoat: 0.92,
-  clearcoatRoughness: 0.1
+  roughness: 0.135,
+  metalness: 0.0,
+  ior: 1.54,
+  clearcoat: 0.94,
+  clearcoatRoughness: 0.08,
+  envMapIntensity: 1.2,
+  get roughnessMap() { return getAbsMicroRoughnessTexture(); }
 };
 
 const ABS_DARK = {
-  roughness: 0.22,
-  metalness: 0.08,
-  clearcoat: 0.75,
-  clearcoatRoughness: 0.16
+  roughness: 0.20,
+  metalness: 0.04,
+  ior: 1.54,
+  clearcoat: 0.78,
+  clearcoatRoughness: 0.14
 };
 
 const GLASS_TINT = {
-  color: '#0F172A',
+  color: '#1E293B',
   transparent: true,
-  opacity: 0.72,
-  roughness: 0.05,
-  metalness: 0.2,
-  clearcoat: 1.0
+  opacity: 0.70,
+  roughness: 0.04,
+  metalness: 0.05,
+  ior: 1.58,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.04,
+  envMapIntensity: 1.4
 };
 
 // 공통 레고 고무 타이어 + 메탈릭 림 휠
@@ -107,7 +115,7 @@ export function LegoSpeedSupercar({
       {[-0.22, 0.22].map((sx, i) =>
         [0.62, 0.88].map((sz, j) => (
           <mesh key={`hs_${i}_${j}`} position={[sx, 0.51, sz]} castShadow>
-            <cylinderGeometry args={[0.065, 0.065, 0.04, 12]} />
+            <primitive object={getBeveledLegoStudGeo()} attach="geometry" />
             <meshPhysicalMaterial color={primaryColor} {...ABS_GLOSS} />
           </mesh>
         ))
@@ -131,7 +139,7 @@ export function LegoSpeedSupercar({
       {[-0.18, 0.18].map((sx, i) =>
         [-0.28, 0.0].map((sz, j) => (
           <mesh key={`rs_${i}_${j}`} position={[sx, 0.78, sz]} castShadow>
-            <cylinderGeometry args={[0.065, 0.065, 0.04, 12]} />
+            <primitive object={getBeveledLegoStudGeo()} attach="geometry" />
             <meshPhysicalMaterial color={accentColor} {...ABS_GLOSS} />
           </mesh>
         ))
@@ -194,7 +202,7 @@ export function LegoCitySUV({ bodyColor = '#F4F6F8', trimColor = '#1E293B', scal
       {[-0.24, 0.24].map((sx, i) =>
         [-0.65, -0.22, 0.22].map((sz, j) => (
           <mesh key={`suv_s_${i}_${j}`} position={[sx, 1.14, sz]} castShadow>
-            <cylinderGeometry args={[0.075, 0.075, 0.045, 12]} />
+            <primitive object={getBeveledLegoStudGeo()} attach="geometry" />
             <meshPhysicalMaterial color={bodyColor} {...ABS_GLOSS} />
           </mesh>
         ))
@@ -246,7 +254,7 @@ export function LegoCitySedan({ bodyColor = '#38BDF8', trimColor = '#1E293B', sc
       {[-0.22, 0.22].map((sx, i) =>
         [-0.30, 0.12].map((sz, j) => (
           <mesh key={`sed_s_${i}_${j}`} position={[sx, 0.98, sz]} castShadow>
-            <cylinderGeometry args={[0.07, 0.07, 0.04, 12]} />
+            <primitive object={getBeveledLegoStudGeo()} attach="geometry" />
             <meshPhysicalMaterial color={bodyColor} {...ABS_GLOSS} />
           </mesh>
         ))

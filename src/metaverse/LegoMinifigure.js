@@ -4,6 +4,7 @@ import React, { useRef, useMemo, useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Billboard } from '@react-three/drei';
 import * as THREE from 'three';
+import { dampAngleY, getAbsMicroRoughnessTexture } from './LegoBrickCore';
 
 // =====================================================================
 // 1. 성별 완전 분리 헤어 카탈로그 (Avatar Studio 공용 export)
@@ -641,8 +642,7 @@ export default function LegoMinifigure({
     return window.__LEGO_TORSO_CACHE__.get(key);
   }, [shirtColor, isFemale]);
 
-  useEffect(() => () => { faceTex.dispose(); }, [faceTex]);
-  useEffect(() => () => { torsoPrintTex.dispose(); }, [torsoPrintTex]);
+  // faceTex / torsoPrintTex are globally cached singletons (window.__LEGO_*_CACHE__) -> never dispose per-instance!
 
   const bubbleData = useMemo(() => {
     if (!speechBubbleText) return null;
@@ -683,7 +683,7 @@ export default function LegoMinifigure({
         outerGroupRef.current.position.x = THREE.MathUtils.lerp(curX, targetPosition[0], dt * 8.5);
         outerGroupRef.current.position.z = THREE.MathUtils.lerp(curZ, targetPosition[2], dt * 8.5);
       }
-      outerGroupRef.current.rotation.y = THREE.MathUtils.lerp(outerGroupRef.current.rotation.y, rotationY, dt * 9.0);
+      outerGroupRef.current.rotation.y = dampAngleY(outerGroupRef.current.rotation.y, rotationY, 10.5, dt);
     } else if (patrolZ && outerGroupRef.current) {
       const st = patrolState.current;
       if (st.pauseTimer > 0) { st.pauseTimer -= dt; walkingNow = false; }
@@ -693,7 +693,7 @@ export default function LegoMinifigure({
         if (st.z > patrolZ[1]) { st.z = patrolZ[1]; st.dir = -1; st.pauseTimer = 2.6; }
         else if (st.z < patrolZ[0]) { st.z = patrolZ[0]; st.dir = 1; st.pauseTimer = 2.6; }
         outerGroupRef.current.position.z = st.z;
-        outerGroupRef.current.rotation.y = st.dir > 0 ? 0.2 : Math.PI - 0.2;
+        outerGroupRef.current.rotation.y = dampAngleY(outerGroupRef.current.rotation.y, st.dir > 0 ? 0.2 : Math.PI - 0.2, 9.5, dt);
       }
     }
 
@@ -804,7 +804,12 @@ export default function LegoMinifigure({
 
       rootRef.current.rotation.x = THREE.MathUtils.lerp(rootRef.current.rotation.x, targetPitchX, dt * 9);
       rootRef.current.rotation.z = THREE.MathUtils.lerp(rootRef.current.rotation.z, targetRollZ, dt * 9);
-      rootRef.current.rotation.y = emote === 'dance' ? Math.sin(t * 6) * 0.42 : 0;
+      const walkTwist = walkingNow && !isSeated && !isSwimming ? Math.sin(t * 10.5) * 0.08 : 0;
+      rootRef.current.rotation.y = THREE.MathUtils.lerp(
+        rootRef.current.rotation.y,
+        emote === 'dance' ? Math.sin(t * 6) * 0.42 : walkTwist,
+        dt * 14
+      );
       rootRef.current.position.y = THREE.MathUtils.lerp(
         rootRef.current.position.y,
         (isSeated ? 0.15 : 0) + bounce + jump + swimY,
@@ -813,7 +818,15 @@ export default function LegoMinifigure({
     }
   });
 
-  const absPlastic = { roughness: 0.17, metalness: 0.02, clearcoat: 0.85, clearcoatRoughness: 0.12 };
+  const absPlastic = useMemo(() => ({
+    roughness: 0.145,
+    metalness: 0.0,
+    ior: 1.54,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.095,
+    envMapIntensity: 1.15,
+    roughnessMap: getAbsMicroRoughnessTexture()
+  }), []);
 
   // 정품 레고 곡선 팔 + 두툼한 압출 C-클로우 손
   const renderArm = (side) => {

@@ -1026,7 +1026,9 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
   const bkt = manifest?.buckets || {};
   const pulseTag = manifest?.pulseSenderTag || 'SYS_PULSE';
   const isOwner = Boolean(vault.authorized && vault.role === 'owner' && manifest);
-  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
+  const isTargetIdentityMatch =
+    !vault.userName || !vault.targetName || String(vault.userName).trim().startsWith(String(vault.targetName).trim());
+  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest && isTargetIdentityMatch);
   const ownerName = vault.ownerName || 'ADMIN';
   const targetName = vault.targetName || 'USER';
   const currentUserName = vault.userName || (isOwner ? ownerName : targetName);
@@ -1151,7 +1153,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
             broadcastChannelRef.current.send({
               type: 'broadcast',
               event: 'theme_level',
-              payload: { user: currentUserName, level: targetLevel }
+              payload: encBroadcast({ user: currentUserName, level: targetLevel })
             });
           }
         }
@@ -1277,7 +1279,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         broadcastChannelRef.current.send({
           type: 'broadcast',
           event: 'card_cleared',
-          payload: { syncScore: nextGauge }
+          payload: encBroadcast({ syncScore: nextGauge })
         });
       }
     }
@@ -1388,23 +1390,26 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         setIsPeerOnline(Object.keys(state).includes(targetPeerName));
       })
       .on('broadcast', { event: 'touch_move' }, (payload) => {
-        if (!isMounted || payload.payload.user === currentUserName) return;
-        setPeerTouch(payload.payload.coords);
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec || dec.user === currentUserName) return;
+        setPeerTouch(dec.coords);
       })
       .on('broadcast', { event: 'touch_end' }, () => {
         if (!isMounted) return;
         setPeerTouch(null);
       })
       .on('broadcast', { event: 'ping_pulse' }, (payload) => {
-        if (!isMounted || payload.payload.user === currentUserName) return;
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec || dec.user === currentUserName) return;
         triggerHaptic([60, 80, 60, 100, 150]);
         setIsHeartbeating(true);
         if (heartbeatTimeoutRef.current) clearTimeout(heartbeatTimeoutRef.current);
         heartbeatTimeoutRef.current = setTimeout(() => setIsHeartbeating(false), 900);
       })
       .on('broadcast', { event: 'rhythm_haptic' }, (payload) => {
-        if (!isMounted || payload.payload.user === currentUserName) return;
-        const pattern = Array.isArray(payload.payload.pattern) ? payload.payload.pattern : [90, 90, 90];
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec || dec.user === currentUserName) return;
+        const pattern = Array.isArray(dec.pattern) ? dec.pattern : [90, 90, 90];
         triggerHaptic(pattern);
         let acc = 0;
         pattern.forEach((ms, i) => {
@@ -1426,8 +1431,9 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         });
       })
       .on('broadcast', { event: 'theme_level' }, (payload) => {
-        if (!isMounted || payload.payload.user === currentUserName) return;
-        setThemeLevel(payload.payload.level);
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec || dec.user === currentUserName) return;
+        setThemeLevel(dec.level);
         triggerHaptic([80, 50, 80]);
       })
       .on('broadcast', { event: 'alert_trigger' }, (payload) => {
@@ -1440,11 +1446,13 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         setScreenLockData(decBroadcast(payload.payload));
       })
       .on('broadcast', { event: 'sync_hold' }, (payload) => {
-        if (!isMounted || payload.payload.user === currentUserName) return;
-        setIsPeerHoldingHand(payload.payload.isHolding);
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec || dec.user === currentUserName) return;
+        setIsPeerHoldingHand(dec.isHolding);
       })
       .on('broadcast', { event: 'typing_ping' }, (payload) => {
-        if (!isMounted || payload.payload.user === currentUserName) return;
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec || dec.user === currentUserName) return;
         setIsPeerTyping(true);
         triggerHaptic(10);
         if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
@@ -1467,8 +1475,9 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         }
       })
       .on('broadcast', { event: 'card_cleared' }, (payload) => {
-        if (!isMounted) return;
-        setSyncScore(payload.payload.syncScore);
+        const dec = decBroadcast(payload.payload) || payload.payload;
+        if (!isMounted || !dec) return;
+        setSyncScore(dec.syncScore);
         triggerHaptic([80, 120, 200]);
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: tbl.chat }, (payload) => {
@@ -1545,7 +1554,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
     broadcastChannelRef.current.send({
       type: 'broadcast',
       event: 'touch_move',
-      payload: { user: currentUserName, coords: { x, y } }
+      payload: encBroadcast({ user: currentUserName, coords: { x, y } })
     });
 
     if (peerTouch) {
@@ -1562,7 +1571,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'touch_end',
-        payload: { user: currentUserName }
+        payload: encBroadcast({ user: currentUserName })
       });
     }
   };
@@ -1574,7 +1583,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'ping_pulse',
-        payload: { user: currentUserName }
+        payload: encBroadcast({ user: currentUserName })
       });
     }
     if (heartbeatTimeoutRef.current) clearTimeout(heartbeatTimeoutRef.current);
@@ -1588,7 +1597,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'sync_hold',
-        payload: { user: currentUserName, isHolding: true }
+        payload: encBroadcast({ user: currentUserName, isHolding: true })
       });
     }
   };
@@ -1600,7 +1609,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'sync_hold',
-        payload: { user: currentUserName, isHolding: false }
+        payload: encBroadcast({ user: currentUserName, isHolding: false })
       });
     }
   };
@@ -1616,7 +1625,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'typing_ping',
-        payload: { user: currentUserName }
+        payload: encBroadcast({ user: currentUserName })
       });
     }
   };
@@ -1679,7 +1688,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'theme_level',
-        payload: { user: currentUserName, level }
+        payload: encBroadcast({ user: currentUserName, level })
       });
     }
   };
@@ -1849,7 +1858,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       broadcastChannelRef.current.send({
         type: 'broadcast',
         event: 'rhythm_haptic',
-        payload: { user: currentUserName, pattern }
+        payload: encBroadcast({ user: currentUserName, pattern })
       });
     }
     triggerHaptic(pattern);

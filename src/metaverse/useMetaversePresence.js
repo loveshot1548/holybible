@@ -8,7 +8,8 @@ const CHANNEL_MAP = {
   '3F': 'metaverse_sanctuary_3f',
   '4F': 'metaverse_parents_4f',
   '5F': 'metaverse_dining_5f',
-  '6F': 'metaverse_edu_6f'
+  '6F': 'metaverse_edu_6f',
+  '7F': 'metaverse_skygarden_7f'
 };
 
 export function useMetaversePresence(floor, playerName, myPos = [0, 0, 0], seatedInfo = null, extraState = {}) {

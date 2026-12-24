@@ -14,10 +14,23 @@ import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
 import { SharedChibiAvatar, SafeLegoGlb } from '../pages/VirtualChurchLobby';
 import {
-  STUD_UNIT,
-  LEGO_PART_SHAPES,
-  LEGO_SHAPE_MAP,
-  LEGO_COLOR_PALETTE,
+  LEGO_SPEC,
+  OFFICIAL_LEGO_COLORS,
+  LEGO_PART_CATEGORIES,
+  ULTRA_LEGO_SHAPES,
+  ULTRA_SHAPE_MAP,
+  LEGO_BLUEPRINTS,
+  getUltraPieceBounds,
+  getBeveledLegoStudGeo,
+  getAbsMicroRoughnessTexture,
+  AuthenticLegoBrick3D,
+  LegoPartIconSvg,
+  dampAngleY,
+  SafeWebGLContextGuard,
+  WebGLRecoveryOverlay,
+  useSafeCanvasStatus
+} from './LegoBrickCore';
+import {
   BLOCK_CATALOG,
   PROP_CATEGORIES,
   PROP_CATALOG,
@@ -37,7 +50,6 @@ import {
   generateBiomeWorld,
   expandWorldTerrain,
   getBridgeSurfaceY,
-  getLegoPieceBounds,
   getSurfaceBelow,
   getSurfaceInfo,
   canPlayerMoveTo,
@@ -69,7 +81,15 @@ const DEFAULT_META = {
 const NPC_META_MAP = NPC_CATALOG.reduce((acc, n) => { acc[n.id] = n; return acc; }, {});
 const FISH_META_MAP = FISH_CATALOG.reduce((acc, f) => { acc[f.id] = f; return acc; }, {});
 
-const ABS_MAT = { roughness: 0.16, metalness: 0.02, clearcoat: 0.86, clearcoatRoughness: 0.12 };
+const ABS_MAT = {
+  roughness: 0.145,
+  metalness: 0.0,
+  ior: 1.54,
+  clearcoat: 0.90,
+  clearcoatRoughness: 0.095,
+  envMapIntensity: 1.15,
+  get roughnessMap() { return getAbsMicroRoughnessTexture(); }
+};
 
 // ★ 블렌더로 추출한 126종 GLB 자동 매핑 테이블
 const PROP_GLB_MAP = {
@@ -88,19 +108,6 @@ const PROP_GLB_MAP = {
   flower_lavender: '/models/plants/lavender.glb',
   flower_daisy: '/models/plants/daisy.glb',
   flower_rose: '/models/plants/rose.glb'
-};
-
-const ANIMAL_GLB_SET = new Set([
-  'dog', 'cat', 'lion', 'tiger', 'crocodile', 'elephant',
-  'fox', 'panda', 'rabbit', 'sheep', 'penguin', 'giraffe'
-]);
-
-const TREE_GLB_MAP = {
-  sakura: '/models/trees/sakura_tree.glb',
-  pine: '/models/trees/pine_tree.glb',
-  snow_pine: '/models/trees/snow_pine.glb',
-  palm: '/models/trees/palm_tree.glb',
-  oak: '/models/trees/oak_tree.glb'
 };
 
 const GLB_CAT_LABELS = {
@@ -281,7 +288,7 @@ function LegoWorldStuds({ blockMap }) {
       if (above && above !== 'water' && above !== 'glass') return;
       const hex = BLOCK_MAP_META[type]?.color || '#A0A5A9';
       for (let i = 0; i < 4; i++) {
-        items.push({ x: x + offsets[i][0], y: y + 0.538, z: z + offsets[i][1], color: hex });
+        items.push({ x: x + offsets[i][0], y: y + 0.498, z: z + offsets[i][1], color: hex });
       }
     });
     return items;
@@ -306,15 +313,23 @@ function LegoWorldStuds({ blockMap }) {
 
   if (studData.length === 0) return null;
 
+  const beveledStudGeo = useMemo(() => getBeveledLegoStudGeo(), []);
+
   return (
-    <instancedMesh ref={meshRef} args={[null, null, studData.length]} receiveShadow>
-      <cylinderGeometry args={[0.14, 0.14, 0.08, 12]} />
-      <meshPhysicalMaterial roughness={0.18} metalness={0.02} clearcoat={0.85} clearcoatRoughness={0.12} />
+    <instancedMesh ref={meshRef} args={[beveledStudGeo, null, studData.length]} receiveShadow>
+      <meshPhysicalMaterial
+        roughness={0.145}
+        metalness={0.0}
+        ior={1.54}
+        clearcoat={0.90}
+        clearcoatRoughness={0.095}
+        envMapIntensity={1.15}
+      />
     </instancedMesh>
   );
 }
 
-function LegoBuildSnapGrid({ position, rotationY = 0 }) {
+function LegoBuildSnapGrid({ position, rotationY = 0, isValid = true }) {
   const gridTex = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 512; c.height = 512;
@@ -354,7 +369,7 @@ function LegoBuildSnapGrid({ position, rotationY = 0 }) {
       </mesh>
       <mesh position={[0, 0.03, 1.35]} rotation={[Math.PI / 2, 0, 0]}>
         <coneGeometry args={[0.32, 0.48, 3]} />
-        <meshBasicMaterial color="#4ADE80" transparent opacity={0.92} />
+        <meshBasicMaterial color={isValid ? '#4ADE80' : '#EF4444'} transparent opacity={0.94} />
       </mesh>
     </group>
   );
@@ -501,138 +516,7 @@ function SlopedLegoTree3D({ tree }) {
   );
 }
 
-// =====================================================================
-// 4. 정품 LEGO ABS 브릭 파츠 렌더러 (6면 스냅 조립)
-// =====================================================================
-
-function LegoCurvedSlopeMesh({ w, h, d, physProps, isGhost }) {
-  const geo = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(-d / 2, 0);
-    shape.lineTo(d / 2, 0);
-    shape.lineTo(d / 2, h * 0.18);
-    shape.quadraticCurveTo(d * 0.12, h * 0.85, -d * 0.18, h);
-    shape.lineTo(-d / 2, h);
-    shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, { depth: w - 0.018, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 3 });
-    g.center();
-    g.rotateY(Math.PI / 2);
-    return g;
-  }, [w, h, d]);
-  useEffect(() => () => geo.dispose(), [geo]);
-  return <mesh geometry={geo} position={[0, h / 2, 0]} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></mesh>;
-}
-
-function LegoCurvedArchMesh({ w, h, d, physProps, isGhost }) {
-  const geo = useMemo(() => {
-    const hw = (w - 0.018) / 2;
-    const archR = Math.max(0.22, hw - STUD_UNIT * 0.72);
-    const shape = new THREE.Shape();
-    shape.moveTo(-hw, 0);
-    shape.lineTo(-hw, h);
-    shape.lineTo(hw, h);
-    shape.lineTo(hw, 0);
-    shape.lineTo(archR, 0);
-    shape.lineTo(archR, h * 0.34);
-    shape.absarc(0, h * 0.34, archR, 0, Math.PI, false);
-    shape.lineTo(-archR, 0);
-    shape.closePath();
-    const g = new THREE.ExtrudeGeometry(shape, { depth: d - 0.018, bevelEnabled: true, bevelThickness: 0.014, bevelSize: 0.014, bevelSegments: 3 });
-    g.translate(0, 0, -(d - 0.018) / 2);
-    return g;
-  }, [w, h, d]);
-  useEffect(() => () => geo.dispose(), [geo]);
-  return <mesh geometry={geo} position={[0, 0, 0]} castShadow={!isGhost} receiveShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></mesh>;
-}
-
-function LegoPiece3D({
-  part,
-  isGhost = false,
-  mode = 'walk',
-  selectedShape = 'brick_2x4',
-  propRot = 0,
-  onHoverSnap = null,
-  onClickPiece = null,
-  onRemove = null
-}) {
-  const spec = LEGO_SHAPE_MAP[part.shape] || LEGO_PART_SHAPES[0];
-  const color = part.color || BLOCK_MAP_META[part.blockType]?.color || '#D01012';
-  const w = spec.sx * STUD_UNIT, d = spec.sz * STUD_UNIT, h = spec.h;
-
-  const physProps = isGhost
-    ? { color, transparent: true, opacity: 0.62, roughness: 0.14, emissive: color, emissiveIntensity: 0.25, depthWrite: false }
-    : { color, roughness: 0.16, metalness: 0.02, clearcoat: 0.9, clearcoatRoughness: 0.1 };
-
-  const studCoords = useMemo(() => {
-    if (!spec.studs) return [];
-    const list = [];
-    if (part.shape === 'slope_2x2') {
-      for (let ix = 0; ix < spec.sx; ix++) list.push([-(w / 2) + STUD_UNIT / 2 + ix * STUD_UNIT, -(d / 2) + STUD_UNIT / 2]);
-      return list;
-    }
-    for (let ix = 0; ix < spec.sx; ix++) {
-      for (let iz = 0; iz < spec.sz; iz++) {
-        list.push([-(w / 2) + STUD_UNIT / 2 + ix * STUD_UNIT, -(d / 2) + STUD_UNIT / 2 + iz * STUD_UNIT]);
-      }
-    }
-    return list;
-  }, [spec.sx, spec.sz, spec.studs, part.shape, w, d]);
-
-  const computeAdjacentSnap = (e) => {
-    const worldNormal = e.face?.normal
-      ? e.face.normal.clone().transformDirection(e.object.matrixWorld).normalize()
-      : new THREE.Vector3(0, 1, 0);
-    if (worldNormal.y > 0.55) {
-      return [Math.round(e.point.x * 2) / 2, Number((part.y + h).toFixed(2)), Math.round(e.point.z * 2) / 2];
-    }
-    const newBounds = getLegoPieceBounds({ shape: selectedShape, x: 0, y: 0, z: 0, rot: propRot });
-    return [
-      Math.round((e.point.x + worldNormal.x * (newBounds.w / 2)) * 2) / 2,
-      part.y,
-      Math.round((e.point.z + worldNormal.z * (newBounds.d / 2)) * 2) / 2
-    ];
-  };
-
-  return (
-    <group
-      position={[part.x, part.y, part.z]}
-      rotation={[0, part.rot || 0, 0]}
-      onPointerMove={(e) => { if (!isGhost && mode === 'build' && onHoverSnap) { e.stopPropagation(); onHoverSnap(computeAdjacentSnap(e)); } }}
-      onClick={(e) => {
-        if (isGhost) return;
-        e.stopPropagation();
-        if (mode === 'break' && onRemove) onRemove(part.id);
-        else if (mode === 'build' && onClickPiece) {
-          const [sx, sy, sz] = computeAdjacentSnap(e);
-          onClickPiece(sx, sy, sz);
-        }
-      }}
-    >
-      {part.shape === 'round_1x1' ? (
-        <mesh position={[0, h / 2, 0]} castShadow={!isGhost} receiveShadow={!isGhost}><cylinderGeometry args={[0.235, 0.235, h, 18]} /><meshPhysicalMaterial {...physProps} /></mesh>
-      ) : part.shape === 'slope_2x2' ? (
-        <LegoCurvedSlopeMesh w={w} h={h} d={d} physProps={physProps} isGhost={isGhost} />
-      ) : part.shape === 'arch_1x4' ? (
-        <LegoCurvedArchMesh w={w} h={h} d={d} physProps={physProps} isGhost={isGhost} />
-      ) : part.shape === 'window_1x2' ? (
-        <group>
-          <RoundedBox args={[w - 0.014, 0.12, d - 0.014]} position={[0, 0.06, 0]} radius={0.012} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[w - 0.014, 0.12, d - 0.014]} position={[0, h - 0.06, 0]} radius={0.012} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[0.10, h, d - 0.014]} position={[-(w / 2) + 0.05, h / 2, 0]} radius={0.012} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <RoundedBox args={[0.10, h, d - 0.014]} position={[(w / 2) - 0.05, h / 2, 0]} radius={0.012} castShadow={!isGhost}><meshPhysicalMaterial {...physProps} /></RoundedBox>
-          <mesh position={[0, h / 2, 0]}><boxGeometry args={[w - 0.20, h - 0.22, 0.06]} /><meshPhysicalMaterial color="#8AD8F5" transparent opacity={isGhost ? 0.35 : 0.45} roughness={0.05} transmission={0.4} clearcoat={1} /></mesh>
-        </group>
-      ) : (
-        <RoundedBox args={[w - 0.014, h - 0.008, d - 0.014]} position={[0, h / 2, 0]} radius={0.02} castShadow={!isGhost} receiveShadow={!isGhost}>
-          <meshPhysicalMaterial {...physProps} />
-        </RoundedBox>
-      )}
-      {studCoords.map(([sx, sz], i) => (
-        <mesh key={i} position={[sx, h + 0.038, sz]} castShadow={!isGhost}><cylinderGeometry args={[0.14, 0.14, 0.08, 12]} /><meshPhysicalMaterial {...physProps} /></mesh>
-      ))}
-    </group>
-  );
-}
+// 4. 정품 LEGO ABS 브릭 파츠 렌더러 -> LegoBrickCore.js (AuthenticLegoBrick3D) 사용
 
 // =====================================================================
 // 5. 파편 · 물보라 · 조이스틱 · 카메라 브릿지
@@ -721,6 +605,7 @@ function AnalogJoystick({ joyVecRef }) {
   );
 }
 
+const _camOffsetScratch = new THREE.Vector3();
 function CameraActionBridge({ controlsRef, playerPosRef, playerRotRef, camCommandRef }) {
   const { camera } = useThree();
   useFrame(() => {
@@ -738,10 +623,14 @@ function CameraActionBridge({ controlsRef, playerPosRef, playerRotRef, camComman
       camera.position.set(px, py + 15.5, pz + 18.5);
       ctrl.target.set(px, py + 1.0, pz);
       ctrl.update();
+    } else if (cmd.type === 'iso') {
+      camera.position.set(px + 10.5, py + 10.5, pz + 10.5);
+      ctrl.target.set(px, py + 0.9, pz);
+      ctrl.update();
     } else if (cmd.type === 'zoom') {
-      const offset = new THREE.Vector3().subVectors(camera.position, ctrl.target);
-      offset.setLength(THREE.MathUtils.clamp(offset.length() * cmd.factor, 2.5, 52));
-      camera.position.copy(ctrl.target).add(offset);
+      _camOffsetScratch.subVectors(camera.position, ctrl.target);
+      _camOffsetScratch.setLength(THREE.MathUtils.clamp(_camOffsetScratch.length() * cmd.factor, 2.2, 52));
+      camera.position.copy(ctrl.target).add(_camOffsetScratch);
       ctrl.update();
     }
   });
@@ -751,17 +640,29 @@ function CameraActionBridge({ controlsRef, playerPosRef, playerRotRef, camComman
 // =====================================================================
 // 6. LEGO 6종 정밀 작물
 // =====================================================================
-function GrowingCrop3D({ crop, nowTs, mode, onWaterCrop, onHarvest, onRemove }) {
+function GrowingCrop3D({ crop, mode, onWaterCrop, onHarvest, onRemove }) {
   const meta = CROP_MAP_META[crop.type] || CROP_CATALOG[0];
-  const elapsed = (nowTs - (crop.plantedAt || 0)) / 1000;
-  const rawProgress = Math.min(1, elapsed / meta.growSec);
-  const progress = crop.watered ? rawProgress : Math.min(0.35, rawProgress);
-  const isRipe = crop.watered && progress >= 1;
-  const growthScale = 0.30 + progress * 0.70;
   const swayRef = useRef();
+  const ripeRef = useRef(false);
+  const [isRipe, setIsRipe] = useState(() => {
+    const el = (Date.now() - (crop.plantedAt || 0)) / 1000;
+    return Boolean(crop.watered && el >= meta.growSec);
+  });
 
   useFrame(({ clock }) => {
-    if (swayRef.current) swayRef.current.rotation.z = Math.sin(clock.elapsedTime * 2.1 + crop.x * 0.9 + crop.z * 0.5) * 0.045;
+    const elapsed = (Date.now() - (crop.plantedAt || 0)) / 1000;
+    const rawProgress = Math.min(1, Math.max(0, elapsed / meta.growSec));
+    const progress = crop.watered ? rawProgress : Math.min(0.35, rawProgress);
+    const gs = 0.30 + progress * 0.70;
+    if (swayRef.current) {
+      swayRef.current.scale.set(gs, gs, gs);
+      swayRef.current.rotation.z = Math.sin(clock.elapsedTime * 2.1 + crop.x * 0.9 + crop.z * 0.5) * 0.045;
+    }
+    const nowRipe = Boolean(crop.watered && progress >= 1);
+    if (nowRipe !== ripeRef.current) {
+      ripeRef.current = nowRipe;
+      setIsRipe(nowRipe);
+    }
   });
 
   return (
@@ -775,7 +676,7 @@ function GrowingCrop3D({ crop, nowTs, mode, onWaterCrop, onHarvest, onRemove }) 
         else if (!crop.watered) onWaterCrop(crop);
       }}
     >
-      <group ref={swayRef} scale={[growthScale, growthScale, growthScale]}>
+      <group ref={swayRef} scale={[0.35, 0.35, 0.35]}>
         <SafeLegoGlb
           url={crop.type === 'sunflower' ? '/models/plants/sunflower.glb' : `/models/crops/${crop.type}.glb`}
           scale={1.0}
@@ -1677,13 +1578,14 @@ function AmbientWorldDetails({ biome, isNight }) {
 }
 
 function VoxelWorldMesh({
-  blockMap, mode, isInsideChapel, selectedProp, selectedGlbItem, selectedCrop, selectedAnimal, selectedNpcType, propRot,
-  onHoverBuildPos, onAddLegoPiece, onMineBlock, onAddProp, onAddGlbProp, onPlantCrop, onWaterSoil, onAddAnimal, onAddNpc, onWalkTo
+  blockMap, mode, layerOffset = 0, isInsideChapel, selectedProp, selectedGlbItem, selectedCrop, selectedAnimal, selectedNpcType, propRot,
+  onHoverBuildPos, onAddLegoPiece, onPlaceBlueprint, onMineBlock, onAddProp, onAddGlbProp, onPlantCrop, onWaterSoil, onAddAnimal, onAddNpc, onWalkTo
 }) {
   const textures = useMemo(() => createBlockTextures(), []);
   const geometries = useMemo(() => buildCulledGeometries(blockMap), [blockMap]);
   const waterMeshRef = useRef();
 
+  useEffect(() => () => { Object.values(textures).forEach((t) => t?.dispose?.()); }, [textures]);
   useEffect(() => () => { Object.values(geometries).forEach((g) => g.dispose()); }, [geometries]);
   useFrame(({ clock }) => { if (waterMeshRef.current) waterMeshRef.current.position.y = Math.sin(clock.elapsedTime * 2.2) * 0.025; });
 
@@ -1691,10 +1593,13 @@ function VoxelWorldMesh({
     const n = e.face?.normal;
     if (!n) return null;
     const inX = Math.round(e.point.x - n.x * 0.45), inY = Math.round(e.point.y - n.y * 0.45), inZ = Math.round(e.point.z - n.z * 0.45);
+    const snapStep = LEGO_SPEC.PITCH / 2;
     return {
       inX, inY, inZ,
       outX: inX + Math.round(n.x), outY: inY + Math.round(n.y), outZ: inZ + Math.round(n.z),
-      snapX: Math.round(e.point.x * 2) / 2, surfaceY: inY + 0.5, snapZ: Math.round(e.point.z * 2) / 2
+      snapX: Math.round(e.point.x / snapStep) * snapStep,
+      surfaceY: Number((inY + 0.5 + layerOffset).toFixed(2)),
+      snapZ: Math.round(e.point.z / snapStep) * snapStep
     };
   };
 
@@ -1711,14 +1616,15 @@ function VoxelWorldMesh({
             geometry={geo}
             castShadow={!meta.transparent && !isRoofFade}
             receiveShadow
-            onPointerMove={(e) => { if (mode !== 'build') return; e.stopPropagation(); const c = computeHitCoords(e); if (c && onHoverBuildPos) onHoverBuildPos([c.snapX, c.surfaceY, c.snapZ]); }}
-            onPointerOut={() => { if (mode === 'build' && onHoverBuildPos) onHoverBuildPos(null); }}
+            onPointerMove={(e) => { if (mode !== 'build' && mode !== 'blueprint') return; e.stopPropagation(); const c = computeHitCoords(e); if (c && onHoverBuildPos) onHoverBuildPos([c.snapX, c.surfaceY, c.snapZ]); }}
+            onPointerOut={() => { if ((mode === 'build' || mode === 'blueprint') && onHoverBuildPos) onHoverBuildPos(null); }}
             onClick={(e) => {
               e.stopPropagation();
               const c = computeHitCoords(e);
               if (!c) return;
               if (mode === 'walk') onWalkTo(e.point.x, e.point.z);
               else if (mode === 'build') onAddLegoPiece(c.snapX, c.surfaceY, c.snapZ);
+              else if (mode === 'blueprint' && onPlaceBlueprint) onPlaceBlueprint(c.snapX, c.surfaceY, c.snapZ);
               else if (mode === 'prop') onAddProp(c.outX, c.outY, c.outZ, selectedProp, propRot);
               else if (mode === 'glb' && selectedGlbItem) onAddGlbProp(c.outX, c.outY, c.outZ, selectedGlbItem, propRot);
               else if (mode === 'farm') onPlantCrop(c.outX, c.outY, c.outZ, selectedCrop);
@@ -1750,26 +1656,34 @@ function VoxelWorldMesh({
 function AutonomousNpcAvatar({ npc, blockMap, legoPieces, propsList, biome, mode, isBandPlaying, onSelectNpc, onRemoveNpc }) {
   const meta = NPC_META_MAP[npc.type] || NPC_CATALOG[0];
   const nameTagTex = useMemo(() => makeNameTagTex(meta.label, '#F59E0B'), [meta.label]);
+  useEffect(() => () => nameTagTex.dispose(), [nameTagTex]);
   const npcGroupRef = useRef();
+  const walkingRef = useRef(false);
   const [walking, setWalking] = useState(false);
   const roamRef = useRef({ x: npc.x, z: npc.z, dx: 0, dz: 0, timer: 1 + Math.random() * 2 });
 
   useFrame((_, delta) => {
     if (!npc.roam || !npcGroupRef.current) return;
+    const dt = Math.min(delta, 0.05);
     const st = roamRef.current;
-    st.timer -= delta;
+    st.timer -= dt;
     if (st.timer <= 0) {
-      if (Math.random() < 0.5) { st.dx = 0; st.dz = 0; st.timer = 2.0; setWalking(false); }
-      else { const a = Math.random() * Math.PI * 2; st.dx = Math.cos(a); st.dz = Math.sin(a); st.timer = 2.2; setWalking(true); }
+      if (Math.random() < 0.5) {
+        st.dx = 0; st.dz = 0; st.timer = 2.2;
+        if (walkingRef.current) { walkingRef.current = false; setWalking(false); }
+      } else {
+        const a = Math.random() * Math.PI * 2; st.dx = Math.cos(a); st.dz = Math.sin(a); st.timer = 2.4;
+        if (!walkingRef.current) { walkingRef.current = true; setWalking(true); }
+      }
     }
     if (st.dx !== 0 || st.dz !== 0) {
-      const nx = st.x + st.dx * 1.05 * delta, nz = st.z + st.dz * 1.05 * delta;
+      const nx = st.x + st.dx * 1.05 * dt, nz = st.z + st.dz * 1.05 * dt;
       if (Math.hypot(nx - npc.x, nz - npc.z) < 3.0) {
         const surf = getSurfaceInfo(blockMap, nx, nz, legoPieces, biome, propsList);
         if (!surf.isWater) {
           st.x = nx; st.z = nz;
           npcGroupRef.current.position.set(nx, surf.y, nz);
-          npcGroupRef.current.rotation.y = Math.atan2(st.dx, st.dz);
+          npcGroupRef.current.rotation.y = dampAngleY(npcGroupRef.current.rotation.y, Math.atan2(st.dx, st.dz), 8.5, dt);
         }
       }
     }
@@ -1795,6 +1709,12 @@ function AutonomousNpcAvatar({ npc, blockMap, legoPieces, propsList, biome, mode
   );
 }
 
+const _pCamDir = new THREE.Vector3();
+const _pCamRight = new THREE.Vector3();
+const _pMove = new THREE.Vector3();
+const _pUp = new THREE.Vector3(0, 1, 0);
+const _pCamGoal = new THREE.Vector3();
+
 function PlayerRig({
   blockMap, propsList, legoPieces, trees, biome, worldRadius, walkTarget, clearWalkTarget, joyVecRef, jumpReqRef,
   playerPosRef, playerRotRef, playerName, avatarConfig, controlsRef, soundMuted,
@@ -1802,8 +1722,11 @@ function PlayerRig({
 }) {
   const playerGroupRef = useRef();
   const keysRef = useRef({});
+  const velRef = useRef({ x: 0, z: 0 });
   const vyRef = useRef(0);
   const groundedRef = useRef(true);
+  const coyoteRef = useRef(0);
+  const jumpBufRef = useRef(0);
   const stepTimerRef = useRef(0);
   const walkingRef = useRef(false);
   const swimRef = useRef(false);
@@ -1811,70 +1734,112 @@ function PlayerRig({
   const [swimming, setSwimming] = useState(false);
   const nameTagTex = useMemo(() => makeNameTagTex(`나 · ${playerName}`, '#38BDF8'), [playerName]);
 
+  useEffect(() => () => nameTagTex.dispose(), [nameTagTex]);
+
   useEffect(() => {
-    const down = (e) => { keysRef.current[e.code] = true; if (e.code === 'Space') { e.preventDefault(); jumpReqRef.current = true; } };
+    const down = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+      keysRef.current[e.code] = true;
+      if (e.code === 'Space') { e.preventDefault(); jumpReqRef.current = true; }
+    };
     const up = (e) => { keysRef.current[e.code] = false; };
-    window.addEventListener('keydown', down); window.addEventListener('keyup', up);
-    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
+    const blur = () => { keysRef.current = {}; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
   }, [jumpReqRef]);
 
   useFrame(({ camera, clock }, delta) => {
     if (!playerGroupRef.current) return;
     const dt = Math.min(delta, 0.05);
-    const speed = swimRef.current ? 3.5 : 5.4;
+    const maxSpeed = swimRef.current ? 3.8 : 5.8;
     let vx = 0, vz = 0;
     const k = keysRef.current;
     if (k.KeyW || k.ArrowUp) vz -= 1;
     if (k.KeyS || k.ArrowDown) vz += 1;
     if (k.KeyA || k.ArrowLeft) vx -= 1;
     if (k.KeyD || k.ArrowRight) vx += 1;
-    if (Math.abs(joyVecRef.current.x) > 0.08 || Math.abs(joyVecRef.current.z) > 0.08) { vx = joyVecRef.current.x; vz = joyVecRef.current.z; }
+    if (Math.abs(joyVecRef.current.x) > 0.08 || Math.abs(joyVecRef.current.z) > 0.08) {
+      vx = joyVecRef.current.x;
+      vz = joyVecRef.current.z;
+    }
 
     const [cx, cy, cz] = playerPosRef.current;
-    let wantX = cx, wantZ = cz, isMoving = false;
+    let targetVx = 0, targetVz = 0;
 
     if (vx !== 0 || vz !== 0) {
       if (walkTarget) clearWalkTarget();
-      const camDir = new THREE.Vector3(); camera.getWorldDirection(camDir); camDir.y = 0; camDir.normalize();
-      const camRight = new THREE.Vector3().crossVectors(camDir, new THREE.Vector3(0, 1, 0)).normalize();
-      const move = new THREE.Vector3().addScaledVector(camDir, -vz).addScaledVector(camRight, vx);
-      if (move.lengthSq() > 1) move.normalize();
-      wantX = cx + move.x * speed * dt; wantZ = cz + move.z * speed * dt;
-      const nextRot = Math.atan2(move.x, move.z);
-      playerRotRef.current = nextRot;
-      playerGroupRef.current.rotation.y = nextRot;
-      isMoving = true;
+      camera.getWorldDirection(_pCamDir);
+      _pCamDir.y = 0;
+      if (_pCamDir.lengthSq() < 0.0001) _pCamDir.set(0, 0, -1);
+      _pCamDir.normalize();
+      _pCamRight.crossVectors(_pCamDir, _pUp).normalize();
+      _pMove.set(0, 0, 0).addScaledVector(_pCamDir, -vz).addScaledVector(_pCamRight, vx);
+      const len = _pMove.length();
+      if (len > 1) _pMove.divideScalar(len);
+      targetVx = _pMove.x * maxSpeed;
+      targetVz = _pMove.z * maxSpeed;
     } else if (walkTarget) {
       const dx = walkTarget[0] - cx, dz = walkTarget[1] - cz, dist = Math.hypot(dx, dz);
       if (dist > 0.14) {
-        const step = Math.min(dist, speed * dt);
-        wantX = cx + (dx / dist) * step; wantZ = cz + (dz / dist) * step;
-        const nextRot = Math.atan2(dx, dz);
-        playerRotRef.current = nextRot;
-        playerGroupRef.current.rotation.y = nextRot;
-        isMoving = true;
-      } else clearWalkTarget();
-    }
-
-    if (jumpReqRef.current) {
-      jumpReqRef.current = false;
-      if (groundedRef.current || swimRef.current) {
-        vyRef.current = swimRef.current ? 6.6 : 7.8;
-        groundedRef.current = false;
-        playSfx(swimRef.current ? 'splash' : 'jump', soundMuted);
-        if (swimRef.current && onWaterSplash) onWaterSplash(cx, cy + 0.25, cz);
+        const decel = Math.min(1, dist / 0.9);
+        targetVx = (dx / dist) * maxSpeed * Math.max(0.35, decel);
+        targetVz = (dz / dist) * maxSpeed * Math.max(0.35, decel);
+      } else {
+        clearWalkTarget();
       }
     }
 
-    vyRef.current -= (swimRef.current ? 14.0 : 21.0) * dt;
+    // Smooth inertial velocity damping (crisp acceleration, zero sudden snapping)
+    const accel = (targetVx !== 0 || targetVz !== 0) ? 14.0 : 16.0;
+    const blend = 1 - Math.exp(-accel * dt);
+    velRef.current.x += (targetVx - velRef.current.x) * blend;
+    velRef.current.z += (targetVz - velRef.current.z) * blend;
+    if (Math.abs(velRef.current.x) < 0.02) velRef.current.x = 0;
+    if (Math.abs(velRef.current.z) < 0.02) velRef.current.z = 0;
+
+    const isMoving = velRef.current.x !== 0 || velRef.current.z !== 0;
+    let wantX = cx + velRef.current.x * dt;
+    let wantZ = cz + velRef.current.z * dt;
+
+    if (isMoving) {
+      const targetRot = Math.atan2(velRef.current.x, velRef.current.z);
+      playerRotRef.current = targetRot;
+      playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, targetRot, 14.0, dt);
+    }
+
+    // Coyote time & jump buffer (0.12s each) for AAA responsive jumping
+    if (groundedRef.current) coyoteRef.current = 0.12;
+    else coyoteRef.current = Math.max(0, coyoteRef.current - dt);
+
+    if (jumpReqRef.current) {
+      jumpReqRef.current = false;
+      jumpBufRef.current = 0.12;
+    } else {
+      jumpBufRef.current = Math.max(0, jumpBufRef.current - dt);
+    }
+
+    if (jumpBufRef.current > 0 && (coyoteRef.current > 0 || swimRef.current)) {
+      vyRef.current = swimRef.current ? 6.8 : 8.0;
+      groundedRef.current = false;
+      coyoteRef.current = 0;
+      jumpBufRef.current = 0;
+      playSfx(swimRef.current ? 'splash' : 'jump', soundMuted);
+      if (swimRef.current && onWaterSplash) onWaterSplash(cx, cy + 0.25, cz);
+    }
+
+    vyRef.current -= (swimRef.current ? 14.0 : 22.0) * dt;
     let ny = cy + vyRef.current * dt;
 
-    // ★ 강화된 경계 클램핑 + 브릭/계단/다리 충돌 및 자동 계단 오르기(step-up)
     const maxBound = worldRadius - 0.55;
     wantX = THREE.MathUtils.clamp(wantX, -maxBound, maxBound);
     wantZ = THREE.MathUtils.clamp(wantZ, -maxBound, maxBound);
 
-    // 아치형 다리 위에서는 난간 밖으로 추락하지 않도록 Z폭 보호
     const onMeadowBridge =
       biome === 'meadow' &&
       Math.abs(cz - MEADOW_BRIDGE_SPEC.centerZ) <= 1.05 &&
@@ -1887,20 +1852,18 @@ function PlayerRig({
     const canStepTo = (tx, tz) => {
       if (Math.abs(tx) > maxBound || Math.abs(tz) > maxBound) return false;
       const targetSurf = getSurfaceInfo(blockMap, tx, tz, legoPieces, biome, propsList);
-      const stepDelta = targetSurf.y - cy;
-      // 0.65m 이하 단차(계단·레고 브릭·아치 다리)는 자연스럽게 등반 허용
-      if (stepDelta > 0.65) return false;
+      if (targetSurf.y - cy > 0.68) return false;
       return canPlayerMoveTo(blockMap, propsList, Math.max(cy, ny, targetSurf.y - 0.1), tx, tz, worldRadius, legoPieces, trees, biome);
     };
 
     let nx = cx, nz = cz;
     if (isMoving) {
-      if (canStepTo(wantX, cz)) nx = wantX;
-      if (canStepTo(nx, wantZ)) nz = wantZ;
+      if (canStepTo(wantX, cz)) nx = wantX; else velRef.current.x = 0;
+      if (canStepTo(nx, wantZ)) nz = wantZ; else velRef.current.z = 0;
       if (nx === cx && nz === cz && walkTarget) clearWalkTarget();
     }
 
-    const surf = getSurfaceBelow(blockMap, nx, Math.max(cy, ny) + 0.68, nz, legoPieces, biome, propsList);
+    const surf = getSurfaceBelow(blockMap, nx, Math.max(cy, ny) + 0.72, nz, legoPieces, biome, propsList);
     if (ny <= surf.y) {
       ny = surf.y;
       vyRef.current = 0;
@@ -1922,40 +1885,40 @@ function PlayerRig({
 
     onInsideChapelChange(nx >= 5.2 && nx <= 10.8 && nz >= 2.2 && nz <= 8.8);
 
-    const actuallyMoved = Math.abs(nx - cx) > 0.0005 || Math.abs(nz - cz) > 0.0005;
+    const actuallyMoved = Math.abs(nx - cx) > 0.0008 || Math.abs(nz - cz) > 0.0008;
     if (actuallyMoved && (groundedRef.current || nowInWater)) {
       stepTimerRef.current += dt;
-      if (stepTimerRef.current >= (nowInWater ? 0.36 : 0.34)) {
+      if (stepTimerRef.current >= (nowInWater ? 0.36 : 0.32)) {
         stepTimerRef.current = 0;
         playSfx(nowInWater ? 'splash' : 'step', soundMuted);
         if (nowInWater && onWaterSplash) onWaterSplash(nx, ny + 0.18, nz);
       }
     }
 
-    // ★ 자연스러운 수영 자세 (전방 엎드림 각도 + 롤링 스트로크 + 수면 잠김)
     const targetPitch = nowInWater ? (actuallyMoved ? 0.88 : 0.22) : 0;
     const targetRoll = nowInWater && actuallyMoved ? Math.sin(clock.elapsedTime * 6.5) * 0.18 : 0;
-    playerGroupRef.current.rotation.x = THREE.MathUtils.lerp(playerGroupRef.current.rotation.x, targetPitch, dt * 8);
-    playerGroupRef.current.rotation.z = THREE.MathUtils.lerp(playerGroupRef.current.rotation.z, targetRoll, dt * 8);
+    playerGroupRef.current.rotation.x = THREE.MathUtils.lerp(playerGroupRef.current.rotation.x, targetPitch, dt * 9);
+    playerGroupRef.current.rotation.z = THREE.MathUtils.lerp(playerGroupRef.current.rotation.z, targetRoll, dt * 9);
 
     const bobOffset = nowInWater ? -0.26 + Math.sin(clock.elapsedTime * 3.8) * 0.055 : 0;
     const renderY = ny + bobOffset;
 
-    if (actuallyMoved || Math.abs(ny - cy) > 0.004 || nowInWater) {
+    if (actuallyMoved || Math.abs(ny - cy) > 0.003 || nowInWater) {
       playerPosRef.current = [nx, ny, nz];
       playerGroupRef.current.position.set(nx, renderY, nz);
       if (walkingRef.current !== actuallyMoved) {
         walkingRef.current = actuallyMoved;
         setWalkingState(actuallyMoved);
       }
-      if (controlsRef.current && (actuallyMoved || Math.abs(ny - cy) > 0.004)) {
+      if (controlsRef.current && (actuallyMoved || Math.abs(ny - cy) > 0.003)) {
         camera.position.x += nx - cx;
         camera.position.y += ny - cy;
         camera.position.z += nz - cz;
-        controlsRef.current.target.set(nx, ny + 0.9, nz);
+        _pCamGoal.set(nx, ny + 0.92, nz);
+        controlsRef.current.target.lerp(_pCamGoal, Math.min(1, dt * 14));
         controlsRef.current.update();
       }
-      if (actuallyMoved || Math.abs(ny - cy) > 0.004) onSyncPos(nx, ny, nz);
+      if (actuallyMoved || Math.abs(ny - cy) > 0.003) onSyncPos(nx, ny, nz);
     } else if (walkingRef.current) {
       walkingRef.current = false;
       setWalkingState(false);
@@ -2037,18 +2000,23 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       .catch(() => {});
   }, []);
 
+  const { ctxStatus, setCtxStatus, canvasKey, recover } = useSafeCanvasStatus();
   const [bursts, setBursts] = useState([]);
-  const [nowTs, setNowTs] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNowTs(Date.now()), 1000); return () => clearInterval(t); }, []);
-
   const [soundMuted, setSoundMuted] = useState(false);
   const [creativeMode, setCreativeMode] = useState(true);
   const [camPreset, setCamPreset] = useState('behind');
   const [mode, setMode] = useState('walk');
 
+  // ★ BrickLink Studio / Mecabricks 급 프로 브릭 조립 상태
+  const [partCatFilter, setPartCatFilter] = useState('all');
+  const [colorFinishFilter, setColorFinishFilter] = useState('all'); // 'all' | 'solid' | 'trans' | 'metal'
   const [selectedPartShape, setSelectedPartShape] = useState('brick_2x4');
-  const [selectedColor, setSelectedColor] = useState('#D01012');
+  const [selectedColor, setSelectedColor] = useState('#C91A09');
+  const [selectedBlueprint, setSelectedBlueprint] = useState(LEGO_BLUEPRINTS[0]);
+  const [layerOffset, setLayerOffset] = useState(0); // ±0.20 (1 plate) 단위 높이 오프셋
   const [ghostPos, setGhostPos] = useState(null);
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
 
   const [propCatFilter, setPropCatFilter] = useState('전체');
   const [selectedProp, setSelectedProp] = useState('lego_car_red');
@@ -2164,35 +2132,158 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     showToast(`레고 월드가 ${nextR * 2 + 1}×${nextR * 2 + 1} 크기로 확장되었습니다!`);
   };
 
-  const handleAddLegoPiece = useCallback((x, y, z) => {
-    if (Math.abs(x) > worldRadius || Math.abs(z) > worldRadius || y < -4 || y > 18) return;
-    const candidate = { id: `lp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`, shape: selectedPartShape, color: selectedColor, x, y, z, rot: propRot };
+  const filteredLegoShapes = useMemo(() => {
+    if (partCatFilter === 'all') return ULTRA_LEGO_SHAPES;
+    return ULTRA_LEGO_SHAPES.filter((s) => s.cat === partCatFilter);
+  }, [partCatFilter]);
+
+  const filteredLegoColors = useMemo(() => {
+    if (colorFinishFilter === 'all') return OFFICIAL_LEGO_COLORS;
+    return OFFICIAL_LEGO_COLORS.filter((c) => c.finish === colorFinishFilter);
+  }, [colorFinishFilter]);
+
+  const isGhostPlacementValid = useMemo(() => {
+    if (!ghostPos) return true;
+    const [gx, gy, gz] = ghostPos;
+    if (Math.abs(gx) > worldRadius || Math.abs(gz) > worldRadius || gy < -4 || gy > 22) return false;
     const [px, py, pz] = playerPosRef.current;
-    const b = getLegoPieceBounds(candidate);
-    if (px >= b.minX - 0.18 && px <= b.maxX + 0.18 && pz >= b.minZ - 0.18 && pz <= b.maxZ + 0.18 && b.maxY > py + 0.25 && b.minY < py + 1.15) {
+    const b = getUltraPieceBounds({ shape: selectedPartShape, x: gx, y: gy, z: gz, rot: propRot });
+    if (px >= b.minX - 0.16 && px <= b.maxX + 0.16 && pz >= b.minZ - 0.16 && pz <= b.maxZ + 0.16 && b.maxY > py + 0.25 && b.minY < py + 1.15) {
+      return false;
+    }
+    return true;
+  }, [ghostPos, worldRadius, selectedPartShape, propRot]);
+
+  const pushLegoHistory = useCallback((snapshotPieces) => {
+    setUndoStack((prev) => [...prev.slice(-59), snapshotPieces]);
+    setRedoStack([]);
+  }, []);
+
+  const handleAddLegoPiece = useCallback((x, y, z) => {
+    if (Math.abs(x) > worldRadius || Math.abs(z) > worldRadius || y < -4 || y > 22) return;
+    const candidate = {
+      id: `lp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      shape: selectedPartShape,
+      color: selectedColor,
+      x,
+      y: Number(y.toFixed(2)),
+      z,
+      rot: propRot
+    };
+    const [px, py, pz] = playerPosRef.current;
+    const b = getUltraPieceBounds(candidate);
+    if (px >= b.minX - 0.16 && px <= b.maxX + 0.16 && pz >= b.minZ - 0.16 && pz <= b.maxZ + 0.16 && b.maxY > py + 0.25 && b.minY < py + 1.15) {
       return showToast('피규어와 겹치는 위치에는 브릭을 놓을 수 없습니다.');
     }
+    pushLegoHistory(world.legoPieces || []);
     updateWorld((prev) => ({ ...prev, legoPieces: [...(prev.legoPieces || []), candidate] }));
     playSfx('place', soundMuted);
-    spawnBrickBurst(x, y + 0.3, z, selectedColor, false);
-  }, [worldRadius, selectedPartShape, selectedColor, propRot, updateWorld, soundMuted, spawnBrickBurst, showToast]);
+    spawnBrickBurst(x, y + 0.25, z, selectedColor, false);
+  }, [worldRadius, selectedPartShape, selectedColor, propRot, world.legoPieces, pushLegoHistory, updateWorld, soundMuted, spawnBrickBurst, showToast]);
 
-  const handleUndoLastLegoPiece = useCallback(() => {
-    if (!world.legoPieces || world.legoPieces.length === 0) return showToast('되돌릴 브릭이 없습니다.');
-    const last = world.legoPieces[world.legoPieces.length - 1];
-    updateWorld((prev) => ({ ...prev, legoPieces: (prev.legoPieces || []).slice(0, -1) }));
+  const handlePlaceBlueprint = useCallback((bx, by, bz) => {
+    if (!selectedBlueprint) return;
+    const cosR = Math.cos(propRot);
+    const sinR = Math.sin(propRot);
+    const baseTs = Date.now();
+    const newParts = selectedBlueprint.parts.map((pt, idx) => {
+      const rx = pt.dx * cosR + pt.dz * sinR;
+      const rz = -pt.dx * sinR + pt.dz * cosR;
+      return {
+        id: `bp_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+        shape: pt.shape,
+        color: pt.color,
+        x: Math.round((bx + rx) * 4) / 4,
+        y: Number((by + pt.dy).toFixed(2)),
+        z: Math.round((bz + rz) * 4) / 4,
+        rot: ((pt.rot || 0) + propRot) % (Math.PI * 2)
+      };
+    });
+    pushLegoHistory(world.legoPieces || []);
+    updateWorld((prev) => ({ ...prev, legoPieces: [...(prev.legoPieces || []), ...newParts] }));
+    playSfx('fanfare', soundMuted);
+    spawnBrickBurst(bx, by + 0.6, bz, '#F2CD37', false);
+    showToast(`[${selectedBlueprint.label}] ${newParts.length}개 브릭 즉시 조립 완료`);
+  }, [selectedBlueprint, propRot, world.legoPieces, pushLegoHistory, updateWorld, soundMuted, spawnBrickBurst, showToast]);
+
+  const handlePickEyedropper = useCallback((part) => {
+    if (!part) return;
+    if (part.shape && ULTRA_SHAPE_MAP[part.shape]) setSelectedPartShape(part.shape);
+    if (part.color) setSelectedColor(part.color);
+    setMode('build');
+    playSfx('place', soundMuted);
+    showToast(`스포이드 복사: ${ULTRA_SHAPE_MAP[part.shape]?.label || part.shape}`);
+  }, [soundMuted, showToast]);
+
+  const handleUndoLego = useCallback(() => {
+    if (undoStack.length === 0) return showToast('되돌릴 작업이 없습니다.');
+    const prevSnapshot = undoStack[undoStack.length - 1];
+    setUndoStack((s) => s.slice(0, -1));
+    setRedoStack((r) => [...r.slice(-59), world.legoPieces || []]);
+    updateWorld((prev) => ({ ...prev, legoPieces: prevSnapshot }));
     playSfx('break', soundMuted);
-    if (last) spawnBrickBurst(last.x, last.y + 0.2, last.z, last.color || '#D01012', false);
-  }, [world.legoPieces, updateWorld, soundMuted, spawnBrickBurst, showToast]);
+  }, [undoStack, world.legoPieces, updateWorld, soundMuted, showToast]);
+
+  const handleRedoLego = useCallback(() => {
+    if (redoStack.length === 0) return showToast('다시 실행할 작업이 없습니다.');
+    const nextSnapshot = redoStack[redoStack.length - 1];
+    setRedoStack((r) => r.slice(0, -1));
+    setUndoStack((u) => [...u.slice(-59), world.legoPieces || []]);
+    updateWorld((prev) => ({ ...prev, legoPieces: nextSnapshot }));
+    playSfx('place', soundMuted);
+  }, [redoStack, world.legoPieces, updateWorld, soundMuted, showToast]);
 
   const handleRemoveLegoPiece = useCallback((id) => {
+    pushLegoHistory(world.legoPieces || []);
     updateWorld((prev) => {
       const target = (prev.legoPieces || []).find((p) => p.id === id);
-      if (target) spawnBrickBurst(target.x, target.y + 0.2, target.z, target.color || '#D01012', false);
+      if (target) spawnBrickBurst(target.x, target.y + 0.2, target.z, target.color || '#C91A09', false);
       return { ...prev, legoPieces: (prev.legoPieces || []).filter((p) => p.id !== id) };
     });
     playSfx('break', soundMuted);
-  }, [updateWorld, soundMuted, spawnBrickBurst]);
+  }, [world.legoPieces, pushLegoHistory, updateWorld, soundMuted, spawnBrickBurst]);
+
+  // ★ BrickLink Studio / Mecabricks 표준 단축키 (R 회전 · Q/E 높이 1플레이트 · Ctrl+Z/Y · I 스포이드 · B 조립 · V 이동 · X 분해)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedoLego();
+        else handleUndoLego();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') {
+        e.preventDefault();
+        handleRedoLego();
+        return;
+      }
+      if (key === 'r' && (mode === 'build' || mode === 'blueprint' || mode === 'prop' || mode === 'glb' || mode === 'npc')) {
+        e.preventDefault();
+        setPropRot((r) => (r + Math.PI / 2) % (Math.PI * 2));
+        playSfx('place', soundMuted);
+      } else if (key === 'e' && (mode === 'build' || mode === 'blueprint')) {
+        e.preventDefault();
+        setLayerOffset((v) => Number(Math.min(6, v + LEGO_SPEC.PLATE_H).toFixed(2)));
+      } else if (key === 'q' && (mode === 'build' || mode === 'blueprint')) {
+        e.preventDefault();
+        setLayerOffset((v) => Number(Math.max(-2, v - LEGO_SPEC.PLATE_H).toFixed(2)));
+      } else if (key === 'i') {
+        setMode('eyedropper');
+      } else if (key === 'b') {
+        setMode('build');
+      } else if (key === 'v' || key === 'escape') {
+        setMode('walk');
+        setGhostPos(null);
+      } else if (key === 'x' || e.key === 'Delete') {
+        setMode('break');
+        setGhostPos(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, soundMuted, handleUndoLego, handleRedoLego]);
 
   const handleMineBlock = useCallback((x, y, z) => {
     if (y <= -5) return showToast('단단한 지하 암반은 부술 수 없습니다!');
@@ -2388,7 +2479,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           <button type="button" onClick={toggleBandPlay} className={`h-8 px-2.5 rounded-xl text-[11px] font-black cursor-pointer border whitespace-nowrap shrink-0 ${isBandPlaying ? 'bg-pink-500 border-pink-300 text-white animate-pulse' : 'bg-slate-900/90 border-white/15 text-pink-300'}`}>🎵</button>
           <button type="button" onClick={() => setSoundMuted((m) => !m)} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-white text-[11px] cursor-pointer whitespace-nowrap shrink-0">{soundMuted ? '🔇' : '🔊'}</button>
           <button type="button" onClick={handleExpandWorld} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-emerald-400/40 text-emerald-300 text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0">확장</button>
-          <button type="button" onClick={() => { const next = camPreset === 'behind' ? 'wide' : 'behind'; setCamPreset(next); camCommandRef.current = { type: next }; }} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-sky-400/40 text-sky-300 text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0">시점</button>
+          <button type="button" onClick={() => { const next = camPreset === 'behind' ? 'iso' : camPreset === 'iso' ? 'wide' : 'behind'; setCamPreset(next); camCommandRef.current = { type: next }; }} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-sky-400/40 text-sky-300 text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0">{camPreset === 'behind' ? '1인칭뒤' : camPreset === 'iso' ? '쿼터뷰' : '전체뷰'}</button>
           <button type="button" onClick={() => setShowCraftModal(true)} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-amber-400/40 text-amber-300 text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0">제작</button>
           <button type="button" onClick={() => setShowBiomeModal(true)} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-emerald-400/40 text-emerald-300 text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0">도시·월드</button>
           <button type="button" onClick={() => setTimeOfDay((p) => (p === 'day' ? 'sunset' : p === 'sunset' ? 'night' : 'day'))} className="h-8 px-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0">{timeOfDay === 'day' ? '낮' : timeOfDay === 'sunset' ? '노을' : '밤'}</button>
@@ -2402,35 +2493,69 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <button type="button" onClick={() => { camCommandRef.current = { type: 'zoom', factor: 1.28 }; }} className="w-9 h-9 rounded-xl bg-slate-900/85 border border-white/20 text-white font-black text-base shadow-lg cursor-pointer">－</button>
       </div>
 
-      {/* 2. 하단 레고 브릭 · 126종 GLB · 아이템 · 농사 · 동물 · 피규어 독 */}
-      <div onPointerDown={stopUiEvent} onPointerMove={stopUiEvent} onTouchStart={stopUiEvent} onTouchMove={stopUiEvent} onWheel={stopUiEvent} className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 w-[96vw] max-w-[740px] flex flex-col gap-1.5 pointer-events-auto">
+      {/* 실시간 CAD 스냅 좌표 · 높이 배지 (조립/설계도 모드) */}
+      {(mode === 'build' || mode === 'blueprint' || mode === 'eyedropper') && (
+        <div className="absolute top-12 left-1/2 -translate-x-1/2 z-20 px-3 py-1 rounded-xl bg-slate-950/90 border border-white/15 text-[10.5px] font-mono text-slate-200 flex items-center gap-2.5 shadow-xl pointer-events-none">
+          <span className="text-amber-300 font-bold">
+            {mode === 'eyedropper'
+              ? '스포이드: 브릭 클릭 시 파츠·색상 복사'
+              : mode === 'blueprint'
+              ? `설계도: ${selectedBlueprint.label}`
+              : `${ULTRA_SHAPE_MAP[selectedPartShape]?.partNo || ''} ${ULTRA_SHAPE_MAP[selectedPartShape]?.label || ''}`}
+          </span>
+          {ghostPos && (
+            <span className={isGhostPlacementValid ? 'text-emerald-300' : 'text-rose-400'}>
+              X {ghostPos[0].toFixed(2)} · Y {ghostPos[1].toFixed(2)} · Z {ghostPos[2].toFixed(2)}
+            </span>
+          )}
+          <span className="hidden sm:inline text-slate-400">R 회전 · Q/E 높이 · Ctrl+Z/Y</span>
+        </div>
+      )}
+
+      {/* 2. 하단 프로 레고 스튜디오 독 (28종 실사용 브릭 · 설계도 · 126종 GLB · 아이템 · 농사 · 동물 · 피규어) */}
+      <div onPointerDown={stopUiEvent} onPointerMove={stopUiEvent} onTouchStart={stopUiEvent} onTouchMove={stopUiEvent} onWheel={stopUiEvent} className="absolute bottom-14 left-1/2 -translate-x-1/2 z-20 w-[96vw] max-w-[780px] flex flex-col gap-1.5 pointer-events-auto">
         <div className="flex items-center justify-center gap-1 flex-wrap">
-          <div className="p-1 rounded-2xl bg-slate-950/92 border border-white/15 backdrop-blur-md flex items-center gap-0.5 overflow-x-auto hide-scrollbar touch-pan-x shadow-xl">
+          <div className="p-1 rounded-2xl bg-slate-950/94 border border-white/15 backdrop-blur-md flex items-center gap-0.5 overflow-x-auto hide-scrollbar touch-pan-x shadow-xl">
             {[
-              { id: 'walk', label: '이동' },
-              { id: 'build', label: '레고조립' },
+              { id: 'walk', label: '이동(V)' },
+              { id: 'build', label: '브릭조립(B)' },
+              { id: 'blueprint', label: '설계도(4)' },
+              { id: 'eyedropper', label: '스포이드(I)' },
               { id: 'glb', label: '3D에셋(126)' },
               { id: 'prop', label: '아이템(46)' },
               { id: 'farm', label: '농사' },
               { id: 'water', label: '물주기' },
               { id: 'animal', label: '동물(18)' },
               { id: 'npc', label: '피겨(18)' },
-              { id: 'break', label: '분해' }
+              { id: 'break', label: '분해(X)' }
             ].map((m) => (
-              <button key={m.id} type="button" onClick={() => { setMode(m.id); if (m.id !== 'build') setGhostPos(null); }} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap cursor-pointer shrink-0 ${mode === m.id ? (m.id === 'break' ? 'bg-rose-500 text-white' : m.id === 'build' || m.id === 'glb' ? 'bg-amber-400 text-stone-950' : m.id === 'water' || m.id === 'walk' ? 'bg-sky-500 text-white' : 'bg-emerald-500 text-stone-950') : 'text-slate-300'}`}>
+              <button key={m.id} type="button" onClick={() => { setMode(m.id); if (m.id !== 'build' && m.id !== 'blueprint') setGhostPos(null); }} className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black whitespace-nowrap cursor-pointer shrink-0 transition-colors ${mode === m.id ? (m.id === 'break' ? 'bg-rose-500 text-white' : m.id === 'build' || m.id === 'blueprint' || m.id === 'glb' ? 'bg-amber-400 text-stone-950' : m.id === 'eyedropper' ? 'bg-fuchsia-500 text-white' : m.id === 'water' || m.id === 'walk' ? 'bg-sky-500 text-white' : 'bg-emerald-500 text-stone-950') : 'text-slate-300 hover:text-white'}`}>
                 {m.label}
               </button>
             ))}
           </div>
-          {(mode === 'build' || mode === 'prop' || mode === 'glb' || mode === 'npc') && (
-            <button type="button" onClick={() => setPropRot((r) => (r + Math.PI / 2) % (Math.PI * 2))} className="px-2.5 py-2 rounded-xl bg-amber-400 text-stone-950 text-[11px] font-black shadow-lg cursor-pointer whitespace-nowrap">
+
+          {(mode === 'build' || mode === 'blueprint' || mode === 'prop' || mode === 'glb' || mode === 'npc') && (
+            <button type="button" onClick={() => { setPropRot((r) => (r + Math.PI / 2) % (Math.PI * 2)); playSfx('place', soundMuted); }} className="px-2.5 py-1.5 rounded-xl bg-amber-400 text-stone-950 text-[11px] font-black shadow-lg cursor-pointer whitespace-nowrap">
               회전 {Math.round((propRot * 180) / Math.PI)}°
             </button>
           )}
-          {mode === 'build' && legoPieces.length > 0 && (
-            <button type="button" onClick={handleUndoLastLegoPiece} className="px-2.5 py-2 rounded-xl bg-slate-800 border border-white/20 text-white text-[11px] font-black shadow-lg cursor-pointer whitespace-nowrap">
-              되돌리기
-            </button>
+          {(mode === 'build' || mode === 'blueprint') && (
+            <div className="flex items-center bg-slate-950/94 border border-white/15 rounded-xl p-0.5 text-[11px] font-mono">
+              <button type="button" onClick={() => setLayerOffset((v) => Number(Math.max(-2, v - LEGO_SPEC.PLATE_H).toFixed(2)))} className="px-2 py-1 rounded-lg text-slate-200 hover:bg-white/10 font-black cursor-pointer" title="높이 1플레이트 내리기 (Q)">-단</button>
+              <button type="button" onClick={() => setLayerOffset(0)} className="px-1.5 py-1 text-amber-300 font-bold cursor-pointer" title="높이 초기화">{layerOffset === 0 ? '0단' : `${layerOffset > 0 ? '+' : ''}${Math.round(layerOffset / LEGO_SPEC.PLATE_H)}단`}</button>
+              <button type="button" onClick={() => setLayerOffset((v) => Number(Math.min(6, v + LEGO_SPEC.PLATE_H).toFixed(2)))} className="px-2 py-1 rounded-lg text-slate-200 hover:bg-white/10 font-black cursor-pointer" title="높이 1플레이트 올리기 (E)">+단</button>
+            </div>
+          )}
+          {(mode === 'build' || mode === 'blueprint' || mode === 'break') && (
+            <div className="flex items-center gap-1">
+              <button type="button" disabled={undoStack.length === 0} onClick={handleUndoLego} className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-white/20 text-white disabled:opacity-35 text-[11px] font-black shadow-lg cursor-pointer whitespace-nowrap">
+                실행취소 ({undoStack.length})
+              </button>
+              <button type="button" disabled={redoStack.length === 0} onClick={handleRedoLego} className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-white/20 text-white disabled:opacity-35 text-[11px] font-black shadow-lg cursor-pointer whitespace-nowrap">
+                다시실행
+              </button>
+            </div>
           )}
         </div>
 
@@ -2472,18 +2597,101 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           </div>
         )}
 
-        {mode === 'build' && (
-          <div className="p-2 rounded-2xl bg-slate-950/94 border border-amber-400/45 backdrop-blur-md space-y-2 shadow-2xl">
-            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar touch-pan-x">
-              {LEGO_PART_SHAPES.map((sp) => (
-                <button key={sp.id} type="button" onClick={() => setSelectedPartShape(sp.id)} className={`px-2.5 py-1 rounded-xl text-[11px] font-black whitespace-nowrap cursor-pointer border shrink-0 ${selectedPartShape === sp.id ? 'bg-amber-400 border-white text-stone-950' : 'bg-white/10 border-white/10 text-slate-200'}`}>
-                  {sp.label}
+        {mode === 'blueprint' && (
+          <div className="p-2 rounded-2xl bg-slate-950/94 border border-amber-400/50 backdrop-blur-md space-y-1.5 shadow-2xl">
+            <div className="flex items-center justify-between px-1 text-[10.5px] text-amber-300 font-bold">
+              <span>바닥을 클릭하면 선택한 레고 건축물이 한 번에 정밀 스냅 조립됩니다</span>
+              <span className="text-slate-400">총 {legoPieces.length}개 배치됨</span>
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar touch-pan-x">
+              {LEGO_BLUEPRINTS.map((bp) => (
+                <button
+                  key={bp.id}
+                  type="button"
+                  onClick={() => setSelectedBlueprint(bp)}
+                  className={`px-3 py-1.5 rounded-xl text-left whitespace-nowrap cursor-pointer border shrink-0 ${selectedBlueprint.id === bp.id ? 'bg-amber-400 border-white text-stone-950' : 'bg-white/10 border-white/10 text-white'}`}
+                >
+                  <div className="text-[11px] font-black">{bp.label} ({bp.parts.length}pcs)</div>
+                  <div className={`text-[9.5px] ${selectedBlueprint.id === bp.id ? 'text-stone-800' : 'text-slate-400'}`}>{bp.desc}</div>
                 </button>
               ))}
             </div>
+          </div>
+        )}
+
+        {mode === 'build' && (
+          <div className="p-2 rounded-2xl bg-slate-950/95 border border-amber-400/45 backdrop-blur-md space-y-1.5 shadow-2xl">
+            {/* 파츠 카테고리 + 재질 필터 */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar touch-pan-x">
+                {LEGO_PART_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setPartCatFilter(cat.id)}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-black whitespace-nowrap cursor-pointer shrink-0 ${partCatFilter === cat.id ? 'bg-amber-400 text-stone-950' : 'bg-white/10 text-slate-300 hover:text-white'}`}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-0.5 shrink-0 bg-black/50 p-0.5 rounded-lg border border-white/10 text-[9.5px] font-bold">
+                {[
+                  { id: 'all', label: '전체' },
+                  { id: 'solid', label: '솔리드' },
+                  { id: 'trans', label: '투명PC' },
+                  { id: 'metal', label: '메탈릭' }
+                ].map((fn) => (
+                  <button
+                    key={fn.id}
+                    type="button"
+                    onClick={() => setColorFinishFilter(fn.id)}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer ${colorFinishFilter === fn.id ? 'bg-white/20 text-amber-300' : 'text-slate-400'}`}
+                  >
+                    {fn.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 28종 실사용 브릭 파츠 SVG 카드 */}
+            <div className="flex items-center gap-1 overflow-x-auto hide-scrollbar touch-pan-x pb-0.5">
+              {filteredLegoShapes.map((sp) => {
+                const isSel = selectedPartShape === sp.id;
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => setSelectedPartShape(sp.id)}
+                    className={`px-2 py-1 rounded-xl flex items-center gap-1.5 whitespace-nowrap cursor-pointer border shrink-0 transition-all ${isSel ? 'bg-amber-400 border-white text-stone-950 font-black shadow' : 'bg-white/8 border-white/10 text-slate-200 hover:bg-white/15'}`}
+                  >
+                    <LegoPartIconSvg shapeId={sp.id} color={selectedColor} />
+                    <div className="text-left leading-tight">
+                      <div className="text-[10.5px] font-black">{sp.label}</div>
+                      <div className={`text-[8.5px] font-mono ${isSel ? 'text-stone-800' : 'text-slate-400'}`}>#{sp.partNo}</div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 30종 공식 LEGO ABS / Trans-PC / Pearl 컬러 스와치 */}
             <div className="flex items-center gap-1.5 overflow-x-auto hide-scrollbar touch-pan-x py-0.5 px-0.5">
-              {LEGO_COLOR_PALETTE.map((c) => (
-                <button key={c.id} type="button" title={c.label} onClick={() => setSelectedColor(c.hex)} style={{ backgroundColor: c.hex }} className={`w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer transition-transform ${selectedColor === c.hex ? 'border-white scale-115 ring-2 ring-amber-400' : 'border-white/25 opacity-85 hover:opacity-100'}`} />
+              {filteredLegoColors.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  title={`${c.label} (${c.finish.toUpperCase()})`}
+                  onClick={() => setSelectedColor(c.hex)}
+                  style={{
+                    backgroundColor: c.hex,
+                    opacity: c.finish === 'trans' ? 0.72 : 1
+                  }}
+                  className={`w-6 h-6 rounded-full border-2 shrink-0 cursor-pointer transition-transform relative ${selectedColor === c.hex ? 'border-white scale-115 ring-2 ring-amber-400' : 'border-white/30 hover:scale-105'}`}
+                >
+                  {c.finish === 'trans' && <span className="block w-1.5 h-1.5 rounded-full bg-white/85 mx-auto" />}
+                  {c.finish === 'metal' && <span className="block w-2 h-0.5 bg-white/80 mx-auto" />}
+                </button>
               ))}
             </div>
           </div>
@@ -2543,11 +2751,14 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       )}
 
       {/* 3. 고해상도 스튜디오 PBR 3D 캔버스 */}
+      <WebGLRecoveryOverlay status={ctxStatus} onReload={recover} />
       <Canvas
-        shadows
-        dpr={[1, 1.5]}
-        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isNight ? 0.82 : 1.12 }}
+        key={canvasKey}
+        shadows="percentage"
+        dpr={isMobile ? [1, 1.5] : [1, 2]}
+        gl={{ antialias: true, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: isNight ? 0.84 : 1.10 }}
       >
+        <SafeWebGLContextGuard onContextStatus={setCtxStatus} />
         <color attach="background" args={[bgHex]} />
         <fog attach="fog" args={[bgHex, 36, 98]} />
         {!isNight && <Sky sunPosition={timeOfDay === 'sunset' ? [-20, 4, 15] : [-15, 24, 18]} inclination={0.48} azimuth={0.25} />}
@@ -2568,7 +2779,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           intensity={isNight ? 0.25 : 1.65}
           color={timeOfDay === 'sunset' ? '#F59E0B' : '#FFF9ED'}
           castShadow
-          shadow-mapSize={isMobile ? [512, 512] : [1024, 1024]}
+          shadow-mapSize={isMobile ? [1024, 1024] : [2048, 2048]}
           shadow-camera-left={-28}
           shadow-camera-right={28}
           shadow-camera-top={28}
@@ -2582,6 +2793,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         <VoxelWorldMesh
           blockMap={world.blocks}
           mode={mode}
+          layerOffset={layerOffset}
           isInsideChapel={isInsideChapel}
           selectedProp={selectedProp}
           selectedGlbItem={selectedGlbItem}
@@ -2591,6 +2803,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           propRot={propRot}
           onHoverBuildPos={setGhostPos}
           onAddLegoPiece={handleAddLegoPiece}
+          onPlaceBlueprint={handlePlaceBlueprint}
           onMineBlock={handleMineBlock}
           onAddProp={handleAddProp}
           onAddGlbProp={handleAddGlbProp}
@@ -2605,30 +2818,63 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         {worldTrees.map((tr) => <SlopedLegoTree3D key={tr.id} tree={tr} />)}
 
         {legoPieces.map((piece) => (
-          <LegoPiece3D
+          <AuthenticLegoBrick3D
             key={piece.id}
             part={piece}
             mode={mode}
             selectedShape={selectedPartShape}
             propRot={propRot}
+            layerOffset={layerOffset}
             onHoverSnap={setGhostPos}
             onClickPiece={handleAddLegoPiece}
+            onPickEyedropper={handlePickEyedropper}
             onRemove={handleRemoveLegoPiece}
           />
         ))}
 
         {mode === 'build' && ghostPos && (
           <>
-            <LegoBuildSnapGrid position={ghostPos} rotationY={propRot} />
-            <LegoPiece3D part={{ shape: selectedPartShape, color: selectedColor, x: ghostPos[0], y: ghostPos[1], z: ghostPos[2], rot: propRot }} isGhost={true} />
+            <LegoBuildSnapGrid position={ghostPos} rotationY={propRot} isValid={isGhostPlacementValid} />
+            <AuthenticLegoBrick3D
+              part={{ shape: selectedPartShape, color: selectedColor, x: ghostPos[0], y: ghostPos[1], z: ghostPos[2], rot: propRot }}
+              isGhost={true}
+              isGhostValid={isGhostPlacementValid}
+            />
           </>
+        )}
+
+        {mode === 'blueprint' && ghostPos && selectedBlueprint && (
+          <group>
+            <LegoBuildSnapGrid position={ghostPos} rotationY={propRot} isValid={true} />
+            {selectedBlueprint.parts.map((pt, idx) => {
+              const cosR = Math.cos(propRot);
+              const sinR = Math.sin(propRot);
+              const rx = pt.dx * cosR + pt.dz * sinR;
+              const rz = -pt.dx * sinR + pt.dz * cosR;
+              return (
+                <AuthenticLegoBrick3D
+                  key={`bp_ghost_${idx}`}
+                  part={{
+                    shape: pt.shape,
+                    color: pt.color,
+                    x: Math.round((ghostPos[0] + rx) * 4) / 4,
+                    y: Number((ghostPos[1] + pt.dy).toFixed(2)),
+                    z: Math.round((ghostPos[2] + rz) * 4) / 4,
+                    rot: ((pt.rot || 0) + propRot) % (Math.PI * 2)
+                  }}
+                  isGhost={true}
+                  isGhostValid={true}
+                />
+              );
+            })}
+          </group>
         )}
 
         <BrickBurstParticles bursts={bursts} />
         <WaterRippleRing playerPosRef={playerPosRef} isSwimming={isSwimming} />
 
         {(world.props || []).map((p) => <WorldProp3D key={p.id} prop={p} propsList={world.props || []} mode={mode} isNight={isNight} onToggleDoor={handleToggleDoor} onRemoveProp={handleRemoveProp} />)}
-        {(world.crops || []).map((c) => <GrowingCrop3D key={c.id} crop={c} nowTs={nowTs} mode={mode} onWaterCrop={handleWaterCrop} onHarvest={handleHarvestCrop} onRemove={handleRemoveCrop} />)}
+        {(world.crops || []).map((c) => <GrowingCrop3D key={c.id} crop={c} mode={mode} onWaterCrop={handleWaterCrop} onHarvest={handleHarvestCrop} onRemove={handleRemoveCrop} />)}
         {(world.animals || []).map((a) => <RoamingAnimal3D key={a.id} animal={a} blockMap={world.blocks} legoPieces={legoPieces} propsList={world.props || []} biome={world.biome} mode={mode} onPet={handlePetAnimal} onRemove={handleRemoveAnimal} />)}
         {(world.fish || []).map((f) => <SwimmingFish3D key={f.id} fish={f} />)}
         <WaterEcosystem3D blockMap={world.blocks} />

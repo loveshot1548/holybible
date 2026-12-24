@@ -2,6 +2,7 @@
 // 서버 세션 검증 통과 기기에만 React.lazy로 동적 로드되는 전용 제어·동기화 엔진
 // (하드코딩 키 · 실명 · 전화번호 · 프리셋 평문 0건 — 모든 프리셋은 private_sync_store 암호문에서 런타임 복호화)
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import PresetManager from './PresetManager';
 import StatusOverlay from './StatusOverlay';
@@ -32,6 +33,9 @@ import {
   hasDuressPinConfigured,
   checkDuressPin
 } from '../../lib/privateVault';
+
+const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
+const CLOUD_EVENT_LIVE_KEY = 'gtc_event_live_v1';
 
 const IconPhone = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -76,7 +80,9 @@ export default function SyncConsole({
   const textCols = manifest?.textCols || {};
   const bgmSrc = manifest?.bgmUrl || '';
   const isOwner = Boolean(vault.authorized && vault.role === 'owner' && manifest);
-  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
+  const isTargetIdentityMatch =
+    !vault.userName || !vault.targetName || String(vault.userName).trim().startsWith(String(vault.targetName).trim());
+  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest && isTargetIdentityMatch);
   const isPrivileged = Boolean(vault.authorized && manifest && (isOwner || isPartner));
 
   const MY_NAME = vault.ownerName || 'OWNER';
@@ -171,45 +177,86 @@ export default function SyncConsole({
       const numericId = 901 + (presetIndex >= 0 ? presetIndex : 0);
       const validUuid = `00000000-0000-4000-a000-${numericId.toString(16).padStart(12, '0')}`;
 
-      await supabase.from(tbl.missionTemplates).upsert([{
-        id: numericId,
-        leader_type: lk.primary,
-        title: encryptSecret(`🔞 ${selectedPreset?.title || '프리셋 알림'}`),
-        space: encryptSecret(customMissionPose),
-        leader_guide: encryptSecret(customMissionCommand),
-        partner_mission: encryptSecret(`[안내] ${customMissionPose} 자세를 취하고 ${MY_NAME}의 명령에 진행해 주세요.`),
-        time_limit_sec: 150
-      }], { onConflict: 'id' });
+      const nowIso = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
+      const fullTitle = `🔞 ${selectedPreset?.title || '프리셋 알림'}`;
+      const partnerDesc = `[안내] ${customMissionPose} 자세를 취하고 ${MY_NAME}의 명령에 진행해 주세요.`;
+      const presetSteps = [
+        { id: 1, step_order: 1, instruction: `지금 즉시 [${customMissionPose}] 자세를 취하고 대기한다.`, requires_photo_auth: false },
+        { id: 2, step_order: 2, instruction: `${customMissionCommand} (준비가 끝난 모습을 촬영해 인증할 것)`, requires_photo_auth: true }
+      ];
 
-      await supabase.from(tbl.missionSteps).delete().eq('mission_id', numericId);
-      await supabase.from(tbl.missionSteps).insert([
-        {
-          mission_id: numericId,
-          step_order: 1,
-          instruction: encryptSecret(`지금 즉시 [${customMissionPose}] 자세를 취하고 대기한다.`),
-          requires_photo_auth: false
-        },
-        {
-          mission_id: numericId,
-          step_order: 2,
-          instruction: encryptSecret(`${customMissionCommand} (준비가 끝난 모습을 촬영해 인증할 것)`),
-          requires_photo_auth: true
-        }
-      ]);
+      const { error: cloudErr } = await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_ACTIVE_MISSION_KEY,
+        payload: encryptSecret(JSON.stringify({
+          id: numericId,
+          uuid: validUuid,
+          is_active: true,
+          current_mission_id: validUuid,
+          step_status: 'reading',
+          current_step_order: 1,
+          auth_photo_url: null,
+          expires_at: expiresAt,
+          updated_at: nowIso,
+          dispatchedAt: Date.now(),
+          targetUser: TARGET_NAME,
+          mission: {
+            id: numericId,
+            leader_type: lk.primary,
+            title: fullTitle,
+            space: customMissionPose,
+            leader_guide: customMissionCommand,
+            partner_mission: partnerDesc,
+            reference_image_url: '',
+            time_limit_sec: 150,
+            points: 45,
+            steps: presetSteps,
+            penalty: { title: '시간 초과 안내', description: '지정된 시간을 초과했습니다.' }
+          }
+        }))
+      }], { onConflict: 'key' });
 
-      await supabase.from(tbl.missionSession).upsert([{
-        id: 1,
-        is_active: true,
-        current_mission_id: validUuid,
-        step_status: 'reading',
-        current_step_order: 1,
-        auth_photo_url: null,
-        expires_at: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString(),
-        updated_at: new Date().toISOString()
-      }], { onConflict: 'id' });
+      let legacyErr = null;
+      if (tbl.missionTemplates) {
+        await supabase.from(tbl.missionTemplates).upsert([{
+          id: numericId,
+          leader_type: lk.primary,
+          title: encryptSecret(fullTitle),
+          space: encryptSecret(customMissionPose),
+          leader_guide: encryptSecret(customMissionCommand),
+          partner_mission: encryptSecret(partnerDesc),
+          time_limit_sec: 150
+        }], { onConflict: 'id' });
+      }
+      if (tbl.missionSteps) {
+        await supabase.from(tbl.missionSteps).delete().eq('mission_id', numericId);
+        await supabase.from(tbl.missionSteps).insert(
+          presetSteps.map((s) => ({
+            mission_id: numericId,
+            step_order: s.step_order,
+            instruction: encryptSecret(s.instruction),
+            requires_photo_auth: s.requires_photo_auth
+          }))
+        );
+      }
+      if (tbl.missionSession) {
+        const { error: sErr } = await supabase.from(tbl.missionSession).upsert([{
+          id: 1,
+          is_active: true,
+          current_mission_id: validUuid,
+          step_status: 'reading',
+          current_step_order: 1,
+          auth_photo_url: null,
+          expires_at: expiresAt,
+          updated_at: nowIso
+        }], { onConflict: 'id' });
+        legacyErr = sErr || null;
+      }
+
+      if (cloudErr && legacyErr) throw new Error(cloudErr.message || legacyErr.message);
 
       setIsMissionActive(true);
-      appendVaultAuditLog({ type: 'preset_dispatch', severity: 'info', detail: `프리셋 발동: ${selectedPreset?.title || ''}` }).catch(() => {});
+      appendVaultAuditLog({ type: 'preset_dispatch', severity: 'info', detail: `프리셋 발동 완료 (#${numericId} · 대상:${TARGET_NAME})` }).catch(() => {});
       sendSyncSignal(`🔞 [프리셋 알림 발동] "${selectedPreset?.title || '프리셋 알림'}" 프리셋이 활성화되었습니다.`);
       alert(`${TARGET_NAME} 화면에 [${selectedPreset?.title || '프리셋 알림'}] 프리셋 알림 팝업과 진동이 즉시 발동되었습니다!`);
     } catch (e) {
@@ -220,16 +267,23 @@ export default function SyncConsole({
   const handleRevokePreset = async () => {
     if (!supabase) return;
     try {
-      await supabase.from(tbl.missionSession).upsert([{
-        id: 1,
-        is_active: false,
-        current_mission_id: null,
-        step_status: 'idle',
-        current_step_order: 1,
-        auth_photo_url: null,
-        expires_at: null,
-        updated_at: new Date().toISOString()
-      }], { onConflict: 'id' });
+      const nowIso = new Date().toISOString();
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_ACTIVE_MISSION_KEY,
+        payload: encryptSecret(JSON.stringify({ is_active: false, step_status: 'idle', updated_at: nowIso, revokedAt: Date.now(), targetUser: TARGET_NAME }))
+      }], { onConflict: 'key' });
+      if (tbl.missionSession) {
+        await supabase.from(tbl.missionSession).upsert([{
+          id: 1,
+          is_active: false,
+          current_mission_id: null,
+          step_status: 'idle',
+          current_step_order: 1,
+          auth_photo_url: null,
+          expires_at: null,
+          updated_at: nowIso
+        }], { onConflict: 'id' });
+      }
       setIsMissionActive(false);
       appendVaultAuditLog({ type: 'preset_revoke', severity: 'info', detail: '프리셋 알림 회수' }).catch(() => {});
       alert(`⏹️ ${TARGET_NAME} 화면에 발동 중이던 프리셋 알림을 즉시 회수했습니다.`);
@@ -749,8 +803,18 @@ export default function SyncConsole({
     if (!supabase || !isPrivileged) return;
     const fetchSession = async () => {
       try {
-        const { data } = await supabase.from(tbl.missionSession).select('is_active').eq('id', 1).maybeSingle();
-        if (data) setIsMissionActive(!!data.is_active);
+        const [{ data: leg }, { data: cld }] = await Promise.all([
+          tbl.missionSession ? supabase.from(tbl.missionSession).select('is_active, updated_at').eq('id', 1).maybeSingle() : Promise.resolve({ data: null }),
+          supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle()
+        ]);
+        let cldObj = null;
+        if (cld?.payload) {
+          try { cldObj = JSON.parse(decryptSecret(cld.payload)); } catch (_) {}
+        }
+        const legTs = leg?.updated_at ? new Date(leg.updated_at).getTime() : 0;
+        const cldTs = cldObj?.updated_at ? new Date(cldObj.updated_at).getTime() : (cldObj?.dispatchedAt || 0);
+        const src = cldObj && cldTs >= legTs ? cldObj : (leg || cldObj);
+        if (src) setIsMissionActive(!!src.is_active);
       } catch (e) {}
     };
     fetchSession();
@@ -758,6 +822,9 @@ export default function SyncConsole({
     const channel = supabase.channel('gtc_sync_ch_2')
       .on('postgres_changes', { event: '*', schema: 'public', table: tbl.missionSession }, (payload) => {
         if (payload.new) setIsMissionActive(!!payload.new.is_active);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_ACTIVE_MISSION_KEY}` }, () => {
+        fetchSession();
       }).subscribe();
     return () => supabase.removeChannel(channel);
   }, [isPrivileged, tbl.missionSession]);
@@ -1180,15 +1247,23 @@ export default function SyncConsole({
     const applyEventStatus = (d, fromRealtime = false) => {
       if (!d || !isMounted) return;
       if (Date.now() - lastAdminActionTime.current < 5000) return;
+      if (d.targetUser && TARGET_NAME && !String(TARGET_NAME).startsWith(String(d.targetUser))) return;
       if (d.is_open === undefined || d.is_open === null) return;
       const isOpen = !!d.is_open;
+      const eventVer = String(d.updated_at || d.triggeredAt || 'v1');
       setIsEventOpen(isOpen);
       setEncLocal('gtc_cfg_ev_open_e', String(isOpen));
+      if (Array.isArray(d.dialogs) && d.dialogs.length > 0) {
+        setEventDialogs(d.dialogs);
+        setEncLocal('gtc_cfg_steps', d.dialogs);
+      }
       const testing = isTestModeRef.current;
 
       if (fromRealtime) {
         if (isOpen && (isPartner || testing)) {
           sessionStorage.removeItem('gtc_ev_seen');
+          sessionStorage.removeItem('gtc_ev_seen_ver');
+          setPopupStep(0);
           setShowStepModal(true);
           setHasStartedAudio(false);
         } else if (!isOpen && !testing) {
@@ -1197,8 +1272,10 @@ export default function SyncConsole({
           if (acousticRef.current) acousticRef.current.pause();
         }
       } else {
-        const isDismissed = sessionStorage.getItem('gtc_ev_seen') === 'true';
-        if ((isPartner || testing) && isOpen && !isDismissed) {
+        const seenVer = sessionStorage.getItem('gtc_ev_seen_ver') || '';
+        const isDismissedThisVer = seenVer === eventVer && sessionStorage.getItem('gtc_ev_seen') === 'true';
+        if ((isPartner || testing) && isOpen && !isDismissedThisVer) {
+          sessionStorage.setItem('gtc_ev_active_ver', eventVer);
           setShowStepModal(true);
         } else if (!isOpen && !testing) {
           setShowStepModal(false);
@@ -1278,10 +1355,23 @@ export default function SyncConsole({
     const fetchUnifiedConfig = async (ignoreHidden = false) => {
       if (!ignoreHidden && document.hidden) return;
       try {
-        const { data } = await supabase.from(tbl.config).select('*').eq('id', 1).maybeSingle();
-        if (data && isMounted) {
-          applyEventStatus(data, false);
-          syncFlags(data, false);
+        const [{ data }, { data: evRow }] = await Promise.all([
+          tbl.config ? supabase.from(tbl.config).select('*').eq('id', 1).maybeSingle() : Promise.resolve({ data: null }),
+          supabase.from('private_sync_store').select('payload').eq('key', CLOUD_EVENT_LIVE_KEY).maybeSingle()
+        ]);
+        let evCloud = null;
+        if (evRow?.payload) {
+          try { evCloud = JSON.parse(decryptSecret(evRow.payload)); } catch (_) {}
+        }
+        if (isMounted) {
+          const cfgTs = data?.updated_at ? new Date(data.updated_at).getTime() : 0;
+          const evTs = evCloud?.updated_at ? new Date(evCloud.updated_at).getTime() : (evCloud?.triggeredAt || 0);
+          if (evCloud && evTs >= cfgTs) {
+            applyEventStatus(evCloud, false);
+          } else if (data) {
+            applyEventStatus(data, false);
+          }
+          if (data) syncFlags(data, false);
         }
       } catch (e) {}
     };
@@ -1299,6 +1389,14 @@ export default function SyncConsole({
         if (payload.new && isMounted) {
           applyEventStatus(payload.new, true);
           syncFlags(payload.new, true);
+        }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_EVENT_LIVE_KEY}` }, payload => {
+        if (payload.new?.payload && isMounted) {
+          try {
+            const evCloud = JSON.parse(decryptSecret(payload.new.payload));
+            applyEventStatus(evCloud, true);
+          } catch (_) {}
         }
       }).subscribe();
 
@@ -1950,16 +2048,34 @@ export default function SyncConsole({
       setEncLocal('gtc_cfg_ev_open_e', String(newStatus));
       lastAdminActionTime.current = Date.now();
 
+      const nowIso = new Date().toISOString();
+      const safeDialogs = Array.isArray(eventDialogs) && eventDialogs.length > 0
+        ? eventDialogs
+        : ['잠깐 시간 있어?', '지금 이 순간 네 생각이 나서 불렀어.', '우리만의 비밀 채널에서 기다리고 있을게.'];
+
       if (supabase) {
-        await supabase.from('private_sync_store').upsert([
-          { key: sk.dialogsData, payload: encryptSecret(JSON.stringify(eventDialogs)) }
-        ], { onConflict: 'key' });
+        const syncRows = [
+          {
+            key: CLOUD_EVENT_LIVE_KEY,
+            payload: encryptSecret(JSON.stringify({
+              is_open: newStatus,
+              updated_at: nowIso,
+              triggeredAt: Date.now(),
+              targetUser: TARGET_NAME,
+              dialogs: safeDialogs
+            }))
+          }
+        ];
+        if (Array.isArray(eventDialogs) && eventDialogs.length > 0 && sk.dialogsData) {
+          syncRows.push({ key: sk.dialogsData, payload: encryptSecret(JSON.stringify(eventDialogs)) });
+        }
+        await supabase.from('private_sync_store').upsert(syncRows, { onConflict: 'key' });
       }
 
       const updatePayload = {
         id: 1,
         is_open: newStatus,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       };
 
       if (newStatus) {
@@ -1984,10 +2100,11 @@ export default function SyncConsole({
         }
       }
 
-      if (supabase) {
+      if (supabase && tbl.config) {
         const { error } = await supabase.from(tbl.config).upsert(updatePayload, { onConflict: 'id' });
         if (error) {
-          alert("🚨 Supabase DB 연결 차단됨: " + error.message);
+          // flagCols 컬럼 스키마 불일치 시 is_open 최소 필드로 재시도 (이미 CLOUD_EVENT_LIVE_KEY는 저장 완료)
+          await supabase.from(tbl.config).upsert({ id: 1, is_open: newStatus, updated_at: nowIso }, { onConflict: 'id' });
         }
       }
     } catch (err) {}
@@ -2043,7 +2160,9 @@ export default function SyncConsole({
           supabase.from(tbl.letters).delete().eq('sender', MY_NAME).eq('recipient', TARGET_NAME).eq('is_read', false),
           supabase.from('private_sync_store').upsert([
             { key: sk.stealthPayload, payload: encryptSecret(JSON.stringify(offStealth)) },
-            { key: sk.letterRevoke, payload: encryptSecret(JSON.stringify({ revokedAt: Date.now(), all: true })) }
+            { key: sk.letterRevoke, payload: encryptSecret(JSON.stringify({ revokedAt: Date.now(), all: true })) },
+            { key: CLOUD_EVENT_LIVE_KEY, payload: encryptSecret(JSON.stringify({ is_open: false, updated_at: new Date().toISOString(), targetUser: TARGET_NAME })) },
+            { key: CLOUD_ACTIVE_MISSION_KEY, payload: encryptSecret(JSON.stringify({ is_active: false, step_status: 'idle', updated_at: new Date().toISOString(), targetUser: TARGET_NAME })) }
           ], { onConflict: 'key' })
         ]);
         fetchMailList();
@@ -2109,7 +2228,7 @@ export default function SyncConsole({
       acousticRef.current.currentTime = 0;
     }
     if (!isTestMode) {
-      sessionStorage.setItem('gtc_ev_seen', 'true');
+      sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
       sendSyncSignal(`🔥 ${TARGET_NAME}가 5단계 이벤트을 수락하고 보안 챗으로 입장했습니다!`);
     }
     setShowStepModal(false);
@@ -2125,7 +2244,7 @@ export default function SyncConsole({
       acousticRef.current.pause();
       acousticRef.current.currentTime = 0;
     }
-    if (!isTestMode) sessionStorage.setItem('gtc_ev_seen', 'true');
+    if (!isTestMode) sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
     setShowStepModal(false);
     setIsTestMode(false);
     setHasStartedAudio(false);
@@ -2354,7 +2473,7 @@ export default function SyncConsole({
 
   if (!isPrivileged) return null;
 
-  return (
+  const consoleContent = (
     <>
       {/* 인증된 세션에만 미션 수신 모달 마운트 */}
       {isPrivileged && <StatusOverlay />}
@@ -4516,7 +4635,7 @@ export default function SyncConsole({
                             acousticRef.current.pause();
                             acousticRef.current.currentTime = 0;
                           }
-                          if (!isTestMode) sessionStorage.setItem('gtc_ev_seen', 'true');
+                          if (!isTestMode) sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
                           setShowStepModal(false);
                           setIsTestMode(false);
                           setHasStartedAudio(false);
@@ -4574,4 +4693,6 @@ export default function SyncConsole({
       )}
     </>
   );
+
+  return typeof document !== 'undefined' ? createPortal(consoleContent, document.body) : consoleContent;
 }
