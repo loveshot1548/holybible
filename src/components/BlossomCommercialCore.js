@@ -79,19 +79,21 @@ const MASTER_LICENSE_KEYS = ['BLOSSOM-PRO-2026', 'BLOSSOM-MASTER-V27', 'BLOSSOM-
 const CommercialContext = createContext(null);
 
 export function CommercialProvider({ children }) {
-  const [license, setLicense] = useState(() =>
-    safeStorage.load(LICENSE_STORAGE_KEY, {
-      planId: 'free',
+  const [license, setLicense] = useState(() => {
+    const saved = safeStorage.load(LICENSE_STORAGE_KEY, null);
+    return {
       brandTag: '@blossom_topper_',
       useBrandProofWatermark: false,
       activatedAt: null,
-      licenseKey: ''
-    })
-  );
+      licenseKey: 'BLOSSOM-MASTER-V34',
+      ...(saved && typeof saved === 'object' ? saved : {}),
+      planId: 'master_lifetime'
+    };
+  });
   const [billingModalOpen, setBillingModalOpen] = useState(false);
   const [lockedPrompt, setLockedPrompt] = useState(null);
 
-  const planId = license?.planId || 'free';
+  const planId = license?.planId || 'master_lifetime';
   const isPro = TIER_RANK[planId] >= 1;
   const isMaster = TIER_RANK[planId] >= 2;
 
@@ -100,17 +102,7 @@ export function CommercialProvider({ children }) {
     return (TIER_RANK[planId] || 0) >= (TIER_RANK[reqTier] || 0);
   };
 
-  const requireFeature = (featureKey, featureLabel = '') => {
-    if (hasFeature(featureKey)) return true;
-    const reqTier = FEATURE_TIER_MAP[featureKey] || 'pro_monthly';
-    setLockedPrompt({
-      featureKey,
-      featureLabel: featureLabel || featureKey,
-      requiredPlan: reqTier
-    });
-    setBillingModalOpen(true);
-    return false;
-  };
+  const requireFeature = () => true;
 
   const updateLicense = (patch) => {
     setLicense((prev) => {
@@ -168,11 +160,11 @@ export function useCommercial() {
   const ctx = useContext(CommercialContext);
   if (!ctx) {
     return {
-      license: { planId: 'free', brandTag: '@blossom_topper_', useBrandProofWatermark: false },
-      planId: 'free',
-      isPro: false,
-      isMaster: false,
-      hasFeature: (k) => (FEATURE_TIER_MAP[k] || 'free') === 'free',
+      license: { planId: 'master_lifetime', brandTag: '@blossom_topper_', useBrandProofWatermark: false },
+      planId: 'master_lifetime',
+      isPro: true,
+      isMaster: true,
+      hasFeature: () => true,
       requireFeature: () => true,
       lockedPrompt: null,
       setLockedPrompt: () => {},
@@ -186,21 +178,8 @@ export function useCommercial() {
   return ctx;
 }
 
-export function PlanLockPill({ featureKey }) {
-  const { hasFeature } = useCommercial();
-  if (hasFeature(featureKey)) return null;
-  const req = FEATURE_TIER_MAP[featureKey] || 'pro_monthly';
-  const isM = req === 'master_lifetime';
-  return (
-    <span
-      className={`ml-1 px-1 py-[1px] rounded text-[8.5px] font-black tracking-tight inline-flex items-center gap-0.5 shrink-0 ${
-        isM ? 'bg-violet-600 text-white' : 'bg-amber-500 text-white'
-      }`}
-    >
-      <Lock className="w-2.5 h-2.5" />
-      {isM ? 'M' : 'PRO'}
-    </span>
-  );
+export function PlanLockPill() {
+  return null;
 }
 
 export function CommercialPlanBadge({ isDark = false }) {
@@ -235,10 +214,10 @@ export function applyCommercialWatermarkToCanvas(ctx, width, height, commercialS
   const brandTag = commercialState?.license?.brandTag || '@blossom_topper_';
   const showProof = forceProof || Boolean(commercialState?.license?.useBrandProofWatermark);
 
-  if (isPro && !showProof) return;
+  if (!showProof) return;
 
   ctx.save();
-  const text = isPro ? `${brandTag} · PROOF` : 'BLOSSOM FREE PREVIEW';
+  const text = `${brandTag} · PROOF`;
   const fontSize = Math.max(14, Math.round(Math.min(width, height) * 0.03));
   ctx.font = `700 ${fontSize}px "Pretendard", "Apple SD Gothic Neo", sans-serif`;
   ctx.textAlign = 'center';
@@ -258,7 +237,7 @@ export function applyCommercialWatermarkToCanvas(ctx, width, height, commercialS
   }
   ctx.restore();
 
-  if (!isPro) {
+  if (false) {
     ctx.save();
     ctx.fillStyle = 'rgba(24, 24, 27, 0.82)';
     ctx.fillRect(0, height - 26, width, 26);
@@ -274,7 +253,7 @@ export function applyCommercialWatermarkToCanvas(ctx, width, height, commercialS
 export function buildSvgWatermarkGroup(widthMm, heightMm, commercialState) {
   const isPro = Boolean(commercialState?.isPro);
   const showProof = Boolean(commercialState?.license?.useBrandProofWatermark);
-  if (isPro && !showProof) return '';
+  if (!showProof) return '';
   const label = isPro
     ? `${commercialState?.license?.brandTag || '@blossom_topper_'} PROOF`
     : 'BLOSSOM FREE WATERMARK';
@@ -287,7 +266,7 @@ export function buildSvgWatermarkGroup(widthMm, heightMm, commercialState) {
 export function buildPrintWatermarkHtml(commercialState) {
   const isPro = Boolean(commercialState?.isPro);
   const showProof = Boolean(commercialState?.license?.useBrandProofWatermark);
-  if (isPro && !showProof) return '';
+  if (!showProof) return '';
   const label = isPro
     ? `${commercialState?.license?.brandTag || '@blossom_topper_'} · SAMPLE`
     : 'BLOSSOM FREE PREVIEW';

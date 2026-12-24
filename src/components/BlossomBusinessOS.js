@@ -1,6 +1,6 @@
 // src/components/BlossomBusinessOS.js
 // 블라썸 공방 올인원 경영 OS — 채널별 원가·순마진 계산 · 출강 A4 견적서 · 수입/지출 장부(CSV) · 재고/CRM
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -92,9 +92,16 @@ export default function BlossomBusinessOS({
   onNotify,
   onDataChanged
 }) {
-  const [tab, setTab] = useState(
-    ['cost', 'quote', 'ledger', 'inventory', 'crm'].includes(initialTab) ? initialTab : 'cost'
-  );
+  const resolveBizTab = (t) => {
+    if (['cost', 'quote', 'ledger', 'inventory', 'crm'].includes(t)) return t;
+    if (t === 'calendar') return 'quote';
+    return 'cost';
+  };
+  const [tab, setTab] = useState(() => resolveBizTab(initialTab));
+
+  useEffect(() => {
+    setTab(resolveBizTab(initialTab));
+  }, [initialTab]);
 
   // 1. 채널별 실원가 · 마진 계산기
   const [costForm, setCostForm] = useState({

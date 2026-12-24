@@ -1,9 +1,11 @@
 // src/components/BlossomStudioShell.js
-// 블라썸토퍼 아틀리에 Pro v28.1 — PC·태블릿·모바일 완전 최적화 능동형 레이아웃 쉘 + 장애 격리 커널
+// 블라썸토퍼 아틀리에 Pro v33 — 풀사이즈 능동형 캔버스 · 엣지 호버/드래그 자동 팝업 독 · 해상도별 반응형 쉘 + 장애 격리 커널
 import React, { Component, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Hand,
   Maximize2,
@@ -30,7 +32,9 @@ export const safeStorage = {
   save(key, value) {
     try {
       if (typeof window === 'undefined' || !window.localStorage) return false;
-      window.localStorage.setItem(key, JSON.stringify(value));
+      const serialized = JSON.stringify(value);
+      if (serialized.length > 1800000) return false;
+      window.localStorage.setItem(key, serialized);
       return true;
     } catch (_) {
       return false;
@@ -118,7 +122,11 @@ export function useAdaptiveStudioLayout() {
     const ro = new ResizeObserver((entries) => {
       const r = entries[0]?.contentRect;
       if (r && r.width > 0) {
-        setSize((prev) => (Math.abs(prev.w - r.width) >= 6 || Math.abs(prev.h - r.height) >= 6 ? { w: Math.round(r.width), h: Math.round(r.height) } : prev));
+        setSize((prev) =>
+          Math.abs(prev.w - r.width) >= 6 || Math.abs(prev.h - r.height) >= 6
+            ? { w: Math.round(r.width), h: Math.round(r.height) }
+            : prev
+        );
       }
     });
     ro.observe(el);
@@ -126,7 +134,22 @@ export function useAdaptiveStudioLayout() {
   }, []);
 
   const mode = size.w >= 1120 ? 'desktop' : size.w >= 760 ? 'tablet' : 'mobile';
-  return { containerRef, width: size.w, height: size.h, mode, isDesktop: mode === 'desktop', isTablet: mode === 'tablet', isMobile: mode === 'mobile' };
+  const isWide = size.w >= 1460;
+  return {
+    containerRef,
+    width: size.w,
+    height: size.h,
+    mode,
+    isWide,
+    isDesktop: mode === 'desktop',
+    isTablet: mode === 'tablet',
+    isMobile: mode === 'mobile'
+  };
+}
+
+export function dispatchFullCanvasEvent(active) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('blossom:fullscreen-canvas', { detail: { active: Boolean(active) } }));
 }
 
 export function AdaptiveStudioFrame({
@@ -147,135 +170,345 @@ export function AdaptiveStudioFrame({
   children,
   mobileSheetActions = []
 }) {
-  const [desktopLeftOpen, setDesktopLeftOpen] = useState(true);
-  const [desktopRightOpen, setDesktopRightOpen] = useState(true);
+  const [desktopLeftOpen, setDesktopLeftOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1520 : false));
+  const [desktopRightOpen, setDesktopRightOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1520 : false));
+  const [fullCanvas, setFullCanvas] = useState(false);
+  const [hoverZone, setHoverZone] = useState('');
   const [overlayDrawer, setOverlayDrawer] = useState('');
+  const [subBarExpanded, setSubBarExpanded] = useState(false);
   const [mobileSheetTall, setMobileSheetTall] = useState(false);
-  const [mobileSubBarOpen, setMobileSubBarOpen] = useState(false);
+  const pointerDrawingRef = useRef(false);
+  const hoverCloseTimerRef = useRef(null);
+  const swipeEdgeRef = useRef(null);
 
   useEffect(() => {
-    if (mode === 'desktop') setOverlayDrawer('');
-  }, [mode]);
+    const onDown = (e) => {
+      if (e.target && e.target.tagName === 'CANVAS') pointerDrawingRef.current = true;
+    };
+    const onUp = () => {
+      pointerDrawingRef.current = false;
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+    };
+  }, []);
 
-  const showDesktopLeft = mode === 'desktop' && desktopLeftOpen;
-  const showDesktopRight = mode === 'desktop' && desktopRightOpen;
+  useEffect(() => {
+    const onExternalToggle = (e) => {
+      if (typeof e?.detail?.active === 'boolean') {
+        setFullCanvas(e.detail.active);
+        if (e.detail.active) {
+          setOverlayDrawer('');
+          setHoverZone('');
+        }
+      }
+    };
+    window.addEventListener('blossom:fullscreen-canvas', onExternalToggle);
+    return () => window.removeEventListener('blossom:fullscreen-canvas', onExternalToggle);
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setFullCanvas((prev) => {
+          const next = !prev;
+          dispatchFullCanvasEvent(next);
+          if (next) {
+            setOverlayDrawer('');
+            setHoverZone('');
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => () => { if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current); }, []);
+
+  const openHoverZone = (zone) => {
+    if (pointerDrawingRef.current) return;
+    if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current);
+    setHoverZone(zone);
+  };
+
+  const scheduleCloseHoverZone = () => {
+    if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current);
+    hoverCloseTimerRef.current = setTimeout(() => setHoverZone(''), 260);
+  };
+
+  const toggleFullCanvas = () => {
+    const next = !fullCanvas;
+    setFullCanvas(next);
+    setHoverZone('');
+    setOverlayDrawer('');
+    dispatchFullCanvasEvent(next);
+  };
+
+  const handleTouchEdgeStart = (edge, e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    swipeEdgeRef.current = { edge, x: t.clientX, y: t.clientY };
+  };
+  const handleTouchEdgeMove = (e) => {
+    if (!swipeEdgeRef.current) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = t.clientX - swipeEdgeRef.current.x;
+    const dy = t.clientY - swipeEdgeRef.current.y;
+    const { edge } = swipeEdgeRef.current;
+    if (edge === 'left' && dx > 20) {
+      setOverlayDrawer('left');
+      swipeEdgeRef.current = null;
+    } else if (edge === 'right' && dx < -20) {
+      setOverlayDrawer('right');
+      swipeEdgeRef.current = null;
+    } else if (edge === 'top' && dy > 20) {
+      setHoverZone('top');
+      swipeEdgeRef.current = null;
+    }
+  };
+  const handleTouchEdgeEnd = () => { swipeEdgeRef.current = null; };
+
+  const showDockedLeft = mode === 'desktop' && !fullCanvas && desktopLeftOpen;
+  const showDockedRight = mode === 'desktop' && !fullCanvas && desktopRightOpen;
+  const showFloatingLeft = (fullCanvas || !showDockedLeft) && (hoverZone === 'left' || overlayDrawer === 'left') && mode !== 'mobile';
+  const showFloatingRight = (fullCanvas || !showDockedRight) && (hoverZone === 'right' || overlayDrawer === 'right') && mode !== 'mobile';
+  const showFloatingTop = fullCanvas && hoverZone === 'top';
 
   return (
     <div ref={containerRef} className={`h-full w-full min-w-0 flex flex-col overflow-hidden relative ${bgClass}`}>
-      {/* 반응형 스튜디오 헤더 (PC 1단 고정 · 모바일 자연 2단 배치로 상단 버튼·커팅탭 100% 원클릭 노출) */}
-      <div className={`shrink-0 border-b ${panelClass} ${borderClass}`}>
-        <div className={mode === 'mobile' ? 'px-2.5 py-1.5 flex items-center justify-between gap-1.5' : 'h-[46px] px-3 flex items-center justify-between gap-2 flex-nowrap'}>
-          {mode !== 'mobile' && (
-            <button
-              type="button"
-              onClick={() => (mode === 'desktop' ? setDesktopLeftOpen((v) => !v) : setOverlayDrawer((d) => (d === 'left' ? '' : 'left')))}
-              title={`${leftTitle} 열기/닫기`}
-              className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${(mode === 'desktop' ? desktopLeftOpen : overlayDrawer === 'left') ? btnActiveClass : btnClass}`}
-            >
-              <PanelLeft className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          <div className={mode === 'mobile' ? 'flex-1 min-w-0' : 'flex-1 min-w-0 overflow-x-auto no-sb flex items-center flex-nowrap'}>
-            {headerContent}
-          </div>
-
-          {mode !== 'mobile' && (
-            <button
-              type="button"
-              onClick={() => (mode === 'desktop' ? setDesktopRightOpen((v) => !v) : setOverlayDrawer((d) => (d === 'right' ? '' : 'right')))}
-              title={`${rightTitle} 열기/닫기`}
-              className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${(mode === 'desktop' ? desktopRightOpen : overlayDrawer === 'right') ? btnActiveClass : btnClass}`}
-            >
-              <PanelRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {subBarContent && (
-          mode === 'mobile' ? (
-            <div className={`border-t ${borderClass}`}>
+      {!fullCanvas && (
+        <div className={`shrink-0 border-b z-30 ${panelClass} ${borderClass}`}>
+          <div className={mode === 'mobile' ? 'px-2 py-1 flex items-center justify-between gap-1' : 'h-[40px] px-2.5 flex items-center justify-between gap-1.5 flex-nowrap'}>
+            {mode !== 'mobile' && (
               <button
                 type="button"
-                onClick={() => setMobileSubBarOpen((v) => !v)}
-                className="w-full h-[26px] px-3 flex items-center justify-between text-[10.5px] font-extrabold opacity-80 cursor-pointer"
+                onClick={() => (mode === 'desktop' ? setDesktopLeftOpen((v) => !v) : setOverlayDrawer((d) => (d === 'left' ? '' : 'left')))}
+                title={`${leftTitle} 고정/접기`}
+                className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${(mode === 'desktop' ? desktopLeftOpen : overlayDrawer === 'left') ? btnActiveClass : btnClass}`}
               >
-                <span>규격 · 세부 도구 {mobileSubBarOpen ? '접기' : '펼치기'}</span>
-                {mobileSubBarOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <PanelLeft className="w-3.5 h-3.5" />
+                <span className="hidden 2xl:inline">{leftTitle.split('·')[0].trim()}</span>
               </button>
-              {mobileSubBarOpen && (
+            )}
+
+            <div className={mode === 'mobile' ? 'flex-1 min-w-0' : 'flex-1 min-w-0 overflow-x-auto no-sb flex items-center flex-nowrap'}>
+              {headerContent}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {subBarContent && (
+                <button
+                  type="button"
+                  onClick={() => setSubBarExpanded((v) => !v)}
+                  title="판재·용지 규격 바 펼치기/접기"
+                  className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-0.5 shrink-0 cursor-pointer ${subBarExpanded ? btnActiveClass : btnClass}`}
+                >
+                  <span>규격</span>
+                  {subBarExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={toggleFullCanvas}
+                title="풀사이즈 캔버스 집중 모드 (Tab)"
+                className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${btnClass}`}
+              >
+                <Maximize2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span className="hidden xl:inline">풀화면</span>
+              </button>
+
+              {mode !== 'mobile' && (
+                <button
+                  type="button"
+                  onClick={() => (mode === 'desktop' ? setDesktopRightOpen((v) => !v) : setOverlayDrawer((d) => (d === 'right' ? '' : 'right')))}
+                  title={`${rightTitle} 고정/접기`}
+                  className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${(mode === 'desktop' ? desktopRightOpen : overlayDrawer === 'right') ? btnActiveClass : btnClass}`}
+                >
+                  <span className="hidden 2xl:inline">{rightTitle.split('·')[0].trim()}</span>
+                  <PanelRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {subBarContent && subBarExpanded && (
+            <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
+              {subBarContent}
+            </div>
+          )}
+        </div>
+      )}
+
+      {fullCanvas && (
+        <>
+          <div
+            onMouseEnter={() => openHoverZone('top')}
+            onTouchStart={(e) => handleTouchEdgeStart('top', e)}
+            onTouchMove={handleTouchEdgeMove}
+            onTouchEnd={handleTouchEdgeEnd}
+            className="absolute top-0 left-16 right-16 h-[12px] z-[60] flex justify-center items-start"
+          >
+            <button
+              type="button"
+              onClick={() => setHoverZone((z) => (z === 'top' ? '' : 'top'))}
+              title="상단 도구 펼치기 (마우스 호버 또는 터치)"
+              className={`mt-1 px-3 py-0.5 rounded-full border text-[9.5px] font-extrabold shadow-md backdrop-blur-md opacity-70 hover:opacity-100 transition-opacity cursor-pointer inline-flex items-center gap-1 ${panelClass} ${borderClass}`}
+            >
+              <ChevronDown className="w-3 h-3" /> 메뉴 · 규격
+            </button>
+          </div>
+
+          {showFloatingTop && (
+            <div
+              onMouseEnter={() => openHoverZone('top')}
+              onMouseLeave={scheduleCloseHoverZone}
+              className={`absolute top-2 left-3 right-3 z-[65] rounded-2xl border shadow-2xl backdrop-blur-xl overflow-hidden ${panelClass} ${borderClass}`}
+            >
+              <div className="px-2.5 py-1.5 flex items-center justify-between gap-2">
+                <div className="flex-1 min-w-0 overflow-x-auto no-sb flex items-center">{headerContent}</div>
+                <button
+                  type="button"
+                  onClick={toggleFullCanvas}
+                  className={`h-[28px] px-2.5 rounded-lg text-[10.5px] font-black shrink-0 cursor-pointer ${btnActiveClass}`}
+                >
+                  풀화면 종료 (Tab)
+                </button>
+              </div>
+              {subBarContent && (
                 <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
                   {subBarContent}
                 </div>
               )}
             </div>
-          ) : (
-            <div className={`border-t overflow-x-auto no-sb ${borderClass}`}>
-              {subBarContent}
-            </div>
-          )
-        )}
-      </div>
+          )}
+        </>
+      )}
 
-      {/* 메인 3단 작업 영역 (고정폭 사이드바 + 풀블리드 중앙 캔버스) */}
       <div className="flex-1 min-h-0 flex overflow-hidden relative">
-        {showDesktopLeft && (
-          <aside className={`w-[256px] xl:w-[272px] shrink-0 border-r flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
+        {showDockedLeft && (
+          <aside className={`w-[244px] xl:w-[260px] shrink-0 border-r flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
             {leftPanel}
           </aside>
         )}
 
         <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
           {children}
+
+          {mode !== 'mobile' && !showDockedLeft && !showFloatingLeft && (
+            <div
+              onMouseEnter={() => openHoverZone('left')}
+              onTouchStart={(e) => handleTouchEdgeStart('left', e)}
+              onTouchMove={handleTouchEdgeMove}
+              onTouchEnd={handleTouchEdgeEnd}
+              className="absolute left-0 top-12 bottom-12 w-[14px] z-[55] flex items-center"
+            >
+              <button
+                type="button"
+                onClick={() => setOverlayDrawer('left')}
+                title={`${leftTitle} 팝업 열기 (마우스 호버)`}
+                className={`ml-0.5 py-3 px-1 rounded-r-xl border border-l-0 shadow-lg backdrop-blur-md opacity-75 hover:opacity-100 cursor-pointer flex flex-col items-center gap-1 ${panelClass} ${borderClass}`}
+              >
+                <ChevronRight className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span className="text-[9px] font-extrabold [writing-mode:vertical-rl] tracking-tight">
+                  {leftTitle.split('·')[0].trim()}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {mode !== 'mobile' && !showDockedRight && !showFloatingRight && (
+            <div
+              onMouseEnter={() => openHoverZone('right')}
+              onTouchStart={(e) => handleTouchEdgeStart('right', e)}
+              onTouchMove={handleTouchEdgeMove}
+              onTouchEnd={handleTouchEdgeEnd}
+              className="absolute right-0 top-12 bottom-12 w-[14px] z-[55] flex items-center justify-end"
+            >
+              <button
+                type="button"
+                onClick={() => setOverlayDrawer('right')}
+                title={`${rightTitle} 팝업 열기 (마우스 호버)`}
+                className={`mr-0.5 py-3 px-1 rounded-l-xl border border-r-0 shadow-lg backdrop-blur-md opacity-75 hover:opacity-100 cursor-pointer flex flex-col items-center gap-1 ${panelClass} ${borderClass}`}
+              >
+                <ChevronLeft className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                <span className="text-[9px] font-extrabold [writing-mode:vertical-rl] tracking-tight">
+                  {rightTitle.split('·')[0].trim()}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {showFloatingLeft && (
+            <aside
+              onMouseEnter={() => openHoverZone('left')}
+              onMouseLeave={() => { if (overlayDrawer !== 'left') scheduleCloseHoverZone(); }}
+              className={`absolute top-2 left-2 bottom-2 w-[274px] max-w-[82vw] z-[62] rounded-2xl border shadow-2xl backdrop-blur-xl flex flex-col overflow-hidden ${panelClass} ${borderClass}`}
+            >
+              <div className={`shrink-0 h-[36px] px-3 border-b flex items-center justify-between text-[11.5px] font-extrabold ${borderClass}`}>
+                <span className="truncate" style={{ color: accentColor }}>{leftTitle}</span>
+                <div className="flex items-center gap-1">
+                  {mode === 'desktop' && !fullCanvas && (
+                    <button type="button" onClick={() => { setDesktopLeftOpen(true); setOverlayDrawer(''); setHoverZone(''); }} className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border cursor-pointer ${btnClass}`}>고정</button>
+                  )}
+                  <button type="button" onClick={() => { setOverlayDrawer(''); setHoverZone(''); }} className="p-1 rounded-lg hover:bg-black/10 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{leftPanel}</div>
+            </aside>
+          )}
+
+          {showFloatingRight && (
+            <aside
+              onMouseEnter={() => openHoverZone('right')}
+              onMouseLeave={() => { if (overlayDrawer !== 'right') scheduleCloseHoverZone(); }}
+              className={`absolute top-2 right-2 bottom-2 w-[280px] max-w-[84vw] z-[62] rounded-2xl border shadow-2xl backdrop-blur-xl flex flex-col overflow-hidden ${panelClass} ${borderClass}`}
+            >
+              <div className={`shrink-0 h-[36px] px-3 border-b flex items-center justify-between text-[11.5px] font-extrabold ${borderClass}`}>
+                <span className="truncate" style={{ color: accentColor }}>{rightTitle}</span>
+                <div className="flex items-center gap-1">
+                  {mode === 'desktop' && !fullCanvas && (
+                    <button type="button" onClick={() => { setDesktopRightOpen(true); setOverlayDrawer(''); setHoverZone(''); }} className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border cursor-pointer ${btnClass}`}>고정</button>
+                  )}
+                  <button type="button" onClick={() => { setOverlayDrawer(''); setHoverZone(''); }} className="p-1 rounded-lg hover:bg-black/10 cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{rightPanel}</div>
+            </aside>
+          )}
         </main>
 
-        {showDesktopRight && (
-          <aside className={`w-[264px] xl:w-[284px] shrink-0 border-l flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
+        {showDockedRight && (
+          <aside className={`w-[252px] xl:w-[272px] shrink-0 border-l flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
             {rightPanel}
           </aside>
         )}
-
-        {/* 태블릿 오버레이 드로어 */}
-        {mode === 'tablet' && overlayDrawer && (
-          <div className="absolute inset-0 z-40 flex bg-black/35 backdrop-blur-[1px]" onClick={() => setOverlayDrawer('')}>
-            {overlayDrawer === 'left' && (
-              <aside onClick={(e) => e.stopPropagation()} className={`w-[296px] max-w-[82vw] h-full border-r shadow-2xl flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
-                <div className={`shrink-0 h-[42px] px-3.5 border-b flex items-center justify-between text-[12px] font-extrabold ${borderClass}`}>
-                  <span className="whitespace-nowrap">{leftTitle}</span>
-                  <button type="button" onClick={() => setOverlayDrawer('')} className="p-1 rounded-lg hover:bg-black/10 cursor-pointer"><X className="w-4 h-4" /></button>
-                </div>
-                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{leftPanel}</div>
-              </aside>
-            )}
-            <div className="flex-1" />
-            {overlayDrawer === 'right' && (
-              <aside onClick={(e) => e.stopPropagation()} className={`w-[304px] max-w-[84vw] h-full border-l shadow-2xl flex flex-col overflow-hidden ${panelClass} ${borderClass}`}>
-                <div className={`shrink-0 h-[42px] px-3.5 border-b flex items-center justify-between text-[12px] font-extrabold ${borderClass}`}>
-                  <span className="whitespace-nowrap">{rightTitle}</span>
-                  <button type="button" onClick={() => setOverlayDrawer('')} className="p-1 rounded-lg hover:bg-black/10 cursor-pointer"><X className="w-4 h-4" /></button>
-                </div>
-                <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{rightPanel}</div>
-              </aside>
-            )}
-          </div>
-        )}
       </div>
 
-      {/* 모바일 전용 하단 바텀시트 (높이 전환 지원: 반화면 ↔ 크게 보기) */}
       {mode === 'mobile' && overlayDrawer && (
         <div className={`shrink-0 ${mobileSheetTall ? 'h-[70dvh] max-h-[620px]' : 'h-[46dvh] max-h-[410px]'} transition-[height] duration-150 border-t shadow-[0_-10px_28px_rgba(0,0,0,0.20)] flex flex-col z-40 overscroll-contain ${panelClass} ${borderClass}`}>
           <div className="shrink-0 pt-1.5 flex justify-center">
             <button type="button" aria-label="시트 높이 전환" onClick={() => setMobileSheetTall((v) => !v)} className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25 cursor-pointer" />
           </div>
-          <div className={`shrink-0 h-[38px] px-3.5 border-b flex items-center justify-between gap-2 ${borderClass}`}>
+          <div className={`shrink-0 h-[36px] px-3.5 border-b flex items-center justify-between gap-2 ${borderClass}`}>
             <span className="text-[12px] font-extrabold whitespace-nowrap truncate" style={{ color: accentColor }}>
               {overlayDrawer === 'left' ? leftTitle : rightTitle}
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
-              <button type="button" onClick={() => setMobileSheetTall((v) => !v)} className={`h-[28px] px-2.5 rounded-lg border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
+              <button type="button" onClick={() => setMobileSheetTall((v) => !v)} className={`h-[26px] px-2 rounded-lg border text-[10.5px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
                 {mobileSheetTall ? '반화면' : '크게보기'}
               </button>
-              <button type="button" onClick={() => setOverlayDrawer('')} className={`h-[28px] px-2.5 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
+              <button type="button" onClick={() => setOverlayDrawer('')} className={`h-[26px] px-2 rounded-lg border text-[11px] font-bold whitespace-nowrap cursor-pointer ${btnClass}`}>
                 닫기
               </button>
             </div>
@@ -286,13 +519,12 @@ export function AdaptiveStudioFrame({
         </div>
       )}
 
-      {/* 모바일 터치 최적화 하단 도크 (메뉴 축약 없이 전체 원클릭 접근) */}
-      {mode === 'mobile' && (
-        <nav className={`shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 overflow-x-auto no-sb z-40 ${panelClass} ${borderClass}`}>
+      {mode === 'mobile' && !fullCanvas && (
+        <nav className={`shrink-0 border-t px-2 pt-1 pb-[max(0.4rem,env(safe-area-inset-bottom))] flex items-center gap-1.5 overflow-x-auto no-sb z-40 ${panelClass} ${borderClass}`}>
           <button
             type="button"
             onClick={() => setOverlayDrawer((d) => (d === 'left' ? '' : 'left'))}
-            className={`flex-1 min-w-[64px] h-[46px] px-1.5 rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${overlayDrawer === 'left' ? btnActiveClass : btnClass}`}
+            className={`flex-1 min-w-[60px] h-[42px] px-1.5 rounded-xl border text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${overlayDrawer === 'left' ? btnActiveClass : btnClass}`}
           >
             <PanelLeft className="w-4 h-4 shrink-0" />
             <span className="whitespace-nowrap">{leftTitle.split('·')[0].trim()}</span>
@@ -300,7 +532,7 @@ export function AdaptiveStudioFrame({
           <button
             type="button"
             onClick={() => setOverlayDrawer((d) => (d === 'right' ? '' : 'right'))}
-            className={`flex-1 min-w-[64px] h-[46px] px-1.5 rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${overlayDrawer === 'right' ? btnActiveClass : btnClass}`}
+            className={`flex-1 min-w-[60px] h-[42px] px-1.5 rounded-xl border text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${overlayDrawer === 'right' ? btnActiveClass : btnClass}`}
           >
             <PanelRight className="w-4 h-4 shrink-0" />
             <span className="whitespace-nowrap">{rightTitle.split('·')[0].trim()}</span>
@@ -312,7 +544,7 @@ export function AdaptiveStudioFrame({
                 key={act.id}
                 type="button"
                 onClick={act.onClick}
-                className={`flex-1 min-w-[66px] h-[46px] px-1.5 rounded-xl border text-[10.5px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${act.active ? btnActiveClass : btnClass}`}
+                className={`flex-1 min-w-[62px] h-[42px] px-1.5 rounded-xl border text-[10px] font-extrabold flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 ${act.active ? btnActiveClass : btnClass}`}
               >
                 {IC && <IC className="w-4 h-4 shrink-0" />}
                 <span className="whitespace-nowrap">{act.label}</span>
@@ -328,18 +560,33 @@ export function AdaptiveStudioFrame({
 export function ZoomableCanvasViewport({
   isDark = false,
   accentColor = '#0F766E',
-  minZoom = 0.5,
-  maxZoom = 3.5,
+  minZoom = 0.35,
+  maxZoom = 4.5,
   className = '',
   children
 }) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [panMode, setPanMode] = useState(false);
+  const [spacePan, setSpacePan] = useState(false);
   const panDragRef = useRef(null);
   const pinchRef = useRef(null);
 
   const clampZoom = (z) => Math.max(minZoom, Math.min(maxZoom, Number(z.toFixed(2))));
+
+  useEffect(() => {
+    const onDown = (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+      if (e.code === 'Space' && !e.repeat) setSpacePan(true);
+    };
+    const onUp = (e) => { if (e.code === 'Space') setSpacePan(false); };
+    window.addEventListener('keydown', onDown);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onDown);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, []);
 
   const handleWheel = (e) => {
     if (e.ctrlKey || e.metaKey) {
@@ -376,12 +623,12 @@ export function ZoomableCanvasViewport({
     }
   };
 
-  const handleTouchEnd = (e) => {
-    if (e.touches.length < 2) pinchRef.current = null;
-  };
+  const handleTouchEnd = (e) => { if (e.touches.length < 2) pinchRef.current = null; };
+
+  const activePan = panMode || spacePan;
 
   const handlePanPointerDown = (e) => {
-    if (!panMode) return;
+    if (!activePan) return;
     e.stopPropagation();
     panDragRef.current = { sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y };
   };
@@ -395,9 +642,7 @@ export function ZoomableCanvasViewport({
     });
   };
 
-  const handlePanPointerUp = () => {
-    panDragRef.current = null;
-  };
+  const handlePanPointerUp = () => { panDragRef.current = null; };
 
   const resetView = () => {
     setZoom(1);
@@ -411,7 +656,7 @@ export function ZoomableCanvasViewport({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      className={`relative flex-1 w-full min-h-0 overflow-hidden flex items-center justify-center select-none ${className}`}
+      className={`relative flex-1 w-full h-full min-h-0 overflow-hidden flex items-center justify-center select-none ${className}`}
     >
       <div
         style={{
@@ -419,10 +664,10 @@ export function ZoomableCanvasViewport({
           transformOrigin: 'center center',
           transition: pinchRef.current || panDragRef.current ? 'none' : 'transform 90ms ease-out'
         }}
-        className="w-full h-full flex items-center justify-center relative"
+        className="w-full h-full flex items-center justify-center relative p-1 sm:p-2"
       >
         {children}
-        {panMode && (
+        {activePan && (
           <div
             onPointerDown={handlePanPointerDown}
             onPointerMove={handlePanPointerMove}
@@ -438,47 +683,21 @@ export function ZoomableCanvasViewport({
           isDark ? 'bg-[#1A1D20]/90 border-white/15 text-[#F4EFEA]' : 'bg-white/95 border-[#DED6CA] text-[#1F1C1A]'
         }`}
       >
-        <button
-          type="button"
-          onClick={() => setZoom((z) => clampZoom(z - 0.2))}
-          title="축소"
-          className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-        >
+        <button type="button" onClick={() => setZoom((z) => clampZoom(z - 0.25))} title="축소" className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
           <ZoomOut className="w-3.5 h-3.5" />
         </button>
-        <button
-          type="button"
-          onClick={resetView}
-          title="100% 화면 맞춤"
-          className="h-7 px-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 font-mono text-[10.5px] font-black cursor-pointer min-w-[44px]"
-        >
+        <button type="button" onClick={resetView} title="화면 맞춤 (100%)" className="h-7 px-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 font-mono text-[10.5px] font-black cursor-pointer min-w-[44px]">
           {Math.round(zoom * 100)}%
         </button>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => clampZoom(z + 0.2))}
-          title="확대"
-          className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-        >
+        <button type="button" onClick={() => setZoom((z) => clampZoom(z + 0.25))} title="확대" className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
           <ZoomIn className="w-3.5 h-3.5" />
         </button>
         <span className="w-px h-4 bg-black/10 dark:bg-white/15 mx-0.5" />
-        <button
-          type="button"
-          onClick={() => setPanMode((v) => !v)}
-          title="화면 이동(손바닥)"
-          style={panMode ? { backgroundColor: accentColor, color: '#FFFFFF' } : undefined}
-          className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-        >
+        <button type="button" onClick={() => setPanMode((v) => !v)} title="화면 이동 (또는 Space 누른 채 드래그)" style={activePan ? { backgroundColor: accentColor, color: '#FFFFFF' } : undefined} className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
           <Hand className="w-3.5 h-3.5" />
         </button>
         {(zoom !== 1 || pan.x !== 0 || pan.y !== 0) && (
-          <button
-            type="button"
-            onClick={resetView}
-            title="원래 위치"
-            className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer"
-          >
+          <button type="button" onClick={resetView} title="원래 위치로 맞춤" className="w-7 h-7 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center cursor-pointer">
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
         )}

@@ -1026,9 +1026,7 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
   const bkt = manifest?.buckets || {};
   const pulseTag = manifest?.pulseSenderTag || 'SYS_PULSE';
   const isOwner = Boolean(vault.authorized && vault.role === 'owner' && manifest);
-  const isTargetIdentityMatch =
-    !vault.userName || !vault.targetName || String(vault.userName).trim().startsWith(String(vault.targetName).trim());
-  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest && isTargetIdentityMatch);
+  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
   const ownerName = vault.ownerName || 'ADMIN';
   const targetName = vault.targetName || 'USER';
   const currentUserName = vault.userName || (isOwner ? ownerName : targetName);

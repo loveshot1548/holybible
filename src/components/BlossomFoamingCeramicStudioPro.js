@@ -936,7 +936,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
         <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
           <span className="px-2 py-0.5 rounded-md bg-[#8C5B44] text-white font-mono text-[10px] font-black tracking-wider shrink-0">FOAM PRO</span>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-28 sm:w-44 min-w-0 ${ui.input}`} />
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-24 xl:w-36 min-w-0 ${ui.input}`} />
           <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCcw className="w-3.5 h-3.5" /></button>
           <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCw className="w-3.5 h-3.5" /></button>
         </div>
@@ -952,9 +952,9 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
-          { id: 'cad', label: '1. 2D 배치 스튜디오' },
-          { id: 'diorama', label: '2. 3D 실물' },
-          { id: 'photo_studio', label: realBaseImg ? '실사 폼 튜닝' : '실사 폼(사진)' },
+          { id: 'cad', label: '1. 2D배치' },
+          { id: 'diorama', label: '2. 3D실물' },
+          { id: 'photo_studio', label: '실사폼' },
           { id: 'section_cad', label: '단면·주입선' },
           { id: 'budget', label: `출강견적(${studentCount}명)` }
         ].map((vm) => (
@@ -1476,7 +1476,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
                     onPointerUp={handleStagePointerUp}
                     onPointerCancel={handleStagePointerUp}
                     onPointerLeave={handleStagePointerUp}
-                    className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                    className={`w-full max-w-[1240px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
                     style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
                   />
                 </ZoomableCanvasViewport>
@@ -1515,7 +1515,7 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
                   onPointerUp={handleStagePointerUp}
                   onPointerCancel={handleStagePointerUp}
                   onPointerLeave={handleStagePointerUp}
-                  className={`w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
+                  className={`w-full max-w-[1240px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none ${mossBrushOn ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`}
                   style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
                 />
               </ZoomableCanvasViewport>

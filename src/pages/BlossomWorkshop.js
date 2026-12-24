@@ -1,5 +1,5 @@
 // src/pages/BlossomWorkshop.js
-// 블라썸토퍼 아틀리에 Pro v6.0 Stylish & Sporty Edition (오영화 · 정신동 전용)
+// 블라썸토퍼 아틀리에 Pro v34 Full-Audit Production Edition (오영화 · 정신동 · 모하나)
 // - 첫 화면 스마트 런치패드 (LG Smart Assistant 감성 + 스포티 바이올렛/인디고 UX)
 // - 99% 고정밀 서브픽셀 Marching Squares 스케치·PDF 자동 벡터 인식 (선화 + 채색 파트 자동분할)
 // - 원데이 클래스 PT 슬라이드 + 영상 시네마 플레이 + 실습 카운트다운 타이머 + 화면 위 형광펜 판서
@@ -133,8 +133,8 @@ import BlossomSocialStudio from '../components/BlossomSocialStudio';
 import BlossomBusinessOS, { getBusinessOsSnapshot } from '../components/BlossomBusinessOS';
 import BlossomPhotoCutout from '../components/BlossomPhotoCutout';
 import BlossomNaverBlogStudio from '../components/BlossomNaverBlogStudio';
-import { StudioErrorBoundary } from '../components/BlossomStudioShell';
-import { CommercialProvider, CommercialPlanBadge, PlanLockPill, useCommercial } from '../components/BlossomCommercialCore';
+import { StudioErrorBoundary, dispatchFullCanvasEvent } from '../components/BlossomStudioShell';
+import { CommercialProvider, PlanLockPill, useCommercial } from '../components/BlossomCommercialCore';
 import BlossomSimpleStudio from '../components/BlossomSimpleStudio';
 import BlossomTopperStudioPro from '../components/BlossomTopperStudioPro';
 import BlossomGlassArtStudioPro from '../components/BlossomGlassArtStudioPro';
@@ -143,7 +143,6 @@ import BlossomFoamingCeramicStudioPro from '../components/BlossomFoamingCeramicS
 import BlossomShrinklesStudioPro from '../components/BlossomShrinklesStudioPro';
 import { GLASS_LEADLINE_SPECS, computeCraftEngineeringReport } from '../components/BlossomCraftSpecs';
 import {
-  CRAFT_STUDIO_PROFILES,
   getCraftStudioProfile,
   buildStarterStepsForPreset,
   createInnerWallOffsetElement,
@@ -367,7 +366,31 @@ function BlossomWorkshopInner({
   }, [layoutClass]);
 
   // 3. 5대 워크스페이스: 첫 화면은 스포티 런치패드('home')!
-  const [workspaceMode, setWorkspaceMode] = useState('simple'); // 첫 화면: 'simple' (심플 도안 만들기) | 전문가 모드('glass_pro', 'topper_pro', ...)
+  const [workspaceMode, setWorkspaceMode] = useState('simple');
+  const [fullCanvasMode, setFullCanvasMode] = useState(false);
+  const [masterHoverOpen, setMasterHoverOpen] = useState(false);
+  const masterHoverTimerRef = useRef(null);
+
+  useEffect(() => {
+    const onFc = (e) => {
+      if (typeof e?.detail?.active === 'boolean') {
+        setFullCanvasMode(e.detail.active);
+        if (!e.detail.active) setMasterHoverOpen(false);
+      }
+    };
+    window.addEventListener('blossom:fullscreen-canvas', onFc);
+    return () => {
+      window.removeEventListener('blossom:fullscreen-canvas', onFc);
+      if (masterHoverTimerRef.current) clearTimeout(masterHoverTimerRef.current);
+    };
+  }, []);
+
+  const toggleMasterFullCanvas = () => {
+    const next = !fullCanvasMode;
+    setFullCanvasMode(next);
+    setMasterHoverOpen(false);
+    dispatchFullCanvasEvent(next);
+  };
   const [lastProMode, setLastProMode] = useState('glass_pro');
   const [proMoreMenuOpen, setProMoreMenuOpen] = useState(false);
   const [presentPlayMode, setPresentPlayMode] = useState('pt'); // 'pt' | 'video'
@@ -1177,7 +1200,7 @@ function BlossomWorkshopInner({
       <div className="h-[100dvh] w-full flex flex-col items-center justify-center p-6 text-center bg-[#F8F4EE] text-[#2C2623] space-y-3">
         <BlossomDefaultLogo size="lg" />
         <div className="text-[15px] font-bold mt-2">블라썸 공방 전용 아틀리에</div>
-        <p className="text-[12.5px] text-slate-500 max-w-xs">허가된 계정(오영화 · 정신동)으로 로그인한 경우에만 열람할 수 있습니다.</p>
+        <p className="text-[12.5px] text-slate-500 max-w-xs">허가된 계정(오영화 · 정신동 · 모하나)으로 로그인한 경우에만 열람할 수 있습니다.</p>
         {onBack && <button type="button" onClick={onBack} className="mt-2 h-9 px-4 rounded-xl bg-[#C47B6A] text-white text-[12px] font-bold cursor-pointer">돌아가기</button>}
       </div>
     );
@@ -1474,8 +1497,38 @@ function BlossomWorkshopInner({
       {/* =====================================================================
           [0] v28.1 반응형 마스터 헤더 (PC 1단 · 모바일/태블릿 2단 분리 · 메뉴 축약/숨김 0%)
       ===================================================================== */}
-      <header className={`shrink-0 border-b z-50 ${isDark ? 'bg-[#151719] border-white/[0.08] text-[#F2F3F2]' : 'bg-white border-[#E5E1D8] text-[#1C2120]'}`}>
-        <div className="min-h-[46px] px-2.5 sm:px-4 py-1.5 lg:py-0 lg:h-[48px] flex items-center justify-between gap-2 lg:gap-3 flex-nowrap">
+      {fullCanvasMode && !masterHoverOpen && (
+        <div
+          onMouseEnter={() => {
+            if (masterHoverTimerRef.current) clearTimeout(masterHoverTimerRef.current);
+            setMasterHoverOpen(true);
+          }}
+          className="fixed top-0 left-0 w-[140px] h-[14px] z-[90] flex items-start pl-2"
+        >
+          <button
+            type="button"
+            onClick={() => setMasterHoverOpen(true)}
+            title="상단 공방 전환 바 열기 (마우스 호버)"
+            className={`mt-1 px-2.5 py-0.5 rounded-full border text-[9.5px] font-black shadow-md backdrop-blur-md opacity-75 hover:opacity-100 cursor-pointer ${isDark ? 'bg-[#151719]/90 border-white/15 text-white' : 'bg-white/95 border-[#DDD6CC] text-[#1C2120]'}`}
+          >
+            BLOSSOM ▾
+          </button>
+        </div>
+      )}
+
+      {(!fullCanvasMode || masterHoverOpen) && (
+      <header
+        onMouseEnter={() => {
+          if (masterHoverTimerRef.current) clearTimeout(masterHoverTimerRef.current);
+        }}
+        onMouseLeave={() => {
+          if (fullCanvasMode) {
+            masterHoverTimerRef.current = setTimeout(() => setMasterHoverOpen(false), 300);
+          }
+        }}
+        className={`${fullCanvasMode ? 'fixed top-0 left-0 right-0 shadow-2xl backdrop-blur-xl' : 'shrink-0'} border-b z-[85] ${isDark ? 'bg-[#151719]/95 border-white/[0.08] text-[#F2F3F2]' : 'bg-white/95 border-[#E5E1D8] text-[#1C2120]'}`}
+      >
+        <div className="min-h-[40px] px-2 sm:px-3.5 py-1 lg:py-0 lg:h-[42px] flex items-center justify-between gap-2 lg:gap-2.5 flex-nowrap">
           <div className="flex items-center gap-1.5 sm:gap-2.5 flex-nowrap shrink-0 min-w-0">
             {onBack && (
               <button type="button" onClick={onBack} title="앱 메인으로 돌아가기" className={`w-[32px] h-[32px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
@@ -1561,7 +1614,6 @@ function BlossomWorkshopInner({
           )}
 
           <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-            <CommercialPlanBadge isDark={isDark} />
             {!isSimpleMode && (
               <button
                 type="button"
@@ -1577,7 +1629,16 @@ function BlossomWorkshopInner({
                 <PlanLockPill featureKey="auto_trace" />
               </button>
             )}
-            <button type="button" onClick={cycleThemePref} title="다크/라이트 테마 전환" className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
+            <button
+              type="button"
+              onClick={toggleMasterFullCanvas}
+              title="풀사이즈 캔버스 집중 모드 (Tab)"
+              className={`h-[28px] px-2 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${fullCanvasMode ? ui.btnAccent : ui.btn}`}
+            >
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{fullCanvasMode ? '풀화면 해제' : '풀캔버스'}</span>
+            </button>
+            <button type="button" onClick={cycleThemePref} title="다크/라이트 테마 전환" className={`w-[28px] h-[28px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
               {themePref === 'system' ? <Monitor className="w-3.5 h-3.5" /> : isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
           </div>
@@ -1617,6 +1678,7 @@ function BlossomWorkshopInner({
           </div>
         )}
       </header>
+      )}
 
       {/* 전문가 모드 [공방 도구] 깔끔한 플로팅 메뉴 */}
       {proMoreMenuOpen && (
@@ -1769,7 +1831,7 @@ function BlossomWorkshopInner({
 
         {workspaceMode === 'business' && (
           <>
-            <header className={`shrink-0 h-11 px-3 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+            <header className={`shrink-0 h-9 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setWorkspaceMode('home')} className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><Home className="w-3.5 h-3.5" /> 홈</button>
                 <span className="text-[13px] font-extrabold">블라썸 공방 올인원 경영 OS</span>
@@ -1795,7 +1857,7 @@ function BlossomWorkshopInner({
         ===================================================================== */}
         {workspaceMode === 'blog' && (
           <>
-            <header className={`shrink-0 h-11 px-3 sm:px-4 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+            <header className={`shrink-0 h-9 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setWorkspaceMode('home')} className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><Home className="w-3.5 h-3.5" /> 홈</button>
                 <span className="text-[13px] font-extrabold">네이버 블로그 원터치 포스팅 스튜디오</span>
@@ -1819,7 +1881,7 @@ function BlossomWorkshopInner({
         ===================================================================== */}
         {workspaceMode === 'social' && (
           <>
-            <header className={`shrink-0 h-11 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+            <header className={`shrink-0 h-9 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setWorkspaceMode('home')} className={`h-[30px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><Home className="w-3.5 h-3.5" /> 홈</button>
                 <span className="text-[12.5px] font-extrabold">블라썸토퍼 브랜드 홍보물 디자인 스튜디오</span>
@@ -1853,7 +1915,7 @@ function BlossomWorkshopInner({
         ===================================================================== */}
         {workspaceMode === 'media' && (
           <>
-            <div className={`shrink-0 h-11 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
+            <div className={`shrink-0 h-9 px-3 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
               <button type="button" onClick={() => setWorkspaceMode('home')} className={`h-[30px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><ArrowLeft className="w-3.5 h-3.5" /> 홈으로</button>
               <span className={`text-[11px] truncate ${ui.muted}`}>교회 데이터와 100% 분리된 블라썸 공방 단독 영상·송출 콘솔</span>
             </div>

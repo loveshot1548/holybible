@@ -235,8 +235,8 @@ export default function Sidebar({
     isExplicitAdmin ||
     ['관리자', '운영자', '목자', '전도사', '목사'].includes(currentUserRole);
 
-  // 블라썸 공방 전용 접근 권한 (오영화 · 정신동 전용)
-  const canAccessBlossomWorkshop = ['오영화', '정신동'].includes(currentUserName);
+  // 블라썸 공방 전용 접근 권한 (오영화 · 정신동 · 모하나 전용)
+  const canAccessBlossomWorkshop = ['오영화', '정신동', '모하나'].includes(currentUserName);
 
   // 관리자 호출 채널 접근 권한
   const canAccessAdminChat = vault.role === 'owner' || currentUserName === '\uAE40\uC218\uC5F0';
@@ -479,7 +479,7 @@ export default function Sidebar({
             </div>
           )}
 
-          {/* 오영화 · 정신동 전용: 최상단 블라썸 공방 아틀리에 바로가기 */}
+          {/* 오영화 · 정신동 · 모하나 전용: 최상단 블라썸 공방 아틀리에 바로가기 */}
           {canAccessBlossomWorkshop && (
             <div className={`pb-2.5 mb-2.5 border-b ${ui.sectionDivider}`}>
               <button

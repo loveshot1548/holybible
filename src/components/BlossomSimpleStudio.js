@@ -29,7 +29,10 @@ import {
   Hand,
   ImagePlus,
   Layers,
+  ChevronDown,
+  ChevronUp,
   Lock,
+  Maximize2,
   MousePointer2,
   PaintBucket,
   PenTool,
@@ -590,7 +593,7 @@ export default function BlossomSimpleStudio({
   const [glassStep, setGlassStep] = useState('sketch');
   const [showPartNumbers, setShowPartNumbers] = useState(true);
   // [토퍼]
-  const [topperWeldOn, setTopperWeldOn] = useState(true);
+  const [topperWeldOn, setTopperWeldOn] = useState(false);
   const [topperOffsetMm, setTopperOffsetMm] = useState(4.5);
   const [topperBaseColor, setTopperBaseColor] = useState('#1B1A19');
   const [topperStickMode, setTopperStickMode] = useState('single'); // 'none' | 'single' | 'double'
@@ -646,6 +649,54 @@ export default function BlossomSimpleStudio({
 
   // UI 팝오버/서랍
   const [layersOpen, setLayersOpen] = useState(false);
+  const [fullCanvas, setFullCanvas] = useState(false);
+  const [hoverZone, setHoverZone] = useState('');
+  const hoverTimerRef = useRef(null);
+  const isDrawingNowRef = useRef(false);
+
+  useEffect(() => {
+    const onFc = (e) => {
+      if (typeof e?.detail?.active === 'boolean') {
+        setFullCanvas(e.detail.active);
+        if (e.detail.active) setHoverZone('');
+      }
+    };
+    const onKey = (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setFullCanvas((prev) => {
+          const next = !prev;
+          dispatchFullCanvasEvent(next);
+          if (next) setHoverZone('');
+          return next;
+        });
+      }
+    };
+    window.addEventListener('blossom:fullscreen-canvas', onFc);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('blossom:fullscreen-canvas', onFc);
+      window.removeEventListener('keydown', onKey);
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
+
+  const toggleSimpleFullCanvas = () => {
+    const next = !fullCanvas;
+    setFullCanvas(next);
+    setHoverZone('');
+    dispatchFullCanvasEvent(next);
+  };
+  const openSimpleHover = (z) => {
+    if (isDrawingNowRef.current) return;
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    setHoverZone(z);
+  };
+  const closeSimpleHover = () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = setTimeout(() => setHoverZone(''), 280);
+  };
   const [exportOpen, setExportOpen] = useState(false);
   const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [paperModalOpen, setPaperModalOpen] = useState(false);
@@ -665,6 +716,7 @@ export default function BlossomSimpleStudio({
   const stabilizerRef = useRef(null);
   const pinchRef = useRef(null);
   const craftDocsRef = useRef(safeStorage.load(SIMPLE_DOCS_STORAGE_KEY, {}));
+  const craftUnderlayMapRef = useRef({});
 
   useEffect(() => {
     const saved = craftDocsRef.current?.['glass'];
@@ -679,15 +731,16 @@ export default function BlossomSimpleStudio({
   }, []);
 
   useEffect(() => {
+    craftUnderlayMapRef.current[craftKey] = underlayImg || null;
     craftDocsRef.current = {
       ...craftDocsRef.current,
       [craftKey]: {
         title, paperId, paperW, paperH, plateShape, zoom, pan,
-        items: items.slice(0, 220), history: [], future: []
+        items: items.slice(0, 220)
       }
     };
     safeStorage.save(SIMPLE_DOCS_STORAGE_KEY, craftDocsRef.current);
-  }, [craftKey, title, paperId, paperW, paperH, plateShape, zoom, pan, items]);
+  }, [craftKey, title, paperId, paperW, paperH, plateShape, zoom, pan, items, underlayImg]);
 
   const notify = useCallback((msg) => {
     if (typeof onNotify === 'function') onNotify(msg);
@@ -733,7 +786,7 @@ export default function BlossomSimpleStudio({
   }, [future, items]);
 
   // 판 가이드 & 안전 타공 위치 계산 (하트·구름 공중부양 0%!)
-  const plateGuide = useMemo(() => buildPlateGuideMm(plateShape, paperW, paperH), [plateShape, paperW, paperH]);
+  const plateGuide = useMemo(() => buildPlateGuideMm(craftKey === 'topper' ? 'blank' : plateShape, paperW, paperH), [craftKey, plateShape, paperW, paperH]);
   const activeHolePos = useMemo(() => {
     if (!punchEnabled || (craftKey !== 'glass' && craftKey !== 'shrinkles')) return null;
     if (customHolePos) return customHolePos;
@@ -771,15 +824,16 @@ export default function BlossomSimpleStudio({
     const found = CRAFTS.find((c) => c.key === key);
     if (!found) return;
 
+    craftUnderlayMapRef.current[craftKey] = underlayImg || null;
     craftDocsRef.current[craftKey] = {
-      title, paperId, paperW, paperH, plateShape, zoom, pan, items, history, future, underlayImg
+      title, paperId, paperW, paperH, plateShape, zoom, pan, items: items.slice(0, 220)
     };
     safeStorage.save(SIMPLE_DOCS_STORAGE_KEY, craftDocsRef.current);
 
     const nextDoc = craftDocsRef.current[key] || {
       title: `새 ${found.label} 도안`,
       paperId: 'a4_p', paperW: 210, paperH: 297, plateShape: 'blank',
-      zoom: 1, pan: { x: 0, y: 0 }, items: [], history: [], future: [], underlayImg: null
+      zoom: 1, pan: { x: 0, y: 0 }, items: []
     };
 
     setCraftKey(key);
@@ -787,13 +841,13 @@ export default function BlossomSimpleStudio({
     setPaperId(nextDoc.paperId || 'a4_p');
     setPaperW(nextDoc.paperW || 210);
     setPaperH(nextDoc.paperH || 297);
-    setPlateShape(nextDoc.plateShape || 'blank');
+    setPlateShape(key === 'topper' ? 'blank' : (nextDoc.plateShape || 'blank'));
     setZoom(nextDoc.zoom || 1);
     setPan(nextDoc.pan || { x: 0, y: 0 });
     setItems(Array.isArray(nextDoc.items) ? nextDoc.items : []);
     setHistory(Array.isArray(nextDoc.history) ? nextDoc.history : []);
     setFuture(Array.isArray(nextDoc.future) ? nextDoc.future : []);
-    setUnderlayImg(nextDoc.underlayImg || null);
+    setUnderlayImg(craftUnderlayMapRef.current[key] || null);
     setSelectedIds([]);
     setLiveStroke(null);
     setBezierDraft(null);
@@ -1443,7 +1497,7 @@ export default function BlossomSimpleStudio({
           ctx.strokeStyle = leadMeta.lo; ctx.lineWidth = wLead + 0.55; ctx.stroke(path2d);
           ctx.strokeStyle = leadMeta.hex; ctx.lineWidth = wLead * 0.68; ctx.stroke(path2d);
           ctx.strokeStyle = leadMeta.hi; ctx.lineWidth = Math.max(0.26, wLead * 0.22); ctx.stroke(path2d);
-        } else if (!isTopper) {
+        } else if (!isTopper || !allowFill || !it.fill || it.fill === 'none') {
           ctx.strokeStyle = it.stroke;
           ctx.lineWidth = it.strokeWidth;
           ctx.stroke(path2d);
@@ -1588,7 +1642,7 @@ export default function BlossomSimpleStudio({
       }
 
       // 밑그림 트레이싱 이미지
-      if (underlayImg && !isExport) {
+      if (underlayImg && typeof HTMLImageElement !== 'undefined' && underlayImg instanceof HTMLImageElement && underlayImg.complete && underlayImg.naturalWidth > 0 && !isExport) {
         ctx.save();
         ctx.globalAlpha = underlayOp;
         const ar = (underlayImg.width || 1) / Math.max(1, underlayImg.height || 1);
@@ -1634,12 +1688,22 @@ export default function BlossomSimpleStudio({
           items.forEach((it) => {
             if (it.hidden) return;
             if (it.kind === 'path' && it.nodes?.length) {
-              const p = new Path2D(nodesToSvgD(it.nodes, it.closed !== false));
+              const isClosedPath = it.closed !== false;
+              const p = new Path2D(nodesToSvgD(it.nodes, isClosedPath));
               ctx.strokeStyle = topperBaseColor;
               ctx.lineWidth = topperOffsetMm * 2;
               ctx.stroke(p);
-              ctx.fillStyle = topperBaseColor;
-              ctx.fill(p);
+              if (isClosedPath) {
+                ctx.fillStyle = topperBaseColor;
+                ctx.fill(p);
+              }
+            } else if (it.kind === 'stroke' && it.points?.length > 1) {
+              ctx.beginPath();
+              ctx.moveTo(it.points[0].x, it.points[0].y);
+              for (let k = 1; k < it.points.length; k++) ctx.lineTo(it.points[k].x, it.points[k].y);
+              ctx.strokeStyle = topperBaseColor;
+              ctx.lineWidth = (it.strokeWidth || 1.6) + topperOffsetMm * 2;
+              ctx.stroke();
             } else if (it.kind === 'text') {
               const fCss = (FONT_OPTIONS.find((f) => f.id === it.fontId) || FONT_OPTIONS[0]).css;
               ctx.font = `900 ${it.size || 20}px ${fCss}`;
@@ -1964,9 +2028,10 @@ export default function BlossomSimpleStudio({
           items.forEach((it) => {
             if (it.hidden) return;
             if (it.kind === 'path' && it.nodes?.length) {
-              const p = new Path2D(nodesToSvgD(it.nodes, it.closed !== false));
-              ctx.strokeStyle = topperBaseColor; ctx.lineWidth = topperOffsetMm * 2.1; ctx.lineJoin = 'round'; ctx.stroke(p);
-              ctx.fillStyle = topperBaseColor; ctx.fill(p);
+              const isClosedPath = it.closed !== false;
+              const p = new Path2D(nodesToSvgD(it.nodes, isClosedPath));
+              ctx.strokeStyle = topperBaseColor; ctx.lineWidth = topperOffsetMm * 2.1; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(p);
+              if (isClosedPath) { ctx.fillStyle = topperBaseColor; ctx.fill(p); }
             }
           });
           ctx.shadowColor = 'transparent';
@@ -2420,7 +2485,7 @@ export default function BlossomSimpleStudio({
               name: rec.label,
               closed: true,
               nodes: createStampNodes(rec.shapeType === 'ellipse' ? 'circle' : rec.shapeType, rec.cx || paperW / 2, rec.cy || paperH / 2, r),
-              fill: fillColor,
+              fill: 'none',
               stroke: strokeColor,
               strokeWidth: craftKey === 'glass' ? glassLeadMm * 0.55 : strokeMm,
               strokeDash,
@@ -2458,7 +2523,7 @@ export default function BlossomSimpleStudio({
                 cpIn: bn.smooth ? { x: bn.inX, y: bn.inY } : undefined,
                 cpOut: bn.smooth ? { x: bn.outX, y: bn.outY } : undefined
               })),
-              fill: isClosedStroke ? fillColor : 'none',
+              fill: 'none',
               stroke: liveStroke.color,
               strokeWidth: liveStroke.width,
               strokeDash,
@@ -2675,7 +2740,20 @@ ${holeXml}  </g>${wmXml}
       <input ref={customMoldInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleUploadCustomMold(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={glassAutoTraceRef} type="file" accept="image/*" className="hidden" onChange={(e) => { handleGlassAutoTrace(e.target.files?.[0]); e.target.value = ''; }} />
 
-      {/* 1단: 공방 선택 + A4 종이 규격 + 즉시 커팅선/실물/저장/3D Pro (모바일 2단·PC 1단, 숨김 0%!) */}
+      {fullCanvas && hoverZone !== 'top' && (
+        <div onMouseEnter={() => openSimpleHover('top')} className="absolute top-0 left-16 right-16 h-[12px] z-[55] flex justify-center items-start">
+          <button type="button" onClick={() => setHoverZone('top')} className={`mt-1 px-3 py-0.5 rounded-full border text-[9.5px] font-extrabold shadow-md backdrop-blur-md opacity-70 hover:opacity-100 cursor-pointer inline-flex items-center gap-1 ${ui.dock}`}>
+            <ChevronDown className="w-3 h-3" /> 공방 · 규격 메뉴
+          </button>
+        </div>
+      )}
+      {(!fullCanvas || hoverZone === 'top') && (
+      <div
+        onMouseEnter={() => { if (fullCanvas) openSimpleHover('top'); }}
+        onMouseLeave={() => { if (fullCanvas) closeSimpleHover(); }}
+        className={fullCanvas ? 'absolute top-2 left-3 right-3 z-[60] rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-xl' : 'shrink-0'}
+      >
+      {/* 1단: 공방 선택 + A4 종이 규격 + 즉시 커팅선/실물/저장/전문가 Pro */}
       <div className={`shrink-0 px-2.5 sm:px-4 py-1.5 border-b flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2 ${ui.bar}`}>
         <div className="flex items-center gap-1.5 overflow-x-auto no-sb flex-nowrap">
           <div className={`flex items-center p-0.5 rounded-lg flex-nowrap shrink-0 ${ui.pillBg}`}>
@@ -2745,13 +2823,23 @@ ${holeXml}  </g>${wmXml}
               <span>저장</span>
             </button>
 
+            <button
+              type="button"
+              onClick={toggleSimpleFullCanvas}
+              title="풀사이즈 드로잉 집중 모드 (Tab)"
+              className={`inline-flex h-[30px] sm:h-[28px] px-2 rounded-lg border text-[11px] font-extrabold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${fullCanvas ? 'bg-[#0F766E] text-white border-[#0F766E]' : ui.btn}`}
+            >
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden md:inline">{fullCanvas ? '해제' : '풀화면'}</span>
+            </button>
+
             {typeof onOpenProStudio === 'function' && (
               <button
                 type="button"
                 onClick={() => onOpenProStudio(craftMeta.id)}
                 className={`inline-flex h-[30px] sm:h-[28px] px-2.5 rounded-lg border text-[11px] sm:text-[11.5px] font-extrabold items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${ui.btn}`}
               >
-                <span>3D Pro</span>
+                <span>전문가 Pro</span>
                 <ArrowRight className="w-3 h-3 shrink-0" />
               </button>
             )}
@@ -2762,23 +2850,29 @@ ${holeXml}  </g>${wmXml}
       {/* 2단: 5대 공방별 전용 워크벤치 스트립 (각 아이템마다 변별력·특수 옵션·실시간 수치 완벽 분리!) */}
       <div className={`shrink-0 px-2.5 sm:px-4 py-1.5 border-b flex items-center justify-between gap-2 overflow-x-auto no-sb text-[11px] ${ui.sub}`}>
         <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
-          {/* 선택형 판 틀 (기본: 백지) */}
-          <div className={`flex items-center p-0.5 rounded-lg shrink-0 ${ui.pillBg}`}>
-            {PLATE_SHAPES.map((ps) => (
-              <button
-                key={ps.id}
-                type="button"
-                onClick={() => handleSelectPlateShape(ps.id)}
-                className={`h-[24px] px-2 rounded-md text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                  plateShape === ps.id ? (isDark ? 'bg-white/15 text-white' : 'bg-white text-[#1C2120] shadow-sm') : ui.muted
-                }`}
-              >
-                {ps.label}
-              </button>
-            ))}
-          </div>
-
-          <span className="w-px h-4 bg-black/10 dark:bg-white/10 shrink-0" />
+          {craftKey !== 'topper' ? (
+            <>
+              <div className={`flex items-center p-0.5 rounded-lg shrink-0 ${ui.pillBg}`}>
+                {PLATE_SHAPES.map((ps) => (
+                  <button
+                    key={ps.id}
+                    type="button"
+                    onClick={() => handleSelectPlateShape(ps.id)}
+                    className={`h-[24px] px-2 rounded-md text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                      plateShape === ps.id ? (isDark ? 'bg-white/15 text-white' : 'bg-white text-[#1C2120] shadow-sm') : ui.muted
+                    }`}
+                  >
+                    {ps.label}
+                  </button>
+                ))}
+              </div>
+              <span className="w-px h-4 bg-black/10 dark:bg-white/10 shrink-0" />
+            </>
+          ) : (
+            <span className="px-2 py-0.5 rounded-md bg-[#C47B6A]/15 text-[#C47B6A] font-extrabold text-[10.5px] shrink-0">
+              자유 드로잉 · 레터링 도안
+            </span>
+          )}
 
           {/* 공방별 전용 파라미터 컨트롤 */}
           {craftKey === 'glass' && (
@@ -2922,6 +3016,9 @@ ${holeXml}  </g>${wmXml}
         )}
       </div>
 
+      </div>
+      )}
+
       {/* 3단: 중앙 풀블리드 실측 mm 캔버스 + 일러스트레이터 플로팅 선택 바 & 레이어 서랍 */}
       <div
         ref={canvasBoxRef}
@@ -2962,10 +3059,10 @@ ${holeXml}  </g>${wmXml}
       >
         <canvas
           ref={canvasRef}
-          onPointerDown={(e) => { if (pinchRef.current) return; handlePointerDown(e); }}
+          onPointerDown={(e) => { if (pinchRef.current) return; isDrawingNowRef.current = true; if (fullCanvas) setHoverZone(''); handlePointerDown(e); }}
           onPointerMove={(e) => { if (pinchRef.current) return; handlePointerMove(e); }}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onPointerUp={(e) => { isDrawingNowRef.current = false; handlePointerUp(e); }}
+          onPointerCancel={(e) => { isDrawingNowRef.current = false; handlePointerUp(e); }}
           style={{ width: `${boxPx.w}px`, height: `${boxPx.h}px` }}
           className={`block touch-none ${
             viewMode === 'preview' ? 'cursor-default' : tool === 'hand' ? 'cursor-grab active:cursor-grabbing' : tool === 'select' ? 'cursor-default' : 'cursor-crosshair'
@@ -3100,7 +3197,20 @@ ${holeXml}  </g>${wmXml}
         )}
       </div>
 
-      {/* 4단: 하단 일러스트레이터 도구 & 손떨림 보정 & 컬러 독 (항상 100% 노출!) */}
+      {fullCanvas && hoverZone !== 'bottom' && (
+        <div onMouseEnter={() => openSimpleHover('bottom')} className="absolute bottom-0 left-20 right-20 h-[14px] z-[55] flex justify-center items-end">
+          <button type="button" onClick={() => setHoverZone('bottom')} className={`mb-1 px-3 py-0.5 rounded-full border text-[9.5px] font-extrabold shadow-md backdrop-blur-md opacity-75 hover:opacity-100 cursor-pointer inline-flex items-center gap-1 ${ui.dock}`}>
+            <ChevronUp className="w-3 h-3" /> 브러시 · 컬러 · 도구
+          </button>
+        </div>
+      )}
+      {(!fullCanvas || hoverZone === 'bottom') && (
+      <div
+        onMouseEnter={() => { if (fullCanvas) openSimpleHover('bottom'); }}
+        onMouseLeave={() => { if (fullCanvas) closeSimpleHover(); }}
+        className={fullCanvas ? 'absolute bottom-2 left-3 right-3 z-[60] rounded-2xl border shadow-2xl overflow-hidden backdrop-blur-xl' : 'shrink-0 w-full'}
+      >
+      {/* 4단: 하단 일러스트레이터 도구 & 손떨림 보정 & 컬러 독 */}
       {viewMode === 'draw' ? (
         <div className={`shrink-0 w-full px-2.5 sm:px-4 py-2 border-t flex flex-col items-center gap-1.5 z-30 ${ui.bar}`}>
           {/* 컨텍스트 1줄 바: 도형 / 글자 / 베지어 / 사진 */}
@@ -3297,6 +3407,9 @@ ${holeXml}  </g>${wmXml}
             1:1 실측 출력
           </button>
         </div>
+      )}
+
+      </div>
       )}
 
       {/* 저장/출력 4종 팝오버 */}

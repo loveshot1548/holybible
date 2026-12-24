@@ -6,6 +6,7 @@ import {
   usePrivateVault,
   encVault as encryptSecret,
   decVault as decryptSecret,
+  encBroadcast,
   fetchEncryptedPreset,
   CLOUD_WALLET_KEY,
   CLOUD_NEGOTIATION_KEY,
@@ -25,7 +26,81 @@ import {
 } from '../../lib/privateVault';
 
 const LOCAL_STORAGE_KEY = 'gtc_cfg_presets_v5';
+const LEGACY_PRESET_KEYS = ['gtc_cfg_presets_v4', 'gtc_cfg_presets_v3', 'gtc_cfg_presets_v2', 'gtc_cfg_presets_v1'];
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
+const IDB_NAME = 'gtc_vault_presets_idb_v1';
+const IDB_STORE = 'kv';
+
+const openPresetsIdb = () =>
+  new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') return reject(new Error('No IndexedDB'));
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+const idbSavePreset = async (key, val) => {
+  try {
+    const db = await openPresetsIdb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch (_) {}
+};
+
+const idbLoadPreset = async (key) => {
+  try {
+    const db = await openPresetsIdb();
+    const res = await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return res;
+  } catch (_) {
+    return null;
+  }
+};
+
+const unwrapSafeImageUrl = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  let cur = raw.trim();
+  // 기존 이중 암호화 버그로 누적된 암호문 자동 복구 (최대 5회 해제)
+  for (let i = 0; i < 5; i++) {
+    if (/^(https?:\/\/|\/|blob:|data:image\/)/i.test(cur)) break;
+    try {
+      const dec = decryptSecret(cur);
+      if (!dec || dec === cur) break;
+      cur = dec.trim();
+    } catch (_) {
+      break;
+    }
+  }
+  return /^(https?:\/\/|\/|blob:|data:image\/)/i.test(cur) ? cur : '';
+};
+
+const sanitizeMissionsForLocalStorage = (list, stripHeavyImages = false) =>
+  (Array.isArray(list) ? list : []).map((m) => {
+    if (!m || typeof m !== 'object') return m;
+    let img = unwrapSafeImageUrl(m.reference_image_url || '');
+    if (stripHeavyImages || (img.startsWith('data:') && img.length > 2048)) {
+      img = '';
+    }
+    return {
+      ...m,
+      reference_image_url: img
+    };
+  });
 const generateSafeInt4Id = () => Math.floor(10000 + Math.random() * 890000);
 
 const TAG_FILTERS = ['전체', '수치/고수위', '인증샷', '자세유지', '노출/거울', '목소리/고백', '역전'];
@@ -709,7 +784,7 @@ const mergeWithDefaults = (loadedList, baseDefaults = []) => {
   return Array.from(map.values()).sort((a, b) => a.id - b.id);
 };
 
-export default function PresetManager() {
+export default function PresetManager({ liveBusChannelRef = null, partnerBusOnline = false } = {}) {
   const vault = usePrivateVault();
   const manifest = vault.manifest;
   const tbl = manifest?.tables || {};
@@ -754,6 +829,23 @@ export default function PresetManager() {
       return [];
     }
   });
+
+  // IndexedDB 백업 프리셋 복원 (localStorage 용량 초과 시에도 영속성 보장)
+  useEffect(() => {
+    let alive = true;
+    idbLoadPreset(LOCAL_STORAGE_KEY).then((encStr) => {
+      if (!alive || !encStr) return;
+      try {
+        const dec = decryptSecret(encStr);
+        if (!dec) return;
+        const parsed = JSON.parse(dec);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMissions((prev) => mergeWithDefaults(parsed, prev));
+        }
+      } catch (_) {}
+    });
+    return () => { alive = false; };
+  }, []);
 
   // 서버 검증 owner 세션에서만 암호화된 기본 템플릿 + 수치/고수위 16종 확장팩 자동 병합 로드
   useEffect(() => {
@@ -832,7 +924,7 @@ export default function PresetManager() {
       setEditSpace(target.space || '');
       setEditLeaderGuide(target.leader_guide || '');
       setEditPartnerMission(target.partner_mission || '');
-      setEditImageUrl(target.reference_image_url || '');
+      setEditImageUrl(unwrapSafeImageUrl(target.reference_image_url || ''));
       setEditTimeLimit(target.time_limit_sec || 120);
       setEditPoints(Number(target.points) || 35);
       setEditTagsStr(Array.isArray(target.tags) && target.tags.length > 0 ? target.tags.join(', ') : '');
@@ -855,7 +947,30 @@ export default function PresetManager() {
   }, [selectedMissionId, missions, resolvedLeaderKey, syncFormToMission]);
 
   const saveEncryptedLocal = (data) => {
-    localStorage.setItem(LOCAL_STORAGE_KEY, encryptSecret(JSON.stringify(data)));
+    const cleanFull = sanitizeMissionsForLocalStorage(data, false);
+    const encFull = encryptSecret(JSON.stringify(cleanFull));
+    // 1) 대용량 안전 저장소(IndexedDB)에 항상 비동기 백업 (5MB 제한 없음)
+    idbSavePreset(LOCAL_STORAGE_KEY, encFull);
+
+    // 2) 구버전 잔여 키 정리 후 localStorage 저장 (QuotaExceededError 원천 방어)
+    try {
+      LEGACY_PRESET_KEYS.forEach((k) => {
+        try { localStorage.removeItem(k); } catch (_) {}
+      });
+      localStorage.setItem(LOCAL_STORAGE_KEY, encFull);
+      return true;
+    } catch (_) {
+      // localStorage 5MB 초과 시: 인라인 이미지 제거 후 재시도 -> 그래도 초과하면 기존 키 정리 후 IndexedDB 전용 유지 (절대 크래시 금지)
+      try {
+        localStorage.removeItem(LOCAL_STORAGE_KEY);
+        const lightList = sanitizeMissionsForLocalStorage(data, true);
+        localStorage.setItem(LOCAL_STORAGE_KEY, encryptSecret(JSON.stringify(lightList)));
+        return true;
+      } catch (_err2) {
+        try { localStorage.removeItem(LOCAL_STORAGE_KEY); } catch (_) {}
+        return false;
+      }
+    }
   };
 
   // 지갑 · 기록 · 협상 · 스크래치 · 코스 초기 로드
@@ -1108,7 +1223,20 @@ export default function PresetManager() {
         } catch (_) {}
       }
 
-      if (cloudErr && legacySessionErr) {
+      // ★ E2EE Realtime Broadcast 즉시 발사 (상대방 화면 0.1초 팝업)
+      let busSent = false;
+      if (liveBusChannelRef?.current) {
+        try {
+          const br = await liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_mission_live',
+            payload: encBroadcast(cloudMissionSnapshot)
+          });
+          busSent = br === 'ok';
+        } catch (_) {}
+      }
+
+      if (cloudErr && legacySessionErr && !busSent) {
         throw new Error(`동기화 실패 (${cloudErr.message} / ${legacySessionErr.message})`);
       }
 
@@ -1136,13 +1264,13 @@ export default function PresetManager() {
         severity: 'info',
         detail: `미션 발동 완료 (#${safeDbId} · 대상:${targetName})`
       })).catch(() => {});
-      if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 암호화 발동되었습니다!`);
+      if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 암호화 발동되었습니다!\n(${partnerBusOnline ? '🟢 상대방 실시간 수신 연결됨 — 즉시 팝업됨' : '⚪ 상대방 오프라인 — 접속 시 자동 팝업 예약됨'})`);
       return true;
     } catch (e) {
       if (!silent) alert('미션 발령 오류: ' + e.message);
       return false;
     }
-  }, [missionTtlHours, resolvedLeaderKey, targetName, currentUserName, sk.pulse, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, tbl.missionSession, tbl.missionStatus]);
+  }, [missionTtlHours, resolvedLeaderKey, targetName, currentUserName, sk.pulse, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, tbl.missionSession, tbl.missionStatus, liveBusChannelRef, partnerBusOnline]);
 
   // 예약 발동 스케줄러 (10초마다 체크)
   useEffect(() => {
@@ -1257,7 +1385,7 @@ export default function PresetManager() {
           points: Number(editPoints) || 35,
           leader_guide: editLeaderGuide.trim(),
           partner_mission: editPartnerMission.trim(),
-          reference_image_url: editImageUrl ? encryptSecret(editImageUrl) : '',
+          reference_image_url: unwrapSafeImageUrl(editImageUrl || ''),
           time_limit_sec: editTimeLimit,
           steps: editSteps.map((s, idx) => ({ ...s, step_order: idx + 1 })),
           penalty: editPenalty
@@ -1432,6 +1560,13 @@ export default function PresetManager() {
           }, { onConflict: 'id' });
           legacyRevokeErr = rErr || null;
         }
+        if (liveBusChannelRef?.current) {
+          liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_mission_live',
+            payload: encBroadcast({ is_active: false, step_status: 'idle', updated_at: nowIso, targetUser: targetName })
+          }).catch(() => {});
+        }
         if (cloudRevokeErr && legacyRevokeErr) throw (cloudRevokeErr || legacyRevokeErr);
         if (tbl.missionStatus) {
           try {
@@ -1472,6 +1607,7 @@ export default function PresetManager() {
       createdAt: new Date().toISOString()
     };
     await saveScratchCard(card);
+    if (liveBusChannelRef?.current) { liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast(card) }).catch(() => {}); }
     setActiveScratch(card);
     alert(`🎟️ [${card.title}] 스크래치 복권 카드가 ${targetName} 화면에 발사되었습니다!`);
   };
@@ -1485,12 +1621,14 @@ export default function PresetManager() {
       createdAt: new Date().toISOString()
     };
     await saveScratchCard(card);
+    if (liveBusChannelRef?.current) { liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast(card) }).catch(() => {}); }
     setActiveScratch(card);
     alert(`🎟️ [${card.title}] 스크래치 카드가 ${targetName}에게 발사되었습니다!`);
   };
 
   const handleClearScratch = async () => {
     await saveScratchCard({ active: false, clearedAt: new Date().toISOString() });
+    if (liveBusChannelRef?.current) { liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast({ active: false, targetUser: targetName }) }).catch(() => {}); }
     setActiveScratch(null);
     alert('발사 중이던 스크래치 카드를 회수했습니다.');
   };
@@ -1797,7 +1935,7 @@ export default function PresetManager() {
               </span>
             </div>
             <span className="text-[10.5px] text-zinc-400 block mt-0.5">
-              기본 + 수치·고수위 16종 확장팩 · 💎 {wallet.points}P · 🔥 {wallet.streak}연승
+              {partnerBusOnline ? `🟢 ${targetName} 수신기 연결됨` : `⚪ ${targetName} 오프라인(접속시 팝업)`} · 💎 {wallet.points}P · 🔥 {wallet.streak}연승
             </span>
           </div>
 

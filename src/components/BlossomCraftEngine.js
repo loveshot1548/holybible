@@ -3,7 +3,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { LINE_ROLE_META } from './BlossomPrintStudio';
 
-export const BLOSSOM_ALLOWED_USERS = ['오영화', '정신동'];
+export const BLOSSOM_ALLOWED_USERS = ['오영화', '정신동', '모하나'];
 
 export const CRAFT_CATEGORIES = [
   { id: 'glass_art', label: '글라스아트', code: 'GLASS ART', workflow: 'glass', defaultMaterial: 'glass_marble', defaultBoard: { w: 180, h: 180 }, subtitle: '종이 위 덧대기 · 반투명 유리 빛 반짝임 실사 프리뷰 · 납선 길이 자동 산출' },

@@ -25,6 +25,16 @@ import {
 
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
 
+const isTargetNameMatched = (payloadTarget, myRealName, myVaultTarget) => {
+  const cleanPayload = String(payloadTarget || '').trim();
+  if (!cleanPayload || ['PARTNER', 'USER', 'ADMIN', 'OWNER'].includes(cleanPayload.toUpperCase())) return true;
+  const candidates = [myRealName, myVaultTarget]
+    .map((s) => String(s || '').trim())
+    .filter((s) => s && !['PARTNER', 'USER', 'ADMIN', 'OWNER'].includes(s.toUpperCase()));
+  if (candidates.length === 0) return true;
+  return candidates.some((c) => c === cleanPayload || c.startsWith(cleanPayload) || cleanPayload.startsWith(c));
+};
+
 const SPICY_QUICK_REPLIES = [
   '지금 벗고 준비 중이야',
   '너무 부끄러워... 잠깐만',
@@ -209,9 +219,7 @@ export default function StatusOverlay() {
   const lk = manifest?.leaderKeys || {};
   const ownerName = vault.ownerName || 'ADMIN';
   const targetName = vault.targetName || 'USER';
-  const isTargetIdentityMatch =
-    !vault.userName || !vault.targetName || String(vault.userName).trim().startsWith(String(vault.targetName).trim());
-  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest && isTargetIdentityMatch);
+  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
 
   const [fallbackTemplates, setFallbackTemplates] = useState([]);
   const [quickReplies, setQuickReplies] = useState(SPICY_QUICK_REPLIES);
@@ -305,7 +313,7 @@ export default function StatusOverlay() {
       fetchMissionNegotiation()
     ]);
     if (w) setWallet(w);
-    const scTargetOk = !sc?.targetUser || !targetName || String(targetName).startsWith(String(sc.targetUser));
+    const scTargetOk = isTargetNameMatched(sc?.targetUser, vault.userName, vault.targetName);
     if (sc && sc.active && scTargetOk && sc.id !== dismissedScratchId) {
       setScratchCard(sc);
     } else if (!sc || !sc.active) {
@@ -348,7 +356,7 @@ export default function StatusOverlay() {
       }
 
       // 수신 대상자 이중 검증 (targetUser가 지정돼 있으면 모하나 본인에게만 표시)
-      if (cloudSnap?.targetUser && targetName && !String(targetName).startsWith(String(cloudSnap.targetUser))) {
+      if (cloudSnap && !isTargetNameMatched(cloudSnap.targetUser, vault.userName, vault.targetName)) {
         cloudSnap = null;
       }
 
@@ -495,18 +503,79 @@ export default function StatusOverlay() {
     syncExtraStores();
 
     const handleTriggerEvent = () => {
+      setPanicMode(false);
       manuallyDismissedAtRef.current = null;
       fetchSessionData(true);
       syncExtraStores();
     };
-    window.addEventListener('gtc_sys_open_overlay', handleTriggerEvent);
 
-    // Realtime 구독 + visibilitychange/focus가 즉시 반영하므로 백업 폴링은 60초로 완화
+    const handleLiveMissionBroadcast = (ev) => {
+      const snap = ev?.detail;
+      if (!snap) return;
+      if (!snap.is_active) {
+        setShowModal(false);
+        setPanicMode(false);
+        setSession(null);
+        setIsAccepted(false);
+        setTimeLeft(null);
+        lastSessionTimestampRef.current = null;
+        manuallyDismissedAtRef.current = null;
+        releaseWakeLock();
+        return;
+      }
+      setPanicMode(false);
+      manuallyDismissedAtRef.current = null;
+      if (snap.mission) {
+        setSession(snap);
+        setMissionData({
+          ...snap.mission,
+          title: decryptSecret(snap.mission.title),
+          space: decryptSecret(snap.mission.space),
+          leader_guide: decryptSecret(snap.mission.leader_guide),
+          partner_mission: decryptSecret(snap.mission.partner_mission),
+          reference_image_url: snap.mission.reference_image_url ? decryptSecret(snap.mission.reference_image_url) : '',
+          time_limit_sec: snap.mission.time_limit_sec || 120,
+          penalty: snap.mission.penalty || { title: '추가 안내', description: '지정된 항목을 확인하세요.' }
+        });
+        setSteps(
+          Array.isArray(snap.mission.steps) && snap.mission.steps.length > 0
+            ? snap.mission.steps
+            : [{ id: 1, step_order: 1, instruction: '지시에 따라 준비하세요.', requires_photo_auth: false }]
+        );
+        if (snap.step_status === 'reading') {
+          setIsAccepted(false);
+          setTimeLeft(null);
+          setNegPending(false);
+        }
+        setShowModal(true);
+        requestWakeLock();
+        if (navigator.vibrate) try { navigator.vibrate([120, 80, 200]); } catch (_) {}
+      } else {
+        fetchSessionData(true);
+      }
+    };
+
+    const handleLiveScratchBroadcast = (ev) => {
+      const card = ev?.detail;
+      if (!card || !card.active) {
+        setScratchCard(null);
+        return;
+      }
+      setPanicMode(false);
+      setScratchCard(card);
+      if (navigator.vibrate) try { navigator.vibrate([100, 60, 180]); } catch (_) {}
+    };
+
+    window.addEventListener('gtc_sys_open_overlay', handleTriggerEvent);
+    window.addEventListener('gtc_sys_live_mission_payload', handleLiveMissionBroadcast);
+    window.addEventListener('gtc_sys_live_scratch_payload', handleLiveScratchBroadcast);
+
+    // Broadcast가 0.1초 즉시 반영 + 오프라인/백그라운드 복귀 대비 6초 백업 폴링
     const pollingTimer = setInterval(() => {
       if (document.hidden) return;
       fetchSessionData(false);
       syncExtraStores();
-    }, 60000);
+    }, 6000);
 
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
@@ -573,6 +642,8 @@ export default function StatusOverlay() {
     return () => {
       unsubKill();
       window.removeEventListener('gtc_sys_open_overlay', handleTriggerEvent);
+      window.removeEventListener('gtc_sys_live_mission_payload', handleLiveMissionBroadcast);
+      window.removeEventListener('gtc_sys_live_scratch_payload', handleLiveScratchBroadcast);
       clearInterval(pollingTimer);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('vault:visibility-hidden', handleVaultHidden);

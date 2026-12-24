@@ -898,7 +898,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
       <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
         <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
           <span className="px-2 py-0.5 rounded-md bg-[#6E4E65] text-white font-mono text-[10px] font-black tracking-wider shrink-0">SHRINKLES PRO</span>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-28 sm:w-44 min-w-0 ${ui.input}`} />
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} className={`h-[30px] px-2 rounded-lg border text-[12px] font-extrabold outline-none w-24 xl:w-36 min-w-0 ${ui.input}`} />
           <button type="button" disabled={!undoStack.length} onClick={handleUndo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCcw className="w-3.5 h-3.5" /></button>
           <button type="button" disabled={!redoStack.length} onClick={handleRedo} className={`w-[30px] h-[30px] rounded-lg border flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 ${ui.btn}`}><RotateCw className="w-3.5 h-3.5" /></button>
         </div>
@@ -914,9 +914,9 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
-          { id: 'sketch', label: '1. 원판 2D' },
-          { id: 'cut_xray', label: 'X-Ray 커팅확인' },
-          { id: 'bake', label: '2. 3D 열수축' },
+          { id: 'sketch', label: '1. 2D원판' },
+          { id: 'cut_xray', label: '커팅선' },
+          { id: 'bake', label: '2. 열수축' },
           { id: 'class_order', label: `3. 출강(${studentCount}명)` }
         ].map((vm) => (
           <button
@@ -941,7 +941,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
         </button>
         <button
           type="button"
-          onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '슈링클스 외곽·타공 SVG')) return; triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
+          onClick={() => { triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
           className={`h-[30px] px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
         >
           <FileCode2 className="w-3.5 h-3.5 text-[#6E4E65]" /> 커팅SVG
@@ -1315,7 +1315,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
               </button>
               <button
                 type="button"
-                onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '슈링클스 외곽·타공 SVG')) return; triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
+                onClick={() => { triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
                 className={`w-full h-8 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}
               >
                 <FileCode2 className="w-3.5 h-3.5" /> 실루엣 카메오 외곽·타공 SVG
@@ -1421,13 +1421,13 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
           ) : (viewMode === 'sketch' || viewMode === 'cut_xray') ? (
             <div className="w-full h-full flex flex-col items-center justify-center relative gap-2">
               {viewMode === 'cut_xray' && (
-                <div className="w-full max-w-[760px] px-2.5 py-1.5 rounded-xl bg-[#0D131F] text-white border border-white/15 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                <div className="w-full max-w-[1240px] px-2.5 py-1.5 rounded-xl bg-[#0D131F] text-white border border-white/15 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
                   <span className="font-bold text-rose-300">
                     X-Ray 커팅 확인 · 빨강=외곽재단(+{cutMarginMm}mm) · 노랑=타공(Ø{physics.effPunch || 0}→Ø{physics.minPostHole}mm) · 하늘=부자재공차
                   </span>
                   <button
                     type="button"
-                    onClick={() => { if (!commercial.requireFeature('dxf_svg_export', '슈링클스 외곽·타공 SVG')) return; triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
+                    onClick={() => { triggerFileDownload(buildShrinklesCutSvg(physics.rawW, physics.rawH, itemSpec, cutMarginMm, holePoints, commercial), `${title.replace(/\s+/g, '_')}_SilhouetteCut.svg`, 'image/svg+xml'); }}
                     className="h-7 px-2.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
                   >
                     <FileCode2 className="w-3.5 h-3.5" /> 외곽·타공 SVG 즉시 저장
@@ -1442,7 +1442,7 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                   onPointerUp={handleCanvasPointerUp}
                   onPointerCancel={handleCanvasPointerUp}
                   onPointerLeave={handleCanvasPointerUp}
-                  className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-crosshair"
+                  className="w-full max-w-[1240px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-crosshair"
                   style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DCE4' }}
                 />
               </ZoomableCanvasViewport>

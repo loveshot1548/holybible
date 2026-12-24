@@ -1,48 +1,56 @@
 // src/components/BlossomGlassArtStudioPro.js
-// Blossom Atelier — 글라스아트(스테인드글라스 필름 공예) 전용 프로 스튜디오
-// - 도안 실루엣 아크릴 누끼 커팅(Die-Cut) & 8종 규격 판재/입체(6각등갓·4면무드등·티슈케이스·거울)
-// - One-Euro 손떨림 방지 스마트펜 · 실제 폴리곤 납선 면분할(Cell Split) · 정점 직접 편집 · PBR 필름 질감 · 입체 메탈릭 납선
-// - 창가 햇살 Caustics 실사 룩북 · WebGL 3D 실시간 연동 · 내 도안 기반 아크릴 전개도/발주 SVG·DXF · A4 1:1 DIY 키트
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+// Blossom Atelier — 실루엣 스튜디오급 리얼 글라스아트 올인원 스튜디오 (도안 설계 → 공정 시뮬 → 실루엣·아크릴 재단 → A4 1:1 키트)
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Box,
-  Camera,
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
   CheckCircle2,
+  Combine,
+  Copy,
   Download,
+  Eye,
+  EyeOff,
   FileCode2,
   FilePlus2,
   FlipHorizontal2,
+  FolderOpen,
+  Grid,
   Hash,
   ImagePlus,
   Layers,
+  Lock,
   MousePointer2,
+  Move,
   PaintBucket,
   PenTool,
+  Pipette,
+  Play,
   Printer,
   RotateCcw,
   RotateCw,
+  Save,
   Scissors,
+  ShieldCheck,
   Sparkles,
+  Spline,
   Sun,
-  Trash2
+  Trash2,
+  Unlock,
+  Wand2
 } from 'lucide-react';
 import {
   GLASS_DEFAULT_FILMS,
   GLASS_FILM_TYPES,
   GLASS_LEADLINE_COLORS,
   GLASS_LEADLINE_SPECS,
-  GLASS_LIGHT_SOURCES,
   PAPER_SIZE_PRESETS
 } from './BlossomCraftSpecs';
-import { useThreeViewport } from './BlossomThreeCore';
 import { OneEuroStabilizer, rdpSimplify } from './BlossomPrecisionVectorKernel';
-import {
-  useCommercial,
-  PlanLockPill,
-  applyCommercialWatermarkToCanvas,
-  buildSvgWatermarkGroup,
-  buildPrintWatermarkHtml
-} from './BlossomCommercialCore';
+import BlossomColorStudio from './BlossomColorStudio';
 import {
   AdaptiveStudioFrame,
   ZoomableCanvasViewport,
@@ -51,80 +59,121 @@ import {
   useAdaptiveStudioLayout
 } from './BlossomStudioShell';
 import {
+  alignGlassCells,
+  analyzeGlassCraftQC,
+  autoTraceImageToGlassCells,
+  deleteVertexFromPoly,
+  distToSegment,
+  expandWithSymmetry,
+  insertVertexOnPoly,
+  mirrorPoly,
+  offsetGlassPolygon,
+  pointInPoly,
+  polyAreaMm2,
+  polyBounds,
+  runGlassBooleanOp,
+  sampleNodesToPoly,
+  smoothPolygonChaikin,
+  snapBoardPoint,
+  splitPolygonWithLine,
+  transformPoly
+} from './BlossomGlassVectorEngine';
+import {
+  buildGlassWorkshopPrintHtml,
+  buildSingleFilmSheetDxf,
+  buildSingleFilmSheetSvg,
+  computeColorSeparatedFilmSheets,
+  renderSilhouetteFilmCutMatCanvas
+} from './BlossomGlassExportEngine';
+import {
   GLASS_FORM_PRESETS,
   GLASS_MASTER_DESIGNS,
-  createBlankGlassDocV30,
+  LIGHTBOX_KELVIN_PRESETS,
+  buildGlassMasterOrderDxf,
+  buildGlassMasterOrderSvg,
   computeAcrylicCutOutline,
   computeGlassBillOfMaterials,
-  pointInPoly,
-  splitPolygonWithLine,
+  computeLeadlineFabricationOrder,
+  createBlankGlassDocV30,
   renderGlassArtworkToCanvas,
-  renderGlassPhotorealLookbook,
-  renderGlassEngineeringNetCanvas,
   renderGlassDiyKitA4Canvas,
-  buildGlassMasterOrderSvg,
-  buildGlassMasterOrderDxf,
-  buildGlassReal3DScene
+  renderGlassEngineeringNetCanvas
 } from './BlossomGlassArtEngine';
 
-const GLASS_DOC_STORAGE_KEY = 'blossom_glass_art_pro_doc_v30';
+const GLASS_DOC_STORAGE_KEY = 'blossom_glass_art_ultimate_doc_v40';
 const GLASS_CUSTOM_FILMS_KEY = 'blossom_glass_custom_films_v15';
 
 function uid(prefix = 'gl') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
 }
 
-// 빠른 정밀 도형 생성기 (다분할 유리 셀용)
 function makeGlassShapePoly(kind, cx, cy, r = 24) {
-  if (kind === 'circle') {
-    return Array.from({ length: 24 }, (_, i) => {
-      const a = (i / 24) * Math.PI * 2;
-      return { x: Number((cx + Math.cos(a) * r).toFixed(2)), y: Number((cy + Math.sin(a) * r).toFixed(2)) };
+  const mkCircle = (n, rx = r, ry = r, rotOffset = 0) =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2 + rotOffset;
+      return { x: Number((cx + Math.cos(a) * rx).toFixed(2)), y: Number((cy + Math.sin(a) * ry).toFixed(2)) };
     });
-  }
-  if (kind === 'hex') {
-    return Array.from({ length: 6 }, (_, i) => {
-      const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
-      return { x: Number((cx + Math.cos(a) * r).toFixed(2)), y: Number((cy + Math.sin(a) * r).toFixed(2)) };
-    });
-  }
+
+  if (kind === 'circle') return mkCircle(28);
+  if (kind === 'hex') return mkCircle(6, r, r, -Math.PI / 2);
+  if (kind === 'octagon') return mkCircle(8, r, r, Math.PI / 8);
   if (kind === 'diamond') {
     return [
-      { x: cx, y: cy - r * 1.25 },
-      { x: cx + r * 0.85, y: cy },
-      { x: cx, y: cy + r * 1.25 },
-      { x: cx - r * 0.85, y: cy }
+      { x: cx, y: Number((cy - r * 1.25).toFixed(2)) },
+      { x: Number((cx + r * 0.85).toFixed(2)), y: cy },
+      { x: cx, y: Number((cy + r * 1.25).toFixed(2)) },
+      { x: Number((cx - r * 0.85).toFixed(2)), y: cy }
     ];
+  }
+  if (kind === 'arch') {
+    const pts = [];
+    for (let i = 0; i <= 16; i++) {
+      const a = Math.PI + (i / 16) * Math.PI;
+      pts.push({ x: Number((cx + Math.cos(a) * r * 0.85).toFixed(2)), y: Number((cy - r * 0.25 + Math.sin(a) * r * 0.85).toFixed(2)) });
+    }
+    pts.push({ x: Number((cx + r * 0.85).toFixed(2)), y: Number((cy + r * 1.1).toFixed(2)) });
+    pts.push({ x: Number((cx - r * 0.85).toFixed(2)), y: Number((cy + r * 1.1).toFixed(2)) });
+    return pts;
+  }
+  if (kind === 'rect') {
+    return [
+      { x: Number((cx - r).toFixed(2)), y: Number((cy - r * 0.78).toFixed(2)) },
+      { x: Number((cx + r).toFixed(2)), y: Number((cy - r * 0.78).toFixed(2)) },
+      { x: Number((cx + r).toFixed(2)), y: Number((cy + r * 0.78).toFixed(2)) },
+      { x: Number((cx - r).toFixed(2)), y: Number((cy + r * 0.78).toFixed(2)) }
+    ];
+  }
+  if (kind === 'star') {
+    return Array.from({ length: 10 }, (_, i) => {
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const rr = i % 2 === 0 ? r * 1.1 : r * 0.48;
+      return { x: Number((cx + Math.cos(a) * rr).toFixed(2)), y: Number((cy + Math.sin(a) * rr).toFixed(2)) };
+    });
   }
   if (kind === 'petal') {
     const pts = [];
-    for (let i = 0; i <= 14; i++) {
-      const t = i / 14;
-      const a = -Math.PI / 2 + t * Math.PI * 2;
+    for (let i = 0; i <= 12; i++) {
+      const t = i / 12;
       const rx = r * 0.62 * Math.sin(t * Math.PI);
-      const y = cy - r + t * r * 2;
-      pts.push({ x: Number((cx + rx).toFixed(2)), y: Number(y.toFixed(2)) });
-      void a;
+      pts.push({ x: Number((cx + rx).toFixed(2)), y: Number((cy - r + t * r * 2).toFixed(2)) });
     }
-    for (let i = 13; i >= 1; i--) {
-      const t = i / 14;
+    for (let i = 11; i >= 1; i--) {
+      const t = i / 12;
       const rx = r * 0.62 * Math.sin(t * Math.PI);
-      const y = cy - r + t * r * 2;
-      pts.push({ x: Number((cx - rx).toFixed(2)), y: Number(y.toFixed(2)) });
+      pts.push({ x: Number((cx - rx).toFixed(2)), y: Number((cy - r + t * r * 2).toFixed(2)) });
     }
     return pts;
   }
   if (kind === 'leaf') {
     return [
-      { x: cx, y: cy - r * 1.3 },
-      { x: cx + r * 0.68, y: cy - r * 0.45 },
-      { x: cx + r * 0.72, y: cy + r * 0.45 },
-      { x: cx, y: cy + r * 1.25 },
-      { x: cx - r * 0.72, y: cy + r * 0.45 },
-      { x: cx - r * 0.68, y: cy - r * 0.45 }
+      { x: cx, y: Number((cy - r * 1.25).toFixed(2)) },
+      { x: Number((cx + r * 0.68).toFixed(2)), y: Number((cy - r * 0.42).toFixed(2)) },
+      { x: Number((cx + r * 0.72).toFixed(2)), y: Number((cy + r * 0.42).toFixed(2)) },
+      { x: cx, y: Number((cy + r * 1.25).toFixed(2)) },
+      { x: Number((cx - r * 0.72).toFixed(2)), y: Number((cy + r * 0.42).toFixed(2)) },
+      { x: Number((cx - r * 0.68).toFixed(2)), y: Number((cy - r * 0.42).toFixed(2)) }
     ];
   }
-  // heart
   return Array.from({ length: 24 }, (_, i) => {
     const t = (i / 24) * Math.PI * 2;
     const hx = 16 * Math.pow(Math.sin(t), 3);
@@ -133,63 +182,91 @@ function makeGlassShapePoly(kind, cx, cy, r = 24) {
   });
 }
 
+const FABRICATION_STEPS = [
+  { id: 1, title: '1단계 · 유리/아크릴 탈지 & 뒷면 반전 도안 고정', desc: '투명 아크릴 양면 보호필름을 제거하고 알코올 스왑으로 유분을 닦은 뒤, [뒷면 반전 도안] 위에 아크릴 뒷면이 위로 오도록 마스킹테이프로 고정합니다.' },
+  { id: 2, title: '2단계 · 뒷면 컬러 시트지 재단 & 기포 제거 부착', desc: '아래 시트지 색상을 선택해 해당 번호 셀 위치를 확인하세요. 납선 중심선보다 +1.5mm 여유 있게 자른 시트지를 헤라로 중앙→바깥쪽으로 밀어 부착합니다.' },
+  { id: 3, title: '3단계 · 앞면 뒤집기 & 내부 납선 순차 시공', desc: '아크릴을 뒤집어 정방향 도안에 맞춘 뒤, 중심부 짧은 곡선부터 외곽 방향으로 납선을 순서대로 붙여 나갑니다.' },
+  { id: 4, title: '4단계 · 외곽 프레임 납선 & 45° 마이터 본폴더 압착', desc: '청록 원으로 표시된 모든 교차점을 칼날로 45° 맞대기 커팅해 단차를 없애고, 본폴더(우드스틱)로 꾹 눌러 납선을 단단히 압착합니다.' },
+  { id: 5, title: '5단계 · 라이트테이블 투광 검수 & 부자재 완성', desc: '광학 라이트테이블을 켜서 필름 틈새 빛샘과 기포를 최종 확인하고, 상단 타공 홀에 O링/체인 또는 스탠드를 결합해 작품을 완성합니다.' }
+];
+
 export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
-  const commercial = useCommercial();
   const layout = useAdaptiveStudioLayout();
 
-  // 초기 진입: 깨끗한 A4 백지(210×297mm) 빈 종이 시작 페이지 (프로 도안은 좌측 [프로 도안(6)]에서 원클릭 로드)
-  const [doc, setDoc] = useState(() => createBlankGlassDocV30('blank_a4'));
+  const [doc, setDoc] = useState(() => {
+    const saved = safeStorage.load(GLASS_DOC_STORAGE_KEY, null);
+    return saved && Array.isArray(saved.cells) ? saved : createBlankGlassDocV30('blank_a4');
+  });
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
 
-  // 4대 핵심 뷰 (중복 0%)
-  const [viewMode, setViewMode] = useState('cad'); // 'cad' | 'showcase' | 'net' | 'kit'
-  const [showcaseMode, setShowcaseMode] = useState('window_sun'); // 'window_sun' | 'day_night' | 'wood_stand' | '3d'
-  const [promoRatio, setPromoRatio] = useState('4:5');
-  const [backlit, setBacklit] = useState(false);
-  const [lightSourceId, setLightSourceId] = useState('k2700');
-  const [lightAzimuth, setLightAzimuth] = useState(28);
-  const [lightElevation, setLightElevation] = useState(34);
-  const [autoRotate3D, setAutoRotate3D] = useState(false);
+  const [viewMode, setViewMode] = useState('cad');
+  const [cutMatSubView, setCutMatSubView] = useState('silhouette');
 
-  // 2D 정밀 편집 도구 상태
-  const [cadTool, setCadTool] = useState('pen'); // 'select' | 'split' | 'pen' | 'fill' | 'hole'
+  const [cadTool, setCadTool] = useState('select');
   const [activeFilmId, setActiveFilmId] = useState(GLASS_DEFAULT_FILMS[2].id);
-  const [selectedCellId, setSelectedCellId] = useState(null);
+  const [selectedCellIds, setSelectedCellIds] = useState([]);
+  const [mirrorDrawMode, setMirrorDrawMode] = useState('none');
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [snapGridMm, setSnapGridMm] = useState(1);
   const [stabilizerPct, setStabilizerPct] = useState(72);
+
+  const [mirrorBackside, setMirrorBackside] = useState(false);
+  const [lightboxOn, setLightboxOn] = useState(false);
+  const [kelvinId, setKelvinId] = useState('k4000');
+  const [lightboxPower, setLightboxPower] = useState(85);
   const [showNumbers, setShowNumbers] = useState(true);
   const [showAcrylicCut, setShowAcrylicCut] = useState(true);
-  const [showOrderSteps, setShowOrderSteps] = useState(false);
+  const [showQcOverlay, setShowQcOverlay] = useState(false);
 
-  // 밑그림 트레이싱
+  const [processStep, setProcessStep] = useState(2);
+  const [processHighlightFilmId, setProcessHighlightFilmId] = useState('');
+  const [processLeadProgress, setProcessLeadProgress] = useState(999);
+  const [processAutoPlaying, setProcessAutoPlaying] = useState(false);
+  const [checkedSteps, setCheckedSteps] = useState({});
+
+  const [filmOverlapMm, setFilmOverlapMm] = useState(1.5);
+  const [matMirrorBackside, setMatMirrorBackside] = useState(true);
+  const [matRegMarks, setMatRegMarks] = useState(true);
+  const [activeFilmSheetIdx, setActiveFilmSheetIdx] = useState(0);
+
+  const [kitSideMode, setKitSideMode] = useState('front');
+  const [brandTag, setBrandTag] = useState('@blossom_topper_');
+
   const [traceImg, setTraceImg] = useState(null);
   const [traceOpacity, setTraceOpacity] = useState(0.32);
+  const [autoTraceThreshold, setAutoTraceThreshold] = useState(135);
   const traceFileRef = useRef(null);
+  const jsonImportRef = useRef(null);
 
-  // 커스텀 시트지
   const [customFilms, setCustomFilms] = useState(() => safeStorage.load(GLASS_CUSTOM_FILMS_KEY, []));
   const [newFilmName, setNewFilmName] = useState('');
   const [newFilmColor, setNewFilmColor] = useState('#7FB3D5');
   const [newFilmType, setNewFilmType] = useState('waterglass');
 
-  // 좌/우 패널 탭
-  const [leftTab, setLeftTab] = useState('films'); // 'films' | 'presets' | 'shapes'
-  const [rightTab, setRightTab] = useState('lead'); // 'lead' | 'bom' | 'export'
+  const [leftTab, setLeftTab] = useState('films');
+  const [rightTab, setRightTab] = useState('props');
 
-  // 드로잉 드래프트
   const [splitLineDraft, setSplitLineDraft] = useState(null);
-  const [penDraft, setPenDraft] = useState(null);
+  const [freehandDraft, setFreehandDraft] = useState(null);
+  const [bezierNodes, setBezierNodes] = useState([]);
+  const [bezierCursor, setBezierCursor] = useState(null);
+  const [bezierDragIdx, setBezierDragIdx] = useState(-1);
+  const [marqueeBox, setMarqueeBox] = useState(null);
+  const [snapGuide, setSnapGuide] = useState(null);
+  const [cursorMm, setCursorMm] = useState({ x: 0, y: 0 });
   const stabRef = useRef(null);
   const dragRef = useRef(null);
 
-  // 캔버스 Ref들
   const cadCanvasRef = useRef(null);
-  const lookbookCanvasRef = useRef(null);
+  const processCanvasRef = useRef(null);
+  const matCanvasRef = useRef(null);
   const netCanvasRef = useRef(null);
   const kitCanvasRef = useRef(null);
-  const threeHostRef = useRef(null);
 
-  const notify = (msg) => { if (typeof onNotify === 'function') onNotify(msg); };
+  const notify = useCallback((msg) => {
+    if (typeof onNotify === 'function') onNotify(msg);
+  }, [onNotify]);
 
   const allFilms = useMemo(() => [...GLASS_DEFAULT_FILMS, ...customFilms], [customFilms]);
   const filmsMap = useMemo(() => {
@@ -198,46 +275,159 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     return m;
   }, [allFilms]);
 
+  const kelvinMeta = useMemo(
+    () => LIGHTBOX_KELVIN_PRESETS.find((k) => k.id === kelvinId) || LIGHTBOX_KELVIN_PRESETS[1],
+    [kelvinId]
+  );
   const acrylicOutline = useMemo(() => computeAcrylicCutOutline(doc), [doc]);
   const bom = useMemo(() => computeGlassBillOfMaterials(doc, filmsMap), [doc, filmsMap]);
-  const selectedCell = useMemo(() => (doc.cells || []).find((c) => c.id === selectedCellId) || null, [doc.cells, selectedCellId]);
-  const lightMeta = useMemo(() => GLASS_LIGHT_SOURCES.find((l) => l.id === lightSourceId) || GLASS_LIGHT_SOURCES[0], [lightSourceId]);
+  const qc = useMemo(() => analyzeGlassCraftQC(doc), [doc]);
+  const leadOrder = useMemo(() => computeLeadlineFabricationOrder(doc), [doc]);
+  const filmCutSheets = useMemo(
+    () => computeColorSeparatedFilmSheets(doc, filmsMap, { filmOverlapMm, mirrorForBackside: matMirrorBackside }),
+    [doc, filmsMap, filmOverlapMm, matMirrorBackside]
+  );
 
-  // 자동 저장
+  const primarySelId = selectedCellIds[0] || null;
+  const selectedCell = useMemo(
+    () => (doc.cells || []).find((c) => c.id === primarySelId) || null,
+    [doc.cells, primarySelId]
+  );
+
   useEffect(() => {
     safeStorage.save(GLASS_DOC_STORAGE_KEY, doc);
   }, [doc]);
 
-  const commitDoc = (updater, pushUndo = true) => {
+  useEffect(() => {
+    if (activeFilmSheetIdx >= filmCutSheets.length && filmCutSheets.length > 0) {
+      setActiveFilmSheetIdx(0);
+    }
+  }, [filmCutSheets.length, activeFilmSheetIdx]);
+
+  useEffect(() => {
+    if (!processAutoPlaying || viewMode !== 'process' || processStep !== 3) return undefined;
+    const total = Math.max(1, leadOrder.length);
+    const id = setInterval(() => {
+      setProcessLeadProgress((prev) => {
+        if (prev >= total) {
+          setProcessAutoPlaying(false);
+          return total;
+        }
+        return prev + 1;
+      });
+    }, 520);
+    return () => clearInterval(id);
+  }, [processAutoPlaying, viewMode, processStep, leadOrder.length]);
+
+  const commitDoc = useCallback((updater, pushUndo = true) => {
     setDoc((prev) => {
       if (pushUndo) {
-        setUndoStack((u) => [prev, ...u.slice(0, 29)]);
+        setUndoStack((u) => [prev, ...u.slice(0, 39)]);
         setRedoStack([]);
       }
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      // 셀 번호 1..N 자동 재정렬
       const renumbered = (next.cells || []).map((c, idx) => ({ ...c, num: idx + 1 }));
       return { ...next, cells: renumbered };
     });
-  };
+  }, []);
 
-  const handleUndo = () => {
+  const handleUndo = useCallback(() => {
     if (!undoStack.length) return;
     const [prev, ...rest] = undoStack;
-    setRedoStack((r) => [doc, ...r.slice(0, 29)]);
+    setRedoStack((r) => [doc, ...r.slice(0, 39)]);
     setUndoStack(rest);
     setDoc(prev);
-    setSelectedCellId(null);
-  };
+    setSelectedCellIds([]);
+  }, [undoStack, doc]);
 
-  const handleRedo = () => {
+  const handleRedo = useCallback(() => {
     if (!redoStack.length) return;
     const [next, ...rest] = redoStack;
-    setUndoStack((u) => [doc, ...u.slice(0, 29)]);
+    setUndoStack((u) => [doc, ...u.slice(0, 39)]);
     setRedoStack(rest);
     setDoc(next);
-    setSelectedCellId(null);
-  };
+    setSelectedCellIds([]);
+  }, [redoStack, doc]);
+
+  const handleDeleteSelected = useCallback(() => {
+    if (!selectedCellIds.length) return;
+    const delSet = new Set(selectedCellIds);
+    commitDoc((prev) => ({
+      ...prev,
+      cells: (prev.cells || []).filter((c) => !delSet.has(c.id) || c.locked)
+    }));
+    setSelectedCellIds([]);
+    notify('선택한 유리 셀을 삭제했습니다.');
+  }, [selectedCellIds, commitDoc, notify]);
+
+  const handleDuplicateSelected = useCallback(() => {
+    if (!selectedCellIds.length) return;
+    const selSet = new Set(selectedCellIds);
+    const clones = (doc.cells || [])
+      .filter((c) => selSet.has(c.id))
+      .map((c) => ({
+        ...c,
+        id: uid('cell'),
+        name: `${c.name} 복제`,
+        points: transformPoly(c.points, { dx: 8, dy: 8 })
+      }));
+    if (!clones.length) return;
+    commitDoc((prev) => ({ ...prev, cells: [...prev.cells, ...clones] }));
+    setSelectedCellIds(clones.map((c) => c.id));
+    notify(`${clones.length}개 셀 복제 완료`);
+  }, [selectedCellIds, doc.cells, commitDoc, notify]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'd') {
+        e.preventDefault();
+        handleDuplicateSelected();
+        return;
+      }
+      if (key === 'delete' || key === 'backspace') {
+        if (bezierNodes.length > 0) {
+          e.preventDefault();
+          setBezierNodes((prev) => prev.slice(0, -1));
+        } else if (selectedCellIds.length > 0) {
+          e.preventDefault();
+          handleDeleteSelected();
+        }
+        return;
+      }
+      if (key === 'escape') {
+        setBezierNodes([]);
+        setBezierCursor(null);
+        setSplitLineDraft(null);
+        setFreehandDraft(null);
+        setSelectedCellIds([]);
+        return;
+      }
+      if (key === 'v') setCadTool('select');
+      else if (key === 'a') setCadTool('node');
+      else if (key === 'p') setCadTool('bezier');
+      else if (key === 'k') setCadTool('split');
+      else if (key === 'b') setCadTool('freehand');
+      else if (key === 'g') setCadTool('fill');
+      else if (key === 'i') setCadTool('eyedropper');
+      else if (key === 'm') setMirrorBackside((v) => !v);
+      else if (key === 'l') setLightboxOn((v) => !v);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndo, handleRedo, handleDuplicateSelected, handleDeleteSelected, bezierNodes.length, selectedCellIds.length]);
 
   const handleSwitchForm = (formId) => {
     const preset = GLASS_FORM_PRESETS.find((f) => f.id === formId);
@@ -251,82 +441,189 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       botW: preset.botW || prev.botW || 102,
       acrylicMarginMm: preset.id === 'diecut' ? (prev.acrylicMarginMm || 3.5) : 0
     }));
-    notify(`아크릴 판재 → ${preset.label} (${preset.w}×${preset.h}mm)`);
+    notify(`판재 규격 → ${preset.label} (${preset.w}×${preset.h}mm)`);
   };
 
   const handleLoadMasterDesign = (design) => {
     commitDoc(design.buildDoc());
-    setSelectedCellId(null);
+    setSelectedCellIds([]);
+    setMirrorBackside(false);
     setCadTool('fill');
-    notify(`[${design.label}] 프로 글라스아트 도안 로드 완료`);
+    notify(`[${design.label}] 정밀 마스터 도안 로드 완료`);
   };
 
   const handleNewBlank = () => {
     commitDoc(createBlankGlassDocV30('blank_a4'));
-    setSelectedCellId(null);
+    setSelectedCellIds([]);
     setTraceImg(null);
-    setCadTool('pen');
-    notify('새 A4 백지(210×297mm) 준비 완료');
+    setBezierNodes([]);
+    setMirrorBackside(false);
+    setCadTool('bezier');
+    notify('새 A4 백지(210×297mm)가 준비되었습니다.');
   };
 
   const handleAddShape = (kind, label) => {
     const cx = doc.boardW / 2;
     const cy = doc.boardH / 2;
-    const r = Math.min(doc.boardW, doc.boardH) * 0.19;
-    const pts = makeGlassShapePoly(kind, cx, cy, r);
-    const cell = {
+    const r = Math.min(doc.boardW, doc.boardH) * 0.17;
+    const basePts = makeGlassShapePoly(kind, cx, cy, r);
+    const symPolys = expandWithSymmetry(basePts, mirrorDrawMode, doc.boardW, doc.boardH);
+    const created = symPolys.map((pts, i) => ({
       id: uid('cell'),
-      num: (doc.cells || []).length + 1,
-      name: `${label} 유리 셀`,
+      num: (doc.cells || []).length + i + 1,
+      name: i === 0 ? `${label} 셀` : `${label} 대칭 ${i}`,
       filmId: activeFilmId,
       points: pts,
-      isMirror: false
-    };
-    commitDoc((prev) => ({ ...prev, cells: [...(prev.cells || []), cell] }));
-    setSelectedCellId(cell.id);
+      isMirror: false,
+      locked: false,
+      hidden: false
+    }));
+    commitDoc((prev) => ({ ...prev, cells: [...(prev.cells || []), ...created] }));
+    setSelectedCellIds(created.map((c) => c.id));
     setCadTool('select');
-    notify(`[${label}] 셀 추가됨 — 납선 면분할 툴로 선을 그어 자유롭게 쪼갤 수 있습니다`);
+    notify(`[${label}] ${created.length}개 셀 추가됨 — 납선 면분할(K)로 자유롭게 분할하세요.`);
   };
 
-  const handleMirrorDuplicateCell = () => {
+  const handleBooleanOp = (op) => {
+    if (selectedCellIds.length < 2) return notify('Shift+클릭으로 2개 이상의 유리 셀을 선택해 주세요.');
+    const resPolys = runGlassBooleanOp(doc.cells, selectedCellIds, op);
+    if (!resPolys || !resPolys.length) return notify('선택한 셀이 서로 겹치지 않아 연산할 수 없습니다.');
+    const selSet = new Set(selectedCellIds);
+    const first = doc.cells.find((c) => c.id === selectedCellIds[0]);
+    const labelMap = { union: '합치기', subtract: '빼기', intersect: '교차' };
+    const newCells = resPolys.map((pts, i) => ({
+      id: uid('bool'),
+      num: 1,
+      name: `${first?.name || '유리'} (${labelMap[op]}${resPolys.length > 1 ? ` ${i + 1}` : ''})`,
+      filmId: first?.filmId || activeFilmId,
+      points: pts,
+      isMirror: false,
+      locked: false,
+      hidden: false
+    }));
+    commitDoc((prev) => ({
+      ...prev,
+      cells: [...prev.cells.filter((c) => !selSet.has(c.id)), ...newCells]
+    }));
+    setSelectedCellIds(newCells.map((c) => c.id));
+    notify(`패스파인더 [${labelMap[op]}] 완료 (${newCells.length}개 셀 생성)`);
+  };
+
+  const handleOffsetSelected = (offsetMm) => {
     if (!selectedCell) return;
-    const mirrored = {
-      ...selectedCell,
-      id: uid('cell'),
-      name: `${selectedCell.name} (대칭)`,
-      points: selectedCell.points.map((p) => ({ x: Number((doc.boardW - p.x).toFixed(2)), y: p.y })).reverse()
+    const offPts = offsetGlassPolygon(selectedCell.points, offsetMm);
+    if (!offPts) return notify('오프셋을 적용할 수 없는 형태입니다.');
+    const newCell = {
+      id: uid('off'),
+      num: 1,
+      name: `${selectedCell.name} (${offsetMm > 0 ? `+${offsetMm}` : offsetMm}mm)`,
+      filmId: activeFilmId,
+      points: offPts,
+      isMirror: false,
+      locked: false,
+      hidden: false
     };
-    commitDoc((prev) => ({ ...prev, cells: [...prev.cells, mirrored] }));
-    setSelectedCellId(mirrored.id);
-    notify('좌우 대칭 유리 셀 복제 완료');
+    commitDoc((prev) => ({ ...prev, cells: [...prev.cells, newCell] }));
+    setSelectedCellIds([newCell.id]);
+    notify(`오프셋 ${offsetMm > 0 ? `+${offsetMm}` : offsetMm}mm 셀 생성됨`);
   };
 
-  // =====================================================================
-  // 2D CAD 캔버스 렌더링 (720×560 논리 + HiDPI + mm 눈금자)
-  // =====================================================================
-  const getCadTransform = () => {
-    const W = 720, H = 560;
-    const padL = 38, padT = 32, padR = 20, padB = 26;
-    const bw = Math.max(60, doc.boardW || 150);
-    const bh = Math.max(60, doc.boardH || 170);
+  const handleSmoothSelected = () => {
+    if (!selectedCell) return;
+    const smoothed = smoothPolygonChaikin(selectedCell.points, 1, true);
+    const simplified = rdpSimplify(smoothed, 0.7);
+    commitDoc((prev) => ({
+      ...prev,
+      cells: prev.cells.map((c) => (c.id === selectedCell.id ? { ...c, points: simplified } : c))
+    }));
+    notify(`곡선 스무딩 완료 (정점 ${simplified.length}개)`);
+  };
+
+  const handleAlignSelected = (alignMode) => {
+    if (!selectedCellIds.length) return;
+    commitDoc((prev) => ({
+      ...prev,
+      cells: alignGlassCells(prev.cells, selectedCellIds, alignMode, prev.boardW, prev.boardH)
+    }));
+  };
+
+  const handleRunAutoTrace = () => {
+    if (!traceImg) return notify('먼저 밑그림 또는 스케치 사진을 업로드해 주세요.');
+    const traced = autoTraceImageToGlassCells(traceImg, doc.boardW, doc.boardH, allFilms, {
+      threshold: autoTraceThreshold,
+      minCellAreaMm2: 40,
+      simplifyEps: 1.5
+    });
+    if (!traced.length) {
+      return notify('인식된 폐영역이 없습니다. 선화 감도 슬라이더를 조절한 뒤 다시 시도해 주세요.');
+    }
+    commitDoc((prev) => ({ ...prev, cells: [...(prev.cells || []), ...traced] }));
+    setSelectedCellIds(traced.map((c) => c.id));
+    notify(`자동 도안 인식 완료! ${traced.length}개의 편집 가능한 스테인드글라스 셀이 생성되었습니다.`);
+  };
+
+  const commitBezierPath = (closed = true) => {
+    if (bezierNodes.length < 2) {
+      setBezierNodes([]);
+      setBezierCursor(null);
+      return;
+    }
+    const sampled = sampleNodesToPoly(bezierNodes, closed, 10);
+    if (closed && sampled.length >= 3) {
+      const symPolys = expandWithSymmetry(sampled, mirrorDrawMode, doc.boardW, doc.boardH);
+      const created = symPolys.map((pts, i) => ({
+        id: uid('bez'),
+        num: 1,
+        name: i === 0 ? '베지어 유리 셀' : `베지어 대칭 ${i}`,
+        filmId: activeFilmId,
+        points: pts,
+        isMirror: false,
+        locked: false,
+        hidden: false
+      }));
+      commitDoc((prev) => ({ ...prev, cells: [...prev.cells, ...created] }));
+      setSelectedCellIds(created.map((c) => c.id));
+      notify(`정밀 베지어 유리 셀 ${created.length}개 생성됨`);
+    } else {
+      const symLines = expandWithSymmetry(sampled, mirrorDrawMode, doc.boardW, doc.boardH);
+      const created = symLines.map((pts) => ({ id: uid('ln'), points: pts }));
+      commitDoc((prev) => ({ ...prev, extraLines: [...(prev.extraLines || []), ...created] }));
+      notify('곡선 납선 추가됨');
+    }
+    setBezierNodes([]);
+    setBezierCursor(null);
+    setBezierDragIdx(-1);
+  };
+
+  const getCadTransform = useCallback(() => {
+    const W = 760;
+    const H = 580;
+    const padL = 38;
+    const padT = 32;
+    const padR = 20;
+    const padB = 26;
+    const bw = Math.max(60, doc.boardW || 210);
+    const bh = Math.max(60, doc.boardH || 297);
     const scale = Math.min((W - padL - padR) / bw, (H - padT - padB) / bh);
     const offX = padL + (W - padL - padR - bw * scale) / 2;
     const offY = padT + (H - padT - padB - bh * scale) / 2;
     return { W, H, bw, bh, scale, offX, offY };
-  };
+  }, [doc.boardW, doc.boardH]);
 
-  const clientToBoardMm = (e) => {
+  const clientToBoardMm = useCallback((e, allowSnap = false) => {
     const c = cadCanvasRef.current;
-    if (!c) return { x: 0, y: 0 };
+    if (!c) return { x: 0, y: 0, type: 'free', guideX: null, guideY: null };
     const rect = c.getBoundingClientRect();
-    const { W, H, scale, offX, offY } = getCadTransform();
+    const { W, H, bw, scale, offX, offY } = getCadTransform();
     const cx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * W;
     const cy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * H;
-    return {
-      x: Number(((cx - offX) / Math.max(0.01, scale)).toFixed(2)),
-      y: Number(((cy - offY) / Math.max(0.01, scale)).toFixed(2))
-    };
-  };
+    let rawX = (cx - offX) / Math.max(0.01, scale);
+    const rawY = (cy - offY) / Math.max(0.01, scale);
+    if (mirrorBackside) rawX = bw - rawX;
+    const raw = { x: Number(rawX.toFixed(2)), y: Number(rawY.toFixed(2)) };
+    if (!allowSnap) return { ...raw, type: 'free', guideX: null, guideY: null };
+    return snapBoardPoint(raw, doc, { snapGridMm, snapEnabled, excludeCellIds: dragRef.current ? selectedCellIds : [] });
+  }, [getCadTransform, mirrorBackside, doc, snapGridMm, snapEnabled, selectedCellIds]);
 
   useEffect(() => {
     if (viewMode !== 'cad' || !cadCanvasRef.current) return;
@@ -341,149 +638,304 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    // 작업대 배경
-    ctx.fillStyle = backlit ? '#0E121A' : (isDark ? '#15181C' : '#F2F0EC');
+    ctx.fillStyle = lightboxOn ? kelvinMeta.bgHex : (isDark ? '#14171C' : '#F1EFEA');
     ctx.fillRect(0, 0, W, H);
 
-    // 실측 아트보드 영역 + 10mm 모눈 격자
-    ctx.fillStyle = backlit ? '#131822' : (isDark ? '#1B1F24' : '#FFFFFF');
+    ctx.fillStyle = lightboxOn ? '#1D222C' : (isDark ? '#1B2027' : '#FFFFFF');
     ctx.fillRect(offX, offY, bw * scale, bh * scale);
 
-    ctx.strokeStyle = isDark || backlit ? 'rgba(255,255,255,0.06)' : 'rgba(15,118,110,0.08)';
-    ctx.lineWidth = 0.8;
+    if (lightboxOn) {
+      const lbg = ctx.createRadialGradient(
+        offX + (bw * scale) / 2,
+        offY + (bh * scale) / 2,
+        16,
+        offX + (bw * scale) / 2,
+        offY + (bh * scale) / 2,
+        Math.max(bw, bh) * scale * 0.65
+      );
+      lbg.addColorStop(0, `rgba(255,252,240,${0.26 * (lightboxPower / 100)})`);
+      lbg.addColorStop(1, 'rgba(15,23,42,0.05)');
+      ctx.fillStyle = lbg;
+      ctx.fillRect(offX, offY, bw * scale, bh * scale);
+    }
+
     for (let x = 0; x <= bw; x += 10) {
       const px = offX + x * scale;
+      ctx.strokeStyle = x % 50 === 0
+        ? (isDark || lightboxOn ? 'rgba(255,255,255,0.12)' : 'rgba(15,118,110,0.16)')
+        : (isDark || lightboxOn ? 'rgba(255,255,255,0.04)' : 'rgba(15,118,110,0.06)');
+      ctx.lineWidth = x % 50 === 0 ? 1 : 0.7;
       ctx.beginPath(); ctx.moveTo(px, offY); ctx.lineTo(px, offY + bh * scale); ctx.stroke();
     }
     for (let y = 0; y <= bh; y += 10) {
       const py = offY + y * scale;
+      ctx.strokeStyle = y % 50 === 0
+        ? (isDark || lightboxOn ? 'rgba(255,255,255,0.12)' : 'rgba(15,118,110,0.16)')
+        : (isDark || lightboxOn ? 'rgba(255,255,255,0.04)' : 'rgba(15,118,110,0.06)');
+      ctx.lineWidth = y % 50 === 0 ? 1 : 0.7;
       ctx.beginPath(); ctx.moveTo(offX, py); ctx.lineTo(offX + bw * scale, py); ctx.stroke();
     }
 
-    // 상단/좌측 mm 눈금자
-    ctx.fillStyle = isDark || backlit ? '#94A3B8' : '#64748B';
-    ctx.font = '600 9px monospace';
-    ctx.textAlign = 'center';
-    for (let x = 0; x <= bw; x += 20) {
-      ctx.fillText(String(x), offX + x * scale, offY - 8);
-    }
-    ctx.textAlign = 'right';
-    for (let y = 0; y <= bh; y += 20) {
-      ctx.fillText(String(y), offX - 6, offY + y * scale + 3);
-    }
-    ctx.textAlign = 'left';
-
-    // 밑그림 트레이싱 이미지
-    if (traceImg) {
+    if (mirrorDrawMode !== 'none') {
       ctx.save();
-      ctx.globalAlpha = traceOpacity;
-      const r = Math.min((bw * scale) / traceImg.width, (bh * scale) / traceImg.height);
-      const tw = traceImg.width * r, th = traceImg.height * r;
-      ctx.drawImage(traceImg, offX + (bw * scale - tw) / 2, offY + (bh * scale - th) / 2, tw, th);
-      ctx.restore();
-    }
-
-    // 글라스아트 본체 (실제 PBR 필름 + 입체 메탈릭 납선 + 아크릴 누끼 커팅선 + 셀 번호)
-    renderGlassArtworkToCanvas(ctx, doc, filmsMap, {
-      offX,
-      offY,
-      scale,
-      backlit,
-      lightAngleDeg: lightAzimuth,
-      showNumbers,
-      showAcrylicCut,
-      showOrderSteps,
-      selectedCellId,
-      acrylicOutline,
-      renderAcrylicBody: true
-    });
-
-    // 납선 면분할 드래프트 라인
-    if (splitLineDraft) {
-      ctx.save();
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(offX + splitLineDraft.a.x * scale, offY + splitLineDraft.a.y * scale);
-      ctx.lineTo(offX + splitLineDraft.b.x * scale, offY + splitLineDraft.b.y * scale);
-      ctx.stroke();
+      ctx.strokeStyle = 'rgba(15,118,110,0.58)';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([5, 4]);
+      if (mirrorDrawMode === 'vertical' || mirrorDrawMode === 'quad') {
+        const mx = offX + (bw / 2) * scale;
+        ctx.beginPath(); ctx.moveTo(mx, offY); ctx.lineTo(mx, offY + bh * scale); ctx.stroke();
+      }
+      if (mirrorDrawMode === 'horizontal' || mirrorDrawMode === 'quad') {
+        const my = offY + (bh / 2) * scale;
+        ctx.beginPath(); ctx.moveTo(offX, my); ctx.lineTo(offX + bw * scale, my); ctx.stroke();
+      }
       ctx.setLineDash([]);
       ctx.restore();
     }
 
-    // 스마트펜 드래프트
-    if (penDraft && penDraft.length >= 2) {
+    ctx.fillStyle = isDark || lightboxOn ? '#94A3B8' : '#64748B';
+    ctx.font = '600 9px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    for (let x = 0; x <= bw; x += 20) ctx.fillText(String(x), offX + x * scale, offY - 8);
+    ctx.textAlign = 'right';
+    for (let y = 0; y <= bh; y += 20) ctx.fillText(String(y), offX - 6, offY + y * scale + 3);
+    ctx.textAlign = 'left';
+
+    if (traceImg) {
+      ctx.save();
+      ctx.globalAlpha = traceOpacity;
+      const r = Math.min((bw * scale) / traceImg.width, (bh * scale) / traceImg.height);
+      const tw = traceImg.width * r;
+      const th = traceImg.height * r;
+      if (mirrorBackside) {
+        ctx.translate(offX + bw * scale, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(traceImg, (bw * scale - tw) / 2, offY + (bh * scale - th) / 2, tw, th);
+      } else {
+        ctx.drawImage(traceImg, offX + (bw * scale - tw) / 2, offY + (bh * scale - th) / 2, tw, th);
+      }
+      ctx.restore();
+    }
+
+    renderGlassArtworkToCanvas(ctx, doc, filmsMap, {
+      offX,
+      offY,
+      scale,
+      lightboxOn,
+      kelvinTint: kelvinMeta.tint,
+      lightboxPower: lightboxPower / 100,
+      mirrorBackside,
+      showNumbers,
+      showAcrylicCut,
+      showQcOverlay,
+      qcData: qc,
+      selectedCellIds,
+      acrylicOutline,
+      renderAcrylicBody: true
+    });
+
+    const toScreenX = (mx) => offX + (mirrorBackside ? bw - mx : mx) * scale;
+    const toScreenY = (my) => offY + my * scale;
+
+    if (snapGuide) {
+      ctx.save();
+      ctx.strokeStyle = '#10B981';
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([4, 3]);
+      if (snapGuide.guideX !== null) {
+        const sx = toScreenX(snapGuide.guideX);
+        ctx.beginPath(); ctx.moveTo(sx, offY); ctx.lineTo(sx, offY + bh * scale); ctx.stroke();
+      }
+      if (snapGuide.guideY !== null) {
+        const sy = toScreenY(snapGuide.guideY);
+        ctx.beginPath(); ctx.moveTo(offX, sy); ctx.lineTo(offX + bw * scale, sy); ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      if (snapGuide.type === 'vertex' || snapGuide.type === 'midpoint') {
+        ctx.strokeStyle = '#10B981';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(toScreenX(snapGuide.x), toScreenY(snapGuide.y), 5.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (cadTool === 'bezier' && bezierNodes.length > 0) {
+      const previewNodes = bezierCursor && bezierDragIdx < 0 ? [...bezierNodes, bezierCursor] : bezierNodes;
+      const sampled = sampleNodesToPoly(previewNodes, false, 10);
+      ctx.save();
+      ctx.strokeStyle = '#0F766E';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      sampled.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(toScreenX(p.x), toScreenY(p.y));
+        else ctx.lineTo(toScreenX(p.x), toScreenY(p.y));
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      bezierNodes.forEach((nd, idx) => {
+        if (nd.hx1 !== undefined && nd.hx2 !== undefined) {
+          ctx.strokeStyle = '#0EA5E9';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(toScreenX(nd.hx1), toScreenY(nd.hy1));
+          ctx.lineTo(toScreenX(nd.hx2), toScreenY(nd.hy2));
+          ctx.stroke();
+          ctx.fillStyle = '#0EA5E9';
+          ctx.beginPath(); ctx.arc(toScreenX(nd.hx1), toScreenY(nd.hy1), 3, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(toScreenX(nd.hx2), toScreenY(nd.hy2), 3, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = idx === 0 ? '#F59E0B' : '#FFFFFF';
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(toScreenX(nd.x) - 3.5, toScreenY(nd.y) - 3.5, 7, 7);
+        ctx.strokeRect(toScreenX(nd.x) - 3.5, toScreenY(nd.y) - 3.5, 7, 7);
+      });
+      ctx.restore();
+    }
+
+    if (splitLineDraft) {
+      const ax = toScreenX(splitLineDraft.a.x);
+      const ay = toScreenY(splitLineDraft.a.y);
+      const bx = toScreenX(splitLineDraft.b.x);
+      const by = toScreenY(splitLineDraft.b.y);
+      const lenMm = Math.hypot(splitLineDraft.b.x - splitLineDraft.a.x, splitLineDraft.b.y - splitLineDraft.a.y);
+      ctx.save();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath(); ctx.roundRect(bx + 8, by - 18, 62, 18, 4); ctx.fill();
+      ctx.fillStyle = '#FDE68A';
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.fillText(`${lenMm.toFixed(1)}mm`, bx + 14, by - 6);
+      ctx.restore();
+    }
+
+    if (freehandDraft && freehandDraft.length >= 2) {
       ctx.save();
       ctx.strokeStyle = '#0F766E';
       ctx.lineWidth = Math.max(2, (doc.leadMm || 3) * scale * 0.65);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      penDraft.forEach((pt, i) => {
-        const px = offX + pt.x * scale;
-        const py = offY + pt.y * scale;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+      freehandDraft.forEach((pt, i) => {
+        if (i === 0) ctx.moveTo(toScreenX(pt.x), toScreenY(pt.y));
+        else ctx.lineTo(toScreenX(pt.x), toScreenY(pt.y));
       });
       ctx.stroke();
       ctx.restore();
     }
 
-    ctx.restore();
-  }, [viewMode, doc, filmsMap, backlit, isDark, lightAzimuth, showNumbers, showAcrylicCut, showOrderSteps, selectedCellId, acrylicOutline, splitLineDraft, penDraft, traceImg, traceOpacity]);
-
-  // 실사 룩북 / 전개도 / DIY 키트 캔버스 실시간 동기화
-  useEffect(() => {
-    if (viewMode === 'showcase' && showcaseMode !== '3d' && lookbookCanvasRef.current) {
-      renderGlassPhotorealLookbook(lookbookCanvasRef.current, doc, filmsMap, {
-        scene: showcaseMode,
-        lightAzimuth,
-        lightElevation,
-        ratio: promoRatio,
-        brandTag: commercial.license?.brandTag || '@blossom_topper_'
-      });
-      applyCommercialWatermarkToCanvas(lookbookCanvasRef.current.getContext('2d'), lookbookCanvasRef.current.width, lookbookCanvasRef.current.height, commercial);
+    if (marqueeBox) {
+      const x1 = toScreenX(marqueeBox.a.x);
+      const y1 = toScreenY(marqueeBox.a.y);
+      const x2 = toScreenX(marqueeBox.b.x);
+      const y2 = toScreenY(marqueeBox.b.y);
+      ctx.save();
+      ctx.fillStyle = 'rgba(14,165,233,0.12)';
+      ctx.strokeStyle = '#0EA5E9';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.fillRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+      ctx.setLineDash([]);
+      ctx.restore();
     }
-  }, [viewMode, showcaseMode, doc, filmsMap, lightAzimuth, lightElevation, promoRatio, commercial]);
+
+    if (mirrorBackside) {
+      ctx.fillStyle = 'rgba(15,118,110,0.92)';
+      ctx.beginPath(); ctx.roundRect(W - 194, 8, 182, 22, 6); ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 10.5px Pretendard, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('뒷면 필름 부착 모드 (좌우반전)', W - 103, 22.5);
+    }
+
+    ctx.restore();
+  }, [
+    viewMode, doc, filmsMap, getCadTransform, lightboxOn, kelvinMeta, lightboxPower, isDark,
+    mirrorBackside, mirrorDrawMode, showNumbers, showAcrylicCut, showQcOverlay, qc,
+    selectedCellIds, acrylicOutline, traceImg, traceOpacity, snapGuide, cadTool,
+    bezierNodes, bezierCursor, bezierDragIdx, splitLineDraft, freehandDraft, marqueeBox
+  ]);
 
   useEffect(() => {
-    if (viewMode === 'net' && netCanvasRef.current) {
+    if (viewMode !== 'process' || !processCanvasRef.current) return;
+    const c = processCanvasRef.current;
+    const W = 760;
+    const H = 560;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    if (c.width !== W * dpr || c.height !== H * dpr) {
+      c.width = W * dpr;
+      c.height = H * dpr;
+    }
+    const ctx = c.getContext('2d');
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const isBack = processStep === 1 || processStep === 2;
+    const isLight = processStep === 5;
+    ctx.fillStyle = isLight ? '#10141C' : (isDark ? '#14171C' : '#F2F0EC');
+    ctx.fillRect(0, 0, W, H);
+
+    const bw = Math.max(60, doc.boardW || 210);
+    const bh = Math.max(60, doc.boardH || 297);
+    const sc = Math.min((W - 80) / bw, (H - 80) / bh);
+    const offX = (W - bw * sc) / 2;
+    const offY = (H - bh * sc) / 2;
+
+    renderGlassArtworkToCanvas(ctx, doc, filmsMap, {
+      offX,
+      offY,
+      scale: sc,
+      mirrorBackside: isBack,
+      lineArtOnly: processStep === 1,
+      lightboxOn: isLight,
+      kelvinTint: kelvinMeta.tint,
+      lightboxPower: 0.92,
+      showNumbers: processStep <= 3,
+      showAcrylicCut: processStep === 1 || processStep === 4,
+      showQcOverlay: processStep === 4 || processStep === 5,
+      qcData: qc,
+      highlightFilmId: processStep === 2 ? (processHighlightFilmId || null) : null,
+      activeLeadLimit: processStep === 3 ? processLeadProgress : null,
+      acrylicOutline,
+      renderAcrylicBody: true
+    });
+    ctx.restore();
+  }, [viewMode, processStep, processHighlightFilmId, processLeadProgress, doc, filmsMap, isDark, kelvinMeta, qc, acrylicOutline]);
+
+  useEffect(() => {
+    if (viewMode !== 'cutmat') return;
+    if (cutMatSubView === 'silhouette' && matCanvasRef.current && filmCutSheets[activeFilmSheetIdx]) {
+      renderSilhouetteFilmCutMatCanvas(matCanvasRef.current, filmCutSheets[activeFilmSheetIdx], {
+        isDark,
+        showRegMarks: matRegMarks
+      });
+    } else if (cutMatSubView === 'acrylic' && netCanvasRef.current) {
       renderGlassEngineeringNetCanvas(netCanvasRef.current, doc, filmsMap, { isDark });
     }
-  }, [viewMode, doc, filmsMap, isDark]);
+  }, [viewMode, cutMatSubView, filmCutSheets, activeFilmSheetIdx, matRegMarks, doc, filmsMap, isDark]);
 
   useEffect(() => {
-    if (viewMode === 'kit' && kitCanvasRef.current) {
-      renderGlassDiyKitA4Canvas(kitCanvasRef.current, doc, filmsMap, bom, commercial.license?.brandTag || '@blossom_topper_');
-      applyCommercialWatermarkToCanvas(kitCanvasRef.current.getContext('2d'), kitCanvasRef.current.width, kitCanvasRef.current.height, commercial);
-    }
-  }, [viewMode, doc, filmsMap, bom, commercial]);
+    if (viewMode !== 'kit' || !kitCanvasRef.current) return;
+    renderGlassDiyKitA4Canvas(kitCanvasRef.current, doc, filmsMap, bom, brandTag, {
+      mirrorBackside: kitSideMode === 'back',
+      lineArtOnly: kitSideMode === 'lineart',
+      showQcOverlay: kitSideMode === 'front'
+    });
+  }, [viewMode, doc, filmsMap, bom, brandTag, kitSideMode]);
 
-  // WebGL 3D 실물 연동
-  const { status: threeStatus } = useThreeViewport({
-    containerRef: threeHostRef,
-    active: viewMode === 'showcase' && showcaseMode === '3d',
-    isDark: backlit ? true : isDark,
-    bgHex: backlit ? '#0B0E14' : (isDark ? '#14171B' : '#EFECE6'),
-    autoRotate: autoRotate3D,
-    initialYaw: 0.35,
-    initialPitch: 0.28,
-    initialDist: 4.8,
-    onSceneBuild: (THREE, root, bundle) => {
-      buildGlassReal3DScene(THREE, root, bundle, doc, filmsMap, {
-        backlit,
-        lightColor: lightMeta.glow
-      });
-    },
-    deps: [doc, filmsMap, backlit, lightMeta]
-  });
-
-  // =====================================================================
-  // 2D CAD 포인터 이벤트 (면분할 / 스마트펜 / 시트지 채우기 / 정점 드래그 / 타공)
-  // =====================================================================
   const handleCadDown = (e) => {
-    const pt = clientToBoardMm(e);
+    const snapped = clientToBoardMm(e, true);
+    const raw = clientToBoardMm(e, false);
+    const pt = { x: snapped.x, y: snapped.y };
+    setSnapGuide(snapped.type !== 'free' ? snapped : null);
 
     if (cadTool === 'hole') {
       const nh = { id: uid('h'), x: pt.x, y: pt.y, diaMm: 3.5 };
@@ -492,15 +944,28 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       return;
     }
 
+    if (cadTool === 'eyedropper') {
+      for (let i = (doc.cells || []).length - 1; i >= 0; i--) {
+        const c = doc.cells[i];
+        if (!c.hidden && pointInPoly(raw, c.points)) {
+          setActiveFilmId(c.filmId);
+          setCadTool('fill');
+          notify(`스포이드 복사: ${filmsMap[c.filmId]?.name || c.filmId}`);
+          return;
+        }
+      }
+      return;
+    }
+
     if (cadTool === 'fill') {
       for (let i = (doc.cells || []).length - 1; i >= 0; i--) {
         const c = doc.cells[i];
-        if (pointInPoly(pt, c.points)) {
+        if (!c.hidden && !c.locked && pointInPoly(raw, c.points)) {
           commitDoc((prev) => ({
             ...prev,
             cells: prev.cells.map((x) => (x.id === c.id ? { ...x, filmId: activeFilmId, isMirror: false } : x))
           }));
-          setSelectedCellId(c.id);
+          setSelectedCellIds([c.id]);
           return;
         }
       }
@@ -512,66 +977,171 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       return;
     }
 
-    if (cadTool === 'pen') {
+    if (cadTool === 'freehand') {
       stabRef.current = new OneEuroStabilizer(stabilizerPct);
-      const p0 = stabRef.current.filter(pt.x, pt.y, Date.now());
-      setPenDraft([p0]);
+      const p0 = stabRef.current.filter(raw.x, raw.y, Date.now());
+      setFreehandDraft([p0]);
       return;
     }
 
-    // select 모드: 선택된 셀의 꼭짓점(정점) 핸들 우선 히트 -> 셀 이동
-    if (selectedCell) {
-      const vIdx = selectedCell.points.findIndex((vp) => Math.hypot(vp.x - pt.x, vp.y - pt.y) < 5.5);
+    if (cadTool === 'bezier') {
+      if (bezierNodes.length >= 3 && Math.hypot(pt.x - bezierNodes[0].x, pt.y - bezierNodes[0].y) < 5.5) {
+        commitBezierPath(true);
+        return;
+      }
+      const nextIdx = bezierNodes.length;
+      setBezierNodes((prev) => [...prev, { x: pt.x, y: pt.y }]);
+      setBezierDragIdx(nextIdx);
+      return;
+    }
+
+    if (cadTool === 'node' && selectedCell && !selectedCell.locked) {
+      const vIdx = selectedCell.points.findIndex((vp) => Math.hypot(vp.x - raw.x, vp.y - raw.y) < 5.5);
       if (vIdx >= 0) {
-        setUndoStack((u) => [doc, ...u.slice(0, 29)]);
+        if (e.altKey) {
+          const nextPts = deleteVertexFromPoly(selectedCell.points, vIdx);
+          commitDoc((prev) => ({
+            ...prev,
+            cells: prev.cells.map((c) => (c.id === selectedCell.id ? { ...c, points: nextPts } : c))
+          }));
+          notify('정점 삭제됨');
+          return;
+        }
+        setUndoStack((u) => [doc, ...u.slice(0, 39)]);
+        dragRef.current = { kind: 'vertex', cellId: selectedCell.id, vIdx };
+        return;
+      }
+      let bestSeg = -1;
+      let bestProj = null;
+      let bestD = 4.2;
+      const pts = selectedCell.points;
+      for (let i = 0; i < pts.length; i++) {
+        const res = distToSegment(raw, pts[i], pts[(i + 1) % pts.length]);
+        if (res.dist < bestD && res.t > 0.08 && res.t < 0.92) {
+          bestD = res.dist;
+          bestSeg = i;
+          bestProj = res.proj;
+        }
+      }
+      if (bestSeg >= 0 && bestProj) {
+        const nextPts = insertVertexOnPoly(pts, bestSeg, bestProj);
+        commitDoc((prev) => ({
+          ...prev,
+          cells: prev.cells.map((c) => (c.id === selectedCell.id ? { ...c, points: nextPts } : c))
+        }));
+        notify('변 위에 새 정점이 추가되었습니다.');
+        return;
+      }
+    }
+
+    if (selectedCell && selectedCellIds.length === 1 && !selectedCell.locked) {
+      const vIdx = selectedCell.points.findIndex((vp) => Math.hypot(vp.x - raw.x, vp.y - raw.y) < 5.0);
+      if (vIdx >= 0) {
+        setUndoStack((u) => [doc, ...u.slice(0, 39)]);
         dragRef.current = { kind: 'vertex', cellId: selectedCell.id, vIdx };
         return;
       }
     }
+
     for (let i = (doc.cells || []).length - 1; i >= 0; i--) {
       const c = doc.cells[i];
-      if (pointInPoly(pt, c.points)) {
-        setSelectedCellId(c.id);
-        setUndoStack((u) => [doc, ...u.slice(0, 29)]);
-        dragRef.current = { kind: 'move', cellId: c.id, sx: pt.x, sy: pt.y, origPts: c.points.map((p) => ({ ...p })) };
+      if (!c.hidden && pointInPoly(raw, c.points)) {
+        let nextSel = selectedCellIds;
+        if (e.shiftKey) {
+          nextSel = selectedCellIds.includes(c.id)
+            ? selectedCellIds.filter((id) => id !== c.id)
+            : [...selectedCellIds, c.id];
+        } else if (!selectedCellIds.includes(c.id)) {
+          nextSel = [c.id];
+        }
+        setSelectedCellIds(nextSel);
+        if (!c.locked) {
+          setUndoStack((u) => [doc, ...u.slice(0, 39)]);
+          const origMap = {};
+          (doc.cells || []).forEach((x) => {
+            if (nextSel.includes(x.id) && !x.locked) origMap[x.id] = x.points.map((p) => ({ ...p }));
+          });
+          dragRef.current = { kind: 'move_multi', sx: raw.x, sy: raw.y, origMap };
+        }
         return;
       }
     }
-    setSelectedCellId(null);
+
+    setSelectedCellIds([]);
+    setMarqueeBox({ a: raw, b: raw });
   };
 
   const handleCadMove = (e) => {
-    const pt = clientToBoardMm(e);
-    if (splitLineDraft) {
-      setSplitLineDraft((prev) => (prev ? { ...prev, b: pt } : null));
+    const raw = clientToBoardMm(e, false);
+    const snapped = clientToBoardMm(e, true);
+    setCursorMm({ x: snapped.x, y: snapped.y });
+
+    if (cadTool === 'bezier') {
+      if (bezierDragIdx >= 0) {
+        setBezierNodes((prev) =>
+          prev.map((nd, idx) => {
+            if (idx !== bezierDragIdx) return nd;
+            const dx = snapped.x - nd.x;
+            const dy = snapped.y - nd.y;
+            if (Math.hypot(dx, dy) < 1.2) return nd;
+            return {
+              ...nd,
+              hx2: Number((nd.x + dx).toFixed(2)),
+              hy2: Number((nd.y + dy).toFixed(2)),
+              hx1: Number((nd.x - dx).toFixed(2)),
+              hy1: Number((nd.y - dy).toFixed(2))
+            };
+          })
+        );
+      } else if (bezierNodes.length > 0) {
+        setBezierCursor({ x: snapped.x, y: snapped.y });
+      }
+      setSnapGuide(snapped.type !== 'free' ? snapped : null);
       return;
     }
-    if (penDraft) {
-      const last = penDraft[penDraft.length - 1];
-      const f = stabRef.current ? stabRef.current.filter(pt.x, pt.y, Date.now()) : pt;
+
+    if (splitLineDraft) {
+      setSplitLineDraft((prev) => (prev ? { ...prev, b: { x: snapped.x, y: snapped.y } } : null));
+      setSnapGuide(snapped.type !== 'free' ? snapped : null);
+      return;
+    }
+
+    if (freehandDraft) {
+      const last = freehandDraft[freehandDraft.length - 1];
+      const f = stabRef.current ? stabRef.current.filter(raw.x, raw.y, Date.now()) : raw;
       if (Math.hypot(f.x - last.x, f.y - last.y) >= 1.2) {
-        setPenDraft((prev) => (prev ? [...prev, f] : null));
+        setFreehandDraft((prev) => (prev ? [...prev, f] : null));
       }
       return;
     }
+
+    if (marqueeBox) {
+      setMarqueeBox((prev) => (prev ? { ...prev, b: raw } : null));
+      return;
+    }
+
     if (!dragRef.current) return;
     const d = dragRef.current;
     if (d.kind === 'vertex') {
+      setSnapGuide(snapped.type !== 'free' ? snapped : null);
       setDoc((prev) => ({
         ...prev,
         cells: prev.cells.map((c) =>
-          c.id !== d.cellId ? c : { ...c, points: c.points.map((vp, idx) => (idx === d.vIdx ? pt : vp)) }
+          c.id !== d.cellId
+            ? c
+            : { ...c, points: c.points.map((vp, idx) => (idx === d.vIdx ? { x: snapped.x, y: snapped.y } : vp)) }
         )
       }));
-    } else if (d.kind === 'move') {
-      const dx = pt.x - d.sx, dy = pt.y - d.sy;
+    } else if (d.kind === 'move_multi') {
+      const g = snapEnabled ? Math.max(0.5, Number(snapGridMm) || 1) : 0.1;
+      const dx = Math.round((raw.x - d.sx) / g) * g;
+      const dy = Math.round((raw.y - d.sy) / g) * g;
       setDoc((prev) => ({
         ...prev,
         cells: prev.cells.map((c) =>
-          c.id !== d.cellId ? c : {
-            ...c,
-            points: d.origPts.map((vp) => ({ x: Number((vp.x + dx).toFixed(2)), y: Number((vp.y + dy).toFixed(2)) }))
-          }
+          !d.origMap[c.id]
+            ? c
+            : { ...c, points: d.origMap[c.id].map((vp) => ({ x: Number((vp.x + dx).toFixed(2)), y: Number((vp.y + dy).toFixed(2)) })) }
         )
       }));
     }
@@ -579,154 +1149,241 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
 
   const handleCadUp = () => {
     dragRef.current = null;
+    setSnapGuide(null);
+    if (bezierDragIdx >= 0) {
+      setBezierDragIdx(-1);
+      return;
+    }
+
+    if (marqueeBox) {
+      const minX = Math.min(marqueeBox.a.x, marqueeBox.b.x);
+      const maxX = Math.max(marqueeBox.a.x, marqueeBox.b.x);
+      const minY = Math.min(marqueeBox.a.y, marqueeBox.b.y);
+      const maxY = Math.max(marqueeBox.a.y, marqueeBox.b.y);
+      if (maxX - minX > 3 || maxY - minY > 3) {
+        const picked = (doc.cells || [])
+          .filter((c) => {
+            if (c.hidden) return false;
+            const bb = polyBounds(c.points);
+            const cx = (bb.minX + bb.maxX) / 2;
+            const cy = (bb.minY + bb.maxY) / 2;
+            return cx >= minX && cx <= maxX && cy >= minY && cy <= maxY;
+          })
+          .map((c) => c.id);
+        setSelectedCellIds(picked);
+      }
+      setMarqueeBox(null);
+      return;
+    }
+
     if (splitLineDraft) {
       const { a, b } = splitLineDraft;
       setSplitLineDraft(null);
       if (Math.hypot(b.x - a.x, b.y - a.y) >= 4) {
-        let splitCount = 0;
-        const nextCells = [];
-        (doc.cells || []).forEach((cell) => {
-          const res = splitPolygonWithLine(cell.points, a, b);
-          if (res) {
-            splitCount++;
-            nextCells.push({ ...cell, id: uid('cell'), points: res[0] });
-            nextCells.push({ ...cell, id: uid('cell'), name: `${cell.name} 분할`, points: res[1] });
-          } else {
-            nextCells.push(cell);
-          }
+        const linesToApply = [{ a, b }];
+        if (mirrorDrawMode === 'vertical' || mirrorDrawMode === 'quad') {
+          linesToApply.push({ a: { x: doc.boardW - a.x, y: a.y }, b: { x: doc.boardW - b.x, y: b.y } });
+        }
+        let workingCells = [...(doc.cells || [])];
+        let totalSplits = 0;
+        linesToApply.forEach((seg) => {
+          const nextPass = [];
+          workingCells.forEach((cell) => {
+            if (cell.locked || cell.hidden) {
+              nextPass.push(cell);
+              return;
+            }
+            const res = splitPolygonWithLine(cell.points, seg.a, seg.b);
+            if (res) {
+              totalSplits += 1;
+              nextPass.push({ ...cell, id: uid('cell'), points: res[0] });
+              nextPass.push({ ...cell, id: uid('cell'), name: `${cell.name} 분할`, points: res[1] });
+            } else {
+              nextPass.push(cell);
+            }
+          });
+          workingCells = nextPass;
         });
-        if (splitCount > 0) {
-          commitDoc((prev) => ({ ...prev, cells: nextCells }));
-          notify(`납선 면분할 완료! (${splitCount}개 셀이 독립 유리 조각으로 분할됨)`);
+
+        if (totalSplits > 0) {
+          commitDoc((prev) => ({ ...prev, cells: workingCells }));
+          notify(`납선 면분할 완료! (${totalSplits}개 영역이 독립 유리 셀로 분할됨)`);
         } else {
-          // 기존 셀과 안 겹치면 장식 납선으로 추가
-          commitDoc((prev) => ({ ...prev, extraLines: [...(prev.extraLines || []), { id: uid('ln'), points: [a, b] }] }));
-          notify('장식 납선 1개 추가됨');
+          const extra = linesToApply.map((seg) => ({ id: uid('ln'), points: [seg.a, seg.b] }));
+          commitDoc((prev) => ({ ...prev, extraLines: [...(prev.extraLines || []), ...extra] }));
+          notify('장식 납선 추가됨');
         }
       }
       return;
     }
 
-    if (penDraft) {
-      const raw = penDraft;
-      setPenDraft(null);
+    if (freehandDraft) {
+      const raw = freehandDraft;
+      setFreehandDraft(null);
       if (raw.length >= 4) {
-        const eps = 0.8 + (stabilizerPct / 100) * 1.8;
+        const eps = 0.7 + (stabilizerPct / 100) * 1.6;
         const simp = rdpSimplify(raw, eps);
         const closed = Math.hypot(simp[0].x - simp[simp.length - 1].x, simp[0].y - simp[simp.length - 1].y) < 16;
         if (closed && simp.length >= 3) {
-          const newCell = {
+          const symPolys = expandWithSymmetry(simp, mirrorDrawMode, doc.boardW, doc.boardH);
+          const created = symPolys.map((pts, i) => ({
             id: uid('cell'),
-            num: (doc.cells || []).length + 1,
-            name: '직접 그린 유리 셀',
+            num: 1,
+            name: i === 0 ? '직접 그린 유리 셀' : `대칭 셀 ${i}`,
             filmId: activeFilmId,
-            points: simp,
-            isMirror: false
-          };
-          commitDoc((prev) => ({ ...prev, cells: [...prev.cells, newCell] }));
-          setSelectedCellId(newCell.id);
-          notify('닫힌 유리 셀 생성 완료 (아크릴 누끼 커팅선 자동 갱신)');
+            points: pts,
+            isMirror: false,
+            locked: false,
+            hidden: false
+          }));
+          commitDoc((prev) => ({ ...prev, cells: [...prev.cells, ...created] }));
+          setSelectedCellIds(created.map((c) => c.id));
+          notify(`유리 셀 ${created.length}개 생성됨 (아크릴 커팅선 자동 반영)`);
         } else {
-          commitDoc((prev) => ({ ...prev, extraLines: [...(prev.extraLines || []), { id: uid('ln'), points: simp }] }));
+          const symLines = expandWithSymmetry(simp, mirrorDrawMode, doc.boardW, doc.boardH);
+          const created = symLines.map((pts) => ({ id: uid('ln'), points: pts }));
+          commitDoc((prev) => ({ ...prev, extraLines: [...(prev.extraLines || []), ...created] }));
           notify('손떨림 보정 곡선 납선 추가됨');
         }
       }
     }
   };
 
-  // =====================================================================
-  // 출력 핸들러 (아크릴 발주 SVG / AutoCAD R12 DXF / 룩북 PNG / A4 1:1 인쇄)
-  // =====================================================================
-  const handleExportAcrylicSvg = () => {
-    if (!commercial.requireFeature('acrylic_vector', '아크릴 레이저 발주 1:1 SVG')) return;
-    const wm = buildSvgWatermarkGroup(doc.boardW, doc.boardH, commercial);
-    const svg = buildGlassMasterOrderSvg(doc, filmsMap, { watermarkXml: wm });
-    triggerFileDownload(svg, `${(doc.title || 'glassart').replace(/\s+/g, '_')}_AcrylicCut_1to1.svg`, 'image/svg+xml');
-    notify('아크릴 레이저 발주 1:1 SVG 저장 완료 (빨강=커팅선, 타공 포함)');
+  const safeSlug = (doc.title || 'glassart').replace(/\s+/g, '_');
+
+  const handleExportMasterSvg = () => {
+    const svg = buildGlassMasterOrderSvg(doc, filmsMap, { includeFilmCutOffset: true, showRegMarks: matRegMarks });
+    triggerFileDownload(svg, `${safeSlug}_Silhouette_Master_1to1.svg`, 'image/svg+xml');
+    notify('실루엣·아크릴 마스터 1:1 SVG 저장 완료 (필름 +1.5mm · 납선 · 아크릴 빨간컷선 포함)');
   };
 
-  const handleExportAcrylicDxf = () => {
-    if (!commercial.requireFeature('acrylic_vector', '아크릴 발주 AutoCAD R12 DXF')) return;
+  const handleExportMasterDxf = () => {
     const dxf = buildGlassMasterOrderDxf(doc);
-    triggerFileDownload(dxf, `${(doc.title || 'glassart').replace(/\s+/g, '_')}_AcrylicCut_R12.dxf`, 'application/dxf');
-    notify('아크릴/실루엣 1:1 R12 DXF 저장 완료');
+    triggerFileDownload(dxf, `${safeSlug}_Silhouette_Laser_R12.dxf`, 'application/dxf');
+    notify('실루엣·레이저 1:1 AutoCAD R12 DXF 저장 완료');
   };
 
-  const handleDownloadLookbookPng = () => {
-    const c = lookbookCanvasRef.current;
-    if (!c) return;
-    c.toBlob((blob) => {
-      if (blob) triggerFileDownload(blob, `${(doc.title || 'glassart').replace(/\s+/g, '_')}_Lookbook.png`, 'image/png');
-      notify('실사 룩북 고해상도 PNG 저장 완료');
-    }, 'image/png');
+  const handleExportActiveFilmMatSvg = () => {
+    const sheet = filmCutSheets[activeFilmSheetIdx];
+    if (!sheet) return notify('내보낼 시트지 셀이 없습니다.');
+    const svg = buildSingleFilmSheetSvg(sheet, { showRegMarks: matRegMarks });
+    triggerFileDownload(svg, `${safeSlug}_FilmCut_${sheet.film.code || sheet.film.name}.svg`, 'image/svg+xml');
+    notify(`[${sheet.film.name}] 실루엣 300×300mm 시트지 커팅 SVG 저장 완료`);
   };
 
-  const handlePrintKitA4 = () => {
-    if (viewMode !== 'kit') {
-      setViewMode('kit');
-      setTimeout(() => handlePrintKitA4(), 120);
-      return;
-    }
-    const c = kitCanvasRef.current;
-    if (!c) return;
-    const url = c.toDataURL('image/png');
-    const w = window.open('', '_blank', 'width=880,height=1120');
+  const handleExportActiveFilmMatDxf = () => {
+    const sheet = filmCutSheets[activeFilmSheetIdx];
+    if (!sheet) return notify('내보낼 시트지 셀이 없습니다.');
+    const dxf = buildSingleFilmSheetDxf(sheet);
+    triggerFileDownload(dxf, `${safeSlug}_FilmCut_${sheet.film.code || sheet.film.name}_R12.dxf`, 'application/dxf');
+    notify(`[${sheet.film.name}] 실루엣 시트지 커팅 R12 DXF 저장 완료`);
+  };
+
+  const handlePrintAllInOneWorkshopPdf = () => {
+    const frontC = document.createElement('canvas');
+    const backC = document.createElement('canvas');
+    renderGlassDiyKitA4Canvas(frontC, doc, filmsMap, bom, brandTag, { mirrorBackside: false, lineArtOnly: false, showQcOverlay: true });
+    renderGlassDiyKitA4Canvas(backC, doc, filmsMap, bom, brandTag, { mirrorBackside: true, lineArtOnly: false, showQcOverlay: false });
+
+    const html = buildGlassWorkshopPrintHtml({
+      doc,
+      bom,
+      qc,
+      frontPngUrl: frontC.toDataURL('image/png'),
+      backPngUrl: backC.toDataURL('image/png'),
+      brandTag
+    });
+    const w = window.open('', '_blank', 'width=940,height=1120');
     if (!w) return notify('팝업 차단을 해제해 주세요.');
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${doc.title} A4 키트</title>
-      <style>@page{size:A4 portrait;margin:0;}body{margin:0;display:flex;justify-content:center;}img{width:210mm;height:297mm;object-fit:contain;}</style>
-    </head><body>${buildPrintWatermarkHtml(commercial)}<img src="${url}"/><script>window.onload=()=>setTimeout(()=>window.print(),250);</script></body></html>`);
+    w.document.write(html);
     w.document.close();
   };
 
-  const ui = {
-    bg: isDark ? 'bg-[#121518] text-[#F2EFEA]' : 'bg-[#F6F5F1] text-[#1C2120]',
-    panel: isDark ? 'bg-[#1A1E22]' : 'bg-white',
-    sub: isDark ? 'bg-[#14181C]' : 'bg-[#FAF9F6]',
-    border: isDark ? 'border-white/10' : 'border-[#E2DED6]',
-    btn: isDark ? 'bg-white/[0.06] hover:bg-white/10 border-white/10 text-[#F2EFEA]' : 'bg-white hover:bg-[#F5F3EE] border-[#DFDAD0] text-[#1C2120]',
-    btnAct: 'bg-[#0F766E] text-white border-[#0F766E]',
-    muted: isDark ? 'text-stone-400' : 'text-stone-500'
+  const handleSaveProjectJson = () => {
+    const payload = JSON.stringify({ version: 'glass_pro_v40', exportedAt: new Date().toISOString(), doc, customFilms }, null, 2);
+    triggerFileDownload(payload, `${safeSlug}.glass.json`, 'application/json');
+    notify('도안 프로젝트(.glass.json) 파일로 백업했습니다.');
   };
 
-  // =====================================================================
-  // 헤더 & 서브바 (중복 버튼 싹 정리!)
-  // =====================================================================
+  const handleLoadProjectJson = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        if (parsed?.doc && Array.isArray(parsed.doc.cells)) {
+          commitDoc(parsed.doc);
+          if (Array.isArray(parsed.customFilms) && parsed.customFilms.length > 0) {
+            const merged = [...customFilms];
+            parsed.customFilms.forEach((cf) => {
+              if (!merged.some((x) => x.id === cf.id)) merged.push(cf);
+            });
+            setCustomFilms(merged);
+            safeStorage.save(GLASS_CUSTOM_FILMS_KEY, merged);
+          }
+          setSelectedCellIds([]);
+          notify(`프로젝트 [${parsed.doc.title || f.name}] 열기 완료`);
+        } else {
+          notify('올바른 글라스아트 프로젝트(.glass.json) 파일이 아닙니다.');
+        }
+      } catch (_) {
+        notify('파일을 읽을 수 없습니다.');
+      }
+    };
+    reader.readAsText(f);
+    e.target.value = '';
+  };
+
+  const ui = {
+    bg: isDark ? 'bg-[#101318] text-[#F2EFEA]' : 'bg-[#F5F4F0] text-[#1C2120]',
+    panel: isDark ? 'bg-[#181C22]' : 'bg-white',
+    sub: isDark ? 'bg-[#13171C]' : 'bg-[#FAF9F6]',
+    border: isDark ? 'border-white/10' : 'border-[#E2DED6]',
+    btn: isDark ? 'bg-white/[0.06] hover:bg-white/10 border-white/10 text-[#F2EFEA]' : 'bg-white hover:bg-[#F3F1EC] border-[#DFDAD0] text-[#1C2120]',
+    btnAct: 'bg-[#0F766E] text-white border-[#0F766E]',
+    muted: isDark ? 'text-slate-400' : 'text-stone-500'
+  };
+
   const headerContent = (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 w-full min-w-0">
       <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto no-sb">
-        <span className="px-2 py-0.5 rounded-md bg-[#0F766E] text-white font-mono text-[10px] font-black shrink-0">GLASS PRO</span>
+        <span className="px-2 py-0.5 rounded-md bg-[#0F766E] text-white font-mono text-[10px] font-black shrink-0">GLASS STUDIO</span>
         <input
           type="text"
           value={doc.title}
           onChange={(e) => setDoc((p) => ({ ...p, title: e.target.value }))}
-          className={`h-[28px] w-[112px] sm:w-[140px] px-2 rounded-lg border text-[11px] font-extrabold outline-none shrink-0 ${ui.sub} ${ui.border}`}
+          className={`h-[28px] w-[96px] xl:w-[132px] px-2 rounded-lg border text-[11px] font-extrabold outline-none shrink-0 ${ui.sub} ${ui.border}`}
         />
         <button type="button" onClick={handleNewBlank} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.btn}`}>
-          <FilePlus2 className="w-3.5 h-3.5 text-[#0F766E]" /> 새 백지
+          <FilePlus2 className="w-3.5 h-3.5 text-[#0F766E]" /> 새 도안
         </button>
-        <button type="button" onClick={handleUndo} disabled={!undoStack.length} className={`w-[28px] h-[28px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 ${ui.btn}`} title="실행 취소"><RotateCcw className="w-3.5 h-3.5" /></button>
-        <button type="button" onClick={handleRedo} disabled={!redoStack.length} className={`w-[28px] h-[28px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 ${ui.btn}`} title="다시 실행"><RotateCw className="w-3.5 h-3.5" /></button>
-        <button type="button" onClick={() => setBacklit((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${backlit ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`}>
-          <Sun className="w-3.5 h-3.5" /> 점등
+        <button type="button" onClick={handleUndo} disabled={!undoStack.length} className={`w-[28px] h-[28px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 ${ui.btn}`} title="실행 취소 (Ctrl+Z)">
+          <RotateCcw className="w-3.5 h-3.5" />
         </button>
-        <button type="button" onClick={handleExportAcrylicSvg} className={`h-[28px] px-2 rounded-lg text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.btnAct}`}>
-          <FileCode2 className="w-3.5 h-3.5" /> SVG<PlanLockPill featureKey="acrylic_vector" />
+        <button type="button" onClick={handleRedo} disabled={!redoStack.length} className={`w-[28px] h-[28px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-35 ${ui.btn}`} title="다시 실행 (Ctrl+Shift+Z)">
+          <RotateCw className="w-3.5 h-3.5" />
+        </button>
+        <button type="button" onClick={() => setMirrorBackside((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${mirrorBackside ? ui.btnAct : ui.btn}`} title="앞면(납선) ↔ 뒷면(필름 반전) 전환 (M)">
+          <FlipHorizontal2 className="w-3.5 h-3.5" /> {mirrorBackside ? '뒷면(필름)' : '앞면(납선)'}
+        </button>
+        <button type="button" onClick={() => setLightboxOn((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${lightboxOn ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`} title="광학 라이트테이블 투광 검수 (L)">
+          <Sun className="w-3.5 h-3.5" /> 라이트박스
         </button>
       </div>
 
-      {/* 4대 핵심 뷰 전환 */}
       <div className={`flex items-center p-0.5 rounded-lg border overflow-x-auto no-sb shrink-0 ${ui.sub} ${ui.border}`}>
         {[
-          { id: 'cad', label: '1. 2D 백지·CAD' },
-          { id: 'showcase', label: '2. 실사·3D' },
-          { id: 'net', label: `3. 전개도(${bom.panels})` },
-          { id: 'kit', label: '4. 키트 A4' }
+          { id: 'cad', label: '1. 도안설계' },
+          { id: 'process', label: '2. 공정시뮬' },
+          { id: 'cutmat', label: `3. 실루엣(${filmCutSheets.length})` },
+          { id: 'kit', label: '4. A4키트' }
         ].map((tb) => (
           <button
             key={tb.id}
             type="button"
             onClick={() => setViewMode(tb.id)}
-            className={`h-[26px] px-2 rounded-md text-[10.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${viewMode === tb.id ? ui.btnAct : ui.muted}`}
+            className={`h-[26px] px-2.5 rounded-md text-[10.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${viewMode === tb.id ? ui.btnAct : ui.muted}`}
           >
             {tb.label}
           </button>
@@ -750,7 +1407,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         {PAPER_SIZE_PRESETS.map((ps) => <option key={ps.id} value={ps.id}>{ps.label} ({ps.w}×{ps.h})</option>)}
         <option value="custom">사용자 ({doc.boardW}×{doc.boardH})</option>
       </select>
-      <span className={`font-bold shrink-0 ${ui.muted}`}>틀</span>
+      <span className={`font-bold shrink-0 ${ui.muted}`}>판재</span>
       {GLASS_FORM_PRESETS.map((f) => (
         <button
           key={f.id}
@@ -763,27 +1420,30 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       ))}
       {doc.formId === 'diecut' && (
         <label className="inline-flex items-center gap-1.5 ml-1 pl-2 border-l border-black/10 dark:border-white/10 shrink-0 font-mono text-[10.5px]">
-          <span className={ui.muted}>누끼여유</span>
+          <span className={ui.muted}>아크릴여유</span>
           <input type="range" min={0} max={7} step={0.5} value={doc.acrylicMarginMm ?? 3.5} onChange={(e) => setDoc((p) => ({ ...p, acrylicMarginMm: Number(e.target.value) }))} className="w-16 accent-[#0F766E]" />
           <b>+{doc.acrylicMarginMm ?? 3.5}mm</b>
         </label>
       )}
-      <button type="button" onClick={handleNewBlank} className={`ml-auto h-[26px] px-2.5 rounded-lg border font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${ui.btn}`}>
-        <FilePlus2 className="w-3.5 h-3.5 text-[#0F766E]" /> 새 백지
-      </button>
+      <div className="ml-auto flex items-center gap-1 shrink-0">
+        <input ref={jsonImportRef} type="file" accept=".json,.glass.json,application/json" className="hidden" onChange={handleLoadProjectJson} />
+        <button type="button" onClick={() => jsonImportRef.current?.click()} className={`h-[26px] px-2 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`} title="프로젝트(.glass.json) 열기">
+          <FolderOpen className="w-3.5 h-3.5" /> 열기
+        </button>
+        <button type="button" onClick={handleSaveProjectJson} className={`h-[26px] px-2 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`} title="프로젝트(.glass.json) 백업">
+          <Save className="w-3.5 h-3.5" /> 저장
+        </button>
+      </div>
     </div>
   );
 
-  // =====================================================================
-  // 좌측 패널: 시트지(필름) · 마스터 도안 6종 · 도형 추가
-  // =====================================================================
   const leftPanel = (
     <div className="h-full flex flex-col overflow-hidden">
       <div className={`shrink-0 p-1.5 border-b grid grid-cols-3 gap-1 ${ui.border}`}>
         {[
           { id: 'films', label: '필름 시트지' },
-          { id: 'presets', label: '프로 도안(6)' },
-          { id: 'shapes', label: '도형·밑그림' }
+          { id: 'presets', label: `도안(${GLASS_MASTER_DESIGNS.length})` },
+          { id: 'shapes', label: '도형·트레이스' }
         ].map((t) => (
           <button key={t.id} type="button" onClick={() => setLeftTab(t.id)} className={`h-7 rounded-lg text-[11px] font-extrabold cursor-pointer ${leftTab === t.id ? ui.btnAct : ui.muted}`}>
             {t.label}
@@ -794,7 +1454,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
         {leftTab === 'films' && (
           <>
-            <div className={`text-[11px] font-bold ${ui.muted}`}>시트지를 고른 뒤 2D 유리 조각을 탭하면 즉시 채워집니다</div>
+            <div className={`text-[11px] font-bold ${ui.muted}`}>필름을 선택한 뒤 유리 셀을 클릭하면 즉시 적용됩니다</div>
             <div className="grid grid-cols-2 gap-1.5">
               {allFilms.map((f) => {
                 const act = activeFilmId === f.id;
@@ -821,13 +1481,16 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               })}
             </div>
 
-            {/* 커스텀 시트지 추가 */}
             <div className={`p-2.5 rounded-xl border space-y-2 ${ui.sub} ${ui.border}`}>
-              <div className="text-[11px] font-extrabold">내 공방 시트지 직접 추가</div>
-              <div className="flex gap-1.5">
-                <input type="color" value={newFilmColor} onChange={(e) => setNewFilmColor(e.target.value)} className="w-8 h-8 rounded cursor-pointer bg-transparent shrink-0" />
-                <input type="text" value={newFilmName} onChange={(e) => setNewFilmName(e.target.value)} placeholder="예: 에메랄드 리플" className={`flex-1 h-8 px-2 rounded-lg border text-[11.5px] outline-none ${ui.panel} ${ui.border}`} />
-              </div>
+              <div className="text-[11px] font-extrabold">커스텀 시트지 직접 만들기</div>
+              <BlossomColorStudio color={newFilmColor} onChange={setNewFilmColor} isDark={isDark} compact />
+              <input
+                type="text"
+                value={newFilmName}
+                onChange={(e) => setNewFilmName(e.target.value)}
+                placeholder="시트지 이름 (예: 에메랄드 리플)"
+                className={`w-full h-8 px-2 rounded-lg border text-[11.5px] outline-none ${ui.panel} ${ui.border}`}
+              />
               <div className="flex gap-1.5">
                 <select value={newFilmType} onChange={(e) => setNewFilmType(e.target.value)} className={`flex-1 h-8 px-2 rounded-lg border text-[11px] outline-none ${ui.panel} ${ui.border}`}>
                   {GLASS_FILM_TYPES.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -835,18 +1498,18 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (!newFilmName.trim()) return;
+                    if (!newFilmName.trim()) return notify('시트지 이름을 입력해 주세요.');
                     const nf = { id: uid('cf'), code: `MY-${customFilms.length + 1}`, name: newFilmName.trim(), type: newFilmType, color: newFilmColor, color2: '#FFFFFF' };
                     const next = [nf, ...customFilms];
                     setCustomFilms(next);
                     safeStorage.save(GLASS_CUSTOM_FILMS_KEY, next);
                     setActiveFilmId(nf.id);
                     setNewFilmName('');
-                    notify(`[${nf.name}] 시트지 저장됨`);
+                    notify(`[${nf.name}] 커스텀 시트지 저장 완료`);
                   }}
                   className={`h-8 px-3 rounded-lg text-[11px] font-extrabold cursor-pointer ${ui.btnAct}`}
                 >
-                  추가
+                  저장
                 </button>
               </div>
             </div>
@@ -874,24 +1537,33 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
 
         {leftTab === 'shapes' && (
           <div className="space-y-3">
-            <div className="text-[11px] font-extrabold">유리 셀 도형 추가 (추가 후 납선 면분할 가능)</div>
+            <div className="text-[11px] font-extrabold">유리 셀 도형 추가 (대칭 모드 연동)</div>
             <div className="grid grid-cols-2 gap-1.5">
               {[
                 { id: 'circle', label: '원형 유리' },
+                { id: 'arch', label: '아치 유리' },
                 { id: 'hex', label: '육각 유리' },
+                { id: 'octagon', label: '팔각 유리' },
                 { id: 'diamond', label: '마름모 보석' },
+                { id: 'rect', label: '사각 패널' },
                 { id: 'petal', label: '꽃잎 셀' },
                 { id: 'leaf', label: '나뭇잎 셀' },
-                { id: 'heart', label: '하트 셀' }
+                { id: 'heart', label: '하트 셀' },
+                { id: 'star', label: '별 보석' }
               ].map((s) => (
-                <button key={s.id} type="button" onClick={() => handleAddShape(s.id, s.label)} className={`h-9 rounded-xl border text-[11.5px] font-bold cursor-pointer ${ui.btn}`}>
+                <button key={s.id} type="button" onClick={() => handleAddShape(s.id, s.label)} className={`h-8 rounded-xl border text-[11px] font-bold cursor-pointer ${ui.btn}`}>
                   + {s.label}
                 </button>
               ))}
             </div>
 
-            <div className={`p-3 rounded-xl border space-y-2 ${ui.sub} ${ui.border}`}>
-              <div className="text-[11.5px] font-extrabold">밑그림 사진 트레이싱</div>
+            <div className={`p-3 rounded-xl border space-y-2.5 ${ui.sub} ${ui.border}`}>
+              <div className="text-[11.5px] font-extrabold flex items-center gap-1.5">
+                <Wand2 className="w-3.5 h-3.5 text-[#0F766E]" /> 사진 · 스케치 자동 도안 인식
+              </div>
+              <p className={`text-[10.5px] leading-snug ${ui.muted}`}>
+                손스케치나 도안 이미지를 올린 뒤 [자동 셀 추출]을 누르면 유리 조각과 납선이 자동으로 벡터화됩니다.
+              </p>
               <input
                 ref={traceFileRef}
                 type="file"
@@ -903,7 +1575,10 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                   const reader = new FileReader();
                   reader.onload = () => {
                     const im = new Image();
-                    im.onload = () => { setTraceImg(im); notify('밑그림 로드됨 — 스마트펜으로 외곽과 분할선을 따라 그리세요'); };
+                    im.onload = () => {
+                      setTraceImg(im);
+                      notify('밑그림 로드 완료 — [자동 셀 추출] 또는 베지어 펜(P)으로 도안을 완성하세요.');
+                    };
                     im.src = String(reader.result || '');
                   };
                   reader.readAsDataURL(f);
@@ -912,17 +1587,26 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               />
               <div className="flex gap-1.5">
                 <button type="button" onClick={() => traceFileRef.current?.click()} className={`flex-1 h-8 rounded-lg text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btnAct}`}>
-                  <ImagePlus className="w-3.5 h-3.5" /> 밑그림 올리기
+                  <ImagePlus className="w-3.5 h-3.5" /> 도안·사진 열기
                 </button>
                 {traceImg && (
                   <button type="button" onClick={() => setTraceImg(null)} className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${ui.btn}`}>제거</button>
                 )}
               </div>
               {traceImg && (
-                <label className="flex items-center gap-2 text-[10.5px]">
-                  <span className={ui.muted}>투명도 {Math.round(traceOpacity * 100)}%</span>
-                  <input type="range" min={0.1} max={0.85} step={0.05} value={traceOpacity} onChange={(e) => setTraceOpacity(Number(e.target.value))} className="flex-1 accent-[#0F766E]" />
-                </label>
+                <div className="space-y-2 pt-1">
+                  <label className="block space-y-0.5 text-[10.5px]">
+                    <div className="flex justify-between"><span className={ui.muted}>밑그림 투명도</span><b className="font-mono">{Math.round(traceOpacity * 100)}%</b></div>
+                    <input type="range" min={0.1} max={0.85} step={0.05} value={traceOpacity} onChange={(e) => setTraceOpacity(Number(e.target.value))} className="w-full accent-[#0F766E]" />
+                  </label>
+                  <label className="block space-y-0.5 text-[10.5px]">
+                    <div className="flex justify-between"><span className={ui.muted}>선화 인식 감도</span><b className="font-mono">{autoTraceThreshold}</b></div>
+                    <input type="range" min={60} max={210} step={5} value={autoTraceThreshold} onChange={(e) => setAutoTraceThreshold(Number(e.target.value))} className="w-full accent-[#0F766E]" />
+                  </label>
+                  <button type="button" onClick={handleRunAutoTrace} className="w-full h-8 rounded-lg bg-slate-900 dark:bg-emerald-500 text-white dark:text-slate-950 text-[11px] font-black inline-flex items-center justify-center gap-1 cursor-pointer">
+                    <Sparkles className="w-3.5 h-3.5" /> 자동 유리 셀·납선 추출
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -931,16 +1615,13 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     </div>
   );
 
-  // =====================================================================
-  // 우측 패널: 납선·조명 속성 / 물량·원가 BOM / 아크릴·키트 출력
-  // =====================================================================
   const rightPanel = (
     <div className="h-full flex flex-col overflow-hidden">
       <div className={`shrink-0 p-1.5 border-b grid grid-cols-3 gap-1 ${ui.border}`}>
         {[
-          { id: 'lead', label: '납선·조명' },
-          { id: 'bom', label: '물량·원가' },
-          { id: 'export', label: '발주·출력' }
+          { id: 'props', label: '속성·변형' },
+          { id: 'layers', label: `셀(${(doc.cells || []).length})` },
+          { id: 'bom', label: '물량·출력' }
         ].map((t) => (
           <button key={t.id} type="button" onClick={() => setRightTab(t.id)} className={`h-7 rounded-lg text-[11px] font-extrabold cursor-pointer ${rightTab === t.id ? ui.btnAct : ui.muted}`}>
             {t.label}
@@ -949,79 +1630,191 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
-        {rightTab === 'lead' && (
+        {rightTab === 'props' && (
           <>
             <div className={`p-3 rounded-xl border space-y-2 ${ui.sub} ${ui.border}`}>
-              <div className="text-[11.5px] font-extrabold">납선(Lead Line) 규격</div>
-              <div className="grid grid-cols-3 gap-1">
-                {GLASS_LEADLINE_SPECS.slice(0, 5).map((sp) => (
-                  <button key={sp.mm} type="button" onClick={() => setDoc((p) => ({ ...p, leadMm: sp.mm }))} className={`h-8 rounded-lg border font-mono text-[11px] font-black cursor-pointer ${doc.leadMm === sp.mm ? ui.btnAct : ui.btn}`}>
-                    {sp.mm}mm
+              <div className="flex items-center justify-between text-[11.5px] font-extrabold">
+                <span>납선 (Leadline) 규격</span>
+                <span className="font-mono text-[10px] text-[#0F766E]">R≥{qc.minRadiusMm}mm</span>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {GLASS_LEADLINE_SPECS.map((sp) => (
+                  <button key={sp.mm} type="button" onClick={() => setDoc((p) => ({ ...p, leadMm: sp.mm }))} className={`h-7 rounded-lg border font-mono text-[10.5px] font-black cursor-pointer ${doc.leadMm === sp.mm ? ui.btnAct : ui.btn}`}>
+                    {sp.mm}
                   </button>
                 ))}
               </div>
-              <div className="text-[11px] font-bold pt-1">납선 메탈 컬러</div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5 pt-0.5">
                 {GLASS_LEADLINE_COLORS.map((lc) => (
                   <button
                     key={lc.id}
                     type="button"
                     onClick={() => setDoc((p) => ({ ...p, leadColorId: lc.id }))}
                     title={lc.name}
-                    className={`h-8 rounded-lg border flex items-center justify-center cursor-pointer ${doc.leadColorId === lc.id ? 'ring-2 ring-[#0F766E] border-[#0F766E]' : ui.border}`}
+                    className={`h-7 rounded-lg border cursor-pointer ${doc.leadColorId === lc.id ? 'ring-2 ring-[#0F766E] border-[#0F766E]' : ui.border}`}
                     style={{ background: `linear-gradient(135deg, ${lc.hi}, ${lc.hex}, ${lc.lo})` }}
                   />
                 ))}
               </div>
             </div>
 
-            {selectedCell && (
-              <div className={`p-3 rounded-xl border space-y-2 ${ui.sub} ${ui.border}`}>
+            {selectedCellIds.length > 0 && (
+              <div className={`p-3 rounded-xl border space-y-2.5 ${ui.sub} ${ui.border}`}>
                 <div className="flex items-center justify-between">
-                  <span className="text-[11.5px] font-extrabold">선택 셀 #{selectedCell.num}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      commitDoc((p) => ({ ...p, cells: p.cells.filter((c) => c.id !== selectedCell.id) }));
-                      setSelectedCellId(null);
-                    }}
-                    className="text-rose-500 p-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <span className="text-[11.5px] font-extrabold">
+                    {selectedCellIds.length > 1 ? `다중 선택 (${selectedCellIds.length}개 셀)` : `선택 셀 #${selectedCell?.num}`}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button type="button" onClick={handleDuplicateSelected} className={`p-1.5 rounded-md border cursor-pointer ${ui.btn}`} title="복제 (Ctrl+D)"><Copy className="w-3.5 h-3.5" /></button>
+                    <button type="button" onClick={handleDeleteSelected} className="p-1.5 rounded-md border border-rose-500/40 text-rose-500 cursor-pointer" title="삭제 (Del)"><Trash2 className="w-3.5 h-3.5" /></button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button type="button" onClick={handleMirrorDuplicateCell} className={`h-8 rounded-lg border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btn}`}>
-                    <FlipHorizontal2 className="w-3.5 h-3.5" /> 대칭복제
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (c.id === selectedCell.id ? { ...c, isMirror: !c.isMirror } : c)) }))}
-                    className={`h-8 rounded-lg border text-[11px] font-bold cursor-pointer ${selectedCell.isMirror ? ui.btnAct : ui.btn}`}
-                  >
-                    {selectedCell.isMirror ? '거울면 ON' : '거울면 전환'}
-                  </button>
+
+                {selectedCellIds.length >= 2 && (
+                  <div className="space-y-1">
+                    <div className={`text-[10px] font-bold flex items-center gap-1 ${ui.muted}`}><Combine className="w-3 h-3" /> 실루엣 패스파인더</div>
+                    <div className="grid grid-cols-3 gap-1">
+                      <button type="button" onClick={() => handleBooleanOp('union')} className={`h-7 rounded-lg border text-[10.5px] font-extrabold cursor-pointer ${ui.btn}`}>합치기</button>
+                      <button type="button" onClick={() => handleBooleanOp('subtract')} className={`h-7 rounded-lg border text-[10.5px] font-extrabold cursor-pointer ${ui.btn}`}>빼기</button>
+                      <button type="button" onClick={() => handleBooleanOp('intersect')} className={`h-7 rounded-lg border text-[10.5px] font-extrabold cursor-pointer ${ui.btn}`}>교차</button>
+                    </div>
+                  </div>
+                )}
+
+                {selectedCell && selectedCellIds.length === 1 && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const mir = { ...selectedCell, id: uid('cell'), name: `${selectedCell.name} (대칭)`, points: mirrorPoly(selectedCell.points, 'x', doc.boardW, doc.boardH) };
+                        commitDoc((p) => ({ ...p, cells: [...p.cells, mir] }));
+                        setSelectedCellIds([mir.id]);
+                        notify('좌우 대칭 셀 복제 완료');
+                      }}
+                      className={`h-7 rounded-lg border text-[10.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btn}`}
+                    >
+                      <FlipHorizontal2 className="w-3 h-3" /> 대칭복제
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (c.id === selectedCell.id ? { ...c, isMirror: !c.isMirror } : c)) }))}
+                      className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${selectedCell.isMirror ? ui.btnAct : ui.btn}`}
+                    >
+                      {selectedCell.isMirror ? '거울면 ON' : '은경 거울면'}
+                    </button>
+                    <button type="button" onClick={handleSmoothSelected} className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>곡선 스무딩</button>
+                    <button
+                      type="button"
+                      onClick={() => commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (c.id === selectedCell.id ? { ...c, points: transformPoly(c.points, { rotDeg: 15 }) } : c)) }))}
+                      className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}
+                    >
+                      +15° 회전
+                    </button>
+                    <button type="button" onClick={() => handleOffsetSelected(2.5)} className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>외곽 +2.5mm</button>
+                    <button type="button" onClick={() => handleOffsetSelected(-2.5)} className={`h-7 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>내부 -2.5mm</button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-6 gap-1 pt-1">
+                  {[
+                    { id: 'left', icon: AlignStartVertical, t: '왼쪽 정렬' },
+                    { id: 'centerH', icon: AlignCenterVertical, t: '가로 중앙' },
+                    { id: 'right', icon: AlignEndVertical, t: '오른쪽 정렬' },
+                    { id: 'top', icon: AlignStartHorizontal, t: '위쪽 정렬' },
+                    { id: 'centerV', icon: AlignCenterHorizontal, t: '세로 중앙' },
+                    { id: 'bottom', icon: AlignEndHorizontal, t: '아래쪽 정렬' }
+                  ].map((al) => {
+                    const IC = al.icon;
+                    return (
+                      <button key={al.id} type="button" onClick={() => handleAlignSelected(al.id)} title={al.t} className={`h-7 rounded-lg border flex items-center justify-center cursor-pointer ${ui.btn}`}>
+                        <IC className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             <div className={`p-3 rounded-xl border space-y-2 ${ui.sub} ${ui.border}`}>
-              <div className="text-[11.5px] font-extrabold">조명 · 자연광 시뮬레이션</div>
+              <div className="flex items-center justify-between text-[11.5px] font-extrabold">
+                <span>광학 라이트테이블 검수</span>
+                <button type="button" onClick={() => setLightboxOn((v) => !v)} className={`px-2 py-0.5 rounded text-[10px] font-black cursor-pointer ${lightboxOn ? 'bg-amber-500 text-slate-950' : ui.btn}`}>
+                  {lightboxOn ? 'ON' : 'OFF'}
+                </button>
+              </div>
               <div className="grid grid-cols-2 gap-1">
-                {GLASS_LIGHT_SOURCES.map((ls) => (
-                  <button key={ls.id} type="button" onClick={() => { setLightSourceId(ls.id); setBacklit(true); }} className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold truncate cursor-pointer ${lightSourceId === ls.id && backlit ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`}>
-                    {ls.name.split(' ')[0]} {ls.name.split(' ')[1]}
+                {LIGHTBOX_KELVIN_PRESETS.map((k) => (
+                  <button key={k.id} type="button" onClick={() => { setKelvinId(k.id); setLightboxOn(true); }} className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold truncate cursor-pointer ${kelvinId === k.id && lightboxOn ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`}>
+                    {k.label}
                   </button>
                 ))}
               </div>
-              <label className="block space-y-1 text-[10.5px]">
-                <div className="flex justify-between"><span className={ui.muted}>햇살 각도</span><b className="font-mono">{lightAzimuth}°</b></div>
-                <input type="range" min={-55} max={55} value={lightAzimuth} onChange={(e) => setLightAzimuth(Number(e.target.value))} className="w-full accent-[#0F766E]" />
+              <label className="block space-y-0.5 text-[10.5px]">
+                <div className="flex justify-between"><span className={ui.muted}>투과광 밝기</span><b className="font-mono">{lightboxPower}%</b></div>
+                <input type="range" min={25} max={100} value={lightboxPower} onChange={(e) => setLightboxPower(Number(e.target.value))} className="w-full accent-[#0F766E]" />
               </label>
-              <label className="block space-y-1 text-[10.5px]">
-                <div className="flex justify-between"><span className={ui.muted}>태양 고도</span><b className="font-mono">{lightElevation}°</b></div>
-                <input type="range" min={15} max={68} value={lightElevation} onChange={(e) => setLightElevation(Number(e.target.value))} className="w-full accent-[#0F766E]" />
-              </label>
+            </div>
+          </>
+        )}
+
+        {rightTab === 'layers' && (
+          <>
+            <div className={`p-3 rounded-xl border space-y-1.5 ${ui.sub} ${ui.border}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-[11.5px] font-extrabold flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" /> 제작 적합성 QC</span>
+                <span className={`px-2 py-0.5 rounded font-mono text-[11px] font-black ${qc.score >= 85 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-600'}`}>
+                  {qc.score}점
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-center font-mono text-[10px]">
+                <div className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className={ui.muted}>45° 마이터</div>
+                  <div className="font-black text-[#0F766E]">{qc.miterJoints.length}곳</div>
+                </div>
+                <div className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className={ui.muted}>주름 주의</div>
+                  <div className={`font-black ${qc.tightCorners.length ? 'text-rose-500' : ''}`}>{qc.tightCorners.length}곳</div>
+                </div>
+                <div className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className={ui.muted}>미세 셀</div>
+                  <div className={`font-black ${qc.tinyCells.length ? 'text-amber-500' : ''}`}>{qc.tinyCells.length}개</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              {(doc.cells || []).map((c) => {
+                const isSel = selectedCellIds.includes(c.id);
+                const film = filmsMap[c.filmId];
+                const areaCm2 = (polyAreaMm2(c.points) / 100).toFixed(1);
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => setSelectedCellIds([c.id])}
+                    className={`px-2 py-1.5 rounded-lg border flex items-center justify-between gap-1.5 text-[11px] cursor-pointer ${isSel ? 'border-[#0F766E] bg-[#0F766E]/10' : `${ui.sub} ${ui.border}`}`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono text-[10px] font-black w-5 text-center shrink-0">#{c.num}</span>
+                      <span className="w-3.5 h-3.5 rounded border border-black/15 shrink-0" style={{ backgroundColor: c.isMirror ? '#CBD5E1' : (film?.color || '#94A3B8') }} />
+                      <span className={`truncate font-bold ${c.hidden ? 'line-through opacity-45' : ''}`}>{c.name}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <span className={`font-mono text-[9.5px] ${ui.muted}`}>{areaCm2}cm²</span>
+                      <button type="button" onClick={() => commitDoc((p) => ({ ...p, cells: p.cells.map((x) => (x.id === c.id ? { ...x, hidden: !x.hidden } : x)) }))} className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer">
+                        {c.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                      </button>
+                      <button type="button" onClick={() => commitDoc((p) => ({ ...p, cells: p.cells.map((x) => (x.id === c.id ? { ...x, locked: !x.locked } : x)) }))} className="p-0.5 opacity-70 hover:opacity-100 cursor-pointer">
+                        {c.locked ? <Lock className="w-3 h-3 text-amber-500" /> : <Unlock className="w-3 h-3" />}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              {(doc.cells || []).length === 0 && (
+                <div className={`p-6 rounded-xl border text-center text-[11px] ${ui.sub} ${ui.border} ${ui.muted}`}>
+                  아직 유리 셀이 없습니다.<br />좌측 [도형] 또는 [베지어 펜(P)]으로 시작하세요.
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1029,13 +1822,26 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         {rightTab === 'bom' && (
           <div className="space-y-2.5">
             <div className="p-3 rounded-xl bg-[#0F766E] text-white space-y-1">
-              <div className="text-[10.5px] opacity-80">추정 재료 원가 ({bom.panels}면 기준)</div>
+              <div className="text-[10.5px] opacity-85">추정 재료 원가 ({bom.panels}면 · {bom.totalCellsAllPanels}셀)</div>
               <div className="text-[20px] font-mono font-black">{bom.estimatedCostKRW.toLocaleString()}원</div>
-              <div className="text-[10.5px] opacity-90">
+              <div className="text-[10.5px] opacity-90 font-mono">
                 납선 {doc.leadMm}mm · {bom.totalLeadWithLossM}m (+15%) · 필름 {bom.totalFilmCm2}cm²
               </div>
             </div>
+
             <div className="space-y-1.5">
+              <button type="button" onClick={handleExportMasterSvg} className={`w-full h-9 rounded-xl text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnAct}`}>
+                <FileCode2 className="w-4 h-4" /> 실루엣·레이저 마스터 SVG (1:1)
+              </button>
+              <button type="button" onClick={handleExportMasterDxf} className={`w-full h-9 rounded-xl border text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                <FileCode2 className="w-4 h-4 text-[#0F766E]" /> AutoCAD R12 DXF (1:1 mm)
+              </button>
+              <button type="button" onClick={handlePrintAllInOneWorkshopPdf} className={`w-full h-9 rounded-xl border text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
+                <Printer className="w-4 h-4 text-[#0F766E]" /> A4 1:1 3P 올인원 키트 PDF 인쇄
+              </button>
+            </div>
+
+            <div className="space-y-1.5 pt-1">
               <div className="text-[11px] font-extrabold">사용 시트지 내역 (+1.5mm 재단여유)</div>
               {bom.filmRows.map((r) => (
                 <div key={r.film.id} className={`p-2 rounded-xl border flex items-center justify-between gap-2 text-[11px] ${ui.sub} ${ui.border}`}>
@@ -1050,23 +1856,6 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                 </div>
               ))}
             </div>
-          </div>
-        )}
-
-        {rightTab === 'export' && (
-          <div className="space-y-2">
-            <button type="button" onClick={handleExportAcrylicSvg} className={`w-full h-10 rounded-xl text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnAct}`}>
-              <FileCode2 className="w-4 h-4" /> 아크릴 레이저 발주 SVG (1:1)<PlanLockPill featureKey="acrylic_vector" />
-            </button>
-            <button type="button" onClick={handleExportAcrylicDxf} className={`w-full h-10 rounded-xl border text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
-              <FileCode2 className="w-4 h-4 text-[#0F766E]" /> AutoCAD R12 DXF (1:1 mm)<PlanLockPill featureKey="acrylic_vector" />
-            </button>
-            <button type="button" onClick={handlePrintKitA4} className={`w-full h-10 rounded-xl border text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
-              <Printer className="w-4 h-4 text-[#0F766E]" /> A4 1:1 원데이 DIY 키트 인쇄
-            </button>
-            <button type="button" onClick={() => { setViewMode('showcase'); setShowcaseMode('window_sun'); }} className={`w-full h-10 rounded-xl border text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
-              <Camera className="w-4 h-4 text-[#0F766E]" /> 창가 투광 실사 룩북 PNG
-            </button>
           </div>
         )}
       </div>
@@ -1086,26 +1875,25 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       headerContent={headerContent}
       subBarContent={subBarContent}
       leftTitle="시트지·도안"
-      rightTitle="납선·발주"
+      rightTitle="속성·물량"
       leftPanel={leftPanel}
       rightPanel={rightPanel}
       mobileSheetActions={[
-        { id: 'acrylic', label: '아크릴컷', icon: Scissors, onClick: handleExportAcrylicSvg },
+        { id: 'svg', label: '실루엣SVG', icon: FileCode2, onClick: handleExportMasterSvg },
         { id: 'kit', label: 'A4키트', icon: Printer, active: viewMode === 'kit', onClick: () => setViewMode('kit') }
       ]}
     >
-      {/* ================================================================= */}
-      {/* VIEW 1: 2D 정밀 글라스아트 CAD (줌/핀치/팬 + One-Euro 스마트펜 + 진짜 면분할) */}
-      {/* ================================================================= */}
       {viewMode === 'cad' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-3 gap-2">
-          {/* 1줄 정밀 도구 바 */}
-          <div className={`shrink-0 px-2.5 py-1.5 rounded-xl border flex items-center gap-1.5 overflow-x-auto no-sb text-[11px] ${ui.panel} ${ui.border}`}>
+          <div className={`shrink-0 px-2.5 py-1.5 rounded-xl border flex items-center gap-1 overflow-x-auto no-sb text-[11px] ${ui.panel} ${ui.border}`}>
             {[
-              { id: 'fill', label: '시트지채우기', icon: PaintBucket },
-              { id: 'split', label: '납선 면분할', icon: Scissors },
-              { id: 'pen', label: '스마트펜', icon: PenTool },
-              { id: 'select', label: '선택·정점', icon: MousePointer2 },
+              { id: 'select', label: '선택(V)', icon: MousePointer2 },
+              { id: 'node', label: '정점(A)', icon: Move },
+              { id: 'bezier', label: '베지어(P)', icon: Spline },
+              { id: 'split', label: '면분할(K)', icon: Scissors },
+              { id: 'freehand', label: '프리핸드(B)', icon: PenTool },
+              { id: 'fill', label: '채우기(G)', icon: PaintBucket },
+              { id: 'eyedropper', label: '스포이드(I)', icon: Pipette },
               { id: 'hole', label: '타공 Ø3.5', icon: CheckCircle2 }
             ].map((tl) => {
               const IC = tl.icon;
@@ -1114,35 +1902,57 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                   key={tl.id}
                   type="button"
                   onClick={() => setCadTool(tl.id)}
-                  className={`h-[30px] px-2.5 rounded-lg border font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${cadTool === tl.id ? ui.btnAct : ui.btn}`}
+                  className={`h-[30px] px-2 rounded-lg border font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${cadTool === tl.id ? ui.btnAct : ui.btn}`}
                 >
                   <IC className="w-3.5 h-3.5 shrink-0" /> {tl.label}
                 </button>
               );
             })}
 
-            {cadTool === 'pen' && (
-              <label className="inline-flex items-center gap-1.5 px-2 font-mono text-[10.5px] shrink-0">
-                <span className={ui.muted}>손떨림방지</span>
-                <input type="range" min={0} max={100} value={stabilizerPct} onChange={(e) => setStabilizerPct(Number(e.target.value))} className="w-16 accent-[#0F766E]" />
+            <span className="w-px h-4 bg-black/10 dark:bg-white/10 shrink-0 mx-0.5" />
+
+            <select
+              value={mirrorDrawMode}
+              onChange={(e) => setMirrorDrawMode(e.target.value)}
+              className={`h-[28px] px-1.5 rounded-lg border text-[10.5px] font-bold outline-none shrink-0 cursor-pointer ${ui.sub} ${ui.border}`}
+              title="실시간 대칭 드로잉"
+            >
+              <option value="none">대칭 OFF</option>
+              <option value="vertical">좌우 대칭</option>
+              <option value="horizontal">상하 대칭</option>
+              <option value="quad">4방 만다라</option>
+            </select>
+
+            <button type="button" onClick={() => setSnapEnabled((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${snapEnabled ? ui.btnAct : ui.btn}`} title="정점·중점·격자 자석 스냅">
+              <Grid className="w-3 h-3" /> 스냅
+            </button>
+            {snapEnabled && (
+              <select value={snapGridMm} onChange={(e) => setSnapGridMm(Number(e.target.value))} className={`h-[28px] px-1 rounded-lg border font-mono text-[10px] font-bold outline-none shrink-0 ${ui.sub} ${ui.border}`}>
+                <option value={0.5}>0.5mm</option>
+                <option value={1}>1mm</option>
+                <option value={5}>5mm</option>
+              </select>
+            )}
+
+            {cadTool === 'freehand' && (
+              <label className="inline-flex items-center gap-1 px-1.5 font-mono text-[10px] shrink-0">
+                <span className={ui.muted}>보정</span>
+                <input type="range" min={0} max={100} value={stabilizerPct} onChange={(e) => setStabilizerPct(Number(e.target.value))} className="w-14 accent-[#0F766E]" />
                 <b>{stabilizerPct}%</b>
               </label>
             )}
-
-            <span className="w-px h-4 bg-black/10 dark:bg-white/10 shrink-0" />
 
             <button type="button" onClick={() => setShowNumbers((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${showNumbers ? ui.btnAct : ui.btn}`}>
               <Hash className="w-3 h-3" /> 번호
             </button>
             <button type="button" onClick={() => setShowAcrylicCut((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold shrink-0 cursor-pointer ${showAcrylicCut ? 'bg-rose-600 text-white border-rose-600' : ui.btn}`}>
-              아크릴컷선
+              아크릴컷
             </button>
-            <button type="button" onClick={() => setShowOrderSteps((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold shrink-0 cursor-pointer ${showOrderSteps ? ui.btnAct : ui.btn}`}>
-              제작순서
+            <button type="button" onClick={() => setShowQcOverlay((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${showQcOverlay ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`}>
+              <ShieldCheck className="w-3 h-3" /> 마이터QC
             </button>
           </div>
 
-          {/* 줌·핀치·팬 지원 메인 2D CAD 캔버스 */}
           <div className="flex-1 min-h-0 flex items-center justify-center relative">
             <ZoomableCanvasViewport isDark={isDark} accentColor="#0F766E">
               <canvas
@@ -1151,9 +1961,122 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
                 onPointerMove={handleCadMove}
                 onPointerUp={handleCadUp}
                 onPointerCancel={handleCadUp}
-                className={`w-full max-w-[740px] max-h-full aspect-[720/560] rounded-xl border shadow-sm touch-none ${
-                  cadTool === 'select' ? 'cursor-default' : 'cursor-crosshair'
+                onDoubleClick={() => {
+                  if (cadTool === 'bezier' && bezierNodes.length >= 2) commitBezierPath(false);
+                }}
+                className={`w-full max-w-[1240px] max-h-full aspect-[760/580] rounded-xl border shadow-sm touch-none ${
+                  cadTool === 'select' || cadTool === 'node' ? 'cursor-default' : 'cursor-crosshair'
                 }`}
+                style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFDAD0' }}
+              />
+            </ZoomableCanvasViewport>
+
+            {cadTool === 'bezier' && bezierNodes.length > 0 && (
+              <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-slate-900/95 text-white text-[11px] font-bold flex items-center gap-2 shadow-xl">
+                <span className="font-mono text-emerald-300">점 {bezierNodes.length}개</span>
+                <button type="button" onClick={() => commitBezierPath(false)} className="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer">열린 납선</button>
+                {bezierNodes.length >= 3 && (
+                  <button type="button" onClick={() => commitBezierPath(true)} className="px-2.5 py-0.5 rounded-full bg-[#0F766E] text-white cursor-pointer">유리 셀 닫기</button>
+                )}
+                <button type="button" onClick={() => { setBezierNodes([]); setBezierCursor(null); }} className="text-slate-400 hover:text-white cursor-pointer">취소</button>
+              </div>
+            )}
+
+            <div className="absolute bottom-2.5 left-3 px-2.5 py-1 rounded-lg bg-slate-900/80 text-slate-200 font-mono text-[10px] pointer-events-none flex items-center gap-2">
+              <span>X {cursorMm.x.toFixed(1)} · Y {cursorMm.y.toFixed(1)} mm</span>
+              <span className="opacity-50">|</span>
+              <span>셀 {(doc.cells || []).length}개 · 납선 {bom.totalLeadWithLossM}m</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {viewMode === 'process' && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
+          <div className={`shrink-0 p-2.5 rounded-xl border space-y-2 ${ui.panel} ${ui.border}`}>
+            <div className="flex items-center gap-1 overflow-x-auto no-sb">
+              {FABRICATION_STEPS.map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => {
+                    setProcessStep(st.id);
+                    setProcessAutoPlaying(false);
+                    if (st.id === 3) setProcessLeadProgress(Math.min(3, leadOrder.length));
+                  }}
+                  className={`h-8 px-3 rounded-lg border text-[11px] font-extrabold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${processStep === st.id ? ui.btnAct : ui.btn}`}
+                >
+                  <span className="font-mono">{st.id}</span>
+                  <span>{st.title.split('·')[1]?.trim().slice(0, 14)}</span>
+                  {checkedSteps[st.id] && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+              <p className={`flex-1 min-w-[220px] font-semibold leading-snug ${ui.muted}`}>
+                {FABRICATION_STEPS.find((s) => s.id === processStep)?.desc}
+              </p>
+              <label className="inline-flex items-center gap-1.5 text-[11px] font-extrabold cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={Boolean(checkedSteps[processStep])}
+                  onChange={(e) => setCheckedSteps((p) => ({ ...p, [processStep]: e.target.checked }))}
+                  className="w-4 h-4 accent-[#0F766E]"
+                />
+                <span>이 공정 완료 체크</span>
+              </label>
+            </div>
+
+            {processStep === 2 && bom.filmRows.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-sb pt-1 border-t border-black/5 dark:border-white/10">
+                <button type="button" onClick={() => setProcessHighlightFilmId('')} className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold shrink-0 cursor-pointer ${!processHighlightFilmId ? ui.btnAct : ui.btn}`}>전체 보기</button>
+                {bom.filmRows.map((r) => (
+                  <button
+                    key={r.film.id}
+                    type="button"
+                    onClick={() => setProcessHighlightFilmId(r.film.id)}
+                    className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${processHighlightFilmId === r.film.id ? ui.btnAct : ui.btn}`}
+                  >
+                    <span className="w-3.5 h-3.5 rounded-sm border border-black/20" style={{ backgroundColor: r.film.color }} />
+                    <span>{r.film.name} (#{r.cellNums.join(',')})</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {processStep === 3 && (
+              <div className="flex items-center gap-2 pt-1 border-t border-black/5 dark:border-white/10 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (processLeadProgress >= leadOrder.length) setProcessLeadProgress(1);
+                    setProcessAutoPlaying((v) => !v);
+                  }}
+                  className={`h-7 px-3 rounded-lg font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 ${ui.btnAct}`}
+                >
+                  <Play className="w-3 h-3" /> {processAutoPlaying ? '일시정지' : '납선 순서 재생'}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, leadOrder.length)}
+                  value={Math.min(processLeadProgress, leadOrder.length)}
+                  onChange={(e) => { setProcessAutoPlaying(false); setProcessLeadProgress(Number(e.target.value)); }}
+                  className="flex-1 accent-[#0F766E]"
+                />
+                <span className="font-mono font-bold shrink-0">
+                  {Math.min(processLeadProgress, leadOrder.length)} / {leadOrder.length} 셀
+                </span>
+              </div>
+            )}
+          </div>
+
+          <div className="flex-1 min-h-0 flex items-center justify-center">
+            <ZoomableCanvasViewport isDark={isDark} accentColor="#0F766E">
+              <canvas
+                ref={processCanvasRef}
+                className="w-full max-w-[1240px] max-h-full aspect-[760/560] rounded-xl border shadow-sm"
                 style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFDAD0' }}
               />
             </ZoomableCanvasViewport>
@@ -1161,105 +2084,132 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* VIEW 2: 실사 창가 Caustics 룩북 & WebGL 3D 실물 (내 도안 100% 반영) */}
-      {/* ================================================================= */}
-      {viewMode === 'showcase' && (
+      {viewMode === 'cutmat' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
-          <div className={`shrink-0 p-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
-            <div className="flex items-center gap-1 overflow-x-auto no-sb">
-              {[
-                { id: 'window_sun', label: '창가 햇살(Caustics)', icon: Sun },
-                { id: 'day_night', label: '주간/야간 점등', icon: Sparkles },
-                { id: 'wood_stand', label: '우드 스탠드', icon: Layers },
-                { id: '3d', label: '3D 실물(360°)', icon: Box }
-              ].map((sc) => {
-                const IC = sc.icon;
-                return (
-                  <button key={sc.id} type="button" onClick={() => setShowcaseMode(sc.id)} className={`h-8 px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${showcaseMode === sc.id ? ui.btnAct : ui.btn}`}>
-                    <IC className="w-3.5 h-3.5" /> {sc.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {showcaseMode !== '3d' ? (
-              <div className="flex items-center gap-1.5">
-                {['1:1', '4:5', '9:16'].map((rt) => (
-                  <button key={rt} type="button" onClick={() => setPromoRatio(rt)} className={`h-7 px-2 rounded-lg border text-[10.5px] font-mono font-bold cursor-pointer ${promoRatio === rt ? ui.btnAct : ui.btn}`}>{rt}</button>
-                ))}
-                <button type="button" onClick={handleDownloadLookbookPng} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnAct}`}>
-                  <Download className="w-3.5 h-3.5" /> PNG 저장
+          <div className={`shrink-0 p-2.5 rounded-xl border space-y-2 ${ui.panel} ${ui.border}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className={`flex items-center p-0.5 rounded-lg border ${ui.sub} ${ui.border}`}>
+                <button type="button" onClick={() => setCutMatSubView('silhouette')} className={`h-7 px-2.5 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${cutMatSubView === 'silhouette' ? ui.btnAct : ui.muted}`}>
+                  <Grid className="w-3.5 h-3.5" /> 시트지 실루엣 매트 ({filmCutSheets.length}색)
+                </button>
+                <button type="button" onClick={() => setCutMatSubView('acrylic')} className={`h-7 px-2.5 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${cutMatSubView === 'acrylic' ? ui.btnAct : ui.muted}`}>
+                  <Layers className="w-3.5 h-3.5" /> 아크릴 레이저 전개도 ({bom.panels}면)
                 </button>
               </div>
-            ) : (
-              <button type="button" onClick={() => setAutoRotate3D((v) => !v)} className={`h-8 px-3 rounded-lg border text-[11px] font-extrabold cursor-pointer ${autoRotate3D ? ui.btnAct : ui.btn}`}>
-                360° 자동회전
-              </button>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {cutMatSubView === 'silhouette' ? (
+                  <>
+                    <button type="button" onClick={handleExportActiveFilmMatSvg} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnAct}`}>
+                      <FileCode2 className="w-3.5 h-3.5" /> 이 색상 실루엣 SVG
+                    </button>
+                    <button type="button" onClick={handleExportActiveFilmMatDxf} className={`h-8 px-3 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+                      <FileCode2 className="w-3.5 h-3.5" /> 이 색상 R12 DXF
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" onClick={handleExportMasterSvg} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnAct}`}>
+                      <FileCode2 className="w-3.5 h-3.5" /> 아크릴 발주 1:1 SVG
+                    </button>
+                    <button type="button" onClick={handleExportMasterDxf} className={`h-8 px-3 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
+                      <FileCode2 className="w-3.5 h-3.5" /> R12 DXF
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {cutMatSubView === 'silhouette' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-black/5 dark:border-white/10 text-[11px]">
+                <div className="flex items-center gap-1 overflow-x-auto no-sb">
+                  {filmCutSheets.map((sh, idx) => (
+                    <button
+                      key={sh.film.id}
+                      type="button"
+                      onClick={() => setActiveFilmSheetIdx(idx)}
+                      className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer ${activeFilmSheetIdx === idx ? ui.btnAct : ui.btn}`}
+                    >
+                      <span className="w-3.5 h-3.5 rounded-sm border border-black/20" style={{ backgroundColor: sh.film.color }} />
+                      <span>{sh.film.name} ({sh.pieces.length})</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-2.5 shrink-0 font-mono text-[10.5px]">
+                  <label className="inline-flex items-center gap-1">
+                    <span className={ui.muted}>여유</span>
+                    <input type="number" min={0} max={4} step={0.5} value={filmOverlapMm} onChange={(e) => setFilmOverlapMm(Number(e.target.value))} className={`w-12 h-6 px-1 rounded border text-center ${ui.sub} ${ui.border}`} />
+                    <span>mm</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1 font-sans font-bold cursor-pointer">
+                    <input type="checkbox" checked={matMirrorBackside} onChange={(e) => setMatMirrorBackside(e.target.checked)} className="accent-[#0F766E]" />
+                    <span>뒷면 반전</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1 font-sans font-bold cursor-pointer">
+                    <input type="checkbox" checked={matRegMarks} onChange={(e) => setMatRegMarks(e.target.checked)} className="accent-[#0F766E]" />
+                    <span>등록마크</span>
+                  </label>
+                </div>
+              </div>
             )}
           </div>
 
-          {showcaseMode === '3d' ? (
-            <div className="flex-1 min-h-0 rounded-2xl overflow-hidden border relative shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFDAD0' }}>
-              <div ref={threeHostRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
-              {threeStatus === 'loading' && (
-                <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-white text-[12px] font-bold">3D 실물 렌더링 중...</div>
-              )}
-            </div>
-          ) : (
-            <div className="flex-1 min-h-0 overflow-y-auto flex items-center justify-center">
-              <canvas ref={lookbookCanvasRef} className="max-w-full max-h-full w-auto h-auto rounded-2xl shadow-xl border border-black/10" />
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ================================================================= */}
-      {/* VIEW 3: 내 도안 실시간 반영 아크릴 전개도 & 레이저 발주 CAD */}
-      {/* ================================================================= */}
-      {viewMode === 'net' && (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
-          <div className={`shrink-0 p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
-            <div className="text-[12px] font-extrabold">
-              내 도안 실시간 아크릴 전개도 · 총 {bom.panels}면 · 납선 {bom.totalLeadWithLossM}m
-            </div>
-            <div className="flex items-center gap-1.5">
-              <button type="button" onClick={handleExportAcrylicSvg} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnAct}`}>
-                <FileCode2 className="w-3.5 h-3.5" /> 발주 1:1 SVG<PlanLockPill featureKey="acrylic_vector" />
-              </button>
-              <button type="button" onClick={handleExportAcrylicDxf} className={`h-8 px-3 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
-                <FileCode2 className="w-3.5 h-3.5" /> R12 DXF<PlanLockPill featureKey="acrylic_vector" />
-              </button>
-            </div>
-          </div>
           <div className="flex-1 min-h-0 flex items-center justify-center">
-            <ZoomableCanvasViewport isDark={isDark} accentColor="#0F766E">
-              <canvas ref={netCanvasRef} className="w-full max-w-[860px] max-h-full aspect-[860/640] rounded-xl border shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFDAD0' }} />
-            </ZoomableCanvasViewport>
+            {cutMatSubView === 'silhouette' ? (
+              filmCutSheets.length > 0 ? (
+                <ZoomableCanvasViewport isDark={isDark} accentColor="#0F766E">
+                  <canvas ref={matCanvasRef} className="w-full max-w-[1040px] max-h-full aspect-square rounded-xl border shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFDAD0' }} />
+                </ZoomableCanvasViewport>
+              ) : (
+                <div className={`p-8 rounded-2xl border text-center text-[12px] font-bold ${ui.panel} ${ui.border} ${ui.muted}`}>
+                  먼저 [1. 도안 설계]에서 유리 셀을 그리거나 프로 도안을 불러오세요.
+                </div>
+              )
+            ) : (
+              <ZoomableCanvasViewport isDark={isDark} accentColor="#0F766E">
+                <canvas ref={netCanvasRef} className="w-full max-w-[1240px] max-h-full aspect-[860/640] rounded-xl border shadow-sm" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFDAD0' }} />
+              </ZoomableCanvasViewport>
+            )}
           </div>
         </div>
       )}
 
-      {/* ================================================================= */}
-      {/* VIEW 4: A4 1:1 원데이 DIY 키트 & 시트지/납선 재단 발주서 */}
-      {/* ================================================================= */}
       {viewMode === 'kit' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
           <div className={`shrink-0 p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
-            <div className="text-[12px] font-extrabold">
-              A4 1:1 실측 도안 · 시트지 {bom.filmRows.length}색 ({bom.totalFilmCm2}cm²) · 납선 {bom.totalLeadWithLossM}m
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {[
+                { id: 'front', label: '1P 앞면 납선 (1:1)' },
+                { id: 'back', label: '2P 뒷면 반전 필름 (1:1)' },
+                { id: 'lineart', label: '흑백 선화 트레이싱' }
+              ].map((md) => (
+                <button key={md.id} type="button" onClick={() => setKitSideMode(md.id)} className={`h-8 px-2.5 rounded-lg border text-[11px] font-extrabold cursor-pointer ${kitSideMode === md.id ? ui.btnAct : ui.btn}`}>
+                  {md.label}
+                </button>
+              ))}
+              <input
+                type="text"
+                value={brandTag}
+                onChange={(e) => setBrandTag(e.target.value)}
+                placeholder="@브랜드 표기"
+                className={`h-8 w-32 px-2 rounded-lg border font-mono text-[11px] outline-none ${ui.sub} ${ui.border}`}
+              />
             </div>
+
             <div className="flex items-center gap-1.5">
-              <button type="button" onClick={handlePrintKitA4} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnAct}`}>
-                <Printer className="w-3.5 h-3.5" /> A4 1:1 인쇄 · PDF
+              <button type="button" onClick={handlePrintAllInOneWorkshopPdf} className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.btnAct}`}>
+                <Printer className="w-3.5 h-3.5" /> 3P 올인원 A4 인쇄 · PDF
               </button>
               <button
                 type="button"
                 onClick={() => {
                   const c = kitCanvasRef.current;
                   if (!c) return;
-                  c.toBlob((blob) => { if (blob) triggerFileDownload(blob, `${(doc.title || 'glassart').replace(/\s+/g, '_')}_A4_Kit.png`, 'image/png'); });
-                  notify('DIY 키트 A4 PNG 저장됨');
+                  c.toBlob((blob) => {
+                    if (blob) triggerFileDownload(blob, `${safeSlug}_A4_${kitSideMode}.png`, 'image/png');
+                  });
+                  notify('현재 A4 1:1 도안지 PNG 저장 완료');
                 }}
                 className={`h-8 px-3 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}
               >
@@ -1267,6 +2217,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               </button>
             </div>
           </div>
+
           <div className="flex-1 min-h-0 overflow-y-auto flex justify-center">
             <canvas ref={kitCanvasRef} className="w-full max-w-[640px] aspect-[840/1188] rounded-xl shadow-lg bg-white border border-black/10 shrink-0" />
           </div>

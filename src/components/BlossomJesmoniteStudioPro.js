@@ -647,7 +647,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
       <div className="flex items-center justify-between gap-1.5 flex-nowrap min-w-0">
         <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
           <span className="px-2 py-0.5 rounded-md bg-[#5A6E5C] text-white font-mono text-[10px] font-black tracking-wider shrink-0">JESMONITE PRO</span>
-          <span className="text-[12px] font-extrabold truncate max-w-[130px] sm:max-w-[200px]">{itemSpec.name}</span>
+          <span className="text-[12px] font-extrabold truncate max-w-[100px] xl:max-w-[144px]">{itemSpec.name}</span>
           <span className="hidden md:inline font-mono text-[11px] font-bold text-[#5A6E5C] dark:text-[#A3C4A6]">AC100 {calc.totalAcG}g</span>
         </div>
         <div className="flex sm:hidden items-center gap-1 flex-nowrap shrink-0">
@@ -666,9 +666,9 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
 
       <div className={`flex items-center p-0.5 rounded-xl border overflow-x-auto no-sb ${ui.subPanel}`}>
         {[
-          { id: 'cad', label: '1. 2D 몰드CAD' },
-          { id: 'object', label: '2. 3D 실물' },
-          { id: 'photo_studio', label: realBaseImg ? '실사 폼 튜닝' : '실사 폼(사진)' },
+          { id: 'cad', label: '1. 2D몰드' },
+          { id: 'object', label: '2. 3D실물' },
+          { id: 'photo_studio', label: '실사폼' },
           { id: 'mold_cad', label: '몰드 단면' },
           { id: 'recipe', label: '컵별 배합' }
         ].map((vm) => (
@@ -1136,7 +1136,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
                     onPointerMove={handlePhotoStageMove}
                     onPointerUp={() => { dragPartRef.current = null; }}
                     onPointerCancel={() => { dragPartRef.current = null; }}
-                    className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-grab active:cursor-grabbing"
+                    className="w-full max-w-[1240px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm touch-none cursor-grab active:cursor-grabbing"
                     style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
                   />
                 </ZoomableCanvasViewport>
@@ -1169,7 +1169,7 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
               <ZoomableCanvasViewport isDark={isDark} accentColor="#5A6E5C">
                 <canvas
                   ref={jesmoCanvasRef}
-                  className="w-full max-w-[760px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm"
+                  className="w-full max-w-[1240px] max-h-full aspect-[720/560] rounded-2xl border shadow-sm"
                   style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#E6DDD3' }}
                 />
               </ZoomableCanvasViewport>

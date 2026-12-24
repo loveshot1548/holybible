@@ -10,6 +10,8 @@ import {
   usePrivateVault,
   encVault as encryptSecret,
   decVault as decryptSecret,
+  encBroadcast,
+  decBroadcast,
   setEncLocal,
   getEncLocal,
   verifyOrUpdatePrivatePin,
@@ -36,6 +38,17 @@ import {
 
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
 const CLOUD_EVENT_LIVE_KEY = 'gtc_event_live_v1';
+const VAULT_LIVE_BUS_CHANNEL = 'gtc_vault_live_bus_v1';
+
+const isTargetNameMatched = (payloadTarget, myRealName, myVaultTarget) => {
+  const cleanPayload = String(payloadTarget || '').trim();
+  if (!cleanPayload || ['PARTNER', 'USER', 'ADMIN', 'OWNER'].includes(cleanPayload.toUpperCase())) return true;
+  const candidates = [myRealName, myVaultTarget]
+    .map((s) => String(s || '').trim())
+    .filter((s) => s && !['PARTNER', 'USER', 'ADMIN', 'OWNER'].includes(s.toUpperCase()));
+  if (candidates.length === 0) return true;
+  return candidates.some((c) => c === cleanPayload || c.startsWith(cleanPayload) || cleanPayload.startsWith(c));
+};
 
 const IconPhone = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -80,9 +93,7 @@ export default function SyncConsole({
   const textCols = manifest?.textCols || {};
   const bgmSrc = manifest?.bgmUrl || '';
   const isOwner = Boolean(vault.authorized && vault.role === 'owner' && manifest);
-  const isTargetIdentityMatch =
-    !vault.userName || !vault.targetName || String(vault.userName).trim().startsWith(String(vault.targetName).trim());
-  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest && isTargetIdentityMatch);
+  const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
   const isPrivileged = Boolean(vault.authorized && manifest && (isOwner || isPartner));
 
   const MY_NAME = vault.ownerName || 'OWNER';
@@ -96,6 +107,9 @@ export default function SyncConsole({
   const testTimerRef = useRef(null);
   const pulseTimerRef = useRef(null);
   const lastAdminActionTime = useRef(0);
+  const liveBusChannelRef = useRef(null);
+  const [partnerBusOnline, setPartnerBusOnline] = useState(false);
+  const [eventDispatchStatus, setEventDispatchStatus] = useState('');
 
 
   const [showAdminModal, setShowAdminModal] = useState(false);
@@ -253,7 +267,44 @@ export default function SyncConsole({
         legacyErr = sErr || null;
       }
 
-      if (cloudErr && legacyErr) throw new Error(cloudErr.message || legacyErr.message);
+      const missionSnapForBus = {
+        id: numericId,
+        uuid: validUuid,
+        is_active: true,
+        current_mission_id: validUuid,
+        step_status: 'reading',
+        current_step_order: 1,
+        auth_photo_url: null,
+        expires_at: expiresAt,
+        updated_at: nowIso,
+        dispatchedAt: Date.now(),
+        targetUser: TARGET_NAME,
+        mission: {
+          id: numericId,
+          leader_type: lk.primary,
+          title: fullTitle,
+          space: customMissionPose,
+          leader_guide: customMissionCommand,
+          partner_mission: partnerDesc,
+          reference_image_url: '',
+          time_limit_sec: 150,
+          points: 45,
+          steps: presetSteps,
+          penalty: { title: '시간 초과 안내', description: '지정된 시간을 초과했습니다.' }
+        }
+      };
+      let busSent = false;
+      if (liveBusChannelRef.current) {
+        try {
+          const r = await liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_mission_live',
+            payload: encBroadcast(missionSnapForBus)
+          });
+          busSent = r === 'ok';
+        } catch (_) {}
+      }
+      if (cloudErr && legacyErr && !busSent) throw new Error(cloudErr.message || legacyErr.message);
 
       setIsMissionActive(true);
       appendVaultAuditLog({ type: 'preset_dispatch', severity: 'info', detail: `프리셋 발동 완료 (#${numericId} · 대상:${TARGET_NAME})` }).catch(() => {});
@@ -283,6 +334,13 @@ export default function SyncConsole({
           expires_at: null,
           updated_at: nowIso
         }], { onConflict: 'id' });
+      }
+      if (liveBusChannelRef.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_mission_live',
+          payload: encBroadcast({ is_active: false, step_status: 'idle', updated_at: nowIso, targetUser: TARGET_NAME })
+        }).catch(() => {});
       }
       setIsMissionActive(false);
       appendVaultAuditLog({ type: 'preset_revoke', severity: 'info', detail: '프리셋 알림 회수' }).catch(() => {});
@@ -1125,10 +1183,21 @@ export default function SyncConsole({
         payload: encryptSecret(JSON.stringify(letterPayload))
       }], { onConflict: 'key' });
 
-      if (mailboxError) {
+      let letterBusOk = false;
+      if (liveBusChannelRef.current) {
+        try {
+          const lr = await liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_letter_live',
+            payload: encBroadcast({ title: finalTitle, content: finalBody, targetUser: TARGET_NAME, ts: Date.now() })
+          });
+          letterBusOk = lr === 'ok';
+        } catch (_) {}
+      }
+      if (mailboxError && !letterBusOk) {
         alert("전송 실패: " + mailboxError.message);
       } else {
-        alert(`💌 팝업 메시지가 ${TARGET_NAME}에게 실시간 암호화 발송되었습니다!\n(${TARGET_NAME} 기기 화면에  카드 봉투가 즉시 팝업됩니다)`);
+        alert(`💌 팝업 메시지가 ${TARGET_NAME}에게 실시간 암호화 발송되었습니다!\n(${partnerBusOnline ? '🟢 상대방 온라인 — 즉시 팝업됨' : '⚪ 접속 시 즉시 봉투 팝업됨'})`);
         fetchMailList();
       }
     } catch (e) {
@@ -1157,6 +1226,13 @@ export default function SyncConsole({
         key: sk.letterRevoke,
         payload: encryptSecret(JSON.stringify({ revokedAt: Date.now() }))
       }], { onConflict: 'key' });
+      if (liveBusChannelRef.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_letter_live',
+          payload: encBroadcast({ revoked: true, targetUser: TARGET_NAME, ts: Date.now() })
+        }).catch(() => {});
+      }
       setShowLetterEnvelope(false);
       alert(`편지 발송이 즉시 회수되어 ${TARGET_NAME} 화면에서도 사라졌습니다.`);
       fetchMailList();
@@ -1239,15 +1315,15 @@ export default function SyncConsole({
   useEffect(() => { isTestModeRef.current = isTestMode; }, [isTestMode]);
   useEffect(() => { activeTestRef.current = activeTest; }, [activeTest]);
 
-  // tbl.config(secret_config) 2중 3초 폴링 통합 -> 단일 Realtime 채널 + 60초 백업 폴링
+  // ★ E2EE Realtime Broadcast 라이브 버스 + tbl.config + private_sync_store 3중 수신 엔진
   useEffect(() => {
-    if (!supabase || !isPrivileged || !tbl.config) return;
+    if (!supabase || !isPrivileged) return;
     let isMounted = true;
 
     const applyEventStatus = (d, fromRealtime = false) => {
       if (!d || !isMounted) return;
-      if (Date.now() - lastAdminActionTime.current < 5000) return;
-      if (d.targetUser && TARGET_NAME && !String(TARGET_NAME).startsWith(String(d.targetUser))) return;
+      if (isOwner && Date.now() - lastAdminActionTime.current < 5000) return;
+      if (isPartner && !isTargetNameMatched(d.targetUser, vault.userName, vault.targetName)) return;
       if (d.is_open === undefined || d.is_open === null) return;
       const isOpen = !!d.is_open;
       const eventVer = String(d.updated_at || d.triggeredAt || 'v1');
@@ -1377,20 +1453,23 @@ export default function SyncConsole({
     };
 
     fetchUnifiedConfig(true);
-    const pollTimer = setInterval(() => fetchUnifiedConfig(false), 60000);
+    const pollTimer = setInterval(() => fetchUnifiedConfig(false), isPartner ? 6000 : 30000);
     const onCfgVis = () => {
       if (!document.hidden) fetchUnifiedConfig(true);
     };
     document.addEventListener('visibilitychange', onCfgVis);
 
     const uniqueChannelName = `gtc_sync_ch_cfg_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
-    const configChannel = supabase.channel(uniqueChannelName)
-      .on('postgres_changes', { event: '*', schema: 'public', table: tbl.config }, payload => {
+    let configChannel = supabase.channel(uniqueChannelName);
+    if (tbl.config) {
+      configChannel = configChannel.on('postgres_changes', { event: '*', schema: 'public', table: tbl.config }, payload => {
         if (payload.new && isMounted) {
           applyEventStatus(payload.new, true);
           syncFlags(payload.new, true);
         }
-      })
+      });
+    }
+    configChannel = configChannel
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_EVENT_LIVE_KEY}` }, payload => {
         if (payload.new?.payload && isMounted) {
           try {
@@ -1398,15 +1477,78 @@ export default function SyncConsole({
             applyEventStatus(evCloud, true);
           } catch (_) {}
         }
-      }).subscribe();
+      })
+      .subscribe();
+
+    // ★ 초고속 E2EE Realtime Broadcast + Presence 라이브 버스 (DB Realtime 설정/RLS와 무관하게 0.1초 즉시 전달)
+    const busChannel = supabase.channel(VAULT_LIVE_BUS_CHANNEL, {
+      config: { presence: { key: isOwner ? 'owner' : 'target' }, broadcast: { self: false } }
+    });
+    liveBusChannelRef.current = busChannel;
+
+    busChannel
+      .on('presence', { event: 'sync' }, () => {
+        if (!isMounted) return;
+        const st = busChannel.presenceState();
+        setPartnerBusOnline(Boolean(st.target && st.target.length > 0));
+      })
+      .on('broadcast', { event: 'vault_event_live' }, (msg) => {
+        if (!isMounted || !isPartner) return;
+        const dec = decBroadcast(msg.payload);
+        if (dec) {
+          applyEventStatus(dec, true);
+          if (dec.is_open && navigator.vibrate) try { navigator.vibrate([120, 80, 180]); } catch (_) {}
+        }
+      })
+      .on('broadcast', { event: 'vault_letter_live' }, (msg) => {
+        if (!isMounted || !isPartner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        if (dec.revoked) {
+          setShowLetterEnvelope(false);
+          setEnvelopeState('closed');
+          setShowReplyForm(false);
+          setReceivedLetter({ id: null, title: '', content: '' });
+        } else if (dec.title || dec.content) {
+          setReceivedLetter({ id: dec.id || null, title: dec.title || '', content: dec.content || '' });
+          setEnvelopeState('closed');
+          setShowLetterEnvelope(true);
+          if (navigator.vibrate) try { navigator.vibrate([100, 80, 160]); } catch (_) {}
+        }
+      })
+      .on('broadcast', { event: 'vault_mission_live' }, (msg) => {
+        if (!isMounted || !isPartner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        setIsMissionActive(Boolean(dec.is_active));
+        window.dispatchEvent(new CustomEvent('gtc_sys_live_mission_payload', { detail: dec }));
+      })
+      .on('broadcast', { event: 'vault_scratch_live' }, (msg) => {
+        if (!isMounted || !isPartner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        window.dispatchEvent(new CustomEvent('gtc_sys_live_scratch_payload', { detail: dec }));
+      })
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          try {
+            await busChannel.track({ role: isOwner ? 'owner' : 'target', at: Date.now() });
+          } catch (_) {}
+        }
+      });
 
     return () => {
       isMounted = false;
       clearInterval(pollTimer);
       document.removeEventListener('visibilitychange', onCfgVis);
       supabase.removeChannel(configChannel);
+      supabase.removeChannel(busChannel);
+      if (liveBusChannelRef.current === busChannel) liveBusChannelRef.current = null;
     };
-  }, [isPrivileged, isPartner, playAudioSafe, tbl.config]);
+  }, [isPrivileged, isOwner, isPartner, playAudioSafe, tbl.config, vault.userName, vault.targetName]);
 
   const toggleFeature = async (key) => {
     const nextVal = !featureFlags[key];
@@ -2053,23 +2195,41 @@ export default function SyncConsole({
         ? eventDialogs
         : ['잠깐 시간 있어?', '지금 이 순간 네 생각이 나서 불렀어.', '우리만의 비밀 채널에서 기다리고 있을게.'];
 
+      const eventSnapshot = {
+        is_open: newStatus,
+        updated_at: nowIso,
+        triggeredAt: Date.now(),
+        targetUser: TARGET_NAME,
+        dialogs: safeDialogs
+      };
+
+      // 1) 최우선: E2EE Realtime Broadcast 즉시 발사 (상대방 화면 0.1초 팝업)
+      let broadcastOk = false;
+      if (liveBusChannelRef.current) {
+        try {
+          const bcRes = await liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_event_live',
+            payload: encBroadcast(eventSnapshot)
+          });
+          broadcastOk = bcRes === 'ok';
+        } catch (_) {}
+      }
+
+      // 2) private_sync_store 영속 저장 (접속 대기 / 오프라인 후 로그인 시 자동 팝업)
+      let syncStoreErr = null;
       if (supabase) {
         const syncRows = [
           {
             key: CLOUD_EVENT_LIVE_KEY,
-            payload: encryptSecret(JSON.stringify({
-              is_open: newStatus,
-              updated_at: nowIso,
-              triggeredAt: Date.now(),
-              targetUser: TARGET_NAME,
-              dialogs: safeDialogs
-            }))
+            payload: encryptSecret(JSON.stringify(eventSnapshot))
           }
         ];
         if (Array.isArray(eventDialogs) && eventDialogs.length > 0 && sk.dialogsData) {
           syncRows.push({ key: sk.dialogsData, payload: encryptSecret(JSON.stringify(eventDialogs)) });
         }
-        await supabase.from('private_sync_store').upsert(syncRows, { onConflict: 'key' });
+        const { error: ssErr } = await supabase.from('private_sync_store').upsert(syncRows, { onConflict: 'key' });
+        if (ssErr) syncStoreErr = ssErr.message;
       }
 
       const updatePayload = {
@@ -2085,7 +2245,6 @@ export default function SyncConsole({
         const updated = { ...featureFlags, aurora: true, acoustic: true, ambient_glow: true, next_action_chat: true };
         setFeatureFlags(updated);
         setEncLocal('gtc_cfg_flags_e', updated);
-        
         playAudioSafe();
       } else {
         if (flagCols.acoustic) updatePayload[flagCols.acoustic] = false;
@@ -2093,21 +2252,42 @@ export default function SyncConsole({
         const stopped = { ...featureFlags, acoustic: false, aurora: false };
         setFeatureFlags(stopped);
         setEncLocal('gtc_cfg_flags_e', stopped);
-        
         if (acousticRef.current) {
           acousticRef.current.pause();
           acousticRef.current.currentTime = 0;
         }
       }
 
+      // 3) 기존 tbl.config 병행 저장
+      let cfgErrMsg = null;
       if (supabase && tbl.config) {
         const { error } = await supabase.from(tbl.config).upsert(updatePayload, { onConflict: 'id' });
         if (error) {
-          // flagCols 컬럼 스키마 불일치 시 is_open 최소 필드로 재시도 (이미 CLOUD_EVENT_LIVE_KEY는 저장 완료)
-          await supabase.from(tbl.config).upsert({ id: 1, is_open: newStatus, updated_at: nowIso }, { onConflict: 'id' });
+          const { error: fallbackErr } = await supabase.from(tbl.config).upsert({ id: 1, is_open: newStatus, updated_at: nowIso }, { onConflict: 'id' });
+          if (fallbackErr) cfgErrMsg = fallbackErr.message;
         }
       }
-    } catch (err) {}
+
+      if (syncStoreErr && cfgErrMsg && !broadcastOk) {
+        const errText = `🚨 이벤트 발송 실패 — DB 권한/연결 오류: ${syncStoreErr} / ${cfgErrMsg}`;
+        setEventDispatchStatus(errText);
+        alert(errText);
+      } else {
+        const deliveryDesc = partnerBusOnline
+          ? `🟢 ${TARGET_NAME} 기기 실시간 연결됨 → 즉시 팝업 발사 완료`
+          : `⚪ ${TARGET_NAME} 현재 오프라인 → 접속 즉시 자동 팝업 예약됨`;
+        const warnPart = syncStoreErr ? ` (동기화 경고: ${syncStoreErr})` : '';
+        const statusMsg = newStatus
+          ? `✅ 5단계 이벤트 ON 발송 완료! (${deliveryDesc})${warnPart}`
+          : `⏹️ 5단계 이벤트 OFF 회수 완료!${warnPart}`;
+        setEventDispatchStatus(statusMsg);
+        alert(statusMsg);
+      }
+    } catch (err) {
+      const errMsg = '🚨 이벤트 발송 예외: ' + (err?.message || String(err));
+      setEventDispatchStatus(errMsg);
+      alert(errMsg);
+    }
   };
 
 
@@ -2167,6 +2347,13 @@ export default function SyncConsole({
         ]);
         fetchMailList();
       } catch (e) {}
+    }
+    if (liveBusChannelRef.current) {
+      const nowOffIso = new Date().toISOString();
+      liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_event_live', payload: encBroadcast({ is_open: false, updated_at: nowOffIso, targetUser: TARGET_NAME }) }).catch(() => {});
+      liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_mission_live', payload: encBroadcast({ is_active: false, step_status: 'idle', updated_at: nowOffIso, targetUser: TARGET_NAME }) }).catch(() => {});
+      liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_letter_live', payload: encBroadcast({ revoked: true, targetUser: TARGET_NAME }) }).catch(() => {});
+      liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast({ active: false, targetUser: TARGET_NAME }) }).catch(() => {});
     }
     appendVaultAuditLog({ type: 'master_revoke', severity: 'critical', detail: '마스터 전체 즉시 회수 실행' }).catch(() => {});
     alert('🚨 활성화된 모든 항목이 즉시 회수 완료되었습니다!');
@@ -2244,7 +2431,7 @@ export default function SyncConsole({
       acousticRef.current.pause();
       acousticRef.current.currentTime = 0;
     }
-    if (!isTestMode) sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
+    if (!isTestMode) { sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1'); }
     setShowStepModal(false);
     setIsTestMode(false);
     setHasStartedAudio(false);
@@ -3574,7 +3761,9 @@ export default function SyncConsole({
                   <div className="p-4 sm:p-6 rounded-[24px] bg-gradient-to-br from-rose-950/40 to-slate-900/60 border border-rose-500/20 flex flex-col gap-4">
                     <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 px-1">
                       <span className="text-[15px] sm:text-[16px] font-black text-white flex items-center gap-2">5단계 카드 이벤트 관리</span>
-                      <span className="text-[10px] w-max text-rose-300 font-bold bg-rose-500/20 px-3 py-1 rounded-full border border-rose-500/30">{TARGET_NAME} 기기 실시간 대사 동기화</span>
+                      <span className={`text-[10.5px] w-max font-black px-3 py-1 rounded-full border ${partnerBusOnline ? 'text-emerald-300 bg-emerald-500/20 border-emerald-400/50' : 'text-amber-200 bg-amber-500/15 border-amber-400/40'}`}>
+                        {partnerBusOnline ? `🟢 ${TARGET_NAME} 수신기 실시간 연결됨` : `⚪ ${TARGET_NAME} 오프라인 (접속 시 자동 팝업)`}
+                      </span>
                     </div>
                     <p className="text-[12px] sm:text-[13px] text-slate-300 leading-relaxed px-1 break-keep">
                       {TARGET_NAME} 화면의 5단계 카드 이벤트를 제어합니다.
@@ -3634,9 +3823,14 @@ export default function SyncConsole({
                         💬 채팅 입장
                       </button>
                       <button onClick={toggleEventStatus} className={`py-3 px-2 rounded-xl text-white font-black text-[11.5px] sm:text-[12px] shadow-[0_0_20px_rgba(244,63,94,0.3)] transition-all cursor-pointer text-center ${isEventOpen ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500'}`}>
-                        {isEventOpen ? '이벤트 OFF' : '이벤트 ON'}
+                        {isEventOpen ? '이벤트 OFF (회수)' : '🚀 이벤트 ON 발송'}
                       </button>
                     </div>
+                    {eventDispatchStatus && (
+                      <div className="px-3.5 py-2 rounded-xl bg-black/50 border border-rose-400/40 text-[11.5px] font-bold text-rose-200 break-keep">
+                        {eventDispatchStatus}
+                      </div>
+                    )}
                   </div>
 
                   <div className="p-4 sm:p-6 rounded-[24px] bg-slate-800/50 border border-white/10 flex flex-col gap-3">
@@ -4056,7 +4250,7 @@ export default function SyncConsole({
                     </div>
                   </div>
 
-                  <PresetManager />
+                  <PresetManager liveBusChannelRef={liveBusChannelRef} partnerBusOnline={partnerBusOnline} />
                 </div>
               )}
 
@@ -4635,7 +4829,7 @@ export default function SyncConsole({
                             acousticRef.current.pause();
                             acousticRef.current.currentTime = 0;
                           }
-                          if (!isTestMode) sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
+                          if (!isTestMode) { sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1'); }
                           setShowStepModal(false);
                           setIsTestMode(false);
                           setHasStartedAudio(false);
