@@ -1112,17 +1112,38 @@ export default function SyncConsole({
     if (!supabase) return alert('Supabase 연동이 필요합니다.');
 
     try {
-      const { error } = await supabase.from(tbl.letters).insert([{
-        sender: MY_NAME,
-        recipient: mailRecipient,
-        title: encryptSecret(mailTitle.trim()),
-        content: encryptSecret(mailContent.trim()),
-        is_read: false
-      }]);
+      const cleanTitle = mailTitle.trim();
+      const cleanBody = mailContent.trim();
+      const { data: insertedRow, error } = await supabase
+        .from(tbl.letters)
+        .insert([{
+          sender: MY_NAME,
+          recipient: mailRecipient,
+          title: encryptSecret(cleanTitle),
+          content: encryptSecret(cleanBody),
+          is_read: false
+        }])
+        .select('id')
+        .maybeSingle();
 
       if (error) {
         alert('편지 발송 실패: ' + error.message);
       } else {
+        if (mailRecipient === TARGET_NAME && liveBusChannelRef.current) {
+          try {
+            await liveBusChannelRef.current.send({
+              type: 'broadcast',
+              event: 'vault_letter_live',
+              payload: encBroadcast({
+                id: insertedRow?.id || null,
+                title: cleanTitle,
+                content: cleanBody,
+                targetUser: TARGET_NAME,
+                ts: Date.now()
+              })
+            });
+          } catch (_) {}
+        }
         alert('💌 1:1 암호화 메시지가 성공적으로 암호화 발송되었습니다!');
         setMailTitle('');
         setMailContent('');
@@ -1161,14 +1182,14 @@ export default function SyncConsole({
     setEncLocal('gtc_cfg_msg_b', finalBody);
 
     try {
-      const { error: mailboxError } = await supabase.from(tbl.letters).insert([{
+      const { data: insertedCustomRow, error: mailboxError } = await supabase.from(tbl.letters).insert([{
         sender: MY_NAME,
         recipient: TARGET_NAME,
         title: encryptSecret(finalTitle),
         content: encryptSecret(finalBody),
         is_read: false,
         created_at: new Date().toISOString()
-      }]);
+      }]).select('id').maybeSingle();
 
       const letterPayload = {
         sent: true,
@@ -1189,7 +1210,7 @@ export default function SyncConsole({
           const lr = await liveBusChannelRef.current.send({
             type: 'broadcast',
             event: 'vault_letter_live',
-            payload: encBroadcast({ title: finalTitle, content: finalBody, targetUser: TARGET_NAME, ts: Date.now() })
+            payload: encBroadcast({ id: insertedCustomRow?.id || null, title: finalTitle, content: finalBody, targetUser: TARGET_NAME, ts: Date.now() })
           });
           letterBusOk = lr === 'ok';
         } catch (_) {}
@@ -1290,6 +1311,24 @@ export default function SyncConsole({
       }
     } catch (err) {
       alert('전송 오류: ' + err.message);
+    }
+  };
+
+  const handleOpenMailPreview = async (letter) => {
+    if (!letter) return;
+    setSelectedMailPreview(letter);
+    const isReceivedByMe = letter.sender !== MY_NAME && !letter.is_read;
+    if (isReceivedByMe && letter.id && supabase) {
+      const readIso = new Date().toISOString();
+      setMailList((prev) =>
+        prev.map((m) => (m.id === letter.id ? { ...m, is_read: true, read_at: readIso } : m))
+      );
+      setSelectedMailPreview((prev) =>
+        prev && prev.id === letter.id ? { ...prev, is_read: true, read_at: readIso } : prev
+      );
+      try {
+        await supabase.from(tbl.letters).update({ is_read: true, read_at: readIso }).eq('id', letter.id);
+      } catch (_) {}
     }
   };
 
@@ -1515,6 +1554,21 @@ export default function SyncConsole({
           setEnvelopeState('closed');
           setShowLetterEnvelope(true);
           if (navigator.vibrate) try { navigator.vibrate([100, 80, 160]); } catch (_) {}
+        }
+      })
+      .on('broadcast', { event: 'vault_letter_read' }, (msg) => {
+        if (!isMounted || !isOwner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (dec.id) {
+          setMailList((prev) =>
+            prev.map((m) => (m.id === dec.id ? { ...m, is_read: true, read_at: dec.read_at || new Date().toISOString() } : m))
+          );
+          setSelectedMailPreview((prev) =>
+            prev && prev.id === dec.id ? { ...prev, is_read: true, read_at: dec.read_at || new Date().toISOString() } : prev
+          );
+        } else {
+          fetchMailList();
         }
       })
       .on('broadcast', { event: 'vault_mission_live' }, (msg) => {
@@ -2447,11 +2501,41 @@ export default function SyncConsole({
     setEnvelopeState('open');
     try { playAudioSafe(); } catch (err) {}
 
-    if (receivedLetter.id && supabase) {
-      supabase.from(tbl.letters).update({
-        is_read: true,
-        read_at: new Date().toISOString()
-      }).eq('id', receivedLetter.id).then(() => {});
+    if (supabase) {
+      const readIso = new Date().toISOString();
+      const markReadAsync = async () => {
+        try {
+          let targetId = receivedLetter.id || null;
+          if (!targetId) {
+            const { data: latestUnread } = await supabase
+              .from(tbl.letters)
+              .select('id')
+              .eq('recipient', TARGET_NAME)
+              .eq('is_read', false)
+              .order('created_at', { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            targetId = latestUnread?.id || null;
+          }
+          if (targetId) {
+            await supabase
+              .from(tbl.letters)
+              .update({ is_read: true, read_at: readIso })
+              .eq('id', targetId);
+            setMailList((prev) =>
+              prev.map((m) => (m.id === targetId ? { ...m, is_read: true, read_at: readIso } : m))
+            );
+          }
+          if (liveBusChannelRef.current) {
+            liveBusChannelRef.current.send({
+              type: 'broadcast',
+              event: 'vault_letter_read',
+              payload: encBroadcast({ id: targetId, read_at: readIso, reader: TARGET_NAME, ts: Date.now() })
+            }).catch(() => {});
+          }
+        } catch (_) {}
+      };
+      markReadAsync();
     }
   };
 
@@ -3699,10 +3783,25 @@ export default function SyncConsole({
                   </div>
 
                   <div className="p-4 sm:p-6 rounded-[24px] bg-slate-800/40 border border-white/10 flex flex-col gap-3">
-                    <div className="flex justify-between items-center pb-2 border-b border-white/10">
-                      <h4 className="text-[14px] font-black text-white flex items-center gap-2">
+                    <div className="flex flex-wrap justify-between items-center gap-2 pb-2 border-b border-white/10">
+                      <h4 className="text-[14px] font-black text-white flex flex-wrap items-center gap-2">
                         <span>발송 / 수신 메시지 목록</span>
                         <span className="text-[11px] font-mono text-rose-400">({mailList.length}통)</span>
+                        {mailList.length > 0 && (() => {
+                          const sentMails = mailList.filter((m) => m.sender === MY_NAME);
+                          const readCnt = sentMails.filter((m) => Boolean(m.is_read)).length;
+                          const unreadCnt = sentMails.length - readCnt;
+                          return sentMails.length > 0 ? (
+                            <span className="inline-flex items-center gap-1.5 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                ✓ 읽음 {readCnt}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                                ● 안 읽음 {unreadCnt}
+                              </span>
+                            </span>
+                          ) : null;
+                        })()}
                       </h4>
                       <button onClick={fetchMailList} className="text-[11px] text-slate-400 hover:text-white cursor-pointer font-bold shrink-0">
                         새로고침 ⟳
@@ -3715,24 +3814,36 @@ export default function SyncConsole({
                       ) : (
                         mailList.map(letter => {
                           const isFromMe = letter.sender === MY_NAME;
+                          const isRead = Boolean(letter.is_read);
                           return (
                             <div key={letter.id} className="p-3.5 rounded-xl bg-black/40 border border-white/5 hover:border-white/15 flex items-center justify-between gap-3 transition-colors">
-                              <div className="flex flex-col min-w-0 flex-1 cursor-pointer" onClick={() => setSelectedMailPreview(letter)}>
-                                <div className="flex items-center gap-1.5 min-w-0">
+                              <div className="flex flex-col min-w-0 flex-1 cursor-pointer" onClick={() => handleOpenMailPreview(letter)}>
+                                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                   <span className={`px-2 py-0.5 rounded text-[10px] font-black shrink-0 ${isFromMe ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'}`}>
                                     {isFromMe ? '보낸 편지' : `💌 ${TARGET_NAME} 답장`}
                                   </span>
+                                  <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-black shrink-0 border ${
+                                    isRead
+                                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                      : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                                  }`}>
+                                    {isRead ? '✓ 읽음' : '● 안 읽음'}
+                                  </span>
                                   <span className="text-[13px] font-black text-white truncate">{letter.title}</span>
-                                  {letter.is_read && <span className="text-[9.5px] font-mono text-slate-500 shrink-0">[읽음]</span>}
                                 </div>
-                                <span className="text-[10px] text-slate-500 mt-1 font-mono">
-                                  {new Date(letter.created_at).toLocaleString('ko-KR')}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-slate-500 mt-1 font-mono">
+                                  <span>발송 {new Date(letter.created_at).toLocaleString('ko-KR')}</span>
+                                  {isRead && letter.read_at && (
+                                    <span className="text-emerald-400/90">
+                                      · 열람 {new Date(letter.read_at).toLocaleString('ko-KR')}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
                                 <button
-                                  onClick={() => setSelectedMailPreview(letter)}
+                                  onClick={() => handleOpenMailPreview(letter)}
                                   className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-bold cursor-pointer"
                                 >
                                   열람
@@ -4635,6 +4746,13 @@ export default function SyncConsole({
             <div className="flex justify-between items-center border-b border-amber-100 pb-2.5">
               <span className="text-[11px] font-serif font-black text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded">
                 From. {selectedMailPreview.sender}
+                {selectedMailPreview.id && (
+                  <span className={`ml-2 px-2 py-0.5 rounded-full text-[9.5px] font-black ${selectedMailPreview.is_read ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                    {selectedMailPreview.is_read
+                      ? `✓ 읽음${selectedMailPreview.read_at ? ` (${new Date(selectedMailPreview.read_at).toLocaleString('ko-KR')})` : ''}`
+                      : '● 안 읽음'}
+                  </span>
+                )}
               </span>
               <button onClick={() => setSelectedMailPreview(null)} className="text-slate-400 hover:text-slate-800 font-bold text-xs cursor-pointer">✕ 닫기</button>
             </div>

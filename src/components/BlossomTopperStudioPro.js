@@ -27,6 +27,7 @@ import {
   RotateCw,
   Save,
   Scissors,
+  Shapes,
   Sparkles,
   Spline,
   Sun,
@@ -52,7 +53,9 @@ import {
   useAdaptiveStudioLayout
 } from './BlossomStudioShell';
 import {
+  computeSmartSnapGuides,
   deleteVertexFromPoly,
+  makeDragShapePolygon,
   distToSegment,
   insertVertexOnPoly,
   mirrorPoly,
@@ -163,7 +166,12 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   const [viewMode, setViewMode] = useState('cad'); // 'cad' | 'sheets' | 'blueprint' | 'inspect'
 
   // 2D 드로잉 도구 (브러시는 열린 선만, 채우기는 명시적 Fill 툴로!)
-  const [cadTool, setCadTool] = useState('select'); // 'select' | 'node' | 'freehand' | 'bezier' | 'fill' | 'knife' | 'eraser'
+  const [cadTool, setCadTool] = useState('select'); // 'select' | 'node' | 'text' | 'shape' | 'freehand' | 'bezier' | 'fill' | 'knife' | 'eraser'
+  const [dragShapeKind, setDragShapeKind] = useState('roundRect'); // 'roundRect' | 'circle' | 'heart' | 'star' | 'arch' | 'banner' | 'rect' | 'line'
+  const [dragShapeFill, setDragShapeFill] = useState(false);
+  const [dragShapeDraft, setDragShapeDraft] = useState(null);
+  const [bezierDragIdx, setBezierDragIdx] = useState(-1);
+  const [smartGuides, setSmartGuides] = useState([]);
   const [selectedPartIds, setSelectedPartIds] = useState([]);
   const [activePaperId, setActivePaperId] = useState('paper_black_350');
   const [activeColor, setActiveColor] = useState('#1B1A19');
@@ -332,7 +340,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         return;
       }
       if (k === 'escape') {
-        setBezierNodes([]); setBezierCursor(null); setKnifeDraft(null); setFreehandDraft(null); setSelectedPartIds([]);
+        setBezierNodes([]); setBezierCursor(null); setKnifeDraft(null); setFreehandDraft(null); setDragShapeDraft(null); setBezierDragIdx(-1); setSelectedPartIds([]);
         return;
       }
       if (k === 'v') setCadTool('select');
@@ -341,6 +349,8 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       else if (k === 'p') setCadTool('bezier');
       else if (k === 'g') setCadTool('fill');
       else if (k === 'k') setCadTool('knife');
+      else if (k === 't') setCadTool('text');
+      else if (k === 's') setCadTool('shape');
       else if (k === 'e') setCadTool('eraser');
     };
     window.addEventListener('keydown', onKey);
@@ -685,7 +695,10 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         freehandColor: activeColor,
         freehandWidthMm: brushWidthMm,
         bezierNodes,
-        bezierCursor,
+        bezierCursor: bezierDragIdx < 0 ? bezierCursor : null,
+        dragShapeDraft,
+        smartGuides,
+        activeTool: cadTool,
         onImgLoad: onImgLoaded
       });
     } else if (viewMode === 'sheets' && matCanvasRef.current && separatedSheets[activeSheetIdx]) {
@@ -713,7 +726,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     }
   }, [
     viewMode, doc, papersMap, isDark, lightAngleDeg, selectedPartIds, showCakeGuide, showStick, showCutOnly,
-    underlayImg, underlayOpacity, knifeDraft, freehandDraft, activeColor, brushWidthMm, bezierNodes, bezierCursor,
+    underlayImg, underlayOpacity, knifeDraft, freehandDraft, activeColor, brushWidthMm, bezierNodes, bezierCursor, bezierDragIdx, dragShapeDraft, smartGuides, cadTool,
     separatedSheets, activeSheetIdx, matRegMarks, matWeeding, matMirrorOverride, imgRedrawTick
   ]);
 
@@ -753,6 +766,40 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       return;
     }
 
+    if (cadTool === 'text') {
+      const pSpec = papersMap[activePaperId] || SILHOUETTE_CUT_PRESETS[0];
+      const np = {
+        id: uid('txt'),
+        kind: 'text',
+        name: '새 문구',
+        layerIdx: 3,
+        paperId: pSpec.id,
+        color: activeColor || pSpec.color,
+        text: textQuickInput.trim() || '여기를 눌러\n문구를 수정하세요',
+        fontId: textQuickFont,
+        x: pt.x,
+        y: pt.y,
+        fontSize: 16,
+        lineHeight: 0.98,
+        curveDeg: 0,
+        letterSpacing: -0.6,
+        rotate: 0,
+        locked: false,
+        hidden: false
+      };
+      commitDoc((prev) => ({ ...prev, parts: [...(prev.parts || []), np] }));
+      setSelectedPartIds([np.id]);
+      setRightTab('edit');
+      setCadTool('select');
+      notify('문구 배치 완료 — 우측 패널에서 줄바꿈·자간(접합)·크기를 바로 편집하세요.');
+      return;
+    }
+
+    if (cadTool === 'shape') {
+      setDragShapeDraft({ kind: dragShapeKind, a: pt, b: pt, shift: e.shiftKey, fill: dragShapeFill });
+      return;
+    }
+
     if (cadTool === 'knife') {
       setKnifeDraft({ a: pt, b: pt });
       return;
@@ -769,7 +816,9 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         commitBezierPath(true);
         return;
       }
+      const nextIdx = bezierNodes.length;
       setBezierNodes((prev) => [...prev, { x: pt.x, y: pt.y }]);
+      setBezierDragIdx(nextIdx);
       return;
     }
 
@@ -802,7 +851,50 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       }
     }
 
-    if (selectedPart && selectedPartIds.length === 1 && (selectedPart.kind === 'poly' || selectedPart.kind === 'stroke') && !selectedPart.locked) {
+    if (cadTool === 'select' && selectedPart && selectedPartIds.length === 1 && !selectedPart.locked) {
+      const bb = getTopperPartBounds(selectedPart);
+      const cxM = (bb.minX + bb.maxX) / 2;
+      const cyM = (bb.minY + bb.maxY) / 2;
+      const { scale: curSc } = getCadTransform();
+      const rotHandleY = bb.minY - 22 / Math.max(0.5, curSc);
+      if (Math.hypot(pt.x - cxM, pt.y - rotHandleY) < 6.0) {
+        setUndoStack((u) => [doc, ...u.slice(0, 39)]);
+        dragRef.current = {
+          kind: 'rotate_part',
+          partId: selectedPart.id,
+          pivot: { x: cxM, y: cyM },
+          startAng: Math.atan2(pt.y - cyM, pt.x - cxM),
+          origRot: Number(selectedPart.rotate) || 0,
+          origPts: (selectedPart.kind === 'poly' || selectedPart.kind === 'stroke') ? selectedPart.points.map((p) => ({ ...p })) : null
+        };
+        return;
+      }
+      const padM = 4 / Math.max(0.5, curSc);
+      const corners = [
+        { x: bb.minX - padM, y: bb.minY - padM, ax: bb.maxX, ay: bb.maxY },
+        { x: bb.maxX + padM, y: bb.minY - padM, ax: bb.minX, ay: bb.maxY },
+        { x: bb.maxX + padM, y: bb.maxY + padM, ax: bb.minX, ay: bb.minY },
+        { x: bb.minX - padM, y: bb.maxY + padM, ax: bb.maxX, ay: bb.minY }
+      ];
+      const hitCorner = corners.find((cn) => Math.hypot(pt.x - cn.x, pt.y - cn.y) < 5.5);
+      if (hitCorner) {
+        setUndoStack((u) => [doc, ...u.slice(0, 39)]);
+        dragRef.current = {
+          kind: 'scale_part',
+          partId: selectedPart.id,
+          anchor: { x: hitCorner.ax, y: hitCorner.ay },
+          origW: Math.max(6, bb.w),
+          origH: Math.max(6, bb.h),
+          origFontSize: Number(selectedPart.fontSize) || 15,
+          origImgW: Number(selectedPart.w) || 80,
+          origImgH: Number(selectedPart.h) || 80,
+          origPts: (selectedPart.kind === 'poly' || selectedPart.kind === 'stroke') ? selectedPart.points.map((p) => ({ ...p })) : null
+        };
+        return;
+      }
+    }
+
+    if (cadTool === 'node' && selectedPart && selectedPartIds.length === 1 && (selectedPart.kind === 'poly' || selectedPart.kind === 'stroke') && !selectedPart.locked) {
       const vIdx = selectedPart.points.findIndex((vp) => Math.hypot(vp.x - pt.x, vp.y - pt.y) < 5.0);
       if (vIdx >= 0) {
         setUndoStack((u) => [doc, ...u.slice(0, 39)]);
@@ -837,7 +929,28 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
 
   const handleCadMove = (e) => {
     const pt = clientToMm(e);
-    if (cadTool === 'bezier' && bezierNodes.length > 0) { setBezierCursor(pt); return; }
+    if (cadTool === 'bezier') {
+      if (bezierDragIdx >= 0) {
+        setBezierNodes((prev) =>
+          prev.map((nd, idx) => {
+            if (idx !== bezierDragIdx) return nd;
+            const dx = pt.x - nd.x;
+            const dy = pt.y - nd.y;
+            if (Math.hypot(dx, dy) < 1.2) return nd;
+            return {
+              ...nd,
+              hx2: Number((nd.x + dx).toFixed(2)),
+              hy2: Number((nd.y + dy).toFixed(2)),
+              hx1: Number((nd.x - dx).toFixed(2)),
+              hy1: Number((nd.y - dy).toFixed(2))
+            };
+          })
+        );
+        return;
+      }
+      if (bezierNodes.length > 0) { setBezierCursor(pt); return; }
+    }
+    if (dragShapeDraft) { setDragShapeDraft((p) => (p ? { ...p, b: pt, shift: e.shiftKey } : null)); return; }
     if (knifeDraft) { setKnifeDraft((p) => (p ? { ...p, b: pt } : null)); return; }
     if (freehandDraft) {
       const last = freehandDraft[freehandDraft.length - 1];
@@ -854,9 +967,79 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         ...prev,
         parts: prev.parts.map((p) => (p.id !== d.partId ? p : { ...p, points: p.points.map((vp, idx) => (idx === d.vIdx ? pt : vp)) }))
       }));
+    } else if (d.kind === 'rotate_part') {
+      const curAng = Math.atan2(pt.y - d.pivot.y, pt.x - d.pivot.x);
+      let deg = ((curAng - d.startAng) * 180) / Math.PI;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      setDoc((prev) => ({
+        ...prev,
+        parts: prev.parts.map((p) => {
+          if (p.id !== d.partId) return p;
+          if (d.origPts) return { ...p, points: transformPoly(d.origPts, { rotDeg: deg, pivot: d.pivot }) };
+          return { ...p, rotate: Math.round(d.origRot + deg) };
+        })
+      }));
+    } else if (d.kind === 'scale_part') {
+      const sx = Math.max(0.18, Math.abs(pt.x - d.anchor.x) / d.origW);
+      const sy = Math.max(0.18, Math.abs(pt.y - d.anchor.y) / d.origH);
+      const uni = (sx + sy) / 2;
+      setDoc((prev) => ({
+        ...prev,
+        parts: prev.parts.map((p) => {
+          if (p.id !== d.partId) return p;
+          if (d.origPts) {
+            const fx = e.shiftKey ? uni : sx;
+            const fy = e.shiftKey ? uni : sy;
+            return {
+              ...p,
+              points: d.origPts.map((v) => ({
+                x: Number((d.anchor.x + (v.x - d.anchor.x) * fx).toFixed(2)),
+                y: Number((d.anchor.y + (v.y - d.anchor.y) * fy).toFixed(2))
+              }))
+            };
+          }
+          if (p.kind === 'text') {
+            return { ...p, fontSize: Number(Math.max(6, Math.min(60, d.origFontSize * uni)).toFixed(1)) };
+          }
+          if (p.kind === 'image') {
+            return {
+              ...p,
+              w: Number(Math.max(12, d.origImgW * uni).toFixed(1)),
+              h: Number(Math.max(12, d.origImgH * uni).toFixed(1))
+            };
+          }
+          return p;
+        })
+      }));
     } else if (d.kind === 'move_multi') {
-      const dx = Math.round((pt.x - d.sx) * 2) / 2;
-      const dy = Math.round((pt.y - d.sy) * 2) / 2;
+      let dx = pt.x - d.sx;
+      let dy = pt.y - d.sy;
+      // 실루엣 스마트 스냅핑 (보드 중앙 및 타 파츠 엣지/중앙 자동 정렬!)
+      const movingParts = (doc.parts || []).filter((p) => Boolean(d.origMap[p.id])).map((p) => {
+        const orig = d.origMap[p.id];
+        if (p.kind === 'poly' || p.kind === 'stroke') {
+          return { ...p, points: orig.points.map((v) => ({ x: v.x + dx, y: v.y + dy })) };
+        }
+        return { ...p, x: orig.x + dx, y: orig.y + dy };
+      });
+      if (movingParts.length > 0) {
+        const bbs = movingParts.map(getTopperPartBounds);
+        const unionBb = {
+          minX: Math.min(...bbs.map((b) => b.minX)),
+          maxX: Math.max(...bbs.map((b) => b.maxX)),
+          minY: Math.min(...bbs.map((b) => b.minY)),
+          maxY: Math.max(...bbs.map((b) => b.maxY))
+        };
+        const otherBbs = (doc.parts || []).filter((p) => !d.origMap[p.id] && !p.hidden).map(getTopperPartBounds);
+        const sg = computeSmartSnapGuides(unionBb, otherBbs, doc.boardW, doc.boardH, 2.5);
+        dx += sg.dx;
+        dy += sg.dy;
+        setSmartGuides(sg.guides);
+        if (sg.guides.length === 0) {
+          dx = Math.round(dx * 2) / 2;
+          dy = Math.round(dy * 2) / 2;
+        }
+      }
       setDoc((prev) => ({
         ...prev,
         parts: prev.parts.map((p) => {
@@ -873,6 +1056,52 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
 
   const handleCadUp = () => {
     dragRef.current = null;
+    setSmartGuides([]);
+    if (bezierDragIdx >= 0) {
+      setBezierDragIdx(-1);
+      return;
+    }
+    if (dragShapeDraft) {
+      const dr = dragShapeDraft;
+      setDragShapeDraft(null);
+      if (Math.hypot(dr.b.x - dr.a.x, dr.b.y - dr.a.y) >= 3) {
+        const res = makeDragShapePolygon(dr.kind, dr.a, dr.b, dr.shift);
+        const pSpec = papersMap[activePaperId] || SILHOUETTE_CUT_PRESETS[0];
+        if (res.isLine) {
+          const np = {
+            id: uid('ln'),
+            kind: 'stroke',
+            name: '직선·연결바',
+            layerIdx: 2,
+            paperId: pSpec.id,
+            color: activeColor || pSpec.color,
+            strokeWidth: brushWidthMm,
+            points: res.points,
+            locked: false,
+            hidden: false
+          };
+          commitDoc((prev) => ({ ...prev, parts: [...(prev.parts || []), np] }));
+          setSelectedPartIds([np.id]);
+        } else {
+          const np = {
+            id: uid('sh'),
+            kind: 'poly',
+            name: `도형 (${dr.kind})`,
+            layerIdx: 2,
+            paperId: pSpec.id,
+            color: activeColor || pSpec.color,
+            fillEnabled: Boolean(dr.fill),
+            strokeWidth: brushWidthMm,
+            points: res.points,
+            locked: false,
+            hidden: false
+          };
+          commitDoc((prev) => ({ ...prev, parts: [...(prev.parts || []), np] }));
+          setSelectedPartIds([np.id]);
+        }
+      }
+      return;
+    }
     if (knifeDraft) {
       const { a, b } = knifeDraft;
       setKnifeDraft(null);
@@ -1296,11 +1525,12 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                   <div className="space-y-2 text-[11px]">
                     {selectedPart.kind === 'text' && (
                       <>
-                        <input
-                          type="text"
+                        <textarea
+                          rows={2}
                           value={selectedPart.text || ''}
-                          onChange={(e) => commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, text: e.target.value, name: e.target.value.slice(0, 12) } : x)) }), false)}
-                          className={`w-full h-8 px-2 rounded-lg border font-bold outline-none ${ui.panel} ${ui.border}`}
+                          onChange={(e) => commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, text: e.target.value, name: e.target.value.replace(/\s+/g, ' ').slice(0, 12) } : x)) }), false)}
+                          placeholder="Enter로 줄바꿈 가능..."
+                          className={`w-full p-2 rounded-lg border font-bold outline-none resize-none ${ui.panel} ${ui.border}`}
                         />
                         <select
                           value={selectedPart.fontId || 'serif_lux'}
@@ -1314,7 +1544,15 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                           <input type="range" min={8} max={34} step={0.5} value={selectedPart.fontSize || 15} onChange={(e) => setDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, fontSize: Number(e.target.value) } : x)) }))} className="w-full accent-[#C47B6A]" />
                         </label>
                         <label className="block space-y-0.5 text-[10px]">
-                          <div className="flex justify-between"><span className={ui.muted}>곡선 아치 휘기</span><b className="font-mono">{selectedPart.curveDeg || 0}°</b></div>
+                          <div className="flex justify-between"><span className={ui.muted}>자간 (음수=글자 접합)</span><b className="font-mono">{Number(selectedPart.letterSpacing || 0).toFixed(1)}mm</b></div>
+                          <input type="range" min={-3.5} max={5.0} step={0.1} value={selectedPart.letterSpacing ?? 0} onChange={(e) => setDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, letterSpacing: Number(e.target.value) } : x)) }))} className="w-full accent-[#C47B6A]" />
+                        </label>
+                        <label className="block space-y-0.5 text-[10px]">
+                          <div className="flex justify-between"><span className={ui.muted}>줄간격 (행간)</span><b className="font-mono">{Number(selectedPart.lineHeight || 1.05).toFixed(2)}</b></div>
+                          <input type="range" min={0.72} max={1.5} step={0.04} value={selectedPart.lineHeight ?? 1.05} onChange={(e) => setDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, lineHeight: Number(e.target.value) } : x)) }))} className="w-full accent-[#C47B6A]" />
+                        </label>
+                        <label className="block space-y-0.5 text-[10px]">
+                          <div className="flex justify-between"><span className={ui.muted}>텍스트 커브 (아치)</span><b className="font-mono">{selectedPart.curveDeg || 0}°</b></div>
                           <input type="range" min={-65} max={65} value={selectedPart.curveDeg || 0} onChange={(e) => setDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, curveDeg: Number(e.target.value) } : x)) }))} className="w-full accent-[#C47B6A]" />
                         </label>
                       </>
@@ -1449,7 +1687,11 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                     <input type="range" min={2} max={8} step={0.5} value={doc.baseOffsetMm} onChange={(e) => setDoc((p) => ({ ...p, baseOffsetMm: Number(e.target.value) }))} className="w-full accent-[#C47B6A]" />
                   </label>
                   <label className="flex items-center justify-between text-[11px] font-bold cursor-pointer">
-                    <span>중간 포인트 할로 (+{doc.midHaloOffsetMm}mm)</span>
+                    <span>속구멍 자동 메꾸기 (찢어짐 방지)</span>
+                    <input type="checkbox" checked={doc.fillInternalHoles !== false} onChange={(e) => commitDoc((p) => ({ ...p, fillInternalHoles: e.target.checked }))} className="accent-[#C47B6A]" />
+                  </label>
+                  <label className="flex items-center justify-between text-[11px] font-bold cursor-pointer">
+                    <span>중간 1단 오프셋 할로 (+{doc.midHaloOffsetMm}mm)</span>
                     <input type="checkbox" checked={Boolean(doc.midHaloEnabled)} onChange={(e) => commitDoc((p) => ({ ...p, midHaloEnabled: e.target.checked }))} className="accent-[#C47B6A]" />
                   </label>
                 </>
@@ -1553,6 +1795,8 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             {[
               { id: 'select', label: '선택(V)', icon: MousePointer2 },
               { id: 'node', label: '정점(A)', icon: Move },
+              { id: 'text', label: '문구(T)', icon: Type },
+              { id: 'shape', label: '도형(S)', icon: Shapes },
               { id: 'freehand', label: '브러시(B)', icon: PenTool },
               { id: 'bezier', label: '베지어(P)', icon: Spline },
               { id: 'fill', label: '채우기(G)', icon: PaintBucket },
@@ -1567,7 +1811,32 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
               );
             })}
 
-            {(cadTool === 'freehand' || cadTool === 'bezier') && (
+            {cadTool === 'shape' && (
+              <div className="inline-flex items-center gap-1 shrink-0">
+                <select
+                  value={dragShapeKind}
+                  onChange={(e) => setDragShapeKind(e.target.value)}
+                  className={`h-[28px] px-1.5 rounded-lg border text-[10.5px] font-extrabold outline-none cursor-pointer ${ui.btnAct}`}
+                >
+                  <option value="roundRect">라운드사각</option>
+                  <option value="circle">원/타원</option>
+                  <option value="heart">하트</option>
+                  <option value="star">별</option>
+                  <option value="arch">아치</option>
+                  <option value="banner">리본띠</option>
+                  <option value="rect">직사각</option>
+                  <option value="line">연결브릿지(선)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setDragShapeFill((v) => !v)}
+                  className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold cursor-pointer ${dragShapeFill ? ui.btnAct : ui.btn}`}
+                >
+                  {dragShapeFill ? '채움' : '선만'}
+                </button>
+              </div>
+            )}
+            {(cadTool === 'freehand' || cadTool === 'bezier' || cadTool === 'shape') && (
               <div className="inline-flex items-center gap-2 px-1.5 font-mono text-[10px] shrink-0">
                 <label className="inline-flex items-center gap-1">
                   <span className={ui.muted}>굵기</span>
@@ -1607,6 +1876,11 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
               />
             </ZoomableCanvasViewport>
 
+            {(doc.parts || []).length === 0 && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-stone-900/85 text-white text-[11px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
+                빈 화면 시작: ① 문구(T)·도형(S)·브러시(B)·베지어(P) 또는 좌측 [올리기] → ② 자동받침 ON(속구멍 메꾸기) → ③ 종이별 분리 매트
+              </div>
+            )}
             {cadTool === 'bezier' && bezierNodes.length > 0 && (
               <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-slate-900/95 text-white text-[11px] font-bold flex items-center gap-2 shadow-xl">
                 <span className="font-mono text-amber-300">점 {bezierNodes.length}개</span>

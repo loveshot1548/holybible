@@ -20,7 +20,23 @@ import LegoMinifigure, {
   FEMALE_HAIR_STYLES,
   normalizeHairStyleByGender
 } from '../metaverse/LegoMinifigure';
-import { LegoSpeedSupercar, LegoCitySUV, LegoCitySedan } from '../metaverse/LegoVehicles';
+import { LegoSpeedSupercar, LegoCitySUV, LegoCitySedan, LegoChristmasExpressTruck } from '../metaverse/LegoVehicles';
+import {
+  dampAngleY,
+  SafeWebGLContextGuard,
+  WebGLRecoveryOverlay,
+  useSafeCanvasStatus
+} from '../metaverse/LegoBrickCore';
+import {
+  LegoGiantChristmasTree,
+  LegoSnowman,
+  LegoSantaSleighAndReindeer,
+  LegoChristmasWreath,
+  LegoCandyCane,
+  LegoGarlandString,
+  LegoGiftBoxCluster,
+  LegoFallingSnow
+} from '../metaverse/LegoChristmasPack';
 
 // 전 층(1F~7F) 공용 레고 미니피규어 & 헤어 파츠 브릿지 (기존 import 100% 호환)
 export const CharacterHairStyle = LegoHairPiece;
@@ -583,12 +599,7 @@ function MovingRacingSupercar1F({ onHonk }) {
           if (onHonk) onHonk('LEGO 스피드 슈퍼카가 경적을 울리며 인사합니다!');
         }}
       >
-        <SafeLegoGlb
-          url="/models/vehicles/supercar.glb"
-          rotation={[0, Math.PI, 0]}
-          scale={0.95}
-          fallback={<LegoSpeedSupercar primaryColor="#06B6D4" accentColor="#18181B" stripeColor="#F43F5E" isMoving speed={3.8} scale={0.95} />}
-        />
+        <LegoSpeedSupercar primaryColor="#06B6D4" accentColor="#18181B" stripeColor="#F43F5E" isMoving speed={3.8} scale={0.94} />
       </group>
 
       <group
@@ -598,66 +609,85 @@ function MovingRacingSupercar1F({ onHonk }) {
         onClick={(e) => {
           e.stopPropagation();
           playCarHonkSound();
-          if (onHonk) onHonk('LEGO GT 레이스카가 경적을 울리며 인사합니다!');
+          if (onHonk) onHonk('🎄 산타 익스프레스 레고 트럭이 크리스마스 인사를 전합니다!');
         }}
       >
-        <SafeLegoGlb
-          url="/models/vehicles/sports_car.glb"
-          rotation={[0, Math.PI, 0]}
-          scale={0.95}
-          fallback={<LegoSpeedSupercar primaryColor="#F97316" accentColor="#0F172A" stripeColor="#FACC15" isMoving speed={3.2} scale={0.95} />}
-        />
+        <LegoChristmasExpressTruck isMoving speed={3.2} scale={0.86} />
       </group>
     </group>
   );
 }
 
 export function ClassicChurchPew({ position = [0, 0, 0], rotationY = 0, width = 1.65, onSit }) {
-  const scaleX = width / 1.92;
-  const fallbackPew = (
-    <group>
-      <RoundedBox args={[width, 0.10, 0.46]} position={[0, 0.36, 0]} radius={0.02} castShadow receiveShadow><meshPhysicalMaterial color="#C67B42" roughness={0.18} clearcoat={0.85} /></RoundedBox>
-      <RoundedBox args={[width - 0.14, 0.05, 0.38]} position={[0, 0.43, 0.01]} radius={0.015} castShadow><meshPhysicalMaterial color="#8C1515" roughness={0.18} clearcoat={0.85} /></RoundedBox>
-      <RoundedBox args={[width, 0.44, 0.09]} position={[0, 0.62, -0.20]} radius={0.02} castShadow><meshPhysicalMaterial color="#6F3E21" roughness={0.18} clearcoat={0.85} /></RoundedBox>
-    </group>
-  );
-
   return (
     <group position={position} rotation={[0, rotationY, 0]} onClick={(e) => { e.stopPropagation(); if (onSit) onSit(); }}>
-      <SafeLegoGlb url="/models/lego_church_pew.glb" scale={[scaleX, 1, 1]} rotation={[0, Math.PI, 0]} fallback={fallbackPew} />
+      <RoundedBox args={[width, 0.09, 0.46]} position={[0, 0.36, 0.02]} radius={0.03} castShadow receiveShadow>
+        <meshPhysicalMaterial color="#C67B42" roughness={0.16} clearcoat={0.88} />
+      </RoundedBox>
+      <RoundedBox args={[width - 0.14, 0.065, 0.38]} position={[0, 0.425, 0.03]} radius={0.028} castShadow>
+        <meshPhysicalMaterial color="#991B1B" roughness={0.22} clearcoat={0.78} />
+      </RoundedBox>
+      <RoundedBox args={[width - 0.04, 0.48, 0.085]} position={[0, 0.64, -0.20]} rotation={[-0.12, 0, 0]} radius={0.03} castShadow>
+        <meshPhysicalMaterial color="#8B4A21" roughness={0.16} clearcoat={0.86} />
+      </RoundedBox>
+      <mesh position={[0, 0.88, -0.23]} rotation={[0, 0, Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.045, 0.045, width - 0.02, 16]} />
+        <meshPhysicalMaterial color="#6F3E21" roughness={0.16} clearcoat={0.88} />
+      </mesh>
+      <RoundedBox args={[width - 0.28, 0.035, 0.11]} position={[0, 0.50, -0.28]} radius={0.012}>
+        <meshPhysicalMaterial color="#6F3E21" roughness={0.18} clearcoat={0.8} />
+      </RoundedBox>
+      {[-width / 2 + 0.055, width / 2 - 0.055].map((sx, i) => (
+        <group key={i} position={[sx, 0, 0]}>
+          <RoundedBox args={[0.10, 0.56, 0.48]} position={[0, 0.28, 0]} radius={0.03} castShadow>
+            <meshPhysicalMaterial color="#6F3E21" roughness={0.16} clearcoat={0.86} />
+          </RoundedBox>
+          <mesh position={[0, 0.58, 0.04]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.055, 0.055, 0.48, 14]} />
+            <meshPhysicalMaterial color="#582A12" roughness={0.16} clearcoat={0.88} />
+          </mesh>
+        </group>
+      ))}
     </group>
   );
 }
 
 export function FourSeaterChromeLobbyBench({ position, rotationY = 0, onSit }) {
   const seatOffsets = [-1.08, -0.36, 0.36, 1.08];
-  const fallbackBench = (
-    <group>
-      <RoundedBox args={[3.04, 0.14, 0.56]} position={[0, 0.20, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#50555B" roughness={0.16} clearcoat={0.88} /></RoundedBox>
-      {seatOffsets.map((sx, i) => (
-        <group key={i} position={[sx, 0, 0]}>
-          <RoundedBox args={[0.64, 0.12, 0.50]} position={[0, 0.33, 0.03]} radius={0.02} castShadow><meshPhysicalMaterial color="#1B1E23" roughness={0.14} clearcoat={0.92} /></RoundedBox>
-          <RoundedBox args={[0.64, 0.48, 0.12]} position={[0, 0.58, -0.18]} radius={0.02} castShadow><meshPhysicalMaterial color="#1B1E23" roughness={0.14} clearcoat={0.92} /></RoundedBox>
-        </group>
-      ))}
-    </group>
-  );
-
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      <SafeLegoGlb url="/models/lego_lobby_bench_4seat.glb" fallback={fallbackBench} />
-      {seatOffsets.map((sx, sIdx) => (
-        <mesh
-          key={`hit_${sIdx}`}
-          position={[sx, 0.45, 0]}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (onSit) onSit(sx, sIdx + 1);
-          }}
-        >
-          <boxGeometry args={[0.68, 0.72, 0.58]} />
-          <meshBasicMaterial transparent opacity={0} />
+      <RoundedBox args={[3.04, 0.08, 0.14]} position={[0, 0.24, 0]} radius={0.025} castShadow>
+        <meshPhysicalMaterial color="#CBD5E1" metalness={0.82} roughness={0.14} clearcoat={0.95} />
+      </RoundedBox>
+      {[-1.32, 0, 1.32].map((lx, i) => (
+        <group key={i} position={[lx, 0, 0]}>
+          <mesh position={[0, 0.14, 0]} castShadow>
+            <cylinderGeometry args={[0.036, 0.042, 0.24, 12]} />
+            <meshPhysicalMaterial color="#E2E8F0" metalness={0.85} roughness={0.14} />
+          </mesh>
+          <RoundedBox args={[0.08, 0.04, 0.54]} position={[0, 0.02, 0]} radius={0.015}>
+            <meshPhysicalMaterial color="#94A3B8" metalness={0.78} roughness={0.18} />
+          </RoundedBox>
+        </group>
+      ))}
+      {[-1.46, 1.46].map((ax, i) => (
+        <mesh key={i} position={[ax, 0.44, 0.02]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.034, 0.034, 0.48, 12]} />
+          <meshPhysicalMaterial color="#E2E8F0" metalness={0.86} roughness={0.14} />
         </mesh>
+      ))}
+      {seatOffsets.map((sx, sIdx) => (
+        <group key={sIdx} position={[sx, 0, 0]} onClick={(e) => { e.stopPropagation(); if (onSit) onSit(sx, sIdx + 1); }}>
+          <RoundedBox args={[0.62, 0.10, 0.48]} position={[0, 0.34, 0.04]} radius={0.04} castShadow receiveShadow>
+            <meshPhysicalMaterial color="#1F242D" roughness={0.16} clearcoat={0.90} />
+          </RoundedBox>
+          <RoundedBox args={[0.62, 0.46, 0.10]} position={[0, 0.59, -0.18]} rotation={[-0.14, 0, 0]} radius={0.04} castShadow>
+            <meshPhysicalMaterial color="#1F242D" roughness={0.16} clearcoat={0.90} />
+          </RoundedBox>
+          <RoundedBox args={[0.10, 0.24, 0.05]} position={[0, 0.44, -0.21]} radius={0.015}>
+            <meshPhysicalMaterial color="#CBD5E1" metalness={0.82} roughness={0.16} />
+          </RoundedBox>
+        </group>
       ))}
     </group>
   );
@@ -806,6 +836,8 @@ function RemoteMultiplayerAvatar1F({ peer, onClickPeer }) {
       hairStyle={peer.avatar?.hairStyle || 'short'}
       isSkirt={Boolean(peer.avatar?.isSkirt)}
       hasSunglasses={Boolean(peer.avatar?.hasSunglasses)}
+      santaHat={peer.avatar?.hasSantaHat !== false}
+      festiveScarf={Boolean(peer.avatar?.hasSantaHat !== false)}
       isSeated={Boolean(peer.seated)}
       emote={peer.emote || null}
       shirtColor={peer.avatar?.shirtColor || '#38BDF8'}
@@ -978,14 +1010,10 @@ function OneFloorMasterpieceDiorama({
           onClick={(e) => {
             e.stopPropagation();
             playCarHonkSound();
-            if (onShowToast) onShowToast('LEGO 화이트 SUV: 주차 완료! 안전 운행하세요.');
+            if (onShowToast) onShowToast('🎄 LEGO 화이트 SUV (성탄 트리 적재): 메리 크리스마스! 안전 운행하세요.');
           }}
         >
-          <SafeLegoGlb
-            url="/models/vehicles/suv.glb"
-            scale={1.0}
-            fallback={<LegoCitySUV bodyColor="#F4F6F8" trimColor="#1E293B" scale={1.0} />}
-          />
+          <LegoCitySUV bodyColor="#F4F6F8" trimColor="#1E293B" christmasRoof={true} scale={0.96} />
         </group>
 
         <group
@@ -994,14 +1022,10 @@ function OneFloorMasterpieceDiorama({
           onClick={(e) => {
             e.stopPropagation();
             playCarHonkSound();
-            if (onShowToast) onShowToast('LEGO 스카이블루 세단: 주차봉사팀 안내 감사합니다!');
+            if (onShowToast) onShowToast('🎄 LEGO 스카이블루 세단 (크리스마스 리스): 주차봉사팀 감사합니다!');
           }}
         >
-          <SafeLegoGlb
-            url="/models/vehicles/sedan.glb"
-            scale={1.0}
-            fallback={<LegoCitySedan bodyColor="#38BDF8" trimColor="#1E293B" scale={1.0} />}
-          />
+          <LegoCitySedan bodyColor="#38BDF8" trimColor="#1E293B" christmasWreath={true} scale={0.96} />
         </group>
 
         {showRoomSigns && (
@@ -1086,8 +1110,9 @@ function OneFloorMasterpieceDiorama({
 
         <ClassicChurchPew
           position={[0.25, 0.08, 1.65]}
+          rotationY={Math.PI}
           width={1.65}
-          onSit={() => onSitOnSofa({ x: 0.25, z: 1.65, rotY: 0, rowLabel: '1F 로비 레고 원목 장의자석' })}
+          onSit={() => onSitOnSofa({ x: 0.25, z: 1.56, rotY: Math.PI, rowLabel: '1F 로비 레고 원목 장의자석' })}
         />
       </group>
 
@@ -1145,6 +1170,20 @@ function OneFloorMasterpieceDiorama({
       <SmartCutawayWall1F wallSide="north"><RoundedBox args={[9.2, 2.5, 0.24]} position={[0.3, 1.25, -4.4]} radius={0.02} receiveShadow><meshPhysicalMaterial map={wallBrickTex} roughness={0.16} clearcoat={0.82} /></RoundedBox></SmartCutawayWall1F>
       <SmartCutawayWall1F wallSide="east"><RoundedBox args={[0.24, 2.5, 9.0]} position={[4.8, 1.25, 0.0]} radius={0.02} receiveShadow><meshPhysicalMaterial map={wallBrickTex} roughness={0.16} clearcoat={0.82} /></RoundedBox></SmartCutawayWall1F>
 
+      <LegoGiantChristmasTree position={[1.15, 0.08, -2.55]} scale={0.68} showGifts={true} />
+      <LegoGiantChristmasTree position={[-4.55, 0.06, 5.25]} scale={0.82} showGifts={true} />
+      <LegoSnowman position={[2.25, 0.06, 5.35]} rotationY={-0.35} scale={0.82} />
+      <LegoSnowman position={[-3.35, 0.08, -3.55]} rotationY={0.75} scale={0.62} />
+      <LegoCandyCane position={[-2.15, 0.06, 4.92]} rotationY={0.2} scale={0.92} />
+      <LegoCandyCane position={[0.75, 0.06, 4.92]} rotationY={Math.PI - 0.2} scale={0.92} />
+      <LegoGiftBoxCluster position={[-2.15, 0.08, -2.0]} scale={0.72} />
+      <LegoSantaSleighAndReindeer position={[4.65, 0.06, 5.65]} rotationY={-Math.PI / 2} scale={0.68} />
+      <LegoChristmasWreath position={[-1.55, 1.48, 4.78]} scale={0.72} />
+      <LegoChristmasWreath position={[0.15, 1.48, 4.78]} scale={0.72} />
+      <LegoGarlandString start={[-2.4, 2.55, 4.88]} end={[1.1, 2.55, 4.88]} sag={0.22} bulbs={10} />
+      <LegoGarlandString start={[-2.5, 2.35, -4.15]} end={[0.9, 2.35, -4.15]} sag={0.18} bulbs={9} />
+      <LegoFallingSnow count={190} area={24} height={11} center={[-2.0, 0, 1.5]} />
+
       <LegoStudGrid positions={wallTopStuds} color="#E5D392" radius={0.095} height={0.06} />
       <LegoStudGrid positions={parkingStuds} color="#64748B" radius={0.095} height={0.055} />
       <LegoStudGrid positions={awningStuds} color="#237841" radius={0.095} height={0.055} />
@@ -1167,6 +1206,8 @@ function OneFloorMasterpieceDiorama({
             hairStyle={npc.hairStyle}
             isSkirt={Boolean(npc.isSkirt)}
             autoWave={Boolean(npc.autoWave)}
+            santaHat={!npc.isPastor || idx === 0}
+            festiveScarf={idx % 2 === 1}
             emote={isBlessingNow ? 'bless' : null}
             shirtColor={npc.shirt}
             pantsColor={npc.pants}
@@ -1209,15 +1250,34 @@ function OneFloorMasterpieceDiorama({
 // 🚶‍♂️ 플레이어 컨트롤러 & 카메라 초기 세팅
 // =====================================================================
 function PlayerController1F({
-  waypoints, playerIdxRef, seatedInfo, playerName, playerOffice, avatarConfig,
+  waypoints, clearWaypoints, playerIdxRef, seatedInfo, onStandUpFromKey, playerName, playerOffice, avatarConfig,
   emote, myChatBubble, remotePeers, onPositionUpdate
 }) {
   const playerGroupRef = useRef();
   const wpIndexRef = useRef(0);
   const walkingRef = useRef(false);
+  const keysRef = useRef({});
+  const velRef = useRef({ x: 0, z: 0 });
   const [isWalkingState, setIsWalkingState] = useState(false);
 
   useEffect(() => { wpIndexRef.current = 0; }, [waypoints]);
+
+  useEffect(() => {
+    const down = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+      keysRef.current[e.code] = true;
+    };
+    const up = (e) => { keysRef.current[e.code] = false; };
+    const blur = () => { keysRef.current = {}; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
 
   const nameTagTex = useMemo(() => {
     const isPastor = isAuthorizedPastor(playerName, playerOffice);
@@ -1237,36 +1297,76 @@ function PlayerController1F({
 
   useFrame((_, delta) => {
     if (!playerGroupRef.current) return;
+    const dt = Math.min(delta, 0.05);
+    const k = keysRef.current;
+    let kx = 0, kz = 0;
+    if (k.KeyW || k.ArrowUp) kz -= 1;
+    if (k.KeyS || k.ArrowDown) kz += 1;
+    if (k.KeyA || k.ArrowLeft) kx -= 1;
+    if (k.KeyD || k.ArrowRight) kx += 1;
+
     if (seatedInfo) {
-      playerIdxRef.current = [seatedInfo.x, 0.10, seatedInfo.z];
-      playerGroupRef.current.position.set(seatedInfo.x, 0.10, seatedInfo.z);
-      playerGroupRef.current.rotation.y = seatedInfo.rotY ?? Math.PI / 2;
-      if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
-      return;
+      if (kx !== 0 || kz !== 0) {
+        if (onStandUpFromKey) onStandUpFromKey();
+      } else {
+        const s = 1 - Math.exp(-14 * dt);
+        playerIdxRef.current = [seatedInfo.x, 0.10, seatedInfo.z];
+        playerGroupRef.current.position.x = THREE.MathUtils.lerp(playerGroupRef.current.position.x, seatedInfo.x, s);
+        playerGroupRef.current.position.y = 0.10;
+        playerGroupRef.current.position.z = THREE.MathUtils.lerp(playerGroupRef.current.position.z, seatedInfo.z, s);
+        playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, seatedInfo.rotY ?? Math.PI / 2, 12, dt);
+        velRef.current.x = 0;
+        velRef.current.z = 0;
+        if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
+        return;
+      }
     }
 
-    if (!waypoints || waypoints.length === 0) return;
-    const currentTarget = waypoints[Math.min(wpIndexRef.current, waypoints.length - 1)];
-    if (!currentTarget) return;
-
     const [cx, , cz] = playerIdxRef.current;
-    const [tx, tz] = currentTarget;
-    const dx = tx - cx, dz = tz - cz, dist = Math.hypot(dx, dz);
+    const maxSpeed = 4.6;
+    let targetVx = 0, targetVz = 0;
 
-    if (dist > 0.08) {
-      const step = Math.min(dist, delta * 4.2);
-      const [nx, nz] = resolveCollision1F(cx + (dx / dist) * step, cz + (dz / dist) * step, 0.28, remotePeers);
+    if (kx !== 0 || kz !== 0) {
+      if (clearWaypoints) clearWaypoints();
+      const kLen = Math.hypot(kx, kz) || 1;
+      targetVx = (kx / kLen) * maxSpeed;
+      targetVz = (kz / kLen) * maxSpeed;
+    } else if (waypoints && waypoints.length > 0) {
+      const currentTarget = waypoints[Math.min(wpIndexRef.current, waypoints.length - 1)];
+      if (currentTarget) {
+        const dx = currentTarget[0] - cx;
+        const dz = currentTarget[1] - cz;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.10) {
+          const isFinal = wpIndexRef.current >= waypoints.length - 1;
+          const ease = isFinal ? Math.min(1, dist / 0.75) : 1;
+          const spd = maxSpeed * Math.max(0.32, ease);
+          targetVx = (dx / dist) * spd;
+          targetVz = (dz / dist) * spd;
+        } else if (wpIndexRef.current < waypoints.length - 1) {
+          wpIndexRef.current += 1;
+        }
+      }
+    }
+
+    const blend = 1 - Math.exp(-14.0 * dt);
+    velRef.current.x += (targetVx - velRef.current.x) * blend;
+    velRef.current.z += (targetVz - velRef.current.z) * blend;
+    const speedMag = Math.hypot(velRef.current.x, velRef.current.z);
+
+    if (speedMag > 0.05) {
+      const [nx, nz] = resolveCollision1F(cx + velRef.current.x * dt, cz + velRef.current.z * dt, 0.28, remotePeers);
       const ny = nx >= -4.2 && nz <= 4.4 ? 0.08 : 0.04;
-      const angle = Math.atan2(dx, dz);
-
+      const angle = Math.atan2(velRef.current.x, velRef.current.z);
       playerIdxRef.current = [nx, ny, nz];
       playerGroupRef.current.position.set(nx, ny, nz);
-      playerGroupRef.current.rotation.y = angle;
+      playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, angle, 13.5, dt);
       if (!walkingRef.current) { walkingRef.current = true; setIsWalkingState(true); }
       onPositionUpdate(nx, nz, angle);
     } else {
-      if (wpIndexRef.current < waypoints.length - 1) wpIndexRef.current += 1;
-      else if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
+      velRef.current.x = 0;
+      velRef.current.z = 0;
+      if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
     }
   });
 
@@ -1279,6 +1379,8 @@ function PlayerController1F({
         hairStyle={avatarConfig.hairStyle}
         isSkirt={Boolean(avatarConfig.isSkirt)}
         hasSunglasses={Boolean(avatarConfig.hasSunglasses)}
+        santaHat={avatarConfig.hasSantaHat !== false}
+        festiveScarf={Boolean(avatarConfig.hasSantaHat !== false)}
         isWalking={isWalkingState}
         isSeated={Boolean(seatedInfo)}
         emote={emote}
@@ -1322,11 +1424,13 @@ const DEFAULT_AVATAR_CONFIG = {
   shirtColor: '#F2CD37',
   pantsColor: '#0055BF',
   hairColor: '#27272A',
-  hasSunglasses: false
+  hasSunglasses: false,
+  hasSantaHat: true
 };
 
 export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
   const authUser = useAppStore((state) => state.authUser);
+  const { ctxStatus, setCtxStatus, canvasKey, recover } = useSafeCanvasStatus();
   const isMobile = useMemo(() => (typeof window !== 'undefined' ? window.innerWidth < 768 : false), []);
 
   const playerName =
@@ -1763,12 +1867,15 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
       </div>
 
       {/* 4. 고해상도 스튜디오 HDRI 유광 반사 3D 캔버스 */}
+      <WebGLRecoveryOverlay status={ctxStatus} onReload={recover} />
       <Canvas
+        key={canvasKey}
         shadows={!isMobile}
         dpr={isMobile ? [1, 1.25] : [1, 1.5]}
         gl={{ antialias: !isMobile, powerPreference: 'high-performance', toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.12 }}
       >
-        <color attach="background" args={['#E9EDF2']} />
+        <SafeWebGLContextGuard onContextStatus={setCtxStatus} />
+        <color attach="background" args={['#DCE8F5']} />
         <PerspectiveCamera makeDefault position={[-2.2, 11.8, 12.2]} fov={36} near={0.1} far={220} />
         <InitialCameraSetup1F controlsRef={controlsRef} />
 
@@ -1812,6 +1919,8 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
 
         <PlayerController1F
           waypoints={waypoints}
+          clearWaypoints={() => setWaypoints([])}
+          onStandUpFromKey={() => setSeatedInfo(null)}
           playerIdxRef={playerIdxRef}
           seatedInfo={seatedInfo}
           playerName={playerName}
@@ -1879,6 +1988,8 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
                     hairStyle={avatarConfig.hairStyle}
                     isSkirt={Boolean(avatarConfig.isSkirt)}
                     hasSunglasses={Boolean(avatarConfig.hasSunglasses)}
+                    santaHat={avatarConfig.hasSantaHat !== false}
+                    festiveScarf={Boolean(avatarConfig.hasSantaHat !== false)}
                     emote={previewEmote}
                     shirtColor={avatarConfig.shirtColor}
                     pantsColor={avatarConfig.pantsColor}
@@ -1969,7 +2080,10 @@ export default function VirtualChurchLobby({ setActiveScreen, onChangeFloor }) {
                   <button key={col} type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, pantsColor: col }))} style={{ backgroundColor: col }} className={`w-6 h-6 rounded-full border-2 cursor-pointer ${avatarConfig.pantsColor === col ? 'border-white scale-115' : 'border-transparent opacity-80'}`} />
                 ))}
               </div>
-              <button type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, hasSunglasses: !prev.hasSunglasses }))} className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer whitespace-nowrap ${avatarConfig.hasSunglasses ? 'bg-amber-400 text-stone-950 border-white' : 'bg-white/10 text-zinc-300 border-white/10'}`}>선글라스 {avatarConfig.hasSunglasses ? 'ON' : 'OFF'}</button>
+              <div className="flex items-center gap-1.5">
+                <button type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, hasSantaHat: !(prev.hasSantaHat !== false) }))} className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer whitespace-nowrap ${avatarConfig.hasSantaHat !== false ? 'bg-red-600 text-white border-amber-300' : 'bg-white/10 text-zinc-300 border-white/10'}`}>🎅 산타모자 {avatarConfig.hasSantaHat !== false ? 'ON' : 'OFF'}</button>
+                <button type="button" onClick={() => setAvatarConfig((prev) => ({ ...prev, hasSunglasses: !prev.hasSunglasses }))} className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black border cursor-pointer whitespace-nowrap ${avatarConfig.hasSunglasses ? 'bg-amber-400 text-stone-950 border-white' : 'bg-white/10 text-zinc-300 border-white/10'}`}>선글라스 {avatarConfig.hasSunglasses ? 'ON' : 'OFF'}</button>
+              </div>
             </div>
 
             <button

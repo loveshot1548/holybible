@@ -5,6 +5,7 @@ import { useFrame } from '@react-three/fiber';
 import { RoundedBox, Billboard } from '@react-three/drei';
 import * as THREE from 'three';
 import { dampAngleY, getAbsMicroRoughnessTexture } from './LegoBrickCore';
+import { LegoSantaHat } from './LegoChristmasPack';
 
 // =====================================================================
 // 1. 성별 완전 분리 헤어 카탈로그 (Avatar Studio 공용 export)
@@ -73,8 +74,8 @@ const LEGO_TORSO_GEO = (() => {
     bevelEnabled: true,
     bevelSegments: 4,
     steps: 1,
-    bevelSize: 0.014,
-    bevelThickness: 0.015
+    bevelSize: 0.022,
+    bevelThickness: 0.022
   });
   geo.translate(0, 0, -0.068);
   geo.computeVertexNormals();
@@ -129,11 +130,26 @@ const LEGO_HAND_GEO = (() => {
 
 // 여성 전용 플레어 A라인 스커트 (통짜 사각 벽돌 제거 -> 허리~무릎 우아한 곡선 플레어)
 const LEGO_FLARED_SKIRT_GEO = (() => {
-  const geo = new THREE.CylinderGeometry(0.148, 0.195, 0.175, 20, 1, false);
-  geo.scale(1.06, 1.0, 0.66);
+  const geo = new THREE.CylinderGeometry(0.148, 0.198, 0.18, 24, 1, false);
+  geo.scale(1.06, 1.0, 0.68);
   geo.computeVertexNormals();
   return geo;
 })();
+
+function makeMoldedLegoArmGeo(dir = 1) {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(dir * 0.016, -0.068, -0.004),
+    new THREE.Vector3(dir * 0.024, -0.132, 0.014),
+    new THREE.Vector3(dir * 0.022, -0.195, 0.044),
+    new THREE.Vector3(dir * 0.018, -0.236, 0.062)
+  ]);
+  const geo = new THREE.TubeGeometry(curve, 18, 0.043, 14, false);
+  geo.computeVertexNormals();
+  return geo;
+}
+const LEGO_ARM_LEFT_GEO = makeMoldedLegoArmGeo(-1);
+const LEGO_ARM_RIGHT_GEO = makeMoldedLegoArmGeo(1);
 
 // =====================================================================
 // 3. 고해상도 캔버스 텍스처 (얼굴 · 의상 · 말풍선)
@@ -596,6 +612,8 @@ export default function LegoMinifigure({
   isSkirt = false,
   autoWave = false,
   hasSunglasses = false,
+  santaHat = false,
+  festiveScarf = false,
   emote = null,
   shirtColor = '#FACC15',
   pantsColor = '#2563EB',
@@ -616,6 +634,8 @@ export default function LegoMinifigure({
 
   const isFemale = gender === 'female' || isSkirt;
   const patrolState = useRef({ z: position[2], dir: 1, pauseTimer: 0 });
+  const walkBlendRef = useRef(0);
+  const walkPhaseRef = useRef(seedOffset * 1.7);
   const legoYellow = '#F5CD2F';
   const shoeColor = isSkirt ? '#1E293B' : '#18181B';
 
@@ -697,37 +717,44 @@ export default function LegoMinifigure({
       }
     }
 
-    // 1. 다리 관절 애니메이션 (치마 착용 시에도 다리가 자연스럽게 움직임)
+    const targetWalk = walkingNow && !isSeated && !isSwimming ? 1 : 0;
+    walkBlendRef.current += (targetWalk - walkBlendRef.current) * (1 - Math.exp(-11.0 * dt));
+    if (walkBlendRef.current > 0.02) {
+      walkPhaseRef.current += dt * (8.5 + walkBlendRef.current * 2.2);
+    }
+    const wb = walkBlendRef.current;
+    const wp = walkPhaseRef.current;
+
     if (leftLegRef.current && rightLegRef.current) {
+      const smooth = 1 - Math.exp(-13.0 * dt);
       if (isSwimming) {
-        const kickFreq = walkingNow ? 14.0 : 5.5;
-        const kickAmp = walkingNow ? 0.52 : 0.22;
-        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, Math.sin(t * kickFreq) * kickAmp, dt * 14);
-        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -Math.sin(t * kickFreq) * kickAmp, dt * 14);
+        const kickFreq = walkingNow ? 13.5 : 5.2;
+        const kickAmp = walkingNow ? 0.50 : 0.20;
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, Math.sin(t * kickFreq) * kickAmp, smooth);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -Math.sin(t * kickFreq) * kickAmp, smooth);
         leftLegRef.current.position.set(-0.080, 0.30, 0);
         rightLegRef.current.position.set(0.080, 0.30, 0);
       } else if (isSeated) {
-        leftLegRef.current.rotation.x = -Math.PI / 2;
-        rightLegRef.current.rotation.x = -Math.PI / 2;
-        leftLegRef.current.position.set(-0.080, 0.29, 0.085);
-        rightLegRef.current.position.set(0.080, 0.29, 0.085);
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, -Math.PI / 2, smooth);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -Math.PI / 2, smooth);
+        leftLegRef.current.position.z = THREE.MathUtils.lerp(leftLegRef.current.position.z, 0.085, smooth);
+        rightLegRef.current.position.z = THREE.MathUtils.lerp(rightLegRef.current.position.z, 0.085, smooth);
+        leftLegRef.current.position.y = THREE.MathUtils.lerp(leftLegRef.current.position.y, 0.29, smooth);
+        rightLegRef.current.position.y = THREE.MathUtils.lerp(rightLegRef.current.position.y, 0.29, smooth);
       } else if (emote === 'dance') {
-        const kick = Math.sin(t * 13.0) * (isSkirt ? 0.38 : 0.58);
-        leftLegRef.current.rotation.x = kick;
-        rightLegRef.current.rotation.x = -kick;
-        leftLegRef.current.position.set(-0.080, 0.30, 0);
-        rightLegRef.current.position.set(0.080, 0.30, 0);
-      } else if (walkingNow) {
-        const sw = Math.sin(t * 10.5) * (isSkirt ? 0.42 : 0.62);
-        leftLegRef.current.rotation.x = sw;
-        rightLegRef.current.rotation.x = -sw;
+        const kick = Math.sin(t * 12.5) * (isSkirt ? 0.36 : 0.54);
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, kick, smooth);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -kick, smooth);
         leftLegRef.current.position.set(-0.080, 0.30, 0);
         rightLegRef.current.position.set(0.080, 0.30, 0);
       } else {
-        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, 0, dt * 12);
-        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, 0, dt * 12);
-        leftLegRef.current.position.set(-0.080, 0.30, 0);
-        rightLegRef.current.position.set(0.080, 0.30, 0);
+        const sw = Math.sin(wp) * (isSkirt ? 0.40 : 0.58) * wb;
+        leftLegRef.current.rotation.x = THREE.MathUtils.lerp(leftLegRef.current.rotation.x, sw, smooth);
+        rightLegRef.current.rotation.x = THREE.MathUtils.lerp(rightLegRef.current.rotation.x, -sw, smooth);
+        leftLegRef.current.position.z = THREE.MathUtils.lerp(leftLegRef.current.position.z, 0, smooth);
+        rightLegRef.current.position.z = THREE.MathUtils.lerp(rightLegRef.current.position.z, 0, smooth);
+        leftLegRef.current.position.y = THREE.MathUtils.lerp(leftLegRef.current.position.y, 0.30, smooth);
+        rightLegRef.current.position.y = THREE.MathUtils.lerp(rightLegRef.current.position.y, 0.30, smooth);
       }
     }
 
@@ -767,10 +794,10 @@ export default function LegoMinifigure({
       } else if (isSeated) {
         lx = -0.55; lz = -0.10;
         rx = -0.55; rz = 0.10;
-      } else if (walkingNow) {
-        const sw = Math.sin(t * 10.5) * 0.55;
-        lx = -sw; lz = -0.10;
-        rx = sw; rz = 0.10;
+      } else if (wb > 0.02) {
+        const sw = Math.sin(wp) * 0.54 * wb;
+        lx = -sw; lz = -0.08;
+        rx = sw; rz = 0.08;
       }
 
       if (isSwimming && walkingNow) {
@@ -799,12 +826,13 @@ export default function LegoMinifigure({
       const targetPitchX = isSwimming ? (walkingNow ? Math.PI / 2.25 : 0.40) : 0;
       const targetRollZ = isSwimming && walkingNow ? Math.sin(t * 7.8) * 0.14 : 0;
       const jump = emote === 'dance' ? Math.abs(Math.sin(t * 12)) * 0.15 : 0;
-      const bounce = walkingNow && !isSeated && !isSwimming ? Math.abs(Math.sin(t * 10.5)) * 0.04 : 0;
+      const idleBreath = !isSeated && !isSwimming ? Math.sin(t * 2.2) * 0.008 : 0;
+      const bounce = Math.abs(Math.sin(wp)) * 0.038 * wb + idleBreath;
       const swimY = isSwimming ? (walkingNow ? 0.24 : 0.12) : 0;
 
       rootRef.current.rotation.x = THREE.MathUtils.lerp(rootRef.current.rotation.x, targetPitchX, dt * 9);
       rootRef.current.rotation.z = THREE.MathUtils.lerp(rootRef.current.rotation.z, targetRollZ, dt * 9);
-      const walkTwist = walkingNow && !isSeated && !isSwimming ? Math.sin(t * 10.5) * 0.08 : 0;
+      const walkTwist = Math.sin(wp) * 0.075 * wb;
       rootRef.current.rotation.y = THREE.MathUtils.lerp(
         rootRef.current.rotation.y,
         emote === 'dance' ? Math.sin(t * 6) * 0.42 : walkTwist,
@@ -828,46 +856,29 @@ export default function LegoMinifigure({
     roughnessMap: getAbsMicroRoughnessTexture()
   }), []);
 
-  // 정품 레고 곡선 팔 + 두툼한 압출 C-클로우 손
   const renderArm = (side) => {
     const isLeft = side === 'left';
     const dir = isLeft ? -1 : 1;
     return (
-      <group ref={isLeft ? leftArmRef : rightArmRef} position={[dir * 0.172, 0.652, 0]}>
+      <group ref={isLeft ? leftArmRef : rightArmRef} position={[dir * 0.168, 0.654, 0]}>
         <mesh castShadow>
-          <sphereGeometry args={[0.048, 12, 12]} />
+          <sphereGeometry args={[0.047, 16, 14]} />
           <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
         </mesh>
-        <group rotation={[0, 0, dir * 0.12]}>
-          <mesh position={[0, -0.065, 0]} castShadow>
-            <cylinderGeometry args={[0.044, 0.042, 0.13, 12]} />
-            <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
-          </mesh>
-          <group position={[0, -0.128, 0]} rotation={[-0.24, 0, 0]}>
-            <mesh castShadow>
-              <sphereGeometry args={[0.042, 10, 10]} />
-              <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
-            </mesh>
-            <mesh position={[0, -0.056, 0]} castShadow>
-              <cylinderGeometry args={[0.041, 0.038, 0.112, 12]} />
-              <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
-            </mesh>
-            {/* 두툼한 노란 손목 핀 */}
-            <mesh position={[0, -0.122, 0]} castShadow>
-              <cylinderGeometry args={[0.030, 0.030, 0.038, 12]} />
-              <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
-            </mesh>
-            {/* 정품 압출 C-클로우 손 (안쪽으로 살짝 틀어진 레고 고유 각도) */}
-            <mesh
-              geometry={LEGO_HAND_GEO}
-              position={[0, -0.176, 0.012]}
-              rotation={[0.18, -dir * 0.35, 0]}
-              castShadow
-            >
-              <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
-            </mesh>
-          </group>
-        </group>
+        <mesh geometry={isLeft ? LEGO_ARM_LEFT_GEO : LEGO_ARM_RIGHT_GEO} castShadow>
+          <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
+        </mesh>
+        <mesh position={[dir * 0.018, -0.238, 0.064]} rotation={[-0.36, 0, 0]}>
+          <cylinderGeometry args={[0.042, 0.040, 0.018, 14]} />
+          <meshPhysicalMaterial color={shirtColor} {...absPlastic} />
+        </mesh>
+        <mesh position={[dir * 0.018, -0.256, 0.072]} rotation={[-0.36, 0, 0]} castShadow>
+          <cylinderGeometry args={[0.029, 0.029, 0.038, 14]} />
+          <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
+        </mesh>
+        <mesh geometry={LEGO_HAND_GEO} position={[dir * 0.018, -0.304, 0.094]} rotation={[0.14, -dir * 0.35, 0]} castShadow>
+          <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
+        </mesh>
       </group>
     );
   };
@@ -912,11 +923,11 @@ export default function LegoMinifigure({
             <cylinderGeometry args={[0.072, 0.072, 0.128, 14]} />
             <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
           </mesh>
-          <RoundedBox args={[0.128, 0.215, 0.146]} position={[0, -0.125, 0]} radius={0.013} castShadow>
+          <RoundedBox args={[0.128, 0.215, 0.146]} position={[0, -0.125, 0]} radius={0.022} castShadow>
             <meshPhysicalMaterial color={legMainColor} {...absPlastic} />
           </RoundedBox>
           {/* 정품 레고 발등 돌출 슈즈 */}
-          <RoundedBox args={[0.130, 0.072, 0.192]} position={[0, -0.264, 0.024]} radius={0.012} castShadow>
+          <RoundedBox args={[0.130, 0.072, 0.192]} position={[0, -0.264, 0.024]} radius={0.020} castShadow>
             <meshPhysicalMaterial color={isSkirt ? shoeColor : pantsColor} {...absPlastic} />
           </RoundedBox>
           {/* 신발 밑창/포인트 띠 */}
@@ -930,10 +941,10 @@ export default function LegoMinifigure({
             <cylinderGeometry args={[0.072, 0.072, 0.128, 14]} />
             <meshPhysicalMaterial color={pantsColor} {...absPlastic} />
           </mesh>
-          <RoundedBox args={[0.128, 0.215, 0.146]} position={[0, -0.125, 0]} radius={0.013} castShadow>
+          <RoundedBox args={[0.128, 0.215, 0.146]} position={[0, -0.125, 0]} radius={0.022} castShadow>
             <meshPhysicalMaterial color={legMainColor} {...absPlastic} />
           </RoundedBox>
-          <RoundedBox args={[0.130, 0.072, 0.192]} position={[0, -0.264, 0.024]} radius={0.012} castShadow>
+          <RoundedBox args={[0.130, 0.072, 0.192]} position={[0, -0.264, 0.024]} radius={0.020} castShadow>
             <meshPhysicalMaterial color={isSkirt ? shoeColor : pantsColor} {...absPlastic} />
           </RoundedBox>
           <RoundedBox args={[0.132, 0.020, 0.196]} position={[0, -0.292, 0.024]} radius={0.005}>
@@ -952,11 +963,22 @@ export default function LegoMinifigure({
           </mesh>
         </group>
 
-        {/* 5. 목 핀 */}
+        {/* 5. 목 핀 & 크리스마스 목도리 */}
         <mesh position={[0, 0.728, 0]} castShadow>
           <cylinderGeometry args={[0.068, 0.068, 0.075, 14]} />
           <meshPhysicalMaterial color={legoYellow} {...absPlastic} />
         </mesh>
+        {festiveScarf && (
+          <group position={[0, 0.71, 0]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <torusGeometry args={[0.115, 0.036, 10, 20]} />
+              <meshPhysicalMaterial color="#C91A09" {...absPlastic} />
+            </mesh>
+            <RoundedBox args={[0.07, 0.16, 0.035]} position={[0.07, -0.08, 0.095]} rotation={[0.12, 0, -0.14]} radius={0.014}>
+              <meshPhysicalMaterial color="#F4F6F8" {...absPlastic} />
+            </RoundedBox>
+          </group>
+        )}
 
         {/* 6. 양팔 & 정품 두툼한 C-클로우 손 */}
         {renderArm('left')}
@@ -977,6 +999,7 @@ export default function LegoMinifigure({
             isSkirt={isSkirt}
             hairColor={hairColor}
           />
+          {santaHat && <LegoSantaHat position={[0, 0.125, 0]} scale={1.06} />}
         </group>
 
         {/* 8. 이름표 & 말풍선 */}

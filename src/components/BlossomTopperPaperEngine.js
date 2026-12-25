@@ -11,9 +11,11 @@ import {
 import { buildCurvedTextLayout } from './BlossomSilhouetteKernel';
 import { renderSdfSmoothWeldCanvas, extractSdfContourPolygons } from './BlossomThreeCore';
 import {
+  makeDragShapePolygon,
   mirrorPoly,
   polyAreaMm2,
-  polyBounds
+  polyBounds,
+  sampleNodesToPoly
 } from './BlossomGlassVectorEngine';
 
 export const TOPPER_FONT_CATALOG = [
@@ -261,6 +263,7 @@ export function createBlankTopperDocV33(genreId = 'cake', boardW = 210, boardH =
     boardW,
     boardH,
     baseEnabled: false,
+    fillInternalHoles: true,
     basePaperId: 'paper_mermaid_350',
     baseColor: '#F5F0E6',
     baseOffsetMm: 4.5,
@@ -293,14 +296,17 @@ export function getTopperPartBounds(p) {
     return { minX: x - w / 2, maxX: x + w / 2, minY: y - h / 2, maxY: y + h / 2, w, h };
   }
   const fs = Number(p.fontSize) || 15;
-  const txt = String(p.text || 'TEXT');
-  const approxW = Math.max(24, txt.length * fs * 0.78 + (Number(p.letterSpacing) || 0) * txt.length);
-  const approxH = fs * 1.25 + Math.abs(Number(p.curveDeg) || 0) * 0.14;
+  const lines = String(p.text || 'TEXT').split(/\r?\n/);
+  const maxChars = Math.max(1, ...lines.map((l) => l.length));
+  const lsp = Number(p.letterSpacing) || 0;
+  const lh = Number(p.lineHeight) || 1.05;
+  const approxW = Math.max(20, maxChars * Math.max(fs * 0.45, fs * 0.82 + lsp));
+  const approxH = Math.max(fs * 1.15, lines.length * fs * lh + Math.abs(Number(p.curveDeg) || 0) * 0.14);
   return {
     minX: (p.x || 80) - approxW / 2,
     maxX: (p.x || 80) + approxW / 2,
-    minY: (p.y || 70) - approxH * 0.65,
-    maxY: (p.y || 70) + approxH * 0.45,
+    minY: (p.y || 70) - approxH / 2,
+    maxY: (p.y || 70) + approxH / 2,
     w: approxW,
     h: approxH
   };
@@ -377,43 +383,49 @@ export function drawTopperPartOnCtx(ctx, p, scale, fillStyle, strokeStyle = null
     }
   } else if (p.kind === 'text') {
     const fMeta = TOPPER_FONT_CATALOG.find((f) => f.id === p.fontId) || TOPPER_FONT_CATALOG[0];
-    const fs = (Number(p.fontSize) || 15) * scale;
+    const fontSizeMm = Number(p.fontSize) || 15;
+    const fs = fontSizeMm * scale;
     ctx.font = `${fMeta.weight} ${fs}px ${fMeta.css}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const curveDeg = Number(p.curveDeg) || 0;
     const lsp = Number(p.letterSpacing) || 0;
-    if (Math.abs(curveDeg) >= 3 || Math.abs(lsp) >= 0.2) {
-      const glyphs = buildCurvedTextLayout(p.text || '', p.x, p.y, curveDeg, Number(p.fontSize) || 15, lsp);
-      glyphs.forEach((g) => {
-        ctx.save();
-        ctx.translate(g.x * scale, g.y * scale);
-        ctx.rotate((g.rotDeg * Math.PI) / 180);
-        if (strokeStyle && strokeW > 0) {
-          ctx.lineJoin = 'round';
-          ctx.lineWidth = strokeW;
-          ctx.strokeStyle = strokeStyle;
-          ctx.strokeText(g.ch, 0, 0);
-        }
-        if (fillStyle) {
-          ctx.fillStyle = fillStyle;
-          ctx.fillText(g.ch, 0, 0);
-        }
-        ctx.restore();
-      });
-    } else {
-      ctx.translate(p.x * scale, p.y * scale);
-      if (strokeStyle && strokeW > 0) {
-        ctx.lineJoin = 'round';
-        ctx.lineWidth = strokeW;
-        ctx.strokeStyle = strokeStyle;
-        ctx.strokeText(p.text || '', 0, 0);
+    const lh = Number(p.lineHeight) || 1.05;
+    const lines = String(p.text || '').split(/\r?\n/);
+    const totalH = (lines.length - 1) * fontSizeMm * lh;
+
+    ctx.translate((p.x || 80) * scale, (p.y || 70) * scale);
+    if (p.rotate) ctx.rotate((p.rotate * Math.PI) / 180);
+
+    lines.forEach((lineStr, lIdx) => {
+      const lyMm = -totalH / 2 + lIdx * fontSizeMm * lh;
+      if (lines.length === 1 && Math.abs(curveDeg) >= 3) {
+        const glyphs = buildCurvedTextLayout(lineStr, 0, lyMm, curveDeg, fontSizeMm, lsp);
+        glyphs.forEach((g) => {
+          ctx.save();
+          ctx.translate(g.x * scale, g.y * scale);
+          ctx.rotate((g.rotDeg * Math.PI) / 180);
+          if (strokeStyle && strokeW > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = strokeStyle; ctx.strokeText(g.ch, 0, 0); }
+          if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fillText(g.ch, 0, 0); }
+          ctx.restore();
+        });
+      } else if (Math.abs(lsp) >= 0.15) {
+        const chars = Array.from(lineStr);
+        const widths = chars.map((ch) => ctx.measureText(ch).width);
+        const lspPx = lsp * scale;
+        const totW = widths.reduce((s, w) => s + w, 0) + Math.max(0, chars.length - 1) * lspPx;
+        let curX = -totW / 2;
+        chars.forEach((ch, ci) => {
+          const cx = curX + widths[ci] / 2;
+          if (strokeStyle && strokeW > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = strokeStyle; ctx.strokeText(ch, cx, lyMm * scale); }
+          if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fillText(ch, cx, lyMm * scale); }
+          curX += widths[ci] + lspPx;
+        });
+      } else {
+        if (strokeStyle && strokeW > 0) { ctx.lineJoin = 'round'; ctx.lineWidth = strokeW; ctx.strokeStyle = strokeStyle; ctx.strokeText(lineStr, 0, lyMm * scale); }
+        if (fillStyle) { ctx.fillStyle = fillStyle; ctx.fillText(lineStr, 0, lyMm * scale); }
       }
-      if (fillStyle) {
-        ctx.fillStyle = fillStyle;
-        ctx.fillText(p.text || '', 0, 0);
-      }
-    }
+    });
   }
   ctx.restore();
 }
@@ -447,6 +459,46 @@ export function buildWeldedBaseCanvas(doc, W, H, offX, offY, scale, offsetMm, fi
 
   const padPx = Math.max(4, offsetMm * scale);
   const sdfC = renderSdfSmoothWeldCanvas(srcC, padPx, fillHex, true);
+
+  // 속구멍 자동 메꾸기 (외부 공기만 Flood-Fill 판별 → 내부 미세 빈틈은 베이스 색으로 깔끔하게 채워 커팅 시 찢어짐 0%!)
+  if (doc.fillInternalHoles !== false) {
+    try {
+      const fctx = sdfC.getContext('2d');
+      const idata = fctx.getImageData(0, 0, W, H);
+      const d = idata.data;
+      const outside = new Uint8Array(W * H);
+      const q = new Int32Array(W * H);
+      let head = 0;
+      let tail = 0;
+      const pushIfEmpty = (idx) => {
+        if (!outside[idx] && d[idx * 4 + 3] < 40) {
+          outside[idx] = 1;
+          q[tail++] = idx;
+        }
+      };
+      for (let x = 0; x < W; x++) { pushIfEmpty(x); pushIfEmpty((H - 1) * W + x); }
+      for (let y = 0; y < H; y++) { pushIfEmpty(y * W); pushIfEmpty(y * W + (W - 1)); }
+      while (head < tail) {
+        const cur = q[head++];
+        const cx = cur % W;
+        const cy = (cur - cx) / W;
+        if (cx > 0) pushIfEmpty(cur - 1);
+        if (cx < W - 1) pushIfEmpty(cur + 1);
+        if (cy > 0) pushIfEmpty(cur - W);
+        if (cy < H - 1) pushIfEmpty(cur + W);
+      }
+      const [fr, fg, fb] = hexToRgb(fillHex || '#1B1A19');
+      for (let i = 0; i < W * H; i++) {
+        if (!outside[i] && d[i * 4 + 3] < 40) {
+          d[i * 4] = fr;
+          d[i * 4 + 1] = fg;
+          d[i * 4 + 2] = fb;
+          d[i * 4 + 3] = 255;
+        }
+      }
+      fctx.putImageData(idata, 0, 0);
+    } catch (_) {}
+  }
 
   if (moneyHoles.length > 0) {
     const octx = sdfC.getContext('2d');
@@ -484,6 +536,9 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
     freehandWidthMm = 2.0,
     bezierNodes = [],
     bezierCursor = null,
+    dragShapeDraft = null,
+    smartGuides = [],
+    activeTool = 'select',
     onImgLoad = null
   } = opts;
 
@@ -698,39 +753,120 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
     ctx.restore();
   }
 
-  // 선택 바운딩 & 정점
+  // 실루엣 스튜디오 스타일 스마트 스냅핑 정렬선
+  if (!studioBg && smartGuides && smartGuides.length > 0) {
+    ctx.save();
+    smartGuides.forEach((gd) => {
+      ctx.strokeStyle = gd.kind.startsWith('board') ? '#EC4899' : '#06B6D4';
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      if (gd.axis === 'x') {
+        const sx = offX + gd.pos * scale;
+        ctx.moveTo(sx, offY); ctx.lineTo(sx, offY + bh * scale);
+      } else {
+        const sy = offY + gd.pos * scale;
+        ctx.moveTo(offX, sy); ctx.lineTo(offX + bw * scale, sy);
+      }
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // 선택 바운딩 + 4코너 리사이즈 & 상단 회전 핸들 (선택 V) / 정점 핸들 (정점 A)
   const selSet = new Set(selectedPartIds || []);
   if (!studioBg && selSet.size > 0) {
     visibleParts.forEach((p) => {
       if (!selSet.has(p.id)) return;
       const bb = getTopperPartBounds(p);
+      const x0 = offX + bb.minX * scale - 4;
+      const y0 = offY + bb.minY * scale - 4;
+      const rw = bb.w * scale + 8;
+      const rh = bb.h * scale + 8;
       ctx.save();
       ctx.strokeStyle = '#C47B6A';
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(offX + bb.minX * scale - 4, offY + bb.minY * scale - 4, bb.w * scale + 8, bb.h * scale + 8);
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash(activeTool === 'select' ? [] : [4, 3]);
+      ctx.strokeRect(x0, y0, rw, rh);
       ctx.setLineDash([]);
-      if (selSet.size === 1 && (p.kind === 'poly' || p.kind === 'stroke') && p.points?.length) {
-        p.points.forEach((pt) => {
+
+      if (selSet.size === 1 && !p.locked) {
+        if (activeTool === 'select') {
+          // 상단 회전 핸들
+          const cxH = x0 + rw / 2;
+          ctx.beginPath(); ctx.moveTo(cxH, y0); ctx.lineTo(cxH, y0 - 18); ctx.stroke();
+          ctx.fillStyle = '#C47B6A';
+          ctx.beginPath(); ctx.arc(cxH, y0 - 18, 4.5, 0, Math.PI * 2); ctx.fill();
+          // 4코너 리사이즈 핸들
+          [[x0, y0], [x0 + rw, y0], [x0 + rw, y0 + rh], [x0, y0 + rh]].forEach(([hx, hy]) => {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#C47B6A';
+            ctx.lineWidth = 1.6;
+            ctx.fillRect(hx - 4, hy - 4, 8, 8);
+            ctx.strokeRect(hx - 4, hy - 4, 8, 8);
+          });
+          // 실시간 W×H mm 치수 배지
+          ctx.fillStyle = '#1C1917';
+          ctx.beginPath(); ctx.roundRect(cxH - 42, y0 + rh + 6, 84, 17, 4); ctx.fill();
           ctx.fillStyle = '#FFFFFF';
-          ctx.strokeStyle = '#C47B6A';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath(); ctx.arc(offX + pt.x * scale, offY + pt.y * scale, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        });
+          ctx.font = '700 9.5px ui-monospace, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(`${bb.w.toFixed(1)}×${bb.h.toFixed(1)}mm`, cxH, y0 + rh + 17.5);
+        } else if (activeTool === 'node' && (p.kind === 'poly' || p.kind === 'stroke') && p.points?.length) {
+          p.points.forEach((pt) => {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#C47B6A';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.arc(offX + pt.x * scale, offY + pt.y * scale, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          });
+        }
       }
       ctx.restore();
     });
   }
 
-  // 실시간 드로잉 드래프트
-  if (bezierNodes && bezierNodes.length > 0) {
+  // 드래그 도형 그리기 실시간 미리보기 + W×H mm HUD
+  if (!studioBg && dragShapeDraft) {
+    const res = makeDragShapePolygon(dragShapeDraft.kind, dragShapeDraft.a, dragShapeDraft.b, dragShapeDraft.shift);
     ctx.save();
     ctx.strokeStyle = '#C47B6A';
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 3]);
     ctx.beginPath();
-    const list = bezierCursor ? [...bezierNodes, bezierCursor] : bezierNodes;
-    list.forEach((nd, i) => {
+    res.points.forEach((pt, i) => {
+      const px = offX + pt.x * scale;
+      const py = offY + pt.y * scale;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    if (!res.isLine) ctx.closePath();
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (!res.isLine && dragShapeDraft.fill) {
+      ctx.fillStyle = 'rgba(196,123,106,0.16)';
+      ctx.fill();
+    }
+    const dbb = polyBounds(res.points);
+    const bx = offX + dragShapeDraft.b.x * scale;
+    const by = offY + dragShapeDraft.b.y * scale;
+    ctx.fillStyle = '#1C1917';
+    ctx.beginPath(); ctx.roundRect(bx + 8, by - 22, 86, 19, 5); ctx.fill();
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = '700 10px ui-monospace, monospace';
+    ctx.fillText(`${dbb.w.toFixed(1)} × ${dbb.h.toFixed(1)} mm`, bx + 14, by - 9);
+    ctx.restore();
+  }
+
+  // 베지어 곡선 펜 실시간 드래프트 (진짜 3차 베지어 곡선 + 핸들 표시!)
+  if (bezierNodes && bezierNodes.length > 0) {
+    const previewNodes = bezierCursor ? [...bezierNodes, bezierCursor] : bezierNodes;
+    const sampled = sampleNodesToPoly(previewNodes, false, 10);
+    ctx.save();
+    ctx.strokeStyle = '#C47B6A';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    sampled.forEach((nd, i) => {
       const px = offX + nd.x * scale;
       const py = offY + nd.y * scale;
       if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
@@ -738,6 +874,17 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
     ctx.stroke();
     ctx.setLineDash([]);
     bezierNodes.forEach((nd, i) => {
+      if (nd.hx1 !== undefined && nd.hx2 !== undefined) {
+        ctx.strokeStyle = '#0EA5E9';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(offX + nd.hx1 * scale, offY + nd.hy1 * scale);
+        ctx.lineTo(offX + nd.hx2 * scale, offY + nd.hy2 * scale);
+        ctx.stroke();
+        ctx.fillStyle = '#0EA5E9';
+        ctx.beginPath(); ctx.arc(offX + nd.hx1 * scale, offY + nd.hy1 * scale, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(offX + nd.hx2 * scale, offY + nd.hy2 * scale, 3, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.fillStyle = i === 0 ? '#0F766E' : '#FFFFFF';
       ctx.strokeStyle = '#1C1917';
       ctx.lineWidth = 1.4;

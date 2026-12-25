@@ -21,6 +21,15 @@ import {
   useSafeCanvasStatus
 } from './LegoBrickCore';
 import {
+  LegoGiantChristmasTree,
+  LegoSnowman,
+  LegoChristmasWreath,
+  LegoCandyCane,
+  LegoGarlandString,
+  LegoGiftBoxCluster,
+  LegoChristmasFireplace
+} from './LegoChristmasPack';
+import {
   SharedChibiAvatar,
   LegoStudGrid,
   SafeLegoGlb,
@@ -50,7 +59,11 @@ const SANCTUARY_BUILD_CATALOG = [
   { id: 'flowerbed', label: '레고 꽃화단', cost: 10, icon: '💐' },
   { id: 'bench', label: '브릭 벤치', cost: 15, icon: '🪵' },
   { id: 'cafetable', label: '티타임 테이블', cost: 20, icon: '☕' },
-  { id: 'goldcross', label: '황금 십자가등', cost: 25, icon: '✝️' }
+  { id: 'goldcross', label: '황금 십자가등', cost: 25, icon: '✝️' },
+  { id: 'xmas_tree', label: '크리스마스 트리', cost: 15, icon: '🎄' },
+  { id: 'snowman', label: '레고 눈사람', cost: 10, icon: '⛄' },
+  { id: 'xmas_gifts', label: '선물상자 세트', cost: 10, icon: '🎁' },
+  { id: 'fireplace', label: '성탄 벽난로', cost: 20, icon: '🔥' }
 ];
 
 const ABS_PLASTIC = {
@@ -506,9 +519,25 @@ function SanctuaryPlacedProp3D({ prop, isBuilderMode, onRemove }) {
         />
       )}
       {prop.type === 'flowerbed' && <SafeLegoGlb url="/models/lego_flower_planter.glb" scale={0.85} />}
-      {prop.type === 'bench' && <SafeLegoGlb url="/models/lego_park_bench.glb" scale={0.85} />}
-      {prop.type === 'cafetable' && <SafeLegoGlb url="/models/lego_cafe_table_set.glb" scale={0.85} />}
+      {prop.type === 'bench' && (
+        <group>
+          <RoundedBox args={[1.30, 0.09, 0.46]} position={[0, 0.36, 0.02]} radius={0.03} castShadow><meshPhysicalMaterial color="#C67B42" {...ABS_PLASTIC} /></RoundedBox>
+          <RoundedBox args={[1.30, 0.36, 0.08]} position={[0, 0.58, -0.19]} rotation={[-0.14, 0, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#8B4A21" {...ABS_PLASTIC} /></RoundedBox>
+          {[-0.56, 0.56].map((lx, i) => (<RoundedBox key={i} args={[0.09, 0.48, 0.44]} position={[lx, 0.24, 0]} radius={0.025} castShadow><meshPhysicalMaterial color="#18181B" {...ABS_PLASTIC} /></RoundedBox>))}
+        </group>
+      )}
+      {prop.type === 'cafetable' && (
+        <group>
+          <mesh position={[0, 0.64, 0]} castShadow><cylinderGeometry args={[0.42, 0.42, 0.06, 20]} /><meshPhysicalMaterial color="#F8FAFC" {...ABS_PLASTIC} /></mesh>
+          <mesh position={[0, 0.32, 0]}><cylinderGeometry args={[0.055, 0.065, 0.60, 12]} /><meshPhysicalMaterial color="#334155" metalness={0.6} roughness={0.2} /></mesh>
+          <mesh position={[0, 0.03, 0]}><cylinderGeometry args={[0.24, 0.26, 0.05, 16]} /><meshPhysicalMaterial color="#1E293B" {...ABS_PLASTIC} /></mesh>
+        </group>
+      )}
       {prop.type === 'goldcross' && <SafeLegoGlb url="/models/lego_cross_stand.glb" scale={0.82} />}
+      {prop.type === 'xmas_tree' && <LegoGiantChristmasTree position={[0, 0, 0]} scale={0.58} showGifts={true} />}
+      {prop.type === 'snowman' && <LegoSnowman position={[0, 0, 0]} scale={0.78} />}
+      {prop.type === 'xmas_gifts' && <LegoGiftBoxCluster position={[0, 0, 0]} scale={0.92} />}
+      {prop.type === 'fireplace' && <LegoChristmasFireplace position={[0, 0, 0]} scale={0.78} />}
     </group>
   );
 }
@@ -1252,12 +1281,29 @@ function SanctuaryMasterpieceDiorama({
                   </group>
                 )}
               </group>
-              <RoundedBox args={[0.10, 0.56, 0.48]} position={[-col.width / 2 + 0.05, 0.28, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></RoundedBox>
-              <RoundedBox args={[0.10, 0.56, 0.48]} position={[col.width / 2 - 0.05, 0.28, 0]} radius={0.015} castShadow><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></RoundedBox>
+              {[-col.width / 2 + 0.05, col.width / 2 - 0.05].map((ax, ai) => (
+                <group key={ai} position={[ax, 0, 0]}>
+                  <RoundedBox args={[0.10, 0.56, 0.48]} position={[0, 0.28, 0]} radius={0.03} castShadow><meshPhysicalMaterial color="#78350F" {...ABS_PLASTIC} /></RoundedBox>
+                  <mesh position={[0, 0.57, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.052, 0.052, 0.48, 12]} /><meshPhysicalMaterial color="#582A12" {...ABS_PLASTIC} /></mesh>
+                </group>
+              ))}
             </group>
           );
         })
       )}
+
+      <LegoGiantChristmasTree position={[-6.45, 0.48, -4.45]} scale={0.92} showGifts={true} />
+      <LegoGiantChristmasTree position={[7.05, 0.48, -4.45]} scale={0.92} showGifts={true} />
+      <LegoGiftBoxCluster position={[-0.2, 0.48, -4.65]} scale={0.75} />
+      <LegoCandyCane position={[-2.15, 0.48, -3.55]} rotationY={0.25} scale={0.82} />
+      <LegoCandyCane position={[2.25, 0.48, -3.55]} rotationY={Math.PI - 0.25} scale={0.82} />
+      <LegoGarlandString start={[-6.8, 3.05, 5.34]} end={[-1.1, 3.05, 5.34]} sag={0.22} bulbs={10} />
+      <LegoGarlandString start={[1.1, 3.05, 5.34]} end={[6.8, 3.05, 5.34]} sag={0.22} bulbs={10} />
+      <LegoGarlandString start={[-6.5, 4.35, -3.15]} end={[6.1, 4.35, -3.15]} sag={0.25} bulbs={16} />
+      <LegoChristmasWreath position={[-0.65, 1.55, 7.36]} rotation={[0, Math.PI, 0]} scale={0.68} />
+      <LegoChristmasWreath position={[0.65, 1.55, 7.36]} rotation={[0, Math.PI, 0]} scale={0.68} />
+      <LegoSnowman position={[-3.2, 0.02, 8.85]} rotationY={0.45} scale={0.76} />
+      <LegoSnowman position={[3.2, 0.02, 8.85]} rotationY={-0.45} scale={0.76} />
 
       {/* 단일 드로우콜 레고 스터드 */}
       <LegoStudGrid positions={wallTopStuds} color="#E5D392" radius={0.095} height={0.06} />
@@ -1397,16 +1443,35 @@ function SanctuaryMasterpieceDiorama({
 // 9. 플레이어 컨트롤러 & 메인 Sanctuary3F 컴포넌트
 // =====================================================================
 function PlayerController3F({
-  waypoints, playerIdxRef, seatedInfo, playerName, playerOffice, avatarConfig,
+  waypoints, clearWaypoints, playerIdxRef, seatedInfo, onStandUpFromKey, playerName, playerOffice, avatarConfig,
   emote, myChatBubble, cameraFollowMode, controlsRef, onPositionUpdate
 }) {
   const playerGroupRef = useRef();
   const wpIndexRef = useRef(0);
   const walkingRef = useRef(false);
+  const keysRef = useRef({});
+  const velRef = useRef({ x: 0, z: 0 });
   const camTargetScratchRef = useRef(new THREE.Vector3());
   const [isWalkingState, setIsWalkingState] = useState(false);
 
   useEffect(() => { wpIndexRef.current = 0; }, [waypoints]);
+
+  useEffect(() => {
+    const down = (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+      keysRef.current[e.code] = true;
+    };
+    const up = (e) => { keysRef.current[e.code] = false; };
+    const blur = () => { keysRef.current = {}; };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, []);
 
   const nameTagTex = useMemo(() => {
     const isPastor = isAuthorizedPastor(playerName, playerOffice);
@@ -1425,30 +1490,68 @@ function PlayerController3F({
 
   useFrame(({ camera }, delta) => {
     if (!playerGroupRef.current) return;
+    const dt = Math.min(delta, 0.05);
+    const k = keysRef.current;
+    let kx = 0, kz = 0;
+    if (k.KeyW || k.ArrowUp) kz -= 1;
+    if (k.KeyS || k.ArrowDown) kz += 1;
+    if (k.KeyA || k.ArrowLeft) kx -= 1;
+    if (k.KeyD || k.ArrowRight) kx += 1;
+
     if (seatedInfo) {
-      playerIdxRef.current = [seatedInfo.x, 0, seatedInfo.z];
-      playerGroupRef.current.position.set(seatedInfo.x, 0, seatedInfo.z);
-      playerGroupRef.current.rotation.y = Math.PI;
-      if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
-      return;
+      if (kx !== 0 || kz !== 0) {
+        if (onStandUpFromKey) onStandUpFromKey();
+      } else {
+        const s = 1 - Math.exp(-14 * dt);
+        playerIdxRef.current = [seatedInfo.x, 0, seatedInfo.z];
+        playerGroupRef.current.position.x = THREE.MathUtils.lerp(playerGroupRef.current.position.x, seatedInfo.x, s);
+        playerGroupRef.current.position.z = THREE.MathUtils.lerp(playerGroupRef.current.position.z, seatedInfo.z, s);
+        playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, Math.PI, 12, dt);
+        velRef.current.x = 0;
+        velRef.current.z = 0;
+        if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
+        return;
+      }
     }
 
-    if (!waypoints || waypoints.length === 0) return;
-    const currentTarget = waypoints[Math.min(wpIndexRef.current, waypoints.length - 1)];
-    if (!currentTarget) return;
-
     const [cx, , cz] = playerIdxRef.current;
-    const [tx, tz] = currentTarget;
-    const dx = tx - cx, dz = tz - cz, dist = Math.hypot(dx, dz);
+    const maxSpeed = 4.8;
+    let targetVx = 0, targetVz = 0;
 
-    const dt = Math.min(delta, 0.05);
-    if (dist > 0.08) {
-      const step = Math.min(dist, dt * 4.6);
-      const [nx, nz] = resolveCollision3F(cx + (dx / dist) * step, cz + (dz / dist) * step);
-      const angle = Math.atan2(dx, dz);
+    if (kx !== 0 || kz !== 0) {
+      if (clearWaypoints) clearWaypoints();
+      const kLen = Math.hypot(kx, kz) || 1;
+      targetVx = (kx / kLen) * maxSpeed;
+      targetVz = (kz / kLen) * maxSpeed;
+    } else if (waypoints && waypoints.length > 0) {
+      const currentTarget = waypoints[Math.min(wpIndexRef.current, waypoints.length - 1)];
+      if (currentTarget) {
+        const dx = currentTarget[0] - cx;
+        const dz = currentTarget[1] - cz;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.10) {
+          const isFinal = wpIndexRef.current >= waypoints.length - 1;
+          const ease = isFinal ? Math.min(1, dist / 0.75) : 1;
+          const spd = maxSpeed * Math.max(0.32, ease);
+          targetVx = (dx / dist) * spd;
+          targetVz = (dz / dist) * spd;
+        } else if (wpIndexRef.current < waypoints.length - 1) {
+          wpIndexRef.current += 1;
+        }
+      }
+    }
+
+    const blend = 1 - Math.exp(-14.0 * dt);
+    velRef.current.x += (targetVx - velRef.current.x) * blend;
+    velRef.current.z += (targetVz - velRef.current.z) * blend;
+    const speedMag = Math.hypot(velRef.current.x, velRef.current.z);
+
+    if (speedMag > 0.05) {
+      const [nx, nz] = resolveCollision3F(cx + velRef.current.x * dt, cz + velRef.current.z * dt);
+      const angle = Math.atan2(velRef.current.x, velRef.current.z);
       playerIdxRef.current = [nx, 0, nz];
       playerGroupRef.current.position.set(nx, 0, nz);
-      playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, angle, 12.0, dt);
+      playerGroupRef.current.rotation.y = dampAngleY(playerGroupRef.current.rotation.y, angle, 13.5, dt);
       if (!walkingRef.current) { walkingRef.current = true; setIsWalkingState(true); }
       onPositionUpdate(nx, nz, angle);
 
@@ -1460,8 +1563,9 @@ function PlayerController3F({
         controlsRef.current.update();
       }
     } else {
-      if (wpIndexRef.current < waypoints.length - 1) wpIndexRef.current += 1;
-      else if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
+      velRef.current.x = 0;
+      velRef.current.z = 0;
+      if (walkingRef.current) { walkingRef.current = false; setIsWalkingState(false); }
     }
   });
 
@@ -1474,6 +1578,7 @@ function PlayerController3F({
         hairStyle={avatarConfig.hairStyle}
         isSkirt={Boolean(avatarConfig.isSkirt)}
         hasSunglasses={Boolean(avatarConfig.hasSunglasses)}
+        santaHat={avatarConfig.hasSantaHat !== false}
         isWalking={isWalkingState}
         isSeated={Boolean(seatedInfo)}
         emote={emote}
@@ -1966,6 +2071,8 @@ export default function Sanctuary3F({ setActiveScreen, onChangeFloor, onExitHome
 
         <PlayerController3F
           waypoints={waypoints}
+          clearWaypoints={() => setWaypoints([])}
+          onStandUpFromKey={handleStandUp}
           playerIdxRef={playerIdxRef}
           seatedInfo={seatedInfo}
           playerName={playerName}

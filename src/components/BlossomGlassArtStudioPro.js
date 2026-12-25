@@ -12,6 +12,7 @@ import {
   Combine,
   Copy,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   FileCode2,
@@ -34,6 +35,7 @@ import {
   RotateCw,
   Save,
   Scissors,
+  Shapes,
   ShieldCheck,
   Sparkles,
   Spline,
@@ -62,6 +64,10 @@ import {
   alignGlassCells,
   analyzeGlassCraftQC,
   autoTraceImageToGlassCells,
+  computeSmartSnapGuides,
+  extractEnclosedCellFromCanvasPoint,
+  makeDragShapePolygon,
+  snapToLeadlinePoint,
   deleteVertexFromPoly,
   distToSegment,
   expandWithSymmetry,
@@ -203,7 +209,10 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const [viewMode, setViewMode] = useState('cad');
   const [cutMatSubView, setCutMatSubView] = useState('silhouette');
 
-  const [cadTool, setCadTool] = useState('select');
+  const [cadTool, setCadTool] = useState('select'); // 'select' | 'node' | 'shape' | 'bezier' | 'freehand' | 'split' | 'fill' | 'eyedropper' | 'eraser' | 'hole'
+  const [dragShapeKind, setDragShapeKind] = useState('circle'); // 'circle' | 'arch' | 'rect' | 'heart' | 'hex' | 'star' | 'line'
+  const [dragShapeDraft, setDragShapeDraft] = useState(null);
+  const [smartGuides, setSmartGuides] = useState([]);
   const [activeFilmId, setActiveFilmId] = useState(GLASS_DEFAULT_FILMS[2].id);
   const [selectedCellIds, setSelectedCellIds] = useState([]);
   const [mirrorDrawMode, setMirrorDrawMode] = useState('none');
@@ -410,7 +419,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       if (key === 'escape') {
         setBezierNodes([]);
         setBezierCursor(null);
-        setSplitLineDraft(null);
+        setSplitLineDraft(null); setDragShapeDraft(null);
         setFreehandDraft(null);
         setSelectedCellIds([]);
         return;
@@ -421,6 +430,8 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       else if (key === 'k') setCadTool('split');
       else if (key === 'b') setCadTool('freehand');
       else if (key === 'g') setCadTool('fill');
+      else if (key === 's') setCadTool('shape');
+      else if (key === 'e') setCadTool('eraser');
       else if (key === 'i') setCadTool('eyedropper');
       else if (key === 'm') setMirrorBackside((v) => !v);
       else if (key === 'l') setLightboxOn((v) => !v);
@@ -737,7 +748,93 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     const toScreenX = (mx) => offX + (mirrorBackside ? bw - mx : mx) * scale;
     const toScreenY = (my) => offY + my * scale;
 
-    if (snapGuide) {
+    // 실루엣 스마트 스냅핑 (마젠타/민트 정렬 가이드)
+    if (smartGuides && smartGuides.length > 0) {
+      ctx.save();
+      smartGuides.forEach((gd) => {
+        ctx.strokeStyle = gd.kind.startsWith('board') ? '#EC4899' : '#06B6D4';
+        ctx.lineWidth = 1.1;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        if (gd.axis === 'x') {
+          const sx = toScreenX(gd.pos);
+          ctx.moveTo(sx, offY); ctx.lineTo(sx, offY + bh * scale);
+        } else {
+          const sy = toScreenY(gd.pos);
+          ctx.moveTo(offX, sy); ctx.lineTo(offX + bw * scale, sy);
+        }
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 선택 셀 4코너 리사이즈 & 상단 회전 핸들 (선택 도구 V일 때!)
+    if (cadTool === 'select' && selectedCellIds.length === 1) {
+      const selObj = (doc.cells || []).find((x) => x.id === selectedCellIds[0]);
+      if (selObj && selObj.points?.length >= 3 && !selObj.locked) {
+        const sbb = polyBounds(selObj.points);
+        const rx1 = toScreenX(sbb.minX);
+        const rx2 = toScreenX(sbb.maxX);
+        const xMinS = Math.min(rx1, rx2);
+        const xMaxS = Math.max(rx1, rx2);
+        const yMinS = toScreenY(sbb.minY);
+        const yMaxS = toScreenY(sbb.maxY);
+        const cxS = (xMinS + xMaxS) / 2;
+        ctx.save();
+        ctx.strokeStyle = '#0EA5E9';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(xMinS, yMinS, xMaxS - xMinS, yMaxS - yMinS);
+        // 상단 회전 핸들 줄 + 원
+        ctx.beginPath(); ctx.moveTo(cxS, yMinS); ctx.lineTo(cxS, yMinS - 18); ctx.stroke();
+        ctx.fillStyle = '#0EA5E9';
+        ctx.beginPath(); ctx.arc(cxS, yMinS - 18, 4.5, 0, Math.PI * 2); ctx.fill();
+        // 4코너 크기조절 사각 핸들
+        [[xMinS, yMinS], [xMaxS, yMinS], [xMaxS, yMaxS], [xMinS, yMaxS]].forEach(([hx, hy]) => {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.strokeStyle = '#0EA5E9';
+          ctx.lineWidth = 1.6;
+          ctx.fillRect(hx - 4, hy - 4, 8, 8);
+          ctx.strokeRect(hx - 4, hy - 4, 8, 8);
+        });
+        ctx.restore();
+      }
+    }
+
+    // 빈 화면 드래그 도형 실시간 미리보기 + W×H mm HUD
+    if (dragShapeDraft) {
+      const res = makeDragShapePolygon(dragShapeDraft.kind, dragShapeDraft.a, dragShapeDraft.b, dragShapeDraft.shift);
+      ctx.save();
+      ctx.strokeStyle = '#0F766E';
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      res.points.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(toScreenX(p.x), toScreenY(p.y));
+        else ctx.lineTo(toScreenX(p.x), toScreenY(p.y));
+      });
+      if (!res.isLine) ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (!res.isLine) {
+        ctx.fillStyle = 'rgba(15,118,110,0.12)';
+        ctx.fill();
+      }
+      const dbb = polyBounds(res.points);
+      const bx = toScreenX(dragShapeDraft.b.x);
+      const by = toScreenY(dragShapeDraft.b.y);
+      const label = res.isLine
+        ? `${Math.hypot(dragShapeDraft.b.x - dragShapeDraft.a.x, dragShapeDraft.b.y - dragShapeDraft.a.y).toFixed(1)}mm`
+        : `${dbb.w.toFixed(1)} × ${dbb.h.toFixed(1)} mm`;
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath(); ctx.roundRect(bx + 8, by - 22, 84, 19, 5); ctx.fill();
+      ctx.fillStyle = '#A7F3D0';
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.fillText(label, bx + 14, by - 9);
+      ctx.restore();
+    }
+
+        if (snapGuide) {
       ctx.save();
       ctx.strokeStyle = '#10B981';
       ctx.lineWidth = 1.0;
@@ -861,7 +958,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
     viewMode, doc, filmsMap, getCadTransform, lightboxOn, kelvinMeta, lightboxPower, isDark,
     mirrorBackside, mirrorDrawMode, showNumbers, showAcrylicCut, showQcOverlay, qc,
     selectedCellIds, acrylicOutline, traceImg, traceOpacity, snapGuide, cadTool,
-    bezierNodes, bezierCursor, bezierDragIdx, splitLineDraft, freehandDraft, marqueeBox
+    bezierNodes, bezierCursor, bezierDragIdx, splitLineDraft, freehandDraft, marqueeBox, dragShapeDraft, smartGuides
   ]);
 
   useEffect(() => {
@@ -957,7 +1054,41 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       return;
     }
 
+    if (cadTool === 'eraser') {
+      // 1) 먼저 클릭 지점 근처의 납선(extraLines) 지우기
+      const extraIdx = (doc.extraLines || []).findIndex((ln) => {
+        const pts = ln.points || [];
+        for (let k = 0; k < pts.length - 1; k++) {
+          if (distToSegment(raw, pts[k], pts[k + 1]).dist < 4.5) return true;
+        }
+        return false;
+      });
+      if (extraIdx >= 0) {
+        commitDoc((prev) => ({ ...prev, extraLines: prev.extraLines.filter((_, i) => i !== extraIdx) }));
+        notify('납선을 지웠습니다.');
+        return;
+      }
+      // 2) 아니면 해당 유리 셀 지우기
+      for (let i = (doc.cells || []).length - 1; i >= 0; i--) {
+        const c = doc.cells[i];
+        if (!c.hidden && !c.locked && pointInPoly(raw, c.points)) {
+          commitDoc((prev) => ({ ...prev, cells: prev.cells.filter((x) => x.id !== c.id) }));
+          setSelectedCellIds((prev) => prev.filter((id) => id !== c.id));
+          notify(`셀 #${c.num} 삭제됨`);
+          return;
+        }
+      }
+      return;
+    }
+
+    if (cadTool === 'shape') {
+      const startSnap = dragShapeKind === 'line' ? snapToLeadlinePoint(pt, doc, 4.5) : pt;
+      setDragShapeDraft({ kind: dragShapeKind, a: { x: startSnap.x, y: startSnap.y }, b: { x: startSnap.x, y: startSnap.y }, shift: e.shiftKey });
+      return;
+    }
+
     if (cadTool === 'fill') {
+      // 1) 이미 존재하는 유리 셀 클릭 -> 시트지 색상 변경
       for (let i = (doc.cells || []).length - 1; i >= 0; i--) {
         const c = doc.cells[i];
         if (!c.hidden && !c.locked && pointInPoly(raw, c.points)) {
@@ -969,17 +1100,39 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
           return;
         }
       }
+      // 2) 빈 공간 클릭 -> 그려둔 납선으로 둘러싸인 폐영역 자동 감지 후 진짜 유리 셀 생성!
+      const detected = extractEnclosedCellFromCanvasPoint(raw, doc, acrylicOutline);
+      if (detected.ok && detected.points?.length >= 3) {
+        const symPolys = expandWithSymmetry(detected.points, mirrorDrawMode, doc.boardW, doc.boardH);
+        const created = symPolys.map((pts, i) => ({
+          id: uid('flood'),
+          num: 1,
+          name: i === 0 ? '채움 유리 셀' : `채움 대칭 ${i}`,
+          filmId: activeFilmId,
+          points: pts,
+          isMirror: false,
+          locked: false,
+          hidden: false
+        }));
+        commitDoc((prev) => ({ ...prev, cells: [...(prev.cells || []), ...created] }));
+        setSelectedCellIds([created[0].id]);
+        notify(`폐영역 자동 인식! 유리 셀 ${created.length}개가 생성되었습니다.`);
+      } else if (detected.reason === 'open') {
+        notify('열린 공간입니다 — 납선 끝을 이어 닫힌 칸을 만든 뒤 클릭해 주세요.');
+      }
       return;
     }
 
     if (cadTool === 'split') {
-      setSplitLineDraft({ a: pt, b: pt });
+      const sPt = snapToLeadlinePoint(pt, doc, 4.5);
+      setSplitLineDraft({ a: { x: sPt.x, y: sPt.y }, b: { x: sPt.x, y: sPt.y } });
       return;
     }
 
     if (cadTool === 'freehand') {
       stabRef.current = new OneEuroStabilizer(stabilizerPct);
-      const p0 = stabRef.current.filter(raw.x, raw.y, Date.now());
+      const snappedStart = snapToLeadlinePoint(raw, doc, 4.5);
+      const p0 = stabRef.current.filter(snappedStart.x, snappedStart.y, Date.now());
       setFreehandDraft([p0]);
       return;
     }
@@ -1030,6 +1183,44 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
           cells: prev.cells.map((c) => (c.id === selectedCell.id ? { ...c, points: nextPts } : c))
         }));
         notify('변 위에 새 정점이 추가되었습니다.');
+        return;
+      }
+    }
+
+    if (cadTool === 'select' && selectedCell && selectedCellIds.length === 1 && !selectedCell.locked) {
+      const sbb = polyBounds(selectedCell.points);
+      const cxM = (sbb.minX + sbb.maxX) / 2;
+      const cyM = (sbb.minY + sbb.maxY) / 2;
+      const { scale: curSc } = getCadTransform();
+      const rotHandleY = sbb.minY - 18 / Math.max(0.5, curSc);
+      if (Math.hypot(raw.x - cxM, raw.y - rotHandleY) < 5.5) {
+        setUndoStack((u) => [doc, ...u.slice(0, 39)]);
+        dragRef.current = {
+          kind: 'rotate_cell',
+          cellId: selectedCell.id,
+          pivot: { x: cxM, y: cyM },
+          startAng: Math.atan2(raw.y - cyM, raw.x - cxM),
+          origPts: selectedCell.points.map((p) => ({ ...p }))
+        };
+        return;
+      }
+      const corners = [
+        { k: 'nw', x: sbb.minX, y: sbb.minY, ax: sbb.maxX, ay: sbb.maxY },
+        { k: 'ne', x: sbb.maxX, y: sbb.minY, ax: sbb.minX, ay: sbb.maxY },
+        { k: 'se', x: sbb.maxX, y: sbb.maxY, ax: sbb.minX, ay: sbb.minY },
+        { k: 'sw', x: sbb.minX, y: sbb.maxY, ax: sbb.maxX, ay: sbb.minY }
+      ];
+      const hitCorner = corners.find((cn) => Math.hypot(raw.x - cn.x, raw.y - cn.y) < 5.2);
+      if (hitCorner) {
+        setUndoStack((u) => [doc, ...u.slice(0, 39)]);
+        dragRef.current = {
+          kind: 'scale_cell',
+          cellId: selectedCell.id,
+          anchor: { x: hitCorner.ax, y: hitCorner.ay },
+          origW: Math.max(4, sbb.w),
+          origH: Math.max(4, sbb.h),
+          origPts: selectedCell.points.map((p) => ({ ...p }))
+        };
         return;
       }
     }
@@ -1100,8 +1291,15 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       return;
     }
 
+    if (dragShapeDraft) {
+      const endPt = dragShapeDraft.kind === 'line' ? snapToLeadlinePoint(snapped, doc, 4.5) : snapped;
+      setDragShapeDraft((prev) => (prev ? { ...prev, b: { x: endPt.x, y: endPt.y }, shift: e.shiftKey } : null));
+      return;
+    }
+
     if (splitLineDraft) {
-      setSplitLineDraft((prev) => (prev ? { ...prev, b: { x: snapped.x, y: snapped.y } } : null));
+      const endPt = snapToLeadlinePoint(snapped, doc, 4.5);
+      setSplitLineDraft((prev) => (prev ? { ...prev, b: { x: endPt.x, y: endPt.y } } : null));
       setSnapGuide(snapped.type !== 'free' ? snapped : null);
       return;
     }
@@ -1132,10 +1330,41 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
             : { ...c, points: c.points.map((vp, idx) => (idx === d.vIdx ? { x: snapped.x, y: snapped.y } : vp)) }
         )
       }));
+    } else if (d.kind === 'rotate_cell') {
+      const curAng = Math.atan2(raw.y - d.pivot.y, raw.x - d.pivot.x);
+      let deg = ((curAng - d.startAng) * 180) / Math.PI;
+      if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+      const rotPts = transformPoly(d.origPts, { rotDeg: deg, pivot: d.pivot });
+      setDoc((prev) => ({ ...prev, cells: prev.cells.map((c) => (c.id === d.cellId ? { ...c, points: rotPts } : c)) }));
+    } else if (d.kind === 'scale_cell') {
+      const sx = Math.max(0.15, Math.abs(raw.x - d.anchor.x) / d.origW);
+      const sy = Math.max(0.15, Math.abs(raw.y - d.anchor.y) / d.origH);
+      const uniform = e.shiftKey ? Math.max(sx, sy) : null;
+      const fx = uniform || sx;
+      const fy = uniform || sy;
+      const scaledPts = d.origPts.map((p) => ({
+        x: Number((d.anchor.x + (p.x - d.anchor.x) * fx).toFixed(2)),
+        y: Number((d.anchor.y + (p.y - d.anchor.y) * fy).toFixed(2))
+      }));
+      setDoc((prev) => ({ ...prev, cells: prev.cells.map((c) => (c.id === d.cellId ? { ...c, points: scaledPts } : c)) }));
     } else if (d.kind === 'move_multi') {
-      const g = snapEnabled ? Math.max(0.5, Number(snapGridMm) || 1) : 0.1;
-      const dx = Math.round((raw.x - d.sx) / g) * g;
-      const dy = Math.round((raw.y - d.sy) / g) * g;
+      let dx = raw.x - d.sx;
+      let dy = raw.y - d.sy;
+      if (snapEnabled) {
+        const movedPts = Object.values(d.origMap).flat().map((vp) => ({ x: vp.x + dx, y: vp.y + dy }));
+        const otherBbs = (doc.cells || []).filter((c) => !d.origMap[c.id] && !c.hidden && c.points?.length).map((c) => polyBounds(c.points));
+        const sg = computeSmartSnapGuides(polyBounds(movedPts), otherBbs, doc.boardW, doc.boardH, 2.4);
+        dx += sg.dx;
+        dy += sg.dy;
+        setSmartGuides(sg.guides);
+        if (sg.guides.length === 0) {
+          const g = Math.max(0.5, Number(snapGridMm) || 1);
+          dx = Math.round(dx / g) * g;
+          dy = Math.round(dy / g) * g;
+        }
+      } else {
+        setSmartGuides([]);
+      }
       setDoc((prev) => ({
         ...prev,
         cells: prev.cells.map((c) =>
@@ -1150,6 +1379,35 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const handleCadUp = () => {
     dragRef.current = null;
     setSnapGuide(null);
+    setSmartGuides([]);
+    if (dragShapeDraft) {
+      const dr = dragShapeDraft;
+      setDragShapeDraft(null);
+      if (Math.hypot(dr.b.x - dr.a.x, dr.b.y - dr.a.y) >= 3) {
+        const res = makeDragShapePolygon(dr.kind, dr.a, dr.b, dr.shift);
+        const symList = expandWithSymmetry(res.points, mirrorDrawMode, doc.boardW, doc.boardH);
+        if (res.isLine) {
+          const created = symList.map((pts) => ({ id: uid('ln'), points: pts }));
+          commitDoc((prev) => ({ ...prev, extraLines: [...(prev.extraLines || []), ...created] }));
+          notify('직선 납선 추가됨 (닫힌 칸은 채우기(G)로 바로 유리 색을 입힐 수 있습니다)');
+        } else {
+          const created = symList.map((pts, i) => ({
+            id: uid('sh'),
+            num: 1,
+            name: i === 0 ? `도형 셀 (${dr.kind})` : `대칭 셀 ${i}`,
+            filmId: activeFilmId,
+            points: pts,
+            isMirror: false,
+            locked: false,
+            hidden: false
+          }));
+          commitDoc((prev) => ({ ...prev, cells: [...(prev.cells || []), ...created] }));
+          setSelectedCellIds([created[0].id]);
+          notify(`도형 유리 셀 ${created.length}개 생성됨 — 면분할(K)이나 선화로 내부를 자유롭게 나누세요.`);
+        }
+      }
+      return;
+    }
     if (bezierDragIdx >= 0) {
       setBezierDragIdx(-1);
       return;
@@ -1222,7 +1480,10 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
       setFreehandDraft(null);
       if (raw.length >= 4) {
         const eps = 0.7 + (stabilizerPct / 100) * 1.6;
-        const simp = rdpSimplify(raw, eps);
+        const rawSealed = [...raw];
+        const endSnap = snapToLeadlinePoint(rawSealed[rawSealed.length - 1], doc, 5.0);
+        if (endSnap.kind !== 'free') rawSealed[rawSealed.length - 1] = { x: endSnap.x, y: endSnap.y };
+        const simp = rdpSimplify(rawSealed, eps);
         const closed = Math.hypot(simp[0].x - simp[simp.length - 1].x, simp[0].y - simp[simp.length - 1].y) < 16;
         if (closed && simp.length >= 3) {
           const symPolys = expandWithSymmetry(simp, mirrorDrawMode, doc.boardW, doc.boardH);
@@ -1889,12 +2150,14 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
             {[
               { id: 'select', label: '선택(V)', icon: MousePointer2 },
               { id: 'node', label: '정점(A)', icon: Move },
+              { id: 'shape', label: '도형(S)', icon: Shapes },
               { id: 'bezier', label: '베지어(P)', icon: Spline },
+              { id: 'freehand', label: '자유선(B)', icon: PenTool },
               { id: 'split', label: '면분할(K)', icon: Scissors },
-              { id: 'freehand', label: '프리핸드(B)', icon: PenTool },
               { id: 'fill', label: '채우기(G)', icon: PaintBucket },
               { id: 'eyedropper', label: '스포이드(I)', icon: Pipette },
-              { id: 'hole', label: '타공 Ø3.5', icon: CheckCircle2 }
+              { id: 'eraser', label: '지우개(E)', icon: Eraser },
+              { id: 'hole', label: '타공', icon: CheckCircle2 }
             ].map((tl) => {
               const IC = tl.icon;
               return (
@@ -1920,8 +2183,26 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               <option value="none">대칭 OFF</option>
               <option value="vertical">좌우 대칭</option>
               <option value="horizontal">상하 대칭</option>
-              <option value="quad">4방 만다라</option>
+              <option value="quad">4방 대칭</option>
+              <option value="radial6">6방 만다라</option>
+              <option value="radial8">8방 만다라</option>
             </select>
+            {cadTool === 'shape' && (
+              <select
+                value={dragShapeKind}
+                onChange={(e) => setDragShapeKind(e.target.value)}
+                className={`h-[28px] px-1.5 rounded-lg border text-[10.5px] font-extrabold outline-none shrink-0 cursor-pointer ${ui.btnAct}`}
+                title="캔버스에서 드래그해 그릴 도형 선택"
+              >
+                <option value="circle">원/타원 드래그</option>
+                <option value="arch">아치 창문</option>
+                <option value="rect">사각형</option>
+                <option value="heart">하트</option>
+                <option value="hex">육각형</option>
+                <option value="star">별</option>
+                <option value="line">직선 납선</option>
+              </select>
+            )}
 
             <button type="button" onClick={() => setSnapEnabled((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer ${snapEnabled ? ui.btnAct : ui.btn}`} title="정점·중점·격자 자석 스냅">
               <Grid className="w-3 h-3" /> 스냅
@@ -1982,6 +2263,11 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               </div>
             )}
 
+            {(doc.cells || []).length === 0 && (doc.extraLines || []).length === 0 && (
+              <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-slate-900/85 text-white text-[11px] font-bold shadow-lg pointer-events-none whitespace-nowrap">
+                빈 화면 시작: ① 도형(S)·베지어(P)·자유선(B)으로 윤곽과 칸 나누기 → ② 채우기(G)로 닫힌 빈 칸 클릭 시 유리 셀 자동 생성
+              </div>
+            )}
             <div className="absolute bottom-2.5 left-3 px-2.5 py-1 rounded-lg bg-slate-900/80 text-slate-200 font-mono text-[10px] pointer-events-none flex items-center gap-2">
               <span>X {cursorMm.x.toFixed(1)} · Y {cursorMm.y.toFixed(1)} mm</span>
               <span className="opacity-50">|</span>

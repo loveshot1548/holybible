@@ -14,7 +14,25 @@ import { useAppStore } from '../store/useAppStore';
 import { supabase } from '../lib/supabase';
 import { SharedChibiAvatar, SafeLegoGlb } from '../pages/VirtualChurchLobby';
 import {
+  LegoSpeedSupercar,
+  LegoCitySUV,
+  LegoCitySedan,
+  LegoChristmasExpressTruck
+} from './LegoVehicles';
+import {
+  LegoGiantChristmasTree,
+  LegoSnowman,
+  LegoSantaSleighAndReindeer,
+  LegoChristmasWreath,
+  LegoCandyCane,
+  LegoGarlandString,
+  LegoGiftBoxCluster,
+  LegoChristmasFireplace,
+  LegoFallingSnow
+} from './LegoChristmasPack';
+import {
   LEGO_SPEC,
+  LEGO_FINISH_MODES,
   OFFICIAL_LEGO_COLORS,
   LEGO_PART_CATEGORIES,
   ULTRA_LEGO_SHAPES,
@@ -93,8 +111,6 @@ const ABS_MAT = {
 
 // ★ 블렌더로 추출한 126종 GLB 자동 매핑 테이블
 const PROP_GLB_MAP = {
-  lego_car_red: '/models/vehicles/sports_car.glb',
-  lego_car_taxi: '/models/vehicles/taxi.glb',
   lego_bus: '/models/vehicles/city_bus.glb',
   lego_firetruck: '/models/vehicles/firetruck.glb',
   piano: '/models/instruments/grand_piano.glb',
@@ -1053,11 +1069,28 @@ function WorldProp3D({ prop, propsList, mode, isNight, onToggleDoor, onRemovePro
             </group>
           )}
 
+          {prop.type === 'lego_car_red' && <LegoSpeedSupercar primaryColor="#C91A09" accentColor="#18181B" stripeColor="#F2CD37" scale={0.78} />}
+          {prop.type === 'lego_car_taxi' && <LegoCitySedan bodyColor="#F2CD37" trimColor="#18181B" isTaxi={true} christmasWreath={true} scale={0.74} />}
+          {prop.type === 'xmas_express_truck' && <LegoChristmasExpressTruck scale={0.72} />}
+          {prop.type === 'lego_suv_xmas' && <LegoCitySUV bodyColor="#F4F6F8" trimColor="#1E293B" christmasRoof={true} scale={0.74} />}
+          {prop.type === 'xmas_tree_giant' && <LegoGiantChristmasTree scale={0.78} showGifts={true} />}
+          {prop.type === 'xmas_sleigh' && <LegoSantaSleighAndReindeer scale={0.78} />}
+          {prop.type === 'xmas_snowman' && <LegoSnowman scale={0.86} />}
+          {prop.type === 'xmas_fireplace' && <LegoChristmasFireplace scale={0.86} />}
+          {prop.type === 'xmas_gifts' && <LegoGiftBoxCluster scale={0.96} />}
+          {prop.type === 'xmas_candycane' && <LegoCandyCane scale={1.0} />}
+
           {prop.type === 'park_bench' && (
             <group>
-              <RoundedBox args={[1.28, 0.08, 0.46]} position={[0, 0.36, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>
-              <RoundedBox args={[1.28, 0.32, 0.07]} position={[0, 0.56, -0.20]} rotation={[-0.14, 0, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>
-              {[-0.54, 0.54].map((lx, i) => (<RoundedBox key={i} args={[0.08, 0.38, 0.44]} position={[lx, 0.19, 0]} radius={0.015}><meshPhysicalMaterial color="#18181B" {...ABS_MAT} /></RoundedBox>))}
+              <RoundedBox args={[1.32, 0.09, 0.46]} position={[0, 0.36, 0.02]} radius={0.032} castShadow><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[1.32, 0.34, 0.075]} position={[0, 0.58, -0.20]} rotation={[-0.14, 0, 0]} radius={0.032} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>
+              <mesh position={[0, 0.76, -0.23]} rotation={[0, 0, Math.PI / 2]} castShadow><cylinderGeometry args={[0.038, 0.038, 1.32, 14]} /><meshPhysicalMaterial color="#7C4728" {...ABS_MAT} /></mesh>
+              {[-0.56, 0.56].map((lx, i) => (
+                <group key={i} position={[lx, 0, 0]}>
+                  <RoundedBox args={[0.085, 0.46, 0.46]} position={[0, 0.23, 0]} radius={0.025} castShadow><meshPhysicalMaterial color="#18181B" {...ABS_MAT} /></RoundedBox>
+                  <mesh position={[0, 0.47, 0.02]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.46, 12]} /><meshPhysicalMaterial color="#334155" metalness={0.65} roughness={0.2} /></mesh>
+                </group>
+              ))}
             </group>
           )}
 
@@ -1277,9 +1310,11 @@ function WorldProp3D({ prop, propsList, mode, isNight, onToggleDoor, onRemovePro
           )}
           {prop.type === 'chair' && (
             <group>
-              <RoundedBox args={[0.46, 0.07, 0.46]} position={[0, 0.38, 0]} radius={0.02} castShadow><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>
-              <RoundedBox args={[0.46, 0.42, 0.07]} position={[0, 0.62, -0.20]} radius={0.02} castShadow><meshPhysicalMaterial color="#9A592A" {...ABS_MAT} /></RoundedBox>
-              {[[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]].map(([lx, lz], i) => (<mesh key={i} position={[lx, 0.19, lz]}><cylinderGeometry args={[0.032, 0.032, 0.38, 8]} /><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></mesh>))}
+              <RoundedBox args={[0.48, 0.08, 0.48]} position={[0, 0.38, 0.02]} radius={0.035} castShadow><meshPhysicalMaterial color="#C67B42" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.42, 0.045, 0.40]} position={[0, 0.43, 0.03]} radius={0.022}><meshPhysicalMaterial color="#991B1B" {...ABS_MAT} /></RoundedBox>
+              <RoundedBox args={[0.48, 0.42, 0.075]} position={[0, 0.62, -0.20]} rotation={[-0.12, 0, 0]} radius={0.035} castShadow><meshPhysicalMaterial color="#8B4A21" {...ABS_MAT} /></RoundedBox>
+              <mesh position={[0, 0.83, -0.23]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.038, 0.038, 0.48, 12]} /><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></mesh>
+              {[[-0.18, -0.18], [0.18, -0.18], [-0.18, 0.18], [0.18, 0.18]].map(([lx, lz], i) => (<mesh key={i} position={[lx, 0.19, lz]} castShadow><cylinderGeometry args={[0.032, 0.028, 0.38, 10]} /><meshPhysicalMaterial color="#6F3E21" {...ABS_MAT} /></mesh>))}
             </group>
           )}
           {prop.type === 'bed' && (
@@ -1472,23 +1507,25 @@ function LegoCityMasterLandmarks({ isNight }) {
         <mesh position={[0, 8.35, 0]} castShadow><coneGeometry args={[1.38, 1.65, 4]} /><meshPhysicalMaterial color="#1E3A8A" {...ABS_MAT} /></mesh>
       </group>
 
-      {/* 3. 움직이는 레고 시티 주행 차량 2대 (도로 순환) */}
-      <group ref={car1Ref} position={[1.15, 0.56, 0]}>
-        <RoundedBox args={[0.92, 0.34, 1.85]} position={[0, 0.24, 0]} radius={0.05} castShadow><meshPhysicalMaterial color="#DC2626" {...ABS_MAT} /></RoundedBox>
-        <RoundedBox args={[0.80, 0.32, 0.92]} position={[0, 0.52, -0.10]} radius={0.05} castShadow><meshPhysicalMaterial color="#BAE6FD" transparent opacity={0.78} roughness={0.05} clearcoat={1} /></RoundedBox>
-        {[[-0.46, 0.55], [0.46, 0.55], [-0.46, -0.55], [0.46, -0.55]].map(([wx, wz], wi) => (
-          <mesh key={wi} position={[wx, 0.16, wz]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.17, 0.17, 0.14, 12]} /><meshPhysicalMaterial color="#18181B" roughness={0.4} /></mesh>
-        ))}
+      {/* 3. 컬렉터급 레고 주행 차량 (스피드 슈퍼카 + 산타 익스프레스 트럭!) */}
+      <group ref={car1Ref} position={[1.15, 0.50, 0]}>
+        <LegoSpeedSupercar primaryColor="#C91A09" accentColor="#18181B" stripeColor="#F2CD37" isMoving={true} speed={3.2} scale={0.76} />
       </group>
 
-      <group ref={car2Ref} position={[0, 0.56, -1.15]} rotation={[0, -Math.PI / 2, 0]}>
-        <RoundedBox args={[0.92, 0.34, 1.85]} position={[0, 0.24, 0]} radius={0.05} castShadow><meshPhysicalMaterial color="#FACC15" {...ABS_MAT} /></RoundedBox>
-        <RoundedBox args={[0.80, 0.34, 0.98]} position={[0, 0.52, -0.05]} radius={0.05} castShadow><meshPhysicalMaterial color="#BAE6FD" transparent opacity={0.78} roughness={0.05} clearcoat={1} /></RoundedBox>
-        <RoundedBox args={[0.38, 0.14, 0.18]} position={[0, 0.74, 0]} radius={0.02}><meshStandardMaterial color="#FFFFFF" emissive="#FEF08A" emissiveIntensity={1.2} /></RoundedBox>
-        {[[-0.46, 0.55], [0.46, 0.55], [-0.46, -0.55], [0.46, -0.55]].map(([wx, wz], wi) => (
-          <mesh key={wi} position={[wx, 0.16, wz]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.17, 0.17, 0.14, 12]} /><meshPhysicalMaterial color="#18181B" roughness={0.4} /></mesh>
-        ))}
+      <group ref={car2Ref} position={[0, 0.50, -1.15]} rotation={[0, -Math.PI / 2, 0]}>
+        <LegoChristmasExpressTruck isMoving={true} speed={2.8} scale={0.72} />
       </group>
+
+      {/* 4. 7F 레고 시티 중앙 크리스마스 원더랜드 광장 */}
+      <LegoGiantChristmasTree position={[5.6, 0.50, -5.6]} scale={1.15} showGifts={true} />
+      <LegoSantaSleighAndReindeer position={[-6.2, 0.50, 5.2]} rotationY={0.75} scale={0.92} />
+      <LegoSnowman position={[3.2, 0.50, -3.6]} rotationY={-0.6} scale={0.92} />
+      <LegoSnowman position={[7.8, 0.50, -3.6]} rotationY={-2.2} scale={0.85} />
+      <LegoCandyCane position={[3.6, 0.50, -7.2]} rotationY={0.3} scale={1.15} />
+      <LegoCandyCane position={[7.6, 0.50, -7.2]} rotationY={Math.PI - 0.3} scale={1.15} />
+      <LegoChristmasFireplace position={[12.5, 0.50, -10.8]} rotationY={0} scale={0.92} />
+      <LegoChristmasWreath position={[12.5, 4.45, -11.12]} scale={1.15} />
+      <LegoGarlandString start={[10.3, 2.0, -11.05]} end={[14.7, 2.0, -11.05]} sag={0.28} bulbs={11} />
     </group>
   );
 }
@@ -1527,7 +1564,15 @@ function AmbientWorldDetails({ biome, isNight }) {
         ))}
       </group>
 
+      <LegoFallingSnow count={220} area={36} height={15} center={[0, 0, 0]} />
       {biome === 'city' && <LegoCityMasterLandmarks isNight={isNight} />}
+      {biome !== 'city' && (
+        <group>
+          <LegoGiantChristmasTree position={[5.2, 0.5, -5.2]} scale={0.95} showGifts={true} />
+          <LegoSnowman position={[3.2, 0.5, -3.8]} rotationY={-0.5} scale={0.88} />
+          <LegoSantaSleighAndReindeer position={[-5.8, 0.5, -5.2]} rotationY={0.65} scale={0.85} />
+        </group>
+      )}
       {biome === 'meadow' && (
         <group>
           <group position={[0, 0, br.centerZ]}>
@@ -1936,6 +1981,8 @@ function PlayerRig({
         hairStyle={avatarConfig.hairStyle}
         isSkirt={Boolean(avatarConfig.isSkirt)}
         hasSunglasses={Boolean(avatarConfig.hasSunglasses)}
+        santaHat={avatarConfig.hasSantaHat !== false}
+        festiveScarf={Boolean(avatarConfig.hasSantaHat !== false)}
         shirtColor={avatarConfig.shirtColor}
         pantsColor={avatarConfig.pantsColor}
         hairColor={avatarConfig.hairColor}
@@ -2012,6 +2059,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
   const [colorFinishFilter, setColorFinishFilter] = useState('all'); // 'all' | 'solid' | 'trans' | 'metal'
   const [selectedPartShape, setSelectedPartShape] = useState('brick_2x4');
   const [selectedColor, setSelectedColor] = useState('#C91A09');
+  const [selectedFinish, setSelectedFinish] = useState('solid');
   const [selectedBlueprint, setSelectedBlueprint] = useState(LEGO_BLUEPRINTS[0]);
   const [layerOffset, setLayerOffset] = useState(0); // ±0.20 (1 plate) 단위 높이 오프셋
   const [ghostPos, setGhostPos] = useState(null);
@@ -2043,10 +2091,23 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
   const legoPieces = world.legoPieces || [];
   const worldTrees = world.trees || [];
 
+  const xmasExtraProps = useMemo(() => [
+    { id: 'xmas_tree_giant', cat: '장식', label: '초대형 성탄트리', icon: '🎄' },
+    { id: 'xmas_sleigh', cat: '장식', label: '산타썰매·루돌프', icon: '🛷' },
+    { id: 'xmas_snowman', cat: '장식', label: '레고 눈사람', icon: '⛄' },
+    { id: 'xmas_fireplace', cat: '가구', label: '성탄 벽난로', icon: '🔥' },
+    { id: 'xmas_gifts', cat: '장식', label: '리본 선물세트', icon: '🎁' },
+    { id: 'xmas_candycane', cat: '장식', label: '캔디케인', icon: '🍬' },
+    { id: 'xmas_express_truck', cat: '차량', label: '산타 익스프레스', icon: '🚚' },
+    { id: 'lego_suv_xmas', cat: '차량', label: '성탄트리 SUV', icon: '🚙' }
+  ], []);
+
+  const allPropsCatalog = useMemo(() => [...xmasExtraProps, ...PROP_CATALOG], [xmasExtraProps]);
+
   const filteredProps = useMemo(() => {
-    if (propCatFilter === '전체') return PROP_CATALOG;
-    return PROP_CATALOG.filter((p) => p.cat === propCatFilter);
-  }, [propCatFilter]);
+    if (propCatFilter === '전체') return allPropsCatalog;
+    return allPropsCatalog.filter((p) => p.cat === propCatFilter);
+  }, [propCatFilter, allPropsCatalog]);
 
   const showToast = useCallback((msg) => {
     setToastMsg(msg);
@@ -2165,6 +2226,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
       id: `lp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       shape: selectedPartShape,
       color: selectedColor,
+      finish: selectedFinish,
       x,
       y: Number(y.toFixed(2)),
       z,
@@ -2179,7 +2241,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     updateWorld((prev) => ({ ...prev, legoPieces: [...(prev.legoPieces || []), candidate] }));
     playSfx('place', soundMuted);
     spawnBrickBurst(x, y + 0.25, z, selectedColor, false);
-  }, [worldRadius, selectedPartShape, selectedColor, propRot, world.legoPieces, pushLegoHistory, updateWorld, soundMuted, spawnBrickBurst, showToast]);
+  }, [worldRadius, selectedPartShape, selectedColor, selectedFinish, propRot, world.legoPieces, pushLegoHistory, updateWorld, soundMuted, spawnBrickBurst, showToast]);
 
   const handlePlaceBlueprint = useCallback((bx, by, bz) => {
     if (!selectedBlueprint) return;
@@ -2193,6 +2255,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
         id: `bp_${baseTs}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
         shape: pt.shape,
         color: pt.color,
+        finish: pt.finish || null,
         x: Math.round((bx + rx) * 4) / 4,
         y: Number((by + pt.dy).toFixed(2)),
         z: Math.round((bz + rz) * 4) / 4,
@@ -2210,6 +2273,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
     if (!part) return;
     if (part.shape && ULTRA_SHAPE_MAP[part.shape]) setSelectedPartShape(part.shape);
     if (part.color) setSelectedColor(part.color);
+    if (part.finish) setSelectedFinish(part.finish);
     setMode('build');
     playSfx('place', soundMuted);
     showToast(`스포이드 복사: ${ULTRA_SHAPE_MAP[part.shape]?.label || part.shape}`);
@@ -2635,18 +2699,17 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-0.5 shrink-0 bg-black/50 p-0.5 rounded-lg border border-white/10 text-[9.5px] font-bold">
-                {[
-                  { id: 'all', label: '전체' },
-                  { id: 'solid', label: '솔리드' },
-                  { id: 'trans', label: '투명PC' },
-                  { id: 'metal', label: '메탈릭' }
-                ].map((fn) => (
+              <div className="flex items-center gap-0.5 shrink-0 bg-black/60 p-0.5 rounded-lg border border-white/15 text-[9.5px] font-black">
+                {LEGO_FINISH_MODES.map((fn) => (
                   <button
                     key={fn.id}
                     type="button"
-                    onClick={() => setColorFinishFilter(fn.id)}
-                    className={`px-1.5 py-0.5 rounded cursor-pointer ${colorFinishFilter === fn.id ? 'bg-white/20 text-amber-300' : 'text-slate-400'}`}
+                    title={fn.desc}
+                    onClick={() => {
+                      setSelectedFinish(fn.id);
+                      setColorFinishFilter(fn.id === 'solid' ? 'all' : fn.id);
+                    }}
+                    className={`px-1.5 py-0.5 rounded cursor-pointer whitespace-nowrap ${selectedFinish === fn.id ? 'bg-amber-400 text-stone-950' : 'text-slate-300 hover:text-white'}`}
                   >
                     {fn.label}
                   </button>
@@ -2682,7 +2745,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
                   key={c.id}
                   type="button"
                   title={`${c.label} (${c.finish.toUpperCase()})`}
-                  onClick={() => setSelectedColor(c.hex)}
+                  onClick={() => { setSelectedColor(c.hex); if (colorFinishFilter === 'all') setSelectedFinish(c.finish); }}
                   style={{
                     backgroundColor: c.hex,
                     opacity: c.finish === 'trans' ? 0.72 : 1
@@ -2836,7 +2899,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
           <>
             <LegoBuildSnapGrid position={ghostPos} rotationY={propRot} isValid={isGhostPlacementValid} />
             <AuthenticLegoBrick3D
-              part={{ shape: selectedPartShape, color: selectedColor, x: ghostPos[0], y: ghostPos[1], z: ghostPos[2], rot: propRot }}
+              part={{ shape: selectedPartShape, color: selectedColor, finish: selectedFinish, x: ghostPos[0], y: ghostPos[1], z: ghostPos[2], rot: propRot }}
               isGhost={true}
               isGhostValid={isGhostPlacementValid}
             />
@@ -2857,6 +2920,7 @@ export default function SkyGarden7F({ setActiveScreen, onChangeFloor, onExitHome
                   part={{
                     shape: pt.shape,
                     color: pt.color,
+                    finish: pt.finish || null,
                     x: Math.round((ghostPos[0] + rx) * 4) / 4,
                     y: Number((ghostPos[1] + pt.dy).toFixed(2)),
                     z: Math.round((ghostPos[2] + rz) * 4) / 4,

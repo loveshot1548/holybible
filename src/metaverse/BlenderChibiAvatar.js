@@ -20,6 +20,8 @@ export default function BlenderChibiAvatar({
   hairStyle = 'short',
   isSkirt = false,
   autoWave = false,
+  santaHat = false,
+  festiveScarf = false,
   emote = null,
   shirtColor = '#4F46E5',
   pantsColor = '#1E293B',
@@ -72,6 +74,8 @@ export default function BlenderChibiAvatar({
           hairStyle={hairStyle}
           isSkirt={isSkirt}
           autoWave={autoWave}
+          santaHat={santaHat}
+          festiveScarf={festiveScarf}
           emote={resolvedEmote}
           shirtColor={shirtColor}
           pantsColor={pantsColor}
@@ -98,6 +102,8 @@ export default function BlenderChibiAvatar({
         hairStyle={hairStyle}
         isSkirt={isSkirt}
         autoWave={autoWave}
+        santaHat={santaHat}
+        festiveScarf={festiveScarf}
         emote={resolvedEmote}
         shirtColor={shirtColor}
         pantsColor={pantsColor}

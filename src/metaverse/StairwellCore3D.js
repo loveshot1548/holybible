@@ -3,6 +3,7 @@ import React, { useMemo } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { LegoStudGrid } from '../pages/VirtualChurchLobby';
 import { getAbsMicroRoughnessTexture } from './LegoBrickCore';
+import { LegoChristmasWreath, LegoGarlandString } from './LegoChristmasPack';
 
 const ABS_WALL = { roughness: 0.16, metalness: 0.0, ior: 1.54, clearcoat: 0.86, clearcoatRoughness: 0.11 };
 
@@ -85,15 +86,12 @@ export default function StairwellCore3D({
           </mesh>
         </group>
       ))}
-      <RoundedBox
-        args={[0.075, 0.075, 2.08]}
-        position={[0.84, 1.26, -1.35]}
-        rotation={[0.5, 0, 0]}
-        radius={0.02}
-        castShadow
-      >
-        <meshStandardMaterial color="#78350F" roughness={0.18} />
-      </RoundedBox>
+      <mesh position={[0.84, 1.26, -1.35]} rotation={[Math.PI / 2 + 0.5, 0, 0]} castShadow>
+        <cylinderGeometry args={[0.042, 0.042, 2.12, 16]} />
+        <meshPhysicalMaterial color="#78350F" roughness={0.16} clearcoat={0.88} />
+      </mesh>
+      <LegoChristmasWreath position={[0.45, 2.05, 1.12]} rotation={[0, Math.PI, 0]} scale={0.56} />
+      <LegoGarlandString start={[-1.08, 2.38, -1.4]} end={[-1.08, 2.38, 1.0]} sag={0.16} bulbs={7} />
 
       {/* 4. 블랙 레고 프레임 격자 투명 채광창 */}
       <group position={[0.1, 1.9, -2.55]}>

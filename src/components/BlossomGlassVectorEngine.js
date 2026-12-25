@@ -263,6 +263,15 @@ export function expandWithSymmetry(pts = [], mirrorMode = 'none', boardW = 210, 
       mirrorPoly(pts, 'xy', boardW, boardH)
     ];
   }
+  if (mirrorMode === 'radial6' || mirrorMode === 'radial8') {
+    const cnt = mirrorMode === 'radial8' ? 8 : 6;
+    const pivot = { x: boardW / 2, y: boardH / 2 };
+    const out = [];
+    for (let k = 0; k < cnt; k++) {
+      out.push(k === 0 ? pts : transformPoly(pts, { rotDeg: (360 / cnt) * k, pivot }));
+    }
+    return out;
+  }
   return [pts];
 }
 
@@ -814,4 +823,408 @@ export function paintMetallicLeadline(ctx, pts, leadColor, widthPx, closed = tru
   ctx.stroke();
 
   ctx.restore();
+}
+
+
+// =====================================================================
+// 7. 빈 화면 드래그 도형 생성기 (원/타원 · 아치 · 사각 · 하트 · 육각 · 다이아 · 별 · 직선)
+// =====================================================================
+export function makeDragShapePolygon(shapeKind, a, b, shiftLock = false) {
+  let x1 = a.x;
+  let y1 = a.y;
+  let x2 = b.x;
+  let y2 = b.y;
+  if (shapeKind === 'line') {
+    if (shiftLock) {
+      const ang = Math.atan2(y2 - y1, x2 - x1);
+      const snapAng = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      x2 = x1 + Math.cos(snapAng) * dist;
+      y2 = y1 + Math.sin(snapAng) * dist;
+    }
+    return {
+      isLine: true,
+      points: [
+        { x: Number(x1.toFixed(2)), y: Number(y1.toFixed(2)) },
+        { x: Number(x2.toFixed(2)), y: Number(y2.toFixed(2)) }
+      ]
+    };
+  }
+
+  let dx = x2 - x1;
+  let dy = y2 - y1;
+  if (shiftLock) {
+    const m = Math.max(Math.abs(dx), Math.abs(dy));
+    dx = Math.sign(dx || 1) * m;
+    dy = Math.sign(dy || 1) * m;
+    x2 = x1 + dx;
+    y2 = y1 + dy;
+  }
+  const minX = Math.min(x1, x2);
+  const maxX = Math.max(x1, x2);
+  const minY = Math.min(y1, y2);
+  const maxY = Math.max(y1, y2);
+  const w = Math.max(4, maxX - minX);
+  const h = Math.max(4, maxY - minY);
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const rx = w / 2;
+  const ry = h / 2;
+  const pt = (x, y) => ({ x: Number(x.toFixed(2)), y: Number(y.toFixed(2)) });
+
+  if (shapeKind === 'rect') {
+    return { isLine: false, points: [pt(minX, minY), pt(maxX, minY), pt(maxX, maxY), pt(minX, maxY)] };
+  }
+  if (shapeKind === 'roundRect') {
+    const r = Math.min(rx * 0.35, ry * 0.35, 10);
+    const pts = [];
+    const corners = [
+      [maxX - r, minY + r, -Math.PI / 2, 0],
+      [maxX - r, maxY - r, 0, Math.PI / 2],
+      [minX + r, maxY - r, Math.PI / 2, Math.PI],
+      [minX + r, minY + r, Math.PI, Math.PI * 1.5]
+    ];
+    corners.forEach(([ccx, ccy, a0, a1]) => {
+      for (let i = 0; i <= 4; i++) {
+        const ang = a0 + ((a1 - a0) * i) / 4;
+        pts.push(pt(ccx + Math.cos(ang) * r, ccy + Math.sin(ang) * r));
+      }
+    });
+    return { isLine: false, points: pts };
+  }
+  if (shapeKind === 'circle') {
+    return {
+      isLine: false,
+      points: Array.from({ length: 36 }, (_, i) => {
+        const ang = (i / 36) * Math.PI * 2;
+        return pt(cx + Math.cos(ang) * rx, cy + Math.sin(ang) * ry);
+      })
+    };
+  }
+  if (shapeKind === 'arch') {
+    const archR = Math.min(rx, h * 0.6);
+    const archCy = minY + archR;
+    const pts = [];
+    for (let i = 0; i <= 20; i++) {
+      const ang = Math.PI + (i / 20) * Math.PI;
+      pts.push(pt(cx + Math.cos(ang) * rx, archCy + Math.sin(ang) * archR));
+    }
+    pts.push(pt(maxX, maxY), pt(minX, maxY));
+    return { isLine: false, points: pts };
+  }
+  if (shapeKind === 'hex') {
+    return {
+      isLine: false,
+      points: Array.from({ length: 6 }, (_, i) => {
+        const ang = (i / 6) * Math.PI * 2 - Math.PI / 2;
+        return pt(cx + Math.cos(ang) * rx, cy + Math.sin(ang) * ry);
+      })
+    };
+  }
+  if (shapeKind === 'diamond') {
+    return { isLine: false, points: [pt(cx, minY), pt(maxX, cy), pt(cx, maxY), pt(minX, cy)] };
+  }
+  if (shapeKind === 'star') {
+    return {
+      isLine: false,
+      points: Array.from({ length: 10 }, (_, i) => {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+        const mul = i % 2 === 0 ? 1 : 0.44;
+        return pt(cx + Math.cos(ang) * rx * mul, cy + Math.sin(ang) * ry * mul);
+      })
+    };
+  }
+  if (shapeKind === 'heart') {
+    return {
+      isLine: false,
+      points: Array.from({ length: 32 }, (_, i) => {
+        const t = (i / 32) * Math.PI * 2;
+        const hx = (16 * Math.pow(Math.sin(t), 3)) / 16;
+        const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16;
+        return pt(cx + hx * rx, cy + hy * ry);
+      })
+    };
+  }
+  if (shapeKind === 'banner') {
+    const notch = Math.min(w * 0.14, 14);
+    return {
+      isLine: false,
+      points: [
+        pt(minX, minY), pt(maxX, minY), pt(maxX - notch, cy),
+        pt(maxX, maxY), pt(minX, maxY), pt(minX + notch, cy)
+      ]
+    };
+  }
+  return { isLine: false, points: [pt(minX, minY), pt(maxX, minY), pt(maxX, maxY), pt(minX, maxY)] };
+}
+
+// =====================================================================
+// 8. 납선 끝점·교차점 자석 스냅 (빈 공간 없이 밀폐된 유리 칸 형성 보장!)
+// =====================================================================
+export function snapToLeadlinePoint(pt, doc, thresholdMm = 4.2) {
+  let best = null;
+  let bestD = thresholdMm;
+
+  const checkPt = (p, kind) => {
+    const d = Math.hypot(pt.x - p.x, pt.y - p.y);
+    if (d < bestD) {
+      bestD = d;
+      best = { x: p.x, y: p.y, kind };
+    }
+  };
+  const checkSeg = (a, b) => {
+    const r = distToSegment(pt, a, b);
+    if (r.dist < bestD * 0.78) {
+      bestD = r.dist;
+      best = { x: Number(r.proj.x.toFixed(2)), y: Number(r.proj.y.toFixed(2)), kind: 'edge' };
+    }
+  };
+
+  (doc.extraLines || []).forEach((ln) => {
+    const pts = ln.points || [];
+    for (let i = 0; i < pts.length; i++) {
+      checkPt(pts[i], i === 0 || i === pts.length - 1 ? 'endpoint' : 'vertex');
+      if (i + 1 < pts.length) checkSeg(pts[i], pts[i + 1]);
+    }
+  });
+  (doc.cells || []).forEach((c) => {
+    if (c.hidden || !c.points?.length) return;
+    const pts = c.points;
+    for (let i = 0; i < pts.length; i++) {
+      checkPt(pts[i], 'vertex');
+      checkSeg(pts[i], pts[(i + 1) % pts.length]);
+    }
+  });
+
+  return best || { x: Number(pt.x.toFixed(2)), y: Number(pt.y.toFixed(2)), kind: 'free' };
+}
+
+// =====================================================================
+// 9. 실루엣 스튜디오 스타일 스마트 스냅핑 정렬 가이드 (Smart Snapping)
+// =====================================================================
+export function computeSmartSnapGuides(movingBb, otherBbs = [], boardW = 210, boardH = 297, thresholdMm = 2.4) {
+  let dx = 0;
+  let dy = 0;
+  let bestX = thresholdMm;
+  let bestY = thresholdMm;
+  const guides = [];
+
+  const mCx = (movingBb.minX + movingBb.maxX) / 2;
+  const mCy = (movingBb.minY + movingBb.maxY) / 2;
+  const xTargets = [
+    { val: boardW / 2, kind: 'board_cx' },
+    ...otherBbs.flatMap((b) => [
+      { val: b.minX, kind: 'edge' },
+      { val: (b.minX + b.maxX) / 2, kind: 'center' },
+      { val: b.maxX, kind: 'edge' }
+    ])
+  ];
+  const yTargets = [
+    { val: boardH / 2, kind: 'board_cy' },
+    ...otherBbs.flatMap((b) => [
+      { val: b.minY, kind: 'edge' },
+      { val: (b.minY + b.maxY) / 2, kind: 'center' },
+      { val: b.maxY, kind: 'edge' }
+    ])
+  ];
+
+  const mXs = [movingBb.minX, mCx, movingBb.maxX];
+  const mYs = [movingBb.minY, mCy, movingBb.maxY];
+
+  let snapXLine = null;
+  let snapYLine = null;
+
+  xTargets.forEach((t) => {
+    mXs.forEach((mx) => {
+      const d = Math.abs(t.val - mx);
+      if (d < bestX) {
+        bestX = d;
+        dx = t.val - mx;
+        snapXLine = { axis: 'x', pos: t.val, kind: t.kind };
+      }
+    });
+  });
+
+  yTargets.forEach((t) => {
+    mYs.forEach((my) => {
+      const d = Math.abs(t.val - my);
+      if (d < bestY) {
+        bestY = d;
+        dy = t.val - my;
+        snapYLine = { axis: 'y', pos: t.val, kind: t.kind };
+      }
+    });
+  });
+
+  if (snapXLine) guides.push(snapXLine);
+  if (snapYLine) guides.push(snapYLine);
+  return { dx: Number(dx.toFixed(2)), dy: Number(dy.toFixed(2)), guides };
+}
+
+// =====================================================================
+// 10. 마법 페인트통: 빈 화면에 그린 납선(직선·곡선·도형)으로 둘러싸인 폐영역 자동 벡터 셀화!
+//     (Flood-Fill + Moore-Neighbor Contour Tracing -> 오목/곡선/초승달 100% 정밀 추출!)
+// =====================================================================
+export function extractEnclosedCellFromCanvasPoint(clickMm, doc, frameOutline = []) {
+  const bw = Math.max(60, doc.boardW || 210);
+  const bh = Math.max(60, doc.boardH || 297);
+  const res = 2.4; // 2.4 px per mm (e.g. 504x713 for A4 — fast & crisp!)
+  const W = Math.round(bw * res);
+  const H = Math.round(bh * res);
+
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, W, H);
+
+  // 모든 납선(extraLines + 기존 셀 경계 + 판재 외곽)을 흰색 벽으로 렌더링
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = Math.max(2.6, res * 1.15);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const drawLoop = (pts, closed) => {
+    if (!pts || pts.length < 2) return;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const px = p.x * res;
+      const py = p.y * res;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    if (closed) ctx.closePath();
+    ctx.stroke();
+  };
+
+  if (Array.isArray(frameOutline) && frameOutline.length >= 3 && doc.formId !== 'blank_a4' && doc.formId !== 'diecut') {
+    drawLoop(frameOutline, true);
+  }
+  (doc.cells || []).forEach((cell) => {
+    if (!cell.hidden && cell.points?.length >= 3) drawLoop(cell.points, true);
+  });
+  (doc.extraLines || []).forEach((ln) => {
+    drawLoop(ln.points, false);
+  });
+
+  const data = ctx.getImageData(0, 0, W, H).data;
+  const wall = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    if (data[i * 4] > 60) wall[i] = 1;
+  }
+
+  const sx = Math.round(clickMm.x * res);
+  const sy = Math.round(clickMm.y * res);
+  if (sx <= 1 || sy <= 1 || sx >= W - 2 || sy >= H - 2) {
+    return { ok: false, reason: 'outside' };
+  }
+  if (wall[sy * W + sx]) {
+    return { ok: false, reason: 'on_line' };
+  }
+
+  // BFS Flood-Fill from clicked point
+  const region = new Uint8Array(W * H);
+  const queue = new Int32Array(W * H);
+  let head = 0;
+  let tail = 0;
+  const startIdx = sy * W + sx;
+  region[startIdx] = 1;
+  queue[tail++] = startIdx;
+
+  let touchesBorder = false;
+  let count = 0;
+  let firstY = H;
+  let firstX = W;
+
+  while (head < tail) {
+    const cur = queue[head++];
+    const cx = cur % W;
+    const cy = (cur - cx) / W;
+    count++;
+    if (cy < firstY || (cy === firstY && cx < firstX)) {
+      firstY = cy;
+      firstX = cx;
+    }
+    if (cx <= 1 || cy <= 1 || cx >= W - 2 || cy >= H - 2) {
+      touchesBorder = true;
+      break;
+    }
+    const nbs = [cur - 1, cur + 1, cur - W, cur + W];
+    for (let k = 0; k < 4; k++) {
+      const nb = nbs[k];
+      if (!wall[nb] && !region[nb]) {
+        region[nb] = 1;
+        queue[tail++] = nb;
+      }
+    }
+  }
+
+  if (touchesBorder) {
+    return { ok: false, reason: 'open' };
+  }
+  if (count < 24) {
+    return { ok: false, reason: 'too_small' };
+  }
+
+  // 1px 확장(Dilation)하여 납선 중심선까지 딱 맞물리게 보정 (유리 셀 간 빈틈 0%!)
+  const dilated = new Uint8Array(W * H);
+  let startX = W;
+  let startY = H;
+  for (let y = 1; y < H - 1; y++) {
+    for (let x = 1; x < W - 1; x++) {
+      const idx = y * W + x;
+      if (region[idx] || region[idx - 1] || region[idx + 1] || region[idx - W] || region[idx + W]) {
+        dilated[idx] = 1;
+        if (y < startY || (y === startY && x < startX)) {
+          startY = y;
+          startX = x;
+        }
+      }
+    }
+  }
+
+  // Moore-Neighbor 외곽선 정밀 추적 (오목/곡선/초승달 완벽 추적!)
+  const dirs = [
+    [-1, 0], [-1, -1], [0, -1], [1, -1],
+    [1, 0], [1, 1], [0, 1], [-1, 1]
+  ];
+  const contour = [];
+  let curX = startX;
+  let curY = startY;
+  let backDir = 0; // 왼쪽 빈칸에서 진입
+  const maxSteps = Math.min(20000, count * 6 + 400);
+
+  for (let step = 0; step < maxSteps; step++) {
+    contour.push({ x: curX / res, y: curY / res });
+    let found = false;
+    for (let k = 0; k < 8; k++) {
+      const d = (backDir + 1 + k) % 8;
+      const nx = curX + dirs[d][0];
+      const ny = curY + dirs[d][1];
+      if (nx >= 0 && ny >= 0 && nx < W && ny < H && dilated[ny * W + nx]) {
+        curX = nx;
+        curY = ny;
+        backDir = (d + 4) % 8;
+        found = true;
+        break;
+      }
+    }
+    if (!found || (curX === startX && curY === startY && step > 3)) break;
+  }
+
+  if (contour.length < 6) {
+    return { ok: false, reason: 'trace_failed' };
+  }
+
+  const simp = rdpSimplify(contour, 0.72).map((p) => ({
+    x: Number(p.x.toFixed(2)),
+    y: Number(p.y.toFixed(2))
+  }));
+
+  if (simp.length < 3 || polyAreaMm2(simp) < 12) {
+    return { ok: false, reason: 'too_small' };
+  }
+
+  return { ok: true, points: simp };
 }
