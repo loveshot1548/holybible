@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import PresetManager from './PresetManager';
 import StatusOverlay from './StatusOverlay';
+import SecretCommandDeck from './SecretCommandDeck';
+import SecretPartnerLiveReceiver, { playDeckSoundFx } from './SecretPartnerLiveReceiver';
 import {
   usePrivateVault,
   encVault as encryptSecret,
@@ -113,7 +115,14 @@ export default function SyncConsole({
 
 
   const [showAdminModal, setShowAdminModal] = useState(false);
-  const [adminTab, setAdminTab] = useState('orchestration');
+  const [adminTab, setAdminTab] = useState('deck');
+  const [lastAckStatus, setLastAckStatus] = useState(null);
+  const [deckFeed, setDeckFeed] = useState([]);
+  const [letterBurnRemain, setLetterBurnRemain] = useState(0);
+
+  const appendDeckFeed = useCallback((entry) => {
+    setDeckFeed((prev) => [entry, ...prev.slice(0, 49)]);
+  }, []);
 
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [pinInput, setPinInput] = useState('');
@@ -695,6 +704,24 @@ export default function SyncConsole({
     }
   }, [isPrivileged]);
 
+  // ESC x2 0.1초 카멜레온 즉시 위장 (Boss Key)
+  useEffect(() => {
+    if (!showAdminModal || !isOwner) return undefined;
+    let lastEscTs = 0;
+    const onBossEsc = (e) => {
+      if (e.key === 'Escape') {
+        const now = Date.now();
+        if (now - lastEscTs < 480) {
+          setShowAdminModal(false);
+          setActiveScreen('bible');
+        }
+        lastEscTs = now;
+      }
+    };
+    window.addEventListener('keydown', onBossEsc);
+    return () => window.removeEventListener('keydown', onBossEsc);
+  }, [showAdminModal, isOwner, setActiveScreen]);
+
   const activateQuickHide = useCallback(() => {
     if (acousticRef.current) acousticRef.current.pause();
     if (voiceRef.current) voiceRef.current.pause();
@@ -1226,6 +1253,47 @@ export default function SyncConsole({
     }
   };
 
+  // 🔥 자가소멸(Burn-after-Reading) 편지 즉시 발송
+  const handleSendBurnLetter = async (titleStr, bodyStr, burnSec = 30) => {
+    if (!supabase || !bodyStr?.trim()) return;
+    try {
+      const { data: insRow } = await supabase
+        .from(tbl.letters)
+        .insert([{
+          sender: MY_NAME,
+          recipient: TARGET_NAME,
+          title: encryptSecret(titleStr),
+          content: encryptSecret(bodyStr),
+          is_read: false,
+          created_at: new Date().toISOString()
+        }])
+        .select('id')
+        .maybeSingle();
+
+      if (liveBusChannelRef.current) {
+        await liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_letter_live',
+          payload: encBroadcast({
+            id: insRow?.id || null,
+            title: titleStr,
+            content: bodyStr,
+            burnSec,
+            targetUser: TARGET_NAME,
+            ts: Date.now()
+          })
+        });
+      }
+      appendDeckFeed({
+        type: 'burn_letter',
+        label: `🔥 자가소멸 편지 발송 (${burnSec === -1 ? '닫으면 삭제' : `${burnSec}초`}): ${titleStr}`,
+        ok: true,
+        ts: Date.now()
+      });
+      fetchMailList();
+    } catch (_) {}
+  };
+
   const handleResetLetter = async () => {
     if (!supabase) return;
     if (!window.confirm(`발송된 가장 최근의 팝업 메시지를 즉시 회수하시겠습니까? (${TARGET_NAME} 화면에서도 즉시 사라집니다)`)) return;
@@ -1550,7 +1618,7 @@ export default function SyncConsole({
           setShowReplyForm(false);
           setReceivedLetter({ id: null, title: '', content: '' });
         } else if (dec.title || dec.content) {
-          setReceivedLetter({ id: dec.id || null, title: dec.title || '', content: dec.content || '' });
+          setReceivedLetter({ id: dec.id || null, title: dec.title || '', content: dec.content || '', burnSec: Number(dec.burnSec) || 0 });
           setEnvelopeState('closed');
           setShowLetterEnvelope(true);
           if (navigator.vibrate) try { navigator.vibrate([100, 80, 160]); } catch (_) {}
@@ -1585,6 +1653,26 @@ export default function SyncConsole({
         if (!dec) return;
         if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
         window.dispatchEvent(new CustomEvent('gtc_sys_live_scratch_payload', { detail: dec }));
+      })
+      .on('broadcast', { event: 'vault_deck_cmd' }, (msg) => {
+        if (!isMounted || !isPartner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        window.dispatchEvent(new CustomEvent('gtc_vault_deck_cmd', { detail: dec }));
+      })
+      .on('broadcast', { event: 'vault_deck_ack' }, (msg) => {
+        if (!isMounted || !isOwner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        setLastAckStatus({ status: dec.status, label: dec.label, ts: dec.ts || Date.now() });
+        playDeckSoundFx('chime', 0.24);
+        appendDeckFeed({
+          type: 'ack_reply',
+          label: `📡 ${dec.sender || TARGET_NAME} 체크인 응답: ${dec.label}`,
+          ok: true,
+          ts: dec.ts || Date.now()
+        });
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
@@ -2499,6 +2587,9 @@ export default function SyncConsole({
     if (envelopeState === 'open') return;
 
     setEnvelopeState('open');
+    if (receivedLetter.burnSec > 0) {
+      setLetterBurnRemain(receivedLetter.burnSec);
+    }
     try { playAudioSafe(); } catch (err) {}
 
     if (supabase) {
@@ -2539,8 +2630,34 @@ export default function SyncConsole({
     }
   };
 
+  // 자가소멸 편지 카운트다운 및 만료 시 DB 완전 삭제
+  useEffect(() => {
+    if (!showLetterEnvelope || envelopeState !== 'open' || letterBurnRemain <= 0) return undefined;
+    const iv = setInterval(() => {
+      setLetterBurnRemain((prev) => {
+        if (prev <= 1) {
+          clearInterval(iv);
+          if (receivedLetter.id && supabase) {
+            supabase.from(tbl.letters).delete().eq('id', receivedLetter.id).then(() => {});
+          }
+          setShowLetterEnvelope(false);
+          setEnvelopeState('closed');
+          setShowReplyForm(false);
+          setReceivedLetter({ id: null, title: '', content: '', burnSec: 0 });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(iv);
+  }, [showLetterEnvelope, envelopeState, letterBurnRemain, receivedLetter.id, tbl.letters]);
+
   const handleCloseEnvelope = (e) => {
     if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+    if (receivedLetter.burnSec && receivedLetter.id && supabase) {
+      supabase.from(tbl.letters).delete().eq('id', receivedLetter.id).then(() => {});
+    }
+    setLetterBurnRemain(0);
     setShowLetterEnvelope(false);
     setEnvelopeState('closed');
     setShowReplyForm(false);
@@ -3293,7 +3410,7 @@ export default function SyncConsole({
           style={{ colorScheme: 'dark' }}
           className="fixed inset-0 bg-[#0F172A]/95 backdrop-blur-2xl z-[200] flex items-center justify-center p-0 pointer-events-auto select-none animate-fade-in w-full h-[100dvh]"
         >
-          <div className="relative w-full h-full md:h-[88vh] md:max-w-4xl md:rounded-[32px] bg-[#1E293B]/60 shadow-[0_0_50px_rgba(0,0,0,0.5)] md:border md:border-white/10 overflow-hidden flex flex-col">
+          <div className="relative w-full h-full md:h-[94vh] md:max-w-[1440px] md:rounded-[28px] bg-[#111827]/90 shadow-[0_0_60px_rgba(0,0,0,0.65)] md:border md:border-white/10 overflow-hidden flex flex-col">
 
             <div className="shrink-0 px-3.5 sm:px-8 py-3 sm:py-4 border-b border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 relative z-10 bg-transparent">
               <div className="flex items-center justify-between gap-2 min-w-0">
@@ -3393,6 +3510,7 @@ export default function SyncConsole({
 
             <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b border-white/5 flex gap-1.5 overflow-x-auto hide-scrollbar bg-black/20 relative z-10">
               {[
+                { id: 'deck', label: '🎛️ 라이브 관제 데크' },
                 { id: 'orchestration', label: '🔥 테마 & 효과 설정' },
                 { id: 'mailbox', label: '💌 1:1 메시지 보관함' },
                 { id: 'event', label: '💍 5단계 카드 이벤트' },
@@ -3413,6 +3531,38 @@ export default function SyncConsole({
             </div>
 
             <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-8 space-y-5 sm:space-y-6 hide-scrollbar w-full relative z-10 pb-[calc(5rem+env(safe-area-inset-bottom))]">
+
+              {/* [TAB 0] 🎛️ 실시간 미션 컨트롤 데크 (3단 HUD · 폰 미러 · 스트림덱 · 햅틱 · DJ · 큐시트 · 인사이트) */}
+              {adminTab === 'deck' && (
+                <SecretCommandDeck
+                  targetName={TARGET_NAME}
+                  myName={MY_NAME}
+                  partnerActivity={partnerActivity}
+                  partnerBusOnline={partnerBusOnline}
+                  featureFlags={featureFlags}
+                  auroraPreset={auroraPreset}
+                  isEventOpen={isEventOpen}
+                  isMissionActive={isMissionActive}
+                  dynamicTemp={dynamicTemp}
+                  mailList={mailList}
+                  activityLogs={activityLogs}
+                  liveBusChannelRef={liveBusChannelRef}
+                  lastAckStatus={lastAckStatus}
+                  deckFeed={deckFeed}
+                  onAppendFeed={appendDeckFeed}
+                  onToggleFeature={toggleFeature}
+                  onToggleEvent={toggleEventStatus}
+                  onSendSyncSignal={sendSyncSignal}
+                  onSendBurnLetter={handleSendBurnLetter}
+                  onMasterRevokeAll={handleMasterRevokeAll}
+                  onQuickHide={activateQuickHide}
+                  onSwitchTab={setAdminTab}
+                  onOpenDirectChannel={() => {
+                    setShowAdminModal(false);
+                    setActiveScreen('directChannel');
+                  }}
+                />
+              )}
 
               {/* [TAB 1] 테마 & 효과 설정 */}
               {adminTab === 'orchestration' && (
@@ -4978,6 +5128,18 @@ export default function SyncConsole({
             </div>
           )}
         </div>
+      )}
+
+      {/* 📡 파트너 기기 실시간 원격 수신기 (터치 스파크 · 라이브 햅틱 · 사운드보드 · 퀵 체크인 · 원격 호출) */}
+      {isPartner && (
+        <SecretPartnerLiveReceiver
+          isPartner={isPartner}
+          targetName={TARGET_NAME}
+          liveBusChannelRef={liveBusChannelRef}
+          acousticRef={acousticRef}
+          setActiveScreen={setActiveScreen}
+          onQuickPanicHide={activateQuickHide}
+        />
       )}
 
       {/* 🛡️ [철통 보안] 인증 세션 전용 오디오 태그 마운트 */}

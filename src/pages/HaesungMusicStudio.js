@@ -26,6 +26,7 @@ import {
   Radio,
   RotateCcw,
   Save,
+  ScanLine,
   Send,
   Sliders,
   Sparkles,
@@ -62,6 +63,9 @@ import WorshipContiAnalyzer from '../components/WorshipContiAnalyzer';
 import WorshipTunerAndPracticeRack from '../components/WorshipTunerAndPracticeRack';
 import MusicMediaSheetDeck from '../components/MusicMediaSheetDeck';
 import MusicBroadcastSyncPanel from '../components/MusicBroadcastSyncPanel';
+import HaesungNeonVjCanvas, { NEON_WORSHIP_SCENES, getNeonVjThumbUrl } from '../components/HaesungNeonVjEngine';
+import HaesungGuitarRhythmDeck from '../components/HaesungGuitarRhythmDeck';
+import HaesungOpticalScoreModal from '../components/HaesungOpticalScoreModal';
 
 const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
 const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
@@ -530,7 +534,11 @@ function ProTouchPianoKeyboard({
   onNoteOn,
   onNoteOff
 }) {
-  const activePointersRef = useRef(new Map()); // pointerId -> midi
+  const containerRef = useRef(null);
+  const activePointersRef = useRef(new Map());
+  const glissTimersRef = useRef([]);
+  const propsRef = useRef({ glissandoOn, onNoteOn, onNoteOff });
+  propsRef.current = { glissandoOn, onNoteOn, onNoteOff };
 
   const keys = useMemo(() => {
     const base = 12 * (startOctave + 1);
@@ -551,14 +559,21 @@ function ProTouchPianoKeyboard({
     return list;
   }, [startOctave, octaveCount]);
 
-  // 옥타브·악기 변경 또는 탭 이탈 시 남은 포인터 정리 (걸린 음 0%)
+  const whiteKeys = useMemo(() => keys.filter((k) => !k.isBlack), [keys]);
+  const whiteKeysRef = useRef(whiteKeys);
+  whiteKeysRef.current = whiteKeys;
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
+
   const releaseAllPointers = useCallback(() => {
+    glissTimersRef.current.forEach((id) => clearTimeout(id));
+    glissTimersRef.current = [];
     const entries = Array.from(activePointersRef.current.entries());
     activePointersRef.current.clear();
-    entries.forEach(([, midi]) => {
-      onNoteOff?.(midi);
+    entries.forEach(([, rec]) => {
+      if (rec && typeof rec.midi === 'number') propsRef.current.onNoteOff?.(rec.midi);
     });
-  }, [onNoteOff]);
+  }, []);
 
   useEffect(() => {
     window.addEventListener('blur', releaseAllPointers);
@@ -568,60 +583,150 @@ function ProTouchPianoKeyboard({
     };
   }, [releaseAllPointers, startOctave, octaveCount, selectedInst]);
 
-  const resolveKeyFromPoint = (x, y) => {
-    if (typeof document === 'undefined') return null;
-    const el = document.elementFromPoint(x, y)?.closest?.('[data-piano-midi]');
-    if (!el) return null;
-    const midi = Number(el.getAttribute('data-piano-midi'));
-    if (!Number.isFinite(midi)) return null;
-    const rect = el.getBoundingClientRect();
-    const relY = Math.max(0, Math.min(1, (y - rect.top) / Math.max(1, rect.height)));
-    // 실제 피아노 건반 지렛대 원리: 아래쪽(끝부분) 터치할수록 세고 밝게, 위쪽일수록 여리게
-    const velocity = +(0.52 + relY * 0.46).toFixed(2);
-    return { midi, velocity };
-  };
+  const resolveKeyGeometric = useCallback((clientX, clientY) => {
+    const box = containerRef.current?.getBoundingClientRect();
+    const wList = whiteKeysRef.current;
+    if (!box || box.width <= 0 || box.height <= 0 || wList.length === 0) return null;
+    if (clientX < box.left - 8 || clientX > box.right + 8 || clientY < box.top - 8 || clientY > box.bottom + 8) {
+      return null;
+    }
+    const relX = Math.max(0, Math.min(0.9999, (clientX - box.left) / box.width));
+    const relY = Math.max(0, Math.min(1, (clientY - box.top) / box.height));
+    const exactW = relX * wList.length;
+    const wIdx = Math.min(wList.length - 1, Math.floor(exactW));
+    const fracInW = exactW - wIdx;
+    const velocity = +(0.54 + relY * 0.44).toFixed(2);
 
-  const handlePointerDown = (e) => {
-    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
-    e.preventDefault();
-    const hit = resolveKeyFromPoint(e.clientX, e.clientY);
+    if (relY <= 0.58) {
+      const kAll = keysRef.current;
+      if (fracInW >= 0.66) {
+        const curWhite = wList[wIdx];
+        const bk = kAll.find((k) => k.isBlack && k.midi === curWhite.midi + 1);
+        if (bk) return { midi: bk.midi, isWhite: false, velocity };
+      }
+      if (fracInW <= 0.34 && wIdx > 0) {
+        const prevWhite = wList[wIdx - 1];
+        const bk = kAll.find((k) => k.isBlack && k.midi === prevWhite.midi + 1);
+        if (bk) return { midi: bk.midi, isWhite: false, velocity };
+      }
+    }
+    return { midi: wList[wIdx].midi, isWhite: true, velocity };
+  }, []);
+
+  const stepGlissandoBetween = useCallback((fromMidi, toMidi, isWhiteSweep, vel) => {
+    const dir = toMidi > fromMidi ? 1 : -1;
+    const wSet = new Set(whiteKeysRef.current.map((k) => k.midi));
+    const seq = [];
+    for (let m = fromMidi + dir; dir > 0 ? m <= toMidi : m >= toMidi; m += dir) {
+      if (isWhiteSweep && !wSet.has(m) && m !== toMidi) continue;
+      seq.push(m);
+    }
+    if (seq.length === 0) return;
+    if (seq.length === 1) {
+      propsRef.current.onNoteOn?.(seq[0], Math.max(0.48, +(vel * 0.94).toFixed(2)));
+      return;
+    }
+    const maxNotes = seq.slice(0, 14);
+    maxNotes.forEach((m, idx) => {
+      const isLast = idx === maxNotes.length - 1;
+      const tOn = setTimeout(() => {
+        propsRef.current.onNoteOn?.(m, Math.max(0.46, +(vel * (0.86 + idx * 0.01)).toFixed(2)));
+        if (!isLast) {
+          const tOff = setTimeout(() => propsRef.current.onNoteOff?.(m), 95);
+          glissTimersRef.current.push(tOff);
+        }
+      }, idx * 16);
+      glissTimersRef.current.push(tOn);
+    });
+  }, []);
+
+  const handleInputDown = useCallback((id, clientX, clientY) => {
+    const hit = resolveKeyGeometric(clientX, clientY);
     if (!hit) return;
-    activePointersRef.current.set(e.pointerId, hit.midi);
-    onNoteOn?.(hit.midi, hit.velocity);
-  };
+    activePointersRef.current.set(id, hit);
+    propsRef.current.onNoteOn?.(hit.midi, hit.velocity);
+  }, [resolveKeyGeometric]);
 
-  const handlePointerMove = (e) => {
-    if (!glissandoOn) return;
-    const prevMidi = activePointersRef.current.get(e.pointerId);
-    if (prevMidi === undefined) return;
+  const handleInputMove = useCallback((id, clientX, clientY) => {
+    if (!propsRef.current.glissandoOn) return;
+    const prev = activePointersRef.current.get(id);
+    if (!prev) return;
+    const hit = resolveKeyGeometric(clientX, clientY);
+    if (!hit || hit.midi === prev.midi) return;
+    activePointersRef.current.set(id, hit);
+    const prevStillHeld = Array.from(activePointersRef.current.values()).some((r) => r.midi === prev.midi);
+    if (!prevStillHeld) propsRef.current.onNoteOff?.(prev.midi);
+    stepGlissandoBetween(prev.midi, hit.midi, prev.isWhite && hit.isWhite, hit.velocity);
+  }, [resolveKeyGeometric, stepGlissandoBetween]);
+
+  const handleInputUp = useCallback((id) => {
+    const prev = activePointersRef.current.get(id);
+    if (!prev) return;
+    activePointersRef.current.delete(id);
+    const stillHeld = Array.from(activePointersRef.current.values()).some((r) => r.midi === prev.midi);
+    if (!stillHeld) propsRef.current.onNoteOff?.(prev.midi);
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    const onTouchStart = (e) => {
+      if (e.cancelable) e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const tc = e.changedTouches[i];
+        handleInputDown(`t_${tc.identifier}`, tc.clientX, tc.clientY);
+      }
+    };
+    const onTouchMove = (e) => {
+      if (e.cancelable) e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const tc = e.changedTouches[i];
+        handleInputMove(`t_${tc.identifier}`, tc.clientX, tc.clientY);
+      }
+    };
+    const onTouchEnd = (e) => {
+      if (e.cancelable) e.preventDefault();
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const tc = e.changedTouches[i];
+        handleInputUp(`t_${tc.identifier}`);
+      }
+    };
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [handleInputDown, handleInputMove, handleInputUp]);
+
+  const handleMousePointerDown = (e) => {
+    if (e.pointerType === 'touch') return;
+    if (e.button !== undefined && e.button !== 0) return;
     e.preventDefault();
-    const hit = resolveKeyFromPoint(e.clientX, e.clientY);
-    if (!hit || hit.midi === prevMidi) return;
-
-    // 이전 건반에 다른 손가락이 남아있지 않을 때만 noteOff -> 매끄러운 드르르릉 글리산도!
-    activePointersRef.current.set(e.pointerId, hit.midi);
-    const prevStillHeld = Array.from(activePointersRef.current.values()).includes(prevMidi);
-    if (!prevStillHeld) onNoteOff?.(prevMidi);
-    onNoteOn?.(hit.midi, Math.max(0.46, +(hit.velocity * 0.92).toFixed(2)));
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    handleInputDown(`p_${e.pointerId}`, e.clientX, e.clientY);
   };
-
-  const handlePointerEnd = (e) => {
-    const prevMidi = activePointersRef.current.get(e.pointerId);
-    if (prevMidi === undefined) return;
-    activePointersRef.current.delete(e.pointerId);
-    const stillHeld = Array.from(activePointersRef.current.values()).includes(prevMidi);
-    if (!stillHeld) onNoteOff?.(prevMidi);
+  const handleMousePointerMove = (e) => {
+    if (e.pointerType === 'touch') return;
+    handleInputMove(`p_${e.pointerId}`, e.clientX, e.clientY);
   };
-
-  const whiteKeys = useMemo(() => keys.filter((k) => !k.isBlack), [keys]);
+  const handleMousePointerUp = (e) => {
+    if (e.pointerType === 'touch') return;
+    handleInputUp(`p_${e.pointerId}`);
+  };
 
   return (
     <div
+      ref={containerRef}
       style={{ touchAction: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerEnd}
-      onPointerCancel={handlePointerEnd}
+      onPointerDown={handleMousePointerDown}
+      onPointerMove={handleMousePointerMove}
+      onPointerUp={handleMousePointerUp}
+      onPointerCancel={handleMousePointerUp}
       onContextMenu={(e) => e.preventDefault()}
       className={`relative flex w-full ${heightClass} select-none rounded-xl overflow-hidden border border-black/45 shadow-inner`}
     >
@@ -659,7 +764,6 @@ function ProTouchPianoKeyboard({
         );
       })}
 
-      {/* 검은 건반 레이어 (터치 히트 영역 최적화 · 멀티터치 + 글리산도 완벽 대응) */}
       <div className="absolute inset-x-0 top-0 h-[58%] pointer-events-none flex">
         {whiteKeys.map((wk, wIdx) => {
           const nextKey = keys.find((k) => k.midi === wk.midi + 1 && k.isBlack);
@@ -764,6 +868,14 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const [sustainPedalOn, setSustainPedalOn] = useState(true);
   const [momentHoldPedal, setMomentHoldPedal] = useState(false);
   const [glissandoOn, setGlissandoOn] = useState(true);
+  const [autoDrumsOnPlay, setAutoDrumsOnPlay] = useState(false);
+  const [drumLoopPlaying, setDrumLoopPlaying] = useState(false);
+  const [drumOnlyStep, setDrumOnlyStep] = useState(-1);
+  const [arpAssistOn, setArpAssistOn] = useState(false);
+  const [opticalScoreOpen, setOpticalScoreOpen] = useState(false);
+  const [vjEngineMode, setVjEngineMode] = useState('neon4k');
+  const [neonSceneId, setNeonSceneId] = useState('neon_aurora');
+  const [neonCatFilter, setNeonCatFilter] = useState('전체');
   const [pianoFullscreen, setPianoFullscreen] = useState(false);
   const [pianoFsOctaves, setPianoFsOctaves] = useState(() => (typeof window !== 'undefined' && window.innerWidth >= 740 ? 3 : 2));
   const [pianoOsFs, setPianoOsFs] = useState(false);
@@ -948,6 +1060,48 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     return () => clearInterval(timer);
   }, [isPlaying, isMuted, masterCfg.volume, ensureSamplesBooted]);
 
+  // 독립 드럼 전용 16-Step 루프 (상단 PLAY 전체 반주와 완전 분리 — 연주시 자동드럼 ON일 때 드럼만 깔끔하게 동반)
+  useEffect(() => {
+    if (!drumLoopPlaying || isPlaying) {
+      setDrumOnlyStep(-1);
+      return undefined;
+    }
+    ensureSamplesBooted();
+    const engine = engineRef.current;
+    const g = engine.ensureContext();
+    engine.syncMixerConfig(liveStateRef.current.tracks, isMuted ? 0 : masterCfg.volume, liveStateRef.current.bpm);
+
+    let nextDrumTime = g.ctx.currentTime + 0.04;
+    let stepCounter = 0;
+
+    const timer = setInterval(() => {
+      const st = liveStateRef.current;
+      const stepDur = 60 / Math.max(40, st.bpm) / 4;
+      while (nextDrumTime < g.ctx.currentTime + 0.11) {
+        const sIdx = stepCounter % 16;
+        if (st.tracks.drums?.enabled) {
+          DRUM_LANES.forEach((lane) => {
+            if (st.drumGrid?.[lane.id]?.[sIdx]) {
+              const vel = sIdx % 4 === 0 ? 0.9 : 0.72;
+              engine.triggerDrum(lane.id, nextDrumTime, vel, null, true);
+            }
+          });
+        }
+        const delayMs = Math.max(0, (nextDrumTime - g.ctx.currentTime) * 1000);
+        const kickHit = st.tracks.drums?.enabled && st.drumGrid?.kick?.[sIdx];
+        setTimeout(() => {
+          setDrumOnlyStep(sIdx);
+          if (kickHit && liveStateRef.current.vjAutoFlashKick) setVjFlashNonce((n) => n + 1);
+        }, delayMs);
+
+        nextDrumTime += stepDur;
+        stepCounter += 1;
+      }
+    }, 25);
+
+    return () => clearInterval(timer);
+  }, [drumLoopPlaying, isPlaying, isMuted, masterCfg.volume, ensureSamplesBooted]);
+
   // 20fps 마스터 스테레오 L/R + LUFS + 퍼채널 LED 피크 미터
   useEffect(() => {
     const iv = setInterval(() => {
@@ -1084,6 +1238,22 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       engine.ensureContext();
       engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
 
+      if (autoDrumsOnPlay && targetInst !== 'drums' && !isPlaying && !drumLoopPlaying) {
+        setTracks((prev) => (prev.drums?.enabled ? prev : { ...prev, drums: { ...prev.drums, enabled: true } }));
+        setDrumLoopPlaying(true);
+      }
+      if (arpAssistOn && targetInst !== 'drums' && !instOverride) {
+        const stepSec = 60 / Math.max(48, bpm) / 2;
+        [0, 4, 7, 12].forEach((semi, idx) => {
+          if (idx > 0) {
+            setTimeout(() => {
+              engineRef.current?.noteOn(targetInst, midi + semi, velocity * 0.62, true);
+              setTimeout(() => engineRef.current?.noteOff(targetInst, midi + semi), Math.round(stepSec * 700));
+            }, Math.round(idx * stepSec * 1000));
+          }
+        });
+      }
+
       if (targetInst === 'drums') {
         const laneId = DRUM_LANES[Math.abs(midi) % DRUM_LANES.length].id;
         engine.triggerDrum(laneId, null, velocity, null, true);
@@ -1114,7 +1284,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       engine.noteOn(targetInst, playMidi, velocity, true);
       setPressedMidis((p) => ({ ...p, [midi]: true }));
     },
-    [ensureSamplesBooted, selectedInst, tracks, isMuted, masterCfg.volume, bpm, smartArrangerOn, keyOffset, playInCMode, isPlaying]
+    [ensureSamplesBooted, selectedInst, tracks, isMuted, masterCfg.volume, bpm, smartArrangerOn, keyOffset, playInCMode, isPlaying, autoDrumsOnPlay, drumLoopPlaying, arpAssistOn]
   );
 
   // 건반에서 손 뗄 때 (Note-Off)
@@ -1505,6 +1675,55 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
     }
   }, [vjOverlayTitle, vjOverlaySub, bpm, keyOffset, notify]);
 
+  const handlePushNeonVjToBroadcast = useCallback((sceneIdToSend = neonSceneId) => {
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel(WORSHIP_LIVE_BC);
+        bc.postMessage({
+          type: 'APPLY_NEON_VJ_BG',
+          neonSceneId: sceneIdToSend,
+          vjSpeed: vjTuning.speed || 1.0,
+          vjGlow: vjTuning.glow || 1.1
+        });
+        setTimeout(() => bc.close(), 250);
+        notify('4K 네온 워십 VJ 배경을 예배 자막 송출창에 실시간 적용했습니다!');
+      } catch (_) {}
+    }
+  }, [neonSceneId, vjTuning.speed, vjTuning.glow, notify]);
+
+  const handleSendOpticalScoreToWorship = useCallback((titleStr, slices) => {
+    if (!slices?.length) return;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        const bc = new BroadcastChannel(WORSHIP_LIVE_BC);
+        bc.postMessage({
+          type: 'ADD_ART_CUE',
+          cue: {
+            id: `cue_opt_${Date.now()}`,
+            type: 'image',
+            title: `악보 · ${titleStr} (${slices.length}장)`,
+            slides: slices
+          }
+        });
+        setTimeout(() => bc.close(), 250);
+        notify(`[${titleStr}] 고밀도 광학 분리 악보 ${slices.length}장을 예배 자막 콘솔로 전송 완료!`);
+      } catch (_) {}
+    }
+  }, [notify]);
+
+  const handleTriggerWorshipBuildup = useCallback(() => {
+    engineRef.current?.triggerDrumFill(bpm);
+    setVjFlashNonce((n) => n + 1);
+    setTracks((prev) => ({
+      ...prev,
+      drums: { ...prev.drums, enabled: true, volume: Math.min(0.92, (prev.drums?.volume || 0.7) + 0.14) },
+      synth: { ...prev.synth, enabled: true, cutoff: 3400, volume: Math.min(0.85, (prev.synth?.volume || 0.55) + 0.14) },
+      electric: { ...prev.electric, enabled: true, delaySend: 0.62 }
+    }));
+    if (!isPlaying) setIsPlaying(true);
+    notify('워십 코러스 빌드업 발동 (드럼 필인 + 패드 필터 오픈 + VJ 플래시)');
+  }, [bpm, isPlaying, notify]);
+
   const handleActivateKidsWorship = useCallback(() => {
     const kidsPreset = STUDIO_PRESETS.find((p) => p.id === 'hana_kids');
     if (kidsPreset) {
@@ -1607,7 +1826,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
           <div className={`h-8 px-2 rounded-lg border inline-flex items-center gap-2 font-mono text-[11px] shrink-0 ${th.oledBg}`}>
             <button
               type="button"
-              onClick={() => setIsPlaying((v) => !v)}
+              onClick={() => { setDrumLoopPlaying(false); setIsPlaying((v) => !v); }}
               className={`h-6 px-2.5 rounded font-black inline-flex items-center gap-1 cursor-pointer ${
                 isPlaying ? 'bg-[#EF4444] text-white' : 'bg-[#22C55E] text-black'
               }`}
@@ -1680,6 +1899,15 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
               className={`hidden 2xl:inline-flex h-8 px-2.5 rounded-lg border text-[10.5px] font-bold items-center gap-1 cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
             >
               <FolderOpen className="w-3.5 h-3.5" /> 폴더
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpticalScoreOpen(true)}
+              className={`h-8 px-2.5 rounded-lg border text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+              title="고밀도 광학 오선/여백 스캔 악보 분리"
+            >
+              <ScanLine className="w-3.5 h-3.5 text-amber-400" />
+              <span className="hidden sm:inline">광학 악보분리</span>
             </button>
 
             <button
@@ -2130,12 +2358,13 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                     </div>
 
                     <div className="flex items-center gap-1.5 text-[10px] font-mono">
-                      {['acoustic', 'electric', 'bass'].includes(selectedInst) && (
-                        <div className={`inline-flex p-0.5 rounded-md border font-bold ${th.subPanelBg}`}>
-                          <button type="button" onClick={() => setProControllerView('auto')} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'auto' ? th.btnAccent : th.textMuted}`}>기타 지판</button>
-                          <button type="button" onClick={() => setProControllerView('keys')} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'keys' ? th.btnAccent : th.textMuted}`}>피아노 건반</button>
-                        </div>
-                      )}
+                      <div className={`inline-flex p-0.5 rounded-md border font-bold ${th.subPanelBg}`}>
+                        <button type="button" onClick={() => setProControllerView('keys')} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'keys' || (proControllerView === 'auto' && !['acoustic', 'electric', 'bass'].includes(selectedInst)) ? th.btnAccent : th.textMuted}`}>건반</button>
+                        <button type="button" onClick={() => { if (!['acoustic', 'electric', 'bass'].includes(selectedInst)) setSelectedInst('acoustic'); setProControllerView('rhythm'); }} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'rhythm' ? th.btnAccent : th.textMuted}`}>기타 리듬·TAB</button>
+                        {['acoustic', 'electric', 'bass'].includes(selectedInst) && (
+                          <button type="button" onClick={() => setProControllerView('auto')} className={`h-5 px-2 rounded cursor-pointer ${proControllerView === 'auto' ? th.btnAccent : th.textMuted}`}>지판</button>
+                        )}
+                      </div>
                       {selectedInst !== 'drums' && (!['acoustic', 'electric', 'bass'].includes(selectedInst) || proControllerView === 'keys') && (
                         <>
                           <button type="button" onClick={() => setKeyboardOctave((o) => Math.max(2, o - 1))} className={`h-6 px-2 rounded border font-bold cursor-pointer ${th.btnNeutral}`}>OCT -</button>
@@ -2169,6 +2398,33 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                         </button>
                       ))}
                     </div>
+                  ) : proControllerView === 'rhythm' ? (
+                    <HaesungGuitarRhythmDeck
+                      instId={selectedInst}
+                      bpm={bpm}
+                      isGlobalPlaying={isPlaying}
+                      theme={th}
+                      onPlayNote={(midi, vel, inst) => playLiveNote(midi, vel, inst)}
+                      onStrumChord={(inst, midiList, dir) => {
+                        ensureSamplesBooted();
+                        engineRef.current.ensureContext();
+                        engineRef.current.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+                        engineRef.current.triggerGuitarStrum(inst, midiList, null, 1.8, 0.84, dir, null, true);
+                      }}
+                      onUserInstrumentActivity={() => {
+                        if (autoDrumsOnPlay && !isPlaying && !drumLoopPlaying) {
+                          setTracks((prev) => (prev.drums?.enabled ? prev : { ...prev, drums: { ...prev.drums, enabled: true } }));
+                          setDrumLoopPlaying(true);
+                        }
+                      }}
+                      onSyncProgressionToStudio={(degs) => {
+                        if (Array.isArray(degs) && degs.length > 0) {
+                          const padded = [...degs, 'I', 'V', 'vi', 'IV'].slice(0, 4);
+                          setProgression(padded);
+                          notify('기타 코드 진행이 믹서 4마디 프로그레션에 반영되었습니다!');
+                        }
+                      }}
+                    />
                   ) : ['acoustic', 'electric', 'bass'].includes(selectedInst) && proControllerView === 'auto' ? (
                     <GuitarFretboard
                       instId={selectedInst}
@@ -2204,9 +2460,14 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                             ))}
                           </div>
                         ) : (
-                          <span className={`text-[10px] font-mono ${th.textMuted}`}>
-                            10손가락 멀티터치 · 슬라이드 글리산도 지원
-                          </span>
+                          <div className="flex items-center gap-1">
+                            <button type="button" onClick={() => setArpAssistOn((v) => !v)} className={`h-6 px-2 rounded-md border text-[10px] font-black cursor-pointer ${arpAssistOn ? 'bg-purple-500/20 border-purple-400 text-purple-300' : th.btnNeutral}`}>
+                              ARP {arpAssistOn ? 'ON' : 'OFF'}
+                            </button>
+                            <button type="button" onClick={handleTriggerWorshipBuildup} className={`h-6 px-2 rounded-md border text-[10px] font-black cursor-pointer ${th.btnAccent}`}>
+                              빌드업
+                            </button>
+                          </div>
                         )}
 
                         <div className="flex items-center gap-1.5 flex-wrap ml-auto">
@@ -2262,14 +2523,13 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                         onNoteOff={(m) => noteOffLive(m)}
                       />
 
-                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                        <span className={th.textMuted}>
-                          {Object.keys(pressedMidis).length > 0
-                            ? `연주중: ${Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')}`
-                            : '멀티터치 화음 · 슬라이드 글리산도(드르르릉) · 아래쪽 터치 시 강하게 발음'}
-                        </span>
-                        <span className={th.textFaint}>64-VOICE POLY</span>
-                      </div>
+                      {Object.keys(pressedMidis).length > 0 && (
+                        <div className="flex items-center justify-end text-[10px] font-mono">
+                          <span className={th.accentText}>
+                            {Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -2280,7 +2540,46 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                     <span className={`text-[11px] font-mono font-black inline-flex items-center gap-1.5 ${th.textPrimary}`}>
                       <Radio className={`w-3.5 h-3.5 ${th.accentText}`} /> 16-STEP DRUM SEQUENCER
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (drumLoopPlaying) {
+                            setDrumLoopPlaying(false);
+                          } else {
+                            setTracks((prev) => (prev.drums?.enabled ? prev : { ...prev, drums: { ...prev.drums, enabled: true } }));
+                            setDrumLoopPlaying(true);
+                          }
+                        }}
+                        className={`h-6 px-2.5 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                          drumLoopPlaying && !isPlaying ? 'bg-[#EF4444] border-[#DC2626] text-white' : th.btnNeutral
+                        }`}
+                        title="상단 PLAY 전체 반주 없이 16스텝 드럼만 단독 재생/정지"
+                      >
+                        {drumLoopPlaying && !isPlaying ? '■ 드럼 정지' : '▶ 드럼만'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAutoDrumsOnPlay((v) => {
+                            if (v) setDrumLoopPlaying(false);
+                            return !v;
+                          });
+                        }}
+                        className={`h-6 px-2 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${
+                          autoDrumsOnPlay ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400' : th.btnNeutral
+                        }`}
+                        title="ON일 때 건반·기타를 치면 상단 PLAY 대신 드럼만 자동 시작"
+                      >
+                        연주시 드럼만 {autoDrumsOnPlay ? 'ON' : 'OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleTriggerWorshipBuildup}
+                        className={`h-6 px-2 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
+                      >
+                        빌드업
+                      </button>
                       <button type="button" onClick={() => updateTrack('drums', { enabled: !tracks.drums.enabled })} className={`h-6 px-2.5 rounded border text-[10px] font-mono font-black cursor-pointer ${tracks.drums.enabled ? th.btnAccent : th.btnNeutral}`}>
                         DRUMS {tracks.drums.enabled ? 'ON' : 'OFF'}
                       </button>
@@ -2304,7 +2603,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                                 type="button"
                                 onClick={() => toggleDrumCell(lane.id, sIdx)}
                                 style={on ? { backgroundColor: th.accentHex, borderColor: th.accentHex } : undefined}
-                                className={`h-6 rounded-[4px] cursor-pointer transition-all border ${isPlaying && playStep === sIdx ? 'ring-2 ring-emerald-400 z-10' : ''} ${!on ? (sIdx % 4 === 0 ? `${th.btnNeutral} opacity-95` : `${th.subPanelBg} opacity-75`) : ''}`}
+                                className={`h-6 rounded-[4px] cursor-pointer transition-all border ${((isPlaying && playStep === sIdx) || (drumLoopPlaying && !isPlaying && drumOnlyStep === sIdx)) ? 'ring-2 ring-emerald-400 z-10' : ''} ${!on ? (sIdx % 4 === 0 ? `${th.btnNeutral} opacity-95` : `${th.subPanelBg} opacity-75`) : ''}`}
                               />
                             ))}
                           </div>
@@ -2516,26 +2815,104 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* ===================================================================== */}
       {studioMode === 'vj' && (
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 gap-2.5">
-          <div ref={vjStageWrapRef} className="flex-1 min-h-0 w-full">
-            <MusicVJCanvas
-              engineRef={engineRef}
-              scene={vjScene}
-              paletteId={vjPalette}
-              reactivity={vjReactivity}
-              flashNonce={vjFlashNonce}
-              overlayTitle={vjOverlayTitle}
-              overlaySubtitle={vjOverlaySub}
-              activeChordLabel={activeChordLabel}
-              bpm={bpm}
-              isPlaying={isPlaying}
-              isFullscreen={vjFullscreen}
-              onToggleFullscreen={toggleVjFullscreen}
-              onTriggerFlash={() => setVjFlashNonce((n) => n + 1)}
-              onChangeScene={setVjScene}
-              onChangePalette={setVjPalette}
-              vjTuning={vjTuning}
-            />
+          <div ref={vjStageWrapRef} className="flex-1 min-h-0 w-full relative rounded-2xl overflow-hidden border border-white/10">
+            {vjEngineMode === 'neon4k' ? (
+              <HaesungNeonVjCanvas
+                sceneId={neonSceneId}
+                animate={true}
+                reactivity={vjReactivity}
+                flashNonce={vjFlashNonce}
+                engineRef={engineRef}
+                overlayTitle={vjOverlayTitle}
+                overlaySubtitle={vjOverlaySub}
+                activeChordLabel={activeChordLabel}
+                bpm={bpm}
+                vjTuning={vjTuning}
+                quality="4k"
+              />
+            ) : (
+              <MusicVJCanvas
+                engineRef={engineRef}
+                scene={vjScene}
+                paletteId={vjPalette}
+                reactivity={vjReactivity}
+                flashNonce={vjFlashNonce}
+                overlayTitle={vjOverlayTitle}
+                overlaySubtitle={vjOverlaySub}
+                activeChordLabel={activeChordLabel}
+                bpm={bpm}
+                isPlaying={isPlaying}
+                isFullscreen={vjFullscreen}
+                onToggleFullscreen={toggleVjFullscreen}
+                onTriggerFlash={() => setVjFlashNonce((n) => n + 1)}
+                onChangeScene={setVjScene}
+                onChangePalette={setVjPalette}
+                vjTuning={vjTuning}
+              />
+            )}
+            <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
+              <div className="inline-flex p-0.5 rounded-lg bg-black/70 border border-white/15 text-[10px] font-black backdrop-blur-md">
+                <button type="button" onClick={() => setVjEngineMode('neon4k')} className={`px-2 py-1 rounded cursor-pointer ${vjEngineMode === 'neon4k' ? 'bg-amber-400 text-black' : 'text-slate-300'}`}>네온 4K (16)</button>
+                <button type="button" onClick={() => setVjEngineMode('classic')} className={`px-2 py-1 rounded cursor-pointer ${vjEngineMode === 'classic' ? 'bg-amber-400 text-black' : 'text-slate-300'}`}>시네마틱 (8)</button>
+              </div>
+              <button
+                type="button"
+                onClick={() => handlePushNeonVjToBroadcast(neonSceneId)}
+                className="h-7 px-2.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-black text-[10.5px] font-black cursor-pointer shadow-lg"
+              >
+                예배자막 배경 송출
+              </button>
+              <button
+                type="button"
+                onClick={toggleVjFullscreen}
+                className="h-7 px-2 rounded-lg bg-black/75 border border-white/20 text-white text-[10.5px] font-bold cursor-pointer"
+              >
+                {vjFullscreen ? '축소' : '전체화면'}
+              </button>
+            </div>
           </div>
+
+          {vjEngineMode === 'neon4k' && (
+            <div className={`shrink-0 p-2 rounded-xl border space-y-1.5 ${th.panelBg}`}>
+              <div className="flex items-center gap-1 overflow-x-auto no-sb text-[10px] font-black">
+                {['전체', '네온', '주일', '찬양', '설교', '묵상', '블라썸'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setNeonCatFilter(cat)}
+                    className={`h-6 px-2.5 rounded-md cursor-pointer shrink-0 ${neonCatFilter === cat ? th.btnAccent : th.btnNeutral}`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 overflow-x-auto no-sb pb-0.5">
+                {NEON_WORSHIP_SCENES.filter((s) => neonCatFilter === '전체' || s.cat === neonCatFilter).map((sc) => {
+                  const thumb = getNeonVjThumbUrl(sc.id);
+                  const active = neonSceneId === sc.id;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => {
+                        setNeonSceneId(sc.id);
+                        handlePushNeonVjToBroadcast(sc.id);
+                      }}
+                      className={`w-[116px] shrink-0 rounded-lg overflow-hidden border text-left cursor-pointer transition-all ${
+                        active ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-white/10 hover:border-white/35'
+                      }`}
+                    >
+                      <div className="aspect-video bg-black relative">
+                        {thumb && <img src={thumb} alt={sc.label} className="w-full h-full object-cover" />}
+                        <span className="absolute top-1 right-1 px-1 rounded bg-black/75 text-[8px] font-mono font-black text-amber-300">4K</span>
+                      </div>
+                      <div className="px-1.5 py-1 bg-[#0C0E14] text-[9.5px] font-bold text-slate-200 truncate">{sc.label}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className={`shrink-0 p-3 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-center">
@@ -2923,7 +3300,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
 
               <button
                 type="button"
-                onClick={() => setIsPlaying((v) => !v)}
+                onClick={() => { setDrumLoopPlaying(false); setIsPlaying((v) => !v); }}
                 className={`h-7 px-2.5 rounded-md border text-[10.5px] font-mono font-black inline-flex items-center gap-1 cursor-pointer ${
                   isPlaying ? 'bg-[#EF4444] border-[#DC2626] text-white' : 'bg-[#22C55E] border-[#16A34A] text-black'
                 }`}
@@ -2974,7 +3351,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                 <span className="text-[12px] font-mono font-bold truncate">
                   {Object.keys(pressedMidis).length > 0
                     ? Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')
-                    : `Key ${NOTE_NAMES[keyOffset]} · 10손가락 멀티터치 & 드르르릉 글리산도 대기중`}
+                    : `Key ${NOTE_NAMES[keyOffset]}`}
                 </span>
               </div>
 
@@ -3003,7 +3380,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
         <nav className={`md:hidden shrink-0 border-t px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center gap-1 ${th.headerBg}`}>
           <button
             type="button"
-            onClick={() => setIsPlaying((v) => !v)}
+            onClick={() => { setDrumLoopPlaying(false); setIsPlaying((v) => !v); }}
             className={`h-10 w-12 rounded-xl flex flex-col items-center justify-center shrink-0 cursor-pointer font-mono text-[9px] font-black ${
               isPlaying ? 'bg-[#EF4444] text-white' : 'bg-[#22C55E] text-black'
             }`}
@@ -3038,6 +3415,13 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
           </div>
         </nav>
       )}
+
+      <HaesungOpticalScoreModal
+        isOpen={opticalScoreOpen}
+        onClose={() => setOpticalScoreOpen(false)}
+        onConfirmSlices={handleSendOpticalScoreToWorship}
+        confirmLabel="예배자막 콘솔로 전송"
+      />
 
       {toast && (
         <div className={`fixed bottom-20 md:bottom-4 left-1/2 -translate-x-1/2 z-[999] px-4 py-2 rounded-xl border text-[11.5px] font-bold shadow-2xl whitespace-nowrap max-w-[92vw] truncate ${th.oledBg}`}>

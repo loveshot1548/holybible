@@ -104,6 +104,7 @@ const HaesungWorshipLive = lazy(() => import('./pages/HaesungWorshipLive'));
 const HaesungMusicStudio = lazy(() => import('./pages/HaesungMusicStudio'));
 const HaesungParentReport = lazy(() => import('./pages/HaesungParentReport'));
 const HaesungNextGenHub = lazy(() => import('./pages/HaesungNextGenHub'));
+const HaesungScheduleHub = lazy(() => import('./pages/HaesungScheduleHub'));
 const PastorSermonVault = lazy(() => import('./pages/PastorSermonVault'));
 const BlossomWorkshop = lazy(() => import('./pages/BlossomWorkshop'));
 const getArr = (val, def = []) => (Array.isArray(val) ? val : def);
@@ -632,6 +633,7 @@ export const SCREEN_LABEL_MAP = {
   virtualChurch: '가상 교회',
   reelsStudio: '릴스 스튜디오',
   directChannel: '관리자 호출 (다이렉트 채널)',
+  haesungSchedule: '해성 사역·일정 허브',
   haesungNextGen: '해성 교회학교 통합 허브',
   haesungPlatform: '해성유치부 포탈',
   haesungActivity: '주간 활동내역 앨범',
@@ -3688,6 +3690,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
         .from('shared_qt')
         .select('date, video_id')
         .not('date', 'like', 'haesung_nextgen_%')
+        .not('date', 'like', 'haesung_schedule_%')
         .not('date', 'like', 'qt_user_%');
       if (qtData) {
         const qtObj = {};
@@ -4423,6 +4426,20 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
           </Suspense>
         );
 
+      case 'haesungSchedule':
+        return (
+          <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">해성 사역·일정 허브 로딩 중...</div>}>
+            <HaesungScheduleHub
+              standalone={false}
+              isDarkMode={isDarkMode}
+              setActiveScreen={setActiveScreen}
+              setIsSidebarOpen={setIsSidebarOpen}
+              authUser={authUser}
+              onBack={() => setActiveScreen('haesungPlatform')}
+            />
+          </Suspense>
+        );
+
       case 'haesungNextGen':
         return (
           <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">해성 교회학교 통합 허브 로딩 중...</div>}>
@@ -5081,6 +5098,20 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     );
   }
 
+  // 해성교회 사역·일정 노로그인 공유 뷰 (예: https://도메인/?haesung_schedule=hs_...)
+  const haesungScheduleSlug =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('haesung_schedule')
+      : null;
+
+  if (haesungScheduleSlug) {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[#FAF9F6] dark:bg-[#0E1117] flex items-center justify-center text-teal-700 dark:text-teal-300 text-sm font-bold">해성교회 공유 일정표를 여는 중...</div>}>
+        <HaesungScheduleHub standalone shareSlug={haesungScheduleSlug} isDarkMode={isDarkMode} />
+      </Suspense>
+    );
+  }
+
   // 학부모용 노로그인 주중 가정 미션 공개 뷰 (예: https://도메인/?haesung_mission=kinder&week=2026-12-20)
   const missionDeptParam =
     typeof window !== 'undefined'
@@ -5213,6 +5244,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
               'christmasInvite',
               'haesungAdminHub',
               'haesungLounge',
+              'haesungSchedule',
               'haesungNextGen',
               'haesungWorshipLive',
               'haesungMusicStudio',
