@@ -19,11 +19,56 @@ import {
 } from './BlossomGlassVectorEngine';
 
 export const TOPPER_FONT_CATALOG = [
-  { id: 'serif_lux', label: 'Playfair 세리프 (웨딩·기념일)', css: '"Playfair Display", "MaruBuri", Georgia, serif', weight: 800 },
-  { id: 'bold_sans', label: '프리텐다드 블랙 (깔끔·모던)', css: '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif', weight: 900 },
-  { id: 'script_calli', label: '캘리 스크립트 (영문 감성)', css: '"Snell Roundhand", "Brush Script MT", "MaruBuri", cursive', weight: 700 },
-  { id: 'soft_round', label: '주아 · 라운드체 (생일·백일)', css: '"Jua", "Gowun Dodum", "Pretendard", sans-serif', weight: 800 },
-  { id: 'hanja_myeongjo', label: '마루부리 명조 (백일·환갑)', css: '"MaruBuri", "Batang", Georgia, serif', weight: 800 }
+  // 한국어 토퍼 인기 서체 (16종)
+  { id: 'bold_sans', label: '프리텐다드 블랙 (깔끔·모던)', css: '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif', weight: 900, lang: 'ko' },
+  { id: 'soft_round', label: '주아체 (생일·백일·귀여움)', css: '"Jua", "Gowun Dodum", sans-serif', weight: 400, lang: 'ko' },
+  { id: 'do_hyeon', label: '도현체 (또렷한 두꺼운 컷팅)', css: '"Do Hyeon", "Pretendard", sans-serif', weight: 400, lang: 'ko' },
+  { id: 'black_han', label: '검은고딕 (강렬·대형 토퍼)', css: '"Black Han Sans", "Pretendard", sans-serif', weight: 400, lang: 'ko' },
+  { id: 'bagel_fat', label: '베이글팻원 (통통·풍선 느낌)', css: '"Bagel Fat One", "Jua", cursive', weight: 400, lang: 'ko' },
+  { id: 'gasoek_one', label: '가석원 (울트라 볼드·튼튼)', css: '"Gasoek One", "Black Han Sans", sans-serif', weight: 400, lang: 'ko' },
+  { id: 'dongle', label: '동글체 (부드러운 손글씨)', css: '"Dongle", "Jua", sans-serif', weight: 700, lang: 'ko' },
+  { id: 'hanja_myeongjo', label: '마루부리 명조 (백일·환갑)', css: '"MaruBuri", "Gowun Batang", Georgia, serif', weight: 800, lang: 'ko' },
+  { id: 'gowun_batang', label: '고운바탕 (우아한 한글 명조)', css: '"Gowun Batang", Georgia, serif', weight: 700, lang: 'ko' },
+  { id: 'gowun_dodum', label: '고운돋움 (단정한 감성 고딕)', css: '"Gowun Dodum", sans-serif', weight: 400, lang: 'ko' },
+  { id: 'hahmlet', label: '함렛 볼드 (클래식 세리프)', css: '"Hahmlet", serif', weight: 800, lang: 'ko' },
+  { id: 'song_myung', label: '송명체 (전통·부모님·칠순)', css: '"Song Myung", serif', weight: 400, lang: 'ko' },
+  { id: 'gamja_flower', label: '감자꽃 (아기자기 손글씨)', css: '"Gamja Flower", cursive', weight: 400, lang: 'ko' },
+  { id: 'yeon_sung', label: '연성체 (붓펜 캘리 감성)', css: '"Yeon Sung", cursive', weight: 400, lang: 'ko' },
+  { id: 'hi_melody', label: '하이멜로디 (발랄한 어린이)', css: '"Hi Melody", cursive', weight: 400, lang: 'ko' },
+  { id: 'nanum_brush', label: '나눔손글씨 붓 (캘리그라피)', css: '"Nanum Brush Script", cursive', weight: 400, lang: 'ko' },
+  // 영문 · 숫자 럭셔리 토퍼 서체 (10종)
+  { id: 'serif_lux', label: 'Playfair Display (웨딩·기념일)', css: '"Playfair Display", "Gowun Batang", Georgia, serif', weight: 800, lang: 'en' },
+  { id: 'great_vibes', label: 'Great Vibes (웨딩 필기체)', css: '"Great Vibes", cursive', weight: 400, lang: 'en' },
+  { id: 'dancing_script', label: 'Dancing Script (생일 캘리)', css: '"Dancing Script", cursive', weight: 700, lang: 'en' },
+  { id: 'pacifico', label: 'Pacifico (두꺼운 영문 스크립트)', css: '"Pacifico", cursive', weight: 400, lang: 'en' },
+  { id: 'sacramento', label: 'Sacramento (슬림 럭셔리)', css: '"Sacramento", cursive', weight: 400, lang: 'en' },
+  { id: 'script_calli', label: 'Satisfy (감성 브러시)', css: '"Satisfy", "Brush Script MT", cursive', weight: 400, lang: 'en' },
+  { id: 'cinzel', label: 'Cinzel (로만 하이엔드)', css: '"Cinzel", Georgia, serif', weight: 800, lang: 'en' },
+  { id: 'lobster', label: 'Lobster (레트로 파티 볼드)', css: '"Lobster", cursive', weight: 400, lang: 'en' },
+  { id: 'abril', label: 'Abril Fatface (매거진 임팩트)', css: '"Abril Fatface", serif', weight: 400, lang: 'en' },
+  { id: 'montserrat', label: 'Montserrat Black (모던 영문)', css: '"Montserrat", sans-serif', weight: 900, lang: 'en' }
+];
+
+const TOPPER_GFONTS_URL =
+  'https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Bagel+Fat+One&family=Black+Han+Sans&family=Cinzel:wght@700;800&family=Dancing+Script:wght@700&family=Do+Hyeon&family=Dongle:wght@700&family=Gamja+Flower&family=Gasoek+One&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Great+Vibes&family=Hahmlet:wght@700;800&family=Hi+Melody&family=Jua&family=Lobster&family=Montserrat:wght@800;900&family=Nanum+Brush+Script&family=Pacifico&family=Playfair+Display:wght@700;800&family=Sacramento&family=Satisfy&family=Song+Myung&family=Yeon+Sung&display=swap';
+
+export function ensureTopperGoogleFontsLoaded() {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('blossom-topper-gfonts')) return;
+  const link = document.createElement('link');
+  link.id = 'blossom-topper-gfonts';
+  link.rel = 'stylesheet';
+  link.href = TOPPER_GFONTS_URL;
+  document.head.appendChild(link);
+}
+
+export const TOPPER_STUDIO_BG_PRESETS = [
+  { id: 'cream_linen', label: '크림 린넨', c1: '#FAF7F2', c2: '#E7E0D5', dark: false },
+  { id: 'cake_pastel', label: '생크림 케이크', c1: '#FFF5F7', c2: '#FDE8E8', dark: false },
+  { id: 'marble_white', label: '화이트 대리석', c1: '#FFFFFF', c2: '#E2E8F0', dark: false },
+  { id: 'peach_blossom', label: '블라썸 파스텔', c1: '#FFF0EA', c2: '#F8D7CE', dark: false },
+  { id: 'warm_wood', label: '우드 카페', c1: '#EDE0D4', c2: '#C8B09A', dark: false },
+  { id: 'dark_luxury', label: '다크 럭셔리', c1: '#262320', c2: '#11100E', dark: true }
 ];
 
 // =====================================================================
@@ -539,6 +584,8 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
     dragShapeDraft = null,
     smartGuides = [],
     activeTool = 'select',
+    studioBgPreset = 'cream_linen',
+    assemblyPhase = null,
     onImgLoad = null
   } = opts;
 
@@ -562,11 +609,43 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
   const offY = padT + (H - padT - padB - bh * scale) / 2;
 
   if (studioBg) {
-    const bg = ctx.createRadialGradient(W * 0.5, H * 0.35, 30, W * 0.5, H * 0.5, W * 0.75);
-    bg.addColorStop(0, isDark ? '#272320' : '#FAF7F2');
-    bg.addColorStop(1, isDark ? '#141210' : '#E7E0D5');
+    const bgPreset = TOPPER_STUDIO_BG_PRESETS.find((b) => b.id === studioBgPreset) || TOPPER_STUDIO_BG_PRESETS[0];
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.34, 24, W * 0.5, H * 0.52, W * 0.78);
+    bg.addColorStop(0, bgPreset.c1);
+    bg.addColorStop(1, bgPreset.c2);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
+
+    // 완성 배경 무드별 은은한 디테일 (보케 / 대리석 결 / 테이블 호라이즌)
+    ctx.save();
+    if (studioBgPreset === 'marble_white') {
+      ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+      ctx.lineWidth = 2.2;
+      for (let i = 0; i < 6; i++) {
+        ctx.beginPath();
+        ctx.moveTo(0, H * (0.12 + i * 0.16));
+        ctx.bezierCurveTo(W * 0.3, H * (0.06 + i * 0.16), W * 0.65, H * (0.22 + i * 0.14), W, H * (0.10 + i * 0.16));
+        ctx.stroke();
+      }
+    } else if (studioBgPreset === 'peach_blossom' || studioBgPreset === 'cake_pastel') {
+      for (let i = 0; i < 14; i++) {
+        const bx = ((i * 89.3) % W);
+        const by = ((i * 61.7) % (H * 0.7));
+        const br = 18 + (i % 4) * 14;
+        const g = ctx.createRadialGradient(bx, by, 2, bx, by, br);
+        g.addColorStop(0, 'rgba(255,255,255,0.48)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (studioBgPreset === 'dark_luxury') {
+      const spot = ctx.createRadialGradient(W * 0.5, H * 0.35, 10, W * 0.5, H * 0.42, W * 0.46);
+      spot.addColorStop(0, 'rgba(251,191,36,0.14)');
+      spot.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = spot;
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
   } else {
     ctx.fillStyle = showCutOnly ? '#0D131F' : (isDark ? '#151311' : '#EFECE6');
     ctx.fillRect(0, 0, W, H);
@@ -636,7 +715,9 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
   }
 
   // 1) 통합 베이스 레이어 (doc.baseEnabled === true 일 때만 생성!)
-  if (doc.baseEnabled && visibleParts.length > 0) {
+  const showBaseLayer = assemblyPhase !== null ? (assemblyPhase >= 1) : Boolean(doc.baseEnabled);
+  const showMidLayer = assemblyPhase !== null ? (assemblyPhase >= 3) : Boolean(doc.midHaloEnabled);
+  if (showBaseLayer && visibleParts.length > 0) {
     const baseSpec = papersMap[doc.basePaperId] || SILHOUETTE_CUT_PRESETS[1];
     const baseColor = doc.baseColor || baseSpec.color;
     const baseMask = buildWeldedBaseCanvas(doc, W, H, offX, offY, scale, Number(doc.baseOffsetMm) || 4.5, baseColor);
@@ -672,7 +753,7 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
       ctx.restore();
     }
 
-    if (doc.midHaloEnabled && !showCutOnly) {
+    if (showMidLayer && !showCutOnly) {
       const midSpec = papersMap[doc.midHaloPaperId] || SILHOUETTE_CUT_PRESETS[6];
       const midMask = buildWeldedBaseCanvas(doc, W, H, offX, offY, scale, Number(doc.midHaloOffsetMm) || 2.0, midSpec.color);
       const mTex = document.createElement('canvas');
@@ -696,6 +777,10 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
 
   // 2) 파츠 레이어 렌더링 (열린 선은 깔끔한 선으로, 닫힌 면/이미지/문구는 실제 지류 PBR로!)
   [1, 2, 3].forEach((zLayer) => {
+    if (assemblyPhase !== null) {
+      if (assemblyPhase < 4) return;
+      if (assemblyPhase === 4 && zLayer >= 3) return;
+    }
     const layerParts = visibleParts.filter((p) => (Number(p.layerIdx) || 2) === zLayer);
     layerParts.forEach((p) => {
       const pSpec = papersMap[p.paperId] || SILHOUETTE_CUT_PRESETS[0];

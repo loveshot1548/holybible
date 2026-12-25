@@ -25,6 +25,7 @@ import {
   Printer,
   RotateCcw,
   RotateCw,
+  Play,
   Save,
   Scissors,
   Shapes,
@@ -65,7 +66,18 @@ import {
   transformPoly
 } from './BlossomGlassVectorEngine';
 import {
+  CAMEO_PAPER_SETTINGS,
+  TOPPER_5_LAYERS,
+  TOPPER_CAKE_SPECS,
+  TOPPER_WORKFLOW_6_STAGES,
+  analyzeTopperEngineeringQC,
+  buildTopper4LayerMasterSvg,
+  buildTopperMasterBuilderJsx
+} from './BlossomTopperProductionKit';
+import {
   TOPPER_FONT_CATALOG,
+  TOPPER_STUDIO_BG_PRESETS,
+  ensureTopperGoogleFontsLoaded,
   buildPaperSeparatedSheets,
   buildTopperSingleSheetDxf,
   buildTopperSingleSheetSvg,
@@ -180,6 +192,15 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   const [showCakeGuide, setShowCakeGuide] = useState(true);
   const [showStick, setShowStick] = useState(true);
   const [showCutOnly, setShowCutOnly] = useState(false);
+  const [cakeSpecId, setCakeSpecId] = useState('cake_1');
+  const [midOffsetMm, setMidOffsetMm] = useState(2.5);
+  const [baseOffsetMm, setBaseOffsetMm] = useState(5.0);
+  const [includeBackplate, setIncludeBackplate] = useState(true);
+  const [showCogOverlay, setShowCogOverlay] = useState(true);
+  const [assemblyPhase, setAssemblyPhase] = useState(5);
+  const [phaseAutoPlay, setPhaseAutoPlay] = useState(false);
+  const [studioBgPreset, setStudioBgPreset] = useState('cream_linen');
+  const processCanvasRef = useRef(null);
 
   // 업로드 · 밑그림 상태
   const [removeBgOnUpload, setRemoveBgOnUpload] = useState(true);
@@ -235,6 +256,16 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     SILHOUETTE_CUT_PRESETS.forEach((p) => { m[p.id] = p; });
     return m;
   }, []);
+
+  const topperQC = useMemo(
+    () => analyzeTopperEngineeringQC(doc, cakeSpecId, {
+      midOffsetMm,
+      baseOffsetMm,
+      hasBackplate: includeBackplate,
+      glitterFlipOn: matMirrorOverride
+    }),
+    [doc, cakeSpecId, midOffsetMm, baseOffsetMm, includeBackplate, matMirrorOverride]
+  );
 
   const separatedSheets = useMemo(() => buildPaperSeparatedSheets(doc, papersMap), [doc, papersMap]);
   const primarySelId = selectedPartIds[0] || null;
@@ -701,6 +732,40 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         activeTool: cadTool,
         onImgLoad: onImgLoaded
       });
+      if (cadCanvasRef.current) {
+        const c = cadCanvasRef.current;
+        const ctx = c.getContext('2d');
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const { bh, scale, offX, offY } = getCadTransform();
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        if (showCogOverlay && (doc.parts || []).length > 0) {
+          const cogPx = offX + topperQC.cog.x * scale;
+          const cogPy = offY + topperQC.cog.y * scale;
+          ctx.strokeStyle = '#E11D48';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(cogPx, cogPy, 6, 0, Math.PI * 2);
+          ctx.moveTo(cogPx - 10, cogPy); ctx.lineTo(cogPx + 10, cogPy);
+          ctx.moveTo(cogPx, cogPy - 10); ctx.lineTo(cogPx, cogPy + 10);
+          ctx.stroke();
+          ctx.fillStyle = '#E11D48';
+          ctx.font = '800 9px ui-monospace, monospace';
+          ctx.fillText(`CoG (${topperQC.cog.shiftX >= 0 ? `+${topperQC.cog.shiftX}` : topperQC.cog.shiftX}mm · ${topperQC.recommendedSticks}스틱)`, cogPx + 10, cogPy - 4);
+        }
+        const barPx = 50 * scale;
+        const sx = offX + 8;
+        const sy = offY + bh * scale - 8;
+        ctx.strokeStyle = isDark ? 'rgba(226,232,240,0.65)' : '#334155';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - barPx); ctx.lineTo(sx, sy); ctx.lineTo(sx + barPx, sy);
+        ctx.stroke();
+        ctx.fillStyle = isDark ? '#CBD5E1' : '#334155';
+        ctx.font = '700 8.5px ui-monospace, monospace';
+        ctx.fillText('50×50mm (100% 검수)', sx + 4, sy - 4);
+        ctx.restore();
+      }
     } else if (viewMode === 'sheets' && matCanvasRef.current && separatedSheets[activeSheetIdx]) {
       renderTopperPaperMatCanvas(matCanvasRef.current, separatedSheets[activeSheetIdx], {
         isDark,
@@ -710,24 +775,40 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       });
     } else if (viewMode === 'blueprint' && blueprintCanvasRef.current) {
       renderTopperAssemblyBlueprintCanvas(blueprintCanvasRef.current, doc, separatedSheets, papersMap, { isDark });
+    } else if (viewMode === 'process' && processCanvasRef.current) {
+      renderTopperArtisticCanvas(processCanvasRef.current, { ...doc, baseEnabled: true, midHaloEnabled: midOffsetMm > 0, baseOffsetMm, midHaloOffsetMm: midOffsetMm }, papersMap, {
+        W: 840,
+        H: 620,
+        isDark,
+        lightAngleDeg,
+        selectedPartIds: [],
+        showCakeGuide: assemblyPhase === 5,
+        showStick: assemblyPhase >= 2,
+        showCutOnly: false,
+        studioBg: assemblyPhase === 5,
+        studioBgPreset,
+        assemblyPhase,
+        onImgLoad: onImgLoaded
+      });
     } else if (viewMode === 'inspect' && inspectCanvasRef.current) {
-      renderTopperArtisticCanvas(inspectCanvasRef.current, doc, papersMap, {
+      renderTopperArtisticCanvas(inspectCanvasRef.current, { ...doc, baseEnabled: true, midHaloEnabled: midOffsetMm > 0, baseOffsetMm, midHaloOffsetMm: midOffsetMm }, papersMap, {
         W: 840,
         H: 660,
         isDark,
         lightAngleDeg,
         selectedPartIds: [],
-        showCakeGuide: true,
+        showCakeGuide: studioBgPreset === 'cake_pastel',
         showStick: true,
         showCutOnly: false,
         studioBg: true,
+        studioBgPreset,
         onImgLoad: onImgLoaded
       });
     }
   }, [
     viewMode, doc, papersMap, isDark, lightAngleDeg, selectedPartIds, showCakeGuide, showStick, showCutOnly,
     underlayImg, underlayOpacity, knifeDraft, freehandDraft, activeColor, brushWidthMm, bezierNodes, bezierCursor, bezierDragIdx, dragShapeDraft, smartGuides, cadTool,
-    separatedSheets, activeSheetIdx, matRegMarks, matWeeding, matMirrorOverride, imgRedrawTick
+    separatedSheets, activeSheetIdx, matRegMarks, matWeeding, matMirrorOverride, imgRedrawTick, getCadTransform, showCogOverlay, topperQC, assemblyPhase, studioBgPreset, midOffsetMm, baseOffsetMm
   ]);
 
   // =====================================================================
@@ -1165,6 +1246,28 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     notify(`[Sheet ${sh.sheetIndex} · ${sh.paper.name}] 실루엣 1:1 SVG 저장 완료`);
   };
 
+  const handleExportTopper4LayerSvg = () => {
+    const svg = buildTopper4LayerMasterSvg(doc, {
+      midOffsetMm,
+      baseOffsetMm,
+      includeBackplate,
+      glitterFlipMain: matMirrorOverride
+    });
+    triggerFileDownload(svg, `${safeSlug}_Topper_4Layer_50mm.svg`, 'image/svg+xml');
+    notify('토퍼 4-레이어(메인·1차·통판·뒷면 마감판) 1:1 SVG 저장 완료');
+  };
+
+  const handleDownloadTopperJsx = () => {
+    const jsx = buildTopperMasterBuilderJsx({
+      midOffsetMm,
+      baseOffsetMm,
+      includeBackplate,
+      glitterFlipMain: matMirrorOverride
+    });
+    triggerFileDownload(jsx, 'TP_Master_Builder.jsx', 'text/plain;charset=utf-8');
+    notify('TP_Master_Builder.jsx 다운로드 완료 (Illustrator 스크립트 폴더에 복사)');
+  };
+
   const handleExportActiveSheetDxf = () => {
     const sh = separatedSheets[activeSheetIdx];
     if (!sh) return notify('출력할 종이 시트가 없습니다.');
@@ -1175,16 +1278,17 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
 
   const handleDownloadClientProofPng = () => {
     const c = document.createElement('canvas');
-    renderTopperArtisticCanvas(c, doc, papersMap, {
+    renderTopperArtisticCanvas(c, { ...doc, baseEnabled: true, midHaloEnabled: midOffsetMm > 0, baseOffsetMm, midHaloOffsetMm: midOffsetMm }, papersMap, {
       W: 1080,
       H: 1080,
-      isDark: false,
+      isDark: studioBgPreset === 'dark_luxury',
       lightAngleDeg,
       selectedPartIds: [],
-      showCakeGuide: true,
+      showCakeGuide: studioBgPreset === 'cake_pastel',
       showStick: true,
       showCutOnly: false,
-      studioBg: true
+      studioBg: true,
+      studioBgPreset
     });
     const ctx = c.getContext('2d');
     ctx.fillStyle = 'rgba(28,25,23,0.72)';
@@ -1269,9 +1373,10 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       <div className={`flex items-center p-0.5 rounded-lg border overflow-x-auto no-sb shrink-0 ${ui.sub} ${ui.border}`}>
         {[
           { id: 'cad', label: '1. 드로잉' },
-          { id: 'sheets', label: `2. 종이분리(${separatedSheets.length})` },
-          { id: 'blueprint', label: '3. 조립평면' },
-          { id: 'inspect', label: '4. 지류검수' }
+          { id: 'process', label: '2. 공정시뮬' },
+          { id: 'sheets', label: `3. 종이분리(${separatedSheets.length})` },
+          { id: 'blueprint', label: '4. 조립평면' },
+          { id: 'inspect', label: '5. 최종완성' }
         ].map((tb) => (
           <button
             key={tb.id}
@@ -1306,6 +1411,44 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
           {g.short}
         </button>
       ))}
+      <select
+        value={cakeSpecId}
+        onChange={(e) => {
+          setCakeSpecId(e.target.value);
+          const sp = TOPPER_CAKE_SPECS.find((x) => x.id === e.target.value);
+          if (sp) notify(`규격: ${sp.label} — ${sp.note}`);
+        }}
+        className={`h-[26px] px-2 rounded-lg border text-[10.5px] font-bold outline-none shrink-0 cursor-pointer ${ui.panel} ${ui.border}`}
+        title="케이크 호수·용도별 무게중심(CoG) 및 스틱 기준"
+      >
+        {TOPPER_CAKE_SPECS.map((sp) => <option key={sp.id} value={sp.id}>{sp.label}</option>)}
+      </select>
+      <button
+        type="button"
+        onClick={() => setShowCogOverlay((v) => !v)}
+        className={`h-[26px] px-2 rounded-lg border text-[10px] font-extrabold shrink-0 cursor-pointer ${showCogOverlay ? ui.btnAct : ui.btn}`}
+        title="무게중심(CoG) 및 스틱 축 표시"
+      >
+        CoG
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          const nextOn = !doc.baseEnabled;
+          commitDoc((p) => ({
+            ...p,
+            baseEnabled: nextOn,
+            midHaloEnabled: nextOn,
+            baseOffsetMm,
+            midHaloOffsetMm: midOffsetMm
+          }));
+          notify(nextOn ? '자동 다단 배경(+2.5 / +5.0mm) 입히기 ON' : '자동 배경 OFF (순수 파츠만 보기)');
+        }}
+        className={`h-[26px] px-2 rounded-lg border text-[10px] font-extrabold shrink-0 cursor-pointer whitespace-nowrap ${doc.baseEnabled ? ui.btnAct : ui.btn}`}
+        title="글자나 그림을 그리면 뒤에 1차 배경과 통판 베이스를 자연스럽게 자동 입힘"
+      >
+        자동배경 {doc.baseEnabled ? 'ON' : 'OFF'}
+      </button>
       <div className="ml-auto flex items-center gap-1 shrink-0">
         <input ref={jsonLoadRef} type="file" accept=".json,.topper.json,application/json" className="hidden" onChange={handleLoadJson} />
         <button type="button" onClick={() => jsonLoadRef.current?.click()} className={`h-[26px] px-2 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}><FolderOpen className="w-3.5 h-3.5" /> 파일열기</button>
@@ -1717,7 +1860,54 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         )}
 
         {rightTab === 'layers' && (
-          <div className="space-y-1">
+          <div className="space-y-2.5">
+            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[10.5px] ${ui.sub} ${ui.border}`}>
+              <div className="flex items-center justify-between font-extrabold">
+                <span>구조 · 무게중심(CoG) 검수</span>
+                <span className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-black ${topperQC.score >= 80 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-600'}`}>
+                  {topperQC.score}점
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1 text-center font-mono text-[9.5px]">
+                <div className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className={ui.muted}>실측 크기</div>
+                  <div className="font-black">{topperQC.artBounds.w}×{topperQC.artBounds.h}</div>
+                </div>
+                <div className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className={ui.muted}>권장 스틱</div>
+                  <div className="font-black text-[#C47B6A]">{topperQC.recommendedSticks}개 (≥{topperQC.stickOverlapMm}mm)</div>
+                </div>
+                <div className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className={ui.muted}>CoG 편차</div>
+                  <div className="font-black">{topperQC.cog.shiftX >= 0 ? `+${topperQC.cog.shiftX}` : topperQC.cog.shiftX}mm</div>
+                </div>
+              </div>
+              <div className="space-y-1 pt-1">
+                {topperQC.checklist.map((ck) => (
+                  <div key={ck.id} className="flex items-center justify-between gap-1 text-[10px]">
+                    <span className={`truncate font-semibold ${ck.pass ? '' : 'text-rose-500 font-black'}`}>
+                      {ck.pass ? '✓' : '⚠'} {ck.label}
+                    </span>
+                    <span className={`font-mono text-[9.5px] shrink-0 ${ck.pass ? ui.muted : 'text-rose-500 font-bold'}`}>{ck.detail}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className={`p-2.5 rounded-xl border space-y-1 text-[10px] ${ui.sub} ${ui.border}`}>
+              <div className="font-extrabold text-[10.5px] flex items-center justify-between">
+                <span>5단 표준 토퍼 레이어</span>
+                <span className="font-mono text-[9px] text-[#C47B6A]">+{midOffsetMm} / +{baseOffsetMm}mm</span>
+              </div>
+              {TOPPER_5_LAYERS.map((ly) => (
+                <div key={ly.id} title={ly.desc} className="flex items-center justify-between gap-1.5 py-0.5">
+                  <span className="font-mono font-black text-[#C47B6A] shrink-0">{ly.code}</span>
+                  <span className="truncate font-semibold">{ly.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1">
             {(doc.parts || []).map((p, idx) => {
               const isSel = selectedPartIds.includes(p.id);
               return (
@@ -1743,6 +1933,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                 아직 파츠가 없습니다.<br />좌측 [올리기]로 내 SVG/PNG 도안을 올리거나 브러시(B)로 자유롭게 그려보세요.
               </div>
             )}
+            </div>
           </div>
         )}
 
@@ -1762,6 +1953,58 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             <button type="button" onClick={handleDownloadClientProofPng} className={`w-full h-9 rounded-xl border text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
               <Download className="w-4 h-4 text-[#C47B6A]" /> 1080px 고객시안 PNG
             </button>
+
+            <div className={`p-2.5 rounded-xl border space-y-2 text-[10.5px] ${ui.sub} ${ui.border}`}>
+              <div className="font-extrabold flex items-center justify-between">
+                <span>다단 오프셋 · 샌드위치 마감판</span>
+                <span className="font-mono text-[9.5px] text-[#C47B6A]">Round Join</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                <label className="space-y-0.5">
+                  <span className="flex justify-between"><span className={ui.muted}>1차 배경</span><b className="font-mono">+{midOffsetMm}mm</b></span>
+                  <input type="range" min={0} max={4} step={0.5} value={midOffsetMm} onChange={(e) => { const v = Number(e.target.value); setMidOffsetMm(v); setDoc((p) => ({ ...p, midHaloOffsetMm: v, midHaloEnabled: v > 0 })); }} className="w-full accent-[#C47B6A]" />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="flex justify-between"><span className={ui.muted}>통판 베이스</span><b className="font-mono">+{baseOffsetMm}mm</b></span>
+                  <input type="range" min={0} max={7} step={0.5} value={baseOffsetMm} onChange={(e) => { const v = Number(e.target.value); setBaseOffsetMm(v); setDoc((p) => ({ ...p, baseOffsetMm: v, baseEnabled: v > 0 })); }} className="w-full accent-[#C47B6A]" />
+                </label>
+              </div>
+              <label className="flex items-center justify-between text-[10px] font-bold cursor-pointer">
+                <span>스틱 은폐용 뒷면 마감판 (좌우 반전)</span>
+                <input type="checkbox" checked={includeBackplate} onChange={(e) => setIncludeBackplate(e.target.checked)} className="accent-[#C47B6A]" />
+              </label>
+              <button type="button" onClick={handleExportTopper4LayerSvg} className={`w-full h-8 rounded-lg border text-[10.5px] font-black inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btn}`}>
+                <Layers className="w-3.5 h-3.5 text-[#C47B6A]" /> 4-레이어 마스터 SVG (50mm바)
+              </button>
+              <button type="button" onClick={handleDownloadTopperJsx} className={`w-full h-8 rounded-lg border text-[10.5px] font-black inline-flex items-center justify-center gap-1 cursor-pointer ${ui.btn}`}>
+                <FileCode2 className="w-3.5 h-3.5 text-[#C47B6A]" /> Illustrator TP_Master_Builder.jsx
+              </button>
+            </div>
+
+            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[9.5px] ${ui.sub} ${ui.border}`}>
+              <div className="font-extrabold text-[10.5px]">실루엣 카메오 4/5 지류별 권장 세팅</div>
+              {CAMEO_PAPER_SETTINGS.map((ps) => (
+                <div key={ps.id} title={ps.tip} className={`p-1.5 rounded-lg border ${ui.panel} ${ui.border}`}>
+                  <div className="flex items-center justify-between font-bold">
+                    <span>{ps.name} ({ps.gsm})</span>
+                    {ps.flip && <span className="px-1 rounded bg-rose-500/15 text-rose-500 font-black">반전필수</span>}
+                  </div>
+                  <div className={`font-mono mt-0.5 ${ui.muted}`}>
+                    날 {ps.blade} · 압력 {ps.force} · 속도 {ps.speed} · 패스 {ps.pass}{ps.overcut ? ' · 오버컷ON' : ''}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className={`p-2.5 rounded-xl border space-y-1 text-[10px] ${ui.sub} ${ui.border}`}>
+              <div className="font-extrabold text-[10.5px] mb-0.5">6단계 토퍼 정밀 제작 가이드</div>
+              {TOPPER_WORKFLOW_6_STAGES.map((st) => (
+                <div key={st.step} className="flex items-center justify-between gap-1.5 py-0.5">
+                  <span className="truncate font-semibold">{st.step}. {st.title}</span>
+                  <span className={`font-mono text-[9px] shrink-0 ${ui.muted}`}>{st.hint}</span>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -1964,11 +2207,80 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         </div>
       )}
 
+      {viewMode === 'process' && (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
+          <div className={`shrink-0 p-2.5 rounded-xl border space-y-2 ${ui.panel} ${ui.border}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1 overflow-x-auto no-sb">
+                {[
+                  { p: 1, label: 'Phase 1 · 통판베이스' },
+                  { p: 2, label: 'Phase 2 · 스틱·마감판' },
+                  { p: 3, label: 'Phase 3 · 1차배경' },
+                  { p: 4, label: 'Phase 4 · 메인글자/그림' },
+                  { p: 5, label: 'Phase 5 · 최종완성장' }
+                ].map((st) => (
+                  <button
+                    key={st.p}
+                    type="button"
+                    onClick={() => { setPhaseAutoPlay(false); setAssemblyPhase(st.p); }}
+                    className={`h-8 px-2.5 rounded-lg border text-[10.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer ${assemblyPhase === st.p ? ui.btnAct : ui.btn}`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setPhaseAutoPlay((v) => !v)}
+                className={`h-8 px-3 rounded-lg text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0 ${phaseAutoPlay ? 'bg-rose-500 text-white' : ui.btnAct}`}
+              >
+                <Play className="w-3.5 h-3.5" /> {phaseAutoPlay ? '자동재생 중지' : '1→5단계 자동재생'}
+              </button>
+            </div>
+            {assemblyPhase === 5 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-sb pt-1 border-t border-black/5 dark:border-white/10 text-[10.5px]">
+                <span className={`font-bold shrink-0 ${ui.muted}`}>최종장 완성 배경:</span>
+                {TOPPER_STUDIO_BG_PRESETS.map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => setStudioBgPreset(bg.id)}
+                    className={`h-7 px-2.5 rounded-lg border font-bold whitespace-nowrap shrink-0 cursor-pointer ${studioBgPreset === bg.id ? ui.btnAct : ui.btn}`}
+                  >
+                    {bg.label}
+                  </button>
+                ))}
+                <button type="button" onClick={handleDownloadClientProofPng} className={`ml-auto h-7 px-3 rounded-lg text-[10.5px] font-black shrink-0 cursor-pointer ${ui.btnAct}`}>
+                  최종장 PNG 저장
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 flex items-center justify-center">
+            <ZoomableCanvasViewport isDark={isDark} accentColor="#C47B6A">
+              <canvas ref={processCanvasRef} className="w-full max-w-[1160px] max-h-full aspect-[840/620] rounded-2xl border shadow-xl" style={{ borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#DFD7CC' }} />
+            </ZoomableCanvasViewport>
+          </div>
+        </div>
+      )}
+
       {viewMode === 'inspect' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2.5 sm:p-4 gap-2.5">
           <div className={`shrink-0 p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${ui.panel} ${ui.border}`}>
             <div className="flex items-center gap-3 flex-wrap">
-              <span className="text-[12px] font-extrabold inline-flex items-center gap-1"><Sparkles className="w-4 h-4 text-[#C47B6A]" /> 실물 지류 · 호일 광택 검수</span>
+              <span className="text-[12px] font-extrabold inline-flex items-center gap-1"><Sparkles className="w-4 h-4 text-[#C47B6A]" /> 최종 완성장 · 배경 합성</span>
+              <div className="flex items-center gap-1 overflow-x-auto no-sb">
+                {TOPPER_STUDIO_BG_PRESETS.map((bg) => (
+                  <button
+                    key={bg.id}
+                    type="button"
+                    onClick={() => setStudioBgPreset(bg.id)}
+                    className={`h-7 px-2 rounded-lg border text-[10px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${studioBgPreset === bg.id ? ui.btnAct : ui.btn}`}
+                  >
+                    {bg.label}
+                  </button>
+                ))}
+              </div>
               <label className="inline-flex items-center gap-1.5 text-[11px] font-mono">
                 <Sun className="w-3.5 h-3.5 text-amber-500" />
                 <span>광원 각도 {lightAngleDeg}°</span>

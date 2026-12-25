@@ -105,6 +105,14 @@ const PATTERN_OPTIONS = {
   drums: [{ id: 'seq', label: '16스텝 시퀀서' }]
 };
 
+const QUICK_DRUM_GROOVES = [
+  { id: 'ballad', label: '발라드 8비트', bpm: 72, kick: [0, 8, 10], snare: [4, 12], hh: [0, 2, 4, 6, 8, 10, 12, 14] },
+  { id: 'modern', label: '모던 4/4', bpm: 120, kick: [0, 4, 8, 12], snare: [4, 12], hh: [0, 2, 4, 6, 8, 10, 12, 14] },
+  { id: 'cajon', label: '어쿠스틱 카혼', bpm: 84, kick: [0, 3, 6, 8, 14], snare: [4, 12], hh: [0, 1, 3, 4, 6, 7, 8, 9, 11, 12, 14, 15] },
+  { id: 'gospel', label: '가스펠 그루브', bpm: 94, kick: [0, 3, 7, 10, 13], snare: [4, 9, 12, 15], hh: [0, 2, 4, 6, 8, 10, 12, 14] },
+  { id: 'prayer', label: '기도회 펄스', bpm: 66, kick: [0, 8], snare: [12], hh: [0, 4, 8, 12] }
+];
+
 const TONE_MACROS = [
   {
     id: 'calm',
@@ -2587,6 +2595,29 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                         <RotateCcw className="w-3 h-3" /> CLEAR
                       </button>
                     </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 overflow-x-auto no-sb">
+                    {QUICK_DRUM_GROOVES.map((gr) => (
+                      <button
+                        key={gr.id}
+                        type="button"
+                        onClick={() => {
+                          const base = createEmptyDrumGrid();
+                          const fillRow = (arr) => Array.from({ length: 16 }, (_, i) => arr.includes(i));
+                          if (base.kick) base.kick = fillRow(gr.kick);
+                          if (base.snare) base.snare = fillRow(gr.snare);
+                          const hhKey = base.hihat ? 'hihat' : base.hhc ? 'hhc' : Object.keys(base)[2];
+                          if (hhKey) base[hhKey] = fillRow(gr.hh);
+                          setDrumGrid(base);
+                          setBpm(gr.bpm);
+                          notify(`[${gr.label}] 드럼 그루브 적용 (${gr.bpm} BPM)`);
+                        }}
+                        className={`h-6 px-2 rounded-md border text-[9.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${th.btnNeutral}`}
+                      >
+                        {gr.label} ({gr.bpm})
+                      </button>
+                    ))}
                   </div>
 
                   <div className="overflow-x-auto">

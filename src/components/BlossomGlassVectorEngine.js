@@ -395,13 +395,18 @@ export function snapBoardPoint(pt, doc, opts = {}) {
   };
 }
 
-export function analyzeGlassCraftQC(doc) {
+export function analyzeGlassCraftQC(doc, opts = {}) {
+  const { substrate = 'glass', isCoatedLead = false } = opts || {};
   const leadMm = Number(doc.leadMm) || 3.0;
   const leadSpec = GLASS_LEADLINE_SPECS.find((s) => s.mm === leadMm) || GLASS_LEADLINE_SPECS[1];
-  const minR = leadSpec?.minRadiusMm || 8;
+  const baseMinR = leadSpec?.minRadiusMm || 8;
+  const minR = Number((isCoatedLead ? baseMinR * 1.5 : baseMinR).toFixed(1));
 
   const tightCorners = [];
+  const acuteAngles = [];
   const tinyCells = [];
+  const narrowCells = [];
+  const oversizedAcrylicCells = [];
   const vertexBuckets = new Map();
 
   (doc.cells || []).forEach((cell, cIdx) => {
@@ -409,12 +414,32 @@ export function analyzeGlassCraftQC(doc) {
     const pts = cell.points || [];
     if (pts.length < 3) return;
     const areaCm2 = polyAreaMm2(pts) / 100;
+    const bb = polyBounds(pts);
+    const minSide = Math.min(bb.w, bb.h);
+    const maxSide = Math.max(bb.w, bb.h);
+
     if (!cell.isMirror && areaCm2 < 1.2) {
       tinyCells.push({
         cellId: cell.id,
         num: cell.num || cIdx + 1,
         name: cell.name,
         areaCm2: Number(areaCm2.toFixed(2)),
+        center: polyCentroid(pts)
+      });
+    }
+    if (!cell.isMirror && minSide < 8.5) {
+      narrowCells.push({
+        cellId: cell.id,
+        num: cell.num || cIdx + 1,
+        minWidthMm: Number(minSide.toFixed(1)),
+        center: polyCentroid(pts)
+      });
+    }
+    if (substrate === 'acrylic' && !cell.isMirror && maxSide > 65) {
+      oversizedAcrylicCells.push({
+        cellId: cell.id,
+        num: cell.num || cIdx + 1,
+        maxSpanMm: Number(maxSide.toFixed(1)),
         center: polyCentroid(pts)
       });
     }
@@ -437,6 +462,14 @@ export function analyzeGlassCraftQC(doc) {
       if (l1 > 1.5 && l2 > 1.5) {
         const dot = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
         const angleDeg = (Math.acos(dot) * 180) / Math.PI;
+        if (angleDeg < 30) {
+          acuteAngles.push({
+            x: cur.x,
+            y: cur.y,
+            angleDeg: Math.round(angleDeg),
+            cellNum: cell.num || cIdx + 1
+          });
+        }
         if (angleDeg < 48 && Math.min(l1, l2) < minR * 1.4) {
           tightCorners.push({
             x: cur.x,
@@ -449,15 +482,25 @@ export function analyzeGlassCraftQC(doc) {
     }
   });
 
-  const miterJoints = Array.from(vertexBuckets.values()).filter((v) => v.count >= 3);
-  const score = Math.max(40, 100 - tinyCells.length * 8 - Math.min(30, tightCorners.length * 4));
+  const allVerts = Array.from(vertexBuckets.values());
+  const miterJoints = allVerts.filter((v) => v.count === 3);
+  const xJunctions = allVerts.filter((v) => v.count >= 4);
+  const score = Math.max(
+    35,
+    100 - tinyCells.length * 7 - Math.min(24, acuteAngles.length * 5) - Math.min(20, xJunctions.length * 6) - oversizedAcrylicCells.length * 4
+  );
 
   return {
     leadMm,
     minRadiusMm: minR,
+    isCoatedLead,
     miterJoints,
+    xJunctions,
+    acuteAngles,
     tightCorners,
     tinyCells,
+    narrowCells,
+    oversizedAcrylicCells,
     score
   };
 }
@@ -641,7 +684,9 @@ export function paintRealisticGlassCell(ctx, pts, film, opts = {}) {
     seed = 1,
     dimmed = false,
     highlighted = false,
-    lineArtOnly = false
+    lineArtOnly = false,
+    substrate = 'glass',
+    overlayFilm = null
   } = opts;
 
   ctx.save();
@@ -704,6 +749,24 @@ export function paintRealisticGlassCell(ctx, pts, film, opts = {}) {
   ctx.fillStyle = gr;
   ctx.fill();
   ctx.clip();
+
+  // 거울(은경) 2배 광경로 감쇠 시뮬레이션 (빛 2회 통과 -> 투명 원색 심도 증가)
+  if (substrate === 'mirror' && f.type !== 'opal') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = rgbaStr(f.color, 0.56);
+    ctx.fillRect(x0, y0, bw, bh);
+    ctx.restore();
+  }
+
+  // 필름 이중 적층(Double Layering) 혼합 제3색 실시간 렌더링
+  if (overlayFilm && overlayFilm.color) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = rgbaStr(overlayFilm.color, 0.62);
+    ctx.fillRect(x0, y0, bw, bh);
+    ctx.restore();
+  }
 
   if (f.type === 'waterglass') {
     for (let k = -2; k < 11; k++) {

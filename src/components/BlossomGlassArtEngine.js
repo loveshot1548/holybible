@@ -567,7 +567,14 @@ export function renderGlassArtworkToCanvas(ctx, doc, filmsMap, opts = {}) {
     lineArtOnly = false,
     acrylicOutline = null,
     clearBg = false,
-    renderAcrylicBody = true
+    renderAcrylicBody = true,
+    appearanceMode = 'preview',
+    substrate = 'glass',
+    layerVis = null,
+    safeMarginMm = 5,
+    showSafeGuide = false,
+    showWorkSymbols = false,
+    showScaleBar = false
   } = opts;
 
   const bw = doc.boardW || 210;
@@ -613,7 +620,36 @@ export function renderGlassArtworkToCanvas(ctx, doc, filmsMap, opts = {}) {
     ctx.restore();
   }
 
-  (doc.cells || []).forEach((cell, idx) => {
+  const visGuide = layerVis ? layerVis.guide !== false : true;
+  const visFilm = layerVis ? layerVis.film !== false : true;
+  const visLead = layerVis ? layerVis.lead !== false : true;
+  const visInfo = layerVis ? layerVis.info !== false : true;
+  const isWireframe = appearanceMode === 'wireframe';
+  const isCenterline = appearanceMode === 'centerline';
+
+  // 01_Guide: 실측 외곽 + -5mm 액자 턱 안전 여백선 + 중심 십자선
+  if (visGuide && (showSafeGuide || isWireframe || isCenterline)) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(6,182,212,0.55)';
+    ctx.lineWidth = 1.0;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(offX, offY, bw * scale, bh * scale);
+    const sm = Math.max(2, Number(safeMarginMm) || 5);
+    ctx.strokeStyle = 'rgba(236,72,153,0.62)';
+    ctx.strokeRect(offX + sm * scale, offY + sm * scale, Math.max(4, (bw - sm * 2) * scale), Math.max(4, (bh - sm * 2) * scale));
+    ctx.strokeStyle = 'rgba(148,163,184,0.35)';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(offX + (bw * scale) / 2, offY);
+    ctx.lineTo(offX + (bw * scale) / 2, offY + bh * scale);
+    ctx.moveTo(offX, offY + (bh * scale) / 2);
+    ctx.lineTo(offX + bw * scale, offY + (bh * scale) / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  if (visFilm && !isWireframe && !isCenterline) (doc.cells || []).forEach((cell, idx) => {
     if (cell.hidden || !cell.points || cell.points.length < 3) return;
     const pts = mapPts(cell.points);
     const film = filmsMap[cell.filmId] || GLASS_DEFAULT_FILMS[0];
@@ -631,7 +667,9 @@ export function renderGlassArtworkToCanvas(ctx, doc, filmsMap, opts = {}) {
       seed: idx + 1,
       dimmed: isDimmed,
       highlighted: isHi,
-      lineArtOnly
+      lineArtOnly,
+      substrate,
+      overlayFilm: cell.overlayFilmId ? filmsMap[cell.overlayFilmId] : null
     });
 
     if (mirrorBackside && !cell.isMirror && (!highlightFilmId || isHi)) {
@@ -657,11 +695,46 @@ export function renderGlassArtworkToCanvas(ctx, doc, filmsMap, opts = {}) {
   const activeLeadIds = leadOrder ? new Set(leadOrder.slice(0, activeLeadLimit).map((x) => x.cellId)) : null;
   const newestLeadId = leadOrder && activeLeadLimit > 0 ? leadOrder[Math.min(leadOrder.length - 1, activeLeadLimit - 1)]?.cellId : null;
 
-  (doc.cells || []).forEach((cell) => {
+  if (visLead) (doc.cells || []).forEach((cell) => {
     if (cell.hidden || !cell.points || cell.points.length < 3) return;
     if (activeLeadIds && !activeLeadIds.has(cell.id)) return;
     const pts = mapPts(cell.points);
-    if (mirrorBackside) {
+    if (isWireframe) {
+      ctx.save();
+      ctx.strokeStyle = '#EF4444';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const px = offX + p.x * scale;
+        const py = offY + p.y * scale;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.stroke();
+      pts.forEach((p) => {
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(offX + p.x * scale - 1.5, offY + p.y * scale - 1.5, 3, 3);
+      });
+      ctx.restore();
+    } else if (isCenterline) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const px = offX + p.x * scale;
+        const py = offY + p.y * scale;
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(148,163,184,0.34)';
+      ctx.lineWidth = leadPx;
+      ctx.stroke();
+      ctx.strokeStyle = '#EC4899';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+      ctx.restore();
+    } else if (mirrorBackside) {
       ctx.save();
       ctx.strokeStyle = 'rgba(30,41,59,0.28)';
       ctx.lineWidth = Math.max(1.0, leadPx * 0.42);
@@ -750,6 +823,38 @@ export function renderGlassArtworkToCanvas(ctx, doc, filmsMap, opts = {}) {
       ctx.lineWidth = 1.6;
       ctx.beginPath(); ctx.arc(tx, ty, 6.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     });
+    (qcData.xJunctions || []).forEach((xj) => {
+      const xx = offX + xj.x * scale;
+      const xy = offY + xj.y * scale;
+      ctx.fillStyle = 'rgba(245,158,11,0.32)';
+      ctx.strokeStyle = '#D97706';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(xx, xy, 8.0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#B45309';
+      ctx.font = '900 9px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('+', xx, xy + 0.5);
+    });
+    ctx.restore();
+  }
+
+  // 작업 지시 기호 표준화 (● 직각/사선 맞대기 교차점 · ↕/↔ 텍스처 결 방향)
+  if (visInfo && showWorkSymbols && !mirrorBackside) {
+    ctx.save();
+    (qcData?.miterJoints || []).forEach((mj) => {
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath(); ctx.arc(offX + mj.x * scale, offY + mj.y * scale, 2.8, 0, Math.PI * 2); ctx.fill();
+    });
+    (doc.cells || []).forEach((cell) => {
+      if (cell.hidden || cell.isMirror || !cell.points?.length) return;
+      const c = polyCentroid(cell.points);
+      const arrow = cell.grainDir === 'h' ? '↔' : '↕';
+      ctx.fillStyle = 'rgba(15,23,42,0.75)';
+      ctx.font = '800 10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(arrow, offX + c.x * scale, offY + c.y * scale + 13);
+    });
     ctx.restore();
   }
 
@@ -816,6 +921,34 @@ export function renderGlassArtworkToCanvas(ctx, doc, filmsMap, opts = {}) {
       ctx.restore();
     });
   }
+
+  // 05_Info_Scale: 뒷면 방향 강제 워터마크 (읽히게 표시!) + L자 50mm×50mm 검수 바
+  if (visInfo && mirrorBackside) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(100,116,139,0.52)';
+    ctx.font = '800 10.5px Pretendard, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('[뒷면 작업용 - 좌우 반전됨]  ▲ 위쪽 (TOP)', offX + (bw * scale) / 2, offY + 14);
+    ctx.restore();
+  }
+  if (visInfo && showScaleBar) {
+    const barPx = 50 * scale;
+    const sx = offX + 8;
+    const sy = offY + bh * scale - 8;
+    ctx.save();
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - barPx);
+    ctx.lineTo(sx, sy);
+    ctx.lineTo(sx + barPx, sy);
+    ctx.stroke();
+    ctx.fillStyle = '#334155';
+    ctx.font = '700 8.5px ui-monospace, monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('50×50mm (100% 검수)', sx + 4, sy - 4);
+    ctx.restore();
+  }
 }
 
 export function computeGlassBillOfMaterials(doc, filmsMap) {
@@ -842,6 +975,20 @@ export function computeGlassBillOfMaterials(doc, filmsMap) {
     row.areaCm2 += area / 100;
     row.cutAreaCm2 += (area + perim * 1.5) / 100;
     row.cellNums.push(cell.num || idx + 1);
+
+    // 필름 이중 적층(Double Layering): 상단 2차 필름(-1.0mm 계단식 축소)도 물량에 자동 합산!
+    if (cell.overlayFilmId && filmsMap[cell.overlayFilmId]) {
+      const ofid = cell.overlayFilmId;
+      const ofilm = filmsMap[ofid];
+      if (!byFilm.has(ofid)) {
+        byFilm.set(ofid, { film: ofilm, count: 0, areaCm2: 0, cutAreaCm2: 0, cellNums: [] });
+      }
+      const orow = byFilm.get(ofid);
+      orow.count += 1;
+      orow.areaCm2 += (area * 0.92) / 100;
+      orow.cutAreaCm2 += (area * 0.94) / 100;
+      orow.cellNums.push(`${cell.num || idx + 1}(2차)`);
+    }
   });
 
   (doc.extraLines || []).forEach((ln) => {

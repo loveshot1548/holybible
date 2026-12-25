@@ -377,7 +377,10 @@ export function buildGlassWorkshopPrintHtml({ doc, bom, qc, frontPngUrl, backPng
         <li><b>라이트테이블 투광 최종 검수:</b> 창가 자연광 또는 라이트패드 위에서 필름 틈새 빛샘과 기포를 확인한 뒤, 체인/O링 또는 프레임을 체결해 완성합니다.</li>
       </ol>
     </div>
-    <div class="qc">품질 검수 요약 (QC ${qc.score}점): 최소 안전 곡률 R${qc.minRadiusMm}mm 기준 급각 주의 ${qc.tightCorners.length}곳 · 초소형 조각(&lt;1.2cm²) ${qc.tinyCells.length}개 · 마이터 교차점 ${qc.miterJoints.length}곳</div>
+    <div class="qc">품질 검수 요약 (QC ${qc.score}점): 최소 안전 곡률 R${qc.minRadiusMm}mm · 4선 십자(+) ${(qc.xJunctions || []).length}곳 · 30° 예각 ${(qc.acuteAngles || []).length}곳 · 급각 주의 ${qc.tightCorners.length}곳 · 초소형(&lt;1.2cm²) ${qc.tinyCells.length}개 · 마이터(●) ${qc.miterJoints.length}곳</div>
+    <div style="margin-top:8px;padding:8px 12px;border-radius:8px;background:#FFFBEB;border:1px solid #FDE68A;font-size:10.5px;color:#92400E;font-weight:700;">
+      📏 1:1 출력 검증 규칙: 도안 좌하단 L자 50mm×50mm 검수 바를 자로 측정했을 때 정확히 5.0cm가 아니면 인쇄 창에서 [용지에 맞춤]을 해제하고 반드시 [실제 크기 100%]로 다시 출력하세요. (A4 유효 필름 면적 390cm² 기준)
+    </div>
   </div>
   </body></html>`;
 }
