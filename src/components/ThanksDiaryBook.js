@@ -58,6 +58,7 @@ import {
 } from '../pages/Bible';
 import { RealisticSixRingSpine } from './LeatherDiaryCoverOverlay';
 import DiaryStickerBook from './DiaryStickerBook';
+import { DailyDdayAndHabitStrip, DailyTimeTableWidget, WeeklyPlannerSpread } from './DiarySpiralPlannerViews';
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
@@ -1268,7 +1269,8 @@ export default function ThanksDiaryBook({
     }
     prevOpenRef.current = isOpen;
   }, [isOpen, initialDate]);
-  const [viewMode, setViewMode] = useState('monthly'); // 'monthly' | 'daily' | 'sketch' | 'pinboard'
+  const [viewMode, setViewMode] = useState('monthly'); // 'monthly' | 'weekly' | 'daily' | 'sketch' | 'pinboard'
+  const [dailyTotalMinutes, setDailyTotalMinutes] = useState(0);
   const [pinNotes, setPinNotes] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(PINBOARD_STORAGE_KEY) || 'null');
@@ -3568,6 +3570,7 @@ export default function ThanksDiaryBook({
           <div className={`hidden sm:flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[12px] font-bold`}>
             {[
               { id: 'monthly', label: '먼슬리', icon: CalendarIcon },
+              { id: 'weekly', label: '주간', icon: LayoutGrid },
               { id: 'daily', label: '데일리', icon: BookOpen },
               { id: 'sketch', label: '그림일기', icon: PenTool },
               { id: 'pinboard', label: `핀보드${pinNotes.filter((n) => !n.done).length ? ` ${pinNotes.filter((n) => !n.done).length}` : ''}`, icon: StickyNote }
@@ -3645,7 +3648,7 @@ export default function ThanksDiaryBook({
 
         <div className={`sm:hidden px-2.5 py-1 border-t ${hairline} flex items-center justify-between gap-2`}>
           <div className={`flex items-center p-0.5 rounded-lg border ${hairline} ${subtleBg} text-[11px] font-bold`}>
-            {[{ id: 'monthly', label: '먼슬리' }, { id: 'daily', label: '데일리' }, { id: 'sketch', label: '그림일기' }, { id: 'pinboard', label: '핀보드' }].map((tab) => (
+            {[{ id: 'monthly', label: '먼슬리' }, { id: 'weekly', label: '주간' }, { id: 'daily', label: '데일리' }, { id: 'sketch', label: '그림일기' }, { id: 'pinboard', label: '핀보드' }].map((tab) => (
               <button key={tab.id} type="button" onClick={() => handleSelectViewMode(tab.id)} className={`px-2.5 py-1 rounded-md whitespace-nowrap cursor-pointer ${viewMode === tab.id ? 'bg-[#2C2A27] text-white dark:bg-[#F4F3EF] dark:text-[#15161A]' : txtSub}`}>
                 {tab.label}
               </button>
@@ -3981,6 +3984,19 @@ export default function ThanksDiaryBook({
             )}
 
             {/* =========================================================== */}
+            {/* VIEW A-2: 스파이럴데이 스타일 주간(WEEKLY) 7일 스프레드 */}
+            {viewMode === 'weekly' && (
+              <WeeklyPlannerSpread
+                currentDate={currentDate}
+                onSelectDay={(ymd) => { setCurrentDate(ymd); setViewMode('daily'); }}
+                isDark={isDark}
+                hairline={hairline}
+                subtleBg={subtleBg}
+                txtMain={txtMain}
+                txtSub={txtSub}
+              />
+            )}
+
             {/* VIEW B: 정통 일본 문구 데일리 (인라인 5년 드로어 · 다중 콜라주 · 날짜별 기도 분리) */}
             {/* =========================================================== */}
             {viewMode === 'daily' && (
@@ -4065,6 +4081,15 @@ export default function ThanksDiaryBook({
                       </div>
                     </div>
                   </div>
+
+                  <DailyDdayAndHabitStrip
+                    currentDate={currentDate}
+                    totalMinutes={dailyTotalMinutes}
+                    isDark={isDark}
+                    hairline={hairline}
+                    subtleBg={subtleBg}
+                    txtSub={txtSub}
+                  />
 
                   {/* ★ 1-B. 인라인 5년 기록 타임캡슐 슬라이드 드로어 (팝업 없이 펴고 접기) */}
                   <div className={`rounded-xl border ${hairline} ${subtleBg} overflow-hidden transition-all`}>
@@ -4253,8 +4278,39 @@ export default function ThanksDiaryBook({
                     <div className="space-y-1.5">
                       {topItems.map((t, idx) => (
                         <div key={t.id} className="flex items-center gap-2">
-                          <button type="button" onClick={() => saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, done: !x.done } : x)) }))} className={`w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 cursor-pointer ${t.done ? 'bg-[#4A6B53] border-[#4A6B53] text-white' : hairline}`}>
-                            {t.done && <Check className="w-3 h-3" />}
+                          <button
+                            type="button"
+                            title="클릭해 상태 순환: ☐ → ○(완료) → △(진행) → →(이월) → ✕(취소)"
+                            onClick={() => {
+                              const order = ['todo', 'done', 'progress', 'moved', 'cancel'];
+                              const cur = t.status || (t.done ? 'done' : 'todo');
+                              const nxt = order[(order.indexOf(cur) + 1) % order.length];
+                              saveDiaryData((p) => ({
+                                ...p,
+                                top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, status: nxt, done: nxt === 'done' } : x))
+                              }));
+                            }}
+                            className={`w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-mono font-black shrink-0 cursor-pointer transition-colors ${
+                              (t.status || (t.done ? 'done' : 'todo')) === 'done'
+                                ? 'bg-[#4A6B53] border-[#4A6B53] text-white'
+                                : t.status === 'progress'
+                                ? 'bg-[#D97706]/15 border-[#D97706] text-[#D97706]'
+                                : t.status === 'moved'
+                                ? 'bg-[#3B526B]/15 border-[#3B526B] text-[#3B526B]'
+                                : t.status === 'cancel'
+                                ? 'bg-[#B8523A]/15 border-[#B8523A] text-[#B8523A]'
+                                : hairline
+                            }`}
+                          >
+                            {(t.status || (t.done ? 'done' : 'todo')) === 'done'
+                              ? '○'
+                              : t.status === 'progress'
+                              ? '△'
+                              : t.status === 'moved'
+                              ? '→'
+                              : t.status === 'cancel'
+                              ? '✕'
+                              : ''}
                           </button>
                           <input type="text" value={t.text} onChange={(e) => { const val = e.target.value; saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).map((x) => (x.id === t.id ? { ...x, text: val } : x)) })); }} placeholder={`오늘 꼭 실천할 계획 ${idx + 1}`} className={`flex-1 min-w-0 bg-transparent ${bodyTxt} outline-none select-text ${t.done ? 'line-through opacity-50' : ''}`} />
                           {topItems.length > 1 && (<button type="button" onClick={() => saveDiaryData((p) => ({ ...p, top3: (p.top3 || []).filter((x) => x.id !== t.id) }))} className={`${txtSub} hover:text-[#B8523A] cursor-pointer shrink-0`}><X className="w-3.5 h-3.5" /></button>)}
@@ -4392,6 +4448,15 @@ export default function ThanksDiaryBook({
                       </div>
                     </div>
                   )}
+
+                  <DailyTimeTableWidget
+                    currentDate={currentDate}
+                    onTotalMinutesChange={setDailyTotalMinutes}
+                    isDark={isDark}
+                    hairline={hairline}
+                    subtleBg={subtleBg}
+                    txtSub={txtSub}
+                  />
 
                   <div className={`flex-1 flex flex-col pt-2 border-t ${hairline} space-y-1.5`}>
                     <div className="flex items-center justify-between">

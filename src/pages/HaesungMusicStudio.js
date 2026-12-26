@@ -67,6 +67,8 @@ import HaesungNeonVjCanvas, { NEON_WORSHIP_SCENES, getNeonVjThumbUrl } from '../
 import HaesungGuitarRhythmDeck from '../components/HaesungGuitarRhythmDeck';
 import HaesungOpticalScoreModal from '../components/HaesungOpticalScoreModal';
 import HaesungOrchestraArrangerStudio from '../components/HaesungOrchestraArrangerStudio';
+import HaesungProWorshipDawStudio from '../components/HaesungProWorshipDawStudio';
+import HaesungRealDrumOrchestraDeck from '../components/HaesungRealDrumOrchestraDeck';
 
 const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
 const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
@@ -1805,7 +1807,9 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                 { id: 'conti', label: '콘티 · 악보' },
                 { id: 'media_sheet', label: '미디어 · 악보연주' },
                 { id: 'vj', label: 'VJ 스테이지' },
-                { id: 'orchestra', label: '오케스트라 · 악보편곡' },
+                { id: 'pro_daw', label: '프로 DAW · 악보자동연주' },
+                  { id: 'real_drum_orch', label: '리얼드럼 · 메트로놈 · 오케스트라' },
+                  { id: 'orchestra', label: '오케스트라 · 악보편곡' },
                 { id: 'sync', label: '방송 · 유치부 연동' }
               ].map((md) => (
                 <button
@@ -2356,6 +2360,17 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                       <span className={`text-[11.5px] font-mono font-black ${th.textPrimary}`}>
                         {activeInstMeta.short} · {activeInstMeta.label} LIVE CONTROLLER
                       </span>
+                      <span
+                        className={`h-5 px-2 rounded-md font-mono text-[10px] font-black inline-flex items-center transition-opacity ${
+                          Object.keys(pressedMidis).length > 0
+                            ? `${th.accentText} bg-amber-400/15 border border-amber-400/35 opacity-100`
+                            : 'opacity-0 pointer-events-none'
+                        }`}
+                      >
+                        {Object.keys(pressedMidis).length > 0
+                          ? Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')
+                          : '—'}
+                      </span>
                       {!activeTrackCfg.enabled && (
                         <button
                           type="button"
@@ -2532,14 +2547,6 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                         onNoteOn={(m, vel) => noteOnLive(m, vel)}
                         onNoteOff={(m) => noteOffLive(m)}
                       />
-
-                      {Object.keys(pressedMidis).length > 0 && (
-                        <div className="flex items-center justify-end text-[10px] font-mono">
-                          <span className={th.accentText}>
-                            {Object.keys(pressedMidis).map((m) => `${NOTE_NAMES[Number(m) % 12]}${Math.floor(Number(m) / 12) - 1}`).join(' · ')}
-                          </span>
-                        </div>
-                      )}
                     </div>
                   )}
                 </section>
@@ -3071,6 +3078,29 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* ===================================================================== */}
       {/* 4-B. 모드 G: 예배 방송 자막 콘솔 & 유치부 플랫폼 실시간 연동 */}
       {/* ===================================================================== */}
+      {studioMode === 'real_drum_orch' && (
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
+          <HaesungRealDrumOrchestraDeck
+            bpm={bpm}
+            setBpm={setBpm}
+            keyOffset={keyOffset}
+            notify={notify}
+          />
+        </main>
+      )}
+
+      {studioMode === 'pro_daw' && (
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
+          <HaesungProWorshipDawStudio
+            bpm={bpm}
+            setBpm={setBpm}
+            keyOffset={keyOffset}
+            setKeyOffset={setKeyOffset}
+            notify={notify}
+          />
+        </main>
+      )}
+
       {studioMode === 'orchestra' && (
         <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
           <HaesungOrchestraArrangerStudio

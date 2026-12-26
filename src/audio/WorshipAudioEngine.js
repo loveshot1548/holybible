@@ -67,7 +67,7 @@ export const INSTRUMENT_META = [
     variants: [
       { id: 'swell', label: '워십 스웰 · 딜레이', bankKey: 'electric_clean' },
       { id: 'clean', label: '클린 아르페지오', bankKey: 'electric_clean' },
-      { id: 'crunch', label: '워십 앰비언트 드라이브', bankKey: 'electric_clean' }
+      { id: 'crunch', label: '워십 앰비언트 드라이브', bankKey: 'electric_crunch' }
     ]
   },
   {
@@ -282,9 +282,8 @@ export function getChordMidiNotes(degree, keyOffset = 0, baseOctave = 4) {
   const k = ((keyOffset % 12) + 12) % 12;
   const rhAnchor = (k >= 5 ? 12 * baseOctave : 12 * (baseOctave + 1)) + k; // F3(53) ~ E4(64)
   const rawBass = (k + ch.bass) % 12;
-  // 베이스는 깊고 단단한 E1(28)~Eb2(39) -> E2(40) 근방으로 안정화
-  const bassMidi = rawBass >= 4 ? 36 + rawBass : 48 + rawBass; // E2(40) ~ Eb3(51) -> 한 옥타브 아래 28~43 보정
-  const deepBass = bassMidi >= 46 ? bassMidi - 12 : bassMidi;
+  // 베이스는 깊고 단단한 E1(28)~Eb2(39) 일관된 저음역으로 고정 (옥타브 점프 0%)
+  const deepBass = rawBass >= 4 ? 28 + (rawBass - 4) : 36 + rawBass;
 
   const notes = ch.rhFromKey.map((iv) => rhAnchor + iv);
   const lhNotes = ch.lhFifth.map((iv) => {
@@ -1623,7 +1622,17 @@ export class WorshipAudioEngine {
     const isBasic = instId === 'piano' && cfg.variant === 'basic';
     const isFelt = instId === 'piano' && cfg.variant === 'felt';
     const isSwell = instId === 'electric' && cfg.variant === 'swell';
-    const cut = isBasic ? Math.max(6800, cfg.cutoff || 7400) : isFelt ? Math.min(2800, cfg.cutoff || 2800) : cfg.cutoff || 9000;
+    const cut = isBasic
+      ? Math.max(6800, cfg.cutoff || 7400)
+      : isFelt
+      ? Math.min(2800, cfg.cutoff || 2800)
+      : instId === 'bass'
+      ? Math.min(920, cfg.cutoff || 760)
+      : instId === 'acoustic'
+      ? Math.max(4200, cfg.cutoff || 5400)
+      : instId === 'electric'
+      ? Math.min(3400, cfg.cutoff || 2800)
+      : cfg.cutoff || 9000;
     filter.frequency.setValueAtTime(Math.max(250, cut), t);
     filter.Q.value = isBasic ? 0.72 : (cfg.resonance ?? 1.0);
 
@@ -1673,7 +1682,20 @@ export class WorshipAudioEngine {
   }
 
   // 진짜 피아노 실시간 터치 엔진 (Note-On): 다중 화음 · 글리산도 · 벨로시티 밝기 · 서스테인 완벽 지원
+  _normalizeInstrumentMidi(instId, midi) {
+    let m = Number(midi) || 60;
+    if (instId === 'bass') {
+      while (m > 50) m -= 12; // 4현 일렉 베이스 실제 음역대(E1=28 ~ D3=50) 강제 유지
+      while (m < 28) m += 12;
+    } else if (instId === 'acoustic' || instId === 'electric') {
+      while (m < 40) m += 12;
+      while (m > 84) m -= 12;
+    }
+    return m;
+  }
+
   noteOn(instId, midi, velocity = 0.84, bypassMute = true) {
+    midi = this._normalizeInstrumentMidi(instId, midi);
     const g = this.ensureContext();
     const { ctx, channels, decodedBanks, liveMonitorBus } = g;
     const ch = channels[instId];
@@ -1918,6 +1940,7 @@ export class WorshipAudioEngine {
   }
 
   triggerInstrumentNote(instId, midi, time = null, duration = 0.85, velocity = 0.8, graphOverride = null, bypassMute = false, trackGroup = null) {
+    midi = this._normalizeInstrumentMidi(instId, midi);
     // Graceful Voice Guard: 64보이스 도달 시 새 음을 버리지 않고 가장 오래된 라이브 보이스부터 양보
     if (!graphOverride && this.activeVoiceCount >= this.maxPolyphony) {
       if (this.voicePool.length > 0 && this.ctx) {
@@ -1969,8 +1992,15 @@ export class WorshipAudioEngine {
   triggerGuitarStrum(instId, midiList, time = null, duration = 1.4, velocity = 0.78, direction = 'down', graphOverride = null, bypassMute = false, trackGroup = null) {
     const g = graphOverride || this.ensureContext();
     const baseT = time !== null ? time : g.ctx.currentTime;
+    if (!Array.isArray(midiList) || midiList.length === 0) return;
+    // 베이스는 화음 스트럼(통기타화) 금지 -> 가장 낮은 근음 1음만 묵직한 모노포닉 베이스로 연주!
+    if (instId === 'bass') {
+      const lowest = Math.min(...midiList);
+      this.triggerInstrumentNote('bass', lowest, baseT, Math.max(0.9, duration), Math.min(1.0, velocity * 1.08), g, bypassMute, trackGroup);
+      return;
+    }
     const ordered = direction === 'up' ? [...midiList].reverse() : [...midiList];
-    const gap = instId === 'acoustic' ? 0.021 : 0.016;
+    const gap = instId === 'acoustic' ? 0.023 : 0.015;
     ordered.forEach((m, idx) => {
       this.triggerInstrumentNote(instId, m, baseT + idx * gap, duration, velocity * (1 - idx * 0.045), g, bypassMute, trackGroup);
     });
@@ -2479,7 +2509,7 @@ export class WorshipAudioEngine {
           } else if (lane.id === 'crash') {
             vel = 0.58;
           }
-          this.triggerDrum(lane.id, time + Math.max(0, jitter(1)), vel, graphOverride);
+          this.triggerDrum(lane.id, lane.id === 'kick' || lane.id === 'snare' ? time : time + Math.max(0, jitter(1)), vel, graphOverride);
         }
       });
 
@@ -2569,7 +2599,7 @@ export class WorshipAudioEngine {
         // Hillsong / Elevation 8비트 근음 드라이브 (흔들림 없는 루트 앵커!)
         if (stepInBar % 2 === 0) {
           const vel = stepInBar === 0 ? 0.86 : stepInBar === 8 ? 0.78 : stepInBar % 4 === 0 ? 0.66 : 0.52;
-          this.triggerInstrumentNote('bass', bassMidi, time + Math.max(0, jitter(4)), stepDur * 1.9, vel, graphOverride);
+          this.triggerInstrumentNote('bass', bassMidi, time, stepDur * 1.9, vel, graphOverride);
         }
       } else if (pat === 'bounce') {
         // 담백한 어쿠스틱 팝 워십 베이스 (근음 싱코페이션)
