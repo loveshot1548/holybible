@@ -36,6 +36,7 @@ import {
 } from './BlossomCraft3DBuilders';
 import { smartRemoveBackground } from './BlossomProCreativeEngine';
 import { useCommercial, buildPrintWatermarkHtml, buildSvgWatermarkGroup } from './BlossomCommercialCore';
+import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
 import {
   AdaptiveStudioFrame,
   ZoomableCanvasViewport,
@@ -1061,6 +1062,25 @@ export default function BlossomJesmoniteStudioPro({ isDark = false, onNotify }) 
                 className={`w-full h-8 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}
               >
                 <Box className="w-3.5 h-3.5" /> 3D 프린터 원형 메쉬 (.OBJ)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sendStudioToBusinessOS({
+                    craftKey: 'jesmonite',
+                    craftLabel: '제스모나이트',
+                    title: itemSpec.name,
+                    widthMm: itemSpec.w,
+                    heightMm: itemSpec.h,
+                    materialCost: calc.materialCost,
+                    sellPrice: calc.recPrice,
+                    bomSummary: `AC100 총 ${calc.totalAcG}g (파우더 ${calc.powderG}g : 리퀴드 ${calc.liquidG}g) · ${calc.activeCups}컵`
+                  });
+                  notify('경영OS(원가·견적·CRM·인스타/블로그)로 제스모나이트 레시피를 전송했습니다!');
+                }}
+                className="w-full h-8 rounded-xl bg-[#0F766E] text-white text-[11px] font-black cursor-pointer"
+              >
+                경영OS · 인스타/블로그/견적 연동
               </button>
             </div>
           </div>

@@ -46,6 +46,9 @@ import {
 import { OneEuroStabilizer, rdpSimplify } from './BlossomPrecisionVectorKernel';
 import { smartRemoveBackground } from './BlossomProCreativeEngine';
 import BlossomColorStudio from './BlossomColorStudio';
+import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
+import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
+import { findShapeBuilderHits, rotatePolygonLocal, roundPolygonCorners, simplifyPolygonRdp } from './BlossomVectorSuperEngine';
 import {
   AdaptiveStudioFrame,
   ZoomableCanvasViewport,
@@ -199,6 +202,8 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   const [showCogOverlay, setShowCogOverlay] = useState(true);
   const [assemblyPhase, setAssemblyPhase] = useState(5);
   const [phaseAutoPlay, setPhaseAutoPlay] = useState(false);
+  const [shapeBuilderMode, setShapeBuilderMode] = useState(null);
+  const [sbTrail, setSbTrail] = useState(null);
   const [studioBgPreset, setStudioBgPreset] = useState('cream_linen');
   const processCanvasRef = useRef(null);
 
@@ -274,10 +279,20 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     [doc.parts, primarySelId]
   );
 
-  // 개인 보관함 로드
+  // 개인 보관함 로드 + 26종 Google Fonts 자동 로드
   useEffect(() => {
+    ensureTopperGoogleFontsLoaded();
     idbListSavedToppers().then(setSavedLibrary);
   }, []);
+
+  // Phase 1->5 공정 시뮬레이션 자동재생 타이머
+  useEffect(() => {
+    if (!phaseAutoPlay || viewMode !== 'process') return undefined;
+    const iv = setInterval(() => {
+      setAssemblyPhase((p) => (p >= 5 ? 1 : p + 1));
+    }, 1500);
+    return () => clearInterval(iv);
+  }, [phaseAutoPlay, viewMode]);
 
   // 로컬 자동 저장 (대용량 dataUrl 이미지는 안전하게 IndexedDB/보관함 권장, localStorage 초과 방어)
   useEffect(() => {
@@ -730,6 +745,8 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
         dragShapeDraft,
         smartGuides,
         activeTool: cadTool,
+        sbTrail,
+        shapeBuilderMode,
         onImgLoad: onImgLoaded
       });
       if (cadCanvasRef.current) {
@@ -808,7 +825,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   }, [
     viewMode, doc, papersMap, isDark, lightAngleDeg, selectedPartIds, showCakeGuide, showStick, showCutOnly,
     underlayImg, underlayOpacity, knifeDraft, freehandDraft, activeColor, brushWidthMm, bezierNodes, bezierCursor, bezierDragIdx, dragShapeDraft, smartGuides, cadTool,
-    separatedSheets, activeSheetIdx, matRegMarks, matWeeding, matMirrorOverride, imgRedrawTick, getCadTransform, showCogOverlay, topperQC, assemblyPhase, studioBgPreset, midOffsetMm, baseOffsetMm
+    separatedSheets, activeSheetIdx, matRegMarks, matWeeding, matMirrorOverride, imgRedrawTick, getCadTransform, showCogOverlay, topperQC, assemblyPhase, studioBgPreset, midOffsetMm, baseOffsetMm, sbTrail, shapeBuilderMode
   ]);
 
   // =====================================================================
@@ -818,6 +835,10 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     const pt = clientToMm(e);
     const list = doc.parts || [];
 
+    if (shapeBuilderMode) {
+      setSbTrail([pt]);
+      return;
+    }
     if (cadTool === 'eraser') {
       const target = hitTestPart(pt, list);
       if (target && !target.locked) {
@@ -1031,6 +1052,10 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
       }
       if (bezierNodes.length > 0) { setBezierCursor(pt); return; }
     }
+    if (sbTrail) {
+      setSbTrail((prev) => (prev ? [...prev, pt] : null));
+      return;
+    }
     if (dragShapeDraft) { setDragShapeDraft((p) => (p ? { ...p, b: pt, shift: e.shiftKey } : null)); return; }
     if (knifeDraft) { setKnifeDraft((p) => (p ? { ...p, b: pt } : null)); return; }
     if (freehandDraft) {
@@ -1140,6 +1165,39 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
     setSmartGuides([]);
     if (bezierDragIdx >= 0) {
       setBezierDragIdx(-1);
+      return;
+    }
+    if (sbTrail && sbTrail.length >= 2) {
+      const hitIds = findShapeBuilderHits(sbTrail, doc.parts || [], (p) => (p.kind === 'poly' ? p.points : null));
+      setSbTrail(null);
+      if (shapeBuilderMode === 'erase' && hitIds.length > 0) {
+        const delSet = new Set(hitIds);
+        commitDoc((prev) => ({ ...prev, parts: prev.parts.filter((x) => !delSet.has(x.id)) }));
+        setSelectedPartIds([]);
+        notify(`드래그 셰이프 삭제: ${hitIds.length}개 파츠 제거됨`);
+      } else if (shapeBuilderMode === 'merge' && hitIds.length >= 2) {
+        const res = runTopperBooleanOp(doc.parts || [], hitIds, 'union');
+        if (res && res.length > 0) {
+          const selSet = new Set(hitIds);
+          const first = (doc.parts || []).find((p) => p.id === hitIds[0]);
+          const created = res.map((pts, i) => ({
+            id: uid('sb'),
+            kind: 'poly',
+            name: `드래그 합친 파츠 ${i + 1}`,
+            layerIdx: first?.layerIdx || 2,
+            paperId: first?.paperId || activePaperId,
+            color: first?.color || activeColor,
+            gradient: first?.gradient || null,
+            fillEnabled: true,
+            points: pts,
+            locked: false,
+            hidden: false
+          }));
+          commitDoc((prev) => ({ ...prev, parts: [...prev.parts.filter((x) => !selSet.has(x.id)), ...created] }));
+          setSelectedPartIds(created.map((c) => c.id));
+          notify(`드래그 셰이프 빌더: ${hitIds.length}개 파츠 하나로 합치기 완료!`);
+        }
+      }
       return;
     }
     if (dragShapeDraft) {
@@ -1953,6 +2011,25 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             <button type="button" onClick={handleDownloadClientProofPng} className={`w-full h-9 rounded-xl border text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
               <Download className="w-4 h-4 text-[#C47B6A]" /> 1080px 고객시안 PNG
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                sendStudioToBusinessOS({
+                  craftKey: 'topper',
+                  craftLabel: '페이퍼 토퍼',
+                  title: doc.title,
+                  widthMm: topperQC.artBounds.w || doc.boardW,
+                  heightMm: topperQC.artBounds.h || doc.boardH,
+                  materialCost: Math.max(2500, separatedSheets.length * 1400),
+                  sellPrice: 18000,
+                  bomSummary: `지류 ${separatedSheets.length}종 · 오프셋 +${midOffsetMm}/+${baseOffsetMm}mm · 권장 스틱 ${topperQC.recommendedSticks}개`
+                });
+                notify('경영OS(원가·견적·CRM·인스타/블로그)로 토퍼 스펙을 전송했습니다!');
+              }}
+              className="w-full h-9 rounded-xl bg-[#1C2120] dark:bg-[#0F766E] text-white text-[11.5px] font-black cursor-pointer"
+            >
+              경영OS · 인스타/블로그/견적 연동
+            </button>
 
             <div className={`p-2.5 rounded-xl border space-y-2 text-[10.5px] ${ui.sub} ${ui.border}`}>
               <div className="font-extrabold flex items-center justify-between">
@@ -2104,6 +2181,88 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             <button type="button" onClick={() => setShowStick((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold shrink-0 cursor-pointer ${showStick ? ui.btnAct : ui.btn}`}>막대</button>
             <button type="button" onClick={() => setShowCutOnly((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-bold shrink-0 cursor-pointer ${showCutOnly ? 'bg-rose-600 text-white border-rose-600' : ui.btn}`}>X-Ray</button>
           </div>
+
+          <BlossomVectorQuickDock
+            accentColor="#C47B6A"
+            isDark={isDark}
+            selectedCount={selectedPartIds.length}
+            shapeBuilderMode={shapeBuilderMode}
+            onToggleShapeBuilder={(m) => {
+              setShapeBuilderMode(m);
+              if (m) notify(m === 'merge' ? '드래그 합치기 ON — 겹친 도형 위를 쓱 그으세요!' : '드래그 삭제 ON — 지울 도형 위를 쓱 그으세요!');
+            }}
+            onApplyGradient={(grad) => {
+              if (!selectedPartIds.length) return notify('그라데이션을 적용할 파츠를 먼저 선택하세요.');
+              const selSet = new Set(selectedPartIds);
+              commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selSet.has(x.id) ? { ...x, gradient: grad, color: grad.c1, fillEnabled: true } : x)) }));
+              notify('실시간 그라데이션 적용 완료!');
+            }}
+            onInsertVectorPolys={(polys, label) => {
+              const cx = (doc.boardW || 210) / 2;
+              const cy = (doc.boardH || 297) / 2;
+              const created = polys.map((pts, i) => ({
+                id: uid('vec'),
+                kind: 'poly',
+                name: polys.length > 1 ? `${label} ${i + 1}` : label,
+                layerIdx: 2,
+                paperId: activePaperId,
+                color: activeColor,
+                points: pts.map((p) => ({ x: Number((p.x - 105 + cx).toFixed(2)), y: Number((p.y - 130 + cy).toFixed(2)) })),
+                locked: false,
+                hidden: false
+              }));
+              commitDoc((prev) => ({ ...prev, parts: [...(prev.parts || []), ...created] }));
+              setSelectedPartIds(created.map((c) => c.id));
+              setCadTool('select');
+              notify(`[${label}] 편집 가능한 벡터 파츠 ${created.length}개 삽입 완료`);
+            }}
+            onBooleanOp={(op) => {
+              if (selectedPartIds.length < 2) return notify('Shift+클릭으로 2개 이상 파츠를 선택해 주세요.');
+              const res = runTopperBooleanOp(doc.parts, selectedPartIds, op);
+              if (!res || !res.length) return notify('겹치는 벡터 파츠가 없습니다.');
+              const selSet = new Set(selectedPartIds);
+              const created = res.map((pts, i) => ({
+                id: uid('bool'),
+                kind: 'poly',
+                name: `셰이프빌더 ${i + 1}`,
+                layerIdx: 2,
+                paperId: activePaperId,
+                color: activeColor,
+                points: pts,
+                locked: false,
+                hidden: false
+              }));
+              commitDoc((p) => ({ ...p, parts: [...p.parts.filter((x) => !selSet.has(x.id)), ...created] }));
+              setSelectedPartIds(created.map((x) => x.id));
+              notify(`셰이프 빌더 [${op}] 완료!`);
+            }}
+            onQuickAction={(act) => {
+              if (act === 'duplicate') handleDuplicateSelected();
+              else if (act === 'delete') handleDeleteSelected();
+              else if (act === 'flipH') {
+                commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selectedPartIds.includes(x.id) && x.points ? { ...x, points: mirrorPoly(x.points, 'x', p.boardW, p.boardH) } : x)) }));
+              } else if (act === 'flipV') {
+                commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selectedPartIds.includes(x.id) && x.points ? { ...x, points: mirrorPoly(x.points, 'y', p.boardW, p.boardH) } : x)) }));
+              } else if (act === 'smooth') {
+                setCadTool('node');
+                notify('정점(A) 도구로 전환되었습니다 — 곡선을 자유롭게 다듬으세요.');
+              } else if (act === 'round' && selectedPartIds.length) {
+                commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selectedPartIds.includes(x.id) && x.points ? { ...x, points: roundPolygonCorners(x.points, 4.5, 4) } : x)) }));
+                notify('토퍼 파츠 모서리 둥글게 적용 완료!');
+              } else if (act === 'simplify' && selectedPartIds.length) {
+                commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selectedPartIds.includes(x.id) && x.points ? { ...x, points: simplifyPolygonRdp(x.points, 1.4) } : x)) }));
+                notify('토퍼 파츠 앵커 점 단순화 완료!');
+              } else if (act === 'rotate45' && selectedPartIds.length) {
+                commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selectedPartIds.includes(x.id) && x.points ? { ...x, points: rotatePolygonLocal(x.points, 45) } : x)) }));
+              }
+            }}
+            onPickPaletteColor={(hex) => {
+              setActiveColor(hex);
+              if (selectedPartIds.length > 0) {
+                commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (selectedPartIds.includes(x.id) ? { ...x, color: hex } : x)) }));
+              }
+            }}
+          />
 
           <div className="flex-1 min-h-0 flex items-center justify-center relative">
             <ZoomableCanvasViewport isDark={isDark} accentColor="#C47B6A">

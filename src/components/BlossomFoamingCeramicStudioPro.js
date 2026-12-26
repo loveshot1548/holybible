@@ -40,6 +40,7 @@ import {
   safeStorage,
   useAdaptiveStudioLayout
 } from './BlossomStudioShell';
+import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
 import {
   DEFAULT_FOAM_POWDER_BRANDS,
   HOUSEHOLD_MOLD_PRESETS,
@@ -484,8 +485,8 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
       return;
     }
     const baseW = Math.max(12, Number(cutoutWidthMm) || 32);
-    const natW = Math.max(1, c?.width || 1);
-    const natH = Math.max(1, c?.height || 1);
+    const natW = Math.max(1, cutoutCanvasRef.current?.width || 1);
+    const natH = Math.max(1, cutoutCanvasRef.current?.height || 1);
     const baseH = Math.max(12, Math.round(baseW * (natH / natW)));
     const partItem = {
       id: uid('cpart'),
@@ -1378,6 +1379,25 @@ export default function BlossomFoamingCeramicStudioPro({ isDark = false, onNotif
               </button>
               <button type="button" onClick={handlePrintCareCardsPdf} className={`w-full h-[34px] rounded-xl border text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
                 <Printer className="w-3.5 h-3.5 text-[#8C5B44]" /> 원예·발포 케어카드 A4 8-up PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sendStudioToBusinessOS({
+                    craftKey: 'foaming_ceramic',
+                    craftLabel: '발포세라믹',
+                    title,
+                    widthMm: moldSpec.w,
+                    heightMm: moldSpec.h,
+                    materialCost: budgetCalc.unitTotalCost,
+                    sellPrice: targetBudgetPerPerson,
+                    bomSummary: `파우더 ${recipe.powderG}g : 물 ${recipe.waterG}g · 안전주입 ${recipe.safeFillHeightMm}mm · 파츠 ${placedParts.length}개`
+                  });
+                  notify('경영OS(원가·견적·CRM·인스타/블로그)로 발포세라믹 스펙을 전송했습니다!');
+                }}
+                className="w-full h-[34px] rounded-xl bg-[#0F766E] text-white text-[11px] font-black cursor-pointer"
+              >
+                경영OS · 인스타/블로그/견적 연동
               </button>
             </div>
             <div className={`p-3 rounded-xl border text-[10.5px] leading-relaxed space-y-1 ${ui.subPanel}`}>

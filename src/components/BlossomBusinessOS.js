@@ -11,9 +11,18 @@ import {
   Plus,
   Printer,
   Trash2,
+  Copy,
+  Share2,
+  Sparkles,
   Users
 } from 'lucide-react';
 import { safeStorage, triggerFileDownload } from './BlossomStudioShell';
+import {
+  clearStudioHandoff,
+  loadLatestStudioHandoff,
+  subscribeStudioHandoff
+} from './BlossomAtelierBridge';
+import { getCraftStudioProfile } from './BlossomCraftProfiles';
 
 const BIZ_LEDGER_KEY = 'blossom_biz_ledger_v30';
 const BIZ_INVENTORY_KEY = 'blossom_biz_inventory_v30';
@@ -93,7 +102,7 @@ export default function BlossomBusinessOS({
   onDataChanged
 }) {
   const resolveBizTab = (t) => {
-    if (['cost', 'quote', 'ledger', 'inventory', 'crm'].includes(t)) return t;
+    if (['cost', 'quote', 'ledger', 'inventory', 'crm', 'sns'].includes(t)) return t;
     if (t === 'calendar') return 'quote';
     return 'cost';
   };
@@ -146,7 +155,49 @@ export default function BlossomBusinessOS({
 
   // 5. 고객 CRM
   const [crm, setCrm] = useState(() => safeStorage.load(BIZ_CRM_KEY, []));
-  const [newCust, setNewCust] = useState({ name: '', phone: '', tag: '원데이', memo: '' });
+  const [newCust, setNewCust] = useState({ name: '', phone: '', tag: '원데이', status: '상담중', memo: '' });
+  const [handoff, setHandoff] = useState(() => loadLatestStudioHandoff());
+  const [snsPlatform, setSnsPlatform] = useState('instagram'); // 'instagram' | 'blog'
+  const [snsCustomNote, setSnsCustomNote] = useState('');
+
+  useEffect(() => {
+    return subscribeStudioHandoff((payload) => {
+      setHandoff(payload);
+    });
+  }, []);
+
+  const applyHandoffToCost = () => {
+    if (!handoff) return;
+    setCostForm((p) => ({
+      ...p,
+      itemName: `${handoff.title} (${handoff.craftLabel})`,
+      materialCost: handoff.materialCost || p.materialCost,
+      sellPrice: handoff.sellPrice || p.sellPrice
+    }));
+    setTab('cost');
+    notify(`[${handoff.title}] 실원가·마진 계산기에 자동 반영됨`);
+  };
+
+  const applyHandoffToQuote = () => {
+    if (!handoff) return;
+    setQuote((p) => ({
+      ...p,
+      craftTitle: `${handoff.title} (${handoff.craftLabel} · ${handoff.widthMm}×${handoff.heightMm}mm)`,
+      kitPricePerPerson: Math.max(10000, Math.round((handoff.materialCost * 2.2) / 1000) * 1000)
+    }));
+    setTab('quote');
+    notify(`[${handoff.title}] 출강 A4 견적서에 자동 반영됨`);
+  };
+
+  const applyHandoffToCrm = () => {
+    if (!handoff) return;
+    setNewCust((p) => ({
+      ...p,
+      memo: `[${handoff.craftLabel}] ${handoff.title} (${handoff.widthMm}×${handoff.heightMm}mm · ${handoff.bomSummary || `원가 ${handoff.materialCost.toLocaleString()}원`})`
+    }));
+    setTab('crm');
+    notify('CRM 주문 메모에 도안 스펙이 자동 입력되었습니다.');
+  };
 
   const notify = (m) => { if (typeof onNotify === 'function') onNotify(m); };
 
@@ -262,7 +313,8 @@ export default function BlossomBusinessOS({
           { id: 'quote', label: '출강 견적서', icon: FileText },
           { id: 'ledger', label: '수입·지출 장부', icon: BarChart3 },
           { id: 'inventory', label: `재고 (${inventory.filter((i) => i.stock <= i.minStock).length}부족)`, icon: Package },
-          { id: 'crm', label: `고객 CRM (${crm.length})`, icon: Users }
+          { id: 'crm', label: `고객 CRM (${crm.length})`, icon: Users },
+          { id: 'sns', label: '인스타·블로그', icon: Share2 }
         ].map((t) => {
           const IC = t.icon;
           const act = tab === t.id;
@@ -283,6 +335,26 @@ export default function BlossomBusinessOS({
 
       <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
         <div className="max-w-[960px] mx-auto space-y-4 pb-16">
+          {handoff && (
+            <div className={`p-3.5 rounded-2xl border border-[#0F766E]/45 bg-[#0F766E]/[0.07] flex flex-wrap items-center justify-between gap-2.5`}>
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[11px] font-mono font-black text-[#0F766E] dark:text-emerald-400 inline-flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5" /> STUDIO LIVE HANDOFF · {handoff.craftLabel}
+                </div>
+                <div className="text-[13px] font-black truncate">
+                  {handoff.title} ({handoff.widthMm}×{handoff.heightMm}mm · 추정원가 {Number(handoff.materialCost || 0).toLocaleString()}원)
+                </div>
+                {handoff.bomSummary && <div className={`text-[11px] truncate ${ui.muted}`}>{handoff.bomSummary}</div>}
+              </div>
+              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                <button type="button" onClick={applyHandoffToCost} className="h-7 px-2.5 rounded-lg bg-[#0F766E] text-white text-[10.5px] font-black cursor-pointer">원가 반영</button>
+                <button type="button" onClick={applyHandoffToQuote} className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.card}`}>견적서 반영</button>
+                <button type="button" onClick={applyHandoffToCrm} className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold cursor-pointer ${ui.card}`}>CRM 주문</button>
+                <button type="button" onClick={() => setTab('sns')} className="h-7 px-2.5 rounded-lg bg-[#C47B6A] text-white text-[10.5px] font-black cursor-pointer">SNS·블로그 생성</button>
+                <button type="button" onClick={() => { clearStudioHandoff(); setHandoff(null); }} className="h-7 px-2 rounded-lg text-[10px] opacity-60 hover:opacity-100 cursor-pointer">닫기</button>
+              </div>
+            </div>
+          )}
           {tab === 'cost' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
               <div className={`lg:col-span-7 p-4 rounded-2xl border space-y-3 ${ui.card}`}>
@@ -508,6 +580,98 @@ export default function BlossomBusinessOS({
               </div>
             </div>
           )}
+
+          {tab === 'sns' && (() => {
+            const prof = getCraftStudioProfile(handoff?.craftKey || 'glass_art');
+            const workTitle = handoff?.title || costForm.itemName || '블라썸 공방 신상 작품';
+            const sizeTxt = handoff ? `${handoff.widthMm}×${handoff.heightMm}mm` : '150×200mm';
+            const bomTxt = handoff?.bomSummary || '공방 정품 프리미엄 재료 · 1:1 맞춤 설계';
+            const instaText = [
+              `✨ [${prof.studioName}] ${workTitle}`,
+              ``,
+              `실측 ${sizeTxt} 사이즈로 정교하게 설계해 완성한 블라썸토퍼 아틀리에 신작입니다.`,
+              `• 제작 스펙: ${bomTxt}`,
+              snsCustomNote ? `• 공방 노트: ${snsCustomNote}` : '',
+              ``,
+              `📌 원데이 클래스 · 단체 출강 · 주문제작 문의는 프로필 링크 또는 DM으로 편하게 남겨주세요!`,
+              ``,
+              prof.snsGuide?.hashtags || '#블라썸토퍼 #김포공방 #원데이클래스 #핸드메이드'
+            ].filter(Boolean).join('\n');
+
+            const blogText = [
+              `[김포 공방 블라썸토퍼] ${workTitle} 제작기 · 원데이 클래스 & 주문제작 안내`,
+              ``,
+              `안녕하세요, 김포 블라썸토퍼 아틀리에(@blossom_topper_)입니다.`,
+              `오늘은 ${prof.studioName}에서 정밀 도안 설계부터 마감까지 완성한 '${workTitle}'(${sizeTxt}) 제작 과정을 소개해 드릴게요.`,
+              ``,
+              `■ 작품 규격 및 재료 스펙`,
+              `- 품목: ${prof.studioName}`,
+              `- 실측 크기: ${sizeTxt}`,
+              `- 재료/공정: ${bomTxt}`,
+              snsCustomNote ? `- 추가 안내: ${snsCustomNote}` : '',
+              ``,
+              `■ 실제 공방 제작 공정`,
+              ...(prof.snsGuide?.processSteps || []),
+              ``,
+              `■ 촬영 & 스타일링 포인트`,
+              `${prof.snsGuide?.channelTip || ''}`,
+              ``,
+              `원데이 클래스, 기업·학교 단체 출강, 커스텀 주문제작 모두 가능합니다.`,
+              `문의: 인스타그램 @blossom_topper_ / 네이버 톡톡`,
+              ``,
+              prof.snsGuide?.hashtags || ''
+            ].filter(Boolean).join('\n');
+
+            const activeCopy = snsPlatform === 'instagram' ? instaText : blogText;
+            return (
+              <div className={`p-4 rounded-2xl border space-y-3.5 ${ui.card}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[14px] font-black">인스타그램 · 네이버 블로그 SEO 자동 발행 스튜디오</div>
+                    <div className={`text-[11px] ${ui.muted}`}>스튜디오 도안 치수·재료·공정 데이터가 자동으로 본문에 채워집니다.</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button type="button" onClick={() => setSnsPlatform('instagram')} className={`h-8 px-3 rounded-lg text-[11px] font-black cursor-pointer ${snsPlatform === 'instagram' ? 'bg-[#C47B6A] text-white' : `border ${ui.card}`}`}>인스타 피드·릴스</button>
+                    <button type="button" onClick={() => setSnsPlatform('blog')} className={`h-8 px-3 rounded-lg text-[11px] font-black cursor-pointer ${snsPlatform === 'blog' ? 'bg-[#0F766E] text-white' : `border ${ui.card}`}`}>네이버 블로그 SEO</button>
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  value={snsCustomNote}
+                  onChange={(e) => setSnsCustomNote(e.target.value)}
+                  placeholder="추가하고 싶은 한 줄 (예: 이번 주 토요일 원데이 잔여 2석!)"
+                  className={`w-full h-9 px-3 rounded-lg border text-[12px] outline-none ${ui.input}`}
+                />
+
+                <div className={`p-3 rounded-xl border text-[11px] space-y-1 ${ui.sub}`}>
+                  <div className="font-black text-[#0F766E] dark:text-emerald-400">릴스 · 촬영 팁 ({prof.studioCode})</div>
+                  <div>• <b>릴스 훅:</b> {prof.snsGuide?.reelsHook}</div>
+                  <div>• <b>사진 구도:</b> {prof.snsGuide?.channelTip}</div>
+                </div>
+
+                <textarea
+                  readOnly
+                  value={activeCopy}
+                  rows={12}
+                  className={`w-full p-3 rounded-xl border text-[12px] leading-relaxed font-sans outline-none ${ui.input}`}
+                />
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(activeCopy);
+                      notify(`${snsPlatform === 'instagram' ? '인스타그램' : '네이버 블로그'} 본문이 클립보드에 복사되었습니다!`);
+                    }}
+                    className="h-9 px-4 rounded-xl bg-[#1C2120] dark:bg-[#0F766E] text-white text-[12px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> 본문 전체 복사
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -1,8 +1,9 @@
 // src/components/BlossomSocialStudio.js
 // 인스타그램 1080px 실사 카드뉴스 · 피드(4:5) · 정사각(1:1) · 릴스커버(9:16) 즉시 렌더링 & PNG 저장
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Copy, Download, ImagePlus } from 'lucide-react';
+import { BookOpen, Copy, Download, ImagePlus, Sparkles } from 'lucide-react';
 import { triggerFileDownload } from './BlossomStudioShell';
+import { loadLatestStudioHandoff, subscribeStudioHandoff } from './BlossomAtelierBridge';
 
 const RATIOS = [
   { id: '4x5', label: '피드 4:5', w: 1080, h: 1350 },
@@ -34,6 +35,28 @@ export default function BlossomSocialStudio({
   const [accent, setAccent] = useState('#C47B6A');
   const [photoImg, setPhotoImg] = useState(null);
   const [photoZoom, setPhotoZoom] = useState(100);
+  const [logoImg, setLogoImg] = useState(null);
+  const [handoff, setHandoff] = useState(() => loadLatestStudioHandoff());
+
+  useEffect(() => {
+    return subscribeStudioHandoff((payload) => setHandoff(payload));
+  }, []);
+
+  useEffect(() => {
+    if (!logoDataUrl) { setLogoImg(null); return; }
+    const im = new Image();
+    im.onload = () => setLogoImg(im);
+    im.src = logoDataUrl;
+  }, [logoDataUrl]);
+
+  const applyStudioHandoff = () => {
+    if (!handoff) return;
+    setEyebrow(`GIMPO ATELIER · ${handoff.craftLabel}`);
+    setHeadline(handoff.title || `${handoff.craftLabel} 신작`);
+    setSubcopy(handoff.bomSummary || `실측 ${handoff.widthMm}×${handoff.heightMm}mm 맞춤 제작`);
+    if (handoff.sellPrice) setPriceBadge(`₩${Number(handoff.sellPrice).toLocaleString()} · 원데이/주문제작`);
+    notify(`[${handoff.title}] 스튜디오 도안 정보가 카드뉴스에 반영되었습니다!`);
+  };
   const canvasRef = useRef(null);
   const fileRef = useRef(null);
 
@@ -170,7 +193,15 @@ export default function BlossomSocialStudio({
       ctx.font = '700 24px monospace';
       ctx.fillText(`@blossom_topper_  |  ${priceBadge}`, 68, H - 56);
     }
-  }, [ratio, tplId, eyebrow, headline, subcopy, priceBadge, accent, photoImg, photoZoom, logoDataUrl]);
+    if (logoImg && logoImg.width > 0) {
+      const lh = 44;
+      const lw = Math.min(180, (logoImg.width / Math.max(1, logoImg.height)) * lh);
+      ctx.save();
+      ctx.globalAlpha = 0.88;
+      ctx.drawImage(logoImg, W - lw - 44, 38, lw, lh);
+      ctx.restore();
+    }
+  }, [ratio, tplId, eyebrow, headline, subcopy, priceBadge, accent, photoImg, photoZoom, logoImg]);
 
   const handleDownloadPng = () => {
     const c = canvasRef.current;
@@ -208,7 +239,14 @@ export default function BlossomSocialStudio({
       <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5">
         <div className="max-w-[1060px] mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 pb-16">
           <div className={`lg:col-span-5 p-4 rounded-2xl border space-y-3 ${ui.card}`}>
-            <div className="text-[13.5px] font-black">인스타 1080px 홍보물 제작</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[13.5px] font-black">인스타 1080px 홍보물 제작</div>
+              {handoff && (
+                <button type="button" onClick={applyStudioHandoff} className="h-7 px-2.5 rounded-lg bg-[#0F766E] text-white text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer shrink-0">
+                  <Sparkles className="w-3 h-3" /> 최근 도안 불러오기
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {RATIOS.map((r) => (
                 <button key={r.id} type="button" onClick={() => setRatioId(r.id)} className={`h-8 rounded-lg border text-[11px] font-bold cursor-pointer ${ratioId === r.id ? 'bg-[#1C2120] text-white border-[#1C2120]' : ui.card}`}>{r.label}</button>

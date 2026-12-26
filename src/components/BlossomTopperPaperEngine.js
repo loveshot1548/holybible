@@ -1,6 +1,7 @@
 // src/components/BlossomTopperPaperEngine.js
 // Blossom Atelier — 사용자 도안 업로드(SVG·PNG·JPG) · 순수 자유 드로잉(열린 선/닫힌 면 분리) · 리얼 종이 PBR · 종이별 실루엣 분리 엔진
 import { SILHOUETTE_CUT_PRESETS } from './BlossomCraftSpecs';
+import { applyCanvasGradientFill } from './BlossomVectorSuperEngine';
 import {
   buildSilhouetteRegMarksSvg,
   buildTrueSilhouetteDxfR12,
@@ -586,6 +587,8 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
     activeTool = 'select',
     studioBgPreset = 'cream_linen',
     assemblyPhase = null,
+    sbTrail = null,
+    shapeBuilderMode = null,
     onImgLoad = null
   } = opts;
 
@@ -800,7 +803,10 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
         if (pSpec.finish === 'vellum' || pSpec.finish === 'ohp') {
           ctx.globalAlpha = pSpec.opacity || 0.45;
         }
-        const pat = getCardstockPattern(ctx, pSpec, p.color, lightAngleDeg);
+        const pBb = p.gradient ? getTopperPartBounds(p) : null;
+        const pat = p.gradient && pBb
+          ? (applyCanvasGradientFill(ctx, { x: pBb.minX * scale, y: pBb.minY * scale, w: pBb.w * scale, h: pBb.h * scale }, p.gradient) || getCardstockPattern(ctx, pSpec, p.color, lightAngleDeg))
+          : getCardstockPattern(ctx, pSpec, p.color, lightAngleDeg);
         drawTopperPartOnCtx(ctx, p, scale, pat, p.fillEnabled === false ? (p.color || '#1B1A19') : 'rgba(255,255,255,0.22)', p.fillEnabled === false ? (Number(p.strokeWidth) || 1.8) * scale : 0.6, onImgLoad);
       }
       ctx.restore();
@@ -988,6 +994,21 @@ export function renderTopperArtisticCanvas(canvas, doc, papersMap, opts = {}) {
     ctx.lineTo(offX + knifeDraft.b.x * scale, offY + knifeDraft.b.y * scale);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
+  }
+  if (sbTrail && sbTrail.length >= 2) {
+    ctx.save();
+    ctx.strokeStyle = shapeBuilderMode === 'erase' ? '#F43F5E' : '#F59E0B';
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([5, 3]);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    sbTrail.forEach((pt, i) => {
+      const px = offX + pt.x * scale;
+      const py = offY + pt.y * scale;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
     ctx.restore();
   }
   if (freehandDraft && freehandDraft.length >= 2) {

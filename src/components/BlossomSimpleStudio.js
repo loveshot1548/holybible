@@ -69,7 +69,16 @@ import {
   buildSvgWatermarkGroup,
   buildPrintWatermarkHtml
 } from './BlossomCommercialCore';
-import { triggerFileDownload, safeStorage } from './BlossomStudioShell';
+import { triggerFileDownload, safeStorage, dispatchFullCanvasEvent } from './BlossomStudioShell';
+import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
+import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
+import {
+  applyCanvasGradientFill,
+  findShapeBuilderHits,
+  rotatePolygonLocal,
+  roundPolygonCorners,
+  simplifyPolygonRdp
+} from './BlossomVectorSuperEngine';
 import { offsetPolygonNodes } from './BlossomThreeCore';
 import {
   OneEuroStabilizer,
@@ -642,6 +651,8 @@ export default function BlossomSimpleStudio({
   const [history, setHistory] = useState([]);
   const [future, setFuture] = useState([]);
   const [liveStroke, setLiveStroke] = useState(null);
+  const [shapeBuilderMode, setShapeBuilderMode] = useState(null); // null | 'merge' | 'erase'
+  const [sbTrail, setSbTrail] = useState(null);
   const [bezierDraft, setBezierDraft] = useState(null); // { nodes: [], pulling: bool }
   const [marqueeBox, setMarqueeBox] = useState(null);
   const [underlayImg, setUnderlayImg] = useState(null);
@@ -1459,9 +1470,9 @@ export default function BlossomSimpleStudio({
     };
 
     const paintFillAndStroke = (path2d, fillRule = 'nonzero', closed = true) => {
-      if (closed && it.fill && it.fill !== 'none') {
+      if (closed && (it.gradient || (it.fill && it.fill !== 'none'))) {
         ctx.save();
-        ctx.fillStyle = it.fill;
+        ctx.fillStyle = it.gradient ? (applyCanvasGradientFill(ctx, getItemBounds(it), it.gradient) || it.fill || '#38BDF8') : it.fill;
         ctx.globalAlpha = isGlass ? (glassFilmStyle === 'clear' ? 0.54 : 0.80) : 0.96;
         ctx.fill(path2d, fillRule);
         // 글라스아트 유리/보태니컬 질감
@@ -1497,7 +1508,7 @@ export default function BlossomSimpleStudio({
           ctx.strokeStyle = leadMeta.lo; ctx.lineWidth = wLead + 0.55; ctx.stroke(path2d);
           ctx.strokeStyle = leadMeta.hex; ctx.lineWidth = wLead * 0.68; ctx.stroke(path2d);
           ctx.strokeStyle = leadMeta.hi; ctx.lineWidth = Math.max(0.26, wLead * 0.22); ctx.stroke(path2d);
-        } else if (!isTopper || !allowFill || !it.fill || it.fill === 'none') {
+        } else if (!isTopper || !it.fill || it.fill === 'none') {
           ctx.strokeStyle = it.stroke;
           ctx.lineWidth = it.strokeWidth;
           ctx.stroke(path2d);
@@ -1775,6 +1786,20 @@ export default function BlossomSimpleStudio({
         ctx.beginPath();
         ctx.moveTo(activeHolePos.x - hr - 1.5, activeHolePos.y); ctx.lineTo(activeHolePos.x + hr + 1.5, activeHolePos.y);
         ctx.moveTo(activeHolePos.x, activeHolePos.y - hr - 1.5); ctx.lineTo(activeHolePos.x, activeHolePos.y + hr + 1.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 드래그 셰이프 빌더 실시간 레이저 궤적
+      if (sbTrail && sbTrail.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = shapeBuilderMode === 'erase' ? '#F43F5E' : '#F59E0B';
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([4, 2]);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sbTrail[0].x, sbTrail[0].y);
+        for (let i = 1; i < sbTrail.length; i++) ctx.lineTo(sbTrail[i].x, sbTrail[i].y);
         ctx.stroke();
         ctx.restore();
       }
@@ -2159,7 +2184,7 @@ export default function BlossomSimpleStudio({
     topperBaseColor, topperOffsetMm, topperCakeCm, topperStickMode, craftAnalytics.cogX,
     items, drawSingleItem, activeHolePos, shrinkPunchMm, liveStroke, bezierDraft, selectedIds,
     tool, marqueeBox, glassMockup, lightAngleDeg, glassLeadId, glassLeadMm, shrinkUvResin,
-    fillColor, jesmoTech, foamBodyId, foamPorePct, showPartNumbers, shrinkTraceMode, customMoldImg, customMoldScale, customMoldPos, cutCheckMode
+    fillColor, jesmoTech, foamBodyId, foamPorePct, showPartNumbers, shrinkTraceMode, customMoldImg, customMoldScale, customMoldPos, cutCheckMode, sbTrail, shapeBuilderMode
   ]);
 
   useEffect(() => {
@@ -2198,6 +2223,10 @@ export default function BlossomSimpleStudio({
     if (viewMode !== 'draw') return;
     const mmPt = clientToMm(e);
 
+    if (shapeBuilderMode) {
+      setSbTrail([mmPt]);
+      return;
+    }
     if (tool === 'hand') {
       dragRef.current = { mode: 'pan', sx: e.clientX, sy: e.clientY, ox: pan.x, oy: pan.y };
       return;
@@ -2385,6 +2414,10 @@ export default function BlossomSimpleStudio({
     if (viewMode !== 'draw') return;
     const mmPt = clientToMm(e);
 
+    if (sbTrail) {
+      setSbTrail((prev) => (prev ? [...prev, mmPt] : null));
+      return;
+    }
     if (liveStroke) {
       const prev = liveStroke.points[liveStroke.points.length - 1];
       const filt = stabilizerRef.current
@@ -2464,6 +2497,42 @@ export default function BlossomSimpleStudio({
   };
 
   const handlePointerUp = () => {
+    if (sbTrail && sbTrail.length >= 2) {
+      const hitIds = findShapeBuilderHits(sbTrail, items, (it) => (it.kind === 'path' ? it.nodes : null));
+      setSbTrail(null);
+      if (shapeBuilderMode === 'erase' && hitIds.length > 0) {
+        const delSet = new Set(hitIds);
+        commitItems(items.filter((x) => !delSet.has(x.id)));
+        setSelectedIds([]);
+        notify(`드래그 셰이프 지우개: ${hitIds.length}개 도형 삭제됨`);
+      } else if (shapeBuilderMode === 'merge' && hitIds.length >= 2) {
+        const picked = items.filter((it) => hitIds.includes(it.id) && it.kind === 'path' && it.nodes?.length >= 3);
+        if (picked.length >= 2) {
+          const loops = computeBooleanPolygons(picked.map((p) => p.nodes), [], 'union', 0);
+          if (loops && loops.length > 0) {
+            const base = picked[0];
+            const merged = {
+              id: uid('sb'),
+              kind: 'path',
+              name: '드래그 합친 도형',
+              closed: true,
+              nodes: loops[0],
+              fill: base.fill || fillColor,
+              gradient: base.gradient || null,
+              stroke: base.stroke || strokeColor,
+              strokeWidth: base.strokeWidth || strokeMm,
+              strokeDash: base.strokeDash || 'solid',
+              rotate: 0
+            };
+            const selSet = new Set(picked.map((p) => p.id));
+            commitItems([...items.filter((x) => !selSet.has(x.id)), merged]);
+            setSelectedIds([merged.id]);
+            notify(`드래그 셰이프 빌더: ${picked.length}개 도형을 하나로 완벽 합치기!`);
+          }
+        }
+      }
+      return;
+    }
     if (bezierDraft?.pulling) {
       setBezierDraft((p) => (p ? { ...p, pulling: false } : null));
     }
@@ -3019,6 +3088,90 @@ ${holeXml}  </g>${wmXml}
       </div>
       )}
 
+      {viewMode === 'draw' && !fullCanvas && (
+        <div className="shrink-0 px-2.5 sm:px-4 pt-1.5">
+          <BlossomVectorQuickDock
+            accentColor={craftMeta.accent}
+            isDark={isDark}
+            selectedCount={selectedIds.length}
+            shapeBuilderMode={shapeBuilderMode}
+            onToggleShapeBuilder={(m) => {
+              setShapeBuilderMode(m);
+              if (m) notify(m === 'merge' ? '드래그 합치기 ON — 겹친 도형 위를 선으로 쓱 그으세요!' : '드래그 삭제 ON — 지울 도형 위를 쓱 그으세요!');
+            }}
+            onApplyGradient={(grad) => {
+              if (!selectedIds.length) return notify('그라데이션을 적용할 도형을 먼저 선택하세요.');
+              const selSet = new Set(selectedIds);
+              commitItems(items.map((it) => (selSet.has(it.id) ? { ...it, gradient: grad, fill: grad.c1 } : it)));
+              notify('실시간 그라데이션 적용 완료!');
+            }}
+            onInsertVectorPolys={(polys, label) => {
+              const cx = paperW / 2;
+              const cy = paperH / 2;
+              const created = polys.map((pts, i) => ({
+                id: uid('vec'),
+                kind: 'path',
+                name: polys.length > 1 ? `${label} ${i + 1}` : label,
+                closed: true,
+                nodes: pts.map((p) => ({ x: Number((p.x - 105 + cx).toFixed(2)), y: Number((p.y - 130 + cy).toFixed(2)) })),
+                fill: fillColor,
+                stroke: strokeColor,
+                strokeWidth: craftKey === 'glass' ? glassLeadMm * 0.55 : strokeMm,
+                strokeDash,
+                rotate: 0
+              }));
+              commitItems([...items, ...created]);
+              setSelectedIds(created.map((c) => c.id));
+              setTool('select');
+              notify(`[${label}] 편집 가능한 벡터 ${created.length}개 삽입 완료`);
+            }}
+            onBooleanOp={(op) => handlePathfinder(op === 'union' ? 'unite' : op)}
+            onQuickAction={(act) => {
+              if (act === 'duplicate' && selectedIds.length) {
+                const dupes = items.filter((it) => selectedIds.includes(it.id)).map((it) => ({ ...translateItem(it, 6, 6), id: uid(it.kind) }));
+                commitItems([...items, ...dupes]);
+                setSelectedIds(dupes.map((d) => d.id));
+              } else if (act === 'delete' && selectedIds.length) {
+                const s = new Set(selectedIds);
+                commitItems(items.filter((it) => !s.has(it.id)));
+                setSelectedIds([]);
+              } else if (act === 'flipH') {
+                handleFlipSelected('h');
+              } else if (act === 'flipV') {
+                handleFlipSelected('v');
+              } else if (act === 'smooth') {
+                setTool('node');
+                notify('점편집(A) 모드로 전환되었습니다 — 앵커와 핸들을 드래그해 곡선을 다듬으세요.');
+              } else if (act === 'round' && selectedIds.length) {
+                const selSet = new Set(selectedIds);
+                commitItems(items.map((it) => (selSet.has(it.id) && it.kind === 'path' ? { ...it, nodes: roundPolygonCorners(it.nodes, 5, 4) } : it)));
+                notify('모서리 둥글게(코너 필렛) 적용 완료!');
+              } else if (act === 'simplify' && selectedIds.length) {
+                const selSet = new Set(selectedIds);
+                commitItems(items.map((it) => (selSet.has(it.id) && it.kind === 'path' ? { ...it, nodes: simplifyPolygonRdp(it.nodes, 1.5) } : it)));
+                notify('불필요한 앵커 점 단순화 완료!');
+              } else if (act === 'rotate45' && selectedIds.length) {
+                const selSet = new Set(selectedIds);
+                commitItems(items.map((it) => (selSet.has(it.id) && it.kind === 'path' ? { ...it, nodes: rotatePolygonLocal(it.nodes, 45) } : it)));
+              }
+            }}
+            onPickPaletteColor={(hex) => {
+              setFillColor(hex);
+              if (tool === 'pen') setStrokeColor(hex);
+              if (selectedIds.length) {
+                const selSet = new Set(selectedIds);
+                commitItems(items.map((it) => {
+                  if (!selSet.has(it.id)) return it;
+                  if (it.kind === 'text') return { ...it, color: hex };
+                  if (it.kind === 'stroke') return { ...it, stroke: hex };
+                  return { ...it, fill: hex };
+                }));
+              }
+            }}
+          />
+        </div>
+      )}
+
       {/* 3단: 중앙 풀블리드 실측 mm 캔버스 + 일러스트레이터 플로팅 선택 바 & 레이어 서랍 */}
       <div
         ref={canvasBoxRef}
@@ -3430,6 +3583,26 @@ ${holeXml}  </g>${wmXml}
             </button>
             <button type="button" onClick={handleSaveDxf} className={`w-full h-[36px] px-3 rounded-xl flex items-center gap-2 text-[12px] font-bold cursor-pointer ${isDark ? 'hover:bg-white/10' : 'hover:bg-[#F4F2ED]'}`}>
               <FileCode2 className="w-4 h-4 shrink-0" style={{ color: craftMeta.accent }} /> 실루엣 Basic DXF <PlanLockPill featureKey="dxf_svg_export" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                sendStudioToBusinessOS({
+                  craftKey: craftKey === 'glass' ? 'glass_art' : craftKey === 'foaming' ? 'foaming_ceramic' : craftKey,
+                  craftLabel: craftMeta.label,
+                  title,
+                  widthMm: craftAnalytics.artW,
+                  heightMm: craftAnalytics.artH,
+                  materialCost: 6500,
+                  sellPrice: 32000,
+                  bomSummary: `${craftMeta.label} · ${craftAnalytics.artW}×${craftAnalytics.artH}mm · 요소 ${items.length}개`
+                });
+                setExportOpen(false);
+                notify('경영OS(원가·견적·CRM·인스타/블로그)로 도안을 전송했습니다!');
+              }}
+              className="w-full h-[36px] px-3 rounded-xl bg-[#0F766E] text-white flex items-center justify-center gap-1.5 text-[11.5px] font-black cursor-pointer"
+            >
+              경영OS · SNS/견적 연동
             </button>
           </div>
         </div>

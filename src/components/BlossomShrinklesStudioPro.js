@@ -51,6 +51,8 @@ import {
   recognizeQuickShape
 } from './BlossomProCreativeEngine';
 import { useCommercial, applyCommercialWatermarkToCanvas, buildPrintWatermarkHtml, buildSvgWatermarkGroup } from './BlossomCommercialCore';
+import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
+import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
 import {
   AdaptiveStudioFrame,
   ZoomableCanvasViewport,
@@ -1323,6 +1325,25 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
               <button type="button" onClick={handleExportProofPng} className={`w-full h-8 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
                 <ShieldCheck className="w-3.5 h-3.5" /> 실측 고객 시안 PNG 저장
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sendStudioToBusinessOS({
+                    craftKey: 'shrinkles',
+                    craftLabel: '슈링클스',
+                    title,
+                    widthMm: physics.targetW,
+                    heightMm: physics.targetH,
+                    materialCost: physics.unitCost,
+                    sellPrice: physics.recPrice,
+                    bomSummary: `원판 ${physics.rawW}×${physics.rawH}mm → 완성 ${physics.targetW}×${physics.targetH}mm · UV레진 ${physics.uvResinG}g`
+                  });
+                  notify('경영OS(원가·견적·CRM·인스타/블로그)로 슈링클스 스펙을 전송했습니다!');
+                }}
+                className="w-full h-8 rounded-xl bg-[#0F766E] text-white text-[11px] font-black cursor-pointer"
+              >
+                경영OS · 인스타/블로그/견적 연동
+              </button>
             </div>
             <div className={`p-3 rounded-xl border space-y-1 text-[11px] ${ui.subPanel}`}>
               <div className="flex justify-between"><span>1개 예상 재료 원가</span><b className="font-mono">{physics.unitCost.toLocaleString()}원</b></div>
@@ -1432,6 +1453,76 @@ export default function BlossomShrinklesStudioPro({ isDark = false, onNotify }) 
                   >
                     <FileCode2 className="w-3.5 h-3.5" /> 외곽·타공 SVG 즉시 저장
                   </button>
+                </div>
+              )}
+              {viewMode === 'sketch' && (
+                <div className="w-full max-w-[1240px]">
+                  <BlossomVectorQuickDock
+                    accentColor="#6E4E65"
+                    isDark={isDark}
+                    selectedCount={selectedObjId ? 1 : 0}
+                    onInsertVectorPolys={(polys, label) => {
+                      pushUndo();
+                      const created = polys.map((pts, i) => {
+                        const mapped = pts.map((p) => ({
+                          x: Number((120 + (p.x - 105) * 1.15).toFixed(1)),
+                          y: Number((120 + (p.y - 130) * 1.15).toFixed(1))
+                        }));
+                        const d = mapped.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ') + ' Z';
+                        const xs = mapped.map((p) => p.x);
+                        const ys = mapped.map((p) => p.y);
+                        const cx = Number(((Math.min(...xs) + Math.max(...xs)) / 2).toFixed(1));
+                        const cy = Number(((Math.min(...ys) + Math.max(...ys)) / 2).toFixed(1));
+                        const r = Number((Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2).toFixed(1));
+                        return {
+                          id: uid('shvec'),
+                          kind: 'custom_vec',
+                          name: polys.length > 1 ? `${label} ${i + 1}` : label,
+                          cx,
+                          cy,
+                          r,
+                          fill: penColor,
+                          stroke: '#1F1D1B',
+                          strokeWidth: 2.2,
+                          d
+                        };
+                      });
+                      setShapes((prev) => [...prev, ...created]);
+                      if (created[0]) setSelectedObjId(created[0].id);
+                      setDrawTool('move');
+                      notify(`[${label}] 슈링클스 벡터 도안 ${created.length}개 삽입 완료`);
+                    }}
+                    onBooleanOp={() => notify('슈링클스 2D 원판에서는 도형을 겹쳐 배치한 뒤 [1:1 도안 PDF]로 바로 출력할 수 있습니다.')}
+                    onQuickAction={(act) => {
+                      if (!selectedObjId) return;
+                      if (act === 'delete') {
+                        pushUndo();
+                        setShapes((prev) => prev.filter((s) => s.id !== selectedObjId));
+                        setStickers((prev) => prev.filter((s) => s.id !== selectedObjId));
+                        setTextItems((prev) => prev.filter((t) => t.id !== selectedObjId));
+                        setSelectedObjId(null);
+                      } else if (act === 'duplicate') {
+                        const target = shapes.find((s) => s.id === selectedObjId);
+                        if (target) {
+                          pushUndo();
+                          const dup = { ...target, id: uid('shdup'), cx: target.cx + 10, cy: target.cy + 10 };
+                          setShapes((prev) => [...prev, dup]);
+                          setSelectedObjId(dup.id);
+                        }
+                      } else if (act === 'flipH' || act === 'flipV') {
+                        setMirrorDraw((v) => !v);
+                        notify('좌우 대칭 드로잉 모드를 전환했습니다.');
+                      }
+                    }}
+                    onPickPaletteColor={(hex) => {
+                      setPenColor(hex);
+                      if (selectedObjId) {
+                        pushUndo();
+                        setShapes((prev) => prev.map((s) => (s.id === selectedObjId ? { ...s, fill: hex } : s)));
+                        setTextItems((prev) => prev.map((t) => (t.id === selectedObjId ? { ...t, color: hex } : t)));
+                      }
+                    }}
+                  />
                 </div>
               )}
               <ZoomableCanvasViewport isDark={isDark} accentColor="#6E4E65">

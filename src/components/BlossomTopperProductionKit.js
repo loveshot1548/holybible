@@ -231,8 +231,18 @@ export function buildTopper4LayerMasterSvg(doc, opts = {}) {
       return `<polyline points="${pts}" fill="none" stroke="${strokeOverride ?? p.color}" stroke-width="${((p.strokeWidth || 2.5) + extraStroke * 2).toFixed(2)}" stroke-linejoin="round" stroke-linecap="round" />`;
     }
     if (p.kind === 'text') {
-      const fs = Number(p.fontSizeMm) || 18;
+      const fs = Number(p.fontSize || p.fontSizeMm) || 18;
       return `<text x="${(p.x || 0).toFixed(2)}" y="${(p.y || 0).toFixed(2)}" font-size="${fs}" font-weight="900" text-anchor="middle" dominant-baseline="central" fill="${fillOverride ?? p.color}" stroke="${strokeOverride ?? (extraStroke > 0 ? fillOverride : 'none')}" stroke-width="${(extraStroke * 2).toFixed(2)}" stroke-linejoin="round" paint-order="stroke">${String(p.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;
+    }
+    if (p.kind === 'image' && p.dataUrl) {
+      const iw = Number(p.w) || 80;
+      const ih = Number(p.h) || 80;
+      const ix = (Number(p.x) || 105) - iw / 2;
+      const iy = (Number(p.y) || 110) - ih / 2;
+      if (extraStroke > 0) {
+        return `<rect x="${(ix - extraStroke).toFixed(2)}" y="${(iy - extraStroke).toFixed(2)}" width="${(iw + extraStroke * 2).toFixed(2)}" height="${(ih + extraStroke * 2).toFixed(2)}" rx="4" fill="${fillOverride ?? '#FDE68A'}" stroke="${strokeOverride ?? fillOverride ?? '#FDE68A'}" stroke-width="0.4" />`;
+      }
+      return `<image href="${p.dataUrl}" x="${ix.toFixed(2)}" y="${iy.toFixed(2)}" width="${iw.toFixed(2)}" height="${ih.toFixed(2)}" preserveAspectRatio="xMidYMid meet" />`;
     }
     return '';
   };

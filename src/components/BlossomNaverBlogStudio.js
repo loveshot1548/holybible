@@ -1,6 +1,6 @@
 // src/components/BlossomNaverBlogStudio.js
 // 네이버 블로그 스마트에디터 ONE 정밀 포스팅 스튜디오 — SEO 실시간 점수 · 블록 편집 · 공방 하단폼 잠금 · HTML 서식 복사
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -9,10 +9,12 @@ import {
   ImagePlus,
   Lock,
   Plus,
+  Sparkles,
   Trash2,
   Unlock
 } from 'lucide-react';
 import { safeStorage } from './BlossomStudioShell';
+import { loadLatestStudioHandoff, subscribeStudioHandoff } from './BlossomAtelierBridge';
 
 const BLOG_FOOTER_KEY = 'blossom_naver_blog_footer_v30';
 
@@ -40,6 +42,22 @@ export default function BlossomNaverBlogStudio({
   const [footerLocked, setFooterLocked] = useState(true);
   const [accentHex, setAccentHex] = useState('#0F766E');
   const photoInputRef = useRef(null);
+  const [handoff, setHandoff] = useState(() => loadLatestStudioHandoff());
+
+  useEffect(() => {
+    return subscribeStudioHandoff((payload) => setHandoff(payload));
+  }, []);
+
+  const applyStudioHandoffToBlog = () => {
+    if (!handoff) return;
+    setTitle(`김포 공방 ${handoff.craftLabel} | ${handoff.title} 제작기 & 원데이클래스`);
+    setKeywords(`김포 공방, 김포 원데이클래스, ${handoff.craftLabel}, 블라썸토퍼, ${handoff.title}`);
+    setBlocks((prev) => [
+      { id: `ho_${Date.now()}`, kind: 'quote', text: `[${handoff.craftLabel}] ${handoff.title} (${handoff.widthMm}×${handoff.heightMm}mm) — ${handoff.bomSummary || '공방 1:1 맞춤 설계'}` },
+      ...prev.slice(1)
+    ]);
+    notify(`[${handoff.title}] 스튜디오 도안 정보가 블로그 본문에 자동 반영되었습니다!`);
+  };
 
   const notify = (m) => { if (typeof onNotify === 'function') onNotify(m); };
 
@@ -136,6 +154,11 @@ export default function BlossomNaverBlogStudio({
                 <span className="text-[12px] font-black">블로그 제목 ({title.length}자 · 권장 22~45자)</span>
                 <div className="flex items-center gap-1.5">
                   <input type="color" value={accentHex} onChange={(e) => setAccentHex(e.target.value)} className="w-7 h-7 rounded cursor-pointer bg-transparent" title="포인트 색상" />
+                  {handoff && (
+                    <button type="button" onClick={applyStudioHandoffToBlog} className="h-8 px-2.5 rounded-lg bg-[#0F766E] text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer">
+                      <Sparkles className="w-3.5 h-3.5" /> 최근 도안 불러오기
+                    </button>
+                  )}
                   <button type="button" onClick={handleCopyRichHtml} className="h-8 px-3 rounded-lg bg-[#03C75A] text-white text-[11.5px] font-black inline-flex items-center gap-1 cursor-pointer">
                     <Copy className="w-3.5 h-3.5" /> 스마트에디터 복사
                   </button>

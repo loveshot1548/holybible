@@ -66,6 +66,7 @@ import MusicBroadcastSyncPanel from '../components/MusicBroadcastSyncPanel';
 import HaesungNeonVjCanvas, { NEON_WORSHIP_SCENES, getNeonVjThumbUrl } from '../components/HaesungNeonVjEngine';
 import HaesungGuitarRhythmDeck from '../components/HaesungGuitarRhythmDeck';
 import HaesungOpticalScoreModal from '../components/HaesungOpticalScoreModal';
+import HaesungOrchestraArrangerStudio from '../components/HaesungOrchestraArrangerStudio';
 
 const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
 const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
@@ -1804,6 +1805,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                 { id: 'conti', label: '콘티 · 악보' },
                 { id: 'media_sheet', label: '미디어 · 악보연주' },
                 { id: 'vj', label: 'VJ 스테이지' },
+                { id: 'orchestra', label: '오케스트라 · 악보편곡' },
                 { id: 'sync', label: '방송 · 유치부 연동' }
               ].map((md) => (
                 <button
@@ -3069,6 +3071,25 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {/* ===================================================================== */}
       {/* 4-B. 모드 G: 예배 방송 자막 콘솔 & 유치부 플랫폼 실시간 연동 */}
       {/* ===================================================================== */}
+      {studioMode === 'orchestra' && (
+        <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
+          <HaesungOrchestraArrangerStudio
+            bpm={bpm}
+            setBpm={setBpm}
+            keyOffset={keyOffset}
+            setKeyOffset={setKeyOffset}
+            theme={th}
+            onApplyToMixer={({ bpm: nextBpm, keyOffset: nextKey }) => {
+              if (nextBpm) setBpm(nextBpm);
+              if (typeof nextKey === 'number') setKeyOffset(nextKey);
+              setStudioMode('easy');
+              notify('오케스트라 템포와 키를 MIX 콘솔에 반영했습니다!');
+            }}
+            notify={notify}
+          />
+        </main>
+      )}
+
       {studioMode === 'sync' && (
         <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
           <MusicBroadcastSyncPanel

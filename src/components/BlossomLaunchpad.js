@@ -1,5 +1,9 @@
 // src/components/BlossomLaunchpad.js
-// 블라썸토퍼 공방 아틀리에 OS v11.0 — 상용 SaaS급 반응형 에디토리얼 홈 (모바일/태블릿/데스크톱 제로 겹침 · 관성 스크롤)
+// 블라썸토퍼 아틀리에 OS v14.0 — 2030 성인 여성 공방 대표님을 위한 에디토리얼 프로스티드 글래스 홈 런치패드
+// - 캔디 파스텔·유치한 컬러 100% 제거 · 웜 스톤/샴페인/스모크드 글래스/세이지 에디토리얼 톤
+// - 좌측 미니멀 플로팅 프로스티드 글래스 사이드바 (접기/펼치기)
+// - 중앙 5대 공방 아코디언 글래스 쇼케이스 (고대비 딥 톤 소재 배경 + 화이트 타이포그래피)
+// - 하단 3단 건축적 글래스 Bento 위젯 (일정·최근도안 / 원데이 PT·시네마 / 원터치 세팅)
 import React, { useState } from 'react';
 import {
   AlertTriangle,
@@ -8,7 +12,6 @@ import {
   BookOpen,
   Calendar,
   ChevronRight,
-  Film,
   FlipHorizontal2,
   FolderOpen,
   Grid,
@@ -17,8 +20,11 @@ import {
   Layers,
   LayoutTemplate,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenTool,
   Play,
+  Plus,
   Presentation,
   Printer,
   Ruler,
@@ -28,11 +34,96 @@ import {
   Sun,
   Tv,
   Upload,
-  Video,
   Wallet
 } from 'lucide-react';
 import { CRAFT_CATEGORIES } from './BlossomCraftEngine';
 import { calcDDayInfo } from './BlossomBusinessOS';
+import { PlanLockPill } from './BlossomCommercialCore';
+
+// 2030 성인 감성 3종 에디토리얼 글래스 무드 (저채도·고급 아틀리에 톤)
+const EDITORIAL_MOODS = [
+  {
+    id: 'warm_stone',
+    label: '웜 스톤',
+    dot: '#C8BEB2',
+    lightBg:
+      'radial-gradient(ellipse 70% 55% at 12% 8%, rgba(214, 203, 189, 0.42) 0%, transparent 58%), ' +
+      'radial-gradient(ellipse 65% 50% at 88% 12%, rgba(203, 210, 206, 0.35) 0%, transparent 55%), ' +
+      'linear-gradient(165deg, #F5F3EF 0%, #ECE9E2 55%, #E7E3DB 100%)',
+    darkBg:
+      'radial-gradient(ellipse 70% 55% at 15% 10%, rgba(168, 148, 124, 0.14) 0%, transparent 55%), ' +
+      'radial-gradient(ellipse 65% 50% at 85% 85%, rgba(100, 116, 139, 0.12) 0%, transparent 55%), ' +
+      'linear-gradient(165deg, #121213 0%, #171719 55%, #111112 100%)'
+  },
+  {
+    id: 'sage_linen',
+    label: '세이지 리넨',
+    dot: '#9BA89E',
+    lightBg:
+      'radial-gradient(ellipse 70% 55% at 14% 10%, rgba(188, 200, 191, 0.42) 0%, transparent 58%), ' +
+      'radial-gradient(ellipse 65% 50% at 86% 16%, rgba(218, 211, 198, 0.36) 0%, transparent 55%), ' +
+      'linear-gradient(165deg, #F2F4F2 0%, #E9EDE9 55%, #E5E8E4 100%)',
+    darkBg:
+      'radial-gradient(ellipse 70% 55% at 14% 10%, rgba(82, 110, 96, 0.18) 0%, transparent 55%), ' +
+      'linear-gradient(165deg, #101413 0%, #151A18 55%, #0F1312 100%)'
+  },
+  {
+    id: 'smoked_slate',
+    label: '스모크드 슬레이트',
+    dot: '#4A515C',
+    lightBg:
+      'radial-gradient(ellipse 70% 55% at 15% 10%, rgba(196, 203, 212, 0.40) 0%, transparent 58%), ' +
+      'radial-gradient(ellipse 65% 50% at 85% 85%, rgba(212, 206, 198, 0.32) 0%, transparent 55%), ' +
+      'linear-gradient(165deg, #F1F2F4 0%, #E7E9ED 55%, #E2E5EA 100%)',
+    darkBg:
+      'radial-gradient(ellipse 70% 55% at 15% 10%, rgba(100, 116, 139, 0.18) 0%, transparent 55%), ' +
+      'linear-gradient(165deg, #0E1014 0%, #14171D 55%, #0D0F13 100%)'
+  }
+];
+
+// 5대 공방 아코디언 쇼케이스 (딥 톤 건축·소재 배경 + 선명한 화이트 타이포그래피)
+const CRAFT_SHOWCASE = [
+  {
+    id: 'glass_art',
+    title: '글라스아트',
+    en: 'STAINED GLASS',
+    tag: '납선 · 시트지 · 1:1 SVG',
+    desc: '투명 아크릴과 유리 위에 빛을 설계하는 스테인드글라스 도안',
+    bg: 'radial-gradient(circle at 78% 22%, rgba(148, 197, 204, 0.28) 0%, transparent 52%), linear-gradient(155deg, #1F3338 0%, #152327 58%, #0E181B 100%)'
+  },
+  {
+    id: 'topper',
+    title: '페이퍼 토퍼',
+    en: 'PAPER TOPPER',
+    tag: '실루엣 · 3단 오프셋 · 3D',
+    desc: '케이크·용돈·쉐이커 토퍼 설계부터 실루엣 컷팅 파일까지',
+    bg: 'radial-gradient(circle at 78% 22%, rgba(214, 186, 152, 0.26) 0%, transparent 52%), linear-gradient(155deg, #332924 0%, #241C18 58%, #181310 100%)'
+  },
+  {
+    id: 'shrinkles',
+    title: '슈링클스',
+    en: 'SHRINKLES LAB',
+    tag: '42% 열수축 · UV레진',
+    desc: '키링·그립톡·지비츠 수축 전/후 실측 계산과 A4 DIY 키트',
+    bg: 'radial-gradient(circle at 78% 22%, rgba(168, 178, 204, 0.24) 0%, transparent 52%), linear-gradient(155deg, #252A36 0%, #1B1F29 58%, #13161D 100%)'
+  },
+  {
+    id: 'jesmonite',
+    title: '제스모나이트',
+    en: 'JESMONITE AC100',
+    tag: '2.5:1 배합 · 테라조 · 3D',
+    desc: '테라조·마블 트레이 자동 계량 및 3D 실리콘 몰드 역설계',
+    bg: 'radial-gradient(circle at 78% 22%, rgba(196, 190, 174, 0.24) 0%, transparent 52%), linear-gradient(155deg, #35332E 0%, #262420 58%, #1A1916 100%)'
+  },
+  {
+    id: 'foaming_ceramic',
+    title: '발포세라믹',
+    en: 'FOAMING CERAMIC',
+    tag: '100:38 · 누끼파츠 · 출강',
+    desc: '화산석 질감 미니정원·스칸디아모스 배치 및 단체 출강 견적',
+    bg: 'radial-gradient(circle at 78% 22%, rgba(198, 154, 134, 0.24) 0%, transparent 52%), linear-gradient(155deg, #3B2D27 0%, #2A1F1B 58%, #1C1512 100%)'
+  }
+];
 
 export default function BlossomLaunchpad({
   activeCategory,
@@ -51,7 +142,6 @@ export default function BlossomLaunchpad({
   onLaunchBusiness,
   onConnectPcFolder,
   onOpenA4Print,
-  onUploadCustomTexture,
   onImportJson,
   onUploadUnderlay,
   onUploadStepVideo,
@@ -71,32 +161,55 @@ export default function BlossomLaunchpad({
 }) {
   const [startSource, setStartSource] = useState('blank');
   const [classPlayStyle, setClassPlayStyle] = useState('pt');
+  const [railExpanded, setRailExpanded] = useState(true);
+  const [moodId, setMoodId] = useState(() => {
+    try { return localStorage.getItem('blossom_home_editorial_mood_v14') || 'warm_stone'; } catch (_) { return 'warm_stone'; }
+  });
 
-  const snap = businessSnapshot || {
-    monthIncome: 0, monthExpense: 0, monthNet: 0, monthClassCount: 0,
-    lowStockCount: 0, upcomingCount: 0, upcomingTop: [], majorDDays: [], nextSeason: null
+  const activeMood = EDITORIAL_MOODS.find((m) => m.id === moodId) || EDITORIAL_MOODS[0];
+  const handleSelectMood = (id) => {
+    setMoodId(id);
+    try { localStorage.setItem('blossom_home_editorial_mood_v14', id); } catch (_) {}
+  };
+
+  const activeShowcaseId = CRAFT_SHOWCASE.some((c) => c.id === activeCategory)
+    ? activeCategory
+    : 'glass_art';
+
+  const rawSnap = businessSnapshot || {};
+  const snap = {
+    monthIncome: Number(rawSnap.monthIncome ?? rawSnap.monthRevenue ?? 0),
+    monthExpense: Number(rawSnap.monthExpense ?? 0),
+    monthNet: Number(rawSnap.monthNet ?? rawSnap.monthProfit ?? 0),
+    monthClassCount: Number(rawSnap.monthClassCount ?? rawSnap.upcomingCount ?? 0),
+    lowStockCount: Number(rawSnap.lowStockCount ?? 0),
+    upcomingCount: Number(rawSnap.upcomingCount ?? 0),
+    upcomingTop: Array.isArray(rawSnap.upcomingTop) ? rawSnap.upcomingTop : [],
+    majorDDays: Array.isArray(rawSnap.majorDDays) ? rawSnap.majorDDays : [],
+    nextSeason: rawSnap.nextSeason || null
   };
 
   const recentProjects = [...projects]
     .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
     .slice(0, 4);
 
-  const modeCards = [
-    { id: 'studio', title: '도안 · CAD 설계', sub: '벡터 · 손떨림보정 · 3D', icon: PenTool, tone: isDark ? 'bg-[#C47B6A]/20 text-[#E6A99A]' : 'bg-[#FAF0EC] text-[#B86A59]', onClick: () => onLaunchStudio?.() },
-    { id: 'business', title: '경영 · 달력 · 칸반', sub: '일정 · 가계부 · 재고', icon: BarChart3, tone: isDark ? 'bg-[#7A9480]/20 text-[#AEC5B3]' : 'bg-[#EFF4F0] text-[#5B7561]', onClick: () => onLaunchBusiness?.('dashboard') },
-    { id: 'blog', title: '네이버 블로그', sub: 'SEO 진단 · 서식 복사', icon: BookOpen, tone: isDark ? 'bg-[#B88B58]/20 text-[#DEC098]' : 'bg-[#FAF4EA] text-[#9A7042]', onClick: () => onLaunchBlog?.() },
-    { id: 'trace', title: '벡터인식 · 누끼', sub: '스케치 · PDF · 사진배치', icon: ScanLine, tone: isDark ? 'bg-[#A8767E]/20 text-[#DDB2B9]' : 'bg-[#F9EFF1] text-[#A25C68]', onClick: () => onLaunchTrace?.() },
-    { id: 'class_pt', title: '원데이 클래스', sub: 'PT 발표 · 영상 시네마', icon: Presentation, tone: isDark ? 'bg-[#868B9C]/20 text-[#C3C7D4]' : 'bg-[#F1F2F6] text-[#5B6073]', onClick: () => (classPlayStyle === 'video' ? onLaunchPresentVideo?.() : onLaunchPresentPT?.()) },
-    { id: 'social', title: '브랜드 홍보물', sub: '인스타·블로그·쿠폰·배너', icon: LayoutTemplate, tone: isDark ? 'bg-[#C47B6A]/20 text-[#E6A99A]' : 'bg-[#FAF0EC] text-[#B86A59]', onClick: () => onLaunchSocial?.() }
+  const railNavItems = [
+    { id: 'studio', label: '도안 · CAD 설계', icon: PenTool, primary: true, onClick: () => onLaunchStudio?.() },
+    { id: 'business', label: '경영 · 원가 · CRM', icon: BarChart3, badge: snap.lowStockCount > 0 ? snap.lowStockCount : null, onClick: () => onLaunchBusiness?.('cost') },
+    { id: 'blog', label: '네이버 블로그 SEO', featureKey: 'blog_studio', icon: BookOpen, onClick: () => onLaunchBlog?.() },
+    { id: 'trace', label: '도안인식 · 누끼', featureKey: 'auto_trace', icon: ScanLine, onClick: () => onLaunchTrace?.() },
+    { id: 'class_pt', label: '원데이 PT · 시네마', featureKey: 'class_console', icon: Presentation, onClick: () => (classPlayStyle === 'video' ? onLaunchPresentVideo?.() : onLaunchPresentPT?.()) },
+    { id: 'social', label: '인스타 · 릴스 홍보물', featureKey: 'social_hd', icon: LayoutTemplate, onClick: () => onLaunchSocial?.() },
+    { id: 'media', label: '공방 송출 콘솔', featureKey: 'class_console', icon: Tv, onClick: () => onLaunchMedia?.() }
   ];
 
   const quickToggles = [
-    { id: 'dark', label: isDark ? '다크 테마' : '라이트 테마', active: isDark, icon: isDark ? Moon : Sun, onClick: onToggleTheme },
-    { id: 'easy', label: easyMode ? '쉬운 모드' : '일러스트', active: easyMode, icon: HelpCircle, onClick: onToggleEasyMode },
-    { id: 'mirror', label: mirrorMode !== 'none' ? '대칭 켜짐' : '좌우 대칭', active: mirrorMode !== 'none', icon: FlipHorizontal2, onClick: onToggleMirror },
-    { id: 'dim', label: '치수 표기', active: showDimensions, icon: Ruler, onClick: onToggleDimensions },
-    { id: 'num', label: '파트 번호', active: showPartNumbers, icon: Hash, onClick: onTogglePartNumbers },
-    { id: 'grid', label: '모눈 격자', active: boardGrid, icon: Grid, onClick: onToggleGrid }
+    { id: 'dark', label: isDark ? '다크' : '라이트', active: isDark, icon: isDark ? Moon : Sun, onClick: onToggleTheme },
+    { id: 'easy', label: easyMode ? '쉬운모드' : '프로', active: easyMode, icon: HelpCircle, onClick: onToggleEasyMode },
+    { id: 'mirror', label: '좌우대칭', active: mirrorMode !== 'none', icon: FlipHorizontal2, onClick: onToggleMirror },
+    { id: 'dim', label: '치수표기', active: showDimensions, icon: Ruler, onClick: onToggleDimensions },
+    { id: 'num', label: '파트번호', active: showPartNumbers, icon: Hash, onClick: onTogglePartNumbers },
+    { id: 'grid', label: '모눈격자', active: boardGrid, icon: Grid, onClick: onToggleGrid }
   ];
 
   const handlePrimaryGo = () => {
@@ -111,174 +224,325 @@ export default function BlossomLaunchpad({
     onLaunchStudio?.();
   };
 
-  const bgMain = isDark ? 'bg-[#141210] text-[#F4EFEA]' : 'bg-[#F7F3ED] text-[#2C2623]';
-  const surface = isDark ? 'bg-[#1C1917] border-white/[0.08]' : 'bg-[#FFFDF9] border-[#E6DDD3] shadow-[0_2px_10px_rgba(44,38,35,0.035)]';
-  const tileCls = isDark ? 'bg-[#24201D] border-white/[0.07] hover:border-[#C47B6A]/55' : 'bg-[#FAF6F0] border-[#E9E0D6] hover:border-[#C47B6A]/50 hover:bg-[#FFFFFF]';
-  const muted = isDark ? 'text-[#A3978F]' : 'text-[#786C65]';
-  const activeDark = isDark ? 'bg-[#F4EFEA] text-[#2C2623] border-transparent font-bold' : 'bg-[#3A322E] text-[#FFFFFF] border-transparent font-bold';
-  const activeAccent = 'bg-[#C47B6A] hover:bg-[#B26A59] text-white border-transparent font-bold';
-  const idlePill = isDark ? 'bg-[#24201D] text-[#E6DFD8] border-white/[0.09] hover:bg-[#2E2925]' : 'bg-[#F3ECE4] text-[#4E443E] border-[#E6DDD3] hover:bg-[#EAE1D6]';
+  // Architectural Frosted Glass Tokens (Neutral, Crisp, Editorial)
+  const glassCard = isDark
+    ? 'bg-white/[0.05] backdrop-blur-2xl border border-white/[0.10] shadow-[0_16px_44px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.10)]'
+    : 'bg-white/68 backdrop-blur-2xl border border-white/85 shadow-[0_12px_36px_rgba(28,25,23,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-black/[0.04]';
+  const glassItem = isDark
+    ? 'bg-white/[0.05] hover:bg-white/[0.09] border border-white/[0.08] text-stone-100'
+    : 'bg-white/75 hover:bg-white border border-black/[0.06] text-[#1C1917]';
+  const primaryBtn = isDark
+    ? 'bg-[#F5F3EF] hover:bg-white text-[#141414] border-transparent font-bold shadow-sm'
+    : 'bg-[#1C1917] hover:bg-[#2E2A27] text-white border-transparent font-bold shadow-sm';
+  const muted = isDark ? 'text-stone-400' : 'text-[#706B66]';
+  const divider = isDark ? 'border-white/[0.08]' : 'border-black/[0.06]';
 
   return (
     <div
-      className={`h-full w-full overflow-y-auto overscroll-y-contain ${bgMain}`}
-      style={{ WebkitOverflowScrolling: 'touch' }}
+      className={`h-full w-full overflow-y-auto overscroll-y-contain relative ${isDark ? 'text-[#F5F3EF]' : 'text-[#1C1917]'}`}
+      style={{
+        WebkitOverflowScrolling: 'touch',
+        backgroundImage: isDark ? activeMood.darkBg : activeMood.lightBg
+      }}
     >
-      <div className="max-w-[1360px] w-full mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-5 pb-24 md:pb-8 space-y-4">
-        {/* 1. 에디토리얼 아틀리에 히어로 + 라이브 공방 지표 + 6대 핵심 워크스페이스 */}
-        <section className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${surface}`}>
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-[11px] font-mono font-bold tracking-[0.14em] uppercase text-[#C47B6A]">
-                BLOSSOM TOPPER CRAFT ATELIER OS
-              </div>
-              <h1 className="text-[19px] sm:text-[22px] font-extrabold tracking-tight leading-snug break-keep">
-                오늘 어떤 공방 작업을 시작할까요?
-              </h1>
-            </div>
+      <div className="relative z-10 max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-5 pb-24 md:pb-10 flex flex-col lg:flex-row gap-4 items-stretch">
 
-            {/* 실시간 공방 브리핑 지표 (터치하기 편한 가로 스와이프 칩) */}
-            <div className="flex items-center gap-2 overflow-x-auto no-sb pb-0.5">
-              <button type="button" onClick={() => onLaunchBusiness?.('dashboard')} className={`shrink-0 h-10 px-3.5 rounded-xl border text-[12px] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors ${idlePill}`}>
-                <Wallet className="w-4 h-4 text-[#C47B6A]" />
-                <span className={muted}>이달 순수익</span>
-                <strong className="font-mono">{snap.monthNet.toLocaleString()}원</strong>
-              </button>
-              <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`shrink-0 h-10 px-3.5 rounded-xl border text-[12px] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors ${idlePill}`}>
-                <Calendar className="w-4 h-4 text-[#6E8974]" />
-                <span className={muted}>클래스 · 출강</span>
-                <strong className="font-mono">{snap.monthClassCount}회</strong>
-              </button>
-              <button type="button" onClick={() => onLaunchBusiness?.('inventory')} className={`shrink-0 h-10 px-3.5 rounded-xl border text-[12px] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap transition-colors ${snap.lowStockCount > 0 ? 'bg-rose-500/10 border-rose-500/30 text-[#B5525C] dark:text-rose-300' : idlePill}`}>
-                <AlertTriangle className="w-4 h-4" />
-                <span>부족 재고</span>
-                <strong className="font-mono">{snap.lowStockCount}건</strong>
-              </button>
-              {snap.nextSeason && (
-                <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`shrink-0 h-10 px-3.5 rounded-xl border text-[12px] inline-flex items-center gap-2 cursor-pointer whitespace-nowrap ${idlePill}`}>
-                  <span className={muted}>{snap.nextSeason.label}</span>
-                  <strong className="font-mono text-[#B26A59]">D-{snap.nextSeason.dday}</strong>
-                </button>
-              )}
-            </div>
+        {/* [좌측] 미니멀 프로스티드 글래스 사이드바 */}
+        <aside
+          className={`hidden lg:flex flex-col shrink-0 rounded-[24px] p-3 transition-all duration-300 ${glassCard} ${
+            railExpanded ? 'w-[224px]' : 'w-[72px] items-center'
+          }`}
+        >
+          <div className={`flex items-center ${railExpanded ? 'justify-between px-1.5' : 'justify-center'} pb-3 mb-2.5 border-b ${divider}`}>
+            {railExpanded && (
+              <span className={`text-[10.5px] font-mono font-bold tracking-[0.18em] uppercase ${muted}`}>WORKSPACE</span>
+            )}
+            <button
+              type="button"
+              onClick={() => setRailExpanded((v) => !v)}
+              title={railExpanded ? '사이드바 접기' : '사이드바 펼치기'}
+              className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${isDark ? 'hover:bg-white/10 text-stone-300' : 'hover:bg-black/[0.05] text-stone-600'}`}
+            >
+              {railExpanded ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+            </button>
           </div>
 
-          {/* 6대 핵심 워크스페이스 런처 (모바일 2열 / 태블릿 3열 / 데스크톱 6열, 최소 높이 68px) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
-            {modeCards.map((mc) => {
-              const IC = mc.icon;
+          <nav className="flex-1 space-y-1 w-full">
+            {railNavItems.map((item) => {
+              const IC = item.icon;
               return (
                 <button
-                  key={mc.id}
+                  key={item.id}
                   type="button"
-                  onClick={mc.onClick}
-                  className={`group min-h-[68px] rounded-2xl border p-3 text-left flex items-center gap-3 transition-all duration-150 active:scale-[0.98] cursor-pointer ${tileCls}`}
+                  onClick={item.onClick}
+                  title={item.label}
+                  className={`w-full h-10 rounded-xl flex items-center gap-2.5 transition-all cursor-pointer ${
+                    railExpanded ? 'px-3 justify-between' : 'justify-center px-0'
+                  } ${
+                    item.primary
+                      ? primaryBtn
+                      : isDark
+                      ? 'hover:bg-white/[0.08] text-stone-200'
+                      : 'hover:bg-black/[0.045] text-[#2B2724]'
+                  }`}
                 >
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${mc.tone}`}>
-                    <IC className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-bold leading-tight truncate">{mc.title}</div>
-                    <div className={`text-[11px] leading-tight truncate mt-1 ${muted}`}>{mc.sub}</div>
-                  </div>
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <IC className="w-[17px] h-[17px] shrink-0" />
+                    {railExpanded && <span className="text-[12.5px] font-semibold truncate">{item.label}</span>}
+                  </span>
+                  {railExpanded && (
+                    <span className="shrink-0 flex items-center">
+                      {item.badge ? (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[#B5525C] text-white text-[10px] font-mono font-bold leading-none">
+                          {item.badge}
+                        </span>
+                      ) : item.featureKey ? (
+                        <PlanLockPill featureKey={item.featureKey} />
+                      ) : null}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className={`pt-2.5 mt-2.5 border-t space-y-1 w-full ${divider}`}>
+            {[
+              { label: '사진 누끼 · 배치', icon: Scissors, onClick: onLaunchCutout },
+              { label: 'A4 1:1 실측 PDF', icon: Printer, onClick: onOpenA4Print },
+              { label: localFolderName || 'PC 로컬 폴더', icon: FolderOpen, onClick: onConnectPcFolder }
+            ].map((u) => {
+              const IC = u.icon;
+              return (
+                <button
+                  key={u.label}
+                  type="button"
+                  onClick={u.onClick}
+                  title={u.label}
+                  className={`w-full h-9 rounded-xl flex items-center gap-2.5 text-[12px] font-medium transition-colors cursor-pointer ${
+                    railExpanded ? 'px-3' : 'justify-center'
+                  } ${isDark ? 'hover:bg-white/[0.08] text-stone-300' : 'hover:bg-black/[0.04] text-[#4A4540]'}`}
+                >
+                  <IC className="w-4 h-4 shrink-0 opacity-75" />
+                  {railExpanded && <span className="truncate">{u.label}</span>}
                 </button>
               );
             })}
           </div>
-        </section>
+        </aside>
 
-        {/* 2. 하단 3단 반응형 Bento 카드 (절대 높이 강제 축소/겹침 없음!) */}
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Column 1 (5칸): 새 도안 빠른 시작 (품목 선택 · 시작 소스 · CTA) */}
-          <div className={`lg:col-span-5 rounded-2xl border p-4 sm:p-5 space-y-4 ${surface}`}>
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[14px] font-extrabold">작업 품목 선택</h2>
-                <span className={`text-[11px] font-medium ${muted}`}>7대 공방 독립 스펙</span>
+        {/* [우측 메인 스테이지] */}
+        <div className="flex-1 min-w-0 space-y-4">
+          {/* 상단 에디토리얼 글래스 헤더 + 핵심 지표 3종 */}
+          <section className={`rounded-[24px] px-5 py-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 ${glassCard}`}>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className={`text-[10.5px] font-mono font-bold tracking-[0.18em] uppercase ${muted}`}>
+                  BLOSSOM ATELIER OS
+                </span>
+                <span className={`w-px h-3 ${isDark ? 'bg-white/15' : 'bg-black/15'}`} />
+                <div className="inline-flex items-center gap-1.5">
+                  {EDITORIAL_MOODS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      title={`배경 톤: ${m.label}`}
+                      onClick={() => handleSelectMood(m.id)}
+                      className={`w-3.5 h-3.5 rounded-full border border-black/15 cursor-pointer transition-transform ${
+                        moodId === m.id ? 'scale-125 ring-2 ring-[#1C1917] dark:ring-white ring-offset-1' : 'opacity-65 hover:opacity-100'
+                      }`}
+                      style={{ backgroundColor: m.dot }}
+                    />
+                  ))}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {CRAFT_CATEGORIES.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => onSelectCategory?.(cat.id)}
-                    className={`h-9 px-3.5 rounded-xl border text-[12.5px] font-bold whitespace-nowrap transition-colors cursor-pointer ${activeCategory === cat.id ? activeDark : idlePill}`}
+              <h1 className="text-[20px] sm:text-[23px] font-bold tracking-tight leading-snug">
+                오늘의 아틀리에 워크스페이스
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-2 overflow-x-auto no-sb pb-0.5 shrink-0">
+              <button type="button" onClick={() => onLaunchBusiness?.('ledger')} className={`shrink-0 h-12 px-4 rounded-2xl text-left flex items-center gap-3 cursor-pointer transition-colors ${glassItem}`}>
+                <Wallet className={`w-4 h-4 shrink-0 ${muted}`} />
+                <div>
+                  <div className={`text-[10px] font-medium leading-none ${muted}`}>이달 순수익</div>
+                  <div className="font-mono text-[13.5px] font-bold mt-1">{Number(snap.monthNet || 0).toLocaleString()}원</div>
+                </div>
+              </button>
+
+              <button type="button" onClick={() => onLaunchBusiness?.('quote')} className={`shrink-0 h-12 px-4 rounded-2xl text-left flex items-center gap-3 cursor-pointer transition-colors ${glassItem}`}>
+                <Calendar className={`w-4 h-4 shrink-0 ${muted}`} />
+                <div>
+                  <div className={`text-[10px] font-medium leading-none ${muted}`}>클래스 · 출강</div>
+                  <div className="font-mono text-[13.5px] font-bold mt-1">{snap.monthClassCount}회</div>
+                </div>
+              </button>
+
+              <button type="button" onClick={() => onLaunchBusiness?.('inventory')} className={`shrink-0 h-12 px-4 rounded-2xl text-left flex items-center gap-3 cursor-pointer transition-colors ${snap.lowStockCount > 0 ? 'bg-[#B5525C]/10 border border-[#B5525C]/30 text-[#993B45] dark:text-rose-300' : glassItem}`}>
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <div>
+                  <div className="text-[10px] font-medium leading-none opacity-80">부족 재고</div>
+                  <div className="font-mono text-[13.5px] font-bold mt-1">{snap.lowStockCount}건</div>
+                </div>
+              </button>
+            </div>
+          </section>
+
+          {/* [중앙 시그니처] 5대 공방 아코디언 글래스 쇼케이스 (고대비 딥 톤 + 화이트 타이포) */}
+          <section className={`rounded-[24px] p-4 sm:p-5 space-y-3.5 ${glassCard}`}>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-baseline gap-2.5">
+                <h2 className="text-[14px] font-bold tracking-tight">5대 공방 스튜디오</h2>
+                <span className={`text-[11.5px] ${muted}`}>품목을 선택하면 즉시 작업 모드로 확장됩니다</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onImportJson?.()}
+                className={`h-8 px-3 rounded-xl text-[11.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${glassItem}`}
+              >
+                <Upload className="w-3.5 h-3.5" /> 파일 열기
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 sm:h-[264px]">
+              {CRAFT_SHOWCASE.map((item) => {
+                const isAct = activeShowcaseId === item.id;
+                return (
+                  <div
+                    key={item.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onSelectCategory?.(item.id)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') onSelectCategory?.(item.id); }}
+                    style={{ background: item.bg }}
+                    className={`relative rounded-[22px] overflow-hidden border border-white/15 cursor-pointer transition-all duration-500 ease-out flex flex-col justify-between text-white ${
+                      isAct
+                        ? 'sm:flex-[3.5] min-h-[216px] p-5 shadow-[0_18px_42px_rgba(0,0,0,0.22)]'
+                        : 'sm:flex-[0.65] min-h-[52px] p-3.5 opacity-80 hover:opacity-100 hover:sm:flex-[0.82]'
+                    }`}
                   >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
+                    {/* 미세한 상단 유리 반사광 */}
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-white/[0.10] via-transparent to-black/30" />
+
+                    {/* 상단 태그 & 시작 방식 */}
+                    <div className="relative z-10 flex items-center justify-between gap-2 flex-wrap">
+                      {isAct ? (
+                        <span className="px-2.5 py-1 rounded-full bg-white/12 backdrop-blur-md border border-white/15 text-[10.5px] font-medium text-white/90">
+                          {item.tag}
+                        </span>
+                      ) : (
+                        <span className="sm:hidden text-[13px] font-bold">{item.title}</span>
+                      )}
+                      {isAct && (
+                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          {[
+                            { id: 'blank', l: '새 백지' },
+                            { id: 'trace', l: '스케치·PDF' },
+                            { id: 'cutout', l: '사진 누끼' }
+                          ].map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => setStartSource(s.id)}
+                              className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold backdrop-blur-md border cursor-pointer transition-all ${
+                                startSource === s.id
+                                  ? 'bg-white text-[#1C1917] border-white'
+                                  : 'bg-white/10 text-white/80 border-white/15 hover:bg-white/20'
+                              }`}
+                            >
+                              {s.l}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 접힌 카드 세로 타이틀 */}
+                    {!isAct && (
+                      <div className="hidden sm:flex relative z-10 flex-1 items-center justify-center">
+                        <span
+                          className="text-[12.5px] font-semibold tracking-[0.12em] text-white/85 whitespace-nowrap"
+                          style={{ writingMode: 'vertical-rl' }}
+                        >
+                          {item.title}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* 하단 타이틀 + 원형 '+' 글래스 버튼 */}
+                    <div className="relative z-10 flex items-end justify-between gap-3">
+                      {isAct ? (
+                        <div className="space-y-1 min-w-0">
+                          <div className="text-[10px] font-mono tracking-[0.2em] uppercase text-white/60">
+                            {item.en}
+                          </div>
+                          <div className="text-[22px] sm:text-[26px] font-bold tracking-tight leading-none">
+                            {item.title}
+                          </div>
+                          <p className="text-[12px] text-white/75 line-clamp-1 pt-0.5 font-normal">
+                            {item.desc}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="sm:hidden text-[11px] text-white/65 truncate">{item.tag}</span>
+                      )}
+
+                      {isAct && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handlePrimaryGo();
+                          }}
+                          title="선택한 공방 작업 시작하기"
+                          className="shrink-0 w-11 h-11 rounded-full bg-white/15 hover:bg-white hover:text-[#1C1917] backdrop-blur-xl border border-white/30 flex items-center justify-center text-white transition-all cursor-pointer"
+                        >
+                          <Plus className="w-5 h-5 stroke-[2]" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
+          </section>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-              <div className="space-y-2">
-                <span className={`text-[11.5px] font-bold block ${muted}`}>시작 방식</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {[
-                    { id: 'blank', l: '새 백지', ic: PenTool },
-                    { id: 'trace', l: '스케치·PDF', ic: ScanLine },
-                    { id: 'cutout', l: '사진 누끼', ic: Scissors },
-                    { id: 'video', l: '영상 연결', ic: Video }
-                  ].map((s) => {
-                    const IC = s.ic;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        onClick={() => setStartSource(s.id)}
-                        className={`h-10 px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${startSource === s.id ? activeAccent : idlePill}`}
-                      >
-                        <IC className="w-3.5 h-3.5 shrink-0" />
-                        <span>{s.l}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <span className={`text-[11.5px] font-bold block ${muted}`}>원데이 클래스 플레이</span>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button type="button" onClick={() => setClassPlayStyle('pt')} className={`h-10 px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${classPlayStyle === 'pt' ? activeDark : idlePill}`}>
-                    <Presentation className="w-3.5 h-3.5" /> PT 발표
-                  </button>
-                  <button type="button" onClick={() => setClassPlayStyle('video')} className={`h-10 px-2.5 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer ${classPlayStyle === 'video' ? activeDark : idlePill}`}>
-                    <Play className="w-3.5 h-3.5 fill-current" /> 시네마
-                  </button>
-                </div>
-                <button type="button" onClick={() => (classPlayStyle === 'video' ? onLaunchPresentVideo?.() : onLaunchPresentPT?.())} className={`w-full h-10 rounded-xl border text-[12px] font-bold cursor-pointer ${idlePill}`}>
-                  {classPlayStyle === 'video' ? '영상 시네마 바로 띄우기' : 'PT 슬라이드 바로 띄우기'}
+          {/* 모바일 전용 6대 워크스페이스 빠른 버튼 */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 lg:hidden">
+            {railNavItems.slice(0, 6).map((item) => {
+              const IC = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={item.onClick}
+                  className={`h-11 px-3 rounded-xl flex items-center gap-2 text-left cursor-pointer ${glassItem}`}
+                >
+                  <IC className="w-4 h-4 shrink-0 opacity-75" />
+                  <span className="text-[12px] font-semibold truncate flex-1">{item.label}</span>
+                  {item.featureKey && <PlanLockPill featureKey={item.featureKey} />}
                 </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-12 gap-2 pt-1">
-              <button type="button" onClick={handlePrimaryGo} className={`col-span-8 h-11 rounded-xl text-[13px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${activeAccent}`}>
-                <span>도안 작업 시작하기</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button type="button" onClick={() => onImportJson?.()} className={`col-span-4 h-11 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${idlePill}`}>
-                <Upload className="w-4 h-4" /> 파일 열기
-              </button>
-            </div>
+              );
+            })}
           </div>
 
-          {/* Column 2 (4칸): 다가오는 공방 일정 · D-Day & 최근 도안 */}
-          <div className={`lg:col-span-4 rounded-2xl border p-4 sm:p-5 space-y-4 ${surface}`}>
-            <div className="space-y-2.5">
+          {/* 하단 3단 건축적 글래스 Bento 위젯 */}
+          <section className="grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+            {/* 위젯 1 (5칸): 다가오는 공방 일정 & 최근 작업 도안 */}
+            <div className={`md:col-span-5 rounded-[24px] p-5 space-y-4 ${glassCard}`}>
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[14px] font-extrabold inline-flex items-center gap-1.5">
-                  <Calendar className="w-4 h-4 text-[#C47B6A]" /> 다가오는 공방 일정 · D-Day
+                <h2 className="text-[13.5px] font-bold inline-flex items-center gap-1.5">
+                  <Calendar className={`w-4 h-4 ${muted}`} /> 다가오는 공방 일정
                 </h2>
-                <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className="text-[12px] font-bold text-[#C47B6A] hover:underline cursor-pointer whitespace-nowrap">
-                  달력 · 칸반 →
+                <button type="button" onClick={() => onLaunchBusiness?.('quote')} className={`text-[11.5px] font-semibold hover:underline cursor-pointer ${muted}`}>
+                  견적 · 일정 →
                 </button>
               </div>
 
               {snap.upcomingTop.length === 0 ? (
-                <button type="button" onClick={() => onLaunchBusiness?.('calendar')} className={`w-full py-5 px-4 rounded-xl border border-dashed text-center text-[12.5px] leading-relaxed cursor-pointer ${idlePill}`}>
-                  예정된 일정이 없습니다.
-                  <span className="block font-bold text-[#C47B6A] mt-1">달력에서 원데이 · 출강 등록하기 →</span>
+                <button type="button" onClick={() => onLaunchBusiness?.('quote')} className={`w-full py-4 px-3.5 rounded-2xl border-dashed text-center text-[12px] leading-relaxed cursor-pointer ${glassItem}`}>
+                  예정된 출강·원데이 일정이 없습니다.
+                  <span className={`block font-semibold mt-0.5 ${muted}`}>출강 견적서 작성하기 →</span>
                 </button>
               ) : (
                 <div className="space-y-2">
@@ -288,18 +552,17 @@ export default function BlossomLaunchpad({
                       <button
                         key={ev.id}
                         type="button"
-                        onClick={() => onLaunchBusiness?.('calendar')}
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-left flex items-center justify-between gap-2 text-[12px] cursor-pointer ${idlePill}`}
-                        style={{ borderLeft: `4px solid ${ev.color || '#C47B6A'}` }}
+                        onClick={() => onLaunchBusiness?.('quote')}
+                        className={`w-full px-3.5 py-2.5 rounded-xl text-left flex items-center justify-between gap-2 text-[12px] cursor-pointer ${glassItem}`}
                       >
                         <div className="min-w-0">
-                          <div className="font-bold truncate flex items-center gap-1">
-                            {ev.isMajor && <Star className="w-3.5 h-3.5 text-[#B45309] fill-[#B45309] shrink-0" />}
+                          <div className="font-semibold truncate flex items-center gap-1">
+                            {ev.isMajor && <Star className="w-3.5 h-3.5 text-amber-600 fill-amber-600 shrink-0" />}
                             <span className="truncate">{ev.title}</span>
                           </div>
-                          <div className={`text-[11px] font-mono mt-0.5 ${muted}`}>{ev.date} · {ev.craft} · {ev.headcount}명</div>
+                          <div className={`text-[10.5px] font-mono mt-0.5 ${muted}`}>{ev.date} · {ev.craft}</div>
                         </div>
-                        <span className="font-mono font-extrabold text-[11px] shrink-0 px-2 py-1 rounded-lg" style={{ color: dd.urgent ? '#B5525C' : (ev.color || '#C47B6A'), backgroundColor: `${ev.color || '#C47B6A'}18` }}>
+                        <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded-md bg-black/[0.06] dark:bg-white/10 shrink-0">
                           {dd.text}
                         </span>
                       </button>
@@ -307,87 +570,126 @@ export default function BlossomLaunchpad({
                   })}
                 </div>
               )}
-            </div>
 
-            <div className={`pt-3.5 border-t space-y-2.5 ${isDark ? 'border-white/[0.08]' : 'border-[#EBE2D8]'}`}>
-              <div className="flex items-center justify-between gap-2">
-                <span className={`text-[12px] font-bold ${muted}`}>최근 작업 도안</span>
-                <div className="flex items-center gap-3 text-[12px] font-bold">
-                  <button type="button" onClick={() => onLaunchBlog?.()} className="text-[#6E8974] hover:underline cursor-pointer">블로그 →</button>
-                  <button type="button" onClick={() => onLaunchBusiness?.('ledger')} className="text-[#C47B6A] hover:underline cursor-pointer">가계부 →</button>
+              <div className={`pt-3 border-t space-y-2 ${divider}`}>
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <span className={`font-semibold ${muted}`}>최근 작업 도안</span>
+                  <div className={`flex items-center gap-2.5 font-semibold ${muted}`}>
+                    <button type="button" onClick={() => onLaunchBlog?.()} className="hover:underline cursor-pointer">블로그 →</button>
+                    <button type="button" onClick={() => onLaunchBusiness?.('ledger')} className="hover:underline cursor-pointer">가계부 →</button>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  {recentProjects.map((p) => {
+                    const cat = CRAFT_CATEGORIES.find((c) => c.id === p.category);
+                    const elCnt = (p.steps || []).reduce((s, st) => s + (st.elements || []).length, 0);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => onOpenProject?.(p)}
+                        className={`w-full h-10 px-3 rounded-xl text-left flex items-center justify-between gap-2 text-[12px] cursor-pointer transition-colors ${glassItem}`}
+                      >
+                        <span className="font-semibold truncate">{p.title} <span className={`font-normal text-[11px] ml-1 ${muted}`}>{cat?.label} · {elCnt}개</span></span>
+                        <Layers className="w-3.5 h-3.5 shrink-0 opacity-50" />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div className="space-y-1.5">
-                {recentProjects.map((p) => {
-                  const cat = CRAFT_CATEGORIES.find((c) => c.id === p.category);
-                  const elCnt = (p.steps || []).reduce((s, st) => s + (st.elements || []).length, 0);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => onOpenProject?.(p)}
-                      className={`w-full h-11 px-3.5 rounded-xl border text-left flex items-center justify-between gap-2 text-[12.5px] cursor-pointer ${idlePill}`}
-                    >
-                      <div className="min-w-0 flex items-center gap-2">
-                        <span className="font-bold truncate">{p.title}</span>
-                        <span className={`text-[11px] shrink-0 ${muted}`}>{cat?.label} · {elCnt}개</span>
-                      </div>
-                      <Layers className="w-4 h-4 text-[#C47B6A] shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          {/* Column 3 (3칸): 간편 작업 세팅 & 공방 빠른 도구 */}
-          <div className={`lg:col-span-3 rounded-2xl border p-4 sm:p-5 space-y-4 ${surface}`}>
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[14px] font-extrabold">간편 작업 세팅</h2>
-                <span className={`text-[10px] font-mono ${muted}`}>ONE-TOUCH</span>
-              </div>
-              <div className="grid grid-cols-3 gap-2.5">
-                {quickToggles.map((tg) => {
-                  const IC = tg.icon;
-                  return (
-                    <button key={tg.id} type="button" onClick={tg.onClick} className="flex flex-col items-center gap-1.5 py-1 group cursor-pointer">
-                      <div className={`w-11 h-11 rounded-2xl border flex items-center justify-center transition-all ${tg.active ? activeDark : idlePill}`}>
-                        <IC className="w-4.5 h-4.5" />
-                      </div>
-                      <span className={`text-[11px] font-bold leading-tight text-center ${tg.active ? '' : muted}`}>{tg.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
-            <div className={`pt-3.5 border-t space-y-1.5 ${isDark ? 'border-white/[0.08]' : 'border-[#EBE2D8]'}`}>
-              {[
-                { label: '포토샵급 사진 누끼 · 배치', icon: Scissors, onClick: onLaunchCutout },
-                { label: localFolderName ? `PC 폴더: ${localFolderName}` : 'PC 로컬 폴더 연결', icon: FolderOpen, onClick: onConnectPcFolder },
-                { label: 'A4 1:1 실측 PDF 출력', icon: Printer, onClick: onOpenA4Print },
-                { label: '공방 단독 송출 콘솔', icon: Tv, onClick: onLaunchMedia }
-              ].map((item) => {
-                const IC = item.icon;
-                return (
+            {/* 위젯 2 (4칸): 원데이 클래스 PT & 시네마 플레이 */}
+            <div className={`md:col-span-4 rounded-[24px] p-5 flex flex-col justify-between gap-4 ${glassCard}`}>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[13.5px] font-bold inline-flex items-center gap-1.5">
+                    <Presentation className={`w-4 h-4 ${muted}`} /> 원데이 클래스 플레이
+                  </h2>
+                  <PlanLockPill featureKey="class_console" />
+                </div>
+                <p className={`text-[12px] leading-relaxed ${muted}`}>
+                  수업 화면에 도안 슬라이드와 제작 영상을 대형 화면으로 띄워 수강생과 함께 진행하세요.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    key={item.label}
                     type="button"
-                    onClick={item.onClick}
-                    className={`w-full h-10 px-3 rounded-xl flex items-center justify-between text-[12px] font-bold transition-colors cursor-pointer ${isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-[#F3ECE4]'}`}
+                    onClick={() => setClassPlayStyle('pt')}
+                    className={`h-10 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      classPlayStyle === 'pt' ? primaryBtn : glassItem
+                    }`}
                   >
-                    <span className="inline-flex items-center gap-2.5 truncate">
-                      <IC className="w-4 h-4 text-[#C47B6A] shrink-0" />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    <ChevronRight className={`w-4 h-4 shrink-0 ${muted}`} />
+                    <Presentation className="w-3.5 h-3.5" /> PT 발표
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => setClassPlayStyle('video')}
+                    className={`h-10 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                      classPlayStyle === 'video' ? primaryBtn : glassItem
+                    }`}
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" /> 시네마
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => (classPlayStyle === 'video' ? onLaunchPresentVideo?.() : onLaunchPresentPT?.())}
+                  className={`w-full h-10 rounded-xl text-[12.5px] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${primaryBtn}`}
+                >
+                  <span>{classPlayStyle === 'video' ? '영상 시네마 바로 띄우기' : 'PT 슬라이드 바로 띄우기'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLaunchSocial?.()}
+                  className={`w-full h-10 rounded-xl text-[12px] font-semibold inline-flex items-center justify-between px-3.5 cursor-pointer transition-colors ${glassItem}`}
+                >
+                  <span className="inline-flex items-center gap-2"><LayoutTemplate className="w-3.5 h-3.5 opacity-70" /> 인스타 · 릴스 홍보물 만들기</span>
+                  <ChevronRight className="w-4 h-4 opacity-50" />
+                </button>
+              </div>
             </div>
-          </div>
-        </section>
+
+            {/* 위젯 3 (3칸): 간편 작업 세팅 */}
+            <div className={`md:col-span-3 rounded-[24px] p-5 flex flex-col justify-between gap-4 ${glassCard}`}>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[13.5px] font-bold">작업 환경 세팅</h2>
+                  <span className={`text-[9.5px] font-mono ${muted}`}>QUICK</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {quickToggles.map((tg) => {
+                    const IC = tg.icon;
+                    return (
+                      <button key={tg.id} type="button" onClick={tg.onClick} className="flex flex-col items-center gap-1.5 py-0.5 group cursor-pointer">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all ${
+                            tg.active ? primaryBtn : glassItem
+                          }`}
+                        >
+                          <IC className="w-4 h-4" />
+                        </div>
+                        <span className={`text-[10.5px] font-medium leading-tight text-center ${tg.active ? '' : muted}`}>{tg.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handlePrimaryGo}
+                className={`w-full h-10 rounded-xl text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${glassItem}`}
+              >
+                <span>선택한 공방 바로 열기</span>
+                <ArrowRight className="w-3.5 h-3.5 opacity-70" />
+              </button>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

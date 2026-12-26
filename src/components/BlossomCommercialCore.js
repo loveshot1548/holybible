@@ -10,6 +10,8 @@ export const FEATURE_TIER_MAP = {
   basic_draw: 'free',
   preview_png: 'free',
   basic_calc: 'free',
+  home_launchpad: 'pro_monthly',
+  pro_studios: 'pro_monthly',
   clean_export: 'pro_monthly',
   dxf_svg_export: 'pro_monthly',
   acrylic_vector: 'pro_monthly',
@@ -17,9 +19,10 @@ export const FEATURE_TIER_MAP = {
   auto_trace: 'pro_monthly',
   reg_marks: 'pro_monthly',
   business_quote: 'pro_monthly',
-  blog_studio: 'pro_monthly',
-  social_hd: 'pro_monthly',
   custom_watermark: 'pro_monthly',
+  blog_studio: 'master_lifetime',
+  social_hd: 'master_lifetime',
+  crm_sns: 'master_lifetime',
   auto_nest_300: 'master_lifetime',
   batch_30_kit: 'master_lifetime',
   obj_3d_export: 'master_lifetime',
@@ -31,45 +34,46 @@ const TIER_RANK = { free: 0, pro_monthly: 1, master_lifetime: 2 };
 export const COMMERCIAL_PLANS = [
   {
     id: 'free',
-    name: 'Free 기본',
-    badge: 'FREE',
+    name: 'Basic 프리',
+    badge: 'BASIC',
     priceLabel: '무료',
     watermarkRemoved: false,
     acrylicVectorExport: false,
     customBrandWatermark: false,
     features: [
-      '심플/전문가 5대 공방 2D 설계 · 스마트펜',
-      'PNG 시안 미리보기 (체험판 워터마크 포함)',
-      '기본 치수·납선·배합비 자동 계산'
+      '기본 2D 드로잉 (심플 도안) 전용',
+      '기본 도형·자유 브러시·PNG 저장',
+      '홈 런치패드·전문가 스튜디오·경영·SNS 미포함'
     ]
   },
   {
     id: 'pro_monthly',
-    name: 'Pro 공방 플랜',
+    name: 'Pro 프로페셔널',
     badge: 'PRO',
     priceLabel: '월 19,900원',
     watermarkRemoved: true,
     acrylicVectorExport: true,
     customBrandWatermark: true,
     features: [
-      '워터마크 완전 제거 + @계정 고객시안 워터마크',
-      '실루엣 1:1 DXF/SVG · 3점 인쇄후커팅 마크 · 아크릴 레이어 분리',
-      '패스파인더(합치기/빼기/교차/오프셋) · 자동 도안인식',
-      '공방 경영 OS 출강견적 PDF · 네이버 블로그 SEO · 인스타 1080px PNG'
+      '홈 런치패드 메인 시작 + 5대 전문가 스튜디오 전체 개방',
+      '실루엣 1:1 DXF/SVG · 아크릴 레이어 분리 · A4 1:1 PDF',
+      '패스파인더(합치기/빼기/오프셋) · 스케치/PDF 자동 벡터인식',
+      '공방 원가·마진 계산기 · 출강 A4 견적서'
     ]
   },
   {
     id: 'master_lifetime',
-    name: 'Atelier 마스터',
+    name: 'Master 최고가 프로페셔널',
     badge: 'MASTER',
     priceLabel: '연 179,000원',
     watermarkRemoved: true,
     acrylicVectorExport: true,
     customBrandWatermark: true,
     features: [
-      'Pro 전체 기능 포함',
-      '300×300 실루엣 자동 네스팅 매트 · 단체 30명 일괄 커팅/케어카드',
-      '3D 프린터용 OBJ 몰드 출력 · 원데이 PT & 영상 송출 콘솔'
+      'Pro 전체 기능 + 모든 프리미엄 모듈 100% 개방',
+      '실물 3D/광학 프리뷰 · 고객 CRM · 인스타/릴스 1080px 홍보물',
+      '네이버 블로그 SEO 자동발행 · 원데이 PT/시네마 · 영상 송출 콘솔',
+      '300×300 자동 네스팅 · 3D 프린터 OBJ · 단체 30명 일괄 생성'
     ]
   }
 ];
@@ -86,8 +90,8 @@ export function CommercialProvider({ children }) {
       useBrandProofWatermark: false,
       activatedAt: null,
       licenseKey: 'BLOSSOM-MASTER-V34',
-      ...(saved && typeof saved === 'object' ? saved : {}),
-      planId: 'master_lifetime'
+      planId: 'master_lifetime',
+      ...(saved && typeof saved === 'object' ? saved : {})
     };
   });
   const [billingModalOpen, setBillingModalOpen] = useState(false);
@@ -102,7 +106,13 @@ export function CommercialProvider({ children }) {
     return (TIER_RANK[planId] || 0) >= (TIER_RANK[reqTier] || 0);
   };
 
-  const requireFeature = () => true;
+  const requireFeature = (featureKey, featureLabel = '프리미엄 기능') => {
+    if (hasFeature(featureKey)) return true;
+    const requiredPlan = FEATURE_TIER_MAP[featureKey] || 'pro_monthly';
+    setLockedPrompt({ featureKey, featureLabel, requiredPlan });
+    setBillingModalOpen(true);
+    return false;
+  };
 
   const updateLicense = (patch) => {
     setLicense((prev) => {
@@ -178,8 +188,17 @@ export function useCommercial() {
   return ctx;
 }
 
-export function PlanLockPill() {
-  return null;
+export function PlanLockPill({ featureKey }) {
+  const { hasFeature } = useCommercial();
+  if (!featureKey || hasFeature(featureKey)) return null;
+  const req = FEATURE_TIER_MAP[featureKey] || 'pro_monthly';
+  return (
+    <span className={`ml-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-black leading-none shrink-0 ${
+      req === 'master_lifetime' ? 'bg-violet-600/20 text-violet-600 dark:text-violet-300' : 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+    }`}>
+      {req === 'master_lifetime' ? 'MASTER' : 'PRO'}
+    </span>
+  );
 }
 
 export function CommercialPlanBadge({ isDark = false }) {
@@ -203,7 +222,7 @@ export function CommercialPlanBadge({ isDark = false }) {
       }`}
     >
       <Crown className={`w-3.5 h-3.5 shrink-0 ${isMaster ? 'text-violet-500' : 'text-amber-500'}`} />
-      <span>{planId === 'master_lifetime' ? 'MASTER' : planId === 'pro_monthly' ? 'PRO' : 'FREE'}</span>
+      <span>{planId === 'master_lifetime' ? 'MASTER' : planId === 'pro_monthly' ? 'PRO' : 'BASIC'}</span>
     </button>
   );
 }

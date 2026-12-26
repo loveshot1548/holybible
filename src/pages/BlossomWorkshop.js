@@ -134,7 +134,7 @@ import BlossomBusinessOS, { getBusinessOsSnapshot } from '../components/BlossomB
 import BlossomPhotoCutout from '../components/BlossomPhotoCutout';
 import BlossomNaverBlogStudio from '../components/BlossomNaverBlogStudio';
 import { StudioErrorBoundary, dispatchFullCanvasEvent } from '../components/BlossomStudioShell';
-import { CommercialProvider, PlanLockPill, useCommercial } from '../components/BlossomCommercialCore';
+import { CommercialPlanBadge, CommercialProvider, PlanLockPill, useCommercial } from '../components/BlossomCommercialCore';
 import BlossomSimpleStudio from '../components/BlossomSimpleStudio';
 import BlossomTopperStudioPro from '../components/BlossomTopperStudioPro';
 import BlossomGlassArtStudioPro from '../components/BlossomGlassArtStudioPro';
@@ -366,7 +366,21 @@ function BlossomWorkshopInner({
   }, [layoutClass]);
 
   // 3. 5대 워크스페이스: 첫 화면은 스포티 런치패드('home')!
-  const [workspaceMode, setWorkspaceMode] = useState('simple');
+  const [workspaceMode, setWorkspaceMode] = useState(() => (commercial.isPro ? 'home' : 'simple'));
+
+  // 플랜 변경 시 첫 화면 자동 정렬 (Basic 프리 -> 심플 드로잉만 / Pro·Master -> 홈 런치패드)
+  const prevPlanRef = useRef(commercial.planId);
+  useEffect(() => {
+    if (prevPlanRef.current !== commercial.planId) {
+      prevPlanRef.current = commercial.planId;
+      if (!commercial.isPro) {
+        setWorkspaceMode('simple');
+        setProMoreMenuOpen(false);
+      } else if (workspaceMode === 'simple') {
+        setWorkspaceMode('home');
+      }
+    }
+  }, [commercial.planId, commercial.isPro, workspaceMode]);
   const [fullCanvasMode, setFullCanvasMode] = useState(false);
   const [masterHoverOpen, setMasterHoverOpen] = useState(false);
   const masterHoverTimerRef = useRef(null);
@@ -1410,7 +1424,7 @@ function BlossomWorkshopInner({
   ];
   const proUtilityNavItems = [
     { id: 'studio', label: '자유 벡터 도안', icon: PenTool, featureKey: 'basic_draw' },
-    { id: 'home', label: '홈 런치패드', icon: Home, featureKey: 'basic_draw' },
+    { id: 'home', label: '홈 런치패드', icon: Home, featureKey: 'home_launchpad' },
     { id: 'business', label: '공방 경영 OS · 원가/견적', icon: BarChart3, featureKey: 'business_quote' },
     { id: 'blog', label: '네이버 블로그 SEO', icon: BookOpen, featureKey: 'blog_studio' },
     { id: 'social', label: '인스타 홍보물 PNG', icon: LayoutTemplate, featureKey: 'social_hd' },
@@ -1419,6 +1433,11 @@ function BlossomWorkshopInner({
   ];
   const isSimpleMode = workspaceMode === 'simple';
   const selectProWorkspace = (id) => {
+    if (!commercial.isPro) {
+      commercial.requireFeature('pro_studios', '홈 런치패드 및 전문가 스튜디오');
+      setProMoreMenuOpen(false);
+      return;
+    }
     const util = proUtilityNavItems.find((u) => u.id === id);
     if (util?.featureKey && util.featureKey !== 'basic_draw') {
       if (!commercial.requireFeature(util.featureKey, util.label)) {
@@ -1544,30 +1563,48 @@ function BlossomWorkshopInner({
               {logoDataUrl ? <img src={logoDataUrl} alt="블라썸토퍼" className="h-[22px] max-w-[110px] object-contain" /> : <BlossomDefaultLogo dark={isDark} size="sm" />}
             </button>
 
-            <div className={`flex items-center p-0.5 rounded-lg flex-nowrap shrink-0 ${isDark ? 'bg-white/[0.07]' : 'bg-[#EFECE6]'}`}>
-              <button
-                type="button"
-                onClick={() => { setWorkspaceMode('simple'); setProMoreMenuOpen(false); }}
-                className={`h-[30px] sm:h-[28px] px-2.5 sm:px-3 rounded-md text-[11.5px] sm:text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  isSimpleMode
-                    ? isDark ? 'bg-[#0F766E] text-white' : 'bg-white text-[#0F766E] shadow-sm'
-                    : ui.muted
-                }`}
-              >
-                심플 도안
-              </button>
-              <button
-                type="button"
-                onClick={() => selectProWorkspace(lastProMode || 'glass_pro')}
-                className={`h-[30px] sm:h-[28px] px-2.5 sm:px-3 rounded-md text-[11.5px] sm:text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  !isSimpleMode
-                    ? isDark ? 'bg-[#C47B6A] text-white' : 'bg-[#1C2120] text-white shadow-sm'
-                    : ui.muted
-                }`}
-              >
-                전문가 모드
-              </button>
-            </div>
+            {commercial.isPro ? (
+              <div className={`flex items-center p-0.5 rounded-lg flex-nowrap shrink-0 ${isDark ? 'bg-white/[0.07]' : 'bg-[#EFECE6]'}`}>
+                <button
+                  type="button"
+                  onClick={() => { setWorkspaceMode('home'); setProMoreMenuOpen(false); }}
+                  className={`h-[30px] sm:h-[28px] px-2.5 rounded-md text-[11.5px] sm:text-[12px] font-extrabold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    workspaceMode === 'home'
+                      ? isDark ? 'bg-[#C47B6A] text-white' : 'bg-[#1C2120] text-white shadow-sm'
+                      : ui.muted
+                  }`}
+                >
+                  <Home className="w-3.5 h-3.5 shrink-0" />
+                  <span>홈</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setWorkspaceMode('simple'); setProMoreMenuOpen(false); }}
+                  className={`h-[30px] sm:h-[28px] px-2.5 sm:px-3 rounded-md text-[11.5px] sm:text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    isSimpleMode
+                      ? isDark ? 'bg-[#0F766E] text-white' : 'bg-white text-[#0F766E] shadow-sm'
+                      : ui.muted
+                  }`}
+                >
+                  심플 도안
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectProWorkspace(lastProMode || 'glass_pro')}
+                  className={`h-[30px] sm:h-[28px] px-2.5 sm:px-3 rounded-md text-[11.5px] sm:text-[12px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    !isSimpleMode && workspaceMode !== 'home'
+                      ? isDark ? 'bg-[#C47B6A] text-white' : 'bg-[#1C2120] text-white shadow-sm'
+                      : ui.muted
+                  }`}
+                >
+                  전문가 모드
+                </button>
+              </div>
+            ) : (
+              <span className="h-[28px] px-2.5 rounded-lg bg-[#0F766E]/12 text-[#0F766E] dark:text-emerald-300 text-[11.5px] font-extrabold inline-flex items-center whitespace-nowrap shrink-0">
+                Basic 기본 드로잉
+              </span>
+            )}
           </div>
 
           {!isSimpleMode ? (
@@ -1638,6 +1675,7 @@ function BlossomWorkshopInner({
               <Maximize2 className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{fullCanvasMode ? '풀화면 해제' : '풀캔버스'}</span>
             </button>
+            <CommercialPlanBadge isDark={isDark} />
             <button type="button" onClick={cycleThemePref} title="다크/라이트 테마 전환" className={`w-[28px] h-[28px] rounded-lg border flex items-center justify-center shrink-0 cursor-pointer ${ui.btn}`}>
               {themePref === 'system' ? <Monitor className="w-3.5 h-3.5" /> : isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
             </button>
@@ -1725,7 +1763,7 @@ function BlossomWorkshopInner({
               <BlossomSimpleStudio
                 isDark={isDark}
                 onNotify={notify}
-                onOpenProStudio={(targetProId) => selectProWorkspace(targetProId || 'glass_pro')}
+                onOpenProStudio={commercial.isPro ? ((targetProId) => selectProWorkspace(targetProId || 'glass_pro')) : undefined}
               />
             </StudioErrorBoundary>
           </div>
@@ -1733,20 +1771,6 @@ function BlossomWorkshopInner({
 
         {workspaceMode === 'home' && (
           <>
-            <header className={`shrink-0 h-12 px-3 sm:px-5 border-b flex items-center justify-between gap-2 ${ui.chrome} ${ui.border}`}>
-              <div className="flex items-center gap-2">
-                {typeof setIsSidebarOpen === 'function' && (
-                  <button type="button" onClick={() => setIsSidebarOpen(true)} className={`md:hidden w-8 h-8 rounded-xl border flex items-center justify-center cursor-pointer ${ui.btn}`}><Menu className="w-4 h-4" /></button>
-                )}
-                <button type="button" onClick={() => logoInputRef.current?.click()} className="flex items-center cursor-pointer">
-                  {logoDataUrl ? <img src={logoDataUrl} alt="블라썸토퍼" className="h-6 max-w-[128px] object-contain" /> : <BlossomDefaultLogo dark={isDark} size="sm" />}
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className={`hidden sm:inline-block text-[11px] font-semibold ${ui.muted}`}>{currentUserName}님 전용 스튜디오</span>
-                <button type="button" onClick={() => setWorkspaceMode('studio')} className={`h-8 px-3.5 rounded-full text-[11.5px] font-extrabold cursor-pointer ${ui.btnActive}`}>도안 스튜디오 열기</button>
-              </div>
-            </header>
             <div className="flex-1 min-h-0 overflow-hidden">
               <BlossomLaunchpad
                 activeCategory={activeCategory}
@@ -1763,11 +1787,11 @@ function BlossomWorkshopInner({
                 onLaunchStudio={() => setWorkspaceMode('studio')}
                 onLaunchTrace={() => traceUploadInputRef.current?.click()}
                 onLaunchCutout={() => setCutoutModalOpen(true)}
-                onLaunchBlog={() => setWorkspaceMode('blog')}
-                onLaunchPresentPT={() => { setPresentPlayMode('pt'); setWorkspaceMode('present'); setAnimTriggerKey((k) => k + 1); }}
-                onLaunchPresentVideo={() => { setPresentPlayMode('video'); setWorkspaceMode('present'); setAnimTriggerKey((k) => k + 1); }}
-                onLaunchSocial={() => setWorkspaceMode('social')}
-                onLaunchMedia={() => setWorkspaceMode('media')}
+                onLaunchBlog={() => { if (commercial.requireFeature('blog_studio', '네이버 블로그 SEO 스튜디오')) setWorkspaceMode('blog'); }}
+                onLaunchPresentPT={() => { if (commercial.requireFeature('class_console', '원데이 클래스 PT 발표')) { setPresentPlayMode('pt'); setWorkspaceMode('present'); setAnimTriggerKey((k) => k + 1); } }}
+                onLaunchPresentVideo={() => { if (commercial.requireFeature('class_console', '원데이 영상 시네마')) { setPresentPlayMode('video'); setWorkspaceMode('present'); setAnimTriggerKey((k) => k + 1); } }}
+                onLaunchSocial={() => { if (commercial.requireFeature('social_hd', '인스타·릴스 브랜드 홍보물')) setWorkspaceMode('social'); }}
+                onLaunchMedia={() => { if (commercial.requireFeature('class_console', '공방 단독 송출 콘솔')) setWorkspaceMode('media'); }}
                 onConnectPcFolder={handleConnectLocalFolder}
                 onOpenA4Print={() => setPrintModalOpen(true)}
                 onUploadCustomTexture={() => customTexInputRef.current?.click()}

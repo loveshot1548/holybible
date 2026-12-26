@@ -51,6 +51,9 @@ import {
 } from './BlossomCraftSpecs';
 import { OneEuroStabilizer, rdpSimplify } from './BlossomPrecisionVectorKernel';
 import BlossomColorStudio from './BlossomColorStudio';
+import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
+import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
+import { flipPolygonLocal, rotatePolygonLocal, roundPolygonCorners, simplifyPolygonRdp } from './BlossomVectorSuperEngine';
 import {
   AdaptiveStudioFrame,
   ZoomableCanvasViewport,
@@ -2066,6 +2069,25 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               <button type="button" onClick={handlePrintAllInOneWorkshopPdf} className={`w-full h-9 rounded-xl border text-[11.5px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btn}`}>
                 <Printer className="w-4 h-4 text-[#0F766E]" /> A4 1:1 3P 올인원 키트 PDF 인쇄
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sendStudioToBusinessOS({
+                    craftKey: 'glass_art',
+                    craftLabel: '글라스아트',
+                    title: doc.title,
+                    widthMm: doc.boardW,
+                    heightMm: doc.boardH,
+                    materialCost: bom.estimatedCostKRW,
+                    sellPrice: Math.ceil((bom.estimatedCostKRW * 3.5) / 1000) * 1000,
+                    bomSummary: `납선 ${doc.leadMm}mm (${bom.totalLeadWithLossM}m) · 필름 ${bom.totalFilmCm2}cm² · ${bom.totalCellsAllPanels}셀`
+                  });
+                  notify('경영OS(원가·견적·CRM·인스타/블로그)로 글라스아트 BOM을 전송했습니다!');
+                }}
+                className="w-full h-9 rounded-xl bg-[#1C2120] dark:bg-emerald-600 text-white text-[11.5px] font-black cursor-pointer"
+              >
+                경영OS · 인스타/블로그/견적 연동
+              </button>
             </div>
 
             <div className={`p-2.5 rounded-xl border space-y-1.5 ${ui.sub} ${ui.border}`}>
@@ -2209,6 +2231,64 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               <ShieldCheck className="w-3 h-3" /> 마이터QC
             </button>
           </div>
+
+          <BlossomVectorQuickDock
+            accentColor="#0F766E"
+            isDark={isDark}
+            selectedCount={selectedCellIds.length}
+            onInsertVectorPolys={(polys, label) => {
+              const cx = (doc.boardW || 210) / 2;
+              const cy = (doc.boardH || 297) / 2;
+              const created = polys.map((pts, i) => ({
+                id: uid('vec'),
+                num: 1,
+                name: polys.length > 1 ? `${label} ${i + 1}` : label,
+                filmId: activeFilmId,
+                points: pts.map((p) => ({ x: Number((p.x - 105 + cx).toFixed(2)), y: Number((p.y - 130 + cy).toFixed(2)) })),
+                isMirror: false,
+                locked: false,
+                hidden: false
+              }));
+              commitDoc((prev) => ({ ...prev, cells: [...(prev.cells || []), ...created] }));
+              setSelectedCellIds(created.map((c) => c.id));
+              setCadTool('select');
+              notify(`[${label}] 편집 가능한 벡터 셀 ${created.length}개 삽입 완료`);
+            }}
+            onBooleanOp={handleBooleanOp}
+            onQuickAction={(act) => {
+              if (act === 'duplicate') handleDuplicateSelected();
+              else if (act === 'delete') handleDeleteSelected();
+              else if (act === 'smooth') handleSmoothSelected();
+              else if (act === 'flipH' && selectedCell) {
+                commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (selectedCellIds.includes(c.id) ? { ...c, points: mirrorPoly(c.points, 'x', p.boardW, p.boardH) } : c)) }));
+              } else if (act === 'flipV' && selectedCell) {
+                commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (selectedCellIds.includes(c.id) ? { ...c, points: flipPolygonLocal(c.points, 'v') } : c)) }));
+              } else if (act === 'round' && selectedCellIds.length) {
+                commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (selectedCellIds.includes(c.id) ? { ...c, points: roundPolygonCorners(c.points, 4.5, 4) } : c)) }));
+                notify('유리 셀 모서리 둥글게(필렛) 적용 완료!');
+              } else if (act === 'simplify' && selectedCellIds.length) {
+                commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (selectedCellIds.includes(c.id) ? { ...c, points: simplifyPolygonRdp(c.points, 1.4) } : c)) }));
+                notify('유리 셀 앵커 점 단순화 완료!');
+              } else if (act === 'rotate45' && selectedCellIds.length) {
+                commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (selectedCellIds.includes(c.id) ? { ...c, points: rotatePolygonLocal(c.points, 45) } : c)) }));
+              }
+            }}
+            onPickPaletteColor={(hex) => {
+              const existing = allFilms.find((f) => String(f.color).toLowerCase() === hex.toLowerCase());
+              let targetId = existing?.id;
+              if (!targetId) {
+                const nf = { id: uid('pal'), code: `PAL-${customFilms.length + 1}`, name: `팔레트 ${hex}`, type: 'waterglass', color: hex, color2: '#FFFFFF' };
+                const next = [nf, ...customFilms];
+                setCustomFilms(next);
+                safeStorage.save(GLASS_CUSTOM_FILMS_KEY, next);
+                targetId = nf.id;
+              }
+              setActiveFilmId(targetId);
+              if (selectedCellIds.length > 0) {
+                commitDoc((p) => ({ ...p, cells: p.cells.map((c) => (selectedCellIds.includes(c.id) ? { ...c, filmId: targetId, isMirror: false } : c)) }));
+              }
+            }}
+          />
 
           <div className="flex-1 min-h-0 flex items-center justify-center relative">
             <ZoomableCanvasViewport isDark={isDark} accentColor="#0F766E">
