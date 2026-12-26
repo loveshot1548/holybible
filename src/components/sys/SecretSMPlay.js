@@ -1,0 +1,1006 @@
+// src/components/sys/SecretSMPlay.js
+// Zero-Plaintext F12-Proof SM Command Center (React.lazy 전용 청크)
+// - JS 번들에 민감 평문 0% (모든 단계/페널티 데이터는 private_sync_store AES-256 암호문에서 런타임 복호화)
+// - 보안 동급화: Kill-Switch 구독 · 탭 이탈/잠금 자동 위장 · ESC×2 & 우상단 3연타 스텔스 패닉 · WakeLock · 감사 로그
+// - 역할 반전: 모하나(Dom · target) 전용 명령/계속·멈춤 결정권 · 나(Sub · owner) 무컨트롤 수신 + 빠른 보고 + 인증샷
+
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { supabase } from '../../lib/supabase';
+import { playDeckSoundFx } from './SecretPartnerLiveReceiver';
+import {
+  usePrivateVault,
+  encVault as encryptSecret,
+  decVault as decryptSecret,
+  encBroadcast,
+  setEncLocal,
+  getEncLocal,
+  getVaultSecurityPolicy,
+  subscribeRemoteKillSwitch,
+  appendVaultAuditLog,
+  fetchRewardWallet,
+  awardMissionPoints
+} from '../../lib/privateVault';
+
+export const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
+export const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
+const SM_PROGRESS_KEY = 'gtc_sm_progress_v1';
+const SM_NOTES_KEY = 'gtc_sm_owner_notes_v1';
+
+const SUB_QUICK_REPORTS = [
+  '명령 확인했습니다. 바로 수행합니다.',
+  '자세 잡았습니다. 대기 중입니다.',
+  '수행 완료했습니다. 확인 부탁드립니다.',
+  '잠시만 기다려 주세요, 준비 중입니다.'
+];
+
+export default function SecretSMPlay({
+  smSession = null,
+  onUpdateSmSession = null,
+  liveBusChannelRef = null
+}) {
+  const vault = usePrivateVault();
+  const manifest = vault.manifest;
+  const bkt = manifest?.buckets || {};
+  const isSubUser = Boolean(vault.authorized && vault.role === 'owner' && manifest);
+  const isDomUser = Boolean(vault.authorized && vault.role === 'target' && manifest);
+  const domName = vault.targetName || 'PARTNER';
+  const subName = vault.ownerName || 'OWNER';
+
+  const [contentPack, setContentPack] = useState({ stages: [], penalties: {} });
+  const [packLoading, setPackLoading] = useState(true);
+
+  const [currentStage, setCurrentStage] = useState(1);
+  const [completedMissions, setCompletedMissions] = useState([]);
+  const [ownerNotes, setOwnerNotes] = useState('');
+  const [selectedMission, setSelectedMission] = useState(null);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
+  const [wallet, setWallet] = useState({ points: 0, streak: 0, bestStreak: 0, coupons: [] });
+
+  const [domMinimized, setDomMinimized] = useState(false);
+  const [subMinimized, setSubMinimized] = useState(false);
+  const [panicDisguise, setPanicDisguise] = useState(false);
+  const [customCmdText, setCustomCmdText] = useState('');
+  const [subTimeLeft, setSubTimeLeft] = useState(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [inspectPhotoUrl, setInspectPhotoUrl] = useState('');
+
+  const timerRef = useRef(null);
+  const wakeLockRef = useRef(null);
+  const panicTapsRef = useRef([]);
+  const photoInputRef = useRef(null);
+  const prevCmdTsRef = useRef(0);
+
+  const acquireWakeLock = useCallback(async () => {
+    try {
+      if ('wakeLock' in navigator && !wakeLockRef.current) {
+        wakeLockRef.current = await navigator.wakeLock.request('screen');
+      }
+    } catch (_) {}
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    if (wakeLockRef.current) {
+      wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  // 1) 암호화된 콘텐츠 팩 런타임 복호화 로드 (private_sync_store)
+  useEffect(() => {
+    if (!vault.authorized || !supabase) return undefined;
+    let alive = true;
+    const loadEncryptedPack = async () => {
+      setPackLoading(true);
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_SM_CONTENT_KEY)
+          .maybeSingle();
+        if (!alive) return;
+        if (data?.payload) {
+          const parsed = JSON.parse(decryptSecret(data.payload));
+          if (parsed && Array.isArray(parsed.stages)) {
+            setContentPack({
+              stages: parsed.stages,
+              penalties: parsed.penalties && typeof parsed.penalties === 'object' ? parsed.penalties : {}
+            });
+          }
+        }
+      } catch (_) {} finally {
+        if (alive) setPackLoading(false);
+      }
+    };
+    loadEncryptedPack();
+    return () => { alive = false; };
+  }, [vault.authorized]);
+
+  // 2) 로컬 암호화 진행도/메모 & 지갑 로드
+  useEffect(() => {
+    const saved = getEncLocal(SM_PROGRESS_KEY, null, true);
+    if (saved) {
+      setCurrentStage(saved.stage || 1);
+      setCompletedMissions(saved.completed || []);
+    }
+    const notes = getEncLocal(SM_NOTES_KEY, '');
+    if (notes) setOwnerNotes(notes);
+    fetchRewardWallet().then((w) => {
+      if (w) setWallet(w);
+    });
+    acquireWakeLock();
+    return () => releaseWakeLock();
+  }, [acquireWakeLock, releaseWakeLock]);
+
+  // 3) 보안 동급화: Kill-Switch + 탭 이탈 자동 위장 + ESC×2 Boss Key
+  useEffect(() => {
+    if (!vault.authorized) return undefined;
+    const triggerDisguise = () => {
+      setPanicDisguise(true);
+      releaseWakeLock();
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') {
+        const policy = getVaultSecurityPolicy();
+        if (policy.autoDisguiseChatOnHide || policy.autoLockOnHide) triggerDisguise();
+      }
+    };
+    let lastEsc = 0;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        const now = Date.now();
+        if (now - lastEsc < 480) triggerDisguise();
+        lastEsc = now;
+      }
+    };
+    const unsubKill = subscribeRemoteKillSwitch(triggerDisguise);
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('vault:visibility-hidden', triggerDisguise);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      unsubKill();
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('vault:visibility-hidden', triggerDisguise);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [vault.authorized, releaseWakeLock]);
+
+  // 4) 원격 세션 상태 동기화 + 새 명령 도착 시 사운드/진동 알림
+  useEffect(() => {
+    if (!smSession) return;
+    if (typeof smSession.stage === 'number' && smSession.stage >= 1) {
+      setCurrentStage(smSession.stage);
+    }
+    if (Array.isArray(smSession.completedMissions)) {
+      setCompletedMissions(smSession.completedMissions);
+    }
+    const cmdTs = smSession.activeCommand?.dispatchedAt || 0;
+    if (isSubUser && cmdTs && cmdTs !== prevCmdTsRef.current) {
+      prevCmdTsRef.current = cmdTs;
+      setPanicDisguise(false);
+      setSubMinimized(false);
+      playDeckSoundFx(smSession.activeCommand?.isPenalty ? 'alert' : 'chime', 0.24);
+      if (navigator.vibrate) try { navigator.vibrate([100, 60, 180]); } catch (_) {}
+    }
+  }, [smSession, isSubUser]);
+
+  // 5) 섭(나) 전용 타이머 (읽기 전용 · 컨트롤 불가)
+  const activeCmdId = smSession?.activeCommand?.dispatchedAt || 0;
+  const activeCmdLimit = smSession?.activeCommand?.timeLimit || 0;
+  useEffect(() => {
+    if (timerRef.current) clearInterval(timerRef.current);
+    if (!isSubUser || !activeCmdId || !activeCmdLimit) {
+      setSubTimeLeft(null);
+      return undefined;
+    }
+    const elapsed = Math.floor((Date.now() - activeCmdId) / 1000);
+    const initialRemain = Math.max(0, activeCmdLimit - elapsed);
+    setSubTimeLeft(initialRemain);
+    if (initialRemain <= 0) return undefined;
+    timerRef.current = setInterval(() => {
+      setSubTimeLeft((prev) => {
+        if (prev === null || prev <= 1) {
+          if (timerRef.current) clearInterval(timerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+    };
+  }, [isSubUser, activeCmdId, activeCmdLimit]);
+
+  const pushSessionPatch = useCallback(async (patch) => {
+    const next = {
+      ...(smSession || {}),
+      ...patch,
+      updatedAt: Date.now()
+    };
+    if (typeof onUpdateSmSession === 'function') {
+      await onUpdateSmSession(next);
+      return true;
+    }
+    if (!supabase) return false;
+    try {
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_SM_SESSION_KEY,
+        payload: encryptSecret(JSON.stringify(next))
+      }], { onConflict: 'key' });
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_sm_live',
+          payload: encBroadcast(next)
+        }).catch(() => {});
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }, [smSession, onUpdateSmSession, liveBusChannelRef]);
+
+  const saveProgress = useCallback((stage, completed) => {
+    setEncLocal(SM_PROGRESS_KEY, { stage, completed }, true);
+  }, []);
+
+  const handleCornerStealthTap = () => {
+    const now = Date.now();
+    panicTapsRef.current = [...panicTapsRef.current.filter((t) => now - t < 750), now];
+    if (panicTapsRef.current.length >= 3) {
+      panicTapsRef.current = [];
+      setPanicDisguise(true);
+    }
+  };
+
+  if (!smSession || !smSession.isActive) return null;
+
+  if (panicDisguise) {
+    return createPortal(
+      <div className="fixed inset-0 z-[99999] flex items-center justify-center p-4 bg-black/90 backdrop-blur-2xl select-none font-sans text-xs">
+        <div className="w-full max-w-[380px] rounded-3xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-6 text-zinc-800 dark:text-zinc-200 shadow-2xl flex flex-col gap-4">
+          <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
+            <span className="font-bold text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-1.5">
+              <span>📖</span> 오늘의 말씀 묵상 일지
+            </span>
+            <button
+              type="button"
+              onClick={() => setPanicDisguise(false)}
+              className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-500 font-mono text-[10px] cursor-pointer"
+            >
+              복귀
+            </button>
+          </div>
+          <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/30 rounded-2xl border border-emerald-100 dark:border-emerald-900/40 space-y-1">
+            <span className="font-bold text-[11px] text-emerald-800 dark:text-emerald-300 block">시편 23편 1-2절</span>
+            <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+              &ldquo;여호와는 나의 목자시니 내게 부족함이 없으리로다 그가 나를 푸른 풀밭에 누이시며 쉴 만한 물 가로 인도하시는도다&rdquo;
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPanicDisguise(false);
+              if (isSubUser) setSubMinimized(true);
+              if (isDomUser) setDomMinimized(true);
+            }}
+            className="w-full py-2.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded-xl font-bold text-xs cursor-pointer"
+          >
+            묵상 닫기
+          </button>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
+  const phase = smSession.phase || 'dispatched';
+  const stagesList = contentPack.stages || [];
+  const penaltiesMap = contentPack.penalties || {};
+  const maxStageNum = Math.max(1, stagesList.length || 12);
+
+  // =========================================================================
+  // 1. 나 (Sub · vault.role === 'owner') 전용 수신 뷰 (컨트롤 불가)
+  // =========================================================================
+  if (isSubUser) {
+    if (phase === 'dispatched') return null;
+
+    if (phase === 'awaiting_accept') {
+      return createPortal(
+        <div className="fixed inset-0 z-[99992] bg-black/92 backdrop-blur-2xl flex items-center justify-center p-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] select-none">
+          <div className="w-full max-w-sm rounded-3xl bg-gradient-to-b from-rose-950/90 via-[#120408] to-black border-2 border-rose-500 p-6 text-center space-y-5 shadow-[0_0_60px_rgba(244,63,94,0.65)]">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-300 text-[10.5px] font-mono font-black tracking-widest uppercase">
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+              PLAY START REQUEST
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-[20px] font-black text-white leading-snug break-keep">
+                {domName} 주인님이<br />세션을 시작했습니다
+              </h2>
+              <p className="text-[12.5px] text-rose-200/85 leading-relaxed break-keep">
+                받아주는 순간부터 오늘 멈출지 계속할지의 모든 결정권과 명령권은 {domName} 주인님에게 넘어가며, 당신은 컨트롤할 수 없습니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                if (navigator.vibrate) try { navigator.vibrate([80, 60, 180]); } catch (_) {}
+                await pushSessionPatch({
+                  phase: 'active',
+                  acceptedAt: Date.now(),
+                  domDecision: 'continue'
+                });
+              }}
+              className="w-full min-h-[50px] py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 via-red-600 to-rose-700 hover:brightness-110 text-white font-black text-[15px] shadow-[0_0_25px_rgba(244,63,94,0.6)] active:scale-95 transition-all cursor-pointer"
+            >
+              🙇‍♂️ 받아주기 (수락)
+            </button>
+          </div>
+        </div>,
+        document.body
+      );
+    }
+
+    if (phase === 'stopped_by_dom') {
+      return createPortal(
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[99988] w-[92vw] max-w-sm px-4 py-3 rounded-2xl bg-slate-950/95 border border-amber-500/50 text-center shadow-2xl backdrop-blur-xl select-none">
+          <div className="text-[11px] font-mono text-amber-400 font-black uppercase">STOPPED BY OWNER</div>
+          <div className="text-[13px] font-bold text-white mt-0.5 break-keep">
+            {domName} 주인님이 오늘 플레이를 멈췄습니다.
+          </div>
+          <div className="text-[10.5px] text-zinc-400 mt-1">
+            주인님이 다시 계속하거나 제어센터에서 회수할 때까지 대기합니다.
+          </div>
+        </div>,
+        document.body
+      );
+    }
+
+    const cmd = smSession.activeCommand || null;
+
+    const handleSubPhotoUpload = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file || !supabase) return;
+      setUploadingPhoto(true);
+      try {
+        const ext = file.name.split('.').pop() || 'jpg';
+        const fname = `sm_auth_${Date.now()}.${ext}`;
+        let bucket = bkt.auth || bkt.chat || 'chat_media';
+        let up = await supabase.storage.from(bucket).upload(fname, file, { upsert: true });
+        if (up.error && bkt.chat && bucket !== bkt.chat) {
+          bucket = bkt.chat;
+          up = await supabase.storage.from(bucket).upload(fname, file, { upsert: true });
+        }
+        if (up.error) throw up.error;
+        const { data: { publicUrl } } = supabase.storage.from(bucket).getPublicUrl(fname);
+        await pushSessionPatch({
+          subAuthPhoto: encryptSecret(publicUrl),
+          subAuthFile: fname,
+          subAuthBucket: bucket,
+          lastSubReply: '📸 인증샷을 암호화 전송했습니다.',
+          lastSubReplyAt: Date.now()
+        });
+        if (navigator.vibrate) try { navigator.vibrate([50, 50]); } catch (_) {}
+      } catch (err) {
+        alert('인증샷 전송 실패: ' + (err?.message || '오류'));
+      } finally {
+        setUploadingPhoto(false);
+      }
+    };
+
+    if (subMinimized) {
+      return createPortal(
+        <button
+          type="button"
+          onClick={() => setSubMinimized(false)}
+          className="fixed bottom-24 left-4 z-[99989] px-4 py-3 rounded-full bg-gradient-to-r from-rose-700 to-red-700 border border-rose-400 text-white text-[12px] font-black shadow-[0_0_25px_rgba(244,63,94,0.75)] flex items-center gap-2 cursor-pointer animate-pulse"
+        >
+          <span>⛓️</span>
+          <span>{cmd ? `명령 수신 중 · ${cmd.title.slice(0, 12)}` : `${domName} 명령 대기 중`}</span>
+        </button>,
+        document.body
+      );
+    }
+
+    return createPortal(
+      <div className="fixed inset-0 z-[99990] bg-black/94 backdrop-blur-2xl flex flex-col overflow-hidden select-none h-[100dvh]">
+        <button type="button" aria-label="stealth" onClick={handleCornerStealthTap} className="fixed top-0 right-0 w-10 h-10 z-[99995] opacity-0" />
+
+        <div className="shrink-0 px-4 pt-[max(14px,env(safe-area-inset-top))] pb-3 border-b border-rose-900/60 bg-black/70 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-[10px] font-mono text-rose-400 font-black tracking-widest uppercase">
+              SUB RECEIVER · LOCKED (NO CONTROL)
+            </div>
+            <div className="text-[15px] font-black text-white truncate mt-0.5">
+              {domName} 주인님 명령 수신 중 · {currentStage}/{maxStageNum}단계
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPanicDisguise(true)}
+              className="h-9 px-2.5 rounded-xl bg-emerald-950/70 border border-emerald-600/50 text-emerald-300 text-[10.5px] font-bold cursor-pointer"
+            >
+              묵상
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubMinimized(true)}
+              className="h-9 px-3 rounded-xl bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer"
+            >
+              접기
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 py-5 pb-[max(28px,env(safe-area-inset-bottom))] max-w-lg mx-auto w-full space-y-4">
+          <div className="p-3.5 rounded-2xl bg-rose-950/35 border border-rose-500/40 flex items-center justify-between">
+            <div>
+              <div className="text-[10.5px] text-rose-300 font-bold">현재 상태</div>
+              <div className="text-[13px] font-black text-white mt-0.5">
+                {domName} 주인님 전권 통제 중 (계속 진행)
+              </div>
+            </div>
+            <div className="text-right font-mono">
+              <div className="text-[10px] text-amber-300">보유 포인트</div>
+              <div className="text-[16px] font-black text-white">💎 {wallet.points}P</div>
+            </div>
+          </div>
+
+          {cmd ? (
+            <div className={`p-5 rounded-3xl border-2 space-y-4 shadow-2xl ${
+              cmd.isPenalty
+                ? 'bg-gradient-to-b from-amber-950/75 via-[#180A04] to-black border-amber-500'
+                : 'bg-gradient-to-b from-rose-950/75 via-[#140408] to-black border-rose-500'
+            }`}>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-mono font-black ${
+                  cmd.isPenalty ? 'bg-amber-500/25 text-amber-300 border border-amber-400/50' : 'bg-rose-500/25 text-rose-300 border border-rose-400/50'
+                }`}>
+                  {cmd.isPenalty ? '⚠️ 페널티 명령' : '🔞 주인님 실시간 명령'}
+                </span>
+                {subTimeLeft !== null && (
+                  <span className={`px-2.5 py-1 rounded-lg font-mono font-black text-[12px] ${
+                    subTimeLeft <= 15 ? 'bg-red-600 text-white animate-pulse' : 'bg-black/70 text-amber-300 border border-white/10'
+                  }`}>
+                    ⏳ {Math.floor(subTimeLeft / 60)}:{String(subTimeLeft % 60).padStart(2, '0')}
+                  </span>
+                )}
+              </div>
+
+              <h2 className="text-[19px] font-black text-white leading-snug break-keep">
+                {cmd.title}
+              </h2>
+
+              <div className="p-4 rounded-2xl bg-black/65 border border-white/10 text-[14px] text-rose-100 leading-relaxed whitespace-pre-wrap break-keep font-bold">
+                {cmd.body}
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 pt-1">
+                <span>{cmd.requiresPhoto ? '📸 인증샷 제출 필수' : '🎙️ 음성/직접 수행'}</span>
+                <span className="text-amber-300 font-bold">{cmd.points >= 0 ? `+${cmd.points}P` : `${cmd.points}P`}</span>
+              </div>
+
+              {cmd.requiresPhoto && (
+                <>
+                  <input ref={photoInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSubPhotoUpload} />
+                  <button
+                    type="button"
+                    disabled={uploadingPhoto}
+                    onClick={() => photoInputRef.current?.click()}
+                    className="w-full min-h-[46px] py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[13px] cursor-pointer disabled:opacity-50"
+                  >
+                    {uploadingPhoto ? '암호화 전송 중...' : '📸 인증샷 촬영 · 암호화 보고'}
+                  </button>
+                </>
+              )}
+            </div>
+          ) : (
+            <div className="p-8 rounded-3xl bg-black/50 border border-white/10 text-center space-y-2">
+              <div className="text-3xl animate-pulse">⛓️</div>
+              <div className="text-[15px] font-black text-white">명령 대기 중</div>
+              <p className="text-[12px] text-zinc-400 leading-relaxed break-keep">
+                {domName} 주인님이 커맨드 창에서 명령을 고르고 있습니다.<br />
+                명령이 발사되면 이 화면에 즉시 표시됩니다.
+              </p>
+            </div>
+          )}
+
+          <div className="p-3.5 rounded-2xl bg-black/50 border border-white/10 space-y-2">
+            <div className="text-[10.5px] font-mono text-zinc-400 font-bold">{domName} 주인님께 상태 보고</div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {SUB_QUICK_REPORTS.map((txt) => (
+                <button
+                  key={txt}
+                  type="button"
+                  onClick={() => pushSessionPatch({ lastSubReply: txt, lastSubReplyAt: Date.now() })}
+                  className="py-2 px-2.5 rounded-xl bg-white/5 hover:bg-rose-600/30 border border-white/10 text-[11px] font-bold text-zinc-200 text-left break-keep cursor-pointer"
+                >
+                  {txt}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-center text-[11px] text-zinc-500 pt-1 break-keep">
+            * 수락 후에는 단계·페널티·계속/멈춤을 직접 제어할 수 없습니다. (ESC×2 즉시 위장)
+          </p>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
+  // =========================================================================
+  // 2. 모하나 (Dom · vault.role === 'target') 전용 명령 커맨드 창
+  // =========================================================================
+  if (!isDomUser) return null;
+
+  const handleDispatchCommand = async (missionData, isPenalty = false) => {
+    setDispatching(true);
+    try {
+      const ok = await pushSessionPatch({
+        phase: 'active',
+        domDecision: 'continue',
+        subAuthPhoto: null,
+        activeCommand: {
+          id: missionData.id || `cmd_${Date.now()}`,
+          title: missionData.title,
+          body: missionData.body,
+          points: Number(missionData.points) || 0,
+          requiresPhoto: Boolean(missionData.requiresPhoto),
+          timeLimit: Number(missionData.timeLimit) || 0,
+          isPenalty: Boolean(isPenalty),
+          dispatchedAt: Date.now()
+        }
+      });
+      if (ok) {
+        if (isPenalty && missionData.points) {
+          const nextWallet = await awardMissionPoints(missionData.points, { won: false });
+          if (nextWallet) setWallet(nextWallet);
+        }
+        appendVaultAuditLog({
+          type: isPenalty ? 'sm_penalty_dispatch' : 'sm_mission_dispatch',
+          severity: isPenalty ? 'warn' : 'info',
+          detail: `${domName} 명령 발사: ${missionData.title}`
+        }).catch(() => {});
+        if (navigator.vibrate) try { navigator.vibrate([60, 50, 120]); } catch (_) {}
+      }
+    } finally {
+      setDispatching(false);
+    }
+  };
+
+  const handleShredSubPhoto = async () => {
+    if (supabase && smSession?.subAuthFile && smSession?.subAuthBucket) {
+      supabase.storage.from(smSession.subAuthBucket).remove([smSession.subAuthFile]).catch(() => {});
+    }
+    await pushSessionPatch({ subAuthPhoto: null, subAuthFile: null, subAuthBucket: null });
+    setInspectPhotoUrl('');
+  };
+
+  const handleCompleteMission = async (mission) => {
+    if (completedMissions.includes(mission.id)) return;
+    const next = [...completedMissions, mission.id];
+    setCompletedMissions(next);
+    saveProgress(currentStage, next);
+    await pushSessionPatch({ completedMissions: next, stage: currentStage });
+    const nextWallet = await awardMissionPoints(mission.points, { won: true });
+    if (nextWallet) setWallet(nextWallet);
+    setSelectedMission(null);
+    setShowConfirm(false);
+  };
+
+  const handleUnlockNextStage = async () => {
+    const nextStage = Math.min(maxStageNum, currentStage + 1);
+    setCurrentStage(nextStage);
+    saveProgress(nextStage, completedMissions);
+    await pushSessionPatch({ stage: nextStage, completedMissions });
+  };
+
+  const handleSaveNotes = () => {
+    setEncLocal(SM_NOTES_KEY, ownerNotes);
+  };
+
+  const handleAdjustPoints = async (delta) => {
+    const nextWallet = await awardMissionPoints(delta, { won: delta > 0 });
+    if (nextWallet) setWallet(nextWallet);
+  };
+
+  if (phase === 'dispatched') {
+    return createPortal(
+      <div className="fixed inset-0 z-[99992] bg-black/94 backdrop-blur-2xl flex items-center justify-center p-4 pt-[max(16px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] select-none">
+        <div className="w-full max-w-sm rounded-3xl bg-gradient-to-b from-rose-950/90 via-[#120408] to-black border-2 border-rose-500 p-6 text-center space-y-5 shadow-[0_0_60px_rgba(244,63,94,0.6)]">
+          <div className="text-[10.5px] font-mono text-rose-400 font-black tracking-widest uppercase">
+            OWNER COMMAND INVITATION
+          </div>
+          <h1 className="text-[21px] font-black text-white leading-snug break-keep">
+            {domName} 주인님,<br />세션이 열렸습니다
+          </h1>
+          <p className="text-[12.5px] text-rose-200/85 leading-relaxed break-keep">
+            아래 [플레이 스타트]를 누르면 {subName}에게 수락 요청이 전송됩니다. {subName}이 받아주면 커맨드 창으로 직접 명령을 내릴 수 있습니다.
+          </p>
+          <button
+            type="button"
+            onClick={async () => {
+              if (navigator.vibrate) try { navigator.vibrate([80, 60, 150]); } catch (_) {}
+              await pushSessionPatch({ phase: 'awaiting_accept', startedByDomAt: Date.now() });
+            }}
+            className="w-full min-h-[52px] py-3.5 rounded-2xl bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 hover:brightness-110 text-white font-black text-[15px] shadow-[0_0_25px_rgba(244,63,94,0.6)] active:scale-95 transition-all cursor-pointer"
+          >
+            🔥 플레이 스타트
+          </button>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
+  if (phase === 'awaiting_accept') {
+    return createPortal(
+      <div className="fixed inset-0 z-[99992] bg-black/94 backdrop-blur-2xl flex items-center justify-center p-4 select-none">
+        <div className="w-full max-w-sm rounded-3xl bg-zinc-950 border border-rose-500/60 p-6 text-center space-y-4">
+          <div className="w-10 h-10 mx-auto rounded-full border-2 border-rose-500 border-t-transparent animate-spin" />
+          <h2 className="text-[17px] font-black text-white">{subName}의 수락을 기다리는 중...</h2>
+          <p className="text-[12px] text-zinc-400 break-keep">
+            {subName}이 받아주면 즉시 주인님 전용 커맨드 창과 계속/멈춤 결정 버튼이 열립니다.
+          </p>
+        </div>
+      </div>,
+      document.body
+    );
+  }
+
+  if (domMinimized) {
+    return createPortal(
+      <button
+        type="button"
+        onClick={() => setDomMinimized(false)}
+        className="fixed bottom-24 right-4 z-[99989] px-4 py-3 rounded-full bg-gradient-to-r from-rose-600 to-red-700 border border-rose-400 text-white text-[12px] font-black shadow-[0_0_25px_rgba(244,63,94,0.75)] flex items-center gap-2 cursor-pointer"
+      >
+        <span>👑</span>
+        <span>커맨드 창 열기 ({currentStage}/{maxStageNum})</span>
+      </button>,
+      document.body
+    );
+  }
+
+  const stageData = stagesList.find((s) => s.id === currentStage) || stagesList[0] || null;
+  const stageCompletedCount = stageData ? (stageData.missions || []).filter((m) => completedMissions.includes(m.id)).length : 0;
+  const canUnlockNext = Boolean(stageData && stageCompletedCount >= (stageData.missions || []).length && currentStage < maxStageNum);
+  const isStoppedToday = phase === 'stopped_by_dom';
+  const decryptedSubPhoto = smSession?.subAuthPhoto ? decryptSecret(smSession.subAuthPhoto) : '';
+
+  return createPortal(
+    <div className="fixed inset-0 z-[99990] bg-black/95 backdrop-blur-xl flex flex-col overflow-hidden select-none h-[100dvh]">
+      <button type="button" aria-label="stealth" onClick={handleCornerStealthTap} className="fixed top-0 right-0 w-10 h-10 z-[99995] opacity-0" />
+
+      <div className="shrink-0 px-4 pt-[max(12px,env(safe-area-inset-top))] pb-3 border-b border-rose-900/60 bg-black/85 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 max-w-2xl mx-auto w-full">
+          <div className="min-w-0">
+            <div className="text-[10px] font-mono text-rose-500 font-black tracking-widest uppercase">
+              {domName} OWNER COMMAND · E2EE
+            </div>
+            <h1 className="text-[17px] sm:text-[19px] font-black text-white truncate mt-0.5">
+              {subName} 명령 커맨드 창 ({currentStage}/{maxStageNum})
+            </h1>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPanicDisguise(true)}
+              className="h-9 px-2.5 rounded-xl bg-emerald-950/70 border border-emerald-600/50 text-emerald-300 text-[10.5px] font-bold cursor-pointer"
+            >
+              묵상
+            </button>
+            <button
+              type="button"
+              onClick={() => setDomMinimized(true)}
+              className="h-9 px-3 rounded-xl bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer"
+            >
+              접기
+            </button>
+          </div>
+        </div>
+
+        <div className="max-w-2xl mx-auto w-full grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => pushSessionPatch({ phase: 'active', domDecision: 'continue' })}
+            className={`min-h-[42px] py-2 px-3 rounded-xl font-black text-[12px] border transition-all cursor-pointer ${
+              !isStoppedToday
+                ? 'bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+                : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
+            }`}
+          >
+            🔥 계속 진행하기
+          </button>
+          <button
+            type="button"
+            onClick={() => pushSessionPatch({ phase: 'stopped_by_dom', domDecision: 'stop', activeCommand: null })}
+            className={`min-h-[42px] py-2 px-3 rounded-xl font-black text-[12px] border transition-all cursor-pointer ${
+              isStoppedToday
+                ? 'bg-amber-600 border-amber-400 text-white shadow-[0_0_16px_rgba(245,158,11,0.45)]'
+                : 'bg-rose-950/60 border-rose-500/40 text-rose-200 hover:bg-rose-900/60'
+            }`}
+          >
+            ⏹ 오늘은 여기서 멈추기
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="max-w-2xl mx-auto p-4 pb-[max(36px,env(safe-area-inset-bottom))] space-y-4">
+          {isStoppedToday && (
+            <div className="p-3.5 rounded-2xl bg-amber-950/50 border border-amber-500/50 text-amber-200 text-[12px] font-bold text-center break-keep">
+              오늘 플레이를 멈춤 상태로 전환했습니다. 상단 [계속 진행하기]를 누르면 언제든 다시 명령을 내릴 수 있습니다.
+            </div>
+          )}
+
+          {(smSession?.lastSubReply || decryptedSubPhoto) && (
+            <div className="p-3.5 rounded-2xl bg-black/70 border border-emerald-500/40 space-y-2.5">
+              {smSession?.lastSubReply && (
+                <div className="flex items-center justify-between gap-2 text-[12px]">
+                  <span className="font-bold text-emerald-300 break-keep">💬 {subName} 보고: {smSession.lastSubReply}</span>
+                </div>
+              )}
+              {decryptedSubPhoto && (
+                <div className="space-y-2">
+                  <img
+                    src={decryptedSubPhoto}
+                    alt="인증"
+                    onClick={() => setInspectPhotoUrl(decryptedSubPhoto)}
+                    className="w-full max-h-48 object-cover rounded-xl border border-white/15 cursor-pointer"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleShredSubPhoto}
+                    className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11.5px] cursor-pointer"
+                  >
+                    ✓ 확인 완료 및 서버 사진 즉시 파기
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="p-3.5 rounded-2xl bg-rose-950/35 border border-rose-500/40 space-y-2">
+            <div className="text-[11px] font-black text-rose-300">⚡ {subName}에게 즉석 직접 명령 내리기</div>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={customCmdText}
+                onChange={(e) => setCustomCmdText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && customCmdText.trim()) {
+                    handleDispatchCommand({ title: '주인님 즉석 명령', body: customCmdText.trim(), points: 20, requiresPhoto: false, timeLimit: 120 }, false);
+                    setCustomCmdText('');
+                  }
+                }}
+                placeholder="원하는 명령을 직접 적어서 발사..."
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl bg-black/70 border border-white/15 text-white text-[12.5px] outline-none select-text"
+              />
+              <button
+                type="button"
+                disabled={dispatching || !customCmdText.trim() || isStoppedToday}
+                onClick={() => {
+                  handleDispatchCommand({ title: '주인님 즉석 명령', body: customCmdText.trim(), points: 20, requiresPhoto: false, timeLimit: 120 }, false);
+                  setCustomCmdText('');
+                }}
+                className="h-10 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[12px] shrink-0 cursor-pointer disabled:opacity-40"
+              >
+                발사
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/40 to-rose-950/40 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[10.5px] text-amber-300">{subName} 보유 포인트</div>
+              <div className="text-[20px] font-mono font-black text-white">💎 {wallet.points}P</div>
+            </div>
+            <div className="flex gap-1.5 flex-wrap">
+              {[20, 50, -30, -50].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => handleAdjustPoints(d)}
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg font-mono font-black text-[11px] cursor-pointer ${
+                    d > 0 ? 'bg-emerald-600 text-white' : 'bg-rose-800 text-white'
+                  }`}
+                >
+                  {d > 0 ? `+${d}` : d}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {packLoading ? (
+            <div className="p-8 rounded-2xl bg-black/50 border border-white/10 text-center text-[12px] text-zinc-400">
+              암호화 콘텐츠 팩 복호화 중...
+            </div>
+          ) : !stageData ? (
+            <div className="p-6 rounded-2xl bg-amber-950/30 border border-amber-500/40 text-center space-y-1.5">
+              <div className="text-[13px] font-black text-amber-300">암호화 콘텐츠 팩이 아직 업로드되지 않았습니다</div>
+              <p className="text-[11.5px] text-zinc-400 break-keep">
+                제어센터 [SM 플레이] 탭에서 sm_content_pack.json을 1회 암호화 업로드하면 1~12단계가 자동 표시됩니다.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex gap-0.5">
+                {stagesList.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`flex-1 h-1.5 rounded-full ${
+                      s.id < currentStage ? 'bg-emerald-500' : s.id === currentStage ? 'bg-rose-500' : 'bg-zinc-800'
+                    }`}
+                  />
+                ))}
+              </div>
+
+              <div className="p-4 rounded-2xl bg-gradient-to-b from-rose-950/60 to-black border border-rose-600/50 space-y-3.5">
+                <div>
+                  <h2 className="text-[16px] font-black text-white">{stageData.title}</h2>
+                  <p className="text-[12px] text-rose-200 mt-1 break-keep">{stageData.subtitle}</p>
+                </div>
+
+                <div className="space-y-3">
+                  {(stageData.missions || []).map((m) => {
+                    const done = completedMissions.includes(m.id);
+                    return (
+                      <div
+                        key={m.id}
+                        className={`p-3.5 rounded-xl border ${
+                          done ? 'bg-emerald-950/30 border-emerald-600/40' : 'bg-black/60 border-white/10'
+                        }`}
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[13px] font-black text-white">{m.title}</span>
+                            {done && <span className="text-[10px] font-black text-emerald-400 shrink-0">완료</span>}
+                          </div>
+                          <p className="text-[12px] text-zinc-300 leading-relaxed whitespace-pre-wrap break-keep">{m.body}</p>
+                          <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
+                            <span className="text-[10.5px] font-mono text-amber-400">
+                              +{m.points}P {m.requiresPhoto && '· 인증샷'}
+                            </span>
+                            <div className="flex gap-1.5 flex-wrap">
+                              {!done && (
+                                <button
+                                  type="button"
+                                  onClick={() => { setSelectedMission(m); setShowConfirm(true); }}
+                                  className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-white font-bold text-[11px] cursor-pointer"
+                                >
+                                  완료 처리
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={dispatching || isStoppedToday}
+                                onClick={() => handleDispatchCommand(m, false)}
+                                className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] cursor-pointer disabled:opacity-40"
+                              >
+                                명령 발사
+                              </button>
+                              {m.penaltyId && penaltiesMap[m.penaltyId] && (
+                                <button
+                                  type="button"
+                                  disabled={dispatching || isStoppedToday}
+                                  onClick={() => handleDispatchCommand(penaltiesMap[m.penaltyId], true)}
+                                  className="min-h-[34px] px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-600 text-white font-black text-[11px] cursor-pointer disabled:opacity-40"
+                                >
+                                  페널티 발사
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {canUnlockNext && (
+                  <button
+                    type="button"
+                    onClick={handleUnlockNextStage}
+                    className="w-full min-h-[46px] py-3 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-white font-black text-[13px] cursor-pointer"
+                  >
+                    다음 단계 개방하기 ({currentStage + 1}단계)
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2 pb-4">
+                <div className="text-[12px] font-black text-zinc-400">전체 단계 구조 (1~{maxStageNum})</div>
+                {stagesList.map((s) => (
+                  <div
+                    key={s.id}
+                    onClick={() => {
+                      if (s.id <= currentStage) {
+                        setCurrentStage(s.id);
+                        pushSessionPatch({ stage: s.id });
+                      }
+                    }}
+                    className={`p-3 rounded-xl border text-[12px] ${
+                      s.id === currentStage
+                        ? 'border-rose-500 bg-rose-950/40 text-white'
+                        : s.id < currentStage
+                        ? 'border-emerald-700/50 bg-emerald-950/20 text-emerald-200 cursor-pointer'
+                        : 'border-white/10 bg-black/40 text-zinc-500'
+                    }`}
+                  >
+                    <div className="font-black">
+                      {s.id}. {s.title}
+                      {s.id > currentStage && ' · 잠김'}
+                      {s.id < currentStage && ' · 완료'}
+                    </div>
+                    <div className="text-[11px] mt-0.5 opacity-80 break-keep">{s.subtitle}</div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          <div className="p-4 rounded-2xl bg-black/70 border border-white/10 space-y-2 pb-6">
+            <div className="text-[12px] font-black text-amber-300">{domName} 전용 관찰 메모</div>
+            <textarea
+              value={ownerNotes}
+              onChange={(e) => setOwnerNotes(e.target.value)}
+              rows={3}
+              placeholder="반응, 페널티 효과 등을 암호화 기록..."
+              className="w-full p-3 rounded-xl bg-zinc-950 border border-white/15 text-white text-[12.5px] outline-none resize-none select-text"
+            />
+            <button
+              type="button"
+              onClick={handleSaveNotes}
+              className="px-4 py-2 rounded-lg bg-amber-700 hover:bg-amber-600 text-white font-bold text-[11.5px] cursor-pointer"
+            >
+              메모 암호화 저장
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {showConfirm && selectedMission && (
+        <div className="fixed inset-0 z-[99999] bg-black/80 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-zinc-900 border border-rose-600 p-5 space-y-4">
+            <h3 className="text-[15px] font-black text-white">미션 완료 처리</h3>
+            <p className="text-[13px] text-zinc-300 break-keep">
+              &ldquo;{selectedMission.title}&rdquo;을 완료로 처리하고 +{selectedMission.points}P를 지급하시겠습니까?
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => { setShowConfirm(false); setSelectedMission(null); }}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-700 text-white font-bold text-[12px] cursor-pointer"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCompleteMission(selectedMission)}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-black text-[12px] cursor-pointer"
+              >
+                완료 + 포인트 지급
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {inspectPhotoUrl && (
+        <div
+          onClick={() => setInspectPhotoUrl('')}
+          className="fixed inset-0 z-[100000] bg-black/92 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <img src={inspectPhotoUrl} alt="인증 원본" className="max-h-[85dvh] max-w-full rounded-2xl border border-white/20 object-contain" />
+        </div>
+      )}
+    </div>,
+    document.body
+  );
+}

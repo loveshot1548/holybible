@@ -1,11 +1,14 @@
 // src/components/sys/SyncConsole.js
 // 서버 세션 검증 통과 기기에만 React.lazy로 동적 로드되는 전용 제어·동기화 엔진
 // (하드코딩 키 · 실명 · 전화번호 · 프리셋 평문 0건 — 모든 프리셋은 private_sync_store 암호문에서 런타임 복호화)
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import PresetManager from './PresetManager';
 import StatusOverlay from './StatusOverlay';
+const SecretSMPlay = lazy(() => import('./SecretSMPlay'));
+const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
+const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
 import SecretCommandDeck from './SecretCommandDeck';
 import SecretPartnerLiveReceiver, { playDeckSoundFx } from './SecretPartnerLiveReceiver';
 import {
@@ -124,6 +127,60 @@ export default function SyncConsole({
     setDeckFeed((prev) => [entry, ...prev.slice(0, 49)]);
   }, []);
 
+  const updateSmSession = useCallback(async (nextSession) => {
+    setSmSession(nextSession?.isActive ? nextSession : null);
+    if (!supabase) return;
+    try {
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_SM_SESSION_KEY,
+        payload: encryptSecret(JSON.stringify(nextSession || { isActive: false, updatedAt: Date.now() }))
+      }], { onConflict: 'key' });
+      if (liveBusChannelRef.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_sm_live',
+          payload: encBroadcast(nextSession || { isActive: false, updatedAt: Date.now() })
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !isPrivileged) return undefined;
+    let alive = true;
+    const fetchSm = async () => {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_SM_SESSION_KEY)
+          .maybeSingle();
+        if (!alive) return;
+        if (data?.payload) {
+          const parsed = JSON.parse(decryptSecret(data.payload));
+          if (isPartner && !isTargetNameMatched(parsed?.targetUser, vault.userName, vault.targetName)) {
+            setSmSession(null);
+            return;
+          }
+          setSmSession(parsed?.isActive ? parsed : null);
+        } else {
+          setSmSession(null);
+        }
+      } catch (_) {}
+    };
+    fetchSm();
+    const smCh = supabase
+      .channel('gtc_sm_sync_ch_v1')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_SM_SESSION_KEY}` }, () => {
+        fetchSm();
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      supabase.removeChannel(smCh);
+    };
+  }, [isPrivileged, isPartner, vault.userName, vault.targetName]);
+
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinErrorMsg, setPinErrorMsg] = useState('');
@@ -171,6 +228,9 @@ export default function SyncConsole({
   const [showReplyForm, setShowReplyForm] = useState(false);
 
   const [isMissionActive, setIsMissionActive] = useState(false);
+  const [smSession, setSmSession] = useState(null);
+  const [smPackStatus, setSmPackStatus] = useState('');
+  const smPackInputRef = useRef(null);
 
   const [syncToast, setSyncToast] = useState(null);
   const [dismissedOverlays, setDismissedOverlays] = useState({});
@@ -352,6 +412,7 @@ export default function SyncConsole({
         }).catch(() => {});
       }
       setIsMissionActive(false);
+    setSmSession(null);
       appendVaultAuditLog({ type: 'preset_revoke', severity: 'info', detail: '프리셋 알림 회수' }).catch(() => {});
       alert(`⏹️ ${TARGET_NAME} 화면에 발동 중이던 프리셋 알림을 즉시 회수했습니다.`);
     } catch (e) {
@@ -1661,6 +1722,13 @@ export default function SyncConsole({
         if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
         window.dispatchEvent(new CustomEvent('gtc_vault_deck_cmd', { detail: dec }));
       })
+      .on('broadcast', { event: 'vault_sm_live' }, (msg) => {
+        if (!isMounted) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (isPartner && !isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        setSmSession(dec.isActive ? dec : null);
+      })
       .on('broadcast', { event: 'vault_deck_ack' }, (msg) => {
         if (!isMounted || !isOwner) return;
         const dec = decBroadcast(msg.payload);
@@ -2496,6 +2564,7 @@ export default function SyncConsole({
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_mission_live', payload: encBroadcast({ is_active: false, step_status: 'idle', updated_at: nowOffIso, targetUser: TARGET_NAME }) }).catch(() => {});
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_letter_live', payload: encBroadcast({ revoked: true, targetUser: TARGET_NAME }) }).catch(() => {});
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast({ active: false, targetUser: TARGET_NAME }) }).catch(() => {});
+      updateSmSession({ isActive: false, phase: 'idle', targetUser: TARGET_NAME, revokedAt: Date.now() });
     }
     appendVaultAuditLog({ type: 'master_revoke', severity: 'critical', detail: '마스터 전체 즉시 회수 실행' }).catch(() => {});
     alert('🚨 활성화된 모든 항목이 즉시 회수 완료되었습니다!');
@@ -2865,6 +2934,15 @@ export default function SyncConsole({
     <>
       {/* 인증된 세션에만 미션 수신 모달 마운트 */}
       {isPrivileged && <StatusOverlay />}
+      {isPrivileged && smSession?.isActive && (
+        <Suspense fallback={null}>
+          <SecretSMPlay
+            smSession={smSession}
+            onUpdateSmSession={updateSmSession}
+            liveBusChannelRef={liveBusChannelRef}
+          />
+        </Suspense>
+      )}
       {/* 🕶️ 백그라운드 1: 화면 테두리 펄스 */}
       {isUxReceiver && borderPulse && (
         <div
@@ -3516,6 +3594,7 @@ export default function SyncConsole({
                 { id: 'event', label: '💍 5단계 카드 이벤트' },
                 { id: 'monitoring', label: '📡 실시간 접속 현황' },
                 { id: 'presetStudio', label: '🔥 프리셋 스튜디오' },
+                { id: 'smPlay', label: `⛓️ SM 플레이${smSession?.isActive ? ' ●' : ''}` },
                 { id: 'security', label: `🛡️ 보안·감사 (${secScan.score}점)` }
               ].map(tab => (
                 <button
@@ -4512,6 +4591,122 @@ export default function SyncConsole({
                   </div>
 
                   <PresetManager liveBusChannelRef={liveBusChannelRef} partnerBusOnline={partnerBusOnline} />
+                </div>
+              )}
+
+              {/* [TAB 5-B] ⛓️ SM 플레이 제어 (내가 시작/회수 · 모하나 전권 명령) */}
+              {adminTab === 'smPlay' && (
+                <div className="space-y-4 w-full animate-fade-in-up">
+                  <div className="p-5 rounded-2xl bg-gradient-to-br from-rose-950/60 via-[#12060B] to-slate-950 border border-rose-500/40 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <div>
+                        <span className="text-[10px] font-mono font-black text-rose-400 tracking-widest uppercase block">
+                          REVERSE COMMAND SESSION · AES-256 E2EE
+                        </span>
+                        <h3 className="text-[16px] font-black text-white mt-0.5">
+                          ⛓️ {TARGET_NAME} 주인님 SM 플레이 세션 제어
+                        </h3>
+                        <p className="text-[11.5px] text-slate-300 mt-1 break-keep">
+                          내가 [시작]을 누르면 {TARGET_NAME} 화면에 커맨드 창이 열립니다. {TARGET_NAME}이 스타트하고 내가 받아주면, 그 뒤로는 {TARGET_NAME}만 계속/멈춤과 명령을 결정합니다.
+                        </p>
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-[11px] font-mono font-black border shrink-0 self-start ${
+                        smSession?.isActive
+                          ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                          : 'bg-white/5 border-white/10 text-slate-400'
+                      }`}>
+                        {smSession?.isActive
+                          ? smSession.phase === 'active'
+                            ? '● 진행 중 (주인님 통제)'
+                            : smSession.phase === 'awaiting_accept'
+                            ? '● 수락 대기'
+                            : smSession.phase === 'stopped_by_dom'
+                            ? '● 주인님이 멈춤'
+                            : '● 스타트 대기'
+                          : '대기 OFF'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await updateSmSession({
+                            isActive: true,
+                            phase: 'dispatched',
+                            stage: smSession?.stage || 1,
+                            completedMissions: smSession?.completedMissions || [],
+                            activeCommand: null,
+                            targetUser: TARGET_NAME,
+                            startedAt: Date.now()
+                          });
+                          appendVaultAuditLog({ type: 'sm_session_start', severity: 'info', detail: `SM 플레이 세션 개시 (대상: ${TARGET_NAME})` }).catch(() => {});
+                          alert(`⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 암호화 발송되었습니다.`);
+                        }}
+                        className="min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] shadow-[0_0_20px_rgba(244,63,94,0.45)] cursor-pointer active:scale-95 transition-all"
+                      >
+                        🔥 SM 플레이 시작 (발동)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await updateSmSession({
+                            isActive: false,
+                            phase: 'idle',
+                            activeCommand: null,
+                            targetUser: TARGET_NAME,
+                            revokedAt: Date.now()
+                          });
+                          appendVaultAuditLog({ type: 'sm_session_revoke', severity: 'info', detail: 'SM 플레이 세션 회수 종료' }).catch(() => {});
+                          alert(`⏹️ SM 플레이 세션이 즉시 회수되어 ${TARGET_NAME} 화면에서도 종료되었습니다.`);
+                        }}
+                        className="min-h-[48px] py-3 px-4 rounded-xl bg-amber-600/90 hover:bg-amber-500 text-white font-black text-[13px] cursor-pointer active:scale-95 transition-all"
+                      >
+                        ⏹️ SM 플레이 즉시 회수 (종료)
+                      </button>
+                    </div>
+
+                    <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="text-[11px] text-slate-300 break-keep">
+                        <span className="font-black text-emerald-300 block">🔐 F12 평문 노출 0% · 암호화 콘텐츠 팩 동기화</span>
+                        <span>sm_content_pack.json을 1회 올리면 AES-256으로 암호화되어 클라우드에 저장됩니다.</span>
+                        {smPackStatus && <span className="block text-amber-300 font-bold mt-0.5">{smPackStatus}</span>}
+                      </div>
+                      <div className="shrink-0">
+                        <input
+                          ref={smPackInputRef}
+                          type="file"
+                          accept=".json,application/json"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!f || !supabase) return;
+                            try {
+                              const parsed = JSON.parse(await f.text());
+                              if (!Array.isArray(parsed?.stages)) throw new Error('올바른 sm_content_pack.json이 아닙니다.');
+                              const { error } = await supabase.from('private_sync_store').upsert([{
+                                key: CLOUD_SM_CONTENT_KEY,
+                                payload: encryptSecret(JSON.stringify(parsed))
+                              }], { onConflict: 'key' });
+                              if (error) throw error;
+                              setSmPackStatus(`✓ ${parsed.stages.length}단계 암호화 클라우드 저장 완료`);
+                              appendVaultAuditLog({ type: 'sm_pack_upload', severity: 'info', detail: `SM 암호화 콘텐츠 팩 업로드 (${parsed.stages.length}단계)` }).catch(() => {});
+                            } catch (err) {
+                              setSmPackStatus('업로드 실패: ' + (err?.message || '오류'));
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => smPackInputRef.current?.click()}
+                          className="h-9 px-3.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11.5px] font-black cursor-pointer"
+                        >
+                          📦 암호화 팩 업로드
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
 
