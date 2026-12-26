@@ -490,6 +490,7 @@ function BlossomWorkshopInner({
   const [activeStrokeDash, setActiveStrokeDash] = useState('solid');
   const [nodeEditAction, setNodeEditAction] = useState('move'); // move | add | delete | smooth
   const [cutoutModalOpen, setCutoutModalOpen] = useState(false);
+  const [pendingGlassTraceImg, setPendingGlassTraceImg] = useState(null);
   const [activeOpacity, setActiveOpacity] = useState(0.92);
   const [selectedElIds, setSelectedElIds] = useState([]);
   const primarySelId = selectedElIds[0] || '';
@@ -857,8 +858,28 @@ function BlossomWorkshopInner({
   };
 
   // v8.0 포토샵급 누끼 따기 결과물 실측 mm 배치 + (옵션) 실루엣 커팅 오프셋 자동 생성
-  const handleCommitPhotoCutout = ({ src, name, x, y, w, h, offsetNodes, offsetMm: cutOff }) => {
-    if (!activeStep || !src) return;
+  const handleCommitPhotoCutout = ({ src, name, x, y, w, h, offsetNodes, offsetMm: cutOff, outputMode = 'cutout' }) => {
+    if (!src) return;
+    if (outputMode === 'glass_pro') {
+      setPendingGlassTraceImg({ src, name: name || '누끼 도안', ts: Date.now() });
+      setLastProMode('glass_pro');
+      setWorkspaceMode('glass_pro');
+      notify('글라스아트 Pro로 누끼 이미지를 전송했습니다! 유리 셀과 납선을 자동 추출합니다.');
+      return;
+    }
+    if (outputMode === 'underlay') {
+      commitProject({ underlayImage: src, underlayOpacity: 0.35 }, false);
+      setWorkspaceMode('studio');
+      setViewMode('2d');
+      setActiveTool('sketch');
+      notify('밑그림(35%)으로 배치되었습니다! 이제 스케치/베지어 펜으로 디테일을 직접 그려 도안을 완성하세요.');
+      return;
+    }
+    if (!activeStep) {
+      setWorkspaceMode('studio');
+      setViewMode('2d');
+      return;
+    }
     const newEls = [];
     if (offsetNodes && offsetNodes.length >= 3) {
       newEls.push({
@@ -1786,7 +1807,11 @@ function BlossomWorkshopInner({
                 }}
                 onLaunchStudio={() => setWorkspaceMode('studio')}
                 onLaunchTrace={() => traceUploadInputRef.current?.click()}
-                onLaunchCutout={() => setCutoutModalOpen(true)}
+                onLaunchCutout={() => {
+                  setWorkspaceMode('studio');
+                  setViewMode('2d');
+                  setCutoutModalOpen(true);
+                }}
                 onLaunchBlog={() => { if (commercial.requireFeature('blog_studio', '네이버 블로그 SEO 스튜디오')) setWorkspaceMode('blog'); }}
                 onLaunchPresentPT={() => { if (commercial.requireFeature('class_console', '원데이 클래스 PT 발표')) { setPresentPlayMode('pt'); setWorkspaceMode('present'); setAnimTriggerKey((k) => k + 1); } }}
                 onLaunchPresentVideo={() => { if (commercial.requireFeature('class_console', '원데이 영상 시네마')) { setPresentPlayMode('video'); setWorkspaceMode('present'); setAnimTriggerKey((k) => k + 1); } }}
@@ -1831,7 +1856,12 @@ function BlossomWorkshopInner({
               )}
               {workspaceMode === 'glass_pro' && (
                 <StudioErrorBoundary studioName="글라스아트 Pro v2 스튜디오">
-                  <BlossomGlassArtStudioPro isDark={isDark} onNotify={notify} />
+                  <BlossomGlassArtStudioPro
+                    isDark={isDark}
+                    onNotify={notify}
+                    initialTracePayload={pendingGlassTraceImg}
+                    onConsumeInitialTrace={() => setPendingGlassTraceImg(null)}
+                  />
                 </StudioErrorBoundary>
               )}
               {workspaceMode === 'jesmo_pro' && (
@@ -1988,6 +2018,67 @@ function BlossomWorkshopInner({
                 <button type="button" onClick={() => (isAutoPlaying ? setIsAutoPlaying(false) : startAssemblyPlayback())} className={`h-[30px] px-3 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}>
                   {isAutoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />} {isAutoPlaying ? '정지' : '자동 플레이'}
                 </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!activeProject || !steps.length) return notify('저장할 조립 단계가 없습니다.');
+                    if (typeof MediaRecorder === 'undefined') return notify('이 브라우저는 영상 녹화를 지원하지 않습니다.');
+                    notify('🎬 레이어 조립 순서 영상(9:16 릴스)을 생성 중입니다...');
+                    const recC = document.createElement('canvas');
+                    recC.width = 720; recC.height = 1280;
+                    const rctx = recC.getContext('2d');
+                    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+                    const rec = new MediaRecorder(recC.captureStream(30), { mimeType: mime, videoBitsPerSecond: 4000000 });
+                    const chunks = [];
+                    rec.ondataavailable = (ev) => { if (ev.data?.size > 0) chunks.push(ev.data); };
+                    const done = new Promise((res) => {
+                      rec.onstop = () => {
+                        const url = URL.createObjectURL(new Blob(chunks, { type: mime }));
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${(activeProject.title || 'blossom').replace(/\s+/g, '_')}_조립순서_9x16.webm`;
+                        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+                        setTimeout(() => URL.revokeObjectURL(url), 3000);
+                        res();
+                      };
+                    });
+                    rec.start();
+                    for (let sIdx = 0; sIdx < steps.length; sIdx++) {
+                      const svgStr = buildIllustratorSvgString(activeProject, sIdx, showPartNumbers, { visibleLineRoles });
+                      const img = await new Promise((resolve) => {
+                        const im = new Image();
+                        im.onload = () => resolve(im);
+                        im.onerror = () => resolve(null);
+                        im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+                      });
+                      for (let f = 0; f < 36; f++) {
+                        rctx.fillStyle = '#F8F6F1'; rctx.fillRect(0, 0, 720, 1280);
+                        rctx.fillStyle = '#0F172A'; rctx.fillRect(0, 0, 720, 132);
+                        rctx.fillStyle = '#E0A494'; rctx.font = '900 18px ui-monospace, monospace'; rctx.textAlign = 'left';
+                        rctx.fillText(`STEP ${String(sIdx + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')} · ${catMeta.label}`, 32, 48);
+                        rctx.fillStyle = '#FFFFFF'; rctx.font = '900 30px Pretendard, sans-serif';
+                        rctx.fillText(activeProject.title || '블라썸 도안', 32, 96);
+                        rctx.fillStyle = '#FFFFFF'; rctx.beginPath(); rctx.roundRect(36, 162, 648, 860, 24); rctx.fill();
+                        if (img) {
+                          const sc = Math.min(580 / Math.max(1, img.width), 780 / Math.max(1, img.height));
+                          const dw = img.width * sc, dh = img.height * sc;
+                          rctx.drawImage(img, 360 - dw / 2, 592 - dh / 2, dw, dh);
+                        }
+                        rctx.fillStyle = '#1E293B'; rctx.font = '800 22px Pretendard, sans-serif'; rctx.textAlign = 'center';
+                        rctx.fillText(steps[sIdx]?.title || `단계 ${sIdx + 1}`, 360, 1086);
+                        rctx.fillStyle = '#0F766E'; rctx.font = '900 20px ui-monospace, monospace';
+                        rctx.fillText('@blossom_topper_', 360, 1220);
+                        await new Promise((r) => setTimeout(r, 33));
+                      }
+                    }
+                    rec.stop();
+                    await done;
+                    notify('🎬 조립 순서 릴스 영상(9:16) 저장 완료!');
+                  }}
+                  className="h-[30px] px-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Film className="w-3.5 h-3.5" /> 조립 영상 저장
+                </button>
                 <button type="button" onClick={() => setWorkspaceMode('social')} className={`h-[30px] px-2.5 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`}>
                   <LayoutTemplate className="w-3.5 h-3.5 text-[#C47B6A]" /> 홍보물 제작
                 </button>
@@ -2106,9 +2197,23 @@ function BlossomWorkshopInner({
                     <h2 className="text-[21px] font-extrabold leading-snug break-keep">{activeStep?.title}</h2>
                     {activeStep?.materials && <p className={`text-[12.5px] ${ui.muted}`}>준비 소재 · {activeStep.materials}</p>}
                   </div>
-                  <div className={`pt-4 border-t space-y-1.5 ${ui.border}`}>
-                    <span className={`text-[10px] font-mono font-bold uppercase block ${ui.muted}`}>PROCESS · 제작 방법</span>
-                    <p className="text-[14.5px] leading-[1.85] whitespace-pre-line break-keep">{activeStep?.description || '스튜디오 우측 [설명·영상] 탭에서 제작 방법을 입력하면 대형 화면에 깔끔하게 표시됩니다.'}</p>
+                  <div className={`pt-4 border-t space-y-2 ${ui.border}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[10px] font-mono font-bold uppercase block ${ui.muted}`}>PROCESS · 제작 방법</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWorkspaceMode('studio');
+                          setRightDrawerOpen(true);
+                          setRightPanelW(292);
+                          setRightSubTab('guide');
+                        }}
+                        className={`h-7 px-2.5 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btnActive}`}
+                      >
+                        <PenTool className="w-3 h-3" /> 이 단계 설명·영상 바로 입력
+                      </button>
+                    </div>
+                    <p className="text-[14.5px] leading-[1.85] whitespace-pre-line break-keep">{activeStep?.description || '위 [이 단계 설명·영상 바로 입력] 버튼을 눌러 제작 방법을 적으면 이 대형 화면에 바로 표시됩니다.'}</p>
                   </div>
                   {hasStepVideo && (
                     <div className={`pt-4 border-t space-y-2 ${ui.border}`}>
@@ -3140,28 +3245,76 @@ function BlossomWorkshopInner({
 
                     {rightSubTab === 'guide' && activeStep && (
                       <div className="space-y-3">
-                        <label className="block space-y-1"><span className={`text-[10px] ${ui.muted}`}>구간 제목</span><input type="text" value={activeStep.title || ''} onChange={(e) => updateActiveStep({ title: e.target.value }, false)} className={`w-full h-8 px-2.5 rounded-xl border text-[11.5px] font-bold outline-none ${ui.input}`} /></label>
-                        <div className="grid grid-cols-3 gap-1">
-                          <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>시간</span><input type="text" value={activeStep.duration || ''} onChange={(e) => updateActiveStep({ duration: e.target.value }, false)} className={`w-full h-7 px-1.5 rounded-lg border text-[10.5px] outline-none ${ui.input}`} /></label>
-                          <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>두께(mm)</span><input type="number" step={0.5} min={0.5} max={20} value={activeStep.thicknessMm ?? 2} onChange={(e) => updateActiveStep({ thicknessMm: Number(e.target.value) }, false)} className={`w-full h-7 px-1.5 rounded-lg border text-[10.5px] font-mono outline-none ${ui.input}`} /></label>
-                          <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>모션</span><select value={activeStep.animation || 'stack_drop'} onChange={(e) => { updateActiveStep({ animation: e.target.value }); setAnimTriggerKey((k) => k + 1); }} className={`w-full h-7 px-1 rounded-lg border text-[10px] outline-none ${ui.input}`}>{STEP_ANIMATIONS.map((an) => <option key={an.id} value={an.id}>{an.label}</option>)}</select></label>
+                        {/* 1. 기본 메타 (구간 제목 · 시간 · 두께 · 모션) */}
+                        <div className={`p-3 rounded-2xl border space-y-2.5 ${ui.panel} ${ui.border}`}>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10.5px] font-mono font-extrabold uppercase" style={{ color: 'var(--craft-accent)' }}>01 · LAYER META</span>
+                            <span className={`text-[10px] font-mono ${ui.muted}`}>L{String(safeStepIdx + 1).padStart(2, '0')}</span>
+                          </div>
+                          <label className="block space-y-1">
+                            <span className={`text-[10px] font-bold ${ui.muted}`}>구간 제목</span>
+                            <input type="text" value={activeStep.title || ''} onChange={(e) => updateActiveStep({ title: e.target.value }, false)} className={`w-full h-8 px-2.5 rounded-xl border text-[11.5px] font-bold outline-none ${ui.input}`} />
+                          </label>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>시간</span><input type="text" value={activeStep.duration || ''} onChange={(e) => updateActiveStep({ duration: e.target.value }, false)} className={`w-full h-7 px-1.5 rounded-lg border text-[10.5px] outline-none ${ui.input}`} /></label>
+                            <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>두께(mm)</span><input type="number" step={0.5} min={0.5} max={20} value={activeStep.thicknessMm ?? 2} onChange={(e) => updateActiveStep({ thicknessMm: Number(e.target.value) }, false)} className={`w-full h-7 px-1.5 rounded-lg border text-[10.5px] font-mono outline-none ${ui.input}`} /></label>
+                            <label className="space-y-0.5"><span className={`text-[9.5px] ${ui.muted}`}>모션</span><select value={activeStep.animation || 'stack_drop'} onChange={(e) => { updateActiveStep({ animation: e.target.value }); setAnimTriggerKey((k) => k + 1); }} className={`w-full h-7 px-1 rounded-lg border text-[10px] outline-none ${ui.input}`}>{STEP_ANIMATIONS.map((an) => <option key={an.id} value={an.id}>{an.label}</option>)}</select></label>
+                          </div>
+                          <label className="block space-y-1"><span className={`text-[10px] ${ui.muted}`}>재료 · 규격</span><input type="text" value={activeStep.materials || ''} onChange={(e) => updateActiveStep({ materials: e.target.value }, false)} className={`w-full h-8 px-2.5 rounded-xl border text-[11px] outline-none ${ui.input}`} /></label>
                         </div>
-                        <label className="block space-y-1"><span className={`text-[10px] ${ui.muted}`}>재료 · 규격</span><input type="text" value={activeStep.materials || ''} onChange={(e) => updateActiveStep({ materials: e.target.value }, false)} className={`w-full h-8 px-2.5 rounded-xl border text-[11px] outline-none ${ui.input}`} /></label>
-                        <label className="block space-y-1"><span className={`text-[10px] font-bold ${ui.muted}`}>어떻게 만든다 (제작 방법)</span><textarea rows={4} value={activeStep.description || ''} onChange={(e) => updateActiveStep({ description: e.target.value }, false)} className={`w-full p-2.5 rounded-xl border text-[11.5px] leading-relaxed outline-none resize-none ${ui.input}`} /></label>
-                        <label className="block space-y-1"><span className={`text-[10px] font-bold ${ui.muted}`}>어떻게 이어진다 (결합 포인트)</span><textarea rows={2} value={activeStep.connectionNote || ''} onChange={(e) => updateActiveStep({ connectionNote: e.target.value }, false)} className={`w-full p-2.5 rounded-xl border text-[11.5px] leading-relaxed outline-none resize-none ${ui.input}`} /></label>
-                        <div className={`pt-3 border-t space-y-2 ${ui.border}`}>
-                          <div className="flex items-center justify-between text-[10px] font-mono"><span className="font-bold inline-flex items-center gap-1"><Video className="w-3.5 h-3.5 text-[#C47B6A] dark:text-[#E0A494]" /> 이 구간 제작 샘플 영상</span>{hasStepVideo && <button type="button" onClick={() => { if (activeStep.videoBlobKey) deleteMediaBlobIdb(activeStep.videoBlobKey); updateActiveStep({ videoBlobKey: '', videoName: '', videoUrl: '' }, false); }} className="underline cursor-pointer">삭제</button>}</div>
+
+                        {/* 2. 제작 방법 & 결합 포인트 + 원클릭 공정 프리셋 칩 */}
+                        <div className={`p-3 rounded-2xl border space-y-2.5 ${ui.panel} ${ui.border}`}>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10.5px] font-mono font-extrabold uppercase" style={{ color: 'var(--craft-accent)' }}>02 · PROCESS &amp; BONDING</span>
+                            <div className="flex items-center gap-1">
+                              {[
+                                { id: 'prep', l: '탈지·세팅', txt: '1. 아크릴/유리 보호필름을 제거하고 알코올 스왑으로 탈지합니다.\n2. 도안 시트지를 뒷면에 고정하고 기포 없이 밀착합니다.' },
+                                { id: 'lead', l: '납선·마감', txt: '1. 안쪽 짧은 곡선부터 납선 테이프를 부착합니다.\n2. 교차점은 45° 겹침 마감 후 본폴더로 압착합니다.' },
+                                { id: 'qc', l: '검수·포장', txt: '1. 라이트박스로 빛샘·기포를 최종 검수합니다.\n2. 완충재 포장 후 출고 체크리스트를 완료합니다.' }
+                              ].map((qp) => (
+                                <button
+                                  key={qp.id}
+                                  type="button"
+                                  onClick={() => {
+                                    const cur = (activeStep.description || '').trim();
+                                    updateActiveStep({ description: cur ? `${cur}\n${qp.txt}` : qp.txt }, false);
+                                    notify(`[${qp.l}] 공정이 추가되었습니다.`);
+                                  }}
+                                  className={`h-6 px-1.5 rounded-md border text-[9.5px] font-bold cursor-pointer ${ui.btn}`}
+                                >
+                                  +{qp.l}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <label className="block space-y-1">
+                            <span className={`text-[10px] font-bold ${ui.muted}`}>어떻게 만든다 (제작 방법)</span>
+                            <textarea rows={5} value={activeStep.description || ''} onChange={(e) => updateActiveStep({ description: e.target.value }, false)} className={`w-full p-2.5 rounded-xl border text-[11.5px] leading-relaxed outline-none resize-y ${ui.input}`} />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className={`text-[10px] font-bold ${ui.muted}`}>어떻게 이어진다 (결합 포인트)</span>
+                            <textarea rows={2} value={activeStep.connectionNote || ''} onChange={(e) => updateActiveStep({ connectionNote: e.target.value }, false)} className={`w-full p-2.5 rounded-xl border text-[11.5px] leading-relaxed outline-none resize-none ${ui.input}`} />
+                          </label>
+                        </div>
+
+                        {/* 3. 이 구간 제작 샘플 영상 */}
+                        <div className={`p-3 rounded-2xl border space-y-2 ${ui.panel} ${ui.border}`}>
+                          <div className="flex items-center justify-between text-[10px] font-mono">
+                            <span className="font-bold inline-flex items-center gap-1"><Video className="w-3.5 h-3.5 text-[#C47B6A] dark:text-[#E0A494]" /> 03 · 이 구간 제작 샘플 영상</span>
+                            {hasStepVideo && <button type="button" onClick={() => { if (activeStep.videoBlobKey) deleteMediaBlobIdb(activeStep.videoBlobKey); updateActiveStep({ videoBlobKey: '', videoName: '', videoUrl: '' }, false); }} className="underline cursor-pointer">삭제</button>}
+                          </div>
                           {hasStepVideo && <div className="w-full aspect-video rounded-xl overflow-hidden bg-black">{stepLocalVideoSrc ? <video key={stepLocalVideoSrc} src={stepLocalVideoSrc} controls playsInline className="w-full h-full object-contain" /> : stepYoutubeEmbed ? <iframe src={stepYoutubeEmbed} title="구간 영상" className="w-full h-full border-0" allowFullScreen /> : <video key={stepDirectMp4} src={stepDirectMp4} controls playsInline className="w-full h-full object-contain" />}</div>}
                           <button type="button" onClick={() => stepVideoInputRef.current?.click()} className={`w-full h-[34px] rounded-xl text-[11px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${ui.btnActive}`}><Upload className="w-3.5 h-3.5" /> {activeStep.videoName ? `교체: ${activeStep.videoName}` : '영상 파일(MP4/MOV) 올리기'}</button>
                           <input type="url" value={activeStep.videoUrl || ''} onChange={(e) => updateActiveStep({ videoUrl: e.target.value }, false)} placeholder="또는 유튜브 / 쇼츠 URL" className={`w-full h-[30px] px-2.5 rounded-xl border text-[10.5px] font-mono outline-none ${ui.input}`} />
                         </div>
 
-                        {/* v13.0 공방 품목별 실전 제작 공정 + 인스타/네이버 블로그 촬영·릴스·해시태그 가이드 */}
+                        {/* 4. 글라스아트 실전 공정 · SNS 촬영 가이드 & 원클릭 릴스/블로그 캡션 복사 */}
                         {studioProfile.snsGuide && (
-                          <div className={`pt-3 border-t space-y-2.5 ${ui.border}`}>
+                          <div className={`p-3 rounded-2xl border space-y-2.5 ${ui.panel} ${ui.border}`}>
                             <div className="flex items-center justify-between gap-1">
                               <span className="text-[11px] font-extrabold" style={{ color: 'var(--craft-accent)' }}>
-                                {catMeta.label} 실전 공정 · SNS 촬영 가이드
+                                04 · {catMeta.label} 실전 공정 · SNS 가이드
                               </span>
                               <button
                                 type="button"
@@ -3174,24 +3327,34 @@ function BlossomWorkshopInner({
                                 공정 자동채움
                               </button>
                             </div>
-                            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[10.5px] leading-relaxed ${ui.panel} ${ui.border}`}>
+                            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[10.5px] leading-relaxed ${ui.chrome} ${ui.border}`}>
                               <div className="font-bold">표준 제작 포인트</div>
                               {studioProfile.snsGuide.processSteps.map((ps, pi) => (
                                 <p key={pi} className={ui.muted}>{ps}</p>
                               ))}
                             </div>
-                            <div className={`p-2.5 rounded-xl border space-y-1.5 text-[10.5px] leading-relaxed ${ui.panel} ${ui.border}`}>
+                            <div className={`p-2.5 rounded-xl border space-y-2 text-[10.5px] leading-relaxed ${ui.chrome} ${ui.border}`}>
                               <div><b style={{ color: 'var(--craft-accent)' }}>블로그·인스타 컷:</b> <span className={ui.muted}>{studioProfile.snsGuide.channelTip}</span></div>
                               <div><b style={{ color: 'var(--craft-accent)' }}>릴스 후킹:</b> <span className={ui.muted}>{studioProfile.snsGuide.reelsHook}</span></div>
-                              <div className={`pt-1.5 border-t flex items-center justify-between gap-2 ${ui.border}`}>
-                                <span className="text-[10px] font-mono truncate opacity-80">{studioProfile.snsGuide.hashtags}</span>
+                              <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const caption = `[${activeProject?.title || catMeta.label}] ${studioProfile.snsGuide.reelsHook}\n\n${studioProfile.snsGuide.processSteps.join('\n')}\n\n${studioProfile.snsGuide.hashtags}`;
+                                    navigator.clipboard?.writeText?.(caption);
+                                    notify('릴스·블로그용 풀 캡션이 복사되었습니다.');
+                                  }}
+                                  className={`h-7 rounded-lg border text-[10px] font-bold cursor-pointer ${ui.btn}`}
+                                >
+                                  풀 캡션 복사
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     navigator.clipboard?.writeText?.(studioProfile.snsGuide.hashtags);
                                     notify(`${catMeta.label} 추천 해시태그가 복사되었습니다.`);
                                   }}
-                                  className={`shrink-0 h-[26px] px-2 rounded-lg text-[10px] font-bold cursor-pointer ${ui.btnActive}`}
+                                  className={`h-7 rounded-lg text-[10px] font-bold cursor-pointer ${ui.btnActive}`}
                                 >
                                   태그 복사
                                 </button>

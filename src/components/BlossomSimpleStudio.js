@@ -71,6 +71,7 @@ import {
 } from './BlossomCommercialCore';
 import { triggerFileDownload, safeStorage, dispatchFullCanvasEvent } from './BlossomStudioShell';
 import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
+import BlossomGlassLeadOrderKit from './BlossomGlassLeadOrderKit';
 import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
 import {
   applyCanvasGradientFill,
@@ -608,6 +609,7 @@ export default function BlossomSimpleStudio({
   const [lightAngleDeg, setLightAngleDeg] = useState(38);
   const [glassStep, setGlassStep] = useState('sketch');
   const [showPartNumbers, setShowPartNumbers] = useState(true);
+  const [leadKitOpen, setLeadKitOpen] = useState(false);
   // [토퍼]
   const [topperWeldOn, setTopperWeldOn] = useState(false);
   const [topperOffsetMm, setTopperOffsetMm] = useState(4.5);
@@ -2970,6 +2972,7 @@ ${holeXml}  </g>${wmXml}
               <button type="button" onClick={() => setShowPartNumbers((v) => !v)} className={`h-[24px] px-2 rounded-md border text-[10.5px] font-bold shrink-0 cursor-pointer ${showPartNumbers ? 'bg-[#0F766E] text-white border-[#0F766E]' : ui.btn}`}>번호</button>
               <button type="button" onClick={() => { setGlassStep('trace'); glassAutoTraceRef.current?.click(); }} className={`h-[24px] px-2 rounded-md border text-[10.5px] font-extrabold shrink-0 cursor-pointer ${glassStep === 'trace' ? 'bg-[#0F766E] text-white border-[#0F766E]' : ui.btn}`}>라인따기(누끼)</button>
               <button type="button" onClick={handleSaveAcrylicIllustratorSvg} className={`h-[24px] px-2 rounded-md border text-[10.5px] font-extrabold shrink-0 cursor-pointer ${ui.btn}`}>아크릴컷 SVG</button>
+              <button type="button" onClick={() => setLeadKitOpen(true)} className="h-[24px] px-2 rounded-md bg-[#0F766E] text-white text-[10.5px] font-extrabold shrink-0 cursor-pointer">납선순서·계산기</button>
               <span className="font-mono text-[10.5px] font-bold shrink-0 ml-1" style={{ color: craftMeta.accent }}>납선 {craftAnalytics.leadCm}cm ({(craftAnalytics.leadCm / 100).toFixed(2)}m) · {craftAnalytics.artW}×{craftAnalytics.artH}mm</span>
             </>
           )}
@@ -3611,6 +3614,25 @@ ${holeXml}  </g>${wmXml}
             >
               경영OS · SNS/견적 연동
             </button>
+          </div>
+        </div>
+      )}
+
+      {leadKitOpen && (
+        <div className="fixed inset-0 z-[520] bg-black/65 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+          <div className="w-full max-w-5xl h-[92dvh] rounded-2xl overflow-hidden shadow-2xl border border-white/15">
+            <BlossomGlassLeadOrderKit
+              title={title}
+              boardW={paperW}
+              boardH={paperH}
+              polylines={[
+                ...items.filter((it) => !it.hidden && it.kind === 'path' && it.nodes?.length >= 2).map((it) => ({ points: it.nodes, closed: it.closed !== false })),
+                ...items.filter((it) => !it.hidden && it.kind === 'stroke' && it.points?.length >= 2).map((it) => ({ points: it.points, closed: false }))
+              ]}
+              isDark={isDark}
+              onNotify={notify}
+              onClose={() => setLeadKitOpen(false)}
+            />
           </div>
         </div>
       )}

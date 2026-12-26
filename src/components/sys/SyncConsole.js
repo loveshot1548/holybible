@@ -43,6 +43,16 @@ import {
 
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
 const CLOUD_EVENT_LIVE_KEY = 'gtc_event_live_v1';
+const CLOUD_NAKJANGBULIP_KEY = 'gtc_nakjangbulip_v1';
+const LOCAL_NAKJANGBULIP_KEY = 'gtc_nakjangbulip_local_v1';
+
+const formatNakjangRemain = (ms) => {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+};
 const VAULT_LIVE_BUS_CHANNEL = 'gtc_vault_live_bus_v1';
 
 const isTargetNameMatched = (payloadTarget, myRealName, myVaultTarget) => {
@@ -232,6 +242,97 @@ export default function SyncConsole({
   const [smPackStatus, setSmPackStatus] = useState('');
   const smPackInputRef = useRef(null);
 
+  // 🔥 낙장불입 (No-Take-Backs) 상태: 1회 3시간 -> 24시간 내 누적 2배(6h -> 12h -> 24h...)
+  const [nakjangState, setNakjangState] = useState(() => {
+    const saved = getEncLocal(LOCAL_NAKJANGBULIP_KEY, null, true);
+    if (saved && typeof saved === 'object') return saved;
+    return { armed: false, lockedUntil: 0, history24h: [], lastAction: '', lastDurationHrs: 0, updatedAt: 0 };
+  });
+  const [nakjangNow, setNakjangNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const iv = setInterval(() => setNakjangNow(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, []);
+
+  const nakjangRemainMs = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - nakjangNow);
+  const isNakjangLocked = nakjangRemainMs > 0;
+  const nakjangRemainLabel = formatNakjangRemain(nakjangRemainMs);
+  const nakjangCount24h = (nakjangState?.history24h || []).filter((ts) => nakjangNow - ts < 24 * 60 * 60 * 1000).length;
+  const nextNakjangHrs = 3 * Math.pow(2, nakjangCount24h);
+
+  const persistNakjangState = useCallback(async (nextState) => {
+    setNakjangState(nextState);
+    setEncLocal(LOCAL_NAKJANGBULIP_KEY, nextState, true);
+    if (!supabase) return;
+    try {
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_NAKJANGBULIP_KEY,
+        payload: encryptSecret(JSON.stringify(nextState))
+      }], { onConflict: 'key' });
+    } catch (_) {}
+  }, []);
+
+  useEffect(() => {
+    if (!supabase || !isOwner) return undefined;
+    let alive = true;
+    supabase.from('private_sync_store').select('payload').eq('key', CLOUD_NAKJANGBULIP_KEY).maybeSingle()
+      .then(({ data }) => {
+        if (!alive || !data?.payload) return;
+        try {
+          const parsed = JSON.parse(decryptSecret(data.payload));
+          if (parsed && typeof parsed === 'object') {
+            setNakjangState((prev) => {
+              const merged = {
+                ...prev,
+                ...parsed,
+                lockedUntil: Math.max(Number(prev?.lockedUntil) || 0, Number(parsed?.lockedUntil) || 0),
+                history24h: Array.from(new Set([...(prev?.history24h || []), ...(parsed?.history24h || [])]))
+                  .filter((ts) => Date.now() - ts < 24 * 60 * 60 * 1000)
+                  .sort((a, b) => a - b)
+              };
+              setEncLocal(LOCAL_NAKJANGBULIP_KEY, merged, true);
+              return merged;
+            });
+          }
+        } catch (_) {}
+      }).catch(() => {});
+    return () => { alive = false; };
+  }, [isOwner]);
+
+  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송') => {
+    if (!nakjangState?.armed && !isNakjangLocked) return false;
+    const now = Date.now();
+    const valid24h = (nakjangState?.history24h || []).filter((ts) => now - ts < 24 * 60 * 60 * 1000);
+    const nextHistory = [...valid24h, now];
+    const hrs = 3 * Math.pow(2, nextHistory.length - 1);
+    const nextUntil = Math.max(Number(nakjangState?.lockedUntil) || 0, now + hrs * 60 * 60 * 1000);
+    const nextState = {
+      armed: true,
+      lockedUntil: nextUntil,
+      history24h: nextHistory,
+      lastAction: actionLabel,
+      lastDurationHrs: hrs,
+      updatedAt: now
+    };
+    await persistNakjangState(nextState);
+    appendVaultAuditLog({
+      type: 'nakjangbulip_lock',
+      severity: 'critical',
+      detail: `🔥 낙장불입 발동 (${actionLabel}) — 24시간 내 ${nextHistory.length}회차 · ${hrs}시간 회수 불가 잠금`
+    }).catch(() => {});
+    return hrs;
+  }, [nakjangState, isNakjangLocked, persistNakjangState]);
+
+  const guardNakjangRevoke = useCallback((actionName = '회수/종료') => {
+    const rem = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - Date.now());
+    if (rem > 0) {
+      alert(`🔒 [낙장불입 잠금 중] ${actionName}가 차단되었습니다!\n\n남은 잠금 시간: ${formatNakjangRemain(rem)}\n(24시간 내 누적 ${nakjangCount24h}회 발동 · ${nakjangState.lastDurationHrs || 3}시간 잠금)\n\n모든 권한은 ${TARGET_NAME}에게 위임된 상태입니다.`);
+      return true;
+    }
+    return false;
+  }, [nakjangState, nakjangCount24h, TARGET_NAME]);
+
   const [syncToast, setSyncToast] = useState(null);
   const [dismissedOverlays, setDismissedOverlays] = useState({});
   const [dynamicTemp, setDynamicTemp] = useState(38.5);
@@ -376,6 +477,7 @@ export default function SyncConsole({
       if (cloudErr && legacyErr && !busSent) throw new Error(cloudErr.message || legacyErr.message);
 
       setIsMissionActive(true);
+      await triggerNakjangLock(`프리셋 미션 발동 (${selectedPreset?.title || '프리셋'})`);
       appendVaultAuditLog({ type: 'preset_dispatch', severity: 'info', detail: `프리셋 발동 완료 (#${numericId} · 대상:${TARGET_NAME})` }).catch(() => {});
       sendSyncSignal(`🔞 [프리셋 알림 발동] "${selectedPreset?.title || '프리셋 알림'}" 프리셋이 활성화되었습니다.`);
       alert(`${TARGET_NAME} 화면에 [${selectedPreset?.title || '프리셋 알림'}] 프리셋 알림 팝업과 진동이 즉시 발동되었습니다!`);
@@ -385,6 +487,7 @@ export default function SyncConsole({
   };
 
   const handleRevokePreset = async () => {
+    if (guardNakjangRevoke('프리셋 미션 회수')) return;
     if (!supabase) return;
     try {
       const nowIso = new Date().toISOString();
@@ -1005,9 +1108,7 @@ export default function SyncConsole({
 
     if (supabase) {
       try {
-        if (typeof logUserAction === 'function') {
-          logUserAction(TARGET_NAME, 'sys_pulse', 'write', encryptSecret(signalText));
-        }
+        // 시크릿 미션/시그널 발송 시 대상자(모하나) 접속 로그를 생성하지 않도록 차단
         await supabase.from('private_sync_store').upsert([{
           key: sk.pulse,
           payload: encryptSecret(JSON.stringify({
@@ -1232,6 +1333,7 @@ export default function SyncConsole({
             });
           } catch (_) {}
         }
+        await triggerNakjangLock(`1:1 메시지 발송 (${cleanTitle})`);
         alert('💌 1:1 암호화 메시지가 성공적으로 암호화 발송되었습니다!');
         setMailTitle('');
         setMailContent('');
@@ -1306,6 +1408,7 @@ export default function SyncConsole({
       if (mailboxError && !letterBusOk) {
         alert("전송 실패: " + mailboxError.message);
       } else {
+        await triggerNakjangLock(`팝업 편지 발송 (${finalTitle})`);
         alert(`💌 팝업 메시지가 ${TARGET_NAME}에게 실시간 암호화 발송되었습니다!\n(${partnerBusOnline ? '🟢 상대방 온라인 — 즉시 팝업됨' : '⚪ 접속 시 즉시 봉투 팝업됨'})`);
         fetchMailList();
       }
@@ -1345,6 +1448,7 @@ export default function SyncConsole({
           })
         });
       }
+      await triggerNakjangLock(`자가소멸 편지 발송 (${titleStr})`);
       appendDeckFeed({
         type: 'burn_letter',
         label: `🔥 자가소멸 편지 발송 (${burnSec === -1 ? '닫으면 삭제' : `${burnSec}초`}): ${titleStr}`,
@@ -1356,6 +1460,7 @@ export default function SyncConsole({
   };
 
   const handleResetLetter = async () => {
+    if (guardNakjangRevoke('팝업 편지 즉시 회수')) return;
     if (!supabase) return;
     if (!window.confirm(`발송된 가장 최근의 팝업 메시지를 즉시 회수하시겠습니까? (${TARGET_NAME} 화면에서도 즉시 사라집니다)`)) return;
     try {
@@ -1462,6 +1567,7 @@ export default function SyncConsole({
   };
 
   const handleRevokeMail = async (letterId) => {
+    if (guardNakjangRevoke('보낸 편지 회수')) return;
     if (!window.confirm('이 편지를 회수(삭제)하시겠습니까? 상대방 화면에서도 즉시 사라집니다.')) return;
     if (!supabase) return;
     try {
@@ -2395,6 +2501,7 @@ export default function SyncConsole({
   const toggleEventStatus = async () => {
     try {
       const newStatus = !isEventOpen;
+      if (!newStatus && guardNakjangRevoke('5단계 카드 이벤트 OFF 회수')) return;
       setIsEventOpen(newStatus);
       appendVaultAuditLog({ type: 'event_toggle', severity: 'info', detail: `5단계 카드 이벤트 ${newStatus ? 'ON' : 'OFF'}` }).catch(() => {});
       setEncLocal('gtc_cfg_ev_open_e', String(newStatus));
@@ -2487,6 +2594,7 @@ export default function SyncConsole({
           ? `🟢 ${TARGET_NAME} 기기 실시간 연결됨 → 즉시 팝업 발사 완료`
           : `⚪ ${TARGET_NAME} 현재 오프라인 → 접속 즉시 자동 팝업 예약됨`;
         const warnPart = syncStoreErr ? ` (동기화 경고: ${syncStoreErr})` : '';
+        if (newStatus) await triggerNakjangLock('5단계 카드 이벤트 ON 발송');
         const statusMsg = newStatus
           ? `✅ 5단계 이벤트 ON 발송 완료! (${deliveryDesc})${warnPart}`
           : `⏹️ 5단계 이벤트 OFF 회수 완료!${warnPart}`;
@@ -2503,6 +2611,7 @@ export default function SyncConsole({
 
   // 🚨 [원클릭 마스터 회수] 5단계 이벤트 · 무드/오버레이/BGM · 예약알림 · 카드 편지 · 실전 미션 · 백그라운드 UX 전부 즉시 소거
   const handleMasterRevokeAll = async () => {
+    if (guardNakjangRevoke('전체 즉시회수 (KILL SWITCH)')) return;
     if (!window.confirm(`${TARGET_NAME} 화면에 활성화된 모든 보안 요소(5단계 이벤트 · 무드/BGM · 미읽음 편지 · 프리셋 알림 · 백그라운드 UX)를 지금 즉시 일괄 회수하시겠습니까?`)) return;
     lastAdminActionTime.current = Date.now();
 
@@ -2940,6 +3049,10 @@ export default function SyncConsole({
             smSession={smSession}
             onUpdateSmSession={updateSmSession}
             liveBusChannelRef={liveBusChannelRef}
+            onOpenDirectChannel={() => {
+              setShowAdminModal(false);
+              setActiveScreen('directChannel');
+            }}
           />
         </Suspense>
       )}
@@ -3508,11 +3621,26 @@ export default function SyncConsole({
 
               <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                 <button
-                  onClick={handleMasterRevokeAll}
-                  title="상대방 화면의 활성화된 모든 항목을 한 번에 즉시 회수합니다"
-                  className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-black flex items-center gap-1 shadow-sm cursor-pointer active:scale-95 transition-all shrink-0"
+                  onClick={() => setAdminTab('nakjang')}
+                  title="낙장불입 모드 제어 페이지로 이동"
+                  className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1 shadow-sm cursor-pointer transition-all shrink-0 border ${
+                    isNakjangLocked
+                      ? 'bg-red-700 border-red-400 text-white animate-pulse'
+                      : nakjangState?.armed
+                      ? 'bg-rose-600 border-rose-400 text-white'
+                      : 'bg-white/10 border-white/15 text-rose-200 hover:bg-white/20'
+                  }`}
                 >
-                  🚨 전체 즉시회수
+                  {isNakjangLocked ? `🔒 낙장불입 ${nakjangRemainLabel}` : nakjangState?.armed ? '🔥 낙장불입 ON' : '🔥 낙장불입'}
+                </button>
+                <button
+                  onClick={handleMasterRevokeAll}
+                  title={isNakjangLocked ? `낙장불입 잠금 중 (${nakjangRemainLabel})` : '상대방 화면의 활성화된 모든 항목을 한 번에 즉시 회수합니다'}
+                  className={`px-2.5 py-1.5 rounded-xl text-white text-[11px] font-black flex items-center gap-1 shadow-sm transition-all shrink-0 ${
+                    isNakjangLocked ? 'bg-zinc-700 opacity-50 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-500 cursor-pointer active:scale-95'
+                  }`}
+                >
+                  {isNakjangLocked ? '🔒 회수 잠금' : '🚨 전체 즉시회수'}
                 </button>
                 <button
                   onClick={activateQuickHide}
@@ -3588,6 +3716,7 @@ export default function SyncConsole({
 
             <div className="shrink-0 px-3 sm:px-6 py-2.5 border-b border-white/5 flex gap-1.5 overflow-x-auto hide-scrollbar bg-black/20 relative z-10">
               {[
+                { id: 'nakjang', label: isNakjangLocked ? `🔒 낙장불입 (${nakjangRemainLabel})` : nakjangState?.armed ? '🔥 낙장불입 ●' : '🔥 낙장불입' },
                 { id: 'deck', label: '🎛️ 라이브 관제 데크' },
                 { id: 'orchestration', label: '🔥 테마 & 효과 설정' },
                 { id: 'mailbox', label: '💌 1:1 메시지 보관함' },
@@ -3610,6 +3739,127 @@ export default function SyncConsole({
             </div>
 
             <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-8 space-y-5 sm:space-y-6 hide-scrollbar w-full relative z-10 pb-[calc(5rem+env(safe-area-inset-bottom))]">
+
+              {/* [TAB -1] 🔥 낙장불입 (No-Take-Backs) 메인 의탁 페이지 */}
+              {adminTab === 'nakjang' && (
+                <div className="space-y-5 w-full max-w-3xl mx-auto animate-fade-in-up">
+                  <div className={`p-6 sm:p-8 rounded-[28px] border-2 text-center space-y-6 transition-all ${
+                    isNakjangLocked
+                      ? 'bg-gradient-to-b from-red-950/90 via-[#160408] to-black border-red-500 shadow-[0_0_60px_rgba(239,68,68,0.45)]'
+                      : nakjangState?.armed
+                      ? 'bg-gradient-to-b from-rose-950/85 via-[#14050A] to-black border-rose-500 shadow-[0_0_45px_rgba(244,63,94,0.35)]'
+                      : 'bg-gradient-to-b from-slate-900/90 via-[#0E1118] to-black border-white/15'
+                  }`}>
+                    <div className="space-y-2">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-300 text-[10.5px] font-mono font-black tracking-widest uppercase">
+                        POINT OF NO RETURN · 24H ESCALATION (×2)
+                      </span>
+                      <h2 className="text-[24px] sm:text-[30px] font-black text-white tracking-tight">
+                        🔥 낙장불입 (落張不入)
+                      </h2>
+                      <p className="text-[13px] sm:text-[14px] text-rose-200/90 leading-relaxed break-keep max-w-xl mx-auto">
+                        내 인생과 오늘의 모든 선택을 운과 오로지 <b>{TARGET_NAME}</b>에게 의탁합니다.<br />
+                        이 버튼이 켜진 상태에서 미션 · SM 플레이 · 5단계 이벤트 · 편지를 발송하면<br />
+                        <b>기본 3시간(24시간 내 누적 시 2배씩 6h → 12h → 24h)</b> 동안 모든 회수 및 OFF가 원천 봉인됩니다.
+                      </p>
+                    </div>
+
+                    {/* 초대형 메인 의탁 버튼 */}
+                    <div className="py-2 flex flex-col items-center justify-center gap-3">
+                      <button
+                        type="button"
+                        disabled={isNakjangLocked}
+                        onClick={async () => {
+                          if (isNakjangLocked) return;
+                          const nextArmed = !nakjangState?.armed;
+                          if (nextArmed) {
+                            if (!window.confirm(`🔥 [낙장불입] 모드를 활성화하시겠습니까?\n\n이 상태에서 미션·SM플레이·이벤트·편지를 발송하면 ${nextNakjangHrs}시간 동안 회수 및 OFF가 절대 불가능합니다.`)) return;
+                          }
+                          await persistNakjangState({
+                            ...nakjangState,
+                            armed: nextArmed,
+                            updatedAt: Date.now()
+                          });
+                          if (navigator.vibrate) try { navigator.vibrate(nextArmed ? [100, 60, 180] : 40); } catch (_) {}
+                        }}
+                        className={`w-full max-w-md min-h-[92px] sm:min-h-[108px] px-6 py-5 rounded-3xl border-2 font-black transition-all flex flex-col items-center justify-center gap-1.5 ${
+                          isNakjangLocked
+                            ? 'bg-red-950/80 border-red-500 text-white cursor-not-allowed shadow-[0_0_40px_rgba(239,68,68,0.55)]'
+                            : nakjangState?.armed
+                            ? 'bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 border-rose-300 text-white cursor-pointer active:scale-95 shadow-[0_0_45px_rgba(244,63,94,0.65)]'
+                            : 'bg-white/10 hover:bg-rose-600/30 border-white/25 hover:border-rose-400 text-white cursor-pointer active:scale-95'
+                        }`}
+                      >
+                        {isNakjangLocked ? (
+                          <>
+                            <span className="text-[12px] font-mono text-red-300 tracking-widest uppercase animate-pulse">
+                              🔒 회수 완전 봉인 중 (해제 불가)
+                            </span>
+                            <span className="text-[32px] sm:text-[38px] font-mono tracking-wider leading-none">
+                              {nakjangRemainLabel}
+                            </span>
+                            <span className="text-[11px] text-rose-200/85">
+                              최근 발동: {nakjangState.lastAction || '시크릿 발송'} ({nakjangState.lastDurationHrs || 3}시간 잠금)
+                            </span>
+                          </>
+                        ) : nakjangState?.armed ? (
+                          <>
+                            <span className="text-[20px] sm:text-[23px]">🔥 낙장불입 ON (의탁 대기 중)</span>
+                            <span className="text-[12px] font-bold text-rose-100">
+                              지금 발송 시 즉시 {nextNakjangHrs}시간 동안 회수/OFF 완전 봉인 · (탭하여 OFF)
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="text-[20px] sm:text-[23px]">🔥 낙장불입 켜기 (운과 {TARGET_NAME}에게 의탁)</span>
+                            <span className="text-[12px] font-medium text-slate-300">
+                              장난 발송 원천 차단 · 다음 발송 시 {nextNakjangHrs}시간 잠금 예정
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* 24시간 누적 2배 패널티 단계표 */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-center">
+                      {[
+                        { n: 1, hrs: 3 },
+                        { n: 2, hrs: 6 },
+                        { n: 3, hrs: 12 },
+                        { n: 4, hrs: 24 }
+                      ].map((step) => {
+                        const reached = nakjangCount24h >= step.n;
+                        const isNext = nakjangCount24h + 1 === step.n;
+                        return (
+                          <div
+                            key={step.n}
+                            className={`p-3 rounded-2xl border ${
+                              reached
+                                ? 'bg-red-600/30 border-red-400 text-white'
+                                : isNext
+                                ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                : 'bg-black/40 border-white/10 text-slate-400'
+                            }`}
+                          >
+                            <div className="text-[10.5px] font-mono font-bold">24h 내 {step.n}회차</div>
+                            <div className="text-[18px] font-mono font-black mt-0.5">{step.hrs}시간</div>
+                            <div className="text-[9.5px] mt-0.5">
+                              {reached ? '발동 완료' : isNext ? '다음 적용' : '대기'}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="p-3.5 rounded-2xl bg-black/50 border border-white/10 text-left text-[11.5px] text-slate-300 space-y-1 break-keep">
+                      <div className="font-black text-emerald-300">✓ 잠금 중에도 정상 작동하는 기능</div>
+                      <div>• {TARGET_NAME}의 답장 수신, 1:1 시크릿 채팅 대화, SM 플레이 진행 및 3종 인증은 모두 정상 작동합니다.</div>
+                      <div className="font-black text-rose-300 pt-1">✕ 잠금 중 완전 차단되는 기능</div>
+                      <div>• 전체 즉시회수(KILL SWITCH), SM 플레이 즉시 회수, 미션/프리셋 회수, 5단계 이벤트 OFF, 보낸 편지/팝업 회수 및 낙장불입 OFF가 모두 봉인됩니다.</div>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* [TAB 0] 🎛️ 실시간 미션 컨트롤 데크 (3단 HUD · 폰 미러 · 스트림덱 · 햅틱 · DJ · 큐시트 · 인사이트) */}
               {adminTab === 'deck' && (
@@ -4590,7 +4840,13 @@ export default function SyncConsole({
                     </div>
                   </div>
 
-                  <PresetManager liveBusChannelRef={liveBusChannelRef} partnerBusOnline={partnerBusOnline} />
+                  <PresetManager
+                    liveBusChannelRef={liveBusChannelRef}
+                    partnerBusOnline={partnerBusOnline}
+                    nakjangLocked={isNakjangLocked}
+                    nakjangRemainLabel={nakjangRemainLabel}
+                    onTriggerNakjangLock={triggerNakjangLock}
+                  />
                 </div>
               )}
 
@@ -4631,6 +4887,7 @@ export default function SyncConsole({
                       <button
                         type="button"
                         onClick={async () => {
+                          if (guardNakjangRevoke('SM 플레이 즉시 회수')) return;
                           await updateSmSession({
                             isActive: true,
                             phase: 'dispatched',
@@ -4640,6 +4897,7 @@ export default function SyncConsole({
                             targetUser: TARGET_NAME,
                             startedAt: Date.now()
                           });
+                          await triggerNakjangLock('SM 플레이 시작');
                           appendVaultAuditLog({ type: 'sm_session_start', severity: 'info', detail: `SM 플레이 세션 개시 (대상: ${TARGET_NAME})` }).catch(() => {});
                           alert(`⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 암호화 발송되었습니다.`);
                         }}

@@ -1,8 +1,9 @@
 // src/components/sys/SecretSMPlay.js
-// Zero-Plaintext F12-Proof SM Command Center (React.lazy 전용 청크)
-// - JS 번들에 민감 평문 0% (모든 단계/페널티 데이터는 private_sync_store AES-256 암호문에서 런타임 복호화)
-// - 보안 동급화: Kill-Switch 구독 · 탭 이탈/잠금 자동 위장 · ESC×2 & 우상단 3연타 스텔스 패닉 · WakeLock · 감사 로그
-// - 역할 반전: 모하나(Dom · target) 전용 명령/계속·멈춤 결정권 · 나(Sub · owner) 무컨트롤 수신 + 빠른 보고 + 인증샷
+// Zero-Plaintext F12-Proof SM Command Center v3
+// - 3종 필수 인증(사진 + 음성 + 영상) 완료 시에만 미션 클리어 가능
+// - 미디어 저장(다운로드)은 모하나(Dom) 폰에서만 가능 · 섭(Sub) 저장 불가
+// - 미션 중 언제든 1:1 시크릿 채팅(directChannel) 즉시 이동 & 복귀 연동
+// - JS 번들 민감 평문 0% · Kill-Switch · ESC×2 & 우상단 3연타 위장 · 모바일 최적화
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -30,14 +31,33 @@ const SM_NOTES_KEY = 'gtc_sm_owner_notes_v1';
 const SUB_QUICK_REPORTS = [
   '명령 확인했습니다. 바로 수행합니다.',
   '자세 잡았습니다. 대기 중입니다.',
-  '수행 완료했습니다. 확인 부탁드립니다.',
+  '3종 인증 업로드 중입니다.',
   '잠시만 기다려 주세요, 준비 중입니다.'
 ];
+
+async function triggerDomMediaDownload(url, filename) {
+  if (!url) return;
+  try {
+    const res = await fetch(url);
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(objUrl), 2500);
+  } catch (_) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
 
 export default function SecretSMPlay({
   smSession = null,
   onUpdateSmSession = null,
-  liveBusChannelRef = null
+  liveBusChannelRef = null,
+  onOpenDirectChannel = null
 }) {
   const vault = usePrivateVault();
   const manifest = vault.manifest;
@@ -63,13 +83,22 @@ export default function SecretSMPlay({
   const [panicDisguise, setPanicDisguise] = useState(false);
   const [customCmdText, setCustomCmdText] = useState('');
   const [subTimeLeft, setSubTimeLeft] = useState(null);
-  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  // 3종 인증 업로드 상태 (사진 · 음성 · 영상)
+  const [uploadingKind, setUploadingKind] = useState(''); // '' | 'photo' | 'audio' | 'video'
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [recordSec, setRecordSec] = useState(0);
   const [inspectPhotoUrl, setInspectPhotoUrl] = useState('');
 
   const timerRef = useRef(null);
+  const recTimerRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const recChunksRef = useRef([]);
   const wakeLockRef = useRef(null);
   const panicTapsRef = useRef([]);
   const photoInputRef = useRef(null);
+  const audioInputRef = useRef(null);
+  const videoInputRef = useRef(null);
   const prevCmdTsRef = useRef(0);
 
   const acquireWakeLock = useCallback(async () => {
@@ -87,7 +116,6 @@ export default function SecretSMPlay({
     }
   }, []);
 
-  // 1) 암호화된 콘텐츠 팩 런타임 복호화 로드 (private_sync_store)
   useEffect(() => {
     if (!vault.authorized || !supabase) return undefined;
     let alive = true;
@@ -117,7 +145,6 @@ export default function SecretSMPlay({
     return () => { alive = false; };
   }, [vault.authorized]);
 
-  // 2) 로컬 암호화 진행도/메모 & 지갑 로드
   useEffect(() => {
     const saved = getEncLocal(SM_PROGRESS_KEY, null, true);
     if (saved) {
@@ -130,10 +157,12 @@ export default function SecretSMPlay({
       if (w) setWallet(w);
     });
     acquireWakeLock();
-    return () => releaseWakeLock();
+    return () => {
+      releaseWakeLock();
+      if (recTimerRef.current) clearInterval(recTimerRef.current);
+    };
   }, [acquireWakeLock, releaseWakeLock]);
 
-  // 3) 보안 동급화: Kill-Switch + 탭 이탈 자동 위장 + ESC×2 Boss Key
   useEffect(() => {
     if (!vault.authorized) return undefined;
     const triggerDisguise = () => {
@@ -166,7 +195,6 @@ export default function SecretSMPlay({
     };
   }, [vault.authorized, releaseWakeLock]);
 
-  // 4) 원격 세션 상태 동기화 + 새 명령 도착 시 사운드/진동 알림
   useEffect(() => {
     if (!smSession) return;
     if (typeof smSession.stage === 'number' && smSession.stage >= 1) {
@@ -185,7 +213,6 @@ export default function SecretSMPlay({
     }
   }, [smSession, isSubUser]);
 
-  // 5) 섭(나) 전용 타이머 (읽기 전용 · 컨트롤 불가)
   const activeCmdId = smSession?.activeCommand?.dispatchedAt || 0;
   const activeCmdLimit = smSession?.activeCommand?.timeLimit || 0;
   useEffect(() => {
@@ -254,6 +281,12 @@ export default function SecretSMPlay({
     }
   };
 
+  const handleJumpToSecretChat = () => {
+    if (isSubUser) setSubMinimized(true);
+    if (isDomUser) setDomMinimized(true);
+    if (typeof onOpenDirectChannel === 'function') onOpenDirectChannel();
+  };
+
   if (!smSession || !smSession.isActive) return null;
 
   if (panicDisguise) {
@@ -300,8 +333,16 @@ export default function SecretSMPlay({
   const penaltiesMap = contentPack.penalties || {};
   const maxStageNum = Math.max(1, stagesList.length || 12);
 
+  // 3종 인증 미디어 상태 계산 (사진 + 음성 + 영상)
+  const ev = smSession.subEvidence || {};
+  const hasPhoto = Boolean(ev.photo?.url);
+  const hasAudio = Boolean(ev.audio?.url);
+  const hasVideo = Boolean(ev.video?.url);
+  const evCount = Number(hasPhoto) + Number(hasAudio) + Number(hasVideo);
+  const allThreeSubmitted = hasPhoto && hasAudio && hasVideo;
+
   // =========================================================================
-  // 1. 나 (Sub · vault.role === 'owner') 전용 수신 뷰 (컨트롤 불가)
+  // 1. 나 (Sub · vault.role === 'owner') 전용 수신 뷰 (컨트롤 불가 · 3종 업로드)
   // =========================================================================
   if (isSubUser) {
     if (phase === 'dispatched') return null;
@@ -319,7 +360,7 @@ export default function SecretSMPlay({
                 {domName} 주인님이<br />세션을 시작했습니다
               </h2>
               <p className="text-[12.5px] text-rose-200/85 leading-relaxed break-keep">
-                받아주는 순간부터 오늘 멈출지 계속할지의 모든 결정권과 명령권은 {domName} 주인님에게 넘어가며, 당신은 컨트롤할 수 없습니다.
+                받아주는 순간부터 오늘 멈출지 계속할지의 모든 결정권과 명령권은 {domName} 주인님에게 넘어가며, 모든 미션은 사진+음성+영상 3종 인증을 제출해야 클리어됩니다.
               </p>
             </div>
             <button
@@ -344,14 +385,20 @@ export default function SecretSMPlay({
 
     if (phase === 'stopped_by_dom') {
       return createPortal(
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[99988] w-[92vw] max-w-sm px-4 py-3 rounded-2xl bg-slate-950/95 border border-amber-500/50 text-center shadow-2xl backdrop-blur-xl select-none">
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[99988] w-[92vw] max-w-sm px-4 py-3 rounded-2xl bg-slate-950/95 border border-amber-500/50 text-center shadow-2xl backdrop-blur-xl select-none space-y-2">
           <div className="text-[11px] font-mono text-amber-400 font-black uppercase">STOPPED BY OWNER</div>
-          <div className="text-[13px] font-bold text-white mt-0.5 break-keep">
+          <div className="text-[13px] font-bold text-white break-keep">
             {domName} 주인님이 오늘 플레이를 멈췄습니다.
           </div>
-          <div className="text-[10.5px] text-zinc-400 mt-1">
-            주인님이 다시 계속하거나 제어센터에서 회수할 때까지 대기합니다.
-          </div>
+          {typeof onOpenDirectChannel === 'function' && (
+            <button
+              type="button"
+              onClick={handleJumpToSecretChat}
+              className="w-full py-2 rounded-xl bg-rose-600/90 text-white text-[11.5px] font-black cursor-pointer"
+            >
+              💬 1:1 시크릿 채팅으로 이동
+            </button>
+          )}
         </div>,
         document.body
       );
@@ -359,34 +406,77 @@ export default function SecretSMPlay({
 
     const cmd = smSession.activeCommand || null;
 
-    const handleSubPhotoUpload = async (e) => {
-      const file = e.target.files?.[0];
-      e.target.value = '';
-      if (!file || !supabase) return;
-      setUploadingPhoto(true);
+    const uploadEvidenceFile = async (kind, fileOrBlob, extFallback = 'bin') => {
+      if (!fileOrBlob || !supabase) return;
+      setUploadingKind(kind);
       try {
-        const ext = file.name.split('.').pop() || 'jpg';
-        const fname = `sm_auth_${Date.now()}.${ext}`;
+        const rawName = fileOrBlob.name || `rec.${extFallback}`;
+        const ext = rawName.includes('.') ? rawName.split('.').pop() : extFallback;
+        const fname = `sm_${kind}_${Date.now()}.${ext}`;
         let bucket = bkt.auth || bkt.chat || 'chat_media';
-        let up = await supabase.storage.from(bucket).upload(fname, file, { upsert: true });
+        let up = await supabase.storage.from(bucket).upload(fname, fileOrBlob, { upsert: true });
         if (up.error && bkt.chat && bucket !== bkt.chat) {
           bucket = bkt.chat;
-          up = await supabase.storage.from(bucket).upload(fname, file, { upsert: true });
+          up = await supabase.storage.from(bucket).upload(fname, fileOrBlob, { upsert: true });
         }
         if (up.error) throw up.error;
         const { data: { publicUrl } } = supabase.storage.from(bucket).getPublicUrl(fname);
+
+        const nextEv = {
+          ...(smSession.subEvidence || {}),
+          [kind]: {
+            url: encryptSecret(publicUrl),
+            file: fname,
+            bucket,
+            ext,
+            at: Date.now()
+          }
+        };
+        const labelMap = { photo: '📸 사진', audio: '🎙️ 음성', video: '🎬 영상' };
+        const nextCnt = Number(Boolean(nextEv.photo?.url)) + Number(Boolean(nextEv.audio?.url)) + Number(Boolean(nextEv.video?.url));
         await pushSessionPatch({
-          subAuthPhoto: encryptSecret(publicUrl),
-          subAuthFile: fname,
-          subAuthBucket: bucket,
-          lastSubReply: '📸 인증샷을 암호화 전송했습니다.',
+          subEvidence: nextEv,
+          lastSubReply: `${labelMap[kind]} 인증 업로드 완료 (${nextCnt}/3)`,
           lastSubReplyAt: Date.now()
         });
         if (navigator.vibrate) try { navigator.vibrate([50, 50]); } catch (_) {}
       } catch (err) {
-        alert('인증샷 전송 실패: ' + (err?.message || '오류'));
+        alert(`${kind} 업로드 실패: ` + (err?.message || '오류'));
       } finally {
-        setUploadingPhoto(false);
+        setUploadingKind('');
+      }
+    };
+
+    const handleToggleVoiceRecord = async () => {
+      if (isRecordingVoice) {
+        try { mediaRecorderRef.current?.stop(); } catch (_) {}
+        if (recTimerRef.current) clearInterval(recTimerRef.current);
+        setIsRecordingVoice(false);
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+        const rec = new MediaRecorder(stream, { mimeType });
+        recChunksRef.current = [];
+        rec.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) recChunksRef.current.push(ev.data);
+        };
+        rec.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(recChunksRef.current, { type: mimeType });
+          if (blob.size > 200) {
+            await uploadEvidenceFile('audio', blob, mimeType.includes('mp4') ? 'm4a' : 'webm');
+          }
+        };
+        mediaRecorderRef.current = rec;
+        rec.start();
+        setRecordSec(0);
+        setIsRecordingVoice(true);
+        recTimerRef.current = setInterval(() => setRecordSec((s) => s + 1), 1000);
+      } catch (_) {
+        // 마이크 권한 거부 시 파일 선택으로 폴백
+        audioInputRef.current?.click();
       }
     };
 
@@ -398,14 +488,17 @@ export default function SecretSMPlay({
           className="fixed bottom-24 left-4 z-[99989] px-4 py-3 rounded-full bg-gradient-to-r from-rose-700 to-red-700 border border-rose-400 text-white text-[12px] font-black shadow-[0_0_25px_rgba(244,63,94,0.75)] flex items-center gap-2 cursor-pointer animate-pulse"
         >
           <span>⛓️</span>
-          <span>{cmd ? `명령 수신 중 · ${cmd.title.slice(0, 12)}` : `${domName} 명령 대기 중`}</span>
+          <span>{cmd ? `명령 수신 (${evCount}/3)` : `${domName} 명령 대기 중`}</span>
         </button>,
         document.body
       );
     }
 
     return createPortal(
-      <div className="fixed inset-0 z-[99990] bg-black/94 backdrop-blur-2xl flex flex-col overflow-hidden select-none h-[100dvh]">
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        className="fixed inset-0 z-[99990] bg-black/94 backdrop-blur-2xl flex flex-col overflow-hidden select-none h-[100dvh]"
+      >
         <button type="button" aria-label="stealth" onClick={handleCornerStealthTap} className="fixed top-0 right-0 w-10 h-10 z-[99995] opacity-0" />
 
         <div className="shrink-0 px-4 pt-[max(14px,env(safe-area-inset-top))] pb-3 border-b border-rose-900/60 bg-black/70 flex items-center justify-between gap-2">
@@ -414,10 +507,19 @@ export default function SecretSMPlay({
               SUB RECEIVER · LOCKED (NO CONTROL)
             </div>
             <div className="text-[15px] font-black text-white truncate mt-0.5">
-              {domName} 주인님 명령 수신 중 · {currentStage}/{maxStageNum}단계
+              {domName} 주인님 명령 수신 · {currentStage}/{maxStageNum}단계
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {typeof onOpenDirectChannel === 'function' && (
+              <button
+                type="button"
+                onClick={handleJumpToSecretChat}
+                className="h-9 px-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+              >
+                💬 채팅
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPanicDisguise(true)}
@@ -428,7 +530,7 @@ export default function SecretSMPlay({
             <button
               type="button"
               onClick={() => setSubMinimized(true)}
-              className="h-9 px-3 rounded-xl bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer"
+              className="h-9 px-2.5 rounded-xl bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer"
             >
               접기
             </button>
@@ -478,24 +580,87 @@ export default function SecretSMPlay({
                 {cmd.body}
               </div>
 
-              <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400 pt-1">
-                <span>{cmd.requiresPhoto ? '📸 인증샷 제출 필수' : '🎙️ 음성/직접 수행'}</span>
-                <span className="text-amber-300 font-bold">{cmd.points >= 0 ? `+${cmd.points}P` : `${cmd.points}P`}</span>
-              </div>
+              {/* 3종 필수 인증 업로드 패널 (사진 + 음성 + 영상 모두 올려야 클리어 조건 충족) */}
+              <div className="p-3.5 rounded-2xl bg-black/70 border border-white/15 space-y-3">
+                <div className="flex items-center justify-between text-[11.5px]">
+                  <span className="font-black text-amber-300">필수 3종 인증 제출 (사진+음성+영상)</span>
+                  <span className={`font-mono font-black px-2 py-0.5 rounded ${allThreeSubmitted ? 'bg-emerald-500/25 text-emerald-300' : 'bg-white/10 text-zinc-300'}`}>
+                    {evCount} / 3 완료
+                  </span>
+                </div>
+                <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${allThreeSubmitted ? 'bg-emerald-400' : 'bg-rose-500'}`}
+                    style={{ width: `${Math.round((evCount / 3) * 100)}%` }}
+                  />
+                </div>
 
-              {cmd.requiresPhoto && (
-                <>
-                  <input ref={photoInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleSubPhotoUpload} />
+                <input ref={photoInputRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadEvidenceFile('photo', f, 'jpg'); }} />
+                <input ref={audioInputRef} type="file" accept="audio/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadEvidenceFile('audio', f, 'm4a'); }} />
+                <input ref={videoInputRef} type="file" accept="video/*" capture="environment" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) uploadEvidenceFile('video', f, 'mp4'); }} />
+
+                <div className="grid grid-cols-1 gap-2">
+                  {/* 1) 사진 */}
                   <button
                     type="button"
-                    disabled={uploadingPhoto}
+                    disabled={Boolean(uploadingKind)}
                     onClick={() => photoInputRef.current?.click()}
-                    className="w-full min-h-[46px] py-3 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[13px] cursor-pointer disabled:opacity-50"
+                    className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-[12px] font-black flex items-center justify-between cursor-pointer disabled:opacity-50 ${
+                      hasPhoto ? 'bg-emerald-950/50 border-emerald-500/60 text-emerald-200' : 'bg-rose-600/90 hover:bg-rose-500 border-rose-400 text-white'
+                    }`}
                   >
-                    {uploadingPhoto ? '암호화 전송 중...' : '📸 인증샷 촬영 · 암호화 보고'}
+                    <span>📸 1. 사진 인증 {uploadingKind === 'photo' ? '(전송 중...)' : hasPhoto ? '제출 완료 ✓' : '촬영 · 업로드'}</span>
+                    <span className="text-[10px] font-mono opacity-80">{hasPhoto ? '재전송' : '필수'}</span>
                   </button>
-                </>
-              )}
+
+                  {/* 2) 음성 (직접 녹음 + 파일 폴백) */}
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={Boolean(uploadingKind)}
+                      onClick={handleToggleVoiceRecord}
+                      className={`flex-1 min-h-[44px] px-3.5 py-2.5 rounded-xl border text-[12px] font-black flex items-center justify-between cursor-pointer disabled:opacity-50 ${
+                        isRecordingVoice
+                          ? 'bg-red-600 border-red-300 text-white animate-pulse'
+                          : hasAudio
+                          ? 'bg-emerald-950/50 border-emerald-500/60 text-emerald-200'
+                          : 'bg-rose-600/90 hover:bg-rose-500 border-rose-400 text-white'
+                      }`}
+                    >
+                      <span>
+                        🎙️ 2. 음성 인증 {isRecordingVoice ? `녹음 중 (${recordSec}s · 탭해 전송)` : uploadingKind === 'audio' ? '(전송 중...)' : hasAudio ? '제출 완료 ✓' : '바로 녹음하기'}
+                      </span>
+                      <span className="text-[10px] font-mono opacity-80">{hasAudio ? '재녹음' : '필수'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(uploadingKind) || isRecordingVoice}
+                      onClick={() => audioInputRef.current?.click()}
+                      className="h-[44px] px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[11px] font-bold text-zinc-200 shrink-0 cursor-pointer"
+                      title="음성 파일 직접 선택"
+                    >
+                      파일
+                    </button>
+                  </div>
+
+                  {/* 3) 영상 */}
+                  <button
+                    type="button"
+                    disabled={Boolean(uploadingKind)}
+                    onClick={() => videoInputRef.current?.click()}
+                    className={`min-h-[44px] px-3.5 py-2.5 rounded-xl border text-[12px] font-black flex items-center justify-between cursor-pointer disabled:opacity-50 ${
+                      hasVideo ? 'bg-emerald-950/50 border-emerald-500/60 text-emerald-200' : 'bg-rose-600/90 hover:bg-rose-500 border-rose-400 text-white'
+                    }`}
+                  >
+                    <span>🎬 3. 영상 인증 {uploadingKind === 'video' ? '(전송 중...)' : hasVideo ? '제출 완료 ✓' : '촬영 · 업로드'}</span>
+                    <span className="text-[10px] font-mono opacity-80">{hasVideo ? '재전송' : '필수'}</span>
+                  </button>
+                </div>
+
+                <div className="text-[10.5px] text-zinc-400 text-center break-keep">
+                  * 제출된 사진·음성·영상은 {domName} 주인님 기기에서만 열람 및 저장할 수 있습니다.
+                </div>
+              </div>
             </div>
           ) : (
             <div className="p-8 rounded-3xl bg-black/50 border border-white/10 text-center space-y-2">
@@ -508,6 +673,7 @@ export default function SecretSMPlay({
             </div>
           )}
 
+          {/* 섭 전용 빠른 상태 보고 */}
           <div className="p-3.5 rounded-2xl bg-black/50 border border-white/10 space-y-2">
             <div className="text-[10.5px] font-mono text-zinc-400 font-bold">{domName} 주인님께 상태 보고</div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -523,10 +689,6 @@ export default function SecretSMPlay({
               ))}
             </div>
           </div>
-
-          <p className="text-center text-[11px] text-zinc-500 pt-1 break-keep">
-            * 수락 후에는 단계·페널티·계속/멈춤을 직접 제어할 수 없습니다. (ESC×2 즉시 위장)
-          </p>
         </div>
       </div>,
       document.body
@@ -538,19 +700,31 @@ export default function SecretSMPlay({
   // =========================================================================
   if (!isDomUser) return null;
 
+  const shredAllEvidence = async () => {
+    if (supabase && smSession?.subEvidence) {
+      Object.values(smSession.subEvidence).forEach((item) => {
+        if (item?.file && item?.bucket) {
+          supabase.storage.from(item.bucket).remove([item.file]).catch(() => {});
+        }
+      });
+    }
+    setInspectPhotoUrl('');
+  };
+
   const handleDispatchCommand = async (missionData, isPenalty = false) => {
     setDispatching(true);
     try {
+      await shredAllEvidence();
       const ok = await pushSessionPatch({
         phase: 'active',
         domDecision: 'continue',
-        subAuthPhoto: null,
+        subEvidence: {},
         activeCommand: {
           id: missionData.id || `cmd_${Date.now()}`,
           title: missionData.title,
           body: missionData.body,
           points: Number(missionData.points) || 0,
-          requiresPhoto: Boolean(missionData.requiresPhoto),
+          requiresPhoto: true,
           timeLimit: Number(missionData.timeLimit) || 0,
           isPenalty: Boolean(isPenalty),
           dispatchedAt: Date.now()
@@ -573,24 +747,26 @@ export default function SecretSMPlay({
     }
   };
 
-  const handleShredSubPhoto = async () => {
-    if (supabase && smSession?.subAuthFile && smSession?.subAuthBucket) {
-      supabase.storage.from(smSession.subAuthBucket).remove([smSession.subAuthFile]).catch(() => {});
-    }
-    await pushSessionPatch({ subAuthPhoto: null, subAuthFile: null, subAuthBucket: null });
-    setInspectPhotoUrl('');
-  };
-
   const handleCompleteMission = async (mission) => {
-    if (completedMissions.includes(mission.id)) return;
-    const next = [...completedMissions, mission.id];
+    if (!allThreeSubmitted) {
+      alert(`사진 + 음성 + 영상 3종 인증이 모두 제출되어야 클리어할 수 있습니다. (현재 ${evCount}/3)`);
+      return;
+    }
+    const next = completedMissions.includes(mission.id) ? completedMissions : [...completedMissions, mission.id];
     setCompletedMissions(next);
     saveProgress(currentStage, next);
-    await pushSessionPatch({ completedMissions: next, stage: currentStage });
-    const nextWallet = await awardMissionPoints(mission.points, { won: true });
+    await shredAllEvidence();
+    await pushSessionPatch({
+      completedMissions: next,
+      stage: currentStage,
+      subEvidence: {},
+      activeCommand: null
+    });
+    const nextWallet = await awardMissionPoints(mission.points || 20, { won: true });
     if (nextWallet) setWallet(nextWallet);
     setSelectedMission(null);
     setShowConfirm(false);
+    if (navigator.vibrate) try { navigator.vibrate([80, 60, 160]); } catch (_) {}
   };
 
   const handleUnlockNextStage = async () => {
@@ -661,7 +837,7 @@ export default function SecretSMPlay({
         className="fixed bottom-24 right-4 z-[99989] px-4 py-3 rounded-full bg-gradient-to-r from-rose-600 to-red-700 border border-rose-400 text-white text-[12px] font-black shadow-[0_0_25px_rgba(244,63,94,0.75)] flex items-center gap-2 cursor-pointer"
       >
         <span>👑</span>
-        <span>커맨드 창 열기 ({currentStage}/{maxStageNum})</span>
+        <span>커맨드 창 열기 ({currentStage}/{maxStageNum}{evCount > 0 ? ` · 인증 ${evCount}/3` : ''})</span>
       </button>,
       document.body
     );
@@ -671,7 +847,10 @@ export default function SecretSMPlay({
   const stageCompletedCount = stageData ? (stageData.missions || []).filter((m) => completedMissions.includes(m.id)).length : 0;
   const canUnlockNext = Boolean(stageData && stageCompletedCount >= (stageData.missions || []).length && currentStage < maxStageNum);
   const isStoppedToday = phase === 'stopped_by_dom';
-  const decryptedSubPhoto = smSession?.subAuthPhoto ? decryptSecret(smSession.subAuthPhoto) : '';
+
+  const decPhotoUrl = hasPhoto ? decryptSecret(ev.photo.url) : '';
+  const decAudioUrl = hasAudio ? decryptSecret(ev.audio.url) : '';
+  const decVideoUrl = hasVideo ? decryptSecret(ev.video.url) : '';
 
   return createPortal(
     <div className="fixed inset-0 z-[99990] bg-black/95 backdrop-blur-xl flex flex-col overflow-hidden select-none h-[100dvh]">
@@ -688,6 +867,15 @@ export default function SecretSMPlay({
             </h1>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {typeof onOpenDirectChannel === 'function' && (
+              <button
+                type="button"
+                onClick={handleJumpToSecretChat}
+                className="h-9 px-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-white text-[11px] font-black cursor-pointer"
+              >
+                💬 채팅
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPanicDisguise(true)}
@@ -698,7 +886,7 @@ export default function SecretSMPlay({
             <button
               type="button"
               onClick={() => setDomMinimized(true)}
-              className="h-9 px-3 rounded-xl bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer"
+              className="h-9 px-2.5 rounded-xl bg-white/10 text-zinc-300 text-[11px] font-bold cursor-pointer"
             >
               접기
             </button>
@@ -739,33 +927,110 @@ export default function SecretSMPlay({
             </div>
           )}
 
-          {(smSession?.lastSubReply || decryptedSubPhoto) && (
-            <div className="p-3.5 rounded-2xl bg-black/70 border border-emerald-500/40 space-y-2.5">
+          {/* 3종 인증 검수함 (모하나 폰 전용 저장 + 3/3 완료 시 클리어 가능!) */}
+          {(smSession?.activeCommand || smSession?.lastSubReply || evCount > 0) && (
+            <div className="p-4 rounded-2xl bg-black/75 border border-emerald-500/45 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-[12.5px] font-black text-emerald-300">
+                  📥 {subName} 3종 인증 검수 ({evCount} / 3)
+                </div>
+                <span className={`px-2 py-0.5 rounded font-mono text-[10.5px] font-black ${allThreeSubmitted ? 'bg-emerald-500/25 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                  {allThreeSubmitted ? '3종 완료 · 클리어 가능' : '사진·음성·영상 대기 중'}
+                </span>
+              </div>
+
               {smSession?.lastSubReply && (
-                <div className="flex items-center justify-between gap-2 text-[12px]">
-                  <span className="font-bold text-emerald-300 break-keep">💬 {subName} 보고: {smSession.lastSubReply}</span>
+                <div className="px-3 py-2 rounded-xl bg-white/5 text-[11.5px] font-bold text-emerald-200 break-keep">
+                  💬 {subName}: {smSession.lastSubReply}
                 </div>
               )}
-              {decryptedSubPhoto && (
-                <div className="space-y-2">
-                  <img
-                    src={decryptedSubPhoto}
-                    alt="인증"
-                    onClick={() => setInspectPhotoUrl(decryptedSubPhoto)}
-                    className="w-full max-h-48 object-cover rounded-xl border border-white/15 cursor-pointer"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleShredSubPhoto}
-                    className="w-full py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11.5px] cursor-pointer"
-                  >
-                    ✓ 확인 완료 및 서버 사진 즉시 파기
-                  </button>
+
+              <div className="space-y-2.5">
+                {/* 1) 사진 검수 + 모하나 폰 전용 저장 */}
+                <div className="p-2.5 rounded-xl bg-zinc-950 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-zinc-200">📸 1. 사진 인증</span>
+                    {hasPhoto ? (
+                      <button
+                        type="button"
+                        onClick={() => triggerDomMediaDownload(decPhotoUrl, `sm_photo_${Date.now()}.${ev.photo.ext || 'jpg'}`)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10.5px] cursor-pointer"
+                      >
+                        💾 내 폰에 저장
+                      </button>
+                    ) : (
+                      <span className="text-zinc-500 font-mono">미제출</span>
+                    )}
+                  </div>
+                  {hasPhoto && (
+                    <img
+                      src={decPhotoUrl}
+                      alt="사진 인증"
+                      onClick={() => setInspectPhotoUrl(decPhotoUrl)}
+                      className="w-full max-h-48 object-cover rounded-lg border border-white/15 cursor-pointer"
+                    />
+                  )}
                 </div>
+
+                {/* 2) 음성 검수 + 모하나 폰 전용 저장 */}
+                <div className="p-2.5 rounded-xl bg-zinc-950 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-zinc-200">🎙️ 2. 음성 인증</span>
+                    {hasAudio ? (
+                      <button
+                        type="button"
+                        onClick={() => triggerDomMediaDownload(decAudioUrl, `sm_audio_${Date.now()}.${ev.audio.ext || 'webm'}`)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10.5px] cursor-pointer"
+                      >
+                        💾 내 폰에 저장
+                      </button>
+                    ) : (
+                      <span className="text-zinc-500 font-mono">미제출</span>
+                    )}
+                  </div>
+                  {hasAudio && <audio src={decAudioUrl} controls className="w-full h-9" />}
+                </div>
+
+                {/* 3) 영상 검수 + 모하나 폰 전용 저장 */}
+                <div className="p-2.5 rounded-xl bg-zinc-950 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-zinc-200">🎬 3. 영상 인증</span>
+                    {hasVideo ? (
+                      <button
+                        type="button"
+                        onClick={() => triggerDomMediaDownload(decVideoUrl, `sm_video_${Date.now()}.${ev.video.ext || 'mp4'}`)}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10.5px] cursor-pointer"
+                      >
+                        💾 내 폰에 저장
+                      </button>
+                    ) : (
+                      <span className="text-zinc-500 font-mono">미제출</span>
+                    )}
+                  </div>
+                  {hasVideo && <video src={decVideoUrl} controls playsInline className="w-full max-h-56 rounded-lg bg-black" />}
+                </div>
+              </div>
+
+              {smSession?.activeCommand && (
+                <button
+                  type="button"
+                  disabled={!allThreeSubmitted}
+                  onClick={() => handleCompleteMission(smSession.activeCommand)}
+                  className={`w-full min-h-[46px] py-3 rounded-xl font-black text-[13px] transition-all cursor-pointer ${
+                    allThreeSubmitted
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 hover:brightness-110 text-white shadow-lg'
+                      : 'bg-white/10 text-zinc-400 cursor-not-allowed'
+                  }`}
+                >
+                  {allThreeSubmitted
+                    ? `✓ [${smSession.activeCommand.title}] 미션 클리어 (+${smSession.activeCommand.points || 20}P & 서버 파기)`
+                    : `사진+음성+영상 3종 모두 제출 시 클리어 가능 (${evCount}/3)`}
+                </button>
               )}
             </div>
           )}
 
+          {/* 즉석 직접 명령 입력창 */}
           <div className="p-3.5 rounded-2xl bg-rose-950/35 border border-rose-500/40 space-y-2">
             <div className="text-[11px] font-black text-rose-300">⚡ {subName}에게 즉석 직접 명령 내리기</div>
             <div className="flex gap-2">
@@ -775,7 +1040,7 @@ export default function SecretSMPlay({
                 onChange={(e) => setCustomCmdText(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && customCmdText.trim()) {
-                    handleDispatchCommand({ title: '주인님 즉석 명령', body: customCmdText.trim(), points: 20, requiresPhoto: false, timeLimit: 120 }, false);
+                    handleDispatchCommand({ title: '주인님 즉석 명령', body: customCmdText.trim(), points: 20, requiresPhoto: true, timeLimit: 180 }, false);
                     setCustomCmdText('');
                   }
                 }}
@@ -786,7 +1051,7 @@ export default function SecretSMPlay({
                 type="button"
                 disabled={dispatching || !customCmdText.trim() || isStoppedToday}
                 onClick={() => {
-                  handleDispatchCommand({ title: '주인님 즉석 명령', body: customCmdText.trim(), points: 20, requiresPhoto: false, timeLimit: 120 }, false);
+                  handleDispatchCommand({ title: '주인님 즉석 명령', body: customCmdText.trim(), points: 20, requiresPhoto: true, timeLimit: 180 }, false);
                   setCustomCmdText('');
                 }}
                 className="h-10 px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-[12px] shrink-0 cursor-pointer disabled:opacity-40"
@@ -865,16 +1130,18 @@ export default function SecretSMPlay({
                           <p className="text-[12px] text-zinc-300 leading-relaxed whitespace-pre-wrap break-keep">{m.body}</p>
                           <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
                             <span className="text-[10.5px] font-mono text-amber-400">
-                              +{m.points}P {m.requiresPhoto && '· 인증샷'}
+                              +{m.points}P · 사진+음성+영상 필수
                             </span>
                             <div className="flex gap-1.5 flex-wrap">
                               {!done && (
                                 <button
                                   type="button"
+                                  disabled={!allThreeSubmitted}
                                   onClick={() => { setSelectedMission(m); setShowConfirm(true); }}
-                                  className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-700 hover:bg-zinc-600 text-white font-bold text-[11px] cursor-pointer"
+                                  className="min-h-[34px] px-3 py-1 rounded-lg bg-zinc-700 hover:bg-zinc-600 disabled:opacity-35 text-white font-bold text-[11px] cursor-pointer"
+                                  title={allThreeSubmitted ? '미션 클리어' : '사진+음성+영상 3종 제출 필요'}
                                 >
-                                  완료 처리
+                                  클리어
                                 </button>
                               )}
                               <button
@@ -968,9 +1235,9 @@ export default function SecretSMPlay({
       {showConfirm && selectedMission && (
         <div className="fixed inset-0 z-[99999] bg-black/80 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-zinc-900 border border-rose-600 p-5 space-y-4">
-            <h3 className="text-[15px] font-black text-white">미션 완료 처리</h3>
+            <h3 className="text-[15px] font-black text-white">미션 클리어 처리</h3>
             <p className="text-[13px] text-zinc-300 break-keep">
-              &ldquo;{selectedMission.title}&rdquo;을 완료로 처리하고 +{selectedMission.points}P를 지급하시겠습니까?
+              &ldquo;{selectedMission.title}&rdquo;의 3종 인증을 확인하고 +{selectedMission.points}P를 지급하시겠습니까? (서버 미디어는 즉시 파기됩니다)
             </p>
             <div className="flex gap-2">
               <button
@@ -985,7 +1252,7 @@ export default function SecretSMPlay({
                 onClick={() => handleCompleteMission(selectedMission)}
                 className="flex-1 py-2.5 rounded-xl bg-rose-600 text-white font-black text-[12px] cursor-pointer"
               >
-                완료 + 포인트 지급
+                클리어 + 포인트 지급
               </button>
             </div>
           </div>

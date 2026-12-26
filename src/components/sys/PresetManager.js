@@ -784,7 +784,7 @@ const mergeWithDefaults = (loadedList, baseDefaults = []) => {
   return Array.from(map.values()).sort((a, b) => a.id - b.id);
 };
 
-export default function PresetManager({ liveBusChannelRef = null, partnerBusOnline = false } = {}) {
+export default function PresetManager({ liveBusChannelRef = null, partnerBusOnline = false, nakjangLocked = false, nakjangRemainLabel = '', onTriggerNakjangLock = null } = {}) {
   const vault = usePrivateVault();
   const manifest = vault.manifest;
   const tbl = manifest?.tables || {};
@@ -1264,6 +1264,7 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
         severity: 'info',
         detail: `미션 발동 완료 (#${safeDbId} · 대상:${targetName})`
       })).catch(() => {});
+      if (typeof onTriggerNakjangLock === 'function') await onTriggerNakjangLock(`미션 발동 (${targetMission.title})`);
       if (!silent) alert(`🔥 [${targetMission.title}] 미션이 ${targetName} 화면에 암호화 발동되었습니다!\n(${partnerBusOnline ? '🟢 상대방 실시간 수신 연결됨 — 즉시 팝업됨' : '⚪ 상대방 오프라인 — 접속 시 자동 팝업 예약됨'})`);
       return true;
     } catch (e) {
@@ -1537,6 +1538,10 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
 
     if (navigator.vibrate) try { navigator.vibrate([100, 50, 150]); } catch (e) {}
 
+    if (!nextStatus && nakjangLocked) {
+      alert(`🔒 [낙장불입 잠금 중] 미션 회수가 차단되었습니다! (남은 시간: ${nakjangRemainLabel})`);
+      return;
+    }
     if (nextStatus) {
       await dispatchMissionObject(targetMission, false);
     } else if (supabase) {
@@ -1609,6 +1614,7 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
     await saveScratchCard(card);
     if (liveBusChannelRef?.current) { liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast(card) }).catch(() => {}); }
     setActiveScratch(card);
+    if (typeof onTriggerNakjangLock === 'function') await onTriggerNakjangLock(`스크래치 복권 발사 (${card.title})`);
     alert(`🎟️ [${card.title}] 스크래치 복권 카드가 ${targetName} 화면에 발사되었습니다!`);
   };
 
@@ -1623,10 +1629,12 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
     await saveScratchCard(card);
     if (liveBusChannelRef?.current) { liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast(card) }).catch(() => {}); }
     setActiveScratch(card);
+    if (typeof onTriggerNakjangLock === 'function') await onTriggerNakjangLock(`스크래치 카드 발사 (${card.title})`);
     alert(`🎟️ [${card.title}] 스크래치 카드가 ${targetName}에게 발사되었습니다!`);
   };
 
   const handleClearScratch = async () => {
+    if (nakjangLocked) return alert(`🔒 [낙장불입 잠금 중] 스크래치 회수가 차단되었습니다! (남은 시간: ${nakjangRemainLabel})`);
     await saveScratchCard({ active: false, clearedAt: new Date().toISOString() });
     if (liveBusChannelRef?.current) { liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast({ active: false, targetUser: targetName }) }).catch(() => {}); }
     setActiveScratch(null);

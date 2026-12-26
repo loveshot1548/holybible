@@ -51,6 +51,7 @@ import {
 } from './BlossomCraftSpecs';
 import { OneEuroStabilizer, rdpSimplify } from './BlossomPrecisionVectorKernel';
 import BlossomColorStudio from './BlossomColorStudio';
+import BlossomGlassLeadOrderKit from './BlossomGlassLeadOrderKit';
 import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
 import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
 import { flipPolygonLocal, rotatePolygonLocal, roundPolygonCorners, simplifyPolygonRdp } from './BlossomVectorSuperEngine';
@@ -206,7 +207,7 @@ const FABRICATION_STEPS = [
   { id: 5, title: '5단계 · 라이트테이블 투광 검수 & 부자재 완성', desc: '광학 라이트테이블을 켜서 필름 틈새 빛샘과 기포를 최종 확인하고, 상단 타공 홀에 O링/체인 또는 스탠드를 결합해 작품을 완성합니다.' }
 ];
 
-export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
+export default function BlossomGlassArtStudioPro({ isDark = false, onNotify, initialTracePayload = null, onConsumeInitialTrace = null }) {
   const layout = useAdaptiveStudioLayout();
 
   const [doc, setDoc] = useState(() => {
@@ -239,6 +240,7 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   const [safeMarginMm, setSafeMarginMm] = useState(5);
   const [showSafeGuide, setShowSafeGuide] = useState(true);
   const [showWorkSymbols, setShowWorkSymbols] = useState(false);
+  const [workflowTipOpen, setWorkflowTipOpen] = useState(false);
   const [layerVis, setLayerVis] = useState({ info: true, lead: true, film: true, sketch: true, guide: true });
 
   const [processStep, setProcessStep] = useState(2);
@@ -328,6 +330,35 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
   useEffect(() => {
     safeStorage.save(GLASS_DOC_STORAGE_KEY, doc);
   }, [doc]);
+
+  useEffect(() => {
+    if (!initialTracePayload?.src) return;
+    const im = new Image();
+    im.onload = () => {
+      setTraceImg(im);
+      setViewMode('cad');
+      const traced = autoTraceImageToGlassCells(im, doc.boardW || 160, doc.boardH || 160, allFilms, {
+        threshold: autoTraceThreshold,
+        minCellAreaMm2: 35,
+        simplifyEps: 1.4
+      });
+      if (traced.length > 0) {
+        commitDoc((prev) => ({
+          ...prev,
+          title: initialTracePayload.name ? initialTracePayload.name.replace(/\s*\([^)]*\)\s*$/, '') : prev.title,
+          cells: traced
+        }));
+        setSelectedCellIds(traced.map((c) => c.id));
+        setCadTool('fill');
+        notify(`누끼 → 글라스아트 자동 변환 완료! 유리 셀 ${traced.length}개가 생성되었습니다. 시트지 색상을 눌러 채워보세요.`);
+      } else {
+        setLeftTab('shapes');
+        notify('누끼 이미지를 밑그림으로 불러왔습니다. 좌측 [도형·트레이스]에서 감도를 조절해 셀을 추출하거나 베지어 펜(P)으로 그려보세요.');
+      }
+      if (typeof onConsumeInitialTrace === 'function') onConsumeInitialTrace();
+    };
+    im.src = initialTracePayload.src;
+  }, [initialTracePayload?.ts]);
 
   useEffect(() => {
     if (activeFilmSheetIdx >= filmCutSheets.length && filmCutSheets.length > 0) {
@@ -1433,6 +1464,9 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         <button type="button" onClick={() => setLightboxOn((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${lightboxOn ? 'bg-amber-500 text-slate-950 border-amber-500' : ui.btn}`} title="광학 라이트테이블 투광 검수 (L)">
           <Sun className="w-3.5 h-3.5" /> 라이트박스
         </button>
+        <button type="button" onClick={() => setWorkflowTipOpen((v) => !v)} className={`h-[28px] px-2 rounded-lg border text-[10.5px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer ${workflowTipOpen ? 'bg-emerald-600 text-white border-emerald-500' : ui.btn}`} title="글라스아트 도안 → 완성 5단계 순서 가이드">
+          💡 순서 Tip
+        </button>
       </div>
 
       <div className={`flex items-center p-0.5 rounded-lg border overflow-x-auto no-sb shrink-0 ${ui.sub} ${ui.border}`}>
@@ -1440,7 +1474,8 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
           { id: 'cad', label: '1. 도안설계' },
           { id: 'process', label: '2. 공정시뮬' },
           { id: 'cutmat', label: `3. 실루엣(${filmCutSheets.length})` },
-          { id: 'kit', label: '4. A4키트' }
+          { id: 'kit', label: '4. A4키트' },
+          { id: 'leadkit', label: '5. 납선순서·계산' }
         ].map((tb) => (
           <button
             key={tb.id}
@@ -2162,6 +2197,30 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
         { id: 'kit', label: 'A4키트', icon: Printer, active: viewMode === 'kit', onClick: () => setViewMode('kit') }
       ]}
     >
+      {workflowTipOpen && (
+        <div className={`shrink-0 mx-2.5 sm:mx-3 mt-2 p-3 rounded-2xl border space-y-2 text-[11px] ${isDark ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100' : 'bg-emerald-50/90 border-emerald-300 text-slate-800'}`}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-black text-[#0F766E] dark:text-emerald-300 text-[12px]">💡 블라썸 글라스아트 5단계 표준 작업 순서 Tip</span>
+            <button type="button" onClick={() => setWorkflowTipOpen(false)} className="px-2 py-0.5 rounded-lg bg-black/10 dark:bg-white/10 text-[10.5px] font-bold cursor-pointer">닫기</button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-1.5">
+            {[
+              { n: 'STEP 1', t: '도안·셀 준비', d: '사진 누끼 전송 또는 [도형·트레이스]로 유리 셀·납선 생성 (면분할 K로 세밀 분할)' },
+              { n: 'STEP 2', t: '1. 도안설계 배색', d: '좌측 [필름 시트지]에서 색상을 골라 각 칸 클릭 · 라이트박스로 투광 느낌 검수' },
+              { n: 'STEP 3', t: '2. 공정시뮬 확인', d: '뒷면 반전 필름 부착 → 앞면 짧은 안쪽 선부터 외곽 순으로 납선 시공 시뮬' },
+              { n: 'STEP 4', t: '3.실루엣 · 4.A4키트', d: '색상별 시트지 커팅(SVG/DXF) 및 앞면/뒷면 1:1 실측 도안 PDF 출력' },
+              { n: 'STEP 5', t: '5. 납선순서·계산', d: '1~15번 납선 순서(●→★) 표시, 수업용 A4 유인물 인쇄, 납선 롤·원가 계산' }
+            ].map((s) => (
+              <div key={s.n} className={`p-2 rounded-xl border ${isDark ? 'bg-black/35 border-white/10' : 'bg-white/90 border-emerald-200/80'}`}>
+                <div className="font-mono text-[9.5px] font-black text-[#0F766E] dark:text-emerald-400">{s.n}</div>
+                <div className="font-extrabold text-[11px] mt-0.5">{s.t}</div>
+                <div className="text-[10px] opacity-80 leading-snug mt-0.5 break-keep">{s.d}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {viewMode === 'cad' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden p-2 sm:p-3 gap-2">
           <div className={`shrink-0 px-2.5 py-1.5 rounded-xl border flex items-center gap-1 overflow-x-auto no-sb text-[11px] ${ui.panel} ${ui.border}`}>
@@ -2509,6 +2568,23 @@ export default function BlossomGlassArtStudioPro({ isDark = false, onNotify }) {
               </ZoomableCanvasViewport>
             )}
           </div>
+        </div>
+      )}
+
+      {viewMode === 'leadkit' && (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <BlossomGlassLeadOrderKit
+            title={doc.title || '글라스아트 도안'}
+            boardW={doc.boardW || 160}
+            boardH={doc.boardH || 160}
+            polylines={[
+              ...(acrylicOutline?.length >= 3 ? [{ points: acrylicOutline, closed: true }] : []),
+              ...(doc.cells || []).filter((c) => !c.hidden && c.points?.length >= 3).map((c) => ({ points: c.points, closed: true })),
+              ...(doc.extraLines || []).filter((l) => l.points?.length >= 2).map((l) => ({ points: l.points, closed: false }))
+            ]}
+            isDark={isDark}
+            onNotify={notify}
+          />
         </div>
       )}
 
