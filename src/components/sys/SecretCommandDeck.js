@@ -112,7 +112,10 @@ export default function SecretCommandDeck({
   onMasterRevokeAll = null,
   onQuickHide = null,
   onSwitchTab = null,
-  onOpenDirectChannel = null
+  onOpenDirectChannel = null,
+  nakjangLocked = false,
+  nakjangRemainLabel = '',
+  onTriggerNakjangLock = null
 }) {
   const [deckMode, setDeckMode] = useState('live'); // 'live' | 'automation' | 'insights'
   const [sparkStyle, setSparkStyle] = useState('ripple'); // 'ripple' | 'heart'
@@ -167,6 +170,10 @@ export default function SecretCommandDeck({
 
   // 공용 E2EE 데크 커맨드 발사기
   const emitDeckCommand = useCallback(async (cmd, feedLabel = '') => {
+    if (cmd?.kind === 'kill_all' && nakjangLocked) {
+      alert(`🔒 [낙장불입 잠금 중] KILL SWITCH가 차단되었습니다! (남은 시간: ${nakjangRemainLabel})`);
+      return false;
+    }
     const payloadObj = { ...cmd, targetUser: targetName, ts: Date.now() };
     let sentOk = false;
     if (liveBusChannelRef?.current) {
@@ -187,8 +194,11 @@ export default function SecretCommandDeck({
         ts: Date.now()
       });
     }
+    if (sentOk && cmd?.kind && ['live_toast', 'ack_ping', 'teleport'].includes(cmd.kind) && typeof onTriggerNakjangLock === 'function') {
+      onTriggerNakjangLock(`관제 데크 발송 (${cmd.kind})`).catch(() => {});
+    }
     return sentOk;
-  }, [liveBusChannelRef, targetName, onAppendFeed]);
+  }, [liveBusChannelRef, targetName, onAppendFeed, nakjangLocked, nakjangRemainLabel, onTriggerNakjangLock]);
 
   // IFTTT Rule 1: 오프라인 -> 온라인 감지 시 자동 실행
   useEffect(() => {
@@ -810,12 +820,20 @@ export default function SecretCommandDeck({
                 <button
                   type="button"
                   onClick={() => {
+                    if (nakjangLocked) {
+                      alert(`🔒 [낙장불입 잠금 중] KILL SWITCH가 차단되었습니다! (남은 시간: ${nakjangRemainLabel})`);
+                      return;
+                    }
                     emitDeckCommand({ kind: 'kill_all' }, '🚨 KILL SWITCH 발동');
                     if (onMasterRevokeAll) onMasterRevokeAll();
                   }}
-                  className="p-2.5 rounded-xl bg-red-700/85 hover:bg-red-600 border border-red-400/60 text-white cursor-pointer active:scale-95 transition-all"
+                  className={`p-2.5 rounded-xl border text-white transition-all ${
+                    nakjangLocked
+                      ? 'bg-zinc-800 border-zinc-600 opacity-50 cursor-not-allowed'
+                      : 'bg-red-700/85 hover:bg-red-600 border-red-400/60 cursor-pointer active:scale-95'
+                  }`}
                 >
-                  🚨 KILL SWITCH
+                  {nakjangLocked ? `🔒 잠금 ${nakjangRemainLabel}` : '🚨 KILL SWITCH'}
                 </button>
               </div>
 

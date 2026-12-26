@@ -1821,6 +1821,7 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
   };
 
   const handleStopCourse = async () => {
+    if (nakjangLocked) return alert(`🔒 [낙장불입 잠금 중] 연속 코스 중지가 차단되었습니다! (남은 시간: ${nakjangRemainLabel})`);
     const off = { active: false, queue: courseQueue, intervalMin: courseIntervalMin, scheduledAt: '' };
     setCourseState(off);
     setScheduledAt('');

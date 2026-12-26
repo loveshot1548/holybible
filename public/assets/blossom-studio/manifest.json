@@ -1,0 +1,46 @@
+{
+  "backdrops": [
+    {
+      "id": "real_travertine",
+      "name": "4K 트래버틴 대리석",
+      "url": "/assets/blossom-studio/bg_travertine_4k.jpg",
+      "accent": "#8C6D53",
+      "dark": false
+    },
+    {
+      "id": "real_linen",
+      "name": "4K 내추럴 린넨",
+      "url": "/assets/blossom-studio/bg_linen_4k.jpg",
+      "accent": "#C47B6A",
+      "dark": false
+    },
+    {
+      "id": "real_plaster",
+      "name": "4K 성수 라임워시",
+      "url": "/assets/blossom-studio/bg_plaster_4k.jpg",
+      "accent": "#0F766E",
+      "dark": false
+    },
+    {
+      "id": "real_oak",
+      "name": "4K 화이트 오크 테이블",
+      "url": "/assets/blossom-studio/bg_oak_4k.jpg",
+      "accent": "#9A6B4C",
+      "dark": false
+    },
+    {
+      "id": "real_sunlight",
+      "name": "4K 창가 자연광 벽면",
+      "url": "/assets/blossom-studio/bg_sunlight_4k.jpg",
+      "accent": "#C47B6A",
+      "dark": false
+    },
+    {
+      "id": "real_slate",
+      "name": "4K 다크 갤러리 석재",
+      "url": "/assets/blossom-studio/bg_slate_4k.jpg",
+      "accent": "#D4AF37",
+      "dark": true
+    }
+  ]
+}

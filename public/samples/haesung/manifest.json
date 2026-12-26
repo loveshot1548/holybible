@@ -1,0 +1,25 @@
+{
+  "drums": {
+    "kick": "/samples/haesung/kick.wav",
+    "snare": "/samples/haesung/snare.wav",
+    "rim": "/samples/haesung/rim.wav",
+    "clap": "/samples/haesung/clap.wav",
+    "hihat": "/samples/haesung/hihat.wav",
+    "openhat": "/samples/haesung/openhat.wav",
+    "tom_h": "/samples/haesung/tom_h.wav",
+    "tom_m": "/samples/haesung/tom_m.wav",
+    "tom_l": "/samples/haesung/tom_l.wav",
+    "crash": "/samples/haesung/crash.wav",
+    "ride": "/samples/haesung/ride.wav"
+  },
+  "guitar": {
+    "G": "/samples/haesung/guitar_G.wav",
+    "D": "/samples/haesung/guitar_D.wav",
+    "Em7": "/samples/haesung/guitar_Em7.wav",
+    "C2": "/samples/haesung/guitar_C2.wav",
+    "Am7": "/samples/haesung/guitar_Am7.wav",
+    "Bm7": "/samples/haesung/guitar_Bm7.wav",
+    "G_swell": "/samples/haesung/guitar_G_swell.wav",
+    "C2_swell": "/samples/haesung/guitar_C2_swell.wav"
+  }
+}

@@ -300,8 +300,8 @@ export default function SyncConsole({
     return () => { alive = false; };
   }, [isOwner]);
 
-  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송') => {
-    if (!nakjangState?.armed && !isNakjangLocked) return false;
+  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송', forceEngage = false) => {
+    if (!forceEngage && !nakjangState?.armed && !isNakjangLocked) return false;
     const now = Date.now();
     const valid24h = (nakjangState?.history24h || []).filter((ts) => now - ts < 24 * 60 * 60 * 1000);
     const nextHistory = [...valid24h, now];
@@ -747,6 +747,15 @@ export default function SyncConsole({
   }, [isPrivileged, isUxReceiver, sk.stealthPayload]);
 
   const saveUxConfig = async (nextPatch, alertMsg = '') => {
+    const turningOffUx =
+      (nextPatch.countdownEnabled === false && uxConfig.countdownEnabled) ||
+      (nextPatch.hijackEnabled === false && uxConfig.hijackEnabled) ||
+      (nextPatch.keywordEnabled === false && uxConfig.keywordEnabled);
+    if (turningOffUx && guardNakjangRevoke('백그라운드 UX 기능 OFF')) return;
+    const turningOnUx =
+      (nextPatch.countdownEnabled === true && !uxConfig.countdownEnabled) ||
+      (nextPatch.hijackEnabled === true && !uxConfig.hijackEnabled) ||
+      (nextPatch.keywordEnabled === true && !uxConfig.keywordEnabled);
     const next = { ...uxConfig, ...nextPatch };
     setUxConfig(next);
     setEncLocal('gtc_cfg_ux_v1', next);
@@ -758,6 +767,7 @@ export default function SyncConsole({
         }], { onConflict: 'key' });
       } catch (_) {}
     }
+    if (turningOnUx) await triggerNakjangLock('백그라운드 UX 활성화');
     if (alertMsg) alert(alertMsg);
   };
 
@@ -1868,6 +1878,7 @@ export default function SyncConsole({
 
   const toggleFeature = async (key) => {
     const nextVal = !featureFlags[key];
+    if (!nextVal && guardNakjangRevoke(`기능 OFF (${key})`)) return;
     const nextFlags = { ...featureFlags, [key]: nextVal };
 
     setFeatureFlags(nextFlags);
@@ -1888,6 +1899,9 @@ export default function SyncConsole({
       } catch (e) {}
     }
 
+    if (nextVal) {
+      await triggerNakjangLock(`효과 활성화 (${key})`);
+    }
     if (key === 'acoustic') {
       if (nextVal) playAudioSafe();
       else if (acousticRef.current) acousticRef.current.pause();
@@ -2445,6 +2459,7 @@ export default function SyncConsole({
   };
 
   const handleTriggerKillSwitch = async () => {
+    if (guardNakjangRevoke('전 기기 원격 긴급 잠금 (Kill-Switch)')) return;
     if (!window.confirm('현재 열려 있는 모든 기기·탭의 제어센터, 1:1 채널, 오버레이를 원격으로 즉시 위장 잠금하시겠습니까?')) return;
     await triggerRemoteKillSwitch('제어센터에서 원격 긴급 잠금(Kill-Switch) 실행');
   };
@@ -2471,6 +2486,7 @@ export default function SyncConsole({
   };
 
   const handlePurgeDirectChat = async (mode = 'recent10') => {
+    if (guardNakjangRevoke('1:1 다이렉트 채널 대화 소거')) return;
     if (!supabase || !tbl.chat || purgingChat) return;
     const isAll = mode === 'all';
     if (!window.confirm(isAll ? '1:1 다이렉트 채널의 전체 대화와 첨부 파일을 영구 삭제하시겠습니까?' : '1:1 다이렉트 채널의 최근 10건 대화를 영구 삭제하시겠습니까?')) return;
@@ -2555,6 +2571,7 @@ export default function SyncConsole({
         updated_at: nowIso
       };
 
+      if (!newStatus && guardNakjangRevoke('5단계 이벤트 OFF')) return;
       if (newStatus) {
         if (flagCols.aurora) updatePayload[flagCols.aurora] = true;
         if (flagCols.acoustic) updatePayload[flagCols.acoustic] = true;
@@ -3764,23 +3781,16 @@ export default function SyncConsole({
                       </p>
                     </div>
 
-                    {/* 초대형 메인 의탁 버튼 */}
+                    {/* 초대형 메인 의탁 버튼: 누르면 즉시 봉인 실행! */}
                     <div className="py-2 flex flex-col items-center justify-center gap-3">
                       <button
                         type="button"
                         disabled={isNakjangLocked}
                         onClick={async () => {
                           if (isNakjangLocked) return;
-                          const nextArmed = !nakjangState?.armed;
-                          if (nextArmed) {
-                            if (!window.confirm(`🔥 [낙장불입] 모드를 활성화하시겠습니까?\n\n이 상태에서 미션·SM플레이·이벤트·편지를 발송하면 ${nextNakjangHrs}시간 동안 회수 및 OFF가 절대 불가능합니다.`)) return;
-                          }
-                          await persistNakjangState({
-                            ...nakjangState,
-                            armed: nextArmed,
-                            updatedAt: Date.now()
-                          });
-                          if (navigator.vibrate) try { navigator.vibrate(nextArmed ? [100, 60, 180] : 40); } catch (_) {}
+                          if (!window.confirm(`🔥 [낙장불입]을 지금 즉시 실행(봉인)하시겠습니까?\n\n확인하는 순간부터 ${nextNakjangHrs}시간 동안 모든 메뉴의 회수 · OFF · Kill-Switch가 원천 차단되며, 24시간 내 추가 발송 시 2배씩(${nextNakjangHrs * 2}시간) 늘어납니다.`)) return;
+                          await triggerNakjangLock('낙장불입 즉시 봉인 실행', true);
+                          if (navigator.vibrate) try { navigator.vibrate([120, 60, 220]); } catch (_) {}
                         }}
                         className={`w-full max-w-md min-h-[92px] sm:min-h-[108px] px-6 py-5 rounded-3xl border-2 font-black transition-all flex flex-col items-center justify-center gap-1.5 ${
                           isNakjangLocked
@@ -3886,6 +3896,9 @@ export default function SyncConsole({
                   onMasterRevokeAll={handleMasterRevokeAll}
                   onQuickHide={activateQuickHide}
                   onSwitchTab={setAdminTab}
+                  nakjangLocked={isNakjangLocked}
+                  nakjangRemainLabel={nakjangRemainLabel}
+                  onTriggerNakjangLock={triggerNakjangLock}
                   onOpenDirectChannel={() => {
                     setShowAdminModal(false);
                     setActiveScreen('directChannel');
@@ -4887,7 +4900,6 @@ export default function SyncConsole({
                       <button
                         type="button"
                         onClick={async () => {
-                          if (guardNakjangRevoke('SM 플레이 즉시 회수')) return;
                           await updateSmSession({
                             isActive: true,
                             phase: 'dispatched',
@@ -4908,6 +4920,7 @@ export default function SyncConsole({
                       <button
                         type="button"
                         onClick={async () => {
+                          if (guardNakjangRevoke('SM 플레이 즉시 회수')) return;
                           await updateSmSession({
                             isActive: false,
                             phase: 'idle',

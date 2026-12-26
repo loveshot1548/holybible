@@ -9,6 +9,7 @@ import {
   Calendar,
   Camera,
   ChevronRight,
+  Film,
   FlipHorizontal2,
   FolderOpen,
   Grid,
@@ -237,6 +238,8 @@ export default function BlossomLaunchpad({
   onLaunchStudio,
   onLaunchTrace,
   onLaunchCutout,
+  onLaunchLeadStudio,
+  onLaunchTopperSeq,
   onLaunchBlog,
   onLaunchPresentPT,
   onLaunchPresentVideo,
@@ -381,6 +384,8 @@ export default function BlossomLaunchpad({
 
   const railNavItems = [
     { id: 'studio', label: '도안 · CAD 설계', icon: PenTool, primary: true, onClick: () => onLaunchStudio?.() },
+    { id: 'lead_studio', label: '납선 시퀀스 · 영상화', icon: Film, badge: 'NEW', onClick: () => onLaunchLeadStudio?.() },
+    { id: 'topper_seq', label: '토퍼 조립 · 영상화', icon: Layers, badge: 'NEW', onClick: () => onLaunchTopperSeq?.() },
     { id: 'business', label: '경영 · 원가 · CRM', icon: BarChart3, badge: snap.lowStockCount > 0 ? snap.lowStockCount : null, onClick: () => onLaunchBusiness?.('cost') },
     { id: 'blog', label: '네이버 블로그 SEO', featureKey: 'blog_studio', icon: BookOpen, onClick: () => onLaunchBlog?.() },
     { id: 'trace', label: '도안인식 · 누끼', featureKey: 'auto_trace', icon: ScanLine, onClick: () => onLaunchTrace?.() },
@@ -401,6 +406,8 @@ export default function BlossomLaunchpad({
   const handlePrimaryGo = () => {
     if (startSource === 'trace') return onLaunchTrace?.();
     if (startSource === 'cutout') return onLaunchCutout?.();
+    if (startSource === 'lead_studio') return onLaunchLeadStudio?.();
+    if (startSource === 'topper_seq') return onLaunchTopperSeq?.();
     if (startSource === 'photo_3d') return onUploadUnderlay?.();
     if (startSource === 'video') {
       onLaunchStudio?.();
@@ -763,7 +770,9 @@ export default function BlossomLaunchpad({
                           {[
                             { id: 'blank', l: '새 백지' },
                             { id: 'trace', l: '스케치·PDF' },
-                            { id: 'cutout', l: '사진 누끼' }
+                            { id: 'cutout', l: '사진 누끼' },
+                            ...(item.id === 'glass_art' ? [{ id: 'lead_studio', l: '납선 시퀀스' }] : []),
+                            ...(item.id === 'topper' ? [{ id: 'topper_seq', l: '조립 시퀀스' }] : [])
                           ].map((s) => (
                             <button
                               key={s.id}
