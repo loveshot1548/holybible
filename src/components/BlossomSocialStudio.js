@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Copy, Download, ImagePlus, Sparkles } from 'lucide-react';
 import { triggerFileDownload } from './BlossomStudioShell';
+import { BLOSSOM_FONT_CATALOG, ensureBlossomFontsLoaded } from '../utils/BlossomFontRegistry';
 import { loadLatestStudioHandoff, subscribeStudioHandoff } from './BlossomAtelierBridge';
 
 const RATIOS = [
@@ -33,6 +34,8 @@ export default function BlossomSocialStudio({
   const [subcopy, setSubcopy] = useState('초보자도 2시간 만에 완성하는 감성 수공예');
   const [priceBadge, setPriceBadge] = useState('1:1 맞춤 · 예약제 운영');
   const [accent, setAccent] = useState('#C47B6A');
+  const [socialFont, setSocialFont] = useState('Pretendard');
+  useEffect(() => { ensureBlossomFontsLoaded(); }, []);
   const [photoImg, setPhotoImg] = useState(null);
   const [photoZoom, setPhotoZoom] = useState(100);
   const [logoImg, setLogoImg] = useState(null);
@@ -98,7 +101,7 @@ export default function BlossomSocialStudio({
         ctx.fillStyle = g;
         ctx.fillRect(x, y, bw, bh);
         ctx.fillStyle = 'rgba(40,35,30,0.35)';
-        ctx.font = '700 32px Pretendard, sans-serif';
+        ctx.font = `700 32px "${socialFont}", Pretendard, sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText('작품 사진을 업로드해 주세요', x + bw / 2, y + bh / 2);
       }
@@ -119,11 +122,11 @@ export default function BlossomSocialStudio({
       ctx.restore();
       drawCoverPhoto(pad + 34, pad + 34, W - pad * 2 - 68, boxH * 0.72);
       ctx.fillStyle = '#1E1B18';
-      ctx.font = '800 50px Pretendard, sans-serif';
+      ctx.font = `800 50px "${socialFont}", Pretendard, sans-serif`;
       ctx.textAlign = 'left';
       ctx.fillText(headline.slice(0, 18), pad + 38, pad + boxH * 0.83);
       ctx.fillStyle = '#6B6258';
-      ctx.font = '500 30px Pretendard, sans-serif';
+      ctx.font = `500 30px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(subcopy.slice(0, 28), pad + 38, pad + boxH * 0.90);
       ctx.fillStyle = accent;
       ctx.font = '700 24px monospace';
@@ -141,10 +144,10 @@ export default function BlossomSocialStudio({
       ctx.textAlign = 'left';
       ctx.fillText(eyebrow, 72, H - 250);
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '900 66px Pretendard, sans-serif';
+      ctx.font = `900 66px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(headline.slice(0, 15), 72, H - 165);
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.font = '500 32px Pretendard, sans-serif';
+      ctx.font = `500 32px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(subcopy.slice(0, 26), 72, H - 102);
       ctx.fillStyle = 'rgba(255,255,255,0.6)';
       ctx.font = '700 24px monospace';
@@ -160,18 +163,18 @@ export default function BlossomSocialStudio({
       ctx.textAlign = 'center';
       ctx.fillText(eyebrow, W / 2, 118);
       ctx.fillStyle = '#1E1B18';
-      ctx.font = '900 60px Pretendard, sans-serif';
+      ctx.font = `900 60px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(headline.slice(0, 16), W / 2, 198);
       drawCoverPhoto(84, 245, W - 168, H * 0.52);
       ctx.fillStyle = '#3F3A34';
-      ctx.font = '600 32px Pretendard, sans-serif';
+      ctx.font = `600 32px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(subcopy.slice(0, 28), W / 2, H - 185);
       ctx.fillStyle = accent;
       ctx.beginPath();
       ctx.roundRect(W / 2 - 240, H - 140, 480, 62, 31);
       ctx.fill();
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '800 28px Pretendard, sans-serif';
+      ctx.font = `800 28px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(priceBadge, W / 2, H - 99);
     } else {
       // editorial
@@ -184,10 +187,10 @@ export default function BlossomSocialStudio({
       ctx.textAlign = 'left';
       ctx.fillText(eyebrow, 68, H * 0.68 + 106);
       ctx.fillStyle = '#18181B';
-      ctx.font = '900 58px Pretendard, sans-serif';
+      ctx.font = `900 58px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(headline.slice(0, 16), 68, H * 0.68 + 184);
       ctx.fillStyle = '#52525B';
-      ctx.font = '500 30px Pretendard, sans-serif';
+      ctx.font = `500 30px "${socialFont}", Pretendard, sans-serif`;
       ctx.fillText(subcopy.slice(0, 28), 68, H * 0.68 + 244);
       ctx.fillStyle = '#71717A';
       ctx.font = '700 24px monospace';
@@ -201,7 +204,7 @@ export default function BlossomSocialStudio({
       ctx.drawImage(logoImg, W - lw - 44, 38, lw, lh);
       ctx.restore();
     }
-  }, [ratio, tplId, eyebrow, headline, subcopy, priceBadge, accent, photoImg, photoZoom, logoImg]);
+  }, [ratio, tplId, eyebrow, headline, subcopy, priceBadge, accent, photoImg, photoZoom, logoImg, socialFont]);
 
   const handleDownloadPng = () => {
     const c = canvasRef.current;
@@ -270,6 +273,12 @@ export default function BlossomSocialStudio({
               </label>
             )}
             <div className="space-y-2 text-[12px]">
+              <select value={socialFont} onChange={(e) => setSocialFont(e.target.value)} className={`w-full h-9 px-3 rounded-lg border font-bold ${ui.input}`}>
+                <option value="Pretendard">기본 폰트 (Pretendard)</option>
+                {BLOSSOM_FONT_CATALOG.map((f) => (
+                  <option key={f.family} value={f.family}>{f.ko}</option>
+                ))}
+              </select>
               <input type="text" value={eyebrow} onChange={(e) => setEyebrow(e.target.value)} placeholder="상단 영문 라벨" className={`w-full h-9 px-3 rounded-lg border ${ui.input}`} />
               <input type="text" value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder="메인 타이틀" className={`w-full h-9 px-3 rounded-lg border font-bold ${ui.input}`} />
               <input type="text" value={subcopy} onChange={(e) => setSubcopy(e.target.value)} placeholder="서브 설명" className={`w-full h-9 px-3 rounded-lg border ${ui.input}`} />

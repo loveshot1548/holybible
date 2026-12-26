@@ -30,6 +30,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import RadioPopup from './components/RadioPopup';
+import BlossomGlobalFontBar from './components/BlossomGlobalFontBar';
 import KindergartenAttendance from './pages/KindergartenAttendance';
 import { getMcheynePlan } from './mcheyneData';
 import bibleData from './ko_ko.json';
@@ -6350,6 +6351,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
 )}
 
           <RadioPopup supabase={supabase} isAdmin={authUser?.role === 'admin'} />
+          {activeScreen === 'blossomWorkshop' && <BlossomGlobalFontBar isDark={isDarkMode} />}
           <AppMaintenanceNoticeOverlay
             supabase={supabase}
             authUser={authUser}

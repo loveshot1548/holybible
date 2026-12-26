@@ -46,6 +46,7 @@ import {
 import { OneEuroStabilizer, rdpSimplify } from './BlossomPrecisionVectorKernel';
 import { smartRemoveBackground } from './BlossomProCreativeEngine';
 import BlossomColorStudio from './BlossomColorStudio';
+import { BLOSSOM_FONT_CATALOG, ensureBlossomFontsLoaded } from '../utils/BlossomFontRegistry';
 import BlossomVectorQuickDock from './BlossomVectorDesignerKit';
 import { sendStudioToBusinessOS } from './BlossomAtelierBridge';
 import { findShapeBuilderHits, rotatePolygonLocal, roundPolygonCorners, simplifyPolygonRdp } from './BlossomVectorSuperEngine';
@@ -97,6 +98,14 @@ import {
 const TOPPER_DOC_STORAGE_KEY = 'blossom_topper_pro_clean_v34';
 const TOPPER_LIB_IDB_NAME = 'blossom_topper_user_library_v1';
 const TOPPER_LIB_STORE = 'templates';
+const MERGED_TOPPER_FONTS = [
+  ...TOPPER_FONT_CATALOG,
+  ...BLOSSOM_FONT_CATALOG.map((f) => ({
+    id: f.family,
+    label: `[무료팩] ${f.ko}`,
+    family: `'${f.family}', 'Pretendard', sans-serif`
+  }))
+];
 
 function uid(prefix = 'tp') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
@@ -282,7 +291,15 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
   // 개인 보관함 로드 + 26종 Google Fonts 자동 로드
   useEffect(() => {
     ensureTopperGoogleFontsLoaded();
+    ensureBlossomFontsLoaded();
     idbListSavedToppers().then(setSavedLibrary);
+    if (typeof document !== 'undefined' && document.fonts) {
+      document.fonts.ready.then(() => setImgRedrawTick((t) => t + 1)).catch(() => {});
+      const onLoaded = () => setImgRedrawTick((t) => t + 1);
+      document.fonts.addEventListener?.('loadingdone', onLoaded);
+      return () => document.fonts.removeEventListener?.('loadingdone', onLoaded);
+    }
+    return undefined;
   }, []);
 
   // Phase 1->5 공정 시뮬레이션 자동재생 타이머
@@ -1610,7 +1627,7 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
             <div className={`p-2.5 rounded-xl border space-y-2 ${ui.sub} ${ui.border}`}>
               <div className="text-[11px] font-extrabold flex items-center gap-1"><Type className="w-3.5 h-3.5 text-[#C47B6A]" /> 토퍼 레터링 추가</div>
               <select value={textQuickFont} onChange={(e) => setTextQuickFont(e.target.value)} className={`w-full h-7 px-2 rounded-lg border text-[11px] font-bold outline-none ${ui.panel} ${ui.border}`}>
-                {TOPPER_FONT_CATALOG.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                {MERGED_TOPPER_FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
               </select>
               <div className="flex gap-1.5">
                 <input
@@ -1735,10 +1752,16 @@ export default function BlossomTopperStudioPro({ isDark = false, onNotify, logoD
                         />
                         <select
                           value={selectedPart.fontId || 'serif_lux'}
-                          onChange={(e) => commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, fontId: e.target.value } : x)) }))}
+                          onChange={(e) => {
+                            const nextFid = e.target.value;
+                            commitDoc((p) => ({ ...p, parts: p.parts.map((x) => (x.id === selectedPart.id ? { ...x, fontId: nextFid } : x)) }));
+                            if (typeof document !== 'undefined' && document.fonts?.load) {
+                              document.fonts.load(`400 24px "${nextFid}"`).then(() => setImgRedrawTick((t) => t + 1)).catch(() => {});
+                            }
+                          }}
                           className={`w-full h-7 px-2 rounded-lg border text-[10.5px] font-bold ${ui.panel} ${ui.border}`}
                         >
-                          {TOPPER_FONT_CATALOG.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                          {MERGED_TOPPER_FONTS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                         </select>
                         <label className="block space-y-0.5 text-[10px]">
                           <div className="flex justify-between"><span className={ui.muted}>글자 크기</span><b className="font-mono">{selectedPart.fontSize}mm</b></div>

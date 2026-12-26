@@ -45,6 +45,72 @@ import { PlanLockPill } from './BlossomCommercialCore';
 const CARD_PHOTOS_KEY = 'blossom_home_card_photos_v16';
 const HOME_BG_PHOTO_KEY = 'blossom_home_bg_photo_v16';
 const GLASS_TUNE_KEY = 'blossom_home_glass_tune_v16';
+const HOME_MEDIA_IDB_DB = 'blossom_launchpad_media_v1';
+const HOME_MEDIA_IDB_STORE = 'photos';
+
+function openHomeMediaIdb() {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !window.indexedDB) return resolve(null);
+    try {
+      const req = window.indexedDB.open(HOME_MEDIA_IDB_DB, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(HOME_MEDIA_IDB_STORE)) {
+          db.createObjectStore(HOME_MEDIA_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSaveHomeMedia(key, value) {
+  const db = await openHomeMediaIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(HOME_MEDIA_IDB_STORE, 'readwrite');
+      tx.objectStore(HOME_MEDIA_IDB_STORE).put(value, key);
+      tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch (_) {} resolve(false); };
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+async function idbLoadHomeMedia(key) {
+  const db = await openHomeMediaIdb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(HOME_MEDIA_IDB_STORE, 'readonly');
+      const req = tx.objectStore(HOME_MEDIA_IDB_STORE).get(key);
+      req.onsuccess = () => { const v = req.result ?? null; try { db.close(); } catch (_) {} resolve(v); };
+      req.onerror = () => { try { db.close(); } catch (_) {} resolve(null); };
+    } catch (_) {
+      resolve(null);
+    }
+  });
+}
+
+async function idbDeleteHomeMedia(key) {
+  const db = await openHomeMediaIdb();
+  if (!db) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(HOME_MEDIA_IDB_STORE, 'readwrite');
+      tx.objectStore(HOME_MEDIA_IDB_STORE).delete(key);
+      tx.oncomplete = () => { try { db.close(); } catch (_) {} resolve(true); };
+      tx.onerror = () => { try { db.close(); } catch (_) {} resolve(false); };
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
 
 // 이미지를 localStorage에 안전하게 저장할 수 있도록 자동 리사이징·압축 (최대 1280px JPEG)
 function compressPhotoFile(file, maxSide = 1280, quality = 0.82) {
@@ -209,6 +275,24 @@ export default function BlossomLaunchpad({
     try { return localStorage.getItem(HOME_BG_PHOTO_KEY) || ''; } catch (_) { return ''; }
   });
 
+  React.useEffect(() => {
+    let alive = true;
+    (async () => {
+      const [idbCards, idbBg] = await Promise.all([
+        idbLoadHomeMedia(CARD_PHOTOS_KEY),
+        idbLoadHomeMedia(HOME_BG_PHOTO_KEY)
+      ]);
+      if (!alive) return;
+      if (idbCards && typeof idbCards === 'object' && Object.keys(idbCards).length > 0) {
+        setCardPhotos((prev) => ({ ...idbCards, ...prev }));
+      }
+      if (typeof idbBg === 'string' && idbBg) {
+        setHomeBgPhoto((prev) => prev || idbBg);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
   // 실시간 글래스 튜닝 (기본 투명도 30%!)
   const [glassTune, setGlassTune] = useState(() => {
     try {
@@ -240,6 +324,7 @@ export default function BlossomLaunchpad({
       const targetId = uploadTargetCardRef.current || 'glass_art';
       setCardPhotos((prev) => {
         const next = { ...prev, [targetId]: dataUrl };
+        idbSaveHomeMedia(CARD_PHOTOS_KEY, next);
         try { localStorage.setItem(CARD_PHOTOS_KEY, JSON.stringify(next)); } catch (_) {}
         return next;
       });
@@ -248,11 +333,12 @@ export default function BlossomLaunchpad({
 
   const handleRemoveCardPhoto = (cardId) => {
     setCardPhotos((prev) => {
-      const next = { ...prev };
-      delete next[cardId];
-      try { localStorage.setItem(CARD_PHOTOS_KEY, JSON.stringify(next)); } catch (_) {}
-      return next;
-    });
+        const next = { ...prev };
+        delete next[cardId];
+        idbSaveHomeMedia(CARD_PHOTOS_KEY, next);
+        try { localStorage.setItem(CARD_PHOTOS_KEY, JSON.stringify(next)); } catch (_) {}
+        return next;
+      });
   };
 
   const handleUploadHomeBgPhoto = async (e) => {
@@ -262,12 +348,14 @@ export default function BlossomLaunchpad({
     try {
       const dataUrl = await compressPhotoFile(file, 1600, 0.82);
       setHomeBgPhoto(dataUrl);
+      idbSaveHomeMedia(HOME_BG_PHOTO_KEY, dataUrl);
       try { localStorage.setItem(HOME_BG_PHOTO_KEY, dataUrl); } catch (_) {}
     } catch (_) {}
   };
 
   const handleRemoveHomeBgPhoto = () => {
     setHomeBgPhoto('');
+    idbDeleteHomeMedia(HOME_BG_PHOTO_KEY);
     try { localStorage.removeItem(HOME_BG_PHOTO_KEY); } catch (_) {}
   };
 

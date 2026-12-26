@@ -80,6 +80,7 @@ import {
   simplifyPolygonRdp
 } from './BlossomVectorSuperEngine';
 import { offsetPolygonNodes } from './BlossomThreeCore';
+import { BLOSSOM_FONT_CATALOG, ensureBlossomFontsLoaded } from '../utils/BlossomFontRegistry';
 import {
   OneEuroStabilizer,
   fitStrokeToBezierNodes,
@@ -248,7 +249,12 @@ const FONT_OPTIONS = [
   { id: 'sans', label: '고딕', css: '"Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif' },
   { id: 'serif', label: '명조', css: 'Georgia, "Nanum Myeongjo", "Batang", serif' },
   { id: 'round', label: '둥근체', css: '"Jua", "Cafe24Ssurround", "Pretendard", sans-serif' },
-  { id: 'mono', label: '모노', css: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
+  { id: 'mono', label: '모노', css: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+  ...BLOSSOM_FONT_CATALOG.map((f) => ({
+    id: `bf_${f.family.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    label: f.ko,
+    css: `"${f.family}", "Pretendard", sans-serif`
+  }))
 ];
 
 // =====================================================================
@@ -577,6 +583,7 @@ export default function BlossomSimpleStudio({
   onOpenProStudio
 }) {
   const commercial = useCommercial();
+  useEffect(() => { ensureBlossomFontsLoaded(); }, []);
 
   // 1. 공방 선택 + A4 기본 종이 규격
   const [craftKey, setCraftKey] = useState('glass');

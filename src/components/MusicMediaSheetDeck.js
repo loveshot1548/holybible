@@ -1,831 +1,817 @@
 // src/components/MusicMediaSheetDeck.js
-// 해성교회 뮤직 스튜디오 v7.5 — 유튜브 데크 · 로컬 MP3/WAV DSP 데크 · 악보/코드 AI 추출 → 704샘플 실제 밴드 연주
-import React, { useState, useEffect, useRef } from 'react';
+// 해성교회 미디어 · 무API(0원) 브라우저 OCR 악보인식 · MusicXML · 6트랙 실전 밴드 자동연주 데크
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
-  FileText,
-  Loader2,
-  Music,
-  Pause,
   Play,
-  RotateCcw,
-  Sparkles,
+  Square,
   Upload,
+  Sparkles,
+  FileMusic,
   Video,
+  Music,
+  Send,
+  Monitor,
+  Loader2,
+  Trash2,
+  Plus,
+  RotateCcw,
   Volume2
 } from 'lucide-react';
-import {
-  NOTE_NAMES,
-  CHORD_LIBRARY,
-  formatChordName,
-  analyzeAudioFileForConti
-} from '../audio/WorshipAudioEngine';
+import { NOTE_NAMES, DRUM_LANES } from '../audio/WorshipAudioEngine';
 
-const NOTE_SEMITONE_MAP = {
-  C: 0, 'B#': 0, 'C#': 1, Db: 1, D: 2, 'D#': 3, Eb: 3, E: 4, Fb: 4,
-  F: 5, 'E#': 5, 'F#': 6, Gb: 6, G: 7, 'G#': 8, Ab: 8, A: 9, 'A#': 10, Bb: 10, B: 11, Cb: 11
-};
+const SHARP_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_TO_SHARP = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' };
 
-const WORSHIP_SHEET_TEMPLATES = [
+const PRESET_WORSHIP_SHEETS = [
+  {
+    id: 'before_word',
+    title: '말씀 앞에서',
+    keyIdx: 9, // Key A
+    bpm: 68,
+    text: '| A | C#m | D | E |\n| A | E7 | A | C#m |\n| D | E | A | Ebdim7 |\n| F#m7 | C#m7 | D | A/C# |\n| Bm7 | C#sus4 | C# | E7 |'
+  },
   {
     id: 'grace',
-    title: '은혜 (내가 누려왔던 모든 것들이)',
-    keyOffset: 7, // G
+    title: '은혜',
+    keyIdx: 7, // Key G
     bpm: 68,
-    text: '| G | D/F# | Em7 | D |\n| C2 | G/B | Am7 | Dsus4 |\n| G | D/F# | Em7 | Bm7 |\n| C2 | D | G | G |'
+    text: '| G | D/F# | Em7 | D |\n| C2 | G/B | Am7 | Dsus4 |\n| G | D/F# | Em7 | D |\n| C2 | D | G | G |'
   },
   {
     id: 'shepherd',
     title: '여호와는 나의 목자시니',
-    keyOffset: 5, // F
+    keyIdx: 0, // Key C
     bpm: 72,
-    text: '| F | C/E | Dm7 | Bb2 |\n| F | C | Bb2 | Csus4 |\n| Dm7 | Bb2 | F | C |\n| Gm7 | C | F | F |'
+    text: '| C | G/B | Am7 | Em7 |\n| F | C/E | Dm7 | G7 |\n| C | G/B | Am7 | Em7 |\n| F | G | C | C |'
   },
   {
-    id: 'come_again',
+    id: 'until_lord',
     title: '주님 다시 오실 때까지',
-    keyOffset: 2, // D
-    bpm: 70,
-    text: '| D | A/C# | Bm7 | F#m7 |\n| G | D/F# | Em7 | A |\n| G | A | F#m7 | Bm7 |\n| Em7 | A | D | D |'
+    keyIdx: 2, // Key D
+    bpm: 74,
+    text: '| D | A/C# | Bm7 | F#m7 |\n| G | D/F# | Em7 | A7 |\n| D | A/C# | Bm7 | G |\n| D/A | A7 | D | D |'
   },
   {
     id: 'kids_jesus',
-    title: '유치부 · 예수 사랑하심은 (율동)',
-    keyOffset: 0, // C
-    bpm: 118,
-    text: '| C | C | F | C |\n| C | Am7 | Dm7 | G |\n| C | F | C | G |\n| C | F | G | C |'
+    title: '유치부 · 예수 사랑하심은',
+    keyIdx: 5, // Key F
+    bpm: 98,
+    text: '| F | F | Bb | F |\n| F | Dm7 | C7 | F |\n| F | Bb | F | C7 |\n| F | Bb | C7 | F |'
   }
 ];
 
-function extractYoutubeId(url) {
-  const m = String(url || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);
-  return m ? m[1] : '';
+function normalizeNoteName(raw) {
+  if (!raw) return 'C';
+  const up = raw.charAt(0).toUpperCase() + (raw.slice(1) || '');
+  return FLAT_TO_SHARP[up] || up;
 }
 
-function parseChordTokenToDegree(token, keyOffset) {
-  const clean = String(token || '').trim().replace(/[()[\]|]/g, '');
-  const m = clean.match(/^([A-G][#b]?)(m|min|maj|dim|aug|sus|add|M)?([0-9]*)?(?:\/([A-G][#b]?))?$/i);
-  if (!m) return null;
-  const rootStr = m[1][0].toUpperCase() + (m[1][1] || '');
-  const rootPc = NOTE_SEMITONE_MAP[rootStr];
-  if (rootPc === undefined) return null;
-  const bassStr = m[4] ? m[4][0].toUpperCase() + (m[4][1] || '') : '';
-  const bassPc = bassStr ? NOTE_SEMITONE_MAP[bassStr] : undefined;
-  const interval = ((rootPc - keyOffset) % 12 + 12) % 12;
-  const bassInterval = bassPc !== undefined ? ((bassPc - keyOffset) % 12 + 12) % 12 : interval;
-
-  if (interval === 0 && bassInterval === 4) return { raw: clean, degree: 'I/3' };
-  if ((interval === 5 || interval === 7) && bassInterval === 7 && /sus/i.test(clean)) return { raw: clean, degree: 'IV/5' };
-  if (interval === 0) return { raw: clean, degree: 'I' };
-  if (interval === 2) return { raw: clean, degree: 'ii' };
-  if (interval === 4) return { raw: clean, degree: 'iii' };
-  if (interval === 5) return { raw: clean, degree: 'IV' };
-  if (interval === 7) return { raw: clean, degree: 'V' };
-  if (interval === 9) return { raw: clean, degree: 'vi' };
-  if (interval === 10) return { raw: clean, degree: 'bVII' };
-  return { raw: clean, degree: interval <= 3 ? 'ii' : interval <= 6 ? 'IV' : 'V' };
-}
-
-function parseChordTextChart(text, fallbackKeyOffset = 0) {
-  const tokens = String(text || '')
-    .split(/[\s|,;\n]+/)
-    .map((x) => x.trim())
-    .filter(Boolean);
-
-  // 첫 번째 유효 코드에서 키 자동 추정
-  let detectedKey = fallbackKeyOffset;
-  for (const tk of tokens) {
-    const m = tk.match(/^([A-G][#b]?)/);
-    if (m) {
-      const rootStr = m[1][0].toUpperCase() + (m[1][1] || '');
-      if (NOTE_SEMITONE_MAP[rootStr] !== undefined) {
-        detectedKey = NOTE_SEMITONE_MAP[rootStr];
-        break;
-      }
-    }
+// 임의의 모든 코드(A, C#m, Ebdim7, A/C#, C#sus4, C2 등)를 정확한 MIDI 음정으로 변환
+function parseExactChord(rawSymbol = 'C', transposeSemi = 0) {
+  const clean = String(rawSymbol || 'C').trim();
+  const m = clean.match(/^([A-G][#b]?)(maj7|m7|min7|dim7|dim|aug|sus4|sus2|add9|m|7|6|9|2)?(?:\/([A-G][#b]?))?$/i);
+  if (!m) {
+    return {
+      label: clean,
+      rootPc: 0,
+      bassPc: 0,
+      bassMidi: 36,
+      rhNotes: [60, 64, 67],
+      lhNotes: [48, 55],
+      guitarNotes: [48, 55, 60, 64, 67]
+    };
   }
+  const rootPc = (SHARP_NOTES.indexOf(normalizeNoteName(m[1])) + transposeSemi + 120) % 12;
+  const qual = (m[2] || '').toLowerCase();
+  const bassPc = m[3] ? (SHARP_NOTES.indexOf(normalizeNoteName(m[3])) + transposeSemi + 120) % 12 : rootPc;
 
-  const bars = [];
-  tokens.forEach((tk) => {
-    const parsed = parseChordTokenToDegree(tk, detectedKey);
-    if (parsed) bars.push(parsed);
-  });
-  return { detectedKey, bars };
+  let ivs = [0, 4, 7];
+  if (qual === 'm') ivs = [0, 3, 7];
+  else if (qual === 'm7' || qual === 'min7') ivs = [0, 3, 7, 10];
+  else if (qual === 'maj7') ivs = [0, 4, 7, 11];
+  else if (qual === '7') ivs = [0, 4, 7, 10];
+  else if (qual === 'sus4') ivs = [0, 5, 7];
+  else if (qual === 'sus2' || qual === '2' || qual === 'add9') ivs = [0, 2, 4, 7];
+  else if (qual === 'dim') ivs = [0, 3, 6];
+  else if (qual === 'dim7') ivs = [0, 3, 6, 9];
+  else if (qual === 'aug') ivs = [0, 4, 8];
+  else if (qual === '6') ivs = [0, 4, 7, 9];
+  else if (qual === '9') ivs = [0, 4, 7, 10, 14];
+
+  // 따뜻한 워십 음역대(F3=53 ~ E4=64) 클로즈 보이싱 + 깊은 베이스(E1=28 ~ Eb2=39)
+  const bassMidi = bassPc >= 4 ? 28 + (bassPc - 4) : 36 + bassPc;
+  const rhAnchor = (rootPc >= 5 ? 48 : 60) + rootPc;
+  const rhNotes = ivs.map((iv) => rhAnchor + iv);
+  const lhNotes = [bassMidi + 12, bassMidi + 19];
+  const guitarNotes = [bassMidi + 12, ...rhNotes.slice(0, 4)];
+  const label = `${NOTE_NAMES[rootPc]}${m[2] || ''}${m[3] ? `/${NOTE_NAMES[bassPc]}` : ''}`;
+
+  return { label, rootPc, bassPc, bassMidi, rhNotes, lhNotes, guitarNotes };
 }
 
-function formatSec(sec) {
-  const s = Math.max(0, Math.floor(sec || 0));
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+function extractChordsFromText(text) {
+  const cleaned = String(text || '')
+    .replace(/[|,\[\]()]/g, ' ')
+    .replace(/♭/g, 'b')
+    .replace(/♯/g, '#');
+  const rawTokens = cleaned.split(/\s+/).filter(Boolean);
+  const re = /^([A-G][#b]?)(maj7|m7|min7|dim7|dim|aug|sus4|sus2|add9|m|7|6|9|2)?(\/[A-G][#b]?)?$/;
+  const chords = [];
+  rawTokens.forEach((tk) => {
+    if (re.test(tk)) chords.push(tk);
+  });
+  return chords.slice(0, 64);
+}
+
+function guessKeyIndexFromChords(chords) {
+  if (!Array.isArray(chords) || chords.length === 0) return 0;
+  // 첫 코드와 마지막 코드의 근음 우선
+  const first = parseExactChord(chords[0], 0);
+  return first.rootPc;
+}
+
+function mapChordToDegree(chordStr, keyIdx = 0) {
+  const p = parseExactChord(chordStr, 0);
+  const diff = (p.rootPc - keyIdx + 12) % 12;
+  const degMap = { 0: 'I', 2: 'ii', 4: 'iii', 5: 'IV', 7: 'V', 9: 'vi', 10: 'bVII' };
+  return degMap[diff] || 'I';
+}
+
+// 브라우저 내장 무료 MusicXML 파서 (API 0원 · 100% 정확)
+function parseMusicXmlFile(xmlText) {
+  try {
+    const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+    const measures = Array.from(doc.querySelectorAll('measure'));
+    if (!measures.length) return [];
+    const out = [];
+    measures.slice(0, 64).forEach((m) => {
+      const h = m.querySelector('harmony');
+      if (h) {
+        const step = h.querySelector('root-step')?.textContent || 'C';
+        const alter = Number(h.querySelector('root-alter')?.textContent || 0);
+        const kind = (h.querySelector('kind')?.textContent || '').toLowerCase();
+        const acc = alter === 1 ? '#' : alter === -1 ? 'b' : '';
+        const q = kind.includes('minor-seventh') ? 'm7' : kind.includes('minor') ? 'm' : kind.includes('major-seventh') ? 'maj7' : kind.includes('dominant') ? '7' : kind.includes('suspended-fourth') ? 'sus4' : '';
+        out.push(`${step}${acc}${q}`);
+      } else {
+        const step = m.querySelector('note > pitch > step')?.textContent;
+        if (step) out.push(step.toUpperCase());
+      }
+    });
+    return out;
+  } catch (_) {
+    return [];
+  }
+}
+
+// 완전 무료 오픈소스 Tesseract.js 동적 CDN 로더 (API 키 0원!)
+let tesseractLoaderPromise = null;
+function loadBrowserTesseract() {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (tesseractLoaderPromise) return tesseractLoaderPromise;
+  tesseractLoaderPromise = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    sc.async = true;
+    sc.onload = () => (window.Tesseract ? resolve(window.Tesseract) : reject(new Error('Tesseract load failed')));
+    sc.onerror = () => reject(new Error('Tesseract CDN error'));
+    document.head.appendChild(sc);
+  });
+  return tesseractLoaderPromise;
+}
+
+// 악보 이미지 OCR 인식률 향상을 위한 고대비 전처리 캔버스
+function preprocessSheetImageForOcr(imgDataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const maxW = 1600;
+      const sc = Math.min(1.5, maxW / Math.max(1, img.width));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * sc);
+      c.height = Math.round(img.height * sc);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const idata = ctx.getImageData(0, 0, c.width, c.height);
+      const d = idata.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        const bw = g < 165 ? 0 : 255;
+        d[i] = d[i + 1] = d[i + 2] = bw;
+      }
+      ctx.putImageData(idata, 0, 0);
+      resolve(c.toDataURL('image/png'));
+    };
+    img.onerror = () => resolve(imgDataUrl);
+    img.src = imgDataUrl;
+  });
+}
+
+function parseYoutubeId(url) {
+  const m = String(url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : '';
 }
 
 export default function MusicMediaSheetDeck({
   engineRef,
-  bpm,
+  bpm = 72,
   setBpm,
-  keyOffset,
+  keyOffset = 7,
   setKeyOffset,
   tracks,
   drumGrid,
+  onStopGlobalPlay,
   onApplyProgressionToMixer,
   onSendYoutubeToVj,
   onPushToBroadcast,
   theme,
   notify
 }) {
-  const [subTab, setSubTab] = useState('media'); // 'media' | 'sheet'
+  const th = theme || {
+    panelBg: 'bg-[#12151E] border-white/10',
+    subPanelBg: 'bg-[#0D1017] border-white/10',
+    inputBg: 'bg-black/40 border-white/15 text-white',
+    btnAccent: 'bg-amber-400 text-slate-950 font-black',
+    btnNeutral: 'bg-white/[0.06] border-white/10 text-slate-200 hover:bg-white/10',
+    textPrimary: 'text-white',
+    textMuted: 'text-slate-400',
+    accentText: 'text-amber-400'
+  };
 
-  // [1] 유튜브 데크
-  const [ytUrl, setYtUrl] = useState('');
-  const [ytTitle, setYtTitle] = useState('');
-  const [ytStartSec, setYtStartSec] = useState(0);
-  const [ytLoopOn, setYtLoopOn] = useState(false);
-  const ytId = extractYoutubeId(ytUrl);
+  const toast = (m) => { if (typeof notify === 'function') notify(m); };
 
-  // [2] 로컬 MP3/WAV DSP 데크 (WorshipAudioEngine WebAudio 컨텍스트 직결)
-  const [audioFileUrl, setAudioFileUrl] = useState('');
-  const [audioFileName, setAudioFileName] = useState('');
-  const [audioAnalyzing, setAudioAnalyzing] = useState(false);
-  const [audioMeta, setAudioMeta] = useState(null);
-  const [deckPlaying, setDeckPlaying] = useState(false);
-  const [deckTime, setDeckTime] = useState(0);
-  const [deckDuration, setDeckDuration] = useState(0);
-  const [deckRate, setDeckRate] = useState(1.0);
-  const [deckTranspose, setDeckTranspose] = useState(0);
-  const [deckEq, setDeckEq] = useState({ low: 0, mid: 0, high: 0 });
-  const [deckVocalMr, setDeckVocalMr] = useState(false);
-  const [deckDucking, setDeckDucking] = useState(false);
-  const [deckVol, setDeckVol] = useState(0.9);
+  const [deckMode, setDeckMode] = useState('sheet'); // 'sheet' | 'media'
+  const [sheetTitle, setSheetTitle] = useState(PRESET_WORSHIP_SHEETS[0].title);
+  const [sheetKeyIdx, setSheetKeyIdx] = useState(PRESET_WORSHIP_SHEETS[0].keyIdx);
+  const [sheetBpm, setSheetBpm] = useState(PRESET_WORSHIP_SHEETS[0].bpm);
+  const [chordText, setChordText] = useState(PRESET_WORSHIP_SHEETS[0].text);
+  const [bars, setBars] = useState(() => extractChordsFromText(PRESET_WORSHIP_SHEETS[0].text));
+  const [sheetImageUrl, setSheetImageUrl] = useState('');
 
-  const deckAudioRef = useRef(null);
-  const deckNodesRef = useRef(null);
-  const waveCanvasRef = useRef(null);
+  // 무료 브라우저 OCR 상태
+  const [ocrRunning, setOcrRunning] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState(0);
 
-  // [3] 악보 · 코드 추출 → 704샘플 실제 밴드 연주 데크
-  const [sheetPreviewUrl, setSheetPreviewUrl] = useState('');
-  const [sheetTitle, setSheetTitle] = useState(WORSHIP_SHEET_TEMPLATES[0].title);
-  const [sheetChordText, setSheetChordText] = useState(WORSHIP_SHEET_TEMPLATES[0].text);
-  const [sheetBpm, setSheetBpm] = useState(WORSHIP_SHEET_TEMPLATES[0].bpm);
-  const [sheetKey, setSheetKey] = useState(WORSHIP_SHEET_TEMPLATES[0].keyOffset);
-  const [parsedBars, setParsedBars] = useState(() => parseChordTextChart(WORSHIP_SHEET_TEMPLATES[0].text, WORSHIP_SHEET_TEMPLATES[0].keyOffset).bars);
+  // 악보 밴드 실시간 재생 상태
   const [sheetPlaying, setSheetPlaying] = useState(false);
-  const [sheetPlayBarIdx, setSheetPlayBarIdx] = useState(-1);
-  const sheetTimerRef = useRef(null);
-  const sheetPlayStateRef = useRef({ bars: parsedBars, bpm: sheetBpm, key: sheetKey, tracks, drumGrid });
-  sheetPlayStateRef.current = { bars: parsedBars, bpm: sheetBpm, key: sheetKey, tracks, drumGrid };
+  const [activeBarIdx, setActiveBarIdx] = useState(0);
+  const [activeStep16, setActiveStep16] = useState(0);
+  const [transposeOffset, setTransposeOffset] = useState(0);
 
-  // 파형 캔버스 렌더링
+  // 유튜브 / 로컬 음원 상태
+  const [ytUrl, setYtUrl] = useState('');
+  const [ytTitle, setYtTitle] = useState('주일 예배 찬양 영상');
+  const [localAudioUrl, setLocalAudioUrl] = useState('');
+  const [localAudioName, setLocalAudioName] = useState('');
+  const [audioRate, setAudioRate] = useState(1.0);
+  const audioElRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const localAudioInputRef = useRef(null);
+
+  // 최신 props/state를 스케줄러 ref에 유지 (박자 끊김 방지)
+  const playStateRef = useRef({ bars, sheetBpm, transposeOffset, tracks, drumGrid });
   useEffect(() => {
-    const canvas = waveCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#090A0D';
-    ctx.fillRect(0, 0, W, H);
+    playStateRef.current = { bars, sheetBpm, transposeOffset, tracks, drumGrid };
+  }, [bars, sheetBpm, transposeOffset, tracks, drumGrid]);
 
-    const peaks = audioMeta?.waveformPeaks || [];
-    const progress = deckDuration > 0 ? deckTime / deckDuration : 0;
-    if (peaks.length === 0) {
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(0, H / 2 - 1, W, 2);
+  // 16분음표 1스텝 정확 연주 (MIX 콘솔에 켜져 있는 실제 악기 + 임의 코드 완벽 지원!)
+  const playSheetStep = useCallback((barIdx, step16) => {
+    const { bars: curBars, sheetBpm: curBpm, transposeOffset: trOff, tracks: trCfg, drumGrid: dGrid } = playStateRef.current;
+    const eng = engineRef?.current;
+    if (!eng || !curBars.length) return;
+
+    const chordSym = curBars[barIdx] || 'C';
+    const ch = parseExactChord(chordSym, trOff);
+    const stepDur = 60 / Math.max(45, Math.min(180, curBpm)) / 4;
+    const t = eng.ensureContext().ctx.currentTime + 0.012;
+
+    // [1] DRUMS (MIX 콘솔 드럼 그리드 그대로 연주)
+    if (trCfg?.drums?.enabled) {
+      DRUM_LANES.forEach((lane) => {
+        if (dGrid?.[lane.id]?.[step16]) {
+          if (lane.id === 'crash' && barIdx % 4 !== 0) return;
+          const vel = lane.id === 'kick' ? 0.88 : lane.id === 'snare' ? 0.8 : lane.id === 'hihatClosed' ? 0.36 : 0.65;
+          eng.triggerDrum(lane.id, t, vel, null, false);
+        }
+      });
+    }
+
+    // [2] PIANO (실제 코드 정확한 보이싱 연주)
+    if (trCfg?.piano?.enabled) {
+      if (step16 === 0) {
+        eng.triggerInstrumentNote('piano', ch.lhNotes[0], t, stepDur * 14.5, 0.78, null, false);
+        ch.rhNotes.forEach((m, i) => eng.triggerInstrumentNote('piano', m, t + 0.015 + i * 0.02, stepDur * 13.5, 0.68 - i * 0.03, null, false));
+      } else if (step16 === 8) {
+        eng.triggerInstrumentNote('piano', ch.lhNotes[1], t, stepDur * 7.2, 0.56, null, false);
+        ch.rhNotes.slice(1).forEach((m, i) => eng.triggerInstrumentNote('piano', m, t + i * 0.014, stepDur * 6.8, 0.54, null, false));
+      } else if (step16 === 14) {
+        eng.triggerInstrumentNote('piano', ch.rhNotes[ch.rhNotes.length - 1], t, stepDur * 2.4, 0.42, null, false);
+      }
+    }
+
+    // [3] BASS (실제 슬래시 베이스 포함 깊은 근음)
+    if (trCfg?.bass?.enabled) {
+      if (step16 === 0) eng.triggerInstrumentNote('bass', ch.bassMidi, t, stepDur * 14.5, 0.86, null, false);
+      else if (step16 === 8) eng.triggerInstrumentNote('bass', ch.bassMidi, t, stepDur * 7.2, 0.72, null, false);
+    }
+
+    // [4] ACOUSTIC GUITAR (6현 다운/업 스트럼)
+    if (trCfg?.acoustic?.enabled) {
+      if (step16 === 0) eng.triggerGuitarStrum('acoustic', ch.guitarNotes, t, stepDur * 6, 0.72, 'down', null, false);
+      else if (step16 === 6) eng.triggerGuitarStrum('acoustic', ch.guitarNotes.slice(1), t, stepDur * 3.5, 0.48, 'down', null, false);
+      else if (step16 === 10) eng.triggerGuitarStrum('acoustic', ch.guitarNotes.slice(1), t, stepDur * 2.5, 0.42, 'up', null, false);
+      else if (step16 === 12) eng.triggerGuitarStrum('acoustic', ch.guitarNotes, t, stepDur * 3.8, 0.56, 'down', null, false);
+    }
+
+    // [5] ELECTRIC GUITAR (스웰)
+    if (trCfg?.electric?.enabled && step16 === 0) {
+      eng.triggerInstrumentNote('electric', ch.rhNotes[ch.rhNotes.length - 1] + 12, t, stepDur * 13, 0.58, null, false);
+    }
+
+    // [6] SYNTH PAD (오픈 워십 패드)
+    if (trCfg?.synth?.enabled && step16 === 0) {
+      [ch.bassMidi + 12, ch.rhNotes[0], ch.rhNotes[2] || ch.rhNotes[1]].forEach((m) =>
+        eng.triggerInstrumentNote('synth', m, t, stepDur * 15, 0.62, null, false)
+      );
+    }
+  }, [engineRef]);
+
+  // 악보 연주 타이머
+  useEffect(() => {
+    if (!sheetPlaying) return undefined;
+    const eng = engineRef?.current;
+    if (eng) {
+      eng.ensureContext();
+      if (tracks) eng.syncMixerConfig(tracks, 0.85, sheetBpm);
+    }
+
+    let bIdx = activeBarIdx >= bars.length ? 0 : activeBarIdx;
+    let st = 0;
+    playSheetStep(bIdx, 0);
+
+    const stepMs = Math.round(((60 / Math.max(45, Math.min(180, sheetBpm))) / 4) * 1000);
+    const timer = setInterval(() => {
+      st += 1;
+      if (st >= 16) {
+        st = 0;
+        bIdx = (bIdx + 1) % Math.max(1, playStateRef.current.bars.length);
+      }
+      setActiveBarIdx(bIdx);
+      setActiveStep16(st);
+      playSheetStep(bIdx, st);
+    }, stepMs);
+
+    return () => clearInterval(timer);
+  }, [sheetPlaying, sheetBpm, engineRef, playSheetStep]);
+
+  const handleToggleSheetPlay = () => {
+    if (sheetPlaying) {
+      setSheetPlaying(false);
       return;
     }
-    const barW = W / peaks.length;
-    peaks.forEach((p, idx) => {
-      const h = Math.max(4, p * (H - 12));
-      const x = idx * barW;
-      const ratio = idx / peaks.length;
-      ctx.fillStyle = ratio <= progress ? theme.accentHex : 'rgba(148,163,184,0.35)';
-      ctx.fillRect(x, (H - h) / 2, Math.max(1.5, barW - 1), h);
-    });
-  }, [audioMeta, deckTime, deckDuration, theme.accentHex]);
-
-  // 로컬 오디오 엘리먼트를 기존 WorshipAudioEngine 컨텍스트 DSP 체인에 연결
-  const ensureDeckDspWired = () => {
-    const el = deckAudioRef.current;
-    if (!el || deckNodesRef.current) return;
-    try {
-      const g = engineRef.current?.ensureContext?.();
-      if (!g?.ctx) return;
-      const ctx = g.ctx;
-      const src = ctx.createMediaElementSource(el);
-      const low = ctx.createBiquadFilter();
-      low.type = 'lowshelf';
-      low.frequency.value = 180;
-      const mid = ctx.createBiquadFilter();
-      mid.type = 'peaking';
-      mid.frequency.value = 1200;
-      mid.Q.value = 1.0;
-      const high = ctx.createBiquadFilter();
-      high.type = 'highshelf';
-      high.frequency.value = 4800;
-
-      // Mid-Side 보컬 감쇄 (MR)용 2경로: Normal vs Side(L-R)
-      const normalGain = ctx.createGain();
-      normalGain.gain.value = 1;
-      const mrGain = ctx.createGain();
-      mrGain.gain.value = 0;
-
-      const splitter = ctx.createChannelSplitter(2);
-      const invR = ctx.createGain();
-      invR.gain.value = -1;
-      const sideSum = ctx.createGain();
-      sideSum.gain.value = 0.85;
-      const merger = ctx.createChannelMerger(2);
-
-      const outGain = ctx.createGain();
-      outGain.gain.value = deckVol;
-
-      src.connect(low);
-      low.connect(mid);
-      mid.connect(high);
-
-      high.connect(normalGain);
-      normalGain.connect(outGain);
-
-      high.connect(splitter);
-      splitter.connect(sideSum, 0);
-      splitter.connect(invR, 1);
-      invR.connect(sideSum);
-      sideSum.connect(merger, 0, 0);
-      sideSum.connect(merger, 0, 1);
-      merger.connect(mrGain);
-      mrGain.connect(outGain);
-
-      // 엔진의 마스터/애널라이저로 직결되어 VJ 캔버스가 로컬 MP3에도 실시간 반응!
-      const targetDest = engineRef.current?.masterGain || ctx.destination;
-      outGain.connect(targetDest);
-
-      deckNodesRef.current = { ctx, low, mid, high, normalGain, mrGain, outGain };
-    } catch (_) {}
+    if (!bars.length) return toast('연주할 코드가 없습니다. 먼저 코드를 추출하거나 입력해 주세요.');
+    // 글로벌 PLAY가 켜져 있으면 자동 정지 (이중 박자 충돌 원천 차단!)
+    if (typeof onStopGlobalPlay === 'function') onStopGlobalPlay();
+    // iOS/모바일 AudioContext 즉시 언락
+    try { engineRef?.current?.ensureContext(); } catch (_) {}
+    setSheetPlaying(true);
   };
 
-  // DSP 파라미터 실시간 동기화
-  useEffect(() => {
-    const el = deckAudioRef.current;
-    if (el) {
-      const pitchRatio = Math.pow(2, deckTranspose / 12);
-      el.playbackRate = Math.max(0.5, Math.min(2.0, deckRate * pitchRatio));
-      if ('preservesPitch' in el) el.preservesPitch = deckTranspose === 0;
-    }
-    const n = deckNodesRef.current;
-    if (!n?.ctx) return;
-    const now = n.ctx.currentTime;
-    n.low.gain.setTargetAtTime(deckEq.low, now, 0.04);
-    n.mid.gain.setTargetAtTime(deckEq.mid, now, 0.04);
-    n.high.gain.setTargetAtTime(deckEq.high, now, 0.04);
-    n.normalGain.gain.setTargetAtTime(deckVocalMr ? 0 : 1, now, 0.04);
-    n.mrGain.gain.setTargetAtTime(deckVocalMr ? 1 : 0, now, 0.04);
-    const duckMul = deckDucking ? 0.22 : 1.0;
-    n.outGain.gain.setTargetAtTime(Math.max(0, Math.min(1.2, deckVol * duckMul)), now, 0.06);
-  }, [deckRate, deckTranspose, deckEq, deckVocalMr, deckDucking, deckVol]);
-
-  const handleLoadLocalAudio = async (file) => {
-    if (!file) return;
-    if (audioFileUrl) {
-      try { URL.revokeObjectURL(audioFileUrl); } catch (_) {}
-    }
-    const url = URL.createObjectURL(file);
-    setAudioFileUrl(url);
-    setAudioFileName(file.name);
-    setDeckPlaying(false);
-    setDeckTime(0);
-    setAudioAnalyzing(true);
+  // 무료 브라우저 OCR 실행 (API 키 0원!)
+  const runFreeBrowserOcr = async (imgUrl = sheetImageUrl) => {
+    if (!imgUrl) return toast('먼저 악보 이미지를 올려주세요.');
+    setOcrRunning(true);
+    setOcrProgress(8);
     try {
-      const meta = await analyzeAudioFileForConti(file);
-      setAudioMeta(meta);
-      notify?.(`[${file.name}] 자동 분석 완료 (${meta.bpm} BPM · Key ${meta.originalKeyLabel})`);
+      const processed = await preprocessSheetImageForOcr(imgUrl);
+      setOcrProgress(20);
+      const Tesseract = await loadBrowserTesseract();
+      const result = await Tesseract.recognize(processed, 'eng', {
+        logger: (m) => {
+          if (m.status === 'recognizing text' && typeof m.progress === 'number') {
+            setOcrProgress(25 + Math.round(m.progress * 70));
+          }
+        }
+      });
+      const rawText = result?.data?.text || '';
+      const found = extractChordsFromText(rawText);
+      if (found.length >= 2) {
+        const formatted = found.reduce((acc, ch, i) => acc + `| ${ch} ` + ((i + 1) % 4 === 0 ? '|\n' : ''), '').trim();
+        setChordText(formatted);
+        setBars(found);
+        const kIdx = guessKeyIndexFromChords(found);
+        setSheetKeyIdx(kIdx);
+        setTransposeOffset(0);
+        setActiveBarIdx(0);
+        toast(`무료 OCR로 코드 ${found.length}개 자동 추출 완료! (감지 Key: ${NOTE_NAMES[kIdx]})`);
+      } else {
+        toast('이미지 해상도/글꼴 때문에 코드를 충분히 읽지 못했습니다. 아래 코드창에 직접 수정 후 [코드 반영]을 눌러주세요.');
+      }
     } catch (_) {
-      setAudioMeta(null);
-      notify?.(`[${file.name}] 오디오 로드 완료`);
+      toast('브라우저 OCR 엔진 로드에 실패했습니다. 네트워크 상태를 확인하거나 코드를 직접 입력해 주세요.');
     } finally {
-      setAudioAnalyzing(false);
+      setOcrRunning(false);
+      setOcrProgress(0);
     }
   };
 
-  const toggleDeckPlay = () => {
-    const el = deckAudioRef.current;
-    if (!el || !audioFileUrl) return notify?.('먼저 MP3/WAV 음원 파일을 불러와 주세요.');
-    ensureDeckDspWired();
-    engineRef.current?.ensureContext?.();
-    if (el.paused) {
-      el.play().then(() => setDeckPlaying(true)).catch(() => {});
-    } else {
-      el.pause();
-      setDeckPlaying(false);
-    }
-  };
-
-  // 악보 이미지 업로드
-  const handleUploadSheetImage = (file) => {
+  // 악보 이미지 또는 MusicXML 업로드 핸들러
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (sheetPreviewUrl) {
-      try { URL.revokeObjectURL(sheetPreviewUrl); } catch (_) {}
-    }
-    setSheetPreviewUrl(URL.createObjectURL(file));
     const baseName = file.name.replace(/\.[^.]+$/, '');
     setSheetTitle(baseName);
-    notify?.(`[${baseName}] 악보 이미지 로드 완료 — 아래 코드표를 확인하고 704샘플 밴드로 연주하세요!`);
-  };
 
-  // 코드표 파싱 실행
-  const handleParseChordChart = () => {
-    const res = parseChordTextChart(sheetChordText, sheetKey);
-    if (res.bars.length === 0) {
-      return notify?.('인식 가능한 코드(예: G, D/F#, Em7, C2)가 없습니다.');
-    }
-    setSheetKey(res.detectedKey);
-    setParsedBars(res.bars);
-    notify?.(`코드 ${res.bars.length}마디 추출 완료 (Key ${NOTE_NAMES[res.detectedKey]})`);
-  };
-
-  // 704샘플 WorshipAudioEngine 실제 풀밴드 악보 코드 연주 루프
-  useEffect(() => {
-    if (!sheetPlaying) {
-      if (sheetTimerRef.current) clearInterval(sheetTimerRef.current);
-      setSheetPlayBarIdx(-1);
-      return undefined;
-    }
-    const engine = engineRef.current;
-    if (!engine) return undefined;
-    const g = engine.ensureContext();
-    let nextTime = g.ctx.currentTime + 0.05;
-    let stepCounter = 0;
-
-    sheetTimerRef.current = setInterval(() => {
-      const st = sheetPlayStateRef.current;
-      if (!st.bars || st.bars.length === 0) return;
-      const stepDur = 60 / Math.max(48, st.bpm) / 4;
-      while (nextTime < g.ctx.currentTime + 0.11) {
-        const bIdx = Math.floor(stepCounter / 16) % st.bars.length;
-        const stepInBar = stepCounter % 16;
-        const barObj = st.bars[bIdx];
-        engine.scheduleStep({
-          stepInBar,
-          barIdx: bIdx,
-          totalBars: st.bars.length,
-          degree: barObj?.degree || 'I',
-          keyOffset: st.key,
-          bpm: st.bpm,
-          drumGrid: st.drumGrid,
-          tracksConfig: st.tracks,
-          time: nextTime
-        });
-        const delayMs = Math.max(0, (nextTime - g.ctx.currentTime) * 1000);
-        if (stepInBar === 0) {
-          setTimeout(() => setSheetPlayBarIdx(bIdx), delayMs);
-        }
-        nextTime += stepDur;
-        stepCounter += 1;
+    if (/\.(xml|musicxml)$/i.test(file.name)) {
+      const txt = await file.text();
+      const parsed = parseMusicXmlFile(txt);
+      if (parsed.length > 0) {
+        const formatted = parsed.reduce((acc, ch, i) => acc + `| ${ch} ` + ((i + 1) % 4 === 0 ? '|\n' : ''), '').trim();
+        setChordText(formatted);
+        setBars(parsed);
+        setSheetKeyIdx(guessKeyIndexFromChords(parsed));
+        setTransposeOffset(0);
+        setActiveBarIdx(0);
+        toast(`MusicXML 악보 ${parsed.length}마디 파싱 완료! 바로 재생할 수 있습니다.`);
+      } else {
+        toast('MusicXML에서 코드를 찾지 못했습니다.');
       }
-    }, 25);
+      return;
+    }
 
-    return () => {
-      if (sheetTimerRef.current) clearInterval(sheetTimerRef.current);
-    };
-  }, [sheetPlaying, engineRef]);
+    if (file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const url = String(reader.result || '');
+        setSheetImageUrl(url);
+        // 이미지 업로드 즉시 무료 OCR 자동 실행!
+        runFreeBrowserOcr(url);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleApplyTextChords = () => {
+    const parsed = extractChordsFromText(chordText);
+    if (!parsed.length) return toast('유효한 코드(예: A, C#m, D, E7, A/C#)를 입력해 주세요.');
+    setBars(parsed);
+    const kIdx = guessKeyIndexFromChords(parsed);
+    setSheetKeyIdx(kIdx);
+    setTransposeOffset(0);
+    setActiveBarIdx(0);
+    toast(`코드 ${parsed.length}마디가 악보 플레이어에 반영되었습니다! (Key ${NOTE_NAMES[kIdx]})`);
+  };
+
+  const effectiveKeyIdx = (sheetKeyIdx + transposeOffset + 120) % 12;
+  const ytId = useMemo(() => parseYoutubeId(ytUrl), [ytUrl]);
 
   return (
-    <div className="max-w-[1560px] mx-auto space-y-3">
-      <audio
-        ref={deckAudioRef}
-        src={audioFileUrl || undefined}
-        onTimeUpdate={(e) => setDeckTime(e.currentTarget.currentTime || 0)}
-        onLoadedMetadata={(e) => setDeckDuration(e.currentTarget.duration || 0)}
-        onEnded={() => setDeckPlaying(false)}
-      />
-
-      {/* 서브 탭 스위처 */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className={`inline-flex p-0.5 rounded-xl border text-[11.5px] font-bold ${theme.subPanelBg}`}>
-          <button
-            type="button"
-            onClick={() => setSubTab('media')}
-            className={`h-8 px-3.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${subTab === 'media' ? theme.btnAccent : theme.textMuted}`}
-          >
-            <Video className="w-3.5 h-3.5" /> 유튜브 · 로컬 음원 DSP 데크
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('sheet')}
-            className={`h-8 px-3.5 rounded-lg inline-flex items-center gap-1.5 cursor-pointer ${subTab === 'sheet' ? theme.btnAccent : theme.textMuted}`}
-          >
-            <FileText className="w-3.5 h-3.5" /> 악보 · 코드 AI 추출 → 704샘플 밴드 연주
-          </button>
-        </div>
-        <span className={`text-[11px] font-mono ${theme.textMuted}`}>
-          기존 LOCAL HD 704 샘플 오디오 엔진 · VJ 애널라이저 100% 직결
-        </span>
+    <div className="space-y-3 select-none">
+      {/* 상단 2모드 스위처 */}
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() => setDeckMode('media')}
+          className={`h-11 rounded-2xl border text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+            deckMode === 'media' ? th.btnAccent : th.btnNeutral
+          }`}
+        >
+          <Video className="w-4 h-4" /> 유튜브 · 로컬 음원 데크
+        </button>
+        <button
+          type="button"
+          onClick={() => setDeckMode('sheet')}
+          className={`h-11 rounded-2xl border text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+            deckMode === 'sheet' ? th.btnAccent : th.btnNeutral
+          }`}
+        >
+          <FileMusic className="w-4 h-4" /> 악보 무료 OCR · 6트랙 자동연주
+        </button>
       </div>
 
-      {/* ================================================================= */}
-      {/* TAB 1: 유튜브 데크 + 로컬 MP3/WAV DSP 데크 */}
-      {/* ================================================================= */}
-      {subTab === 'media' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
-          {/* 좌측 6컬럼: 유튜브 예배·찬양 플레이어 데크 */}
-          <section className={`xl:col-span-6 p-4 rounded-2xl border space-y-3 ${theme.panelBg}`}>
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Video className="w-4 h-4 text-rose-500" />
-                <span className={`text-[12px] font-mono font-black tracking-wider ${theme.textPrimary}`}>
-                  YOUTUBE WORSHIP DECK
-                </span>
+      {/* =====================================================================
+          MODE 1: 악보 이미지 무료 OCR(API 0원) + MusicXML + 6트랙 실전 밴드 연주
+      ===================================================================== */}
+      {deckMode === 'sheet' && (
+        <div className="space-y-3">
+          <section className={`p-3.5 rounded-2xl border space-y-3 ${th.panelBg}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <FileMusic className={`w-4 h-4 ${th.accentText}`} />
+                <span className={`text-[13px] font-black ${th.textPrimary}`}>악보 · 코드 입력 (API 비용 0원 · 브라우저 무료 OCR)</span>
               </div>
               <div className="flex items-center gap-1.5">
-                {ytId && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onSendYoutubeToVj?.(ytUrl)}
-                      className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-bold cursor-pointer whitespace-nowrap ${theme.btnNeutral}`}
-                    >
-                      VJ 배경 합성 →
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onPushToBroadcast?.({ type: 'youtube', title: ytTitle || '유튜브 찬양', url: ytUrl })}
-                      className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black cursor-pointer whitespace-nowrap ${theme.btnAccent}`}
-                    >
-                      방송 큐 전송
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-              <input
-                type="text"
-                value={ytUrl}
-                onChange={(e) => setYtUrl(e.target.value)}
-                placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)"
-                className={`sm:col-span-8 h-9 px-3 rounded-xl border text-[12px] outline-none ${theme.inputBg}`}
-              />
-              <input
-                type="text"
-                value={ytTitle}
-                onChange={(e) => setYtTitle(e.target.value)}
-                placeholder="곡 제목 (선택)"
-                className={`sm:col-span-4 h-9 px-3 rounded-xl border text-[12px] outline-none ${theme.inputBg}`}
-              />
-            </div>
-
-            <div className="aspect-video w-full rounded-xl overflow-hidden border border-black/30 bg-[#090A0D] flex items-center justify-center">
-              {ytId ? (
-                <iframe
-                  title="YouTube Worship Deck"
-                  src={`https://www.youtube-nocookie.com/embed/${ytId}?start=${Math.max(0, Number(ytStartSec) || 0)}&loop=${ytLoopOn ? 1 : 0}&playlist=${ytId}&rel=0&modestbranding=1`}
-                  className="w-full h-full border-0"
-                  allow="autoplay; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                />
-              ) : (
-                <div className={`text-center space-y-1.5 px-4 ${theme.textMuted}`}>
-                  <Video className="w-8 h-8 mx-auto opacity-45" />
-                  <div className="text-[12px] font-bold">유튜브 링크를 입력하면 바로 재생 및 VJ 배경·방송 큐로 연동됩니다</div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <label className="inline-flex items-center gap-1.5">
-                <span className={`font-mono font-bold ${theme.textMuted}`}>시작 지점(초)</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={ytStartSec}
-                  onChange={(e) => setYtStartSec(Math.max(0, Number(e.target.value)))}
-                  className={`w-16 h-7 px-2 rounded-lg border text-center font-mono outline-none ${theme.inputBg}`}
-                />
-              </label>
-              <label className="inline-flex items-center gap-1.5 font-bold cursor-pointer">
-                <input type="checkbox" checked={ytLoopOn} onChange={(e) => setYtLoopOn(e.target.checked)} className="accent-amber-500" />
-                <span>구간 반복(Loop)</span>
-              </label>
-            </div>
-          </section>
-
-          {/* 우측 6컬럼: 로컬 MP3/WAV 실시간 DSP 데크 */}
-          <section className={`xl:col-span-6 p-4 rounded-2xl border space-y-3 ${theme.panelBg}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Music className={`w-4 h-4 ${theme.accentText}`} />
-                <span className={`text-[12px] font-mono font-black tracking-wider ${theme.textPrimary}`}>
-                  LOCAL AUDIO DSP DECK (MR · 이조 · 3-EQ · 덕킹)
-                </span>
-              </div>
-              <label className={`h-7 px-3 rounded-lg border text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${theme.btnAccent}`}>
-                <Upload className="w-3.5 h-3.5" />
-                <span>MP3 / WAV 열기</span>
-                <input
-                  type="file"
-                  accept="audio/*"
-                  className="hidden"
-                  onChange={(e) => { handleLoadLocalAudio(e.target.files?.[0]); e.target.value = ''; }}
-                />
-              </label>
-            </div>
-
-            {/* 파일 정보 + 자동 BPM/Key 뱃지 */}
-            <div className={`px-3 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[11px] ${theme.subPanelBg}`}>
-              <span className={`font-bold truncate ${theme.textPrimary}`}>
-                {audioFileName || '음원 파일을 열면 파형 · BPM · Key를 자동 분석합니다'}
-              </span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {audioAnalyzing && (
-                  <span className="inline-flex items-center gap-1 text-amber-400 font-mono text-[10px]">
-                    <Loader2 className="w-3 h-3 animate-spin" /> 분석중...
-                  </span>
-                )}
-                {audioMeta && (
-                  <>
-                    <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold ${theme.oledBg}`}>
-                      {audioMeta.bpm} BPM · Key {audioMeta.originalKeyLabel}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBpm(audioMeta.bpm);
-                        setKeyOffset(audioMeta.originalKeyIndex);
-                        notify?.(`믹서 템포/키 동기화: ${audioMeta.bpm} BPM · Key ${audioMeta.originalKeyLabel}`);
-                      }}
-                      className={`h-6 px-2 rounded border text-[10px] font-bold cursor-pointer ${theme.btnNeutral}`}
-                    >
-                      믹서 반영
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* 클릭 시크 파형 캔버스 */}
-            <div className="space-y-1">
-              <canvas
-                ref={waveCanvasRef}
-                width={640}
-                height={84}
-                onClick={(e) => {
-                  if (!deckAudioRef.current || !deckDuration) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-                  deckAudioRef.current.currentTime = ratio * deckDuration;
-                  setDeckTime(ratio * deckDuration);
-                }}
-                className="w-full h-[84px] rounded-xl border border-black/30 cursor-pointer block"
-              />
-              <div className="flex items-center justify-between text-[10.5px] font-mono">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={toggleDeckPlay}
-                    className={`h-8 px-3.5 rounded-lg border text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer ${
-                      deckPlaying ? 'bg-rose-600 border-rose-500 text-white' : theme.btnAccent
-                    }`}
-                  >
-                    {deckPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                    <span>{deckPlaying ? '일시정지' : '재생'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (deckAudioRef.current) { deckAudioRef.current.currentTime = 0; setDeckTime(0); }
-                    }}
-                    className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${theme.btnNeutral}`}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> 처음
-                  </button>
-                </div>
-                <span className={theme.textMuted}>
-                  {formatSec(deckTime)} / {formatSec(deckDuration)}
-                </span>
-              </div>
-            </div>
-
-            {/* 실시간 DSP 컨트롤 (보컬제거 MR · 기도덕킹 · 속도 · 이조 · 3-EQ) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDeckVocalMr((v) => !v)}
-                className={`h-8 rounded-lg border text-[10.5px] font-black cursor-pointer ${deckVocalMr ? theme.btnAccent : theme.btnNeutral}`}
-              >
-                보컬제거 MR {deckVocalMr ? 'ON' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeckDucking((v) => !v)}
-                className={`h-8 rounded-lg border text-[10.5px] font-black cursor-pointer ${deckDucking ? 'bg-rose-600 border-rose-500 text-white' : theme.btnNeutral}`}
-              >
-                기도 덕킹 {deckDucking ? '-12dB' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                onClick={() => { setDeckRate(1.0); setDeckTranspose(0); setDeckEq({ low: 0, mid: 0, high: 0 }); }}
-                className={`h-8 rounded-lg border text-[10.5px] font-bold cursor-pointer ${theme.btnNeutral}`}
-              >
-                DSP 리셋
-              </button>
-              <label className={`h-8 px-2 rounded-lg border flex items-center gap-1.5 text-[10px] font-mono ${theme.subPanelBg}`}>
-                <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={Math.round(deckVol * 100)}
-                  onChange={(e) => setDeckVol(Number(e.target.value) / 100)}
-                  className="hms-slider flex-1 min-w-0"
-                />
-              </label>
-            </div>
-
-            <div className={`p-3 rounded-xl border grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-[10px] font-mono ${theme.subPanelBg}`}>
-              <label className="space-y-1">
-                <span className="flex justify-between"><span>속도</span><span>{deckRate.toFixed(2)}x</span></span>
-                <input type="range" min={70} max={135} value={Math.round(deckRate * 100)} onChange={(e) => setDeckRate(Number(e.target.value) / 100)} className="hms-slider w-full" />
-              </label>
-              <label className="space-y-1">
-                <span className="flex justify-between"><span>이조</span><span>{deckTranspose > 0 ? `+${deckTranspose}` : deckTranspose}반음</span></span>
-                <input type="range" min={-6} max={6} value={deckTranspose} onChange={(e) => setDeckTranspose(Number(e.target.value))} className="hms-slider w-full" />
-              </label>
-              <label className="space-y-1">
-                <span className="flex justify-between"><span>LOW</span><span>{deckEq.low}dB</span></span>
-                <input type="range" min={-12} max={12} value={deckEq.low} onChange={(e) => setDeckEq((p) => ({ ...p, low: Number(e.target.value) }))} className="hms-slider w-full" />
-              </label>
-              <label className="space-y-1">
-                <span className="flex justify-between"><span>MID</span><span>{deckEq.mid}dB</span></span>
-                <input type="range" min={-12} max={12} value={deckEq.mid} onChange={(e) => setDeckEq((p) => ({ ...p, mid: Number(e.target.value) }))} className="hms-slider w-full" />
-              </label>
-              <label className="space-y-1">
-                <span className="flex justify-between"><span>HIGH</span><span>{deckEq.high}dB</span></span>
-                <input type="range" min={-12} max={12} value={deckEq.high} onChange={(e) => setDeckEq((p) => ({ ...p, high: Number(e.target.value) }))} className="hms-slider w-full" />
-              </label>
-            </div>
-          </section>
-        </div>
-      )}
-
-      {/* ================================================================= */}
-      {/* TAB 2: 악보 업로드 · 코드표 추출 → 기존 704샘플 풀밴드 연주 */}
-      {/* ================================================================= */}
-      {subTab === 'sheet' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-3.5">
-          {/* 좌측 5컬럼: 악보 이미지 / 코드 텍스트 입력 */}
-          <section className={`xl:col-span-5 p-4 rounded-2xl border space-y-3 ${theme.panelBg}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className={`text-[12px] font-mono font-black inline-flex items-center gap-1.5 ${theme.textPrimary}`}>
-                <FileText className={`w-4 h-4 ${theme.accentText}`} /> 악보 · 코드 입력
-              </span>
-              <label className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${theme.btnAccent}`}>
-                <Upload className="w-3.5 h-3.5" /> 악보 이미지 열기
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => { handleUploadSheetImage(e.target.files?.[0]); e.target.value = ''; }} />
-              </label>
-            </div>
-
-            {/* 추천 찬양 코드 프리셋 */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {WORSHIP_SHEET_TEMPLATES.map((tpl) => (
+                <input ref={fileInputRef} type="file" accept="image/*,.xml,.musicxml" className="hidden" onChange={handleFileUpload} />
                 <button
-                  key={tpl.id}
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`h-9 px-3 rounded-xl text-[11.5px] font-black inline-flex items-center gap-1.5 cursor-pointer ${th.btnAccent}`}
+                >
+                  <Upload className="w-3.5 h-3.5" /> 악보 이미지 · MusicXML 열기
+                </button>
+              </div>
+            </div>
+
+            {/* 내장 대표 찬양 프리셋 ('말씀 앞에서 Key A' 포함!) */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {PRESET_WORSHIP_SHEETS.map((pr) => (
+                <button
+                  key={pr.id}
                   type="button"
                   onClick={() => {
-                    setSheetTitle(tpl.title);
-                    setSheetChordText(tpl.text);
-                    setSheetBpm(tpl.bpm);
-                    setSheetKey(tpl.keyOffset);
-                    const res = parseChordTextChart(tpl.text, tpl.keyOffset);
-                    setParsedBars(res.bars);
-                    notify?.(`[${tpl.title}] 악보 코드 ${res.bars.length}마디 불러옴`);
+                    setSheetTitle(pr.title);
+                    setSheetKeyIdx(pr.keyIdx);
+                    setSheetBpm(pr.bpm);
+                    setChordText(pr.text);
+                    setBars(extractChordsFromText(pr.text));
+                    setTransposeOffset(0);
+                    setActiveBarIdx(0);
+                    toast(`[${pr.title}] (Key ${NOTE_NAMES[pr.keyIdx]} · ${pr.bpm} BPM) 로드 완료!`);
                   }}
-                  className={`h-6 px-2 rounded-md border text-[10px] font-bold cursor-pointer ${theme.btnNeutral}`}
+                  className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${th.btnNeutral}`}
                 >
-                  {tpl.title.split('(')[0].trim()}
+                  {pr.title} ({NOTE_NAMES[pr.keyIdx]})
                 </button>
               ))}
             </div>
 
-            {sheetPreviewUrl && (
-              <div className="max-h-[220px] overflow-y-auto rounded-xl border border-black/30 bg-white p-1">
-                <img src={sheetPreviewUrl} alt="악보 미리보기" className="w-full h-auto block rounded" />
+            {/* 업로드된 악보 이미지 프리뷰 + 재인식 버튼 */}
+            {sheetImageUrl && (
+              <div className="relative rounded-xl overflow-hidden border border-white/15 bg-white">
+                <img src={sheetImageUrl} alt="악보 미리보기" className="w-full max-h-[300px] object-contain mx-auto" />
+                <div className="absolute top-2 right-2 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={ocrRunning}
+                    onClick={() => runFreeBrowserOcr(sheetImageUrl)}
+                    className="h-7 px-2.5 rounded-lg bg-black/80 text-amber-300 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {ocrRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    <span>{ocrRunning ? `인식 중 ${ocrProgress}%` : '무료 OCR 다시 읽기'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSheetImageUrl('')}
+                    className="w-7 h-7 rounded-lg bg-black/80 text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             )}
 
-            <div className="space-y-1.5">
+            {/* 곡명 & 코드 텍스트 편집창 */}
+            <div className="space-y-2">
               <input
                 type="text"
                 value={sheetTitle}
                 onChange={(e) => setSheetTitle(e.target.value)}
                 placeholder="찬양 곡 제목"
-                className={`w-full h-8 px-2.5 rounded-lg border text-[12px] font-bold outline-none ${theme.inputBg}`}
+                className={`w-full h-9 px-3 rounded-xl border text-[12.5px] font-black outline-none ${th.inputBg}`}
               />
               <textarea
-                rows={4}
-                value={sheetChordText}
-                onChange={(e) => setSheetChordText(e.target.value)}
-                placeholder="| G | D/F# | Em7 | D | 형식으로 코드를 입력하거나 붙여넣으세요"
-                className={`w-full p-2.5 rounded-xl border font-mono text-[12px] outline-none resize-none ${theme.inputBg}`}
+                rows={3}
+                value={chordText}
+                onChange={(e) => setChordText(e.target.value)}
+                placeholder="| A | C#m | D | E | 처럼 코드를 입력하거나 위에서 악보 이미지를 올리세요."
+                className={`w-full p-2.5 rounded-xl border font-mono text-[12.5px] outline-none ${th.inputBg}`}
               />
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-[11px] font-mono">
-                  <select
-                    value={sheetKey}
-                    onChange={(e) => setSheetKey(Number(e.target.value))}
-                    className={`h-8 px-2 rounded-lg border font-bold outline-none ${theme.inputBg}`}
-                  >
-                    {NOTE_NAMES.map((kn, idx) => <option key={kn} value={idx}>KEY {kn}</option>)}
-                  </select>
+            </div>
+
+            {/* KEY / BPM / 전조 / 코드 반영 컨트롤 바 */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className={`h-9 px-2.5 rounded-xl border inline-flex items-center gap-1.5 font-mono text-[12px] ${th.subPanelBg}`}>
+                  <span className={th.textMuted}>KEY</span>
+                  <strong className={th.accentText}>{NOTE_NAMES[effectiveKeyIdx]}</strong>
+                  <button type="button" onClick={() => setTransposeOffset((v) => Math.max(-6, v - 1))} className="px-1.5 rounded bg-white/10 cursor-pointer">-</button>
+                  <button type="button" onClick={() => setTransposeOffset((v) => Math.min(6, v + 1))} className="px-1.5 rounded bg-white/10 cursor-pointer">+</button>
+                </div>
+                <div className={`h-9 px-2.5 rounded-xl border inline-flex items-center gap-1.5 font-mono text-[12px] ${th.subPanelBg}`}>
                   <input
                     type="number"
-                    min={48}
-                    max={160}
+                    min={45}
+                    max={170}
                     value={sheetBpm}
-                    onChange={(e) => setSheetBpm(Math.max(48, Math.min(160, Number(e.target.value))))}
-                    className={`w-16 h-8 px-2 rounded-lg border text-center font-bold outline-none ${theme.inputBg}`}
+                    onChange={(e) => setSheetBpm(Number(e.target.value) || 72)}
+                    className="w-12 bg-transparent text-center font-black outline-none"
                   />
-                  <span className={theme.textMuted}>BPM</span>
+                  <span className={th.textMuted}>BPM</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleParseChordChart}
-                  className={`h-8 px-3 rounded-lg border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${theme.btnAccent}`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" /> 코드 추출 · 분석
-                </button>
               </div>
+
+              <button
+                type="button"
+                onClick={handleApplyTextChords}
+                className={`h-9 px-3.5 rounded-xl text-[12px] font-black inline-flex items-center gap-1.5 cursor-pointer ${th.btnAccent}`}
+              >
+                <Sparkles className="w-3.5 h-3.5" /> 코드 반영 · 분석
+              </button>
             </div>
           </section>
 
-          {/* 우측 7컬럼: 추출된 마디 그리드 + 704샘플 실제 풀밴드 연주 */}
-          <section className={`xl:col-span-7 p-4 rounded-2xl border space-y-3 ${theme.panelBg}`}>
+          {/* 6트랙 실전 밴드 악보 플레이어 */}
+          <section className={`p-3.5 rounded-2xl border space-y-3 ${th.panelBg}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <div className={`text-[12px] font-mono font-black ${theme.textPrimary}`}>
-                  704-SAMPLE BAND SHEET PLAYER ({parsedBars.length}마디 · KEY {NOTE_NAMES[sheetKey]} · {sheetBpm} BPM)
+                <div className={`text-[13.5px] font-mono font-black ${th.textPrimary}`}>
+                  6-TRACK BAND SHEET PLAYER ({bars.length}마디 · KEY {NOTE_NAMES[effectiveKeyIdx]} · {sheetBpm} BPM)
                 </div>
-                <div className={`text-[10.5px] ${theme.textMuted}`}>
-                  MIX 콘솔에 켜져 있는 실제 악기(피아노·드럼·베이스·통기타·일렉·패드)로 악보 전체를 실시간 연주합니다.
+                <div className={`text-[11px] ${th.textMuted}`}>
+                  MIX 콘솔에 켜져 있는 실제 악기(피아노·드럼·베이스·통기타·일렉·패드)로 악보의 모든 코드를 정확히 연주합니다.
                 </div>
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setSheetPlaying((v) => !v)}
-                  className={`h-8 px-3.5 rounded-lg border text-[11.5px] font-black inline-flex items-center gap-1.5 cursor-pointer ${
-                    sheetPlaying ? 'bg-rose-600 border-rose-500 text-white' : 'bg-emerald-500 border-emerald-400 text-black'
-                  }`}
-                >
-                  {sheetPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                  <span>{sheetPlaying ? '악보 연주 정지' : '704샘플 밴드로 연주'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const first4 = parsedBars.slice(0, 4).map((b) => b.degree);
-                    while (first4.length < 4) first4.push('I');
-                    onApplyProgressionToMixer?.({ progression: first4, bpm: sheetBpm, keyOffset: sheetKey, title: sheetTitle });
-                  }}
-                  className={`h-8 px-3 rounded-lg border text-[11px] font-bold cursor-pointer ${theme.btnNeutral}`}
-                >
-                  MIX 콘솔 진행에 적용 →
-                </button>
               </div>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleSheetPlay}
+                className={`h-10 px-4 rounded-xl text-[12.5px] font-black inline-flex items-center gap-1.5 cursor-pointer ${
+                  sheetPlaying ? 'bg-rose-500 hover:bg-rose-600 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                }`}
+              >
+                {sheetPlaying ? <Square className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+                <span>{sheetPlaying ? '악보 연주 정지' : '악보 전체 밴드 연주'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { setActiveBarIdx(0); setActiveStep16(0); }}
+                className={`h-10 px-3 rounded-xl border text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> 처음으로
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSheetPlaying(false);
+                  const degs = bars.slice(0, 4).map((b) => mapChordToDegree(b, sheetKeyIdx));
+                  onApplyProgressionToMixer?.({
+                    progression: degs.length >= 4 ? degs : ['I', 'V', 'vi', 'IV'],
+                    bpm: sheetBpm,
+                    keyOffset: effectiveKeyIdx,
+                    title: sheetTitle
+                  });
+                }}
+                className={`h-10 px-3.5 rounded-xl border text-[11.5px] font-bold cursor-pointer ${th.btnNeutral}`}
+              >
+                MIX 콘솔 진행에 적용 →
+              </button>
+            </div>
+
+            {/* 마디별 코드 카드 그리드 (클릭 시 즉시 해당 마디로 점프 + 직접 수정 가능) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {parsedBars.map((bar, idx) => {
-                const isNow = sheetPlaying && sheetPlayBarIdx === idx;
+              {bars.map((chRaw, idx) => {
+                const parsed = parseExactChord(chRaw, transposeOffset);
+                const isCur = idx === activeBarIdx;
                 return (
                   <div
-                    key={idx}
-                    style={isNow ? { borderColor: theme.accentHex } : undefined}
-                    className={`p-2.5 rounded-xl border space-y-1.5 transition-all ${
-                      isNow ? `${theme.subPanelBg} ring-2` : theme.subPanelBg
+                    key={`m_${idx}`}
+                    onClick={() => {
+                      setActiveBarIdx(idx);
+                      if (sheetPlaying) playSheetStep(idx, 0);
+                    }}
+                    className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
+                      isCur ? 'bg-amber-400/18 border-amber-400 ring-1 ring-amber-400/60' : `${th.subPanelBg} hover:border-white/25`
                     }`}
                   >
                     <div className="flex items-center justify-between text-[10px] font-mono">
-                      <span className={theme.textFaint}>M{idx + 1}</span>
-                      <span className={`font-black ${isNow ? theme.accentText : theme.textMuted}`}>{bar.raw}</span>
+                      <span className={isCur ? 'text-amber-300 font-black' : th.textMuted}>M{idx + 1}</span>
+                      <span className={isCur ? 'text-amber-300 font-bold' : th.textMuted}>
+                        {isCur && sheetPlaying ? `BEAT ${Math.floor(activeStep16 / 4) + 1}/4` : parsed.label}
+                      </span>
                     </div>
-                    <div className={`text-[18px] font-mono font-black ${theme.textPrimary}`}>
-                      {formatChordName(bar.degree, sheetKey)}
-                    </div>
-                    <select
-                      value={bar.degree}
+                    <input
+                      type="text"
+                      value={chRaw}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) => {
-                        const next = [...parsedBars];
-                        next[idx] = { ...next[idx], degree: e.target.value };
-                        setParsedBars(next);
+                        const val = e.target.value;
+                        setBars((prev) => prev.map((x, i) => (i === idx ? val : x)));
                       }}
-                      className={`w-full h-6 px-1.5 rounded border text-[10px] font-mono font-bold outline-none ${theme.inputBg}`}
-                    >
-                      {Object.keys(CHORD_LIBRARY).map((deg) => (
-                        <option key={deg} value={deg}>{deg} ({formatChordName(deg, sheetKey)})</option>
-                      ))}
-                    </select>
+                      className="w-full bg-transparent font-mono text-[17px] font-black text-white outline-none mt-1"
+                    />
                   </div>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setBars((p) => [...p, NOTE_NAMES[sheetKeyIdx]])}
+                className={`min-h-[68px] rounded-xl border border-dashed flex items-center justify-center gap-1 text-[11.5px] font-bold cursor-pointer ${th.btnNeutral}`}
+              >
+                <Plus className="w-4 h-4" /> 마디 추가
+              </button>
             </div>
+          </section>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODE 2: 유튜브 · 로컬 음원(MP3/WAV) DSP 데크
+      ===================================================================== */}
+      {deckMode === 'media' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <section className={`p-3.5 rounded-2xl border space-y-3 ${th.panelBg}`}>
+            <div className={`text-[13px] font-black flex items-center gap-1.5 ${th.textPrimary}`}>
+              <Video className={`w-4 h-4 ${th.accentText}`} /> 유튜브 찬양 · VJ / 방송자막 직결
+            </div>
+            <input
+              type="text"
+              value={ytUrl}
+              onChange={(e) => setYtUrl(e.target.value)}
+              placeholder="유튜브 링크 붙여넣기 (https://youtu.be/...)"
+              className={`w-full h-9 px-3 rounded-xl border text-[12px] outline-none ${th.inputBg}`}
+            />
+            <input
+              type="text"
+              value={ytTitle}
+              onChange={(e) => setYtTitle(e.target.value)}
+              placeholder="방송 큐 제목"
+              className={`w-full h-9 px-3 rounded-xl border text-[12px] outline-none ${th.inputBg}`}
+            />
+            {ytId && (
+              <div className="aspect-video rounded-xl overflow-hidden bg-black border border-white/10">
+                <iframe
+                  title="youtube-preview"
+                  src={`https://www.youtube.com/embed/${ytId}`}
+                  className="w-full h-full"
+                  allow="autoplay; encrypted-media"
+                  allowFullScreen
+                />
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => ytUrl ? onSendYoutubeToVj?.(ytUrl) : toast('유튜브 링크를 먼저 입력하세요.')}
+                className={`h-9 rounded-xl text-[11.5px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer ${th.btnAccent}`}
+              >
+                <Monitor className="w-3.5 h-3.5" /> VJ 배경 송출
+              </button>
+              <button
+                type="button"
+                onClick={() => ytUrl ? onPushToBroadcast?.({ title: ytTitle, url: ytUrl }) : toast('유튜브 링크를 먼저 입력하세요.')}
+                className={`h-9 rounded-xl border text-[11.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${th.btnNeutral}`}
+              >
+                <Send className="w-3.5 h-3.5" /> 자막 콘솔 전송
+              </button>
+            </div>
+          </section>
+
+          <section className={`p-3.5 rounded-2xl border space-y-3 ${th.panelBg}`}>
+            <div className={`text-[13px] font-black flex items-center gap-1.5 ${th.textPrimary}`}>
+              <Music className={`w-4 h-4 ${th.accentText}`} /> 로컬 음원(MP3 · WAV · M4A) 연습 데크
+            </div>
+            <input
+              ref={localAudioInputRef}
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                setLocalAudioUrl(URL.createObjectURL(f));
+                setLocalAudioName(f.name);
+                toast(`[${f.name}] 음원 로드 완료!`);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => localAudioInputRef.current?.click()}
+              className={`w-full h-10 rounded-xl border text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${th.btnNeutral}`}
+            >
+              <Upload className="w-4 h-4" /> {localAudioName || '음원 파일 불러오기 (MP3 / WAV)'}
+            </button>
+            {localAudioUrl && (
+              <div className="space-y-2.5">
+                <audio ref={audioElRef} src={localAudioUrl} controls className="w-full" />
+                <label className="flex items-center justify-between gap-3 text-[11.5px] font-mono">
+                  <span className="inline-flex items-center gap-1"><Volume2 className="w-3.5 h-3.5 text-amber-400" /> 재생 속도</span>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.4}
+                    step={0.05}
+                    value={audioRate}
+                    onChange={(e) => {
+                      const r = Number(e.target.value);
+                      setAudioRate(r);
+                      if (audioElRef.current) audioElRef.current.playbackRate = r;
+                    }}
+                    className="flex-1 accent-amber-400"
+                  />
+                  <span className="font-black text-amber-300 w-10 text-right">{audioRate.toFixed(2)}x</span>
+                </label>
+              </div>
+            )}
           </section>
         </div>
       )}

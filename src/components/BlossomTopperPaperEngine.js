@@ -1,6 +1,7 @@
 // src/components/BlossomTopperPaperEngine.js
 // Blossom Atelier — 사용자 도안 업로드(SVG·PNG·JPG) · 순수 자유 드로잉(열린 선/닫힌 면 분리) · 리얼 종이 PBR · 종이별 실루엣 분리 엔진
 import { SILHOUETTE_CUT_PRESETS } from './BlossomCraftSpecs';
+import { BLOSSOM_FONT_CATALOG, ensureBlossomFontsLoaded } from '../utils/BlossomFontRegistry';
 import { applyCanvasGradientFill } from './BlossomVectorSuperEngine';
 import {
   buildSilhouetteRegMarksSvg,
@@ -50,10 +51,33 @@ export const TOPPER_FONT_CATALOG = [
   { id: 'montserrat', label: 'Montserrat Black (모던 영문)', css: '"Montserrat", sans-serif', weight: 900, lang: 'en' }
 ];
 
+export function resolveTopperFontMeta(fontId) {
+  const found = TOPPER_FONT_CATALOG.find((f) => f.id === fontId);
+  if (found) return found;
+  const from46 = BLOSSOM_FONT_CATALOG.find(
+    (f) => f.family === fontId || `bf_${f.family.toLowerCase().replace(/[^a-z0-9]+/g, '_')}` === fontId
+  );
+  if (from46) {
+    const isBoldLike = from46.cat === 'ko_bold' || from46.cat === 'en_fx';
+    return {
+      id: from46.family,
+      label: from46.ko,
+      css: `"${from46.family}", "Pretendard", sans-serif`,
+      weight: isBoldLike ? 700 : 400,
+      lang: from46.cat.startsWith('ko') ? 'ko' : 'en'
+    };
+  }
+  if (fontId && typeof fontId === 'string') {
+    return { id: fontId, label: fontId, css: `"${fontId}", "Pretendard", sans-serif`, weight: 400, lang: 'ko' };
+  }
+  return TOPPER_FONT_CATALOG[0];
+}
+
 const TOPPER_GFONTS_URL =
   'https://fonts.googleapis.com/css2?family=Abril+Fatface&family=Bagel+Fat+One&family=Black+Han+Sans&family=Cinzel:wght@700;800&family=Dancing+Script:wght@700&family=Do+Hyeon&family=Dongle:wght@700&family=Gamja+Flower&family=Gasoek+One&family=Gowun+Batang:wght@700&family=Gowun+Dodum&family=Great+Vibes&family=Hahmlet:wght@700;800&family=Hi+Melody&family=Jua&family=Lobster&family=Montserrat:wght@800;900&family=Nanum+Brush+Script&family=Pacifico&family=Playfair+Display:wght@700;800&family=Sacramento&family=Satisfy&family=Song+Myung&family=Yeon+Sung&display=swap';
 
 export function ensureTopperGoogleFontsLoaded() {
+  ensureBlossomFontsLoaded();
   if (typeof document === 'undefined') return;
   if (document.getElementById('blossom-topper-gfonts')) return;
   const link = document.createElement('link');
@@ -428,7 +452,7 @@ export function drawTopperPartOnCtx(ctx, p, scale, fillStyle, strokeStyle = null
       }
     }
   } else if (p.kind === 'text') {
-    const fMeta = TOPPER_FONT_CATALOG.find((f) => f.id === p.fontId) || TOPPER_FONT_CATALOG[0];
+    const fMeta = resolveTopperFontMeta(p.fontId);
     const fontSizeMm = Number(p.fontSize) || 15;
     const fs = fontSizeMm * scale;
     ctx.font = `${fMeta.weight} ${fs}px ${fMeta.css}`;
@@ -1280,7 +1304,7 @@ export function buildTopperSingleSheetSvg(sheet, opts = {}) {
       } else if (p.kind === 'image' && p.dataUrl) {
         body.push(`  <g id="ITEM_${idx + 1}" transform="${tf}"><image href="${p.dataUrl}" x="${(p.x - p.w / 2).toFixed(2)}" y="${(p.y - p.h / 2).toFixed(2)}" width="${p.w}" height="${p.h}" /><rect x="${(p.x - p.w / 2).toFixed(2)}" y="${(p.y - p.h / 2).toFixed(2)}" width="${p.w}" height="${p.h}" fill="none" stroke="#FF0000" stroke-width="0.1" /></g>`);
       } else if (p.kind === 'text') {
-        const fMeta = TOPPER_FONT_CATALOG.find((f) => f.id === p.fontId) || TOPPER_FONT_CATALOG[0];
+        const fMeta = resolveTopperFontMeta(p.fontId);
         body.push(`  <g id="ITEM_${idx + 1}" transform="${tf}"><text x="${p.x}" y="${p.y}" text-anchor="middle" dominant-baseline="central" font-family="${fMeta.css.replace(/"/g, "'")}" font-weight="${fMeta.weight}" font-size="${p.fontSize}" fill="${sheet.paper.color}" fill-opacity="0.25" stroke="#FF0000" stroke-width="0.15">${String(p.text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text></g>`);
       }
     }

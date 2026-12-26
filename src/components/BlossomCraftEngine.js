@@ -2,6 +2,7 @@
 // 블라썸토퍼 아틀리에 Pro v5.0 — 클린 백지 시작 · 프로 스케치(연필/만년필/마카/수채화 + 손떨림 보정) · 올가미 · 실시간 미러 대칭 · 채우기 · 지우개 · 20종 순수 수학 도형 · Illustrator/Silhouette/Photoshop 호환
 import React, { useMemo, useRef, useState } from 'react';
 import { LINE_ROLE_META } from './BlossomPrintStudio';
+import { BLOSSOM_FONT_CATALOG, ensureBlossomFontsLoaded } from '../utils/BlossomFontRegistry';
 
 export const BLOSSOM_ALLOWED_USERS = ['오영화', '정신동', '모하나'];
 
@@ -173,8 +174,14 @@ export const BLOSSOM_FONT_LIST = [
   { id: 'serif_editorial', label: '마루부리 명조 (감성)', family: "'MaruBuri', 'Gowun Batang', Georgia, serif" },
   { id: 'modern_sans', label: '프리텐다드 (깔끔)', family: "'Pretendard', -apple-system, sans-serif" },
   { id: 'natural_dodum', label: '고운돋움 (손글씨풍)', family: "'Gowun Dodum', 'Pretendard', sans-serif" },
-  { id: 'soft_round', label: '주아체 (굵은 토퍼)', family: "'Jua', 'Pretendard', sans-serif" }
+  { id: 'soft_round', label: '주아체 (굵은 토퍼)', family: "'Jua', 'Pretendard', sans-serif" },
+  ...BLOSSOM_FONT_CATALOG.map((f) => ({
+    id: `bf_${f.family.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    label: f.ko,
+    family: `'${f.family}', 'Pretendard', sans-serif`
+  }))
 ];
+if (typeof window !== 'undefined') ensureBlossomFontsLoaded();
 
 export function parseYoutubeEmbedUrl(rawUrl) {
   const m = String(rawUrl || '').match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);

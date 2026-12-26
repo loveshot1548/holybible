@@ -64,6 +64,7 @@ import WorshipTunerAndPracticeRack from '../components/WorshipTunerAndPracticeRa
 import MusicMediaSheetDeck from '../components/MusicMediaSheetDeck';
 import MusicBroadcastSyncPanel from '../components/MusicBroadcastSyncPanel';
 import HaesungNeonVjCanvas, { NEON_WORSHIP_SCENES, getNeonVjThumbUrl } from '../components/HaesungNeonVjEngine';
+import HaesungCinemaWorshipVjEngine, { CINEMA_WORSHIP_SCENES } from '../components/HaesungCinemaWorshipVjEngine';
 import HaesungGuitarRhythmDeck from '../components/HaesungGuitarRhythmDeck';
 import HaesungOpticalScoreModal from '../components/HaesungOpticalScoreModal';
 import HaesungOrchestraArrangerStudio from '../components/HaesungOrchestraArrangerStudio';
@@ -884,7 +885,12 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const [drumOnlyStep, setDrumOnlyStep] = useState(-1);
   const [arpAssistOn, setArpAssistOn] = useState(false);
   const [opticalScoreOpen, setOpticalScoreOpen] = useState(false);
-  const [vjEngineMode, setVjEngineMode] = useState('neon4k');
+  const [vjEngineMode, setVjEngineMode] = useState('cinema4k');
+  const [cinemaSceneId, setCinemaSceneId] = useState('sanctuary_dust');
+  const [cinemaAspectMode, setCinemaAspectMode] = useState('16:9');
+  const [cinemaCustomMedia, setCinemaCustomMedia] = useState(null);
+  const [cinemaDimmer, setCinemaDimmer] = useState(0.28);
+  const cinemaMediaInputRef = useRef(null);
   const [neonSceneId, setNeonSceneId] = useState('neon_aurora');
   const [neonCatFilter, setNeonCatFilter] = useState('전체');
   const [pianoFullscreen, setPianoFullscreen] = useState(false);
@@ -1903,7 +1909,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
             >
               {sampleLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CloudDownload className="w-3.5 h-3.5" />}
               <span>
-                {sampleLoading ? `${sampleProgress.done}/${sampleProgress.total}` : sampleSummary.ready ? `${sampleSummary.sourceLabel} (${sampleSummary.loadedBuffers})` : 'HD 로드'}
+                {sampleLoading ? (sampleProgress.total > 0 ? `${sampleProgress.done}/${sampleProgress.total}` : '샘플 준비') : sampleSummary.ready ? `${sampleSummary.sourceLabel} (${sampleSummary.loadedBuffers})` : 'HD 로드'}
               </span>
             </button>
 
@@ -2806,6 +2812,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
         <main style={{ WebkitOverflowScrolling: 'touch' }} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-4">
           <MusicMediaSheetDeck
             engineRef={engineRef}
+            onStopGlobalPlay={() => setIsPlaying(false)}
             bpm={bpm}
             setBpm={setBpm}
             keyOffset={keyOffset}
@@ -2856,7 +2863,21 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
       {studioMode === 'vj' && (
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden p-3 gap-2.5">
           <div ref={vjStageWrapRef} className="flex-1 min-h-0 w-full relative rounded-2xl overflow-hidden border border-white/10">
-            {vjEngineMode === 'neon4k' ? (
+            {vjEngineMode === 'cinema4k' ? (
+              <HaesungCinemaWorshipVjEngine
+                sceneId={cinemaSceneId}
+                engineRef={engineRef}
+                reactivity={vjReactivity}
+                flashNonce={vjFlashNonce}
+                overlayTitle={vjOverlayTitle}
+                overlaySubtitle={vjOverlaySub}
+                activeChordLabel={activeChordLabel}
+                bpm={bpm}
+                aspectMode={cinemaAspectMode}
+                customMedia={cinemaCustomMedia}
+                dimmer={cinemaDimmer}
+              />
+            ) : vjEngineMode === 'neon4k' ? (
               <HaesungNeonVjCanvas
                 sceneId={neonSceneId}
                 animate={true}
@@ -2892,6 +2913,7 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
             )}
             <div className="absolute top-2.5 right-2.5 z-30 flex items-center gap-1.5">
               <div className="inline-flex p-0.5 rounded-lg bg-black/70 border border-white/15 text-[10px] font-black backdrop-blur-md">
+                <button type="button" onClick={() => setVjEngineMode('cinema4k')} className={`px-2 py-1 rounded cursor-pointer ${vjEngineMode === 'cinema4k' ? 'bg-amber-400 text-black' : 'text-slate-300'}`}>예배 4K 모션 (8)</button>
                 <button type="button" onClick={() => setVjEngineMode('neon4k')} className={`px-2 py-1 rounded cursor-pointer ${vjEngineMode === 'neon4k' ? 'bg-amber-400 text-black' : 'text-slate-300'}`}>네온 4K (16)</button>
                 <button type="button" onClick={() => setVjEngineMode('classic')} className={`px-2 py-1 rounded cursor-pointer ${vjEngineMode === 'classic' ? 'bg-amber-400 text-black' : 'text-slate-300'}`}>시네마틱 (8)</button>
               </div>
@@ -2911,6 +2933,83 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
               </button>
             </div>
           </div>
+
+          {vjEngineMode === 'cinema4k' && (
+            <div className={`shrink-0 p-2.5 rounded-xl border space-y-2 ${th.panelBg}`}>
+              <input
+                ref={cinemaMediaInputRef}
+                type="file"
+                accept="video/mp4,video/webm,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!f) return;
+                  const url = URL.createObjectURL(f);
+                  const type = f.type.startsWith('video/') ? 'video' : 'image';
+                  setCinemaCustomMedia({ type, url, name: f.name });
+                  notify(`4K 커스텀 ${type === 'video' ? '루프 영상' : '사진(시네마 모션)'} 적용됨!`);
+                }}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-black text-amber-300">4K 예배 모션 배경 (AI 느낌 0%)</span>
+                  <button
+                    type="button"
+                    onClick={() => setCinemaAspectMode((m) => (m === '16:9' ? 'fill' : '16:9'))}
+                    className={`h-6 px-2 rounded-md border font-mono font-bold cursor-pointer ${th.btnNeutral}`}
+                  >
+                    화면비: {cinemaAspectMode === '16:9' ? '16:9 방송표준' : '전체 채움'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cinemaMediaInputRef.current?.click()}
+                    className="h-6 px-2.5 rounded-md bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 font-black cursor-pointer"
+                  >
+                    + 내 4K 영상/사진 올리기
+                  </button>
+                  {cinemaCustomMedia && (
+                    <button
+                      type="button"
+                      onClick={() => setCinemaCustomMedia(null)}
+                      className="h-6 px-2 rounded-md bg-rose-500/20 text-rose-300 font-bold cursor-pointer"
+                    >
+                      커스텀 해제
+                    </button>
+                  )}
+                </div>
+                <label className="flex items-center gap-1.5 font-mono text-[10px]">
+                  <span className={th.textMuted}>자막 대비(어둡기)</span>
+                  <input type="range" min={0} max={0.65} step={0.05} value={cinemaDimmer} onChange={(e) => setCinemaDimmer(Number(e.target.value))} className="w-20 accent-amber-400" />
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto no-sb pb-0.5">
+                {CINEMA_WORSHIP_SCENES.map((sc) => {
+                  const active = !cinemaCustomMedia && cinemaSceneId === sc.id;
+                  return (
+                    <button
+                      key={sc.id}
+                      type="button"
+                      onClick={() => {
+                        setCinemaCustomMedia(null);
+                        setCinemaSceneId(sc.id);
+                      }}
+                      className={`w-[126px] shrink-0 rounded-lg overflow-hidden border text-left cursor-pointer transition-all ${
+                        active ? 'border-amber-400 ring-2 ring-amber-400/50' : 'border-white/10 hover:border-white/35'
+                      }`}
+                    >
+                      <div className="aspect-video relative" style={{ background: sc.preview }}>
+                        <span className="absolute top-1 left-1 px-1 rounded bg-black/60 text-[8px] font-bold text-white/85">{sc.cat}</span>
+                        <span className="absolute top-1 right-1 px-1 rounded bg-black/70 text-[8px] font-mono font-black text-amber-300">4K 60fps</span>
+                      </div>
+                      <div className="px-1.5 py-1 bg-[#0C0E14] text-[9.5px] font-bold text-slate-200 truncate">{sc.label}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {vjEngineMode === 'neon4k' && (
             <div className={`shrink-0 p-2 rounded-xl border space-y-1.5 ${th.panelBg}`}>
