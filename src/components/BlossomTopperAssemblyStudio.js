@@ -35,6 +35,7 @@ import {
   Sparkles,
   Trash2,
   Type,
+  Upload,
   Video,
   Wand2,
   X,
@@ -46,15 +47,54 @@ import {
 // [1] 토퍼 전용 종이 재질 · 접착 방식 · 케이크 규격 메타
 // ============================================================================
 const PAPER_FINISHES = [
-  { id: 'black_350', label: '흑지 350g', hex: '#1B1A19', finish: 'matte', sheetCost: 450, perA4: 2 },
-  { id: 'snow_white', label: '스노우지 250g', hex: '#FFFFFF', finish: 'matte', sheetCost: 220, perA4: 4 },
-  { id: 'mermaid_210', label: '머메이드 210g', hex: '#F6C6D4', finish: 'matte', sheetCost: 350, perA4: 4 },
-  { id: 'foil_gold', label: '골드 호일', hex: '#D9AE4E', finish: 'foil', hi: '#FFF8CE', lo: '#7A5612', sheetCost: 900, perA4: 4 },
-  { id: 'foil_rose', label: '로즈골드 호일', hex: '#DF9AA4', finish: 'foil', hi: '#FFE8EC', lo: '#8F4D5A', sheetCost: 900, perA4: 4 },
-  { id: 'glitter_gold', label: '글리터 골드', hex: '#EAB308', finish: 'glitter', hi: '#FEF9C3', lo: '#854D0E', sheetCost: 1100, perA4: 6 },
-  { id: 'glitter_pink', label: '글리터 핑크', hex: '#F472B6', finish: 'glitter', hi: '#FCE7F3', lo: '#9D174D', sheetCost: 1100, perA4: 6 },
-  { id: 'hologram', label: '홀로그램', hex: '#93C5FD', finish: 'hologram', hi: '#F5D0FE', lo: '#38BDF8', sheetCost: 1200, perA4: 6 }
+  // 1) 매트 기본지
+  { id: 'black_350', group: '기본지', label: '흑지 350g', hex: '#1B1A19', finish: 'matte', sheetCost: 450, perA4: 2 },
+  { id: 'snow_white', group: '기본지', label: '스노우지 250g', hex: '#FFFFFF', finish: 'matte', sheetCost: 220, perA4: 4 },
+  { id: 'mermaid_210', group: '기본지', label: '머메이드 210g (엠보)', hex: '#F6C6D4', finish: 'emboss', sheetCost: 350, perA4: 4 },
+  { id: 'tant_130', group: '기본지', label: '탄트지 130g (텍스처)', hex: '#E6DDD0', finish: 'emboss', sheetCost: 380, perA4: 4 },
+  // 2) 반짝이(논셰드 글리터) 개별 색지 9종
+  { id: 'glitter_gold', group: '글리터', label: '글리터 골드 (반짝이)', hex: '#EAB308', finish: 'glitter', hi: '#FFFBEB', lo: '#854D0E', sparkle: '#FEF08A', sheetCost: 1100, perA4: 6 },
+  { id: 'glitter_silver', group: '글리터', label: '글리터 실버 (반짝이)', hex: '#CBD5E1', finish: 'glitter', hi: '#FFFFFF', lo: '#475569', sparkle: '#F8FAFC', sheetCost: 1100, perA4: 6 },
+  { id: 'glitter_champagne', group: '글리터', label: '글리터 샴페인 (반짝이)', hex: '#D6B88D', finish: 'glitter', hi: '#FEF3C7', lo: '#785A32', sparkle: '#FFFBEB', sheetCost: 1150, perA4: 6 },
+  { id: 'glitter_pink', group: '글리터', label: '글리터 베이비핑크 (반짝이)', hex: '#F472B6', finish: 'glitter', hi: '#FCE7F3', lo: '#9D174D', sparkle: '#FBCFE8', sheetCost: 1100, perA4: 6 },
+  { id: 'glitter_ruby', group: '글리터', label: '글리터 루비레드 (반짝이)', hex: '#E11D48', finish: 'glitter', hi: '#FFE4E6', lo: '#881337', sparkle: '#FDA4AF', sheetCost: 1150, perA4: 6 },
+  { id: 'glitter_sky', group: '글리터', label: '글리터 스카이블루 (반짝이)', hex: '#38BDF8', finish: 'glitter', hi: '#E0F2FE', lo: '#075985', sparkle: '#BAE6FD', sheetCost: 1150, perA4: 6 },
+  { id: 'glitter_mint', group: '글리터', label: '글리터 민트 (반짝이)', hex: '#34D399', finish: 'glitter', hi: '#D1FAE5', lo: '#065F46', sparkle: '#A7F3D0', sheetCost: 1150, perA4: 6 },
+  { id: 'glitter_lavender', group: '글리터', label: '글리터 라벤더 (반짝이)', hex: '#A78BFA', finish: 'glitter', hi: '#EDE9FE', lo: '#4C1D95', sparkle: '#DDD6FE', sheetCost: 1150, perA4: 6 },
+  { id: 'glitter_black', group: '글리터', label: '글리터 블랙 (반짝이)', hex: '#27272A', finish: 'glitter', hi: '#A1A1AA', lo: '#09090B', sparkle: '#E4E4E7', sheetCost: 1150, perA4: 6 },
+  // 3) 미러 · 메탈릭 호일지 4종
+  { id: 'foil_gold', group: '미러호일', label: '미러 골드 호일', hex: '#D9AE4E', finish: 'foil', hi: '#FFFCE0', lo: '#7A5612', sheetCost: 900, perA4: 4 },
+  { id: 'foil_rose', group: '미러호일', label: '미러 로즈골드 호일', hex: '#DF9AA4', finish: 'foil', hi: '#FFF0F3', lo: '#8F4D5A', sheetCost: 900, perA4: 4 },
+  { id: 'foil_silver', group: '미러호일', label: '미러 실버 호일', hex: '#B8C1CC', finish: 'foil', hi: '#FFFFFF', lo: '#475569', sheetCost: 900, perA4: 4 },
+  { id: 'foil_champagne', group: '미러호일', label: '브러시드 샴페인 호일', hex: '#C9AD82', finish: 'foil', hi: '#FDF4E3', lo: '#6E532C', sheetCost: 950, perA4: 4 },
+  // 4) 특수 포인트지 4종
+  { id: 'hologram', group: '특수지', label: '오로라 홀로그램', hex: '#93C5FD', finish: 'hologram', hi: '#F5D0FE', lo: '#38BDF8', sheetCost: 1200, perA4: 6 },
+  { id: 'pearl_ivory', group: '특수지', label: '펄 쉬머 아이보리', hex: '#FBF7EE', finish: 'pearl', hi: '#FFFFFF', lo: '#D6C8B2', sheetCost: 650, perA4: 4 },
+  { id: 'vellum_frost', group: '특수지', label: '벨럼 반투명 트레싱지', hex: '#F8FAFC', finish: 'vellum', sheetCost: 550, perA4: 4 },
+  { id: 'acetate_clear', group: '특수지', label: '아세테이트 투명 필름', hex: '#E0F2FE', finish: 'acetate', sheetCost: 700, perA4: 4 }
 ];
+
+const TOPPER_BACKDROPS = [
+  { id: 'warm_atelier', label: '웜 아틀리에', c1: '#F4EFE6', c2: '#E7DFD3', dark: false },
+  { id: 'sage_mat', label: '세이지 공방', c1: '#ECF2ED', c2: '#DAE4DC', dark: false },
+  { id: 'blossom_cream', label: '블라썸 크림', c1: '#FAF2EE', c2: '#EEDFD8', dark: false },
+  { id: 'dark_gallery', label: '다크 갤러리', c1: '#23252C', c2: '#111318', dark: true }
+];
+
+function suggestGlitterPaperForColor(hex = '#EAB308') {
+  const hStr = String(hex || '#EAB308').replace('#', '');
+  const n = parseInt(hStr.length === 3 ? hStr.split('').map((c) => c + c).join('') : hStr, 16) || 0;
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const { h, s, l } = rgbToHsl(r, g, b);
+  if (l < 0.22) return 'glitter_black';
+  if (s < 0.15) return l > 0.72 ? 'glitter_silver' : 'glitter_champagne';
+  if (h < 18 || h >= 342) return l > 0.62 ? 'glitter_pink' : 'glitter_ruby';
+  if (h < 68) return 'glitter_gold';
+  if (h < 172) return 'glitter_mint';
+  if (h < 245) return 'glitter_sky';
+  if (h < 305) return 'glitter_lavender';
+  return 'glitter_pink';
+}
 
 const ADHESIVES = [
   { id: 'none', label: '바닥(기준)', badge: 'BASE', color: '#334155', liftMm: 0, costPerLayer: 0 },
@@ -1237,16 +1277,34 @@ function makePaperFill(ctx, paperId, baseColor, x, y, w, h, sheenPhase = 0.42) {
     g.addColorStop(1, '#C7D2FE');
     return g;
   }
-  if (meta.finish === 'foil' || meta.finish === 'glitter') {
+  if (meta.finish === 'foil') {
     const pos = Math.max(0.08, Math.min(0.92, sheenPhase));
     const g = ctx.createLinearGradient(x, y, x + w, y + h);
     g.addColorStop(0, meta.lo || '#7A5612');
-    g.addColorStop(Math.max(0, pos - 0.18), baseColor || meta.hex);
+    g.addColorStop(Math.max(0, pos - 0.20), baseColor || meta.hex);
     g.addColorStop(pos, meta.hi || '#FFFDF5');
-    g.addColorStop(Math.min(1, pos + 0.18), baseColor || meta.hex);
+    g.addColorStop(Math.min(1, pos + 0.14), baseColor || meta.hex);
     g.addColorStop(1, meta.lo || '#7A5612');
     return g;
   }
+  if (meta.finish === 'glitter') {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, meta.lo || '#854D0E');
+    g.addColorStop(0.35, baseColor || meta.hex);
+    g.addColorStop(0.55, meta.hi || '#FFFBEB');
+    g.addColorStop(0.75, baseColor || meta.hex);
+    g.addColorStop(1, meta.lo || '#854D0E');
+    return g;
+  }
+  if (meta.finish === 'pearl') {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, '#EFE6D8');
+    g.addColorStop(0.5, '#FFFFFF');
+    g.addColorStop(1, '#E6D8C3');
+    return g;
+  }
+  if (meta.finish === 'vellum') return 'rgba(255,255,255,0.56)';
+  if (meta.finish === 'acetate') return 'rgba(224,242,254,0.28)';
   return baseColor || meta.hex;
 }
 
@@ -1357,18 +1415,51 @@ function drawSingleTopperLayer(ctx, layer, opts = {}) {
     ctx.fillStyle = makePaperFill(ctx, layer.paperId, layer.color, lx, ly, lw, lh, sheenPhase);
     ctx.fill('evenodd');
 
-    // 글리터 펄 입자
+    // 초정밀 글리터(반짝이) 다층 결정체 + 십자 스파클 + 아세테이트 광택!
     if (meta.finish === 'glitter') {
       ctx.save();
       ctx.shadowBlur = 0;
       ctx.clip('evenodd');
-      for (let i = 0; i < 42; i++) {
-        const px = lx + (((i * 37.3) % 100) / 100) * lw;
-        const py = ly + (((i * 61.7) % 100) / 100) * lh;
-        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.82)' : 'rgba(254,240,138,0.68)';
+      const sparkCol = meta.sparkle || '#FFFBEB';
+      for (let i = 0; i < 96; i++) {
+        const px = lx + (((i * 37.7 + 13) % 100) / 100) * lw;
+        const py = ly + (((i * 61.3 + 29) % 100) / 100) * lh;
+        const rDot = (i % 5 === 0 ? 1.55 : i % 2 === 0 ? 0.95 : 0.65) * Math.max(0.8, sc * 0.28);
+        ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.92)' : i % 3 === 1 ? sparkCol : 'rgba(0,0,0,0.16)';
         ctx.beginPath();
-        ctx.arc(px, py, Math.max(0.9, sc * 0.32), 0, Math.PI * 2);
+        ctx.arc(px, py, rDot, 0, Math.PI * 2);
         ctx.fill();
+        if (i % 13 === 0) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+          ctx.lineWidth = Math.max(0.8, sc * 0.22);
+          ctx.beginPath();
+          ctx.moveTo(px - rDot * 2.4, py); ctx.lineTo(px + rDot * 2.4, py);
+          ctx.moveTo(px, py - rDot * 2.4); ctx.lineTo(px, py + rDot * 2.4);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    } else if (meta.finish === 'acetate' || meta.finish === 'foil') {
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.clip('evenodd');
+      const spec = ctx.createLinearGradient(lx, ly, lx + lw, ly + lh);
+      spec.addColorStop(0.28, 'rgba(255,255,255,0)');
+      spec.addColorStop(0.42, meta.finish === 'acetate' ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.34)');
+      spec.addColorStop(0.54, 'rgba(255,255,255,0)');
+      ctx.fillStyle = spec;
+      ctx.fillRect(lx, ly, lw, lh);
+      ctx.restore();
+    } else if (meta.finish === 'emboss') {
+      // 머메이드/탄트지 미세 엠보 종이결
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.clip('evenodd');
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      for (let i = 0; i < 48; i++) {
+        const px = lx + (((i * 29.1) % 100) / 100) * lw;
+        const py = ly + (((i * 47.7) % 100) / 100) * lh;
+        ctx.fillRect(px, py, Math.max(1.2, sc * 0.45), Math.max(1.2, sc * 0.45));
       }
       ctx.restore();
     }
@@ -1518,6 +1609,8 @@ export default function BlossomTopperAssemblyStudio({
   const videoCanvasRef = useRef(null);
   const photoDecomposeInputRef = useRef(null);
   const multiPartsInputRef = useRef(null);
+  const customBgInputRef = useRef(null);
+  const customBgImgRef = useRef(null);
 
   const [rootW, setRootW] = useState(1280);
   const [boxPx, setBoxPx] = useState({ w: 720, h: 560 });
@@ -1560,6 +1653,8 @@ export default function BlossomTopperAssemblyStudio({
   const [stickType, setStickType] = useState('single');
   const [backCoverEnabled, setBackCoverEnabled] = useState(true);
   const [cakeSize, setCakeSize] = useState('size1');
+  const [studioBackdropId, setStudioBackdropId] = useState('warm_atelier');
+  const [customBgUrl, setCustomBgUrl] = useState('');
   const [showCogGuide, setShowCogGuide] = useState(true);
 
   // 캔버스 모드 & 편집 도구 & 줌/팬
@@ -1665,6 +1760,13 @@ export default function BlossomTopperAssemblyStudio({
     simTimeRef.current = c;
     setSimTimeSec(c);
   }, [simTimeline.totalSec]);
+
+  useEffect(() => {
+    if (!customBgUrl) { customBgImgRef.current = null; setImgTick((t) => t + 1); return; }
+    const im = new Image();
+    im.onload = () => { customBgImgRef.current = im; setImgTick((t) => t + 1); };
+    im.src = customBgUrl;
+  }, [customBgUrl]);
 
   useEffect(() => {
     layers.forEach((ly) => {
@@ -1824,6 +1926,26 @@ export default function BlossomTopperAssemblyStudio({
     commitLayers(next);
     setSelectedId(splitItems[0].id);
     notify(`✂️ [${ly.name}]을(를) ${splitItems.length}개 개별 색지 파츠로 쪼갰습니다! 불필요한 조각은 휴지통으로 지울 수 있습니다.`);
+  };
+
+  // ★ 1클릭 반짝이·호일 포인트 자동 배정 (작은 포인트 파츠를 색상별 개별 글리터·미러호일 색지로 업그레이드!)
+  const handleAutoAssignGlitterPoints = () => {
+    let changed = 0;
+    const totalArea = boardW * boardH;
+    const next = layers.map((ly) => {
+      if (ly.isBacker || ly.hidden) return ly;
+      const area = (ly.w || 30) * (ly.h || 20);
+      const isHighlightPart = ly.kind === 'text' || area < totalArea * 0.14;
+      if (!isHighlightPart) return ly;
+      const sugId = suggestGlitterPaperForColor(ly.color);
+      const pm = PAPER_FINISHES.find((p) => p.id === sugId);
+      if (!pm || ly.paperId === sugId) return ly;
+      changed++;
+      return { ...ly, paperId: sugId, color: pm.hex, adhesive: ly.adhesive === 'none' ? 'foam_15' : ly.adhesive };
+    });
+    if (changed === 0) return notify('포인트로 지정할 작은 파츠가 없거나 이미 글리터 색지가 적용되어 있습니다.');
+    commitLayers(next);
+    notify(`✨ ${changed}개 포인트 파츠에 색상별 개별 반짝이(글리터) 색지를 자동 매핑했습니다!`);
   };
 
   // ★ 같은 색지끼리 묶기 (실루엣 컷팅용으로 동일 색상 레이어 통합!)
@@ -2230,16 +2352,24 @@ export default function BlossomTopperAssemblyStudio({
     const stepIdx = overrideOpts?.stepIdx ?? activeSimInfo.idx;
     const stepProg = overrideOpts?.stepProg ?? activeSimInfo.prog;
 
-    const bgG = ctx.createLinearGradient(0, 0, W, H);
-    if (isOff) {
-      bgG.addColorStop(0, '#FFFFFF'); bgG.addColorStop(1, '#FAF8F4');
-    } else if (isDark) {
-      bgG.addColorStop(0, '#12151C'); bgG.addColorStop(1, '#1A1F29');
+    const bdMeta = TOPPER_BACKDROPS.find((b) => b.id === studioBackdropId) || TOPPER_BACKDROPS[0];
+    if (!isOff && customBgImgRef.current && customBgImgRef.current.complete && customBgImgRef.current.naturalWidth > 0) {
+      const bi = customBgImgRef.current;
+      const bSc = Math.max(W / bi.naturalWidth, H / bi.naturalHeight);
+      const bw = bi.naturalWidth * bSc, bh = bi.naturalHeight * bSc;
+      ctx.drawImage(bi, (W - bw) / 2, (H - bh) / 2, bw, bh);
     } else {
-      bgG.addColorStop(0, '#F7F4EE'); bgG.addColorStop(1, '#ECE7DE');
+      const bgG = ctx.createLinearGradient(0, 0, W, H);
+      if (isOff) {
+        bgG.addColorStop(0, '#FFFFFF'); bgG.addColorStop(1, '#FAF8F4');
+      } else if (isDark || bdMeta.dark) {
+        bgG.addColorStop(0, bdMeta.dark ? bdMeta.c1 : '#14171F'); bgG.addColorStop(1, bdMeta.dark ? bdMeta.c2 : '#1B202B');
+      } else {
+        bgG.addColorStop(0, bdMeta.c1); bgG.addColorStop(1, bdMeta.c2);
+      }
+      ctx.fillStyle = bgG;
+      ctx.fillRect(0, 0, W, H);
     }
-    ctx.fillStyle = bgG;
-    ctx.fillRect(0, 0, W, H);
 
     const extraB = (overrideOpts?.hideCake ? 16 : (cakeSize !== 'none' ? 76 : stickEnabled ? 46 : 10));
     const sc = isOff ? Math.min((W - 48) / Math.max(40, boardW), (H - 48) / Math.max(40, boardH + extraB)) : viewport.sc;
@@ -2381,7 +2511,7 @@ export default function BlossomTopperAssemblyStudio({
   }, [
     viewport, canvasMode, activeSimInfo, isDark, cakeSize, stickEnabled, stickType,
     boardW, boardH, showCogGuide, cogX, explodePct, visibleLayers, selectedId, assemblySteps,
-    showKnifeLines, editTool, knifePenPts, knifeHoverSnap
+    showKnifeLines, editTool, knifePenPts, knifeHoverSnap, studioBackdropId, customBgUrl
   ]);
 
   useEffect(() => {
@@ -2759,6 +2889,7 @@ export default function BlossomTopperAssemblyStudio({
     <div ref={rootRef} className={`h-full w-full flex flex-col overflow-hidden relative ${ui.bg}`}>
       <input ref={photoDecomposeInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) handleTrackAPhotoUpload(f); }} />
       <input ref={multiPartsInputRef} type="file" accept="image/*,.svg" multiple className="hidden" onChange={(e) => { if (e.target.files?.length) handleTrackBMultiUpload(e.target.files); e.target.value = ''; }} />
+      <input ref={customBgInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const r = new FileReader(); r.onload = () => { setCustomBgUrl(String(r.result || '')); notify('🖼️ 토퍼 스튜디오 커스텀 배경 사진이 적용되었습니다.'); }; r.readAsDataURL(f); }} />
 
       {/* 상단 1행 헤더 */}
       <div className={`shrink-0 px-2.5 sm:px-3 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 z-20 ${ui.card}`}>
@@ -2775,6 +2906,12 @@ export default function BlossomTopperAssemblyStudio({
           </button>
           <button type="button" onClick={() => handleExportKnifeSvg(true)} className={`h-8 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`} title="색지별로 펼쳐진 실루엣 1:1 컷팅 시트 SVG 다운로드">
             <Download className="w-3.5 h-3.5 text-[#0F766E]" /> 색지별 SVG
+          </button>
+          <button type="button" onClick={handleAutoAssignGlitterPoints} className={`h-8 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${ui.btn}`} title="포인트 파츠를 색상별 개별 반짝이(글리터) 색지로 자동 배정">
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" /> 반짝이 자동배정
+          </button>
+          <button type="button" onClick={() => customBgInputRef.current?.click()} className={`h-8 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${customBgUrl ? ui.teal : ui.btn}`} title="흰 배경 대신 공방 테이블 등 원하는 배경 사진을 직접 업로드">
+            <Upload className="w-3.5 h-3.5" /> {customBgUrl ? '배경 변경' : '배경 사진'}
           </button>
         </div>
 
@@ -2895,8 +3032,12 @@ export default function BlossomTopperAssemblyStudio({
                         )}
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
-                        <select value={selectedLayer.paperId} onChange={(e) => { const pm = PAPER_FINISHES.find((p) => p.id === e.target.value); setLayers((p) => p.map((x) => (x.id === selectedLayer.id ? { ...x, paperId: e.target.value, color: pm?.finish === 'matte' ? x.color : (pm?.hex || x.color) } : x))); }} className={`h-7 px-1.5 rounded-lg border text-[10px] font-bold outline-none ${ui.card}`}>
-                          {PAPER_FINISHES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                        <select value={selectedLayer.paperId} onChange={(e) => { const pm = PAPER_FINISHES.find((p) => p.id === e.target.value); setLayers((p) => p.map((x) => (x.id === selectedLayer.id ? { ...x, paperId: e.target.value, color: pm?.finish === 'matte' || pm?.finish === 'emboss' ? x.color : (pm?.hex || x.color) } : x))); }} className={`h-7 px-1.5 rounded-lg border text-[10px] font-bold outline-none ${ui.card}`}>
+                          {['기본지', '글리터', '미러호일', '특수지'].map((grp) => (
+                            <optgroup key={grp} label={`── ${grp} ──`}>
+                              {PAPER_FINISHES.filter((p) => p.group === grp).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                            </optgroup>
+                          ))}
                         </select>
                         <select value={selectedLayer.adhesive} onChange={(e) => setLayers((p) => p.map((x) => (x.id === selectedLayer.id ? { ...x, adhesive: e.target.value } : x)))} className={`h-7 px-1.5 rounded-lg border text-[10px] font-bold outline-none ${ui.card}`}>
                           {ADHESIVES.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
@@ -2994,6 +3135,10 @@ export default function BlossomTopperAssemblyStudio({
             )}
 
             <div className="flex items-center gap-1">
+              <select value={customBgUrl ? '__custom__' : studioBackdropId} onChange={(e) => { if (e.target.value === '__custom__') customBgInputRef.current?.click(); else { setCustomBgUrl(''); setStudioBackdropId(e.target.value); } }} className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold outline-none cursor-pointer ${ui.sub}`}>
+                {TOPPER_BACKDROPS.map((b) => <option key={b.id} value={b.id}>배경: {b.label}</option>)}
+                <option value="__custom__">배경: 내 사진 올리기...</option>
+              </select>
               <select value={cakeSize} onChange={(e) => setCakeSize(e.target.value)} className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold outline-none cursor-pointer ${ui.sub}`}>
                 {CAKE_SIZES.map((c) => <option key={c.id} value={c.id}>케이크: {c.label}</option>)}
               </select>

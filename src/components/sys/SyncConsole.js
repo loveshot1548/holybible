@@ -46,6 +46,20 @@ const CLOUD_EVENT_LIVE_KEY = 'gtc_event_live_v1';
 const CLOUD_NAKJANGBULIP_KEY = 'gtc_nakjangbulip_v1';
 const LOCAL_NAKJANGBULIP_KEY = 'gtc_nakjangbulip_local_v1';
 
+const getNakjangDateKey = (ts = Date.now()) => {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const getMsUntilNextMidnight = (ts = Date.now()) => {
+  const d = new Date(ts);
+  const nextMid = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0);
+  return Math.max(0, nextMid.getTime() - ts);
+};
+
 const formatNakjangRemain = (ms) => {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(totalSec / 3600);
@@ -243,10 +257,22 @@ export default function SyncConsole({
   const smPackInputRef = useRef(null);
 
   // 🔥 낙장불입 (No-Take-Backs) 상태: 1회 3시간 -> 24시간 내 누적 2배(6h -> 12h -> 24h...)
+  //    + 하루 딱 1회(00:00~24:00) 유일한 살길 긴급 회수권 & 사용 시 [SM 플레이 시작(발동)] 필수 페널티!
   const [nakjangState, setNakjangState] = useState(() => {
     const saved = getEncLocal(LOCAL_NAKJANGBULIP_KEY, null, true);
     if (saved && typeof saved === 'object') return saved;
-    return { armed: false, lockedUntil: 0, history24h: [], lastAction: '', lastDurationHrs: 0, updatedAt: 0 };
+    return {
+      armed: false,
+      lockedUntil: 0,
+      history24h: [],
+      lastAction: '',
+      lastDurationHrs: 0,
+      dailyMercyUsedDate: '',
+      dailyMercyUsedAt: 0,
+      smPenaltyRequired: false,
+      smPenaltyClearedAt: 0,
+      updatedAt: 0
+    };
   });
   const [nakjangNow, setNakjangNow] = useState(() => Date.now());
 
@@ -255,9 +281,20 @@ export default function SyncConsole({
     return () => clearInterval(iv);
   }, []);
 
+  const todayDateKey = getNakjangDateKey(nakjangNow);
+  const midnightRemainLabel = formatNakjangRemain(getMsUntilNextMidnight(nakjangNow));
+  const isDailyMercyUsedToday = nakjangState?.dailyMercyUsedDate === todayDateKey;
+  const isSmPenaltyActive = Boolean(
+    nakjangState?.smPenaltyRequired ||
+    ((Number(nakjangState?.dailyMercyUsedAt) || 0) > (Number(nakjangState?.smPenaltyClearedAt) || 0))
+  );
   const nakjangRemainMs = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - nakjangNow);
-  const isNakjangLocked = nakjangRemainMs > 0;
-  const nakjangRemainLabel = formatNakjangRemain(nakjangRemainMs);
+  const isNakjangLocked = nakjangRemainMs > 0 || isSmPenaltyActive;
+  const nakjangRemainLabel = isSmPenaltyActive && nakjangRemainMs <= 0
+    ? 'SM 스타트 필수'
+    : isSmPenaltyActive
+    ? `${formatNakjangRemain(nakjangRemainMs)} · SM필수`
+    : formatNakjangRemain(nakjangRemainMs);
   const nakjangCount24h = (nakjangState?.history24h || []).filter((ts) => nakjangNow - ts < 24 * 60 * 60 * 1000).length;
   const nextNakjangHrs = 3 * Math.pow(2, nakjangCount24h);
 
@@ -283,10 +320,24 @@ export default function SyncConsole({
           const parsed = JSON.parse(decryptSecret(data.payload));
           if (parsed && typeof parsed === 'object') {
             setNakjangState((prev) => {
+              const mercyAt = Math.max(Number(prev?.dailyMercyUsedAt) || 0, Number(parsed?.dailyMercyUsedAt) || 0);
+              const clearedAt = Math.max(Number(prev?.smPenaltyClearedAt) || 0, Number(parsed?.smPenaltyClearedAt) || 0);
+              const mergedMercyDate = [prev?.dailyMercyUsedDate || '', parsed?.dailyMercyUsedDate || ''].sort().pop() || '';
+              const penaltyOn = mercyAt > clearedAt;
+              // 최신 타임스탬프가 살길 회수 직후(lockedUntil=0)인 경우 그 상태를 존중하되 페널티는 절대 우회 불가
+              const useParsedLock = (Number(parsed?.updatedAt) || 0) >= (Number(prev?.updatedAt) || 0);
+              const mergedLockedUntil = useParsedLock
+                ? (Number(parsed?.lockedUntil) || 0)
+                : Math.max(Number(prev?.lockedUntil) || 0, Number(parsed?.lockedUntil) || 0);
               const merged = {
                 ...prev,
                 ...parsed,
-                lockedUntil: Math.max(Number(prev?.lockedUntil) || 0, Number(parsed?.lockedUntil) || 0),
+                lockedUntil: mergedLockedUntil,
+                dailyMercyUsedDate: mergedMercyDate,
+                dailyMercyUsedAt: mercyAt,
+                smPenaltyClearedAt: clearedAt,
+                smPenaltyRequired: penaltyOn,
+                armed: Boolean(prev?.armed || parsed?.armed || penaltyOn),
                 history24h: Array.from(new Set([...(prev?.history24h || []), ...(parsed?.history24h || [])]))
                   .filter((ts) => Date.now() - ts < 24 * 60 * 60 * 1000)
                   .sort((a, b) => a - b)
@@ -300,32 +351,46 @@ export default function SyncConsole({
     return () => { alive = false; };
   }, [isOwner]);
 
-  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송', forceEngage = false) => {
-    if (!forceEngage && !nakjangState?.armed && !isNakjangLocked) return false;
+  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송', forceEngage = false, opts = {}) => {
+    const clearSmPenalty = Boolean(opts?.clearSmPenalty);
+    if (!forceEngage && !clearSmPenalty && !nakjangState?.armed && !isNakjangLocked && !isSmPenaltyActive) return false;
     const now = Date.now();
     const valid24h = (nakjangState?.history24h || []).filter((ts) => now - ts < 24 * 60 * 60 * 1000);
     const nextHistory = [...valid24h, now];
     const hrs = 3 * Math.pow(2, nextHistory.length - 1);
     const nextUntil = Math.max(Number(nakjangState?.lockedUntil) || 0, now + hrs * 60 * 60 * 1000);
     const nextState = {
+      ...nakjangState,
       armed: true,
       lockedUntil: nextUntil,
       history24h: nextHistory,
       lastAction: actionLabel,
       lastDurationHrs: hrs,
+      smPenaltyRequired: clearSmPenalty ? false : Boolean(isSmPenaltyActive),
+      smPenaltyClearedAt: clearSmPenalty ? now : (Number(nakjangState?.smPenaltyClearedAt) || 0),
       updatedAt: now
     };
     await persistNakjangState(nextState);
     appendVaultAuditLog({
-      type: 'nakjangbulip_lock',
+      type: clearSmPenalty ? 'nakjangbulip_sm_penalty_paid' : 'nakjangbulip_lock',
       severity: 'critical',
-      detail: `🔥 낙장불입 발동 (${actionLabel}) — 24시간 내 ${nextHistory.length}회차 · ${hrs}시간 회수 불가 잠금`
+      detail: clearSmPenalty
+        ? `⛓️ 살길 페널티 이행 완료 (SM 플레이 발동) — ${hrs}시간 정상 낙장불입 전환`
+        : `🔥 낙장불입 발동 (${actionLabel}) — 24시간 내 ${nextHistory.length}회차 · ${hrs}시간 회수 불가 잠금${isSmPenaltyActive ? ' [SM 스타트 페널티 유지 중]' : ''}`
     }).catch(() => {});
     return hrs;
-  }, [nakjangState, isNakjangLocked, persistNakjangState]);
+  }, [nakjangState, isNakjangLocked, isSmPenaltyActive, persistNakjangState]);
 
   const guardNakjangRevoke = useCallback((actionName = '회수/종료') => {
+    const penaltyOn = Boolean(
+      nakjangState?.smPenaltyRequired ||
+      ((Number(nakjangState?.dailyMercyUsedAt) || 0) > (Number(nakjangState?.smPenaltyClearedAt) || 0))
+    );
     const rem = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - Date.now());
+    if (penaltyOn) {
+      alert(`⛓️ [살길 페널티 발동 중 — 해제 불가] ${actionName}가 원천 차단되었습니다!\n\n오늘 하루 1회 긴급 회수권(유일한 살길)을 사용했기 때문에,\n편지·미션·이벤트 무엇을 보내든 다음에는 반드시 [🔥 SM 플레이 시작(발동)]을 실행해야만 낙장불입 및 회수 봉인을 종료할 수 있습니다.${rem > 0 ? `\n\n(현재 타이머 잔여: ${formatNakjangRemain(rem)})` : ''}`);
+      return true;
+    }
     if (rem > 0) {
       alert(`🔒 [낙장불입 잠금 중] ${actionName}가 차단되었습니다!\n\n남은 잠금 시간: ${formatNakjangRemain(rem)}\n(24시간 내 누적 ${nakjangCount24h}회 발동 · ${nakjangState.lastDurationHrs || 3}시간 잠금)\n\n모든 권한은 ${TARGET_NAME}에게 위임된 상태입니다.`);
       return true;
@@ -2627,9 +2692,10 @@ export default function SyncConsole({
 
 
   // 🚨 [원클릭 마스터 회수] 5단계 이벤트 · 무드/오버레이/BGM · 예약알림 · 카드 편지 · 실전 미션 · 백그라운드 UX 전부 즉시 소거
-  const handleMasterRevokeAll = async () => {
-    if (guardNakjangRevoke('전체 즉시회수 (KILL SWITCH)')) return;
-    if (!window.confirm(`${TARGET_NAME} 화면에 활성화된 모든 보안 요소(5단계 이벤트 · 무드/BGM · 미읽음 편지 · 프리셋 알림 · 백그라운드 UX)를 지금 즉시 일괄 회수하시겠습니까?`)) return;
+  const handleMasterRevokeAll = async (opts = {}) => {
+    const isMercyBypass = Boolean(opts && opts.__dailyMercyBypass === true);
+    if (!isMercyBypass && guardNakjangRevoke('전체 즉시회수 (KILL SWITCH)')) return;
+    if (!isMercyBypass && !window.confirm(`${TARGET_NAME} 화면에 활성화된 모든 보안 요소(5단계 이벤트 · 무드/BGM · 미읽음 편지 · 프리셋 알림 · 백그라운드 UX)를 지금 즉시 일괄 회수하시겠습니까?`)) return;
     lastAdminActionTime.current = Date.now();
 
     const allOffFlags = {
@@ -2692,8 +2758,41 @@ export default function SyncConsole({
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast({ active: false, targetUser: TARGET_NAME }) }).catch(() => {});
       updateSmSession({ isActive: false, phase: 'idle', targetUser: TARGET_NAME, revokedAt: Date.now() });
     }
-    appendVaultAuditLog({ type: 'master_revoke', severity: 'critical', detail: '마스터 전체 즉시 회수 실행' }).catch(() => {});
-    alert('🚨 활성화된 모든 항목이 즉시 회수 완료되었습니다!');
+    appendVaultAuditLog({ type: isMercyBypass ? 'daily_mercy_revoke' : 'master_revoke', severity: 'critical', detail: isMercyBypass ? '🛟 하루 1회 유일한 살길 긴급 회수 실행 (SM 플레이 시작 페널티 발동)' : '마스터 전체 즉시 회수 실행' }).catch(() => {});
+    if (!isMercyBypass) {
+      alert('🚨 활성화된 모든 항목이 즉시 회수 완료되었습니다!');
+    }
+  };
+
+  // 🛟 [하루 딱 1회 · 00:00~24:00 유일한 살길 긴급 회수] + 강력한 SM 플레이 시작 필수 페널티!
+  const handleDailyMercyRevoke = async () => {
+    const now = Date.now();
+    const today = getNakjangDateKey(now);
+    if (nakjangState?.dailyMercyUsedDate === today) {
+      alert(`⏳ 오늘(00:00~24:00) 유일한 살길 회수권을 이미 사용했습니다.\n\n다음 사용 가능 시각: 내일 00:00 (남은 시간 ${formatNakjangRemain(getMsUntilNextMidnight(now))})`);
+      return;
+    }
+    if (isSmPenaltyActive) {
+      alert('⛓️ 이미 살길 페널티가 발동 중입니다!\n\n[🔥 SM 플레이 시작(발동)]을 먼저 실행해야 페널티가 해소됩니다.');
+      return;
+    }
+    if (!window.confirm(
+      `🛟 [하루 1회 · 유일한 살길 긴급 회수 (00:00~24:00)]\n\n오늘 딱 한 번만 모든 활성 항목을 즉시 회수하고 현재 잠금을 풀어드립니다.\n\n⚠️ 강력한 페널티 조건:\n이 버튼을 누른 직후부터는 편지·미션·이벤트 무엇을 보내든,\n다음에는 무조건 [🔥 SM 플레이 시작(발동)]을 눌러야만 낙장불입 및 모든 회수/OFF 봉인이 종료될 수 있습니다.\n\n정말 오늘의 유일한 살길을 사용하시겠습니까?`
+    )) return;
+
+    await handleMasterRevokeAll({ __dailyMercyBypass: true });
+    await persistNakjangState({
+      ...nakjangState,
+      armed: true,
+      lockedUntil: 0,
+      dailyMercyUsedDate: today,
+      dailyMercyUsedAt: now,
+      smPenaltyRequired: true,
+      lastAction: '🛟 하루 1회 긴급 회수 (SM 스타트 페널티 발동)',
+      updatedAt: now
+    });
+    if (navigator.vibrate) try { navigator.vibrate([160, 80, 160, 80, 260]); } catch (_) {}
+    alert(`🛟 하루 1회 긴급 회수가 완료되었습니다!\n\n⛓️ [강력 페널티 발동됨]\n이제부터는 편지·미션·이벤트 무엇을 보내든 [🔥 SM 플레이 시작(발동)]을 실행하기 전까지는 낙장불입 및 모든 회수/OFF를 종료할 수 없습니다.`);
   };
 
   const handleSendInjection = async () => {
@@ -3830,6 +3929,75 @@ export default function SyncConsole({
                       </button>
                     </div>
 
+                    {/* ⛓️ 살길 페널티 활성 경고 배너 */}
+                    {isSmPenaltyActive && (
+                      <div className="p-4 rounded-2xl bg-gradient-to-r from-red-950/95 via-rose-950/90 to-amber-950/90 border-2 border-amber-400 text-left space-y-2.5 shadow-[0_0_30px_rgba(251,191,36,0.35)]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[13px] font-black text-amber-300">
+                            ⛓️ [강력 페널티 발동 중] SM 플레이 스타트 필수!
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-red-600 text-white font-mono text-[10px] font-black animate-pulse">
+                            PENALTY LOCKED
+                          </span>
+                        </div>
+                        <p className="text-[12px] text-rose-100 leading-relaxed break-keep">
+                          오늘의 유일한 살길(하루 1회 긴급 회수)을 사용했습니다. 이제 편지·미션·이벤트 무엇을 보내든 <b>무조건 [🔥 SM 플레이 시작(발동)]을 실행해야만</b> 낙장불입 및 회수/OFF 봉인 해제가 가능합니다.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setAdminTab('smplay')}
+                          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 text-white text-[12.5px] font-black cursor-pointer active:scale-95 transition-all"
+                        >
+                          ⛓️ SM 플레이 탭으로 이동해 페널티 이행하기 →
+                        </button>
+                      </div>
+                    )}
+
+                    {/* 🛟 하루 딱 1회(00:00~24:00) 유일한 살길 긴급 회수 버튼 */}
+                    <div className={`p-4 sm:p-5 rounded-2xl border text-left space-y-3 ${
+                      isDailyMercyUsedToday || isSmPenaltyActive
+                        ? 'bg-black/50 border-white/10'
+                        : 'bg-gradient-to-r from-amber-950/60 via-stone-950/70 to-rose-950/60 border-amber-400/50'
+                    }`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[13px] font-black text-amber-300">
+                            🛟 하루 1회 · 유일한 살길 (긴급 회수권)
+                          </div>
+                          <div className="text-[11px] text-slate-300 mt-0.5 break-keep">
+                            매일 <b>00:00 ~ 24:00</b> 딱 1번만 발송된 항목을 긴급 회수할 수 있습니다.
+                            <span className="block text-rose-300 font-bold mt-0.5">
+                              ※ 사용 페널티: 이후 무엇을 보내든 반드시 [SM 플레이 시작(발동)]을 눌러야만 낙장불입 종료 가능
+                            </span>
+                          </div>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-full font-mono text-[10.5px] font-black border shrink-0 ${
+                          isDailyMercyUsedToday
+                            ? 'bg-zinc-800 border-zinc-600 text-zinc-400'
+                            : 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        }`}>
+                          {isDailyMercyUsedToday ? `오늘 사용됨 · 초기화 ${midnightRemainLabel}` : '오늘 1 / 1회 남음'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isDailyMercyUsedToday || isSmPenaltyActive}
+                        onClick={handleDailyMercyRevoke}
+                        className={`w-full py-3 px-4 rounded-xl border font-black text-[13px] transition-all ${
+                          isDailyMercyUsedToday || isSmPenaltyActive
+                            ? 'bg-zinc-800/80 border-zinc-700 text-zinc-400 cursor-not-allowed'
+                            : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 border-amber-300 text-slate-950 cursor-pointer active:scale-95 shadow-[0_0_25px_rgba(245,158,11,0.4)]'
+                        }`}
+                      >
+                        {isSmPenaltyActive
+                          ? '⛓️ SM 플레이 스타트 페널티 이행 대기 중 (재사용 불가)'
+                          : isDailyMercyUsedToday
+                          ? `⏳ 오늘의 살길 소진 완료 (00:00 초기화까지 ${midnightRemainLabel})`
+                          : '🛟 오늘의 유일한 살길 — 1회 긴급 회수 실행 (사용 시 SM 스타트 필수)'}
+                      </button>
+                    </div>
+
                     {/* 24시간 누적 2배 패널티 단계표 */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 text-center">
                       {[
@@ -4909,13 +5077,16 @@ export default function SyncConsole({
                             targetUser: TARGET_NAME,
                             startedAt: Date.now()
                           });
-                          await triggerNakjangLock('SM 플레이 시작');
-                          appendVaultAuditLog({ type: 'sm_session_start', severity: 'info', detail: `SM 플레이 세션 개시 (대상: ${TARGET_NAME})` }).catch(() => {});
-                          alert(`⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 암호화 발송되었습니다.`);
+                          const paidPenalty = isSmPenaltyActive;
+                          await triggerNakjangLock(paidPenalty ? 'SM 플레이 시작 (살길 페널티 이행)' : 'SM 플레이 시작', paidPenalty, { clearSmPenalty: true });
+                          appendVaultAuditLog({ type: 'sm_session_start', severity: 'info', detail: `SM 플레이 세션 개시 (대상: ${TARGET_NAME})${paidPenalty ? ' [살길 페널티 이행 완료]' : ''}` }).catch(() => {});
+                          alert(paidPenalty
+                            ? `⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 발송되었습니다!\n\n✅ [살길 페널티 이행 완료] SM 플레이 발동 조건이 충족되어 영구 페널티 잠금이 해제되었습니다.`
+                            : `⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 암호화 발송되었습니다.`);
                         }}
                         className="min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] shadow-[0_0_20px_rgba(244,63,94,0.45)] cursor-pointer active:scale-95 transition-all"
                       >
-                        🔥 SM 플레이 시작 (발동)
+                        {isSmPenaltyActive ? '⛓️ SM 플레이 시작 (살길 페널티 이행!)' : '🔥 SM 플레이 시작 (발동)'}
                       </button>
                       <button
                         type="button"

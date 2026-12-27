@@ -1417,6 +1417,38 @@ export default function BlossomSocialStudio({
   const safeSelIdx = Math.max(0, Math.min(selectedSceneIdx, Math.max(0, scenes.length - 1)));
   const activeScene = scenes[safeSelIdx] || scenes[0];
 
+  // 마운트 시 블로그 / 원데이 PT에서 보낸 홍보 데이터(blossom_promo_bridge_v1) 자동 연동!
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('blossom_promo_bridge_v1');
+      if (!raw) return;
+      const payload = JSON.parse(raw);
+      if (payload && Date.now() - (payload.ts || 0) < 10 * 60 * 1000) {
+        setCopy((prev) => ({
+          ...prev,
+          headline: payload.headline || prev.headline,
+          subline: payload.subline || prev.subline,
+          price: payload.price || prev.price,
+          schedule: payload.schedule || prev.schedule,
+          tags: payload.tags || prev.tags
+        }));
+        if (Array.isArray(payload.images) && payload.images.length > 0) {
+          setScenes(payload.images.map((src, idx) => ({
+            id: `bridge_${Date.now().toString(36)}_${idx}`,
+            src,
+            name: `연동 실사 컷 ${idx + 1}`,
+            durationSec: 2.8,
+            motion: CAMERA_MOTIONS[idx % CAMERA_MOTIONS.length].id,
+            panX: 0, panY: 0, zoom: 1.0, caption: '', subCaption: ''
+          })));
+          setSelectedSceneIdx(0);
+        }
+        localStorage.removeItem('blossom_promo_bridge_v1');
+        notify('✨ 블로그/PT에서 전달된 제목·일정·사진이 4K 홍보물 스튜디오에 자동 세팅되었습니다!');
+      }
+    } catch (_) {}
+  }, [notify]);
+
   // 마운트 시 /assets/blossom-studio/manifest.json (4K 다운로드 실사 배경) 자동 감지!
   useEffect(() => {
     fetch('/assets/blossom-studio/manifest.json')
