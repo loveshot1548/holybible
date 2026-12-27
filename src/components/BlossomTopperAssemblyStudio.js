@@ -553,7 +553,8 @@ function decomposeToPaperArt(imgEl, opts = {}) {
     backerOffsetMm = 2.0,
     granularity = 'by_color',
     stackStyle = 'full_stack',
-    filterNoise = true
+    filterNoise = true,
+    scanClean = true
   } = opts;
 
   // 1) 900px 초고해상도 분석 캔버스 (양면 2캐릭터 시트에서도 캐릭터당 ~420px 확보!)
@@ -571,7 +572,46 @@ function decomposeToPaperArt(imgEl, opts = {}) {
   rctx.imageSmoothingEnabled = true;
   rctx.imageSmoothingQuality = 'high';
   rctx.drawImage(imgEl, 0, 0, wRaw, hRaw);
-  const rd = rctx.getImageData(0, 0, wRaw, hRaw).data;
+  const rawImgData = rctx.getImageData(0, 0, wRaw, hRaw);
+  const rd = rawImgData.data;
+
+  // ★ 스캔본 적응형 화이트 밸런스 보정 (스캐너 회색 그림자·누런 종이 배경을 순백으로 자동 정규화!)
+  if (scanClean) {
+    let bgR = 0, bgG = 0, bgB = 0, bgN = 0;
+    const samplePts = [
+      [2, 2], [wRaw - 3, 2], [2, hRaw - 3], [wRaw - 3, hRaw - 3],
+      [Math.floor(wRaw * 0.5), 2], [Math.floor(wRaw * 0.5), hRaw - 3]
+    ];
+    samplePts.forEach(([sx, sy]) => {
+      const o = (sy * wRaw + sx) * 4;
+      if (rd[o + 3] > 200) { bgR += rd[o]; bgG += rd[o + 1]; bgB += rd[o + 2]; bgN++; }
+    });
+    if (bgN > 0) {
+      const mr = bgR / bgN, mg = bgG / bgN, mb = bgB / bgN;
+      const lum = 0.299 * mr + 0.587 * mg + 0.114 * mb;
+      // 스캔된 종이 배경이 밝은 회색/미색(185~250)인 경우 백색점으로 정규화
+      if (lum >= 182 && lum < 252) {
+        const gainR = 255 / Math.max(180, mr);
+        const gainG = 255 / Math.max(180, mg);
+        const gainB = 255 / Math.max(180, mb);
+        for (let i = 0; i < rd.length; i += 4) {
+          if (rd[i + 3] < 20) continue;
+          const r1 = Math.min(255, Math.round(rd[i] * gainR));
+          const g1 = Math.min(255, Math.round(rd[i + 1] * gainG));
+          const b1 = Math.min(255, Math.round(rd[i + 2] * gainB));
+          // 어두운 검은 윤곽선 대비 강화
+          const l1 = 0.299 * r1 + 0.587 * g1 + 0.114 * b1;
+          if (l1 < 78) {
+            rd[i] = Math.round(r1 * 0.72);
+            rd[i + 1] = Math.round(g1 * 0.72);
+            rd[i + 2] = Math.round(b1 * 0.72);
+          } else {
+            rd[i] = r1; rd[i + 1] = g1; rd[i + 2] = b1;
+          }
+        }
+      }
+    }
+  }
 
   // 2) 외곽 배경 제거 (Border Flood-Fill)
   const bg = new Uint8Array(wRaw * hRaw);
@@ -1590,11 +1630,10 @@ function drawAcrylicStickAndCake(ctx, opts) {
   }
 }
 
+// 무오버슈트 초정밀 착지 이징 (칼선·아이템 0.00mm 완벽 일치 보장!)
 function easeOutBack(t) {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
   const x = Math.max(0, Math.min(1, t));
-  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  return 1 - Math.pow(1 - x, 4);
 }
 
 export default function BlossomTopperAssemblyStudio({
@@ -1835,6 +1874,32 @@ export default function BlossomTopperAssemblyStudio({
       window.removeEventListener('pointerup', onUp);
     };
   }, []);
+
+  // ★ 치수 정밀 동기화: 가로/세로 mm 변경 시 모든 레이어와 칼선 좌표를 0.00mm 오차 없이 정비례 스케일링!
+  const handleResizeBoard = useCallback((nextW, nextH) => {
+    const nw = Number(Math.max(40, Math.min(400, Number(nextW) || boardW)).toFixed(1));
+    const nh = Number(Math.max(40, Math.min(400, Number(nextH) || boardH)).toFixed(1));
+    const sx = nw / Math.max(1, boardW);
+    const sy = nh / Math.max(1, boardH);
+    setBoardW(nw);
+    setBoardH(nh);
+    if (Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4) {
+      const scalePolys = (arr) => (arr || []).map((poly) => poly.map((p) => ({ x: Number((p.x * sx).toFixed(2)), y: Number((p.y * sy).toFixed(2)) })));
+      setLayers((prev) => prev.map((ly) => ({
+        ...ly,
+        x: Number(((ly.x || 0) * sx).toFixed(2)),
+        y: Number(((ly.y || 0) * sy).toFixed(2)),
+        w: Number(((ly.w || 40) * sx).toFixed(2)),
+        h: Number(((ly.h || 30) * sy).toFixed(2)),
+        dxMm: Number(((ly.dxMm || 0) * sx).toFixed(2)),
+        dyMm: Number(((ly.dyMm || 0) * sy).toFixed(2)),
+        fontSize: ly.fontSize ? Number((ly.fontSize * Math.min(sx, sy)).toFixed(1)) : ly.fontSize,
+        vectorPolys: ly.vectorPolys ? scalePolys(ly.vectorPolys) : ly.vectorPolys,
+        knifePolys: ly.knifePolys ? scalePolys(ly.knifePolys) : ly.knifePolys,
+        glueDots: (ly.glueDots || []).map((g) => ({ x: Number((g.x * sx).toFixed(2)), y: Number((g.y * sy).toFixed(2)) }))
+      })));
+    }
+  }, [boardW, boardH]);
 
   const commitLayers = useCallback((next) => {
     setHistory((h) => [layers, ...h.slice(0, 34)]);
@@ -3366,8 +3431,8 @@ export default function BlossomTopperAssemblyStudio({
                           <label className="space-y-1"><span className="font-bold">워터마크</span><input type="text" value={brandHandle} onChange={(e) => setBrandHandle(e.target.value)} className={`w-full h-8 px-2 rounded-xl border font-mono ${ui.sub}`} /></label>
                         </div>
                         <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                          <label className="space-y-1"><span className="font-bold">가로 (mm)</span><input type="number" min={60} max={300} value={boardW} onChange={(e) => setBoardW(Math.max(60, Number(e.target.value) || 175))} className={`w-full h-8 px-2 rounded-xl border font-mono ${ui.sub}`} /></label>
-                          <label className="space-y-1"><span className="font-bold">세로 (mm)</span><input type="number" min={60} max={300} value={boardH} onChange={(e) => setBoardH(Math.max(60, Number(e.target.value) || 140))} className={`w-full h-8 px-2 rounded-xl border font-mono ${ui.sub}`} /></label>
+                          <label className="space-y-1"><span className="font-bold">실측 가로 (mm)</span><input type="number" min={40} max={400} step={1} value={boardW} onChange={(e) => handleResizeBoard(Number(e.target.value), boardH)} className={`w-full h-8 px-2 rounded-xl border font-mono ${ui.sub}`} /></label>
+                          <label className="space-y-1"><span className="font-bold">실측 세로 (mm)</span><input type="number" min={40} max={400} step={1} value={boardH} onChange={(e) => handleResizeBoard(boardW, Number(e.target.value))} className={`w-full h-8 px-2 rounded-xl border font-mono ${ui.sub}`} /></label>
                         </div>
                         <button type="button" onClick={handlePrintDiyManual} className="w-full h-10 rounded-xl bg-[#0F766E] text-white text-[12px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer">
                           <Printer className="w-4 h-4" /> A4 DIY 조립 설명서 인쇄 · PDF

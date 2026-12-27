@@ -256,13 +256,15 @@ export default function SyncConsole({
   const [smPackStatus, setSmPackStatus] = useState('');
   const smPackInputRef = useRef(null);
 
-  // 🔥 낙장불입 (No-Take-Backs) 상태: 1회 3시간 -> 24시간 내 누적 2배(6h -> 12h -> 24h...)
-  //    + 하루 딱 1회(00:00~24:00) 유일한 살길 긴급 회수권 & 사용 시 [SM 플레이 시작(발동)] 필수 페널티!
+  // 🔥 절대 낙장불입 v2 (No-Take-Backs & SM Mission 1/3 Gate Architecture)
+  //    1) 한 번 발송하는 즉시 무조건 낙장불입 봉인 (임의 발송·회수 원천 차단)
+  //    2) 해제 활성화 조건 = SM 스타트만으로 절대 안 풀림! 반드시 [SM 플레이 미션 3번 클리어] 완료 필수!
+  //    3) 파트너(모하나) 시크릿채팅(교회 아이콘 5회 탭): 반드시 [SM 플레이 1번 미션 클리어] 시에만 무조건 오픈, 미클리어 시 철저 방어!
   const [nakjangState, setNakjangState] = useState(() => {
     const saved = getEncLocal(LOCAL_NAKJANGBULIP_KEY, null, true);
     if (saved && typeof saved === 'object') return saved;
     return {
-      armed: false,
+      armed: true,
       lockedUntil: 0,
       history24h: [],
       lastAction: '',
@@ -271,15 +273,40 @@ export default function SyncConsole({
       dailyMercyUsedAt: 0,
       smPenaltyRequired: false,
       smPenaltyClearedAt: 0,
+      smMission1UnlockedAt: 0,
+      smMission3UnlockedAt: 0,
+      lastSmResetAt: 0,
       updatedAt: 0
     };
   });
   const [nakjangNow, setNakjangNow] = useState(() => Date.now());
+  const partnerLogoClicksRef = useRef(0);
+  const partnerLogoTimerRef = useRef(null);
 
   useEffect(() => {
     const iv = setInterval(() => setNakjangNow(Date.now()), 1000);
     return () => clearInterval(iv);
   }, []);
+
+  const smCompletedList = Array.isArray(smSession?.completedMissions) ? smSession.completedMissions : [];
+  const smActiveClearedCount = smSession?.isActive
+    ? Math.max(smCompletedList.length, Math.max(0, (Number(smSession?.stage) || 1) - 1))
+    : 0;
+  const smSessionStartedAt = Number(smSession?.startedAt) || 0;
+  const lastLockOrMercyAt = Math.max(Number(nakjangState?.dailyMercyUsedAt) || 0, Number(nakjangState?.lastSmResetAt) || 0);
+  const isFreshSmRound = smSession?.isActive && (smSessionStartedAt === 0 || smSessionStartedAt >= lastLockOrMercyAt - 2000);
+
+  const isSmMission1Cleared = Boolean(
+    (isFreshSmRound && smActiveClearedCount >= 1) ||
+    ((Number(nakjangState?.smMission1UnlockedAt) || 0) > (Number(nakjangState?.lastSmResetAt) || 0) &&
+     (Number(nakjangState?.smMission1UnlockedAt) || 0) >= (Number(nakjangState?.dailyMercyUsedAt) || 0))
+  );
+
+  const isSmMission3Cleared = Boolean(
+    (isFreshSmRound && smActiveClearedCount >= 3) ||
+    ((Number(nakjangState?.smMission3UnlockedAt) || 0) > (Number(nakjangState?.lastSmResetAt) || 0) &&
+     (Number(nakjangState?.smMission3UnlockedAt) || 0) >= (Number(nakjangState?.dailyMercyUsedAt) || 0))
+  );
 
   const todayDateKey = getNakjangDateKey(nakjangNow);
   const midnightRemainLabel = formatNakjangRemain(getMsUntilNextMidnight(nakjangNow));
@@ -290,10 +317,8 @@ export default function SyncConsole({
   );
   const nakjangRemainMs = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - nakjangNow);
   const isNakjangLocked = nakjangRemainMs > 0 || isSmPenaltyActive;
-  const nakjangRemainLabel = isSmPenaltyActive && nakjangRemainMs <= 0
-    ? 'SM 스타트 필수'
-    : isSmPenaltyActive
-    ? `${formatNakjangRemain(nakjangRemainMs)} · SM필수`
+  const nakjangRemainLabel = isSmPenaltyActive
+    ? `SM 3미션 필수 (${Math.min(3, smActiveClearedCount)}/3)`
     : formatNakjangRemain(nakjangRemainMs);
   const nakjangCount24h = (nakjangState?.history24h || []).filter((ts) => nakjangNow - ts < 24 * 60 * 60 * 1000).length;
   const nextNakjangHrs = 3 * Math.pow(2, nakjangCount24h);
@@ -311,49 +336,74 @@ export default function SyncConsole({
   }, []);
 
   useEffect(() => {
-    if (!supabase || !isOwner) return undefined;
+    if (!supabase || !isPrivileged) return undefined;
     let alive = true;
-    supabase.from('private_sync_store').select('payload').eq('key', CLOUD_NAKJANGBULIP_KEY).maybeSingle()
-      .then(({ data }) => {
+    const syncNakjangCloud = async () => {
+      try {
+        const { data } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_NAKJANGBULIP_KEY).maybeSingle();
         if (!alive || !data?.payload) return;
-        try {
-          const parsed = JSON.parse(decryptSecret(data.payload));
-          if (parsed && typeof parsed === 'object') {
-            setNakjangState((prev) => {
-              const mercyAt = Math.max(Number(prev?.dailyMercyUsedAt) || 0, Number(parsed?.dailyMercyUsedAt) || 0);
-              const clearedAt = Math.max(Number(prev?.smPenaltyClearedAt) || 0, Number(parsed?.smPenaltyClearedAt) || 0);
-              const mergedMercyDate = [prev?.dailyMercyUsedDate || '', parsed?.dailyMercyUsedDate || ''].sort().pop() || '';
-              const penaltyOn = mercyAt > clearedAt;
-              // 최신 타임스탬프가 살길 회수 직후(lockedUntil=0)인 경우 그 상태를 존중하되 페널티는 절대 우회 불가
-              const useParsedLock = (Number(parsed?.updatedAt) || 0) >= (Number(prev?.updatedAt) || 0);
-              const mergedLockedUntil = useParsedLock
-                ? (Number(parsed?.lockedUntil) || 0)
-                : Math.max(Number(prev?.lockedUntil) || 0, Number(parsed?.lockedUntil) || 0);
-              const merged = {
-                ...prev,
-                ...parsed,
-                lockedUntil: mergedLockedUntil,
-                dailyMercyUsedDate: mergedMercyDate,
-                dailyMercyUsedAt: mercyAt,
-                smPenaltyClearedAt: clearedAt,
-                smPenaltyRequired: penaltyOn,
-                armed: Boolean(prev?.armed || parsed?.armed || penaltyOn),
-                history24h: Array.from(new Set([...(prev?.history24h || []), ...(parsed?.history24h || [])]))
-                  .filter((ts) => Date.now() - ts < 24 * 60 * 60 * 1000)
-                  .sort((a, b) => a - b)
-              };
-              setEncLocal(LOCAL_NAKJANGBULIP_KEY, merged, true);
-              return merged;
-            });
-          }
-        } catch (_) {}
-      }).catch(() => {});
-    return () => { alive = false; };
-  }, [isOwner]);
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        if (parsed && typeof parsed === 'object') {
+          setNakjangState((prev) => {
+            const mercyAt = Math.max(Number(prev?.dailyMercyUsedAt) || 0, Number(parsed?.dailyMercyUsedAt) || 0);
+            const clearedAt = Math.max(Number(prev?.smPenaltyClearedAt) || 0, Number(parsed?.smPenaltyClearedAt) || 0);
+            const mergedMercyDate = [prev?.dailyMercyUsedDate || '', parsed?.dailyMercyUsedDate || ''].sort().pop() || '';
+            const penaltyOn = mercyAt > clearedAt;
+            const useParsed = (Number(parsed?.updatedAt) || 0) >= (Number(prev?.updatedAt) || 0);
+            const merged = {
+              ...prev,
+              ...parsed,
+              lockedUntil: useParsed ? (Number(parsed?.lockedUntil) || 0) : Math.max(Number(prev?.lockedUntil) || 0, Number(parsed?.lockedUntil) || 0),
+              dailyMercyUsedDate: mergedMercyDate,
+              dailyMercyUsedAt: mercyAt,
+              smPenaltyClearedAt: clearedAt,
+              smPenaltyRequired: penaltyOn,
+              smMission1UnlockedAt: Math.max(Number(prev?.smMission1UnlockedAt) || 0, Number(parsed?.smMission1UnlockedAt) || 0),
+              smMission3UnlockedAt: Math.max(Number(prev?.smMission3UnlockedAt) || 0, Number(parsed?.smMission3UnlockedAt) || 0),
+              lastSmResetAt: Math.max(Number(prev?.lastSmResetAt) || 0, Number(parsed?.lastSmResetAt) || 0),
+              armed: true,
+              history24h: Array.from(new Set([...(prev?.history24h || []), ...(parsed?.history24h || [])]))
+                .filter((ts) => Date.now() - ts < 24 * 60 * 60 * 1000)
+                .sort((a, b) => a - b)
+            };
+            setEncLocal(LOCAL_NAKJANGBULIP_KEY, merged, true);
+            return merged;
+          });
+        }
+      } catch (_) {}
+    };
+    syncNakjangCloud();
+    const njCh = supabase
+      .channel('gtc_nakjang_cloud_sync_v2')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_NAKJANGBULIP_KEY}` }, () => {
+        syncNakjangCloud();
+      })
+      .subscribe();
+    return () => { alive = false; supabase.removeChannel(njCh); };
+  }, [isPrivileged]);
 
-  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송', forceEngage = false, opts = {}) => {
-    const clearSmPenalty = Boolean(opts?.clearSmPenalty);
-    if (!forceEngage && !clearSmPenalty && !nakjangState?.armed && !isNakjangLocked && !isSmPenaltyActive) return false;
+  useEffect(() => {
+    if (!isFreshSmRound) return;
+    const now = Date.now();
+    const need1 = smActiveClearedCount >= 1 && (Number(nakjangState?.smMission1UnlockedAt) || 0) <= (Number(nakjangState?.lastSmResetAt) || 0);
+    const need3 = smActiveClearedCount >= 3 && (Number(nakjangState?.smMission3UnlockedAt) || 0) <= (Number(nakjangState?.lastSmResetAt) || 0);
+    if (!need1 && !need3) return;
+    const nextState = {
+      ...nakjangState,
+      smMission1UnlockedAt: need1 ? now : nakjangState.smMission1UnlockedAt,
+      smMission3UnlockedAt: need3 ? now : nakjangState.smMission3UnlockedAt,
+      updatedAt: now
+    };
+    persistNakjangState(nextState);
+    if (need3) {
+      appendVaultAuditLog({ type: 'nakjangbulip_sm3_verified', severity: 'info', detail: '🔓 SM 플레이 미션 3번 클리어 확인 — 낙장불입/페널티 해제 버튼 활성화됨' }).catch(() => {});
+    } else if (need1) {
+      appendVaultAuditLog({ type: 'nakjangbulip_sm1_verified', severity: 'info', detail: '🔓 SM 플레이 미션 1번 클리어 확인 — 파트너 교회 아이콘 5회 탭 시크릿채팅 개방' }).catch(() => {});
+    }
+  }, [isFreshSmRound, smActiveClearedCount, nakjangState, persistNakjangState]);
+
+  const triggerNakjangLock = useCallback(async (actionLabel = '시크릿 발송', forceEngage = true) => {
+    void forceEngage;
     const now = Date.now();
     const valid24h = (nakjangState?.history24h || []).filter((ts) => now - ts < 24 * 60 * 60 * 1000);
     const nextHistory = [...valid24h, now];
@@ -366,20 +416,37 @@ export default function SyncConsole({
       history24h: nextHistory,
       lastAction: actionLabel,
       lastDurationHrs: hrs,
-      smPenaltyRequired: clearSmPenalty ? false : Boolean(isSmPenaltyActive),
-      smPenaltyClearedAt: clearSmPenalty ? now : (Number(nakjangState?.smPenaltyClearedAt) || 0),
+      smPenaltyRequired: true,
       updatedAt: now
     };
     await persistNakjangState(nextState);
     appendVaultAuditLog({
-      type: clearSmPenalty ? 'nakjangbulip_sm_penalty_paid' : 'nakjangbulip_lock',
+      type: 'nakjangbulip_lock',
       severity: 'critical',
-      detail: clearSmPenalty
-        ? `⛓️ 살길 페널티 이행 완료 (SM 플레이 발동) — ${hrs}시간 정상 낙장불입 전환`
-        : `🔥 낙장불입 발동 (${actionLabel}) — 24시간 내 ${nextHistory.length}회차 · ${hrs}시간 회수 불가 잠금${isSmPenaltyActive ? ' [SM 스타트 페널티 유지 중]' : ''}`
+      detail: `🔥 절대 낙장불입 자동 발동 (${actionLabel}) — 24h ${nextHistory.length}회차 · ${hrs}h · 해제 조건: SM 미션 3번 클리어`
     }).catch(() => {});
     return hrs;
-  }, [nakjangState, isNakjangLocked, isSmPenaltyActive, persistNakjangState]);
+  }, [nakjangState, persistNakjangState]);
+
+  const handleUnlockAfterSm3 = useCallback(async () => {
+    if (!isSmMission3Cleared) {
+      alert(`🔒 [해제 조건 미충족] 현재 SM 플레이 클리어: ${Math.min(3, smActiveClearedCount)} / 3\n\n반드시 SM 플레이 미션 3번까지 클리어해야 낙장불입 해제 버튼이 활성화됩니다.`);
+      return;
+    }
+    if (!window.confirm('🔓 SM 플레이 미션 3번 클리어가 확인되었습니다!\n\n낙장불입 잠금 및 살길 페널티를 해제하시겠습니까?')) return;
+    const now = Date.now();
+    await persistNakjangState({
+      ...nakjangState,
+      armed: true,
+      lockedUntil: 0,
+      smPenaltyRequired: false,
+      smPenaltyClearedAt: now,
+      lastAction: '🔓 SM 미션 3번 클리어 공식 해제 완료',
+      updatedAt: now
+    });
+    appendVaultAuditLog({ type: 'nakjangbulip_sm3_unlocked', severity: 'info', detail: '🔓 SM 미션 3번 클리어 조건 충족 -> 낙장불입 공식 해제' }).catch(() => {});
+    alert('✅ SM 플레이 3번 미션 클리어 인증으로 낙장불입 봉인이 공식 해제되었습니다!');
+  }, [isSmMission3Cleared, smActiveClearedCount, nakjangState, persistNakjangState]);
 
   const guardNakjangRevoke = useCallback((actionName = '회수/종료') => {
     const penaltyOn = Boolean(
@@ -387,16 +454,12 @@ export default function SyncConsole({
       ((Number(nakjangState?.dailyMercyUsedAt) || 0) > (Number(nakjangState?.smPenaltyClearedAt) || 0))
     );
     const rem = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - Date.now());
-    if (penaltyOn) {
-      alert(`⛓️ [살길 페널티 발동 중 — 해제 불가] ${actionName}가 원천 차단되었습니다!\n\n오늘 하루 1회 긴급 회수권(유일한 살길)을 사용했기 때문에,\n편지·미션·이벤트 무엇을 보내든 다음에는 반드시 [🔥 SM 플레이 시작(발동)]을 실행해야만 낙장불입 및 회수 봉인을 종료할 수 있습니다.${rem > 0 ? `\n\n(현재 타이머 잔여: ${formatNakjangRemain(rem)})` : ''}`);
-      return true;
-    }
-    if (rem > 0) {
-      alert(`🔒 [낙장불입 잠금 중] ${actionName}가 차단되었습니다!\n\n남은 잠금 시간: ${formatNakjangRemain(rem)}\n(24시간 내 누적 ${nakjangCount24h}회 발동 · ${nakjangState.lastDurationHrs || 3}시간 잠금)\n\n모든 권한은 ${TARGET_NAME}에게 위임된 상태입니다.`);
+    if (penaltyOn || rem > 0) {
+      alert(`🔒 [절대 낙장불입 봉인 중] ${actionName}가 원천 차단되었습니다!\n\n해제 활성화 조건: SM 플레이 미션 3번 클리어 (현재 ${Math.min(3, smActiveClearedCount)} / 3)\n${rem > 0 ? `타이머 잔여: ${formatNakjangRemain(rem)}\n` : ''}\n임의 발송·회수는 절대 불가능하며, SM 미션 3번 클리어 후 [낙장불입] 탭에서 공식 해제가 활성화됩니다.`);
       return true;
     }
     return false;
-  }, [nakjangState, nakjangCount24h, TARGET_NAME]);
+  }, [nakjangState, smActiveClearedCount]);
 
   const [syncToast, setSyncToast] = useState(null);
   const [dismissedOverlays, setDismissedOverlays] = useState({});
@@ -2304,11 +2367,28 @@ export default function SyncConsole({
       } else {
         clickTimeoutRef.current = setTimeout(() => setLogoClicks(0), 1000);
       }
-    } else if (isPartner && isEventOpen) {
-      setHasStartedAudio(false);
-      setPopupStep(0);
-      setShowStepModal(true);
-      if (window.innerWidth < 768) setIsSidebarOpen(false);
+    } else if (isPartner) {
+      if (isSmMission1Cleared) {
+        partnerLogoClicksRef.current += 1;
+        if (partnerLogoTimerRef.current) clearTimeout(partnerLogoTimerRef.current);
+        if (partnerLogoClicksRef.current >= 5) {
+          partnerLogoClicksRef.current = 0;
+          setShowStepModal(false);
+          setActiveScreen('directChannel');
+          if (window.innerWidth < 768) setIsSidebarOpen(false);
+          if (navigator.vibrate) try { navigator.vibrate([45, 35, 80]); } catch (_) {}
+          return;
+        }
+        partnerLogoTimerRef.current = setTimeout(() => { partnerLogoClicksRef.current = 0; }, 1400);
+      } else {
+        partnerLogoClicksRef.current = 0;
+      }
+      if (isEventOpen && partnerLogoClicksRef.current <= 1) {
+        setHasStartedAudio(false);
+        setPopupStep(0);
+        setShowStepModal(true);
+        if (window.innerWidth < 768) setIsSidebarOpen(false);
+      }
     }
   };
 
@@ -2787,12 +2867,15 @@ export default function SyncConsole({
       lockedUntil: 0,
       dailyMercyUsedDate: today,
       dailyMercyUsedAt: now,
+      lastSmResetAt: now,
+      smMission1UnlockedAt: 0,
+      smMission3UnlockedAt: 0,
       smPenaltyRequired: true,
-      lastAction: '🛟 하루 1회 긴급 회수 (SM 스타트 페널티 발동)',
+      lastAction: '🛟 하루 1회 긴급 회수 (SM 미션 3번 클리어 페널티)',
       updatedAt: now
     });
     if (navigator.vibrate) try { navigator.vibrate([160, 80, 160, 80, 260]); } catch (_) {}
-    alert(`🛟 하루 1회 긴급 회수가 완료되었습니다!\n\n⛓️ [강력 페널티 발동됨]\n이제부터는 편지·미션·이벤트 무엇을 보내든 [🔥 SM 플레이 시작(발동)]을 실행하기 전까지는 낙장불입 및 모든 회수/OFF를 종료할 수 없습니다.`);
+    alert(`🛟 하루 1회 긴급 회수가 완료되었습니다!\n\n⛓️ [강력 페널티 발동됨]\n이제부터는 SM 플레이를 시작해 [미션 3번 클리어]를 완료하기 전까지 낙장불입 및 모든 회수/OFF 해제가 절대 불가능합니다.`);
   };
 
   const handleSendInjection = async () => {
@@ -3166,6 +3249,10 @@ export default function SyncConsole({
             onUpdateSmSession={updateSmSession}
             liveBusChannelRef={liveBusChannelRef}
             onOpenDirectChannel={() => {
+              if (isPartner && !isSmMission1Cleared) {
+                alert('🔒 [시크릿채팅 잠금] SM 플레이 1번 미션을 먼저 클리어해야 시크릿채팅에 진입할 수 있습니다.');
+                return;
+              }
               setShowAdminModal(false);
               setActiveScreen('directChannel');
             }}
@@ -3929,29 +4016,60 @@ export default function SyncConsole({
                       </button>
                     </div>
 
-                    {/* ⛓️ 살길 페널티 활성 경고 배너 */}
-                    {isSmPenaltyActive && (
-                      <div className="p-4 rounded-2xl bg-gradient-to-r from-red-950/95 via-rose-950/90 to-amber-950/90 border-2 border-amber-400 text-left space-y-2.5 shadow-[0_0_30px_rgba(251,191,36,0.35)]">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[13px] font-black text-amber-300">
-                            ⛓️ [강력 페널티 발동 중] SM 플레이 스타트 필수!
-                          </span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-red-600 text-white font-mono text-[10px] font-black animate-pulse">
-                            PENALTY LOCKED
-                          </span>
+                    {/* ⛓️ SM 미션 클리어 게이트 (1번 클리어 → 모하나 5회 탭 시크릿채팅 | 3번 클리어 → 낙장불입 해제 활성화!) */}
+                    <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-red-950/90 via-[#17060C] to-black border-2 border-amber-400/70 text-left space-y-3 shadow-[0_0_35px_rgba(245,158,11,0.28)]">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[13px] font-black text-amber-300">
+                          ⛓️ SM 미션 클리어 연동 게이트 (실수 진입 100% 방어)
+                        </span>
+                        <span className={`px-2.5 py-0.5 rounded-full font-mono text-[10.5px] font-black ${isSmMission3Cleared ? 'bg-emerald-500 text-slate-950' : 'bg-red-600 text-white animate-pulse'}`}>
+                          클리어 {Math.min(3, smActiveClearedCount)} / 3
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className={`p-3 rounded-xl border ${isSmMission1Cleared ? 'bg-emerald-950/50 border-emerald-400/60' : 'bg-black/50 border-white/10'}`}>
+                          <div className="flex items-center justify-between text-[11px] font-black">
+                            <span className={isSmMission1Cleared ? 'text-emerald-300' : 'text-slate-300'}>GATE 1 · 미션 1번 클리어</span>
+                            <span className="font-mono">{isSmMission1Cleared ? '🔓 개방됨' : '🔒 차단됨'}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-300 mt-1 break-keep">
+                            클리어 시 <b>{TARGET_NAME}</b> 앱 어디서든 <b>교회 아이콘 5회 클릭</b>으로 시크릿채팅 무조건 진입 (미클리어 시 절대 불가)
+                          </p>
                         </div>
-                        <p className="text-[12px] text-rose-100 leading-relaxed break-keep">
-                          오늘의 유일한 살길(하루 1회 긴급 회수)을 사용했습니다. 이제 편지·미션·이벤트 무엇을 보내든 <b>무조건 [🔥 SM 플레이 시작(발동)]을 실행해야만</b> 낙장불입 및 회수/OFF 봉인 해제가 가능합니다.
-                        </p>
+                        <div className={`p-3 rounded-xl border ${isSmMission3Cleared ? 'bg-emerald-950/50 border-emerald-400/60' : 'bg-black/50 border-white/10'}`}>
+                          <div className="flex items-center justify-between text-[11px] font-black">
+                            <span className={isSmMission3Cleared ? 'text-emerald-300' : 'text-rose-300'}>GATE 2 · 미션 3번 클리어</span>
+                            <span className="font-mono">{isSmMission3Cleared ? '🔓 해제 가능' : `🔒 ${Math.min(3, smActiveClearedCount)}/3`}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-300 mt-1 break-keep">
+                            SM 스타트가 아닌 <b>미션 3번 클리어 완료</b> 시에만 낙장불입 · 페널티 공식 해제 버튼이 활성화됩니다.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => setAdminTab('smplay')}
-                          className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 text-white text-[12.5px] font-black cursor-pointer active:scale-95 transition-all"
+                          onClick={() => setAdminTab('smPlay')}
+                          className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 text-white text-[12px] font-black cursor-pointer active:scale-95 transition-all"
                         >
-                          ⛓️ SM 플레이 탭으로 이동해 페널티 이행하기 →
+                          ⛓️ SM 플레이 탭 이동 ({smSession?.isActive ? '진행 중' : '시작하기'})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!isSmMission3Cleared || !isNakjangLocked}
+                          onClick={handleUnlockAfterSm3}
+                          className={`py-2.5 px-4 rounded-xl border text-[12px] font-black transition-all ${
+                            isSmMission3Cleared && isNakjangLocked
+                              ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-300 text-slate-950 cursor-pointer active:scale-95 shadow-[0_0_24px_rgba(16,185,129,0.5)]'
+                              : 'bg-zinc-900 border-zinc-700 text-zinc-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {isSmMission3Cleared && isNakjangLocked
+                            ? '🔓 미션 3회 클리어 완료 — 낙장불입 해제 실행'
+                            : `🔒 미션 3번 클리어 후 해제 활성화 (${Math.min(3, smActiveClearedCount)}/3)`}
                         </button>
                       </div>
-                    )}
+                    </div>
 
                     {/* 🛟 하루 딱 1회(00:00~24:00) 유일한 살길 긴급 회수 버튼 */}
                     <div className={`p-4 sm:p-5 rounded-2xl border text-left space-y-3 ${
@@ -5068,21 +5186,28 @@ export default function SyncConsole({
                       <button
                         type="button"
                         onClick={async () => {
+                          const startNow = Date.now();
                           await updateSmSession({
                             isActive: true,
                             phase: 'dispatched',
-                            stage: smSession?.stage || 1,
-                            completedMissions: smSession?.completedMissions || [],
+                            stage: 1,
+                            completedMissions: [],
                             activeCommand: null,
                             targetUser: TARGET_NAME,
-                            startedAt: Date.now()
+                            startedAt: startNow
                           });
-                          const paidPenalty = isSmPenaltyActive;
-                          await triggerNakjangLock(paidPenalty ? 'SM 플레이 시작 (살길 페널티 이행)' : 'SM 플레이 시작', paidPenalty, { clearSmPenalty: true });
-                          appendVaultAuditLog({ type: 'sm_session_start', severity: 'info', detail: `SM 플레이 세션 개시 (대상: ${TARGET_NAME})${paidPenalty ? ' [살길 페널티 이행 완료]' : ''}` }).catch(() => {});
-                          alert(paidPenalty
-                            ? `⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 발송되었습니다!\n\n✅ [살길 페널티 이행 완료] SM 플레이 발동 조건이 충족되어 영구 페널티 잠금이 해제되었습니다.`
-                            : `⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 암호화 발송되었습니다.`);
+                          await persistNakjangState({
+                            ...nakjangState,
+                            armed: true,
+                            lastSmResetAt: startNow,
+                            smMission1UnlockedAt: 0,
+                            smMission3UnlockedAt: 0,
+                            smPenaltyRequired: true,
+                            lastAction: '⛓️ SM 플레이 시작 (1번 클리어→채팅 / 3번 클리어→해제)',
+                            updatedAt: startNow
+                          });
+                          appendVaultAuditLog({ type: 'sm_session_start', severity: 'critical', detail: `⛓️ SM 플레이 신규 개시 (대상: ${TARGET_NAME}) — 1번 미션 클리어 시 시크릿채팅 개방 · 3번 미션 클리어 시 낙장불입 해제` }).catch(() => {});
+                          alert(`⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 발송되었습니다!\n\n• 1번 미션 클리어 시: ${TARGET_NAME} 앱 어디서든 교회 아이콘 5회 탭 → 시크릿채팅 즉시 진입\n• 3번 미션 클리어 시: 낙장불입 · 페널티 공식 해제 버튼 활성화`);
                         }}
                         className="min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] shadow-[0_0_20px_rgba(244,63,94,0.45)] cursor-pointer active:scale-95 transition-all"
                       >

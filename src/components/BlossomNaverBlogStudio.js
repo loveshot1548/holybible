@@ -36,6 +36,77 @@ const POST_ARCHETYPES = [
   { id: 'cert', label: '창업반 · 자격증 커리큘럼', badge: '고단가' }
 ];
 
+const BLOG_FONTS = [
+  { id: 'pretendard', label: '모던 고딕 (Pretendard)', family: "'Pretendard','Malgun Gothic',sans-serif" },
+  { id: 'nanum_gothic', label: '나눔고딕 (네이버 기본)', family: "'Nanum Gothic','Malgun Gothic',sans-serif" },
+  { id: 'noto_serif', label: '매거진 명조 (Serif)', family: "'Noto Serif KR','Batang',Georgia,serif" },
+  { id: 'gowun_dodum', label: '감성 라운드 (고운돋움)', family: "'Gowun Dodum','Pretendard',sans-serif" },
+  { id: 'maruburi', label: '마루부리 세리프', family: "'MaruBuri','Nanum Myeongjo',serif" },
+  { id: 'hand', label: '손글씨 무드', family: "'Nanum Pen Script','Gowun Batang',cursive,serif" }
+];
+
+// 네이버 스마트에디터 ONE은 CSS transform/clip-path를 제거하므로, 모양·각도·오버레이 문구가 설정된 사진은 고해상도 PNG로 베이킹해 100% 그대로 붙여넣기 보장!
+async function bakeStyledPhotoForNaver(imObj, opts = {}) {
+  const { shape = 'rounded', angle = 0, overlayText = '', overlayPos = 'bottom', accent = '#0F766E', fontFamily = "'Pretendard',sans-serif" } = opts;
+  const needsBake = (shape && shape !== 'rect' && shape !== 'rounded') || Math.abs(Number(angle) || 0) > 0.5 || Boolean((overlayText || '').trim());
+  if (!needsBake || !imObj?.src) return imObj?.src || '';
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const W = 900;
+      const ar = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const H = Math.max(420, Math.min(1100, Math.round(W / Math.max(0.65, Math.min(1.8, ar)))));
+      const pad = Math.abs(angle) > 0 ? 54 : 12;
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+
+      const rx = pad, ry = pad, rw = W - pad * 2, rh = H - pad * 2;
+      ctx.save();
+      if (Math.abs(angle) > 0) {
+        ctx.translate(W / 2, H / 2);
+        ctx.rotate((angle * Math.PI) / 180);
+        ctx.translate(-W / 2, -H / 2);
+      }
+      ctx.beginPath();
+      if (shape === 'arch') {
+        const ra = Math.min(rw / 2, rh * 0.48);
+        ctx.moveTo(rx, ry + rh); ctx.lineTo(rx, ry + ra);
+        ctx.arc(rx + rw / 2, ry + ra, rw / 2, Math.PI, 0, false);
+        ctx.lineTo(rx + rw, ry + rh); ctx.closePath();
+      } else if (shape === 'circle') {
+        const rad = Math.min(rw, rh) / 2;
+        ctx.arc(rx + rw / 2, ry + rh / 2, rad, 0, Math.PI * 2);
+      } else {
+        ctx.roundRect(rx, ry, rw, rh, 22);
+      }
+      ctx.clip();
+      const sc = Math.max(rw / img.naturalWidth, rh / img.naturalHeight);
+      ctx.drawImage(img, rx + (rw - img.naturalWidth * sc) / 2, ry + (rh - img.naturalHeight * sc) / 2, img.naturalWidth * sc, img.naturalHeight * sc);
+
+      if ((overlayText || '').trim()) {
+        const ty = overlayPos === 'top' ? ry + 64 : overlayPos === 'center' ? ry + rh / 2 : ry + rh - 56;
+        ctx.fillStyle = 'rgba(15,15,18,0.68)';
+        ctx.font = `900 32px ${fontFamily}`;
+        const tw = Math.min(rw - 48, ctx.measureText(overlayText).width + 44);
+        ctx.beginPath(); ctx.roundRect(rx + (rw - tw) / 2, ty - 28, tw, 56, 28); ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(overlayText, rx + rw / 2, ty + 1);
+      }
+      ctx.restore();
+      void accent;
+      resolve(c.toDataURL('image/png', 0.94));
+    };
+    img.onerror = () => resolve(imObj.src);
+    img.src = imObj.src;
+  });
+}
+
 const BLOG_THEMES = [
   { id: 'atelier_teal', name: '아틀리에 딥틸', primary: '#0F766E', soft: '#F0FDFA', border: '#99F6E4', text: '#134E4A' },
   { id: 'blossom_rose', name: '블라썸 테라코타', primary: '#C47B6A', soft: '#FDF6F3', border: '#EED2C7', text: '#6D3528' },
@@ -336,20 +407,22 @@ function renderBlogThumbnail(canvas, opts) {
 // ============================================================================
 // [3] 네이버 스마트에디터 ONE 전용 리치 HTML 직렬화 (Ctrl+V 그대로 복붙!)
 // ============================================================================
-function buildNaverRichHtml(title, blocks, hashtags, theme) {
+function buildNaverRichHtml(title, blocks, hashtags, theme, typoOpts = {}) {
   const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\n/g, '<br/>');
+  const fam = typoOpts.fontFamily || "'Pretendard','Malgun Gothic',sans-serif";
+  const basePx = typoOpts.fontSizePx || 15;
   const parts = [];
 
-  parts.push(`<div style="font-family:'Pretendard','Malgun Gothic',sans-serif;color:#222;line-height:1.85;font-size:15px;max-width:740px;">`);
+  parts.push(`<div style="font-family:${fam};color:#222;line-height:1.88;font-size:${basePx}px;max-width:740px;">`);
   parts.push(`<h2 style="font-size:22px;font-weight:800;color:#111;margin:0 0 20px 0;">${esc(title)}</h2>`);
 
   blocks.forEach((b) => {
     if (b.type === 'quote') {
       parts.push(`<blockquote style="margin:20px 0;padding:16px 20px;border-left:4px solid ${theme.primary};background:${theme.soft};color:${theme.text};font-size:15px;font-weight:600;border-radius:0 10px 10px 0;">${esc(b.text)}</blockquote>`);
     } else if (b.type === 'heading') {
-      parts.push(`<h3 style="margin:30px 0 12px 0;padding-left:12px;border-left:5px solid ${theme.primary};font-size:18px;font-weight:800;color:#111;">${b.badge ? `<span style="color:${theme.primary};margin-right:6px;">${esc(b.badge)}</span>` : ''}${esc(b.text)}</h3>`);
+      parts.push(`<h3 style="margin:30px 0 12px 0;padding-left:12px;border-left:5px solid ${theme.primary};font-size:${basePx + 3}px;font-weight:800;color:#111;text-align:${b.align || 'left'};">${b.badge ? `<span style="color:${theme.primary};margin-right:6px;">${esc(b.badge)}</span>` : ''}${esc(b.text)}</h3>`);
     } else if (b.type === 'body') {
-      parts.push(`<p style="margin:12px 0;font-size:15px;color:#333;line-height:1.9;">${esc(b.text)}</p>`);
+      parts.push(`<p style="margin:12px 0;font-size:${basePx}px;color:#333;line-height:1.9;text-align:${b.align || 'left'};">${esc(b.text)}</p>`);
     } else if (b.type === 'photo') {
       const imgs = b.images || (b.src ? [{ src: b.src, alt: b.alt || '' }] : []);
       if (imgs.length > 0) {
@@ -422,6 +495,9 @@ export default function BlossomNaverBlogStudio({
 
   const [archetypeId, setArchetypeId] = useState('oneday');
   const [themeId, setThemeId] = useState(craftKey === 'glass_art' || craftKey === 'jesmonite' ? 'atelier_teal' : 'blossom_rose');
+  const [blogFontId, setBlogFontId] = useState('pretendard');
+  const [blogFontSizePx, setBlogFontSizePx] = useState(15);
+  const activeBlogFont = useMemo(() => BLOG_FONTS.find((f) => f.id === blogFontId) || BLOG_FONTS[0], [blogFontId]);
   const [viewMode, setViewMode] = useState('split'); // 'split' | 'edit' | 'preview'
   const [previewDevice, setPreviewDevice] = useState('mobile'); // 'mobile' | 'pc'
   const [rightTab, setRightTab] = useState('seo'); // 'seo' | 'thumb' | 'sns'
@@ -648,10 +724,25 @@ export default function BlossomNaverBlogStudio({
     notify(`📸 사진 ${imgs.length}장이 SEO ALT 태그와 함께 삽입되었습니다!`);
   };
 
-  // ★ 네이버 스마트에디터 ONE 리치 HTML 클립보드 복사!
+  // ★ 네이버 스마트에디터 ONE 리치 HTML 클립보드 복사 (모양·각도·오버레이 문구 PNG 자동 베이킹으로 100% 그대로 붙여넣기!)
   const handleCopySmartEditor = async () => {
-    const html = buildNaverRichHtml(title, blocks, hashtags, theme);
-    const plain = buildPlainText(title, blocks, hashtags);
+    const bakedBlocks = await Promise.all(blocks.map(async (b) => {
+      if (b.type !== 'photo' || !b.images?.length) return b;
+      const bakedImgs = await Promise.all(b.images.map(async (im) => ({
+        ...im,
+        src: await bakeStyledPhotoForNaver(im, {
+          shape: b.photoShape || 'rounded',
+          angle: b.photoAngle || 0,
+          overlayText: b.overlayText || '',
+          overlayPos: b.overlayPos || 'bottom',
+          accent: theme.primary,
+          fontFamily: activeBlogFont.family
+        })
+      })));
+      return { ...b, images: bakedImgs };
+    }));
+    const html = buildNaverRichHtml(title, bakedBlocks, hashtags, theme, { fontFamily: activeBlogFont.family, fontSizePx: blogFontSizePx });
+    const plain = buildPlainText(title, bakedBlocks, hashtags);
     try {
       if (navigator.clipboard && typeof window.ClipboardItem !== 'undefined') {
         await navigator.clipboard.write([
@@ -800,7 +891,13 @@ export default function BlossomNaverBlogStudio({
                     {seoReport.titleLen}자 (권장 22~46자)
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <select value={blogFontId} onChange={(e) => setBlogFontId(e.target.value)} className={`h-7 px-2 rounded-lg border text-[10.5px] font-bold outline-none ${ui.sub}`}>
+                    {BLOG_FONTS.map((bf) => <option key={bf.id} value={bf.id}>{bf.label}</option>)}
+                  </select>
+                  <select value={blogFontSizePx} onChange={(e) => setBlogFontSizePx(Number(e.target.value))} className={`h-7 px-1.5 rounded-lg border font-mono text-[10.5px] font-bold outline-none ${ui.sub}`}>
+                    {[13, 14, 15, 16, 18].map((sz) => <option key={sz} value={sz}>{sz}px</option>)}
+                  </select>
                   {BLOG_THEMES.map((tm) => (
                     <button
                       key={tm.id}
@@ -883,6 +980,17 @@ export default function BlossomNaverBlogStudio({
                       {String(idx + 1).padStart(2, '0')} · {b.type}
                     </span>
                     <div className="flex items-center gap-0.5">
+                      {['heading', 'body', 'quote'].includes(b.type) && (
+                        <div className="flex items-center gap-0.5 mr-1">
+                          {[
+                            { a: 'left', l: '좌' },
+                            { a: 'center', l: '중' },
+                            { a: 'right', l: '우' }
+                          ].map((al) => (
+                            <button key={al.a} type="button" onClick={() => updateBlock(b.id, { align: al.a })} className={`h-5 px-1.5 rounded text-[9.5px] font-bold cursor-pointer ${(b.align || 'left') === al.a ? 'bg-slate-900 text-white' : ui.sub}`}>{al.l}</button>
+                          ))}
+                        </div>
+                      )}
                       <button type="button" onClick={() => moveBlock(idx, -1)} disabled={idx === 0} className="p-1 rounded hover:bg-black/10 disabled:opacity-30 cursor-pointer"><ArrowUp className="w-3.5 h-3.5" /></button>
                       <button type="button" onClick={() => moveBlock(idx, 1)} disabled={idx === blocks.length - 1} className="p-1 rounded hover:bg-black/10 disabled:opacity-30 cursor-pointer"><ArrowDown className="w-3.5 h-3.5" /></button>
                       <button type="button" onClick={() => setBlocks((p) => p.filter((x) => x.id !== b.id))} className="p-1 rounded hover:bg-rose-500/15 text-rose-500 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
@@ -913,6 +1021,25 @@ export default function BlossomNaverBlogStudio({
                             <button type="button" onClick={() => updateBlock(b.id, { images: b.images.filter((_, k) => k !== ii) })} className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/65 text-white flex items-center justify-center cursor-pointer"><X className="w-3 h-3" /></button>
                           </div>
                         ))}
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px]">
+                        <select value={b.photoShape || 'rounded'} onChange={(e) => updateBlock(b.id, { photoShape: e.target.value })} className={`h-7 px-1.5 rounded-lg border font-bold ${ui.sub}`}>
+                          <option value="rounded">라운드</option>
+                          <option value="rect">직각 사각</option>
+                          <option value="arch">아치형</option>
+                          <option value="circle">원형</option>
+                        </select>
+                        <label className={`h-7 px-2 rounded-lg border flex items-center gap-1 font-mono ${ui.sub}`}>
+                          <span>각도</span>
+                          <input type="range" min={-15} max={15} value={b.photoAngle || 0} onChange={(e) => updateBlock(b.id, { photoAngle: Number(e.target.value) })} className="w-12 accent-[#03C75A]" />
+                          <span>{b.photoAngle || 0}°</span>
+                        </label>
+                        <input type="text" value={b.overlayText || ''} onChange={(e) => updateBlock(b.id, { overlayText: e.target.value })} placeholder="사진 위 문구" className={`h-7 px-2 rounded-lg border outline-none ${ui.sub}`} />
+                        <select value={b.overlayPos || 'bottom'} onChange={(e) => updateBlock(b.id, { overlayPos: e.target.value })} className={`h-7 px-1.5 rounded-lg border font-bold ${ui.sub}`}>
+                          <option value="top">문구: 상단</option>
+                          <option value="center">문구: 중앙</option>
+                          <option value="bottom">문구: 하단</option>
+                        </select>
                       </div>
                       <input type="text" value={b.caption || ''} onChange={(e) => updateBlock(b.id, { caption: e.target.value })} placeholder="사진 아래 SEO 캡션 · ALT 설명" className={`w-full h-8 px-2.5 rounded-xl border text-[11.5px] outline-none ${ui.sub}`} />
                     </div>
@@ -1009,6 +1136,7 @@ export default function BlossomNaverBlogStudio({
 
             <div className="flex-1 overflow-y-auto p-4 flex justify-center">
               <article
+                style={{ fontFamily: activeBlogFont.family, fontSize: `${blogFontSizePx}px` }}
                 className={`bg-white text-[#222] shadow-xl border border-black/10 transition-all h-fit ${
                   previewDevice === 'mobile' ? 'w-full max-w-[392px] rounded-[28px] p-5' : 'w-full max-w-[740px] rounded-2xl p-8'
                 }`}
@@ -1046,7 +1174,7 @@ export default function BlossomNaverBlogStudio({
                       );
                     }
                     if (b.type === 'body') {
-                      return <p key={b.id} className="whitespace-pre-line break-keep text-[#333]">{b.text}</p>;
+                      return <p key={b.id} style={{ textAlign: b.align || 'left' }} className="whitespace-pre-line break-keep text-[#333]">{b.text}</p>;
                     }
                     if (b.type === 'photo') {
                       const imgs = b.images || [];
@@ -1055,7 +1183,25 @@ export default function BlossomNaverBlogStudio({
                         <figure key={b.id} className="space-y-1.5">
                           <div className={`grid gap-1.5 ${imgs.length >= 3 ? 'grid-cols-3' : imgs.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                             {imgs.map((im, ii) => (
-                              <img key={ii} src={im.src} alt={im.alt} className="w-full rounded-xl object-cover border border-black/5" />
+                              <div
+                                key={ii}
+                                style={{
+                                  transform: b.photoAngle ? `rotate(${b.photoAngle}deg)` : undefined,
+                                  borderRadius: b.photoShape === 'circle' ? '9999px' : b.photoShape === 'arch' ? '9999px 9999px 12px 12px' : b.photoShape === 'rect' ? '0px' : '12px'
+                                }}
+                                className={`relative overflow-hidden border border-black/5 ${b.photoShape === 'circle' ? 'aspect-square' : ''}`}
+                              >
+                                <img src={im.src} alt={im.alt} className="w-full h-full object-cover block" />
+                                {(b.overlayText || '').trim() && (
+                                  <span
+                                    className={`absolute left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 text-white text-[11px] font-black whitespace-nowrap ${
+                                      b.overlayPos === 'top' ? 'top-2.5' : b.overlayPos === 'center' ? 'top-1/2 -translate-y-1/2' : 'bottom-2.5'
+                                    }`}
+                                  >
+                                    {b.overlayText}
+                                  </span>
+                                )}
+                              </div>
                             ))}
                           </div>
                           {b.caption && <figcaption className="text-center text-[11.5px] text-stone-500">▲ {b.caption}</figcaption>}

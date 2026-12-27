@@ -14,6 +14,7 @@ import {
   Film,
   Hand,
   Layers,
+  Lock,
   Magnet,
   Maximize2,
   Move,
@@ -28,11 +29,13 @@ import {
   Repeat,
   RotateCcw,
   RotateCw,
+  Ruler,
   SkipBack,
   SkipForward,
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Unlock,
   Upload,
   Video,
   Waypoints,
@@ -1231,6 +1234,8 @@ export default function BlossomGlassLeadOrderKit({
   const [lineField, setLineField] = useState(null);
   const [effBoardW, setEffBoardW] = useState(boardW || 160);
   const [effBoardH, setEffBoardH] = useState(boardH || 160);
+  const [dimLocked, setDimLocked] = useState(true); // ★ 원본 도안 치수 잠금 (업로드 시 임의 변경 방지!)
+  const [calibratePts, setCalibratePts] = useState([]); // 2점 실측 자 보정 포인트
 
   // ★ 캔버스 줌/팬 (능동형 100% 풀블리드)
   const [viewZoom, setViewZoom] = useState(1.0);
@@ -1415,8 +1420,12 @@ export default function BlossomGlassLeadOrderKit({
       if (preserveName) setUploadedName(preserveName);
       setLineField(field);
       const ar = wPx / Math.max(1, hPx);
-      setEffBoardW(ar >= 1 ? 160 : Math.round(160 * ar));
-      setEffBoardH(ar >= 1 ? Math.round(160 / ar) : 160);
+      if (!dimLocked) {
+        // 치수 잠금 해제 시에만 기존 가로폭을 기준으로 원본 종횡비에 맞춰 세로 계산
+        const refW = Math.max(30, Number(effBoardW) || 160);
+        setEffBoardW(Number(refW.toFixed(1)));
+        setEffBoardH(Number(Math.max(30, refW / Math.max(0.1, ar)).toFixed(1)));
+      }
       setViewZoom(1.0);
       setViewPan({ x: 0, y: 0 });
     };
@@ -1431,7 +1440,7 @@ export default function BlossomGlassLeadOrderKit({
       }
     }
     finish(imgObj, imgObj.naturalWidth || imgObj.width, imgObj.naturalHeight || imgObj.height);
-  }, []);
+  }, [dimLocked, effBoardW]);
 
   const handleUploadBlueprint = async (file) => {
     if (!file) return;
@@ -1841,6 +1850,25 @@ export default function BlossomGlassLeadOrderKit({
         }
       }
 
+      // 2점 실측 자 보정 가이드 라인 표시
+      if (!isPreview && calibratePts.length === 1) {
+        const c0 = calibratePts[0];
+        ctx.save();
+        ctx.fillStyle = '#E11D48';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(ox + c0.x * sc, oy + c0.y * sc, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (snapCursor?.pt) {
+          const c1 = snapCursor.pt;
+          ctx.strokeStyle = '#E11D48';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath(); ctx.moveTo(ox + c0.x * sc, oy + c0.y * sc); ctx.lineTo(ox + c1.x * sc, oy + c1.y * sc); ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
       // 실시간 자석 스냅 타깃 표시 (끝점 시안 이중링 / T-접합 앰버 십자 / 중심선 에메랄드 링)
       if (!isPreview && snapCursor && (drawTool === 'trace' || drawTool === 'node')) {
         const sx = ox + snapCursor.pt.x * sc;
@@ -1901,7 +1929,7 @@ export default function BlossomGlassLeadOrderKit({
     viewport, canvasMode, previewBg, previewStyle, activeLeadFinish, previewUnderlayPct,
     showSimArrows, showSimBadges, showJointMarkers, effBoardW, effBoardH, isDark,
     origLineOpacity, uploadedImg, polylines, seqLines, visibleSeqLines, livePts, activeColor,
-    selectedSeqId, hoveredSeqId, strokePx, drawTool, snapCursor, junctions, showPreviewJoints, simTimeline, simTimeSec
+    selectedSeqId, hoveredSeqId, strokePx, drawTool, snapCursor, calibratePts, junctions, showPreviewJoints, simTimeline, simTimeSec
   ]);
 
   useEffect(() => {
@@ -1921,6 +1949,29 @@ export default function BlossomGlassLeadOrderKit({
       return;
     }
     const raw = clientToMm(e);
+
+    if (drawTool === 'calibrate') {
+      const snap = snapPt(raw, { midStroke: false });
+      const pt = snap.pt;
+      if (calibratePts.length === 0) {
+        setCalibratePts([pt]);
+        notify('📏 기준 길이의 끝점(두 번째 점)을 클릭하세요.');
+      } else {
+        const p0 = calibratePts[0];
+        const curDist = Math.hypot(pt.x - p0.x, pt.y - p0.y);
+        setCalibratePts([]);
+        setDrawTool('trace');
+        if (curDist < 2) return notify('두 점이 너무 가깝습니다. 다시 측정해 주세요.');
+        const ans = window.prompt(`선택한 두 점 사이의 실제 치수(mm)를 입력하세요 (현재 ${curDist.toFixed(1)}mm):`, String(Math.round(curDist)));
+        const realMm = Number(ans);
+        if (!Number.isFinite(realMm) || realMm < 5 || realMm > 600) return;
+        const ratio = realMm / curDist;
+        rescaleBoardExact(effBoardW * ratio, effBoardH * ratio);
+        setDimLocked(true);
+        notify(`📏 2점 실측 보정 완료! 도안 실측: ${(effBoardW * ratio).toFixed(1)} × ${(effBoardH * ratio).toFixed(1)}mm`);
+      }
+      return;
+    }
 
     if (drawTool === 'move_badge') {
       const hit = seqLines.find((sl) => sl.labelPos && Math.hypot(sl.labelPos.x - raw.x, sl.labelPos.y - raw.y) < Math.max(8, 16 / Math.max(0.4, viewport.sc)));
@@ -2030,7 +2081,10 @@ export default function BlossomGlassLeadOrderKit({
     const target = snapRes.pt;
     if (Math.hypot(target.x - last.x, target.y - last.y) < 0.9) return;
 
-    if (magnetEnabled && lineField && snapRes.type === 'ridge') {
+    if (e.shiftKey && livePts.length >= 1) {
+      // Shift 직선 잠금: 시작점에서 현재 점까지 완벽한 직선!
+      setLivePts((prev) => (prev ? [prev[0], target] : null));
+    } else if (magnetEnabled && lineField && snapRes.type === 'ridge') {
       const bridge = traceRidgeSegment(last, target, lineField, effBoardW, effBoardH, prevDir);
       setLivePts((prev) => (prev ? [...prev, ...bridge] : null));
     } else {
@@ -2143,6 +2197,41 @@ export default function BlossomGlassLeadOrderKit({
     if (res.weldedCount === 0) return notify('모든 연결선이 이미 깔끔하게 접합되어 있습니다.');
     commitLines(res.lines);
     notify(`✨ 총 ${res.weldedCount}개 접합부·교차점을 완벽하게 하나로 맞물렸습니다.`);
+  };
+
+  // ★ 원본 치수 정밀 변경 시 그려진 모든 납선 좌표 정비례 동기화 (어긋남 0.00mm!)
+  const rescaleBoardExact = useCallback((nextW, nextH) => {
+    const nw = Number(Math.max(20, Math.min(600, Number(nextW) || effBoardW)).toFixed(1));
+    const nh = Number(Math.max(20, Math.min(600, Number(nextH) || effBoardH)).toFixed(1));
+    const sx = nw / Math.max(1, effBoardW);
+    const sy = nh / Math.max(1, effBoardH);
+    setEffBoardW(nw);
+    setEffBoardH(nh);
+    if (seqLines.length > 0 && (Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4)) {
+      commitLines(seqLines.map((sl) => ({
+        ...sl,
+        points: (sl.points || []).map((p) => ({ x: p.x * sx, y: p.y * sy })),
+        labelPos: sl.labelPos ? { x: sl.labelPos.x * sx, y: sl.labelPos.y * sy } : null
+      })));
+    }
+  }, [effBoardW, effBoardH, seqLines, commitLines]);
+
+  // ★ 원클릭 전체 매끈 보정 (끝점/교차점은 0.00mm 고정한 채 미세 손떨림 삐뚤빼뚤만 실크처럼 정제!)
+  const handlePolishAllLines = () => {
+    if (!seqLines.length) return notify('보정할 납선이 없습니다.');
+    const polished = seqLines.map((sl) => {
+      if (sl.hidden || (sl.points || []).length < 3) return sl;
+      const s0 = sl.points[0];
+      const sEnd = sl.points[sl.points.length - 1];
+      let pts = chaikinPinned(rdpPoints(sl.points, 0.72), 2, 114);
+      pts = resamplePolylineUniform(pts, 1.3);
+      pts[0] = { x: s0.x, y: s0.y };
+      pts[pts.length - 1] = { x: sEnd.x, y: sEnd.y };
+      return { ...sl, points: pts };
+    });
+    const welded = weldAllSegments(polished, 2.6);
+    commitLines(welded.lines);
+    notify(`✨ 전체 ${seqLines.length}줄 납선을 끝점 고정 + 매끈 곡선으로 정밀 보정했습니다!`);
   };
 
   // 선택 선을 맞닿은 인접 선과 하나로 매끄럽게 병합!
@@ -2564,10 +2653,26 @@ export default function BlossomGlassLeadOrderKit({
                 {pw}
               </button>
             ))}
-            <input type="number" min={30} max={400} value={effBoardW} onChange={(e) => setEffBoardW(Math.max(30, Number(e.target.value) || 150))} className={`w-12 h-7 px-1 rounded-lg border text-center ${ui.sub}`} />
+            <input type="number" min={20} max={600} step={0.5} value={effBoardW} onChange={(e) => rescaleBoardExact(Number(e.target.value), effBoardH)} className={`w-14 h-7 px-1 rounded-lg border text-center font-bold ${ui.sub}`} title="원본 도안 실제 가로(mm)" />
             <span>×</span>
-            <input type="number" min={30} max={400} value={effBoardH} onChange={(e) => setEffBoardH(Math.max(30, Number(e.target.value) || 150))} className={`w-12 h-7 px-1 rounded-lg border text-center ${ui.sub}`} />
+            <input type="number" min={20} max={600} step={0.5} value={effBoardH} onChange={(e) => rescaleBoardExact(effBoardW, Number(e.target.value))} className={`w-14 h-7 px-1 rounded-lg border text-center font-bold ${ui.sub}`} title="원본 도안 실제 세로(mm)" />
             <span className={ui.muted}>mm</span>
+            <button
+              type="button"
+              onClick={() => setDimLocked((v) => !v)}
+              title={dimLocked ? '치수 잠금 ON: 도안을 다시 올려도 입력한 실측 치수가 임의로 바뀌지 않습니다' : '치수 잠금 OFF'}
+              className={`h-7 px-1.5 rounded-lg border inline-flex items-center gap-0.5 font-sans font-bold cursor-pointer ${dimLocked ? ui.act : ui.btn}`}
+            >
+              {dimLocked ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setDrawTool((t) => (t === 'calibrate' ? 'trace' : 'calibrate')); setCalibratePts([]); notify('📏 도안 위의 기준이 되는 두 점을 차례로 클릭해 실측(mm)을 보정하세요.'); }}
+              title="2점 실측 자 보정: 도안의 특정 구간을 클릭해 0.1mm 단위로 실제 치수 맞춤"
+              className={`h-7 px-2 rounded-lg border inline-flex items-center gap-1 font-sans font-bold cursor-pointer ${drawTool === 'calibrate' ? 'bg-rose-600 text-white border-rose-500' : ui.btn}`}
+            >
+              <Ruler className="w-3 h-3" /> 실측보정
+            </button>
           </div>
         </div>
 
@@ -2835,6 +2940,15 @@ export default function BlossomGlassLeadOrderKit({
                     title="근접 끝점과 T-접합을 0.00mm로 정밀 용접해 어긋남을 제거합니다"
                   >
                     <Combine className="w-3.5 h-3.5" /> 접합{junctions.nearGaps.length > 0 ? `(${junctions.nearGaps.length})` : ''}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePolishAllLines}
+                    disabled={!seqLines.length}
+                    className={`h-7 px-2 rounded-lg border font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 ${ui.btn}`}
+                    title="끝점과 교차점을 0.00mm로 고정한 채 전체 납선의 손떨림만 매끄럽게 정제합니다"
+                  >
+                    <Sparkles className="w-3 h-3 text-[#0F766E]" /> <span className="hidden xl:inline">매끈보정</span>
                   </button>
                 </div>
               </>

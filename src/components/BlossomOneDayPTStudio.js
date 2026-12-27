@@ -25,7 +25,7 @@ import {
   Upload,
   Video
 } from 'lucide-react';
-import { BlossomBlueprintCanvas } from './BlossomCraftEngine';
+import { BlossomBlueprintCanvas, buildIllustratorSvgString } from './BlossomCraftEngine';
 
 const PROMO_BRIDGE_KEY = 'blossom_promo_bridge_v1';
 
@@ -391,38 +391,154 @@ export default function BlossomOneDayPTStudio({
     onOpenSocial?.();
   };
 
-  // ★ 전체 PT 슬라이드 덱 -> A4 가로 PDF 제안서/수업자료 원클릭 출력!
-  const handlePrintPTDeckPdf = () => {
-    const curHtml = deckMeta.curriculum.map((c) => `<div class="cur-card"><b>${c.t}</b><p>${c.d}</p></div>`).join('');
-    const stepSlidesHtml = steps.map((st, idx) => `
-      <div class="slide">
-        <div class="hd"><span>BLOSSOM ATELIER · ONE-DAY CLASS PT</span><span>STEP ${String(idx + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}</span></div>
-        <div class="step-grid">
-          <div class="step-visual">${stepRealPhotos[st.id] ? `<img src="${stepRealPhotos[st.id]}" />` : `<div class="placeholder">도안 STEP ${String(idx + 1).padStart(2, '0')}<br/>${boardW}×${boardH}mm</div>`}</div>
-          <div class="step-info">
-            <div class="pill">STEP ${String(idx + 1).padStart(2, '0')} · ${st.duration || '15분'}</div>
-            <h2>${st.title || `단계 ${idx + 1}`}</h2>
-            ${st.materials ? `<div class="mat">준비 소재: ${st.materials}</div>` : ''}
-            <div class="desc">${(st.description || ptPack.defaultStepGuide.description).replace(/\n/g, '<br/>')}</div>
-            ${st.connectionNote ? `<div class="tip">${st.connectionNote.replace(/\n/g, '<br/>')}</div>` : ''}
-          </div>
-        </div>
-        <div class="ft"><span>${deckMeta.location}</span><span>${deckMeta.handle}</span></div>
-      </div>`).join('');
+  // ★ 실제 벡터 조립도 SVG를 PNG DataURL로 변환 (조립도 + 상세 해설 출력물 100% 선명!)
+  const renderStepSvgToDataUrl = (stepIndex) => {
+    try {
+      if (!activeProject) return '';
+      const svgStr = buildIllustratorSvgString(activeProject, stepIndex, showPartNumbers, { visibleLineRoles });
+      return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+    } catch (_) {
+      return '';
+    }
+  };
 
-    const win = window.open('', '_blank', 'width=1100,height=780');
+  // ★ 3종 정밀 출력물 엔진: 'workbook' (A4 세로 수강생 조립해설 워크북) | 'pt_land' (A4 가로 출강 PT 제안서) | 'scale_1to1' (1:1 실측 도안+해설)
+  const handlePrintPTDeckPdf = (printKind = 'workbook') => {
+    const curHtml = deckMeta.curriculum.map((c) => `<div class="cur-card"><b>${c.t}</b><p>${c.d}</p></div>`).join('');
+
+    const stepBlocksHtml = steps.map((st, idx) => {
+      const visualSrc = stepRealPhotos[st.id] || renderStepSvgToDataUrl(idx);
+      const descLines = (st.description || ptPack.defaultStepGuide.description).split('\n').filter(Boolean);
+      const checkHtml = descLines.map((ln, li) => `<div class="chk-row"><span class="box">□</span><span><b>${li + 1}.</b> ${ln.replace(/^\d+\.\s*/, '')}</span></div>`).join('');
+      const noteHtml = (st.connectionNote || `💡 강사 꿀팁: ${ptPack.defaultStepGuide.tip}\n⚠️ 자주 하는 실수 & 복구법: ${ptPack.defaultStepGuide.caution}`).replace(/\n/g, '<br/>');
+
+      if (printKind === 'workbook') {
+        return `
+          <div class="wb-card">
+            <div class="wb-hd">
+              <span class="pill">STEP ${String(idx + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}</span>
+              <h3>${st.title || `단계 ${idx + 1}`}</h3>
+              <span class="dur">${st.duration || '15분'}</span>
+            </div>
+            <div class="wb-visual">${visualSrc ? `<img src="${visualSrc}" />` : `<div class="placeholder">도안 STEP ${idx + 1}</div>`}</div>
+            <div class="wb-meta"><b>준비 소재 · 결합 포인트:</b> ${st.materials || ptPack.defaultStepGuide.materials}</div>
+            <div class="wb-desc">${checkHtml}</div>
+            <div class="tip">${noteHtml}</div>
+          </div>`;
+      }
+
+      return `
+        <div class="slide">
+          <div class="hd"><span>BLOSSOM ATELIER · ONE-DAY CLASS PT</span><span>STEP ${String(idx + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}</span></div>
+          <div class="step-grid">
+            <div class="step-visual">${visualSrc ? `<img src="${visualSrc}" />` : `<div class="placeholder">도안 STEP ${idx + 1}<br/>${boardW}×${boardH}mm</div>`}</div>
+            <div class="step-info">
+              <div class="pill">STEP ${String(idx + 1).padStart(2, '0')} · ${st.duration || '15분'}</div>
+              <h2>${st.title || `단계 ${idx + 1}`}</h2>
+              <div class="mat">준비 소재: ${st.materials || ptPack.defaultStepGuide.materials}</div>
+              <div class="desc">${checkHtml}</div>
+              <div class="tip">${noteHtml}</div>
+            </div>
+          </div>
+          <div class="ft"><span>${deckMeta.location}</span><span>${deckMeta.handle}</span></div>
+        </div>`;
+    }).join('');
+
+    const isWorkbook = printKind === 'workbook';
+    const is1to1 = printKind === 'scale_1to1';
+    const fullSvgUrl = renderStepSvgToDataUrl(Math.max(0, steps.length - 1));
+
+    const win = window.open('', '_blank', 'width=1100,height=860');
     if (!win) return notify('팝업 차단을 해제해 주세요.');
+
+    if (is1to1) {
+      win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${deckMeta.title} — 1:1 실측 도안 & 조립해설</title>
+        <style>
+          @page { size: A4 portrait; margin: 0; }
+          body { margin:0; font-family:'Pretendard','Malgun Gothic',sans-serif; background:#e7e5e4; color:#1c1917; }
+          .bar { padding:10px 16px; background:#0f172a; color:#fff; display:flex; justify-content:space-between; align-items:center; }
+          .bar button { padding:8px 16px; border:0; border-radius:8px; background:#0f766e; color:#fff; font-weight:900; cursor:pointer; }
+          .sheet { width:210mm; min-height:297mm; margin:10px auto; padding:12mm; background:#fff; box-sizing:border-box; page-break-after:always; }
+          .hd { display:flex; justify-content:space-between; border-bottom:2px solid ${theme.accent}; padding-bottom:5px; margin-bottom:8mm; font-size:11.5px; }
+          .exact-wrap { display:flex; align-items:center; justify-content:center; padding:8mm; border:1px dashed #cbd5e1; border-radius:10px; }
+          .exact-box { width:${boardW}mm; height:${boardH}mm; display:flex; align-items:center; justify-content:center; }
+          .exact-box img { width:100%; height:100%; object-fit:contain; }
+          .wb-card { border:1px solid #e2e8f0; border-radius:10px; padding:10px; margin-bottom:5mm; break-inside:avoid; }
+          .wb-hd { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+          .wb-hd h3 { margin:0; font-size:13px; }
+          .pill { background:${theme.accent}; color:#fff; padding:2px 8px; border-radius:99px; font-size:9.5px; font-weight:900; }
+          .dur { margin-left:auto; font-size:10px; color:#64748b; }
+          .wb-meta { font-size:10.5px; color:#57534e; margin-bottom:5px; }
+          .chk-row { display:flex; gap:6px; font-size:11px; line-height:1.55; margin:2px 0; }
+          .tip { margin-top:6px; padding:7px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:10.5px; color:#92400e; }
+          @media print { body{background:#fff;} .bar{display:none;} .sheet{margin:0;} }
+        </style></head><body>
+        <div class="bar"><span>배율 100% (실제 크기)로 인쇄하세요 — ${boardW}×${boardH}mm 실측 도안 + 조립해설</span><button onclick="window.print()">1:1 실측 PDF 저장 / 인쇄</button></div>
+        <div class="sheet">
+          <div class="hd"><b>${deckMeta.title} — 1P 1:1 실측 도안 (${boardW}×${boardH}mm)</b><span>${deckMeta.handle}</span></div>
+          <div class="exact-wrap"><div class="exact-box"><img src="${fullSvgUrl}" /></div></div>
+          <div style="margin-top:8mm;font-size:11px;color:#57534e;text-align:center;">※ 위 도안은 인쇄 배율 100% 기준 정확히 <b>${boardW}mm × ${boardH}mm</b> 실측입니다.</div>
+        </div>
+        <div class="sheet">
+          <div class="hd"><b>${deckMeta.title} — 2P 단계별 조립 해설 &amp; 체크리스트</b><span>${deckMeta.location}</span></div>
+          ${steps.map((st, idx) => {
+            const descLines = (st.description || ptPack.defaultStepGuide.description).split('\n').filter(Boolean);
+            return `<div class="wb-card"><div class="wb-hd"><span class="pill">STEP ${String(idx + 1).padStart(2, '0')}</span><h3>${st.title}</h3><span class="dur">${st.duration || '15분'}</span></div><div class="wb-meta"><b>소재:</b> ${st.materials || ptPack.defaultStepGuide.materials}</div>${descLines.map((ln, li) => `<div class="chk-row"><span>□</span><span><b>${li + 1}.</b> ${ln.replace(/^\d+\.\s*/, '')}</span></div>`).join('')}<div class="tip">${(st.connectionNote || `💡 ${ptPack.defaultStepGuide.tip}`).replace(/\n/g, '<br/>')}</div></div>`;
+          }).join('')}
+        </div></body></html>`);
+      win.document.close();
+      return;
+    }
+
+    if (isWorkbook) {
+      win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${deckMeta.title} — 수강생 조립해설 워크북</title>
+        <style>
+          @page { size: A4 portrait; margin: 10mm; }
+          body { margin:0; font-family:'Pretendard','Malgun Gothic',sans-serif; background:#e7e5e4; color:#1c1917; }
+          .bar { padding:10px 16px; background:#0f172a; color:#fff; display:flex; justify-content:space-between; align-items:center; }
+          .bar button { padding:8px 16px; border:0; border-radius:8px; background:#c47b6a; color:#fff; font-weight:900; cursor:pointer; }
+          .sheet { width:210mm; min-height:297mm; margin:10px auto; padding:11mm; background:#fff; box-sizing:border-box; }
+          .hd { display:flex; justify-content:space-between; align-items:flex-end; border-bottom:2px solid ${theme.accent}; padding-bottom:6px; margin-bottom:6mm; }
+          .wb-card { border:1px solid #e2e8f0; border-radius:12px; padding:10px 12px; margin-bottom:6mm; break-inside:avoid; background:#fafaf9; }
+          .wb-hd { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+          .wb-hd h3 { margin:0; font-size:14px; font-weight:900; }
+          .pill { background:${theme.accent}; color:#fff; padding:2px 9px; border-radius:99px; font-size:10px; font-weight:900; font-family:monospace; }
+          .dur { margin-left:auto; font-size:10.5px; color:#64748b; font-weight:700; }
+          .wb-visual { height:56mm; background:#fff; border:1px solid #e2e8f0; border-radius:10px; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:6px; }
+          .wb-visual img { max-width:96%; max-height:94%; object-fit:contain; }
+          .wb-meta { font-size:10.5px; color:#57534e; margin-bottom:6px; }
+          .wb-desc { background:#fff; border:1px solid #ece7df; border-radius:8px; padding:7px 10px; }
+          .chk-row { display:flex; gap:6px; font-size:11.5px; line-height:1.6; margin:2px 0; }
+          .box { font-weight:900; color:${theme.accent}; }
+          .tip { margin-top:6px; padding:7px 10px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:10.5px; color:#92400e; line-height:1.5; }
+          @media print { body{background:#fff;} .bar{display:none;} .sheet{margin:0;} }
+        </style></head><body>
+        <div class="bar"><span>수강생용 A4 조립도 &amp; 상세 해설 워크북 (${deckMeta.title})</span><button onclick="window.print()">워크북 PDF 저장 / 인쇄</button></div>
+        <div class="sheet">
+          <div class="hd">
+            <div><div style="font-size:9.5px;color:${theme.accent};font-weight:900;letter-spacing:1px;">BLOSSOM ATELIER · STUDENT WORKBOOK</div><div style="font-size:18px;font-weight:900;">${deckMeta.title}</div></div>
+            <div style="font-size:10.5px;color:#57534e;">${deckMeta.duration} · ${deckMeta.handle}</div>
+          </div>
+          ${stepBlocksHtml}
+          <div style="margin-top:6mm;padding:10px 14px;border-radius:10px;border:1px dashed #cbd5e1;font-size:10.5px;color:#475569;">
+            <b>✨ 완성품 보관법 &amp; 리뷰 이벤트:</b> ${deckMeta.careTips.join(' / ')} · <b>${deckMeta.reviewBenefit}</b>
+          </div>
+        </div></body></html>`);
+      win.document.close();
+      return;
+    }
+
     win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${deckMeta.title} — 원데이 PT 자료</title>
       <style>
         @page { size: A4 landscape; margin: 0; }
         body { margin:0; font-family:'Pretendard','Malgun Gothic',sans-serif; background:#e7e5e4; color:#1c1917; }
         .bar { padding:10px 18px; background:#0f172a; color:#fff; display:flex; justify-content:space-between; align-items:center; }
         .bar button { padding:8px 18px; border:0; border-radius:8px; background:#c47b6a; color:#fff; font-weight:900; cursor:pointer; }
-        .slide { width:297mm; height:210mm; margin:10px auto; padding:14mm 18mm; background:#faf7f2; box-sizing:border-box; page-break-after:always; display:flex; flex-direction:column; justify-content:space-between; position:relative; }
+        .slide { width:297mm; height:210mm; margin:10px auto; padding:14mm 18mm; background:#faf7f2; box-sizing:border-box; page-break-after:always; display:flex; flex-direction:column; justify-content:space-between; }
         .hd { display:flex; justify-content:space-between; font-size:11px; font-weight:800; color:${theme.accent}; border-bottom:1.5px solid #d6d3cd; padding-bottom:6px; letter-spacing:0.8px; }
         .ft { display:flex; justify-content:space-between; font-size:10.5px; color:#78716c; border-top:1px solid #e7e5e4; padding-top:6px; }
         .cover-body { flex:1; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:12px; }
-        .cover-body h1 { font-size:38px; font-weight:900; margin:0; color:#1c1917; }
+        .cover-body h1 { font-size:38px; font-weight:900; margin:0; }
         .cover-body p { font-size:16px; color:#57534e; margin:0; }
         .meta-row { display:flex; gap:12px; margin-top:14px; }
         .meta-pill { padding:8px 16px; border-radius:99px; background:#fff; border:1px solid #d6d3cd; font-size:12px; font-weight:800; }
@@ -432,52 +548,42 @@ export default function BlossomOneDayPTStudio({
         .cur-card p { font-size:13px; color:#44403c; margin:0; line-height:1.6; }
         .step-grid { flex:1; display:grid; grid-template-columns:1.05fr 1fr; gap:12mm; align-items:center; margin:6mm 0; }
         .step-visual { height:138mm; background:#fff; border-radius:16px; border:1px solid #e7e5e4; display:flex; align-items:center; justify-content:center; overflow:hidden; }
-        .step-visual img { max-width:100%; max-height:100%; object-fit:contain; }
-        .placeholder { font-size:18px; font-weight:900; color:#a8a29e; text-align:center; }
+        .step-visual img { max-width:96%; max-height:96%; object-fit:contain; }
         .pill { display:inline-block; padding:4px 12px; border-radius:99px; background:${theme.accent}; color:#fff; font-size:11px; font-weight:900; margin-bottom:8px; }
         .step-info h2 { font-size:24px; font-weight:900; margin:0 0 8px 0; }
         .mat { font-size:12px; color:#78716c; font-weight:700; margin-bottom:10px; }
-        .desc { font-size:14px; line-height:1.85; color:#292524; }
+        .chk-row { display:flex; gap:6px; font-size:13.5px; line-height:1.7; margin:4px 0; }
+        .box { font-weight:900; color:${theme.accent}; }
         .tip { margin-top:12px; padding:10px 14px; background:#fffbeb; border:1px solid #fde68a; border-radius:10px; font-size:12px; color:#92400e; line-height:1.6; }
         @media print { body{background:#fff;} .bar{display:none;} .slide{margin:0;} }
       </style></head><body>
-      <div class="bar"><span>원데이 클래스 · 출강 홍보 PT 자료 (A4 가로 슬라이드 PDF 저장)</span><button onclick="window.print()">PT 슬라이드 PDF 저장 / 인쇄</button></div>
+      <div class="bar"><span>원데이 클래스 · 출강 홍보 PT 제안서 (A4 가로 PDF 저장)</span><button onclick="window.print()">PT 슬라이드 PDF 저장 / 인쇄</button></div>
       <div class="slide">
         <div class="hd"><span>BLOSSOM TOPPER · CRAFT ATELIER</span><span>ONE-DAY CLASS &amp; LECTURE DECK</span></div>
         <div class="cover-body">
           <div class="pill">${catMeta?.label || '공방 클래스'} · ${deckMeta.level}</div>
           <h1>${deckMeta.title}</h1>
           <p>${deckMeta.subtitle}</p>
-          <div class="meta-row">
-            <div class="meta-pill">⏱ ${deckMeta.duration}</div>
-            <div class="meta-pill">👥 ${deckMeta.capacity}</div>
-            <div class="meta-pill">💳 ${deckMeta.tuition}</div>
-          </div>
+          <div class="meta-row"><div class="meta-pill">⏱ ${deckMeta.duration}</div><div class="meta-pill">👥 ${deckMeta.capacity}</div><div class="meta-pill">💳 ${deckMeta.tuition}</div></div>
         </div>
         <div class="ft"><span>${deckMeta.location}</span><span>${deckMeta.handle}</span></div>
       </div>
       <div class="slide">
         <div class="hd"><span>CURRICULUM &amp; CLASS GUIDE</span><span>SLIDE 02</span></div>
-        <div>
-          <h2 style="font-size:26px;font-weight:900;margin:8px 0 4px;">원데이 클래스 진행 커리큘럼</h2>
-          <div class="cur-grid">${curHtml}</div>
-        </div>
+        <div><h2 style="font-size:26px;font-weight:900;margin:8px 0 4px;">원데이 클래스 진행 커리큘럼</h2><div class="cur-grid">${curHtml}</div></div>
         <div class="ft"><span>${deckMeta.location}</span><span>${deckMeta.handle}</span></div>
       </div>
-      ${stepSlidesHtml}
+      ${stepBlocksHtml}
       <div class="slide">
         <div class="hd"><span>CARE GUIDE &amp; REVIEW EVENT</span><span>CLOSING</span></div>
         <div class="cover-body">
           <div class="pill">THANK YOU · ${deckMeta.handle}</div>
           <h1>오늘의 작품이 오래 빛나길 바랍니다</h1>
-          <div style="text-align:left;max-width:190mm;background:#fff;padding:16px 22px;border-radius:16px;border:1px solid #e7e5e4;font-size:13.5px;line-height:1.8;">
-            ${deckMeta.careTips.map((c) => `<div>✔ ${c}</div>`).join('')}
-          </div>
+          <div style="text-align:left;max-width:190mm;background:#fff;padding:16px 22px;border-radius:16px;border:1px solid #e7e5e4;font-size:13.5px;line-height:1.8;">${deckMeta.careTips.map((c) => `<div>✔ ${c}</div>`).join('')}</div>
           <div class="meta-pill" style="background:${theme.accent};color:#fff;border:0;">🎁 ${deckMeta.reviewBenefit}</div>
         </div>
         <div class="ft"><span>${deckMeta.location}</span><span>${deckMeta.handle}</span></div>
-      </div>
-      </body></html>`);
+      </div></body></html>`);
     win.document.close();
   };
 
@@ -574,8 +680,14 @@ export default function BlossomOneDayPTStudio({
           <button type="button" onClick={handleAutoFillPTContent} className="h-8 px-2.5 rounded-xl bg-gradient-to-r from-[#0F766E] to-emerald-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer shadow-xs" title="현재 품목에 맞는 고밀도 원데이 PT 내용·꿀팁·주의사항 자동 채움">
             <Sparkles className="w-3.5 h-3.5" /> PT 자동채움
           </button>
-          <button type="button" onClick={handlePrintPTDeckPdf} className={`h-8 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${theme.sub}`}>
+          <button type="button" onClick={() => handlePrintPTDeckPdf('workbook')} className={`h-8 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${theme.sub}`} title="조립도 바로 아래 상세 해설이 붙은 A4 세로 수강생 워크북">
+            <Printer className="w-3.5 h-3.5 text-[#0F766E]" /> 워크북
+          </button>
+          <button type="button" onClick={() => handlePrintPTDeckPdf('pt_land')} className={`h-8 px-2.5 rounded-xl border text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${theme.sub}`} title="A4 가로 출강·원데이 PT 제안서 PDF">
             <Printer className="w-3.5 h-3.5" /> PT PDF
+          </button>
+          <button type="button" onClick={() => handlePrintPTDeckPdf('scale_1to1')} className={`hidden sm:inline-flex h-8 px-2.5 rounded-xl border text-[11px] font-extrabold items-center gap-1 cursor-pointer ${theme.sub}`} title="100% 실측 도안 + 단계별 조립 해설 통합지">
+            1:1 도안
           </button>
           <button type="button" onClick={onExportAssemblyVideo} className="h-8 px-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer">
             <Film className="w-3.5 h-3.5" /> 릴스 저장

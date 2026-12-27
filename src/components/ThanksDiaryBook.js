@@ -58,7 +58,8 @@ import {
 } from '../pages/Bible';
 import { RealisticSixRingSpine } from './LeatherDiaryCoverOverlay';
 import DiaryStickerBook from './DiaryStickerBook';
-import { DailyDdayAndHabitStrip, DailyTimeTableWidget, WeeklyPlannerSpread } from './DiarySpiralPlannerViews';
+import { DailyDdayAndHabitStrip, DailyTimeTableWidget } from './DiarySpiralPlannerViews';
+import GratitudeWeeklyView from './GratitudeWeeklyView';
 import bibleData from '../ko_ko.json';
 
 // =====================================================================
@@ -1680,8 +1681,9 @@ export default function ThanksDiaryBook({
       for (let d = 1; d <= daysInMonth; d++) {
         dateSet.add(`${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
       }
-      for (let off = -3; off <= 3; off++) {
+      for (let off = -6; off <= 6; off++) {
         dateSet.add(addDaysToYmd(shelfFocusDate, off));
+        dateSet.add(addDaysToYmd(currentDate, off));
       }
 
       const entries = {};
@@ -2225,9 +2227,28 @@ export default function ThanksDiaryBook({
       const existingList = (prev.thanksItems || []).filter((it) => (it.text || it || '').trim());
       const nextThanks = [{ id: `t_${Date.now()}`, text: clean, purpose: categories[0]?.id || 'family' }, ...existingList];
       safeDiaryLocalSet(`thanks_book_page_${targetDate}`, { ...prev, thanksItems: nextThanks, _savedAt: Date.now() }, true);
+      try {
+        const formatted = nextThanks.map((it, i) => `${i + 1}. ${(it.text || it || '').trim()}`).join('\n');
+        const allDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}') || {};
+        allDaily[targetDate] = { ...(allDaily[targetDate] || {}), thanksText: formatted, checks: { ...(allDaily[targetDate]?.checks || {}), 감사: true } };
+        safeDiaryLocalSet('qt_daily', allDaily, false);
+      } catch (_) {}
       if (targetDate === currentDate) setDiaryData((d) => ({ ...d, thanksItems: nextThanks }));
       setRefreshTick((t) => t + 1);
       showToast(`${targetDate} 감사가 기록되었습니다.`);
+    } catch (_) {}
+  }, [currentDate, categories, showToast]);
+
+  const handleDeleteThanksOnDate = useCallback((targetDate, itemId) => {
+    try {
+      const prev = JSON.parse(localStorage.getItem(`thanks_book_page_${targetDate}`) || 'null');
+      if (!prev || !Array.isArray(prev.thanksItems)) return;
+      const nextThanks = prev.thanksItems.filter((it, idx) => (it?.id || `t_${idx}`) !== itemId);
+      const safeNext = nextThanks.length > 0 ? nextThanks : [{ id: `t_${Date.now()}`, text: '', purpose: categories[0]?.id || 'family' }];
+      safeDiaryLocalSet(`thanks_book_page_${targetDate}`, { ...prev, thanksItems: safeNext, _savedAt: Date.now() }, true);
+      if (targetDate === currentDate) setDiaryData((d) => ({ ...d, thanksItems: safeNext }));
+      setRefreshTick((t) => t + 1);
+      showToast('감사 항목이 삭제되었습니다.');
     } catch (_) {}
   }, [currentDate, categories, showToast]);
 
@@ -2878,6 +2899,8 @@ export default function ThanksDiaryBook({
           const [y, m] = currentDate.split('-').map(Number);
           const dt = new Date(y, m - 1 + delta, 1);
           setCurrentDate(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-01`);
+        } else if (viewMode === 'weekly') {
+          setCurrentDate(addDaysToYmd(currentDate, delta * 7));
         } else {
           setCurrentDate(addDaysToYmd(currentDate, delta));
         }
@@ -3551,7 +3574,7 @@ export default function ThanksDiaryBook({
       <header className={`shrink-0 pt-[env(safe-area-inset-top)] border-b ${hairline} ${barBg} z-50 relative`}>
         <div className="px-2.5 sm:px-5 h-11 sm:h-12 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 shrink-0">
-            <button type="button" onClick={() => (viewMode === 'monthly' ? handleShiftMonth(-1) : handleFlipPage(-1))} className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border ${hairline} ${subtleBg} flex items-center justify-center cursor-pointer`}>
+            <button type="button" onClick={() => (viewMode === 'monthly' ? handleShiftMonth(-1) : viewMode === 'weekly' ? handleFlipPage(-7) : handleFlipPage(-1))} className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border ${hairline} ${subtleBg} flex items-center justify-center cursor-pointer`}>
               <ChevronLeft className="w-4 h-4" />
             </button>
             <button type="button" onClick={() => handleSelectViewMode(viewMode === 'monthly' ? 'daily' : 'monthly')} className="px-1 py-0.5 text-left cursor-pointer whitespace-nowrap">
@@ -3562,7 +3585,7 @@ export default function ThanksDiaryBook({
                 {viewMode === 'monthly' ? dateInfo.monthEn : `${dateInfo.dowEn.slice(0, 3)} · ${dateInfo.dowKo}요일`}
               </span>
             </button>
-            <button type="button" onClick={() => (viewMode === 'monthly' ? handleShiftMonth(1) : handleFlipPage(1))} className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border ${hairline} ${subtleBg} flex items-center justify-center cursor-pointer`}>
+            <button type="button" onClick={() => (viewMode === 'monthly' ? handleShiftMonth(1) : viewMode === 'weekly' ? handleFlipPage(7) : handleFlipPage(1))} className={`w-7 h-7 sm:w-8 sm:h-8 rounded-lg border ${hairline} ${subtleBg} flex items-center justify-center cursor-pointer`}>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
@@ -3713,7 +3736,7 @@ export default function ThanksDiaryBook({
                 ? `h-full overflow-hidden sm:rounded-2xl sm:border ${hairline}`
                 : monthlyInteractMode === 'draw' && viewMode === 'monthly'
                 ? `h-full overflow-hidden rounded-l-xl border-y border-l ${hairline}`
-                : `h-fit lg:h-full rounded-l-xl border-y border-l ${hairline} lg:overflow-hidden`
+                : `min-h-full lg:h-full rounded-l-xl border-y border-l ${hairline} lg:overflow-hidden`
             }`}
           >
             {/* PC/태블릿: 중앙 6공 링 기준 실제 3D 책장 넘김 */}
@@ -3984,11 +4007,25 @@ export default function ThanksDiaryBook({
             )}
 
             {/* =========================================================== */}
-            {/* VIEW A-2: 스파이럴데이 스타일 주간(WEEKLY) 7일 스프레드 */}
+            {/* VIEW A-2: 고도화 반응형 주간(WEEKLY) 7일 스프레드 (모바일/태블릿/PC 완벽 최적화) */}
             {viewMode === 'weekly' && (
-              <WeeklyPlannerSpread
+              <GratitudeWeeklyView
                 currentDate={currentDate}
+                todayYmd={todayYmd}
                 onSelectDay={(ymd) => { setCurrentDate(ymd); setViewMode('daily'); }}
+                onOpenDayPopup={(ymd) => { setDayPopupYmd(ymd); setPopupEventInput(''); setPopupThanksInput(''); }}
+                onShiftWeek={(deltaWeeks, explicitYmd) => {
+                  if (explicitYmd) handleFlipPage(explicitYmd);
+                  else handleFlipPage(deltaWeeks * 7);
+                }}
+                onQuickAddThanks={handleQuickAddThanksOnDate}
+                onDeleteThanksOnDate={handleDeleteThanksOnDate}
+                onSendWeekThanksToCell={(lines) => sendThanksToCell(lines)}
+                personalPrayers={personalPrayers}
+                loadEventsForDate={loadEventsForDate}
+                mediaCache={mediaCache}
+                refreshTick={refreshTick}
+                largeFont={largeFont}
                 isDark={isDark}
                 hairline={hairline}
                 subtleBg={subtleBg}

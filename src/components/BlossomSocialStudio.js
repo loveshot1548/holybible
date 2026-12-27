@@ -115,10 +115,23 @@ const KINETIC_STYLES = [
 ];
 
 const FONT_PRESETS = [
-  { id: 'pretendard', label: '모던 에디토리얼 (Pretendard)', family: "'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif", serif: "'Georgia', 'Times New Roman', serif" },
-  { id: 'editorial_serif', label: '하이엔드 명조 (Serif)', family: "'Noto Serif KR', 'Batang', 'Georgia', serif", serif: "'Georgia', 'Playfair Display', serif" },
-  { id: 'round_craft', label: '부드러운 공방 고딕', family: "'Gowun Dodum', 'Pretendard', 'Malgun Gothic', sans-serif", serif: "'Georgia', serif" },
-  { id: 'hand_letter', label: '아틀리에 세리프', family: "'Nanum Myeongjo', 'Gowun Batang', 'Batang', serif", serif: "'Georgia', serif" }
+  { id: 'pretendard', label: '모던 고딕 (Pretendard)', family: "'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif", serif: "'Georgia', 'Times New Roman', serif" },
+  { id: 'editorial_serif', label: '매거진 명조 (Noto Serif)', family: "'Noto Serif KR', 'Batang', 'Georgia', serif", serif: "'Georgia', 'Playfair Display', serif" },
+  { id: 'round_craft', label: '부드러운 공방체 (Gowun Dodum)', family: "'Gowun Dodum', 'Pretendard', 'Malgun Gothic', sans-serif", serif: "'Georgia', serif" },
+  { id: 'hand_letter', label: '감성 바탕체 (Nanum Myeongjo)', family: "'Nanum Myeongjo', 'Gowun Batang', 'Batang', serif", serif: "'Georgia', serif" },
+  { id: 'poster_bold', label: '포스터 임팩트 (Black Han)', family: "'Black Han Sans', 'Pretendard', 'Malgun Gothic', sans-serif", serif: "'Impact', 'Georgia', serif" },
+  { id: 'cute_jua', label: '귀여운 손글씨 (Jua/Dongle)', family: "'Jua', 'Gowun Dodum', 'Malgun Gothic', sans-serif", serif: "'Georgia', serif" },
+  { id: 'pen_script', label: '캘리 펜글씨 (Nanum Pen)', family: "'Nanum Pen Script', 'Gowun Batang', cursive, serif", serif: "'Georgia', italic, serif" },
+  { id: 'minimal_mono', label: '아키텍트 모노 (Mono)', family: "ui-monospace, 'SFMono-Regular', 'Pretendard', monospace", serif: "ui-monospace, monospace" }
+];
+
+const PHOTO_FRAME_SHAPES = [
+  { id: 'default', label: '기본 프레임' },
+  { id: 'rect', label: '직각 사각' },
+  { id: 'rounded', label: '소프트 라운드' },
+  { id: 'arch', label: '아치형 창문' },
+  { id: 'circle', label: '정원형' },
+  { id: 'oval', label: '타원형 카메오' }
 ];
 
 const BGM_MOODS = [
@@ -583,21 +596,44 @@ function drawGradedPhotoInRect(ctx, img, rect, opts = {}) {
     grade = COLOR_LUTS[0],
     radius = 0,
     fitMode = 'cover', // 'cover' (일반 사진) | 'contain_stage' (누끼 피사체 실물 그림자 합성!)
+    frameShape = 'default',
+    photoAngleDeg = 0,
     slotLabel = '작품 실사 사진 업로드',
     isDarkBg = false,
     s = 1
   } = opts;
 
   ctx.save();
-  if (radius > 0) {
-    ctx.beginPath();
-    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
-    ctx.clip();
-  } else {
-    ctx.beginPath();
-    ctx.rect(rect.x, rect.y, rect.w, rect.h);
-    ctx.clip();
+  if (photoAngleDeg && Math.abs(photoAngleDeg) > 0.1) {
+    const cx = rect.x + rect.w / 2;
+    const cy = rect.y + rect.h / 2;
+    ctx.translate(cx, cy);
+    ctx.rotate((photoAngleDeg * Math.PI) / 180);
+    ctx.translate(-cx, -cy);
   }
+  ctx.beginPath();
+  if (frameShape === 'arch') {
+    const rArch = Math.min(rect.w / 2, rect.h * 0.48);
+    ctx.moveTo(rect.x, rect.y + rect.h);
+    ctx.lineTo(rect.x, rect.y + rArch);
+    ctx.arc(rect.x + rect.w / 2, rect.y + rArch, rect.w / 2, Math.PI, 0, false);
+    ctx.lineTo(rect.x + rect.w, rect.y + rect.h);
+    ctx.closePath();
+  } else if (frameShape === 'circle') {
+    const rad = Math.min(rect.w, rect.h) / 2;
+    ctx.arc(rect.x + rect.w / 2, rect.y + rect.h / 2, rad, 0, Math.PI * 2);
+  } else if (frameShape === 'oval') {
+    ctx.ellipse(rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w * 0.48, rect.h * 0.48, 0, 0, Math.PI * 2);
+  } else if (frameShape === 'rect') {
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  } else if (frameShape === 'rounded') {
+    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, Math.max(36 * s, radius));
+  } else if (radius > 0) {
+    ctx.roundRect(rect.x, rect.y, rect.w, rect.h, radius);
+  } else {
+    ctx.rect(rect.x, rect.y, rect.w, rect.h);
+  }
+  ctx.clip();
 
   if (!img || !img.complete || !img.naturalWidth) {
     drawCleanPhotoPlaceholder(ctx, rect, s, slotLabel, isDarkBg);
@@ -695,6 +731,9 @@ function renderMasterPromoFrame(ctx, W, H, state) {
     bgImageCache,
     framePadPx,
     fitMode,
+    frameShape = 'default',
+    photoAngleDeg = 0,
+    textLayout = null,
     accentColor,
     fontPreset,
     scenes,
@@ -785,16 +824,16 @@ function renderMasterPromoFrame(ctx, W, H, state) {
     }
 
     if (inTrans && transitionId === 'slide_up') {
-      drawGradedPhotoInRect(ctx, prevImg, rect, { panX: prevScene.panX, panY: prevScene.panY, zoom: prevScene.zoom, motion: prevScene.motion, prog: 1, grade, radius, fitMode, isDarkBg: isDarkSurface, s });
+      drawGradedPhotoInRect(ctx, prevImg, rect, { panX: prevScene.panX, panY: prevScene.panY, zoom: prevScene.zoom, motion: prevScene.motion, prog: 1, grade, radius, fitMode, frameShape, photoAngleDeg, isDarkBg: isDarkSurface, s });
       ctx.save();
       ctx.beginPath(); ctx.roundRect(rect.x, rect.y, rect.w, rect.h, radius); ctx.clip();
-      drawGradedPhotoInRect(ctx, curImg, { ...rect, y: rect.y + (1 - trP) * rect.h }, { panX: curScene.panX, panY: curScene.panY, zoom: curScene.zoom, motion: curScene.motion, prog: sceneProg, grade, radius: 0, fitMode, isDarkBg: isDarkSurface, s });
+      drawGradedPhotoInRect(ctx, curImg, { ...rect, y: rect.y + (1 - trP) * rect.h }, { panX: curScene.panX, panY: curScene.panY, zoom: curScene.zoom, motion: curScene.motion, prog: sceneProg, grade, radius: 0, fitMode, frameShape, photoAngleDeg, isDarkBg: isDarkSurface, s });
       ctx.restore();
     } else if (inTrans && transitionId === 'crossfade') {
-      drawGradedPhotoInRect(ctx, prevImg, rect, { panX: prevScene.panX, panY: prevScene.panY, zoom: prevScene.zoom, motion: prevScene.motion, prog: 1, grade, radius, fitMode, isDarkBg: isDarkSurface, s });
+      drawGradedPhotoInRect(ctx, prevImg, rect, { panX: prevScene.panX, panY: prevScene.panY, zoom: prevScene.zoom, motion: prevScene.motion, prog: 1, grade, radius, fitMode, frameShape, photoAngleDeg, isDarkBg: isDarkSurface, s });
       ctx.save();
       ctx.globalAlpha = trP;
-      drawGradedPhotoInRect(ctx, curImg, rect, { panX: curScene.panX, panY: curScene.panY, zoom: curScene.zoom, motion: curScene.motion, prog: sceneProg, grade, radius, fitMode, isDarkBg: isDarkSurface, s });
+      drawGradedPhotoInRect(ctx, curImg, rect, { panX: curScene.panX, panY: curScene.panY, zoom: curScene.zoom, motion: curScene.motion, prog: sceneProg, grade, radius, fitMode, frameShape, photoAngleDeg, isDarkBg: isDarkSurface, s });
       ctx.restore();
     } else {
       const zBoost = inTrans && transitionId === 'zoom_burst' ? 1 + (1 - trP) * 0.18 : 1;
@@ -807,6 +846,8 @@ function renderMasterPromoFrame(ctx, W, H, state) {
         grade,
         radius,
         fitMode,
+        frameShape,
+        photoAngleDeg,
         slotLabel: label,
         isDarkBg: isDarkSurface,
         s
@@ -1283,6 +1324,42 @@ function renderMasterPromoFrame(ctx, W, H, state) {
     ctx.restore();
   }
 
+  // 4.5) ★ 자유 위치·각도·크기 커스텀 문구 스티커 (임의 구성 모드 ON 시!)
+  if (textLayout?.enabled && (textLayout.text || '').trim()) {
+    ctx.save();
+    const tx = W * ((textLayout.xPct ?? 50) / 100);
+    const ty = H * ((textLayout.yPct ?? 24) / 100);
+    const fpx = Math.round((textLayout.sizePx || 52) * s);
+    ctx.translate(tx, ty);
+    ctx.rotate(((textLayout.angleDeg || 0) * Math.PI) / 180);
+    ctx.font = `900 ${fpx}px ${fontPreset.family}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const lines = String(textLayout.text).split('\n');
+    const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width), 80 * s);
+    const boxH = lines.length * fpx * 1.28 + 26 * s;
+    const boxW = maxW + 48 * s;
+    if (textLayout.badgeStyle !== 'none') {
+      ctx.fillStyle = textLayout.badgeStyle === 'solid' ? accentColor : 'rgba(255,253,249,0.86)';
+      ctx.strokeStyle = textLayout.badgeStyle === 'solid' ? 'rgba(255,255,255,0.45)' : accentColor;
+      ctx.lineWidth = 2 * s;
+      ctx.beginPath();
+      ctx.roundRect(-boxW / 2, -boxH / 2, boxW, boxH, textLayout.badgeStyle === 'pill' ? boxH / 2 : 16 * s);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = textLayout.badgeStyle === 'solid' ? '#FFFFFF' : (textLayout.color || '#1C1917');
+    if (textLayout.badgeStyle === 'none') {
+      ctx.shadowColor = 'rgba(0,0,0,0.48)';
+      ctx.shadowBlur = 12 * s;
+    }
+    lines.forEach((ln, idx) => {
+      const ly = (idx - (lines.length - 1) / 2) * fpx * 1.24;
+      ctx.fillText(ln, 0, ly);
+    });
+    ctx.restore();
+  }
+
   // 5) 브랜드 로고 워터마크
   if (showLogo && logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
     ctx.save();
@@ -1355,6 +1432,19 @@ export default function BlossomSocialStudio({
   const [fitMode, setFitMode] = useState('cover'); // 'cover' | 'contain_stage' (누끼 실물 그림자 합성!)
   const [accentColor, setAccentColor] = useState('#C47B6A');
   const [fontId, setFontId] = useState('pretendard');
+  const [frameShape, setFrameShape] = useState('default');
+  const [photoAngleDeg, setPhotoAngleDeg] = useState(0);
+  const [textLayout, setTextLayout] = useState({
+    enabled: false,
+    text: '블라썸토퍼 원데이',
+    xPct: 50,
+    yPct: 26,
+    sizePx: 50,
+    angleDeg: -6,
+    color: '#FFFFFF',
+    badgeStyle: 'solid' // 'none' | 'solid' | 'pill' | 'card'
+  });
+  const [copiedImgOk, setCopiedImgOk] = useState(false);
   const [showLogo, setShowLogo] = useState(true);
   const [showSafeZone, setShowSafeZone] = useState(false);
 
@@ -1628,6 +1718,9 @@ export default function BlossomSocialStudio({
       bgImageCache: bgImgCacheRef.current,
       framePadPx,
       fitMode,
+      frameShape,
+      photoAngleDeg,
+      textLayout,
       accentColor,
       fontPreset: activeFont,
       scenes,
@@ -1646,7 +1739,7 @@ export default function BlossomSocialStudio({
       transitionId
     });
   }, [
-    displayDim, templateId, activeBackdrop, customBgBlur, framePadPx, fitMode,
+    displayDim, templateId, activeBackdrop, customBgBlur, framePadPx, fitMode, frameShape, photoAngleDeg, textLayout,
     accentColor, activeFont, scenes, showLogo, grade, lightingId, lightingIntensity,
     copy, showSafeZone, activePlayback, studioMode, kineticStyle, transitionId
   ]);
@@ -1685,6 +1778,57 @@ export default function BlossomSocialStudio({
       setSelectedSceneIdx(scenes.filter((x) => x.src).length);
       notify(`📸 ${loaded.length}컷이 추가되었습니다.`);
     }
+  };
+
+  // ★ 완성 홍보물 100% 그대로 클립보드 복사 (인스타/블로그/카톡 Ctrl+V 즉시 붙여넣기!)
+  const handleCopyImageToClipboard = async () => {
+    const W = activeFormat.w;
+    const H = activeFormat.h;
+    const outC = document.createElement('canvas');
+    outC.width = W;
+    outC.height = H;
+    const octx = outC.getContext('2d');
+    octx.imageSmoothingEnabled = true;
+    octx.imageSmoothingQuality = 'high';
+    renderMasterPromoFrame(octx, W, H, {
+      templateId,
+      backdrop: activeBackdrop,
+      customBgImg: customBgImgRef.current,
+      customBgBlur,
+      bgImageCache: bgImgCacheRef.current,
+      framePadPx,
+      fitMode,
+      frameShape,
+      photoAngleDeg,
+      textLayout,
+      accentColor,
+      fontPreset: activeFont,
+      scenes,
+      imgCache: imgCacheRef.current,
+      logoImg: logoImgRef.current,
+      showLogo,
+      grade,
+      lightingId,
+      lightingIntensity,
+      copy,
+      showInstaSafeZone: false,
+      activeSceneIdx: activePlayback.sceneIdx,
+      sceneProg: 1,
+      isVideoMode: false,
+      kineticStyle: 'static',
+      transitionId: 'crossfade'
+    });
+    try {
+      const blob = await new Promise((resolve) => outC.toBlob(resolve, 'image/png', 1.0));
+      if (blob && navigator.clipboard && typeof window.ClipboardItem !== 'undefined') {
+        await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+        setCopiedImgOk(true);
+        setTimeout(() => setCopiedImgOk(false), 2000);
+        notify('📋 완성 이미지가 클립보드에 100% 그대로 복사되었습니다! 블로그/인스타/카톡에 Ctrl+V로 붙여넣으세요.');
+        return;
+      }
+    } catch (_) {}
+    handleExportPng(false);
   };
 
   // ★ 진짜 4K UHD (최대 3840px) 또는 FHD 1080p PNG 저장!
@@ -1982,6 +2126,9 @@ export default function BlossomSocialStudio({
           )}
           <button type="button" disabled={recording} onClick={handleExportReelsVideo} className="h-8 px-3 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 text-white text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-45">
             <Video className="w-3.5 h-3.5" /> {recording ? `녹화 ${recordPct}%` : '릴스 저장'}
+          </button>
+          <button type="button" onClick={handleCopyImageToClipboard} className={`h-8 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${copiedImgOk ? ui.teal : ui.btn}`} title="만든 홍보물 이미지를 클립보드에 100% 그대로 복사">
+            {copiedImgOk ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copiedImgOk ? '복사됨!' : '이미지 복사'}
           </button>
           <button type="button" onClick={() => handleExportPng(false)} className={`h-8 px-2.5 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer ${ui.act}`}>
             <Download className="w-3.5 h-3.5" /> {exportQuality.toUpperCase()} PNG
@@ -2339,9 +2486,54 @@ export default function BlossomSocialStudio({
                           </div>
                         </div>
 
+                        {/* ★ 사진 모양 · 회전 각도 · 자유 문구 위치/각도 커스텀 */}
+                        <div className={`p-2.5 rounded-2xl border space-y-2 text-[10.5px] ${ui.sub}`}>
+                          <div className="font-black text-[#C47B6A]">사진 프레임 모양 &amp; 회전 각도</div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {PHOTO_FRAME_SHAPES.map((sh) => (
+                              <button key={sh.id} type="button" onClick={() => setFrameShape(sh.id)} className={`h-7 px-1.5 rounded-lg border text-[10px] font-bold cursor-pointer ${frameShape === sh.id ? ui.accent : ui.card}`}>
+                                {sh.label}
+                              </button>
+                            ))}
+                          </div>
+                          <label className="flex items-center justify-between gap-2 font-mono">
+                            <span className="font-sans font-bold">사진 각도</span>
+                            <input type="range" min={-35} max={35} value={photoAngleDeg} onChange={(e) => setPhotoAngleDeg(Number(e.target.value))} className="flex-1 accent-[#C47B6A]" />
+                            <span className="w-9 text-right">{photoAngleDeg}°</span>
+                          </label>
+                        </div>
+
+                        <div className={`p-2.5 rounded-2xl border space-y-2 text-[10.5px] ${ui.sub}`}>
+                          <div className="flex items-center justify-between">
+                            <span className="font-black text-[#0F766E]">자유 문구 스티커 (임의 위치·각도)</span>
+                            <label className="inline-flex items-center gap-1 font-bold cursor-pointer">
+                              <input type="checkbox" checked={textLayout.enabled} onChange={(e) => setTextLayout((p) => ({ ...p, enabled: e.target.checked }))} className="accent-[#0F766E]" /> 사용
+                            </label>
+                          </div>
+                          {textLayout.enabled && (
+                            <div className="space-y-1.5">
+                              <input type="text" value={textLayout.text} onChange={(e) => setTextLayout((p) => ({ ...p, text: e.target.value }))} className={`w-full h-7 px-2 rounded-lg border font-bold outline-none ${ui.card}`} placeholder="자유 문구 입력" />
+                              <div className="grid grid-cols-4 gap-1">
+                                {[
+                                  { id: 'solid', l: '배지' },
+                                  { id: 'pill', l: '캡슐' },
+                                  { id: 'card', l: '카드' },
+                                  { id: 'none', l: '글자만' }
+                                ].map((bs) => (
+                                  <button key={bs.id} type="button" onClick={() => setTextLayout((p) => ({ ...p, badgeStyle: bs.id }))} className={`h-6 rounded-md border text-[9.5px] font-bold cursor-pointer ${textLayout.badgeStyle === bs.id ? ui.teal : ui.card}`}>{bs.l}</button>
+                                ))}
+                              </div>
+                              <label className="flex items-center justify-between gap-2 font-mono"><span className="font-sans font-bold w-12">가로 X</span><input type="range" min={10} max={90} value={textLayout.xPct} onChange={(e) => setTextLayout((p) => ({ ...p, xPct: Number(e.target.value) }))} className="flex-1 accent-[#0F766E]" /><span className="w-8 text-right">{textLayout.xPct}%</span></label>
+                              <label className="flex items-center justify-between gap-2 font-mono"><span className="font-sans font-bold w-12">세로 Y</span><input type="range" min={8} max={92} value={textLayout.yPct} onChange={(e) => setTextLayout((p) => ({ ...p, yPct: Number(e.target.value) }))} className="flex-1 accent-[#0F766E]" /><span className="w-8 text-right">{textLayout.yPct}%</span></label>
+                              <label className="flex items-center justify-between gap-2 font-mono"><span className="font-sans font-bold w-12">크기</span><input type="range" min={26} max={96} value={textLayout.sizePx} onChange={(e) => setTextLayout((p) => ({ ...p, sizePx: Number(e.target.value) }))} className="flex-1 accent-[#0F766E]" /><span className="w-8 text-right">{textLayout.sizePx}</span></label>
+                              <label className="flex items-center justify-between gap-2 font-mono"><span className="font-sans font-bold w-12">각도</span><input type="range" min={-30} max={30} value={textLayout.angleDeg} onChange={(e) => setTextLayout((p) => ({ ...p, angleDeg: Number(e.target.value) }))} className="flex-1 accent-[#0F766E]" /><span className="w-8 text-right">{textLayout.angleDeg}°</span></label>
+                            </div>
+                          )}
+                        </div>
+
                         <div className="space-y-2 text-[11px]">
                           <label className="block space-y-1">
-                            <span className="font-bold">타이포그래피 무드</span>
+                            <span className="font-bold">타이포그래피 무드 (8종 폰트)</span>
                             <select value={fontId} onChange={(e) => setFontId(e.target.value)} className={`w-full h-8 px-2.5 rounded-xl border font-bold outline-none ${ui.sub}`}>
                               {FONT_PRESETS.map((fp) => <option key={fp.id} value={fp.id}>{fp.label}</option>)}
                             </select>
