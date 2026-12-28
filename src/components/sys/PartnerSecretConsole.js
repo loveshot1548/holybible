@@ -2,7 +2,7 @@
 // 모하나 전용 시크릿제어센터 (복호화 불가 PBKDF2-SHA256 21만회 단방향 PIN 잠금 + 양방향 역발송 + SM 전용 제어 + 공유 사진첩)
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
-import { encVault, decVault, encBroadcast } from '../../utils/sysCrypto';
+import { encVault, decVault, encBroadcast } from '../../lib/privateVault';
 import SecretEncryptedAlbum from './SecretEncryptedAlbum';
 
 // 🔐 단방향 PBKDF2-SHA256 (210,000회 키 스트레칭) — 원문 PIN은 코드 어디에도 존재하지 않으며 복호화 절대 불가!

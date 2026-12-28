@@ -4,7 +4,7 @@
 // - 업로드 조르기: 사진 / 영상 / 전체 업로드 조르기 (AES-256 동기화 + 즉시 올리기 + 자동 응답 완료)
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
-import { encVault, decVault, encBroadcast } from '../../utils/sysCrypto';
+import { encVault, decVault, encBroadcast } from '../../lib/privateVault';
 
 const CLOUD_ALBUM_INDEX_KEY = 'gtc_shared_album_index_v1';
 const CLOUD_ALBUM_ITEM_PREFIX = 'gtc_shared_album_item_';
