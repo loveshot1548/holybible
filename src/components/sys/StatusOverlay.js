@@ -24,6 +24,41 @@ import {
 } from '../../lib/privateVault';
 
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
+const CLOUD_ACTIVE_MISSION_PHOTO_KEY = 'gtc_active_mission_photo_v1';
+const CLOUD_REVERSE_MISSION_KEY = 'gtc_reverse_mission_v1';
+const CLOUD_REVERSE_MISSION_PHOTO_KEY = 'gtc_reverse_mission_photo_v1';
+
+function compressAuthPhotoToDataUrl(file, maxSide = 1024, quality = 0.80) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('파일 읽기 실패'));
+    reader.onload = () => {
+      const raw = String(reader.result || '');
+      const img = new Image();
+      img.onerror = () => {
+        if (raw.startsWith('data:image/')) resolve(raw);
+        else reject(new Error('이미지 디코딩 실패'));
+      };
+      img.onload = () => {
+        try {
+          const sc = Math.min(1, maxSide / Math.max(1, img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * sc));
+          const h = Math.max(1, Math.round(img.height * sc));
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', quality));
+        } catch (_) {
+          resolve(raw);
+        }
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 const isTargetNameMatched = (payloadTarget, myRealName, myVaultTarget) => {
   const cleanPayload = String(payloadTarget || '').trim();
@@ -210,7 +245,7 @@ function ScratchCardModal({ card, ownerName, onComplete, onDismiss }) {
   );
 }
 
-export default function StatusOverlay() {
+export default function StatusOverlay({ liveBusChannelRef = null } = {}) {
   const vault = usePrivateVault();
   const manifest = vault.manifest;
   const tbl = manifest?.tables || {};
@@ -220,6 +255,10 @@ export default function StatusOverlay() {
   const ownerName = vault.ownerName || 'ADMIN';
   const targetName = vault.targetName || 'USER';
   const isPartner = Boolean(vault.authorized && vault.role === 'target' && manifest);
+  const isOwner = Boolean(vault.authorized && vault.role === 'owner' && manifest);
+  const isReceiver = isPartner || isOwner;
+  const myMissionCloudKey = isOwner ? CLOUD_REVERSE_MISSION_KEY : CLOUD_ACTIVE_MISSION_KEY;
+  const myPhotoCloudKey = isOwner ? CLOUD_REVERSE_MISSION_PHOTO_KEY : CLOUD_ACTIVE_MISSION_PHOTO_KEY;
 
   const [fallbackTemplates, setFallbackTemplates] = useState([]);
   const [quickReplies, setQuickReplies] = useState(SPICY_QUICK_REPLIES);
@@ -263,6 +302,7 @@ export default function StatusOverlay() {
   const lastSessionTimestampRef = useRef(null);
   const manuallyDismissedAtRef = useRef(null);
   const lastResolvedNegIdRef = useRef('');
+  const lastMissionTsRef = useRef(0);
 
   const requestWakeLock = async () => {
     try {
@@ -280,11 +320,41 @@ export default function StatusOverlay() {
   };
 
   const reportStatusToOwner = useCallback(async (status, quickReplyText = null) => {
-    if (!supabase || !isPartner) return;
+    if (!supabase || !isReceiver) return;
+    const nowIso = new Date().toISOString();
     try {
+      if (isOwner) {
+        // 역전 미션 수행자(정신동) -> 모하나 제어센터로 상태 & 빠른 응답 기록
+        const { data: revRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_REVERSE_MISSION_KEY).maybeSingle();
+        if (revRow?.payload) {
+          const obj = JSON.parse(decryptSecret(revRow.payload));
+          await supabase.from('private_sync_store').upsert([{
+            key: CLOUD_REVERSE_MISSION_KEY,
+            payload: encryptSecret(JSON.stringify({
+              ...obj,
+              step_status: status === 'read' ? (obj.step_status || 'reading') : status,
+              ...(quickReplyText ? { last_quick_reply: quickReplyText } : {}),
+              updated_at: nowIso
+            }))
+          }], { onConflict: 'key' });
+        }
+        if (quickReplyText && sk.pulse) {
+          await supabase.from('private_sync_store').upsert([{
+            key: sk.pulse,
+            payload: encryptSecret(JSON.stringify({
+              sender: ownerName,
+              message: `[${ownerName} 응답] ${quickReplyText}`,
+              temp: 39.8,
+              timestamp: Date.now()
+            }))
+          }], { onConflict: 'key' });
+        }
+        return;
+      }
+
       const updatePayload = {
         partner_status: status,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       };
       if (quickReplyText) {
         updatePayload.partner_quick_reply = encryptSecret(quickReplyText);
@@ -298,11 +368,13 @@ export default function StatusOverlay() {
           }))
         }], { onConflict: 'key' });
       }
-      await supabase
-        .from(tbl.missionStatus)
-        .upsert({ id: 1, ...updatePayload }, { onConflict: 'id' });
+      if (tbl.missionStatus) {
+        await supabase
+          .from(tbl.missionStatus)
+          .upsert({ id: 1, ...updatePayload }, { onConflict: 'id' });
+      }
     } catch (e) {}
-  }, [isPartner, sk.pulse, tbl.missionStatus, targetName]);
+  }, [isReceiver, isOwner, sk.pulse, tbl.missionStatus, targetName, ownerName]);
 
   // 스크래치 · 협상 · 지갑 실시간 동기화
   const syncExtraStores = useCallback(async () => {
@@ -337,15 +409,15 @@ export default function StatusOverlay() {
     }
   }, [isPartner, dismissedScratchId]);
 
-  // 활성 세션 실시간 동기화
+  // 활성 세션 실시간 동기화 (양방향: 파트너는 정방향 미션, OWNER는 모하나 역전 미션 수신)
   const fetchSessionData = useCallback(async (forceOpen = false) => {
-    if (!supabase || !isPartner) return;
+    if (!supabase || !isReceiver) return;
     try {
       const [{ data: legacySession }, { data: cloudRow }] = await Promise.all([
-        tbl.missionSession
+        (isPartner && tbl.missionSession)
           ? supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle()
           : Promise.resolve({ data: null }),
-        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle()
+        supabase.from('private_sync_store').select('payload').eq('key', myMissionCloudKey).maybeSingle()
       ]);
 
       let cloudSnap = null;
@@ -355,17 +427,28 @@ export default function StatusOverlay() {
         } catch (_) {}
       }
 
-      // 수신 대상자 이중 검증 (targetUser가 지정돼 있으면 모하나 본인에게만 표시)
-      if (cloudSnap && !isTargetNameMatched(cloudSnap.targetUser, vault.userName, vault.targetName)) {
+      if (isPartner && cloudSnap && !isTargetNameMatched(cloudSnap.targetUser, vault.userName, vault.targetName)) {
+        cloudSnap = null;
+      }
+      if (isOwner && cloudSnap && !cloudSnap.fromPartnerConsole) {
         cloudSnap = null;
       }
 
       const legacyTs = legacySession?.updated_at ? new Date(legacySession.updated_at).getTime() : 0;
-      const cloudTs = cloudSnap?.updated_at ? new Date(cloudSnap.updated_at).getTime() : (cloudSnap?.dispatchedAt || 0);
-      const useCloudPrimary = Boolean(cloudSnap && cloudTs >= legacyTs);
+      const cloudTs = Math.max(
+        cloudSnap?.updated_at ? new Date(cloudSnap.updated_at).getTime() : 0,
+        Number(cloudSnap?.dispatchedAt) || 0,
+        Number(cloudSnap?.revokedAt) || 0
+      );
+      const useCloudPrimary = Boolean(cloudSnap && (isOwner || cloudTs >= legacyTs));
       const sessionData = useCloudPrimary ? cloudSnap : (legacySession || cloudSnap);
+      const effectiveTs = Math.max(legacyTs, cloudTs);
 
       if (!sessionData || !sessionData.is_active) {
+        // 직전 회수(오래된 타임스탬프)가 방금 뜬 강제 페널티 팝업을 닫아버리지 못하도록 방어!
+        if (effectiveTs > 0 && lastMissionTsRef.current > effectiveTs + 200) {
+          return;
+        }
         setShowModal(false);
         setPanicMode(false);
         setSession(null);
@@ -377,6 +460,7 @@ export default function StatusOverlay() {
         releaseWakeLock();
         return;
       }
+      if (effectiveTs > lastMissionTsRef.current) lastMissionTsRef.current = effectiveTs;
 
       if (sessionData.expires_at) {
         const expTime = new Date(sessionData.expires_at).getTime();
@@ -494,25 +578,36 @@ export default function StatusOverlay() {
     } catch (e) {
       console.error("[StatusOverlay] Sync Error:", e);
     }
-  }, [isPartner, reportStatusToOwner, fallbackTemplates, tbl.missionSession, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, lk.primary]);
+  }, [isReceiver, isPartner, isOwner, myMissionCloudKey, vault.userName, vault.targetName, reportStatusToOwner, fallbackTemplates, tbl.missionSession, tbl.missionTemplates, tbl.missionSteps, tbl.penalty, lk.primary]);
 
   useEffect(() => {
-    if (!isPartner) return undefined;
+    if (!isReceiver) return undefined;
 
     fetchSessionData();
-    syncExtraStores();
+    if (isPartner) syncExtraStores();
 
     const handleTriggerEvent = () => {
       setPanicMode(false);
       manuallyDismissedAtRef.current = null;
       fetchSessionData(true);
-      syncExtraStores();
+      if (isPartner) syncExtraStores();
     };
 
     const handleLiveMissionBroadcast = (ev) => {
       const snap = ev?.detail;
       if (!snap) return;
+      if (isOwner && !snap.fromPartnerConsole) return;
+      if (isPartner && snap.fromPartnerConsole) return;
+
+      const snapTs = Math.max(
+        Number(snap.dispatchedAt) || 0,
+        Number(snap.revokedAt) || 0,
+        snap.updated_at ? new Date(snap.updated_at).getTime() : 0
+      );
+
       if (!snap.is_active) {
+        // 더 최신 미션(예: 임의 회수 페널티)이 이미 떠 있으면 오래된 회수 브로드캐스트 무시!
+        if (snapTs > 0 && lastMissionTsRef.current > snapTs + 150) return;
         setShowModal(false);
         setPanicMode(false);
         setSession(null);
@@ -523,6 +618,7 @@ export default function StatusOverlay() {
         releaseWakeLock();
         return;
       }
+      if (snapTs > lastMissionTsRef.current) lastMissionTsRef.current = snapTs;
       setPanicMode(false);
       manuallyDismissedAtRef.current = null;
       if (snap.mission) {
@@ -609,30 +705,28 @@ export default function StatusOverlay() {
     window.addEventListener('vault:visibility-hidden', handleVaultHidden);
     window.addEventListener('focus', handleVisibility);
 
-    const subChannel = supabase.channel('gtc_overlay_stream_v2')
-      .on('postgres_changes', { event: '*', schema: 'public', table: tbl.missionSession }, (payload) => {
+    const subChannel = supabase.channel(`gtc_overlay_stream_v3_${isOwner ? 'owner' : 'partner'}`);
+    if (isPartner && tbl.missionSession) {
+      subChannel.on('postgres_changes', { event: '*', schema: 'public', table: tbl.missionSession }, (payload) => {
         if (payload.eventType === 'DELETE' || (payload.new && payload.new.is_active === false)) {
-          setShowModal(false);
-          setPanicMode(false);
-          setSession(null);
-          setIsAccepted(false);
-          setTimeLeft(null);
-          lastSessionTimestampRef.current = null;
-          manuallyDismissedAtRef.current = null;
-          releaseWakeLock();
+          const rowTs = payload.new?.updated_at ? new Date(payload.new.updated_at).getTime() : 0;
+          if (rowTs > 0 && lastMissionTsRef.current > rowTs + 150) return;
+          fetchSessionData(false);
         } else {
           setPanicMode(false);
           manuallyDismissedAtRef.current = null;
           fetchSessionData(true);
         }
-      })
+      });
+    }
+    subChannel
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store' }, (payload) => {
         const k = payload.new?.key;
-        if (k === CLOUD_ACTIVE_MISSION_KEY) {
+        if (k === myMissionCloudKey) {
           setPanicMode(false);
           manuallyDismissedAtRef.current = null;
           fetchSessionData(true);
-        } else if (k === CLOUD_SCRATCH_KEY || k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY) {
+        } else if (isPartner && (k === CLOUD_SCRATCH_KEY || k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY)) {
           if (k === CLOUD_SCRATCH_KEY) setPanicMode(false);
           syncExtraStores();
         }
@@ -651,7 +745,7 @@ export default function StatusOverlay() {
       supabase.removeChannel(subChannel);
       releaseWakeLock();
     };
-  }, [isPartner, fetchSessionData, syncExtraStores, tbl.missionSession]);
+  }, [isReceiver, isPartner, isOwner, myMissionCloudKey, fetchSessionData, syncExtraStores, tbl.missionSession]);
 
   // 카운트다운 타이머
   useEffect(() => {
@@ -680,17 +774,20 @@ export default function StatusOverlay() {
     const limit = missionData?.time_limit_sec || 120;
     setTimeLeft(limit);
     reportStatusToOwner('acting', selectedQuickReply || '미션을 확인하고 즉시 수행을 시작했습니다.');
+    if (isPartner) {
+      window.dispatchEvent(new CustomEvent('gtc_partner_confirmed_mission', { detail: { title: missionData?.title || '프리셋 미션' } }));
+    }
     const nowIso = new Date().toISOString();
     if (supabase) {
-      if (tbl.missionSession) {
+      if (isPartner && tbl.missionSession) {
         await supabase.from(tbl.missionSession).update({ step_status: 'acting', updated_at: nowIso }).eq('id', 1);
       }
       try {
-        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', myMissionCloudKey).maybeSingle();
         if (cmRow?.payload) {
           const cmObj = JSON.parse(decryptSecret(cmRow.payload));
           await supabase.from('private_sync_store').upsert([{
-            key: CLOUD_ACTIVE_MISSION_KEY,
+            key: myMissionCloudKey,
             payload: encryptSecret(JSON.stringify({ ...cmObj, step_status: 'acting', updated_at: nowIso }))
           }], { onConflict: 'key' });
         }
@@ -763,49 +860,51 @@ export default function StatusOverlay() {
 
   const handlePhotoUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !session) return;
     setIsUploading(true);
     try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `auth_${Date.now()}_step${session.current_step_order}.${fileExt}`;
+      // 모든 기기(iOS HEIC/고해상도 포함)에서 100% 정상 표시되도록 JPEG Data URL로 변환 후 AES-256 암호화 저장
+      const dataUrl = await compressAuthPhotoToDataUrl(file, 1024, 0.80);
+      const encDataUrl = encryptSecret(dataUrl);
+      const nowTs = Date.now();
+      const nowIso = new Date(nowTs).toISOString();
 
-      let uploadRes = await supabase.storage.from(bkt.auth).upload(fileName, file, { upsert: true });
-      let bucketName = bkt.auth;
-      if (uploadRes.error) {
-        uploadRes = await supabase.storage.from(bkt.mission).upload(fileName, file, { upsert: true });
-        bucketName = bkt.mission;
-      }
-      if (uploadRes.error) {
-        uploadRes = await supabase.storage.from(bkt.chat).upload(fileName, file, { upsert: true });
-        bucketName = bkt.chat;
-      }
-      if (uploadRes.error) throw uploadRes.error;
+      const { error: photoErr } = await supabase.from('private_sync_store').upsert([{
+        key: myPhotoCloudKey,
+        payload: encDataUrl
+      }], { onConflict: 'key' });
+      if (photoErr) throw photoErr;
 
-      const { data: { publicUrl } } = supabase.storage.from(bucketName).getPublicUrl(fileName);
-
-      const encPhoto = encryptSecret(publicUrl);
-      const nowIso = new Date().toISOString();
-      if (tbl.missionSession) {
+      if (isPartner && tbl.missionSession) {
         await supabase.from(tbl.missionSession).update({
           step_status: 'pending_approval',
-          auth_photo_url: encPhoto,
+          auth_photo_url: null,
           updated_at: nowIso
         }).eq('id', 1);
       }
       try {
-        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+        const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', myMissionCloudKey).maybeSingle();
         if (cmRow?.payload) {
           const cmObj = JSON.parse(decryptSecret(cmRow.payload));
           await supabase.from('private_sync_store').upsert([{
-            key: CLOUD_ACTIVE_MISSION_KEY,
-            payload: encryptSecret(JSON.stringify({ ...cmObj, step_status: 'pending_approval', auth_photo_url: encPhoto, updated_at: nowIso }))
+            key: myMissionCloudKey,
+            payload: encryptSecret(JSON.stringify({
+              ...cmObj,
+              step_status: 'pending_approval',
+              auth_photo_store_key: myPhotoCloudKey,
+              auth_photo_url: null,
+              updated_at: nowIso
+            }))
           }], { onConflict: 'key' });
         }
       } catch (_) {}
 
-      reportStatusToOwner('pending_approval', '📸 인증샷을 암호화 전송했습니다.');
+      setSession((prev) => (prev ? { ...prev, step_status: 'pending_approval', auth_photo_store_key: myPhotoCloudKey, updated_at: nowIso } : prev));
+      await reportStatusToOwner('pending_approval', '📸 인증샷을 암호화 전송했습니다.');
+      if (navigator.vibrate) try { navigator.vibrate([60, 50, 120]); } catch (_) {}
     } catch (err) {
-      alert("파일 업로드에 실패했습니다. 다시 시도해 주세요: " + err.message);
+      alert('사진 암호화 전송에 실패했습니다. 다시 시도해 주세요: ' + (err?.message || String(err)));
     } finally {
       setIsUploading(false);
     }
@@ -817,7 +916,7 @@ export default function StatusOverlay() {
     const nextSt = isLastStep ? 'completed' : 'acting';
     const nextOrd = isLastStep ? session.current_step_order : session.current_step_order + 1;
     const nowIso = new Date().toISOString();
-    if (tbl.missionSession) {
+    if (isPartner && tbl.missionSession) {
       await supabase.from(tbl.missionSession).update({
         step_status: nextSt,
         current_step_order: nextOrd,
@@ -825,15 +924,16 @@ export default function StatusOverlay() {
       }).eq('id', 1);
     }
     try {
-      const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle();
+      const { data: cmRow } = await supabase.from('private_sync_store').select('payload').eq('key', myMissionCloudKey).maybeSingle();
       if (cmRow?.payload) {
         const cmObj = JSON.parse(decryptSecret(cmRow.payload));
         await supabase.from('private_sync_store').upsert([{
-          key: CLOUD_ACTIVE_MISSION_KEY,
+          key: myMissionCloudKey,
           payload: encryptSecret(JSON.stringify({ ...cmObj, step_status: nextSt, current_step_order: nextOrd, updated_at: nowIso }))
         }], { onConflict: 'key' });
       }
     } catch (_) {}
+    setSession((prev) => (prev ? { ...prev, step_status: nextSt, current_step_order: nextOrd, updated_at: nowIso } : prev));
 
     if (isLastStep) {
       const nextW = await awardMissionPoints(35, { won: true });
@@ -854,7 +954,7 @@ export default function StatusOverlay() {
     if (navigator.vibrate) try { navigator.vibrate(50); } catch (e) {}
   };
 
-  if (!isPartner) return null;
+  if (!isReceiver) return null;
 
   // 스크래치 복권이 활성 상태이고 미션 모달이 닫혀 있어도 독립 팝업 표시
   const portalWrap = (node) => (typeof document !== 'undefined' ? createPortal(node, document.body) : node);
@@ -985,7 +1085,7 @@ export default function StatusOverlay() {
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping shrink-0" />
               <span className="text-[13.5px] font-mono font-black tracking-widest text-rose-400 uppercase truncate">
-                {isPrimaryLeader ? `${ownerName} 명령` : `${targetName} 역전`}
+                {isOwner ? `👑 ${targetName} 주인님 지령` : (isPrimaryLeader ? `${ownerName} 명령` : `${targetName} 역전`)}
               </span>
             </div>
           </div>
@@ -1100,10 +1200,10 @@ export default function StatusOverlay() {
               <div className="space-y-2 py-1">
                 <div className="p-3.5 rounded-2xl bg-rose-950/50 border border-rose-500/60 shadow-inner">
                   <span className="text-[10.5px] font-black text-rose-300 font-mono tracking-wider block mb-1">
-                    {isPrimaryLeader ? `${targetName} 직접 미션` : `${targetName} 리드 가이드`}
+                    {isOwner ? `${ownerName} 직접 수행 미션` : (isPrimaryLeader ? `${targetName} 직접 미션` : `${targetName} 리드 가이드`)}
                   </span>
                   <p className="text-[13px] text-rose-100 font-black leading-relaxed whitespace-pre-wrap break-keep">
-                    {isPrimaryLeader ? missionData.partner_mission : missionData.leader_guide}
+                    {isOwner ? (missionData.partner_mission || missionData.leader_guide) : (isPrimaryLeader ? missionData.partner_mission : missionData.leader_guide)}
                   </p>
                 </div>
 
@@ -1119,7 +1219,7 @@ export default function StatusOverlay() {
 
               <div className="space-y-1 pt-2 border-t border-rose-950/80">
                 <span className="text-[10px] font-mono text-zinc-400 block font-bold mb-1.5">
-                  {ownerName}에게 즉시 보낼 빠른 응답:
+                  {isOwner ? targetName : ownerName}에게 즉시 보낼 빠른 응답:
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {quickReplies.map((reply) => (
@@ -1173,7 +1273,7 @@ export default function StatusOverlay() {
             </button>
           ) : isPending ? (
             <div className="w-full py-3.5 text-center bg-amber-950/50 border border-amber-600/50 rounded-2xl text-amber-400 font-bold animate-pulse text-sm">
-              {ownerName} 인증샷 컨펌 대기 중...
+              {isOwner ? targetName : ownerName} 인증샷 컨펌 대기 중...
             </div>
           ) : currentStep?.requires_photo_auth ? (
             <label className="w-full py-4 flex items-center justify-center gap-2 rounded-2xl font-black text-sm transition-all bg-rose-600 hover:bg-rose-500 text-white shadow-[0_0_20px_rgba(225,29,72,0.6)] cursor-pointer active:scale-95">

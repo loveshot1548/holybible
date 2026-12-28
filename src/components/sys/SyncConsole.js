@@ -45,6 +45,9 @@ import {
 
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
 const CLOUD_EVENT_LIVE_KEY = 'gtc_event_live_v1';
+const CLOUD_PARTNER_EVENT_LIVE_KEY = 'gtc_partner_event_live_v1';
+const CLOUD_PENALTY_LETTER_KEY = 'gtc_penalty_letter_live_v1';
+const CLOUD_ACTIVE_MISSION_PHOTO_KEY = 'gtc_active_mission_photo_v1';
 const CLOUD_NAKJANGBULIP_KEY = 'gtc_nakjangbulip_v1';
 const LOCAL_NAKJANGBULIP_KEY = 'gtc_nakjangbulip_local_v1';
 
@@ -139,6 +142,12 @@ export default function SyncConsole({
   const pulseTimerRef = useRef(null);
   const lastAdminActionTime = useRef(0);
   const liveBusChannelRef = useRef(null);
+  const lastEventTsRef = useRef(0);
+  const lastLetterTsRef = useRef(0);
+  const lastSmTsRef = useRef(0);
+  const lastRevealTsRef = useRef(0);
+  const eventLockedByPenaltyRef = useRef(false);
+  const receivedLetterRef = useRef({ id: null, title: '', content: '', sender: '', fromChoiceChaos: false });
   const [partnerBusOnline, setPartnerBusOnline] = useState(false);
   const [eventDispatchStatus, setEventDispatchStatus] = useState('');
 
@@ -154,22 +163,43 @@ export default function SyncConsole({
   }, []);
 
   const updateSmSession = useCallback(async (nextSession) => {
-    setSmSession(nextSession?.isActive ? nextSession : null);
+    const nowTs = Math.max(Date.now(), Number(nextSession?.updatedAt) || 0);
+    const normalized = nextSession?.isActive
+      ? {
+          ...nextSession,
+          phase: nextSession.phase === 'playing' ? 'active' : (nextSession.phase || 'active'),
+          domUser: nextSession.domUser || TARGET_NAME,
+          subUser: nextSession.subUser || MY_NAME,
+          targetUser: TARGET_NAME,
+          updatedAt: nowTs
+        }
+      : {
+          ...(nextSession || {}),
+          isActive: false,
+          phase: 'idle',
+          domUser: TARGET_NAME,
+          subUser: MY_NAME,
+          targetUser: TARGET_NAME,
+          updatedAt: nowTs
+        };
+
+    lastSmTsRef.current = Math.max(lastSmTsRef.current, nowTs);
+    setSmSession(normalized.isActive ? normalized : null);
     if (!supabase) return;
     try {
       await supabase.from('private_sync_store').upsert([{
         key: CLOUD_SM_SESSION_KEY,
-        payload: encryptSecret(JSON.stringify(nextSession || { isActive: false, updatedAt: Date.now() }))
+        payload: encryptSecret(JSON.stringify(normalized))
       }], { onConflict: 'key' });
       if (liveBusChannelRef.current) {
-        liveBusChannelRef.current.send({
+        await liveBusChannelRef.current.send({
           type: 'broadcast',
           event: 'vault_sm_live',
-          payload: encBroadcast(nextSession || { isActive: false, updatedAt: Date.now() })
+          payload: encBroadcast(normalized)
         }).catch(() => {});
       }
     } catch (_) {}
-  }, []);
+  }, [MY_NAME, TARGET_NAME]);
 
   useEffect(() => {
     if (!supabase || !isPrivileged) return undefined;
@@ -184,8 +214,9 @@ export default function SyncConsole({
         if (!alive) return;
         if (data?.payload) {
           const parsed = JSON.parse(decryptSecret(data.payload));
-          if (isPartner && !isTargetNameMatched(parsed?.targetUser, vault.userName, vault.targetName)) {
-            setSmSession(null);
+          const parsedTs = Math.max(Number(parsed?.updatedAt) || 0, Number(parsed?.startedAt) || 0, Number(parsed?.revokedAt) || 0);
+          // 오래된 비활성 페이로드가 방금 시작된 SM 세션을 덮어쓰지 못하도록 방어!
+          if (!parsed?.isActive && parsedTs > 0 && lastSmTsRef.current > parsedTs + 200) {
             return;
           }
           // 발송자 블라인드 봉인 중(모하나 시작 전)에는 OWNER 화면에 SM 세션을 절대 노출하지 않음!
@@ -193,24 +224,35 @@ export default function SyncConsole({
             setSmSession(null);
             return;
           }
-          setSmSession(parsed?.isActive ? parsed : null);
+          if (parsedTs > lastSmTsRef.current) lastSmTsRef.current = parsedTs;
+          const fixedParsed = parsed?.isActive
+            ? { ...parsed, phase: parsed.phase === 'playing' ? 'active' : parsed.phase }
+            : null;
+          setSmSession(fixedParsed);
         } else {
-          setSmSession(null);
+          if (lastSmTsRef.current === 0) setSmSession(null);
         }
       } catch (_) {}
     };
     fetchSm();
+    const smPoll = setInterval(() => {
+      if (!document.hidden) fetchSm();
+    }, 4500);
+    const onSmVis = () => { if (!document.hidden) fetchSm(); };
+    document.addEventListener('visibilitychange', onSmVis);
     const smCh = supabase
-      .channel('gtc_sm_sync_ch_v1')
+      .channel('gtc_sm_sync_ch_v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_SM_SESSION_KEY}` }, () => {
         fetchSm();
       })
       .subscribe();
     return () => {
       alive = false;
+      clearInterval(smPoll);
+      document.removeEventListener('visibilitychange', onSmVis);
       supabase.removeChannel(smCh);
     };
-  }, [isPrivileged, isPartner, vault.userName, vault.targetName]);
+  }, [isPrivileged, isOwner, isPartner, vault.userName, vault.targetName]);
 
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [showPartnerConsole, setShowPartnerConsole] = useState(false);
@@ -354,38 +396,111 @@ export default function SyncConsole({
     };
   }, [isPrivileged]);
 
-  // 모하나 기기 전용: 오프라인 중 발동된 [제어센터 오픈 팝업] 클라우드 자동 수신
+  // 모하나 기기 전용: 오프라인 중 발동된 [제어센터 오픈 팝업] 및 [강제 페널티 편지] 클라우드 자동 수신 (확인 전 절대 소멸 방지!)
   useEffect(() => {
     if (!supabase || !isPartner) return undefined;
     let alive = true;
-    const fetchReveal = async () => {
+    const fetchRevealAndPenaltyLetter = async () => {
       try {
-        const { data } = await supabase
-          .from('private_sync_store')
-          .select('payload')
-          .eq('key', CLOUD_CONSOLE_REVEAL_KEY)
-          .maybeSingle();
-        if (!alive || !data?.payload) return;
-        const parsed = JSON.parse(decryptSecret(data.payload));
-        if (parsed?.active && isTargetNameMatched(parsed?.targetUser, vault.userName, vault.targetName)) {
-          setConsoleRevealPopup(parsed);
-        } else {
-          setConsoleRevealPopup(null);
+        const [{ data: revData }, { data: pLetterData }] = await Promise.all([
+          supabase.from('private_sync_store').select('payload').eq('key', CLOUD_CONSOLE_REVEAL_KEY).maybeSingle(),
+          supabase.from('private_sync_store').select('payload').eq('key', CLOUD_PENALTY_LETTER_KEY).maybeSingle()
+        ]);
+        if (!alive) return;
+        if (revData?.payload) {
+          const parsed = JSON.parse(decryptSecret(revData.payload));
+          const pTs = Math.max(Number(parsed?.triggeredAt) || 0, Number(parsed?.confirmedAt) || 0);
+          if (parsed?.active && isTargetNameMatched(parsed?.targetUser, vault.userName, vault.targetName)) {
+            if (pTs >= lastRevealTsRef.current) lastRevealTsRef.current = pTs;
+            setConsoleRevealPopup(parsed);
+          } else if (parsed?.confirmedAt && Number(parsed.confirmedAt) >= lastRevealTsRef.current) {
+            setConsoleRevealPopup(null);
+          }
+        }
+        if (pLetterData?.payload) {
+          const pl = JSON.parse(decryptSecret(pLetterData.payload));
+          const plTs = Number(pl?.triggeredAt) || 0;
+          if (pl?.active && isTargetNameMatched(pl?.targetUser, vault.userName, vault.targetName)) {
+            if (plTs >= lastLetterTsRef.current) {
+              lastLetterTsRef.current = plTs;
+              const nextL = {
+                id: pl.id || null,
+                title: pl.title || '',
+                content: pl.content || '',
+                sender: pl.sender || MY_NAME,
+                burnSec: 0,
+                fromChoiceChaos: true,
+                ts: plTs
+              };
+              receivedLetterRef.current = nextL;
+              setReceivedLetter(nextL);
+              setShowLetterEnvelope(true);
+            }
+          }
         }
       } catch (_) {}
     };
-    fetchReveal();
+    fetchRevealAndPenaltyLetter();
+    const rPoll = setInterval(() => { if (!document.hidden) fetchRevealAndPenaltyLetter(); }, 6000);
     const rch = supabase
-      .channel('gtc_partner_console_reveal_ch_v1')
+      .channel('gtc_partner_console_reveal_ch_v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_CONSOLE_REVEAL_KEY}` }, () => {
-        fetchReveal();
+        fetchRevealAndPenaltyLetter();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PENALTY_LETTER_KEY}` }, () => {
+        fetchRevealAndPenaltyLetter();
       })
       .subscribe();
     return () => {
       alive = false;
+      clearInterval(rPoll);
       supabase.removeChannel(rch);
     };
-  }, [isPartner, vault.userName, vault.targetName]);
+  }, [isPartner, MY_NAME, vault.userName, vault.targetName]);
+
+  // OWNER(정신동) 전용: 모하나가 보낸 [5단계 역전 이벤트] 클라우드 실시간/오프라인 수신!
+  useEffect(() => {
+    if (!supabase || !isOwner) return undefined;
+    let alive = true;
+    const fetchPartnerReverseEvent = async () => {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_PARTNER_EVENT_LIVE_KEY)
+          .maybeSingle();
+        if (!alive || !data?.payload) return;
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        if (!parsed) return;
+        const evVer = String(parsed.triggeredAt || parsed.updated_at || 'v1');
+        const seenVer = sessionStorage.getItem('gtc_partner_ev_seen_ver') || '';
+        if (parsed.is_open && parsed.fromPartnerConsole && seenVer !== evVer) {
+          if (Array.isArray(parsed.dialogs) && parsed.dialogs.length > 0) setEventDialogs(parsed.dialogs);
+          sessionStorage.setItem('gtc_partner_ev_active_ver', evVer);
+          setOwnerReceivedPartnerEvent(true);
+          setPopupStep(0);
+          setHasStartedAudio(false);
+          setShowStepModal(true);
+        } else if (!parsed.is_open && ownerReceivedPartnerEvent) {
+          setOwnerReceivedPartnerEvent(false);
+          setShowStepModal(false);
+        }
+      } catch (_) {}
+    };
+    fetchPartnerReverseEvent();
+    const pEvPoll = setInterval(() => { if (!document.hidden) fetchPartnerReverseEvent(); }, 6000);
+    const pEvCh = supabase
+      .channel('gtc_owner_partner_event_rt_v1')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_EVENT_LIVE_KEY}` }, () => {
+        fetchPartnerReverseEvent();
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      clearInterval(pEvPoll);
+      supabase.removeChannel(pEvCh);
+    };
+  }, [isOwner, ownerReceivedPartnerEvent]);
   const partnerLogoClicksRef = useRef(0);
   const partnerLogoTimerRef = useRef(null);
 
@@ -1475,14 +1590,15 @@ export default function SyncConsole({
             });
             setShowLetterEnvelope(true);
           } else {
-            // 즉시 회수 시 상대방 화면에서 즉시 소멸
+            // 즉시 회수 시 상대방 화면에서 즉시 소멸 (단, 강제 회수 페널티로 봉인된 편지는 절대 자동 소멸 금지!)
             setReceivedLetter((prev) => {
+              if (prev?.fromChoiceChaos) return prev;
               const stillExists = prev.id && decryptedList.some(l => l.id === prev.id);
               if (!stillExists) {
                 setShowLetterEnvelope(false);
                 setEnvelopeState('closed');
                 setShowReplyForm(false);
-                return { id: null, title: '', content: '' };
+                return { id: null, title: '', content: '', sender: '' };
               }
               return prev;
             });
@@ -1522,12 +1638,22 @@ export default function SyncConsole({
         }
         fetchMailList();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${sk.letterRevoke}` }, () => {
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${sk.letterRevoke}` }, (payload) => {
         if (isPartner) {
+          let revTs = 0;
+          try {
+            if (payload.new?.payload) revTs = Number(JSON.parse(decryptSecret(payload.new.payload))?.revokedAt) || 0;
+          } catch (_) {}
+          // 직전 회수 신호가 방금 뜬 강제 페널티 편지를 지우지 못하도록 타임스탬프 + 페널티 플래그 이중 방어!
+          if (receivedLetterRef.current?.fromChoiceChaos || (revTs > 0 && lastLetterTsRef.current > revTs + 100)) {
+            return;
+          }
           setShowLetterEnvelope(false);
           setEnvelopeState('closed');
           setShowReplyForm(false);
-          setReceivedLetter({ id: null, title: '', content: '' });
+          const emptyL = { id: null, title: '', content: '', sender: '' };
+          receivedLetterRef.current = emptyL;
+          setReceivedLetter(emptyL);
           fetchMailList();
         }
       }).subscribe();
@@ -1769,11 +1895,13 @@ export default function SyncConsole({
     if (!supabase) return;
 
     try {
+      const replySender = isOwner ? MY_NAME : TARGET_NAME;
+      const replyRecipient = isOwner ? TARGET_NAME : MY_NAME;
       const { error } = await supabase.from(tbl.letters).insert([{
-        sender: TARGET_NAME,
-        recipient: MY_NAME,
+        sender: replySender,
+        recipient: replyRecipient,
         parent_id: receivedLetter.id || null,
-        title: encryptSecret(`[답장] ${receivedLetter.title || `${MY_NAME}에게`}`),
+        title: encryptSecret(`[답장] ${receivedLetter.title || `${replyRecipient}에게`}`),
         content: encryptSecret(replyContent.trim()),
         is_read: false
       }]);
@@ -1781,8 +1909,8 @@ export default function SyncConsole({
       if (error) {
         alert('답장 전송 실패: ' + error.message);
       } else {
-        sendSyncSignal(`💌 ${TARGET_NAME}가 팝업 메시지에 답장을 보냈습니다!`);
-        alert(`💖 ${MY_NAME}에게 답장이 전송되었습니다!`);
+        sendSyncSignal(`💌 ${replySender}님이 팝업 메시지에 답장을 보냈습니다!`);
+        alert(`💖 ${replyRecipient}님에게 답장이 전송되었습니다!`);
         setReplyContent('');
         setShowReplyForm(false);
         handleCloseEnvelope();
@@ -1841,11 +1969,23 @@ export default function SyncConsole({
 
     const applyEventStatus = (d, fromRealtime = false) => {
       if (!d || !isMounted) return;
+      if (d.fromPartnerConsole) return;
       if (isOwner && Date.now() - lastAdminActionTime.current < 5000) return;
       if (isPartner && !isTargetNameMatched(d.targetUser, vault.userName, vault.targetName)) return;
       if (d.is_open === undefined || d.is_open === null) return;
       const isOpen = !!d.is_open;
-      const eventVer = String(d.updated_at || d.triggeredAt || 'v1');
+      const evTs = Math.max(Number(d.triggeredAt) || 0, d.updated_at ? new Date(d.updated_at).getTime() : 0);
+
+      // 핵심 방어: 직전 회수의 오래된 is_open:false 또는 확인 전 강제 페널티 이벤트를 절대 닫지 못하게 함!
+      if (!isOpen) {
+        if (eventLockedByPenaltyRef.current) return;
+        if (evTs > 0 && lastEventTsRef.current > evTs + 150) return;
+      } else {
+        if (evTs > lastEventTsRef.current) lastEventTsRef.current = evTs;
+        if (d.fromChoiceChaos) eventLockedByPenaltyRef.current = true;
+      }
+
+      const eventVer = String(d.triggeredAt || d.updated_at || 'v1');
       setIsEventOpen(isOpen);
       setEncLocal('gtc_cfg_ev_open_e', String(isOpen));
       if (Array.isArray(d.dialogs) && d.dialogs.length > 0) {
@@ -1854,10 +1994,11 @@ export default function SyncConsole({
       }
       const testing = isTestModeRef.current;
 
-      if (fromRealtime) {
+      if (fromRealtime || d.fromChoiceChaos) {
         if (isOpen && (isPartner || testing)) {
           sessionStorage.removeItem('gtc_ev_seen');
           sessionStorage.removeItem('gtc_ev_seen_ver');
+          sessionStorage.setItem('gtc_ev_active_ver', eventVer);
           setPopupStep(0);
           setShowStepModal(true);
           setHasStartedAudio(false);
@@ -2018,13 +2159,19 @@ export default function SyncConsole({
         if (isPartner && !dec.fromPartnerConsole) {
           applyEventStatus(dec, true);
           if (dec.is_open && navigator.vibrate) try { navigator.vibrate([120, 80, 180]); } catch (_) {}
-        } else if (isOwner && dec.fromPartnerConsole && dec.is_open) {
-          if (Array.isArray(dec.dialogs) && dec.dialogs.length > 0) setEventDialogs(dec.dialogs);
-          setOwnerReceivedPartnerEvent(true);
-          setPopupStep(0);
-          setHasStartedAudio(false);
-          setShowStepModal(true);
-          if (navigator.vibrate) try { navigator.vibrate([120, 80, 180]); } catch (_) {}
+        } else if (isOwner && dec.fromPartnerConsole) {
+          if (dec.is_open) {
+            if (Array.isArray(dec.dialogs) && dec.dialogs.length > 0) setEventDialogs(dec.dialogs);
+            sessionStorage.setItem('gtc_partner_ev_active_ver', String(dec.triggeredAt || dec.updated_at || 'v1'));
+            setOwnerReceivedPartnerEvent(true);
+            setPopupStep(0);
+            setHasStartedAudio(false);
+            setShowStepModal(true);
+            if (navigator.vibrate) try { navigator.vibrate([120, 80, 180]); } catch (_) {}
+          } else {
+            setOwnerReceivedPartnerEvent(false);
+            setShowStepModal(false);
+          }
         }
       })
       .on('broadcast', { event: 'vault_letter_live' }, (msg) => {
@@ -2034,13 +2181,28 @@ export default function SyncConsole({
         const isReverseForOwner = isOwner && dec.fromPartnerConsole;
         if (!isPartner && !isReverseForOwner) return;
         if (isPartner && !isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        const lTs = Number(dec.ts) || Date.now();
         if (dec.revoked) {
+          if (receivedLetterRef.current?.fromChoiceChaos || (lTs > 0 && lastLetterTsRef.current > lTs + 100)) return;
           setShowLetterEnvelope(false);
           setEnvelopeState('closed');
           setShowReplyForm(false);
-          setReceivedLetter({ id: null, title: '', content: '' });
+          const emptyL = { id: null, title: '', content: '', sender: '' };
+          receivedLetterRef.current = emptyL;
+          setReceivedLetter(emptyL);
         } else if (dec.title || dec.content) {
-          setReceivedLetter({ id: dec.id || null, title: dec.title || '', content: dec.content || '', burnSec: Number(dec.burnSec) || 0 });
+          if (lTs > lastLetterTsRef.current) lastLetterTsRef.current = lTs;
+          const nextL = {
+            id: dec.id || null,
+            title: dec.title || '',
+            content: dec.content || '',
+            sender: dec.sender || (isReverseForOwner ? TARGET_NAME : MY_NAME),
+            burnSec: Number(dec.burnSec) || 0,
+            fromChoiceChaos: Boolean(dec.fromChoiceChaos),
+            ts: lTs
+          };
+          receivedLetterRef.current = nextL;
+          setReceivedLetter(nextL);
           setEnvelopeState('closed');
           setShowLetterEnvelope(true);
           if (navigator.vibrate) try { navigator.vibrate([100, 80, 160]); } catch (_) {}
@@ -2092,21 +2254,25 @@ export default function SyncConsole({
         if (!isMounted) return;
         const dec = decBroadcast(msg.payload);
         if (!dec) return;
-        if (isPartner && !isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        const smTs = Math.max(Number(dec.updatedAt) || 0, Number(dec.startedAt) || 0, Number(dec.revokedAt) || 0);
+        if (!dec.isActive && smTs > 0 && lastSmTsRef.current > smTs + 150) return;
         if (isOwner && dec?.fromChoiceChaos && dec?.phase === 'dispatched' && isChoiceChaosLockedRef.current) {
           return;
         }
-        setSmSession(dec.isActive ? dec : null);
+        if (smTs > lastSmTsRef.current) lastSmTsRef.current = smTs;
+        setSmSession(dec.isActive ? { ...dec, phase: dec.phase === 'playing' ? 'active' : dec.phase } : null);
       })
       .on('broadcast', { event: 'vault_console_reveal_live' }, (msg) => {
         if (!isMounted || !isPartner) return;
         const dec = decBroadcast(msg.payload);
         if (!dec) return;
         if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        const rTs = Number(dec.triggeredAt) || Date.now();
         if (dec.active) {
+          if (rTs > lastRevealTsRef.current) lastRevealTsRef.current = rTs;
           setConsoleRevealPopup(dec);
           if (navigator.vibrate) try { navigator.vibrate([120, 70, 120, 70, 220]); } catch (_) {}
-        } else {
+        } else if (dec.confirmedAt && Number(dec.confirmedAt) >= lastRevealTsRef.current) {
           setConsoleRevealPopup(null);
         }
       })
@@ -3028,7 +3194,7 @@ export default function SyncConsole({
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_mission_live', payload: encBroadcast({ is_active: false, step_status: 'idle', updated_at: nowOffIso, targetUser: TARGET_NAME }) }).catch(() => {});
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_letter_live', payload: encBroadcast({ revoked: true, targetUser: TARGET_NAME }) }).catch(() => {});
       liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_scratch_live', payload: encBroadcast({ active: false, targetUser: TARGET_NAME }) }).catch(() => {});
-      updateSmSession({ isActive: false, phase: 'idle', targetUser: TARGET_NAME, revokedAt: Date.now() });
+      await updateSmSession({ isActive: false, phase: 'idle', targetUser: TARGET_NAME, revokedAt: Date.now() });
     }
     appendVaultAuditLog({ type: isMercyBypass ? 'daily_mercy_revoke' : 'master_revoke', severity: 'critical', detail: isMercyBypass ? '🛟 하루 1회 유일한 살길 긴급 회수 실행 (SM 플레이 시작 페널티 발동)' : '마스터 전체 즉시 회수 실행' }).catch(() => {});
     if (!isMercyBypass) {
@@ -3074,7 +3240,9 @@ export default function SyncConsole({
   const triggerHourOfChoiceChaos = useCallback(async (reasonLabel = '임의 회수 페널티') => {
     if (choiceFiring || isChoiceChaosLockedRef.current) return;
     setChoiceFiring(true);
-    const now = Date.now();
+    // 직전 회수 DB/Realtime 신호가 먼저 정리되도록 320ms 대기 후, 회수보다 확실히 큰 타임스탬프로 페널티 발동!
+    await new Promise((r) => setTimeout(r, 320));
+    const now = Date.now() + 800;
     const nowIso = new Date(now).toISOString();
 
     // 4대 영역 전체 풀 구성: ① 프리셋 스튜디오 전체 · ② 이벤트 5종 · ③ 편지 · ④ SM 시작
@@ -3143,11 +3311,12 @@ export default function SyncConsole({
         };
 
         if (supabase) {
-          ops.push(supabase.from('private_sync_store').upsert([
-            { key: CLOUD_ACTIVE_MISSION_KEY, payload: encryptSecret(JSON.stringify(missionSnap)) }
-          ], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+          await supabase.from('private_sync_store').upsert([
+            { key: CLOUD_ACTIVE_MISSION_KEY, payload: encryptSecret(JSON.stringify(missionSnap)) },
+            { key: CLOUD_ACTIVE_MISSION_PHOTO_KEY, payload: '' }
+          ], { onConflict: 'key' }).catch(() => {});
           if (tbl.missionTemplates) {
-            ops.push(supabase.from(tbl.missionTemplates).upsert([{
+            await supabase.from(tbl.missionTemplates).upsert([{
               id: numericId,
               leader_type: lk.primary,
               title: encryptSecret(fullTitle),
@@ -3155,10 +3324,10 @@ export default function SyncConsole({
               leader_guide: encryptSecret(cmdTxt),
               partner_mission: encryptSecret(partnerDesc),
               time_limit_sec: 150
-            }], { onConflict: 'id' }).then(() => {}).catch(() => {}));
+            }], { onConflict: 'id' }).catch(() => {});
           }
           if (tbl.missionSession) {
-            ops.push(supabase.from(tbl.missionSession).upsert([{
+            await supabase.from(tbl.missionSession).upsert([{
               id: 1,
               is_active: true,
               current_mission_id: validUuid,
@@ -3167,7 +3336,7 @@ export default function SyncConsole({
               auth_photo_url: null,
               expires_at: expiresAt,
               updated_at: nowIso
-            }], { onConflict: 'id' }).then(() => {}).catch(() => {}));
+            }], { onConflict: 'id' }).catch(() => {});
           }
         }
         if (liveBusChannelRef.current) {
@@ -3192,9 +3361,12 @@ export default function SyncConsole({
           fromChoiceChaos: true
         };
         if (supabase) {
-          ops.push(supabase.from('private_sync_store').upsert([
+          await supabase.from('private_sync_store').upsert([
             { key: CLOUD_EVENT_LIVE_KEY, payload: encryptSecret(JSON.stringify(evSnap)) }
-          ], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+          ], { onConflict: 'key' }).catch(() => {});
+          if (tbl.config) {
+            await supabase.from(tbl.config).upsert({ id: 1, is_open: true, updated_at: nowIso }, { onConflict: 'id' }).catch(() => {});
+          }
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
@@ -3222,21 +3394,41 @@ export default function SyncConsole({
         sealedLetterTs = now;
         pickedMeta = { seq: 1, kind: 'letter', cat: '시크릿 편지', title: pickedL.title, firedAt: now };
 
+        let insertedLetterId = null;
         if (supabase && tbl.letters) {
-          ops.push(supabase.from(tbl.letters).insert([{
-            sender: MY_NAME,
-            recipient: TARGET_NAME,
-            title: encryptSecret(pickedL.title),
-            content: encryptSecret(pickedL.body),
-            is_read: false,
-            created_at: nowIso
-          }]).then(() => {}).catch(() => {}));
+          try {
+            const { data: insL } = await supabase.from(tbl.letters).insert([{
+              sender: MY_NAME,
+              recipient: TARGET_NAME,
+              title: encryptSecret(pickedL.title),
+              content: encryptSecret(pickedL.body),
+              is_read: false,
+              created_at: nowIso
+            }]).select('id').maybeSingle();
+            insertedLetterId = insL?.id || null;
+          } catch (_) {}
+        }
+        if (supabase) {
+          await supabase.from('private_sync_store').upsert([{
+            key: CLOUD_PENALTY_LETTER_KEY,
+            payload: encryptSecret(JSON.stringify({
+              active: true,
+              id: insertedLetterId,
+              title: pickedL.title,
+              content: pickedL.body,
+              sender: MY_NAME,
+              targetUser: TARGET_NAME,
+              triggeredAt: now,
+              fromChoiceChaos: true
+            }))
+          }], { onConflict: 'key' }).catch(() => {});
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
             type: 'broadcast',
             event: 'vault_letter_live',
             payload: encBroadcast({
+              id: insertedLetterId,
               title: pickedL.title,
               content: pickedL.body,
               sender: MY_NAME,
@@ -3263,10 +3455,10 @@ export default function SyncConsole({
           fromChoiceChaos: true
         };
         if (supabase) {
-          ops.push(supabase.from('private_sync_store').upsert([{
+          await supabase.from('private_sync_store').upsert([{
             key: CLOUD_CONSOLE_REVEAL_KEY,
             payload: encryptSecret(JSON.stringify(revealSnap))
-          }], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+          }], { onConflict: 'key' }).catch(() => {});
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
@@ -3284,15 +3476,18 @@ export default function SyncConsole({
           stage: 1,
           completedMissions: [],
           activeCommand: null,
+          domUser: TARGET_NAME,
+          subUser: MY_NAME,
           targetUser: TARGET_NAME,
           startedAt: now,
+          updatedAt: now,
           fromChoiceChaos: true
         };
         if (supabase) {
-          ops.push(supabase.from('private_sync_store').upsert([{
+          await supabase.from('private_sync_store').upsert([{
             key: CLOUD_SM_SESSION_KEY,
             payload: encryptSecret(JSON.stringify(smPayload))
-          }], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+          }], { onConflict: 'key' }).catch(() => {});
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
@@ -3367,13 +3562,25 @@ export default function SyncConsole({
     }
   }, []);
 
-  // 모하나(isPartner)가 SM 플레이를 시작(phase !== 'dispatched')하거나 미션을 진행하면 자동 감지하여 OWNER에게 공개!
+  // 모하나(isPartner)가 SM 플레이를 시작(phase !== 'dispatched')하거나 미션을 시작하면 자동 감지하여 OWNER에게 공개!
   useEffect(() => {
     if (!isPartner || !isChoiceChaosLocked) return;
     if (smSession?.isActive && smSession?.phase && smSession.phase !== 'dispatched') {
       handleConfirmChoiceChaos('SM 플레이 시작');
     }
   }, [isPartner, isChoiceChaosLocked, smSession?.isActive, smSession?.phase, handleConfirmChoiceChaos]);
+
+  useEffect(() => {
+    if (!isPartner) return undefined;
+    const onMissionConfirmed = (ev) => {
+      if (isChoiceChaosLockedRef.current) {
+        const t = ev?.detail?.title ? `프리셋 미션 시작 (${ev.detail.title})` : '프리셋 미션 시작';
+        handleConfirmChoiceChaos(t);
+      }
+    };
+    window.addEventListener('gtc_partner_confirmed_mission', onMissionConfirmed);
+    return () => window.removeEventListener('gtc_partner_confirmed_mission', onMissionConfirmed);
+  }, [isPartner, handleConfirmChoiceChaos]);
 
   const handleSendInjection = async () => {
     if (!injectionText.trim()) {
@@ -3416,6 +3623,7 @@ export default function SyncConsole({
     playAudioSafe();
     setHasStartedAudio(true);
     setPopupStep(0);
+    eventLockedByPenaltyRef.current = false;
     if (isPartner && isChoiceChaosLockedRef.current) {
       handleConfirmChoiceChaos('5단계 이벤트 시작');
     }
@@ -3438,6 +3646,12 @@ export default function SyncConsole({
       sendSyncSignal(`🔥 ${TARGET_NAME}가 5단계 이벤트을 수락하고 보안 챗으로 입장했습니다!`);
       if (isPartner && isChoiceChaosLockedRef.current) handleConfirmChoiceChaos('5단계 이벤트 선택·입장');
     }
+    eventLockedByPenaltyRef.current = false;
+    if (isOwner && ownerReceivedPartnerEvent) {
+      const pVer = sessionStorage.getItem('gtc_partner_ev_active_ver') || 'v1';
+      sessionStorage.setItem('gtc_partner_ev_seen_ver', pVer);
+      setOwnerReceivedPartnerEvent(false);
+    }
     setShowStepModal(false);
     setIsTestMode(false);
     setHasStartedAudio(false);
@@ -3451,7 +3665,15 @@ export default function SyncConsole({
       acousticRef.current.pause();
       acousticRef.current.currentTime = 0;
     }
-    if (!isTestMode) { sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1'); }
+    eventLockedByPenaltyRef.current = false;
+    if (isOwner && ownerReceivedPartnerEvent) {
+      const pVer = sessionStorage.getItem('gtc_partner_ev_active_ver') || 'v1';
+      sessionStorage.setItem('gtc_partner_ev_seen_ver', pVer);
+      setOwnerReceivedPartnerEvent(false);
+    } else if (!isTestMode) {
+      sessionStorage.setItem('gtc_ev_seen', 'true');
+      sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
+    }
     setShowStepModal(false);
     setIsTestMode(false);
     setHasStartedAudio(false);
@@ -3465,6 +3687,12 @@ export default function SyncConsole({
     if (envelopeState === 'open') return;
 
     setEnvelopeState('open');
+    if (isPartner && receivedLetter?.fromChoiceChaos && supabase) {
+      supabase.from('private_sync_store').upsert([{
+        key: CLOUD_PENALTY_LETTER_KEY,
+        payload: encryptSecret(JSON.stringify({ active: false, confirmedAt: Date.now(), targetUser: TARGET_NAME }))
+      }], { onConflict: 'key' }).then(() => {}).catch(() => {});
+    }
     if (isPartner && isChoiceChaosLockedRef.current) {
       handleConfirmChoiceChaos('시크릿 편지 열람');
     }
@@ -3542,6 +3770,7 @@ export default function SyncConsole({
     setShowLetterEnvelope(false);
     setEnvelopeState('closed');
     setShowReplyForm(false);
+    receivedLetterRef.current = { id: null, title: '', content: '', sender: '', fromChoiceChaos: false };
   };
 
   const ui = {
@@ -3745,7 +3974,7 @@ export default function SyncConsole({
   const consoleContent = (
     <>
       {/* 인증된 세션에만 미션 수신 모달 마운트 */}
-      {isPrivileged && <StatusOverlay />}
+      {isPrivileged && <StatusOverlay liveBusChannelRef={liveBusChannelRef} />}
       {isPrivileged && smSession?.isActive && (
         <Suspense fallback={null}>
           <SecretSMPlay
@@ -6261,7 +6490,7 @@ export default function SyncConsole({
 
                 <div className="absolute bottom-4 inset-x-3 text-center pointer-events-none">
                   <span className="inline-block text-[11px] sm:text-[11.5px] font-black text-white bg-black/50 px-4 py-1.5 rounded-full backdrop-blur-md shadow-md animate-pulse">
-                    터치하여 {MY_NAME}의 메시지를 확인하세요
+                    터치하여 {receivedLetter.sender || MY_NAME}의 메시지를 확인하세요
                   </span>
                 </div>
               </div>
@@ -6269,7 +6498,7 @@ export default function SyncConsole({
               <div className="w-full rounded-[32px] bg-[#FFFDF9] text-slate-800 p-6 sm:p-7 shadow-[0_30px_70px_rgba(0,0,0,0.6)] border border-amber-200/80 flex flex-col gap-4 animate-fade-in-up max-h-[85vh] overflow-y-auto hide-scrollbar">
                 <div className="flex items-center justify-between border-b border-amber-150 pb-3">
                   <span className="text-[11.5px] font-serif font-black tracking-widest text-amber-900 bg-amber-100/90 px-3 py-1 rounded-md uppercase">
-                    From. {MY_NAME}
+                    From. {receivedLetter.sender || MY_NAME}
                   </span>
                   <span className="text-[11px] font-bold text-rose-600">1:1 암호화 메시지</span>
                 </div>
@@ -6284,7 +6513,7 @@ export default function SyncConsole({
 
                 {showReplyForm ? (
                   <div className="flex flex-col gap-2 pt-2 border-t border-amber-150 animate-fade-in">
-                    <span className="text-[11px] font-bold text-rose-600">💌 {MY_NAME}에게 보낼 답장 쓰기</span>
+                    <span className="text-[11px] font-bold text-rose-600">💌 {isOwner ? TARGET_NAME : MY_NAME}에게 보낼 답장 쓰기</span>
                     <textarea
                       rows={4}
                       value={replyContent}
@@ -6387,7 +6616,7 @@ export default function SyncConsole({
                 {popupStep === eventDialogs.length && (
                   <div className="flex flex-col items-center w-full animate-fade-in px-1" onClick={(e) => e.stopPropagation()}>
                     <h2 className="text-[20px] sm:text-[25px] font-black text-rose-400 leading-[1.6] break-keep mb-7 text-center drop-shadow-lg">
-                      {TARGET_NAME}님, 확인해 주세요.<br />
+                      {ownerReceivedPartnerEvent && isOwner ? `${MY_NAME}님, ${TARGET_NAME}님의 메시지입니다.` : `${TARGET_NAME}님, 확인해 주세요.`}<br />
                       <span className="text-white text-[18px] sm:text-[21px] block mt-2 font-black">1:1 채널로 이동하거나 전화를 걸 수 있습니다.</span>
                     </h2>
 
@@ -6549,6 +6778,7 @@ export default function SyncConsole({
             liveBusChannelRef={liveBusChannelRef}
             tbl={tbl}
             lk={lk}
+            sk={sk}
           />
         </Suspense>
       )}

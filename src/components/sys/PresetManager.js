@@ -28,6 +28,7 @@ import {
 const LOCAL_STORAGE_KEY = 'gtc_cfg_presets_v5';
 const LEGACY_PRESET_KEYS = ['gtc_cfg_presets_v4', 'gtc_cfg_presets_v3', 'gtc_cfg_presets_v2', 'gtc_cfg_presets_v1'];
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
+const CLOUD_ACTIVE_MISSION_PHOTO_KEY = 'gtc_active_mission_photo_v1';
 const IDB_NAME = 'gtc_vault_presets_idb_v1';
 const IDB_STORE = 'kv';
 
@@ -999,14 +1000,15 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
   const fetchTemplates = useCallback(async () => {
     if (!supabase || !tbl.missionSession) return;
     try {
-      const [{ data: sessionData }, { data: statusData }, { data: cloudMissionRow }] = await Promise.all([
+      const [{ data: sessionData }, { data: statusData }, { data: cloudMissionRow }, { data: photoRow }] = await Promise.all([
         tbl.missionSession
           ? supabase.from(tbl.missionSession).select('*').eq('id', 1).maybeSingle()
           : Promise.resolve({ data: null }),
         tbl.missionStatus
           ? supabase.from(tbl.missionStatus).select('*').eq('id', 1).maybeSingle()
           : Promise.resolve({ data: null }),
-        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle()
+        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_KEY).maybeSingle(),
+        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_ACTIVE_MISSION_PHOTO_KEY).maybeSingle()
       ]);
 
       let cloudMission = null;
@@ -1029,8 +1031,12 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
         } else {
           setIsMissionActiveOnPartnerPhone(!!activeSource.is_active);
           setPartnerStatus(activeSource.step_status || 'unread');
-          const rawPhoto = activeSource.auth_photo_url;
-          setPartnerAuthPhoto(rawPhoto ? decryptSecret(rawPhoto) : null);
+          const storePhoto = photoRow?.payload ? unwrapSafeImageUrl(photoRow.payload) : '';
+          const rawPhoto = activeSource.auth_photo_url ? unwrapSafeImageUrl(activeSource.auth_photo_url) : '';
+          const bestPhoto = (activeSource.step_status === 'pending_approval' || storePhoto || rawPhoto)
+            ? (storePhoto || rawPhoto || null)
+            : null;
+          setPartnerAuthPhoto(bestPhoto);
         }
       }
       if (statusData?.partner_quick_reply) {
@@ -1055,7 +1061,7 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
         if (payload.new) {
           setIsMissionActiveOnPartnerPhone(!!payload.new.is_active);
           if (payload.new.step_status) setPartnerStatus(payload.new.step_status);
-          setPartnerAuthPhoto(payload.new.auth_photo_url ? decryptSecret(payload.new.auth_photo_url) : null);
+          fetchTemplates();
         }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store' }, (payload) => {
@@ -1063,7 +1069,7 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
         if (k === CLOUD_NEGOTIATION_KEY || k === CLOUD_WALLET_KEY || k === CLOUD_SCRATCH_KEY) {
           loadExtendedStores();
         }
-        if (k === CLOUD_ACTIVE_MISSION_KEY) {
+        if (k === CLOUD_ACTIVE_MISSION_KEY || k === CLOUD_ACTIVE_MISSION_PHOTO_KEY) {
           fetchTemplates();
         }
       });
@@ -1154,10 +1160,10 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
         }
       };
 
-      const { error: cloudErr } = await supabase.from('private_sync_store').upsert([{
-        key: CLOUD_ACTIVE_MISSION_KEY,
-        payload: encryptSecret(JSON.stringify(cloudMissionSnapshot))
-      }], { onConflict: 'key' });
+      const { error: cloudErr } = await supabase.from('private_sync_store').upsert([
+        { key: CLOUD_ACTIVE_MISSION_KEY, payload: encryptSecret(JSON.stringify(cloudMissionSnapshot)) },
+        { key: CLOUD_ACTIVE_MISSION_PHOTO_KEY, payload: '' }
+      ], { onConflict: 'key' });
 
       // 2) 기존 테이블(missionTemplates / missionSteps / penalty / missionSession / missionStatus) 병행 동기화
       let legacySessionErr = null;
@@ -1741,6 +1747,7 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
 
       if (isApproved) {
         setPartnerAuthPhoto(null);
+        supabase.from('private_sync_store').upsert([{ key: CLOUD_ACTIVE_MISSION_PHOTO_KEY, payload: '' }], { onConflict: 'key' }).then(() => {}).catch(() => {});
         if (isLast) {
           const nextW = await awardMissionPoints(rewardPts, { won: true });
           setWallet(nextW);
@@ -2045,15 +2052,22 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
               </div>
             )}
 
-            {partnerAuthPhoto && partnerStatus === 'pending_approval' && (
+            {partnerStatus === 'pending_approval' && (
               <div className="flex flex-col gap-2">
-                <img
-                  src={partnerAuthPhoto}
-                  alt="첨부 사진"
-                  onClick={() => setInspectPhotoModal(true)}
-                  className="w-full h-48 object-cover rounded-lg border border-white/20 cursor-pointer hover:opacity-90"
-                  title="클릭하여 확대 확인"
-                />
+                {partnerAuthPhoto ? (
+                  <img
+                    src={partnerAuthPhoto}
+                    alt="첨부 사진"
+                    onClick={() => setInspectPhotoModal(true)}
+                    onError={() => fetchTemplates()}
+                    className="w-full max-h-64 object-cover rounded-lg border border-white/20 cursor-pointer hover:opacity-90 bg-black/50"
+                    title="클릭하여 확대 확인"
+                  />
+                ) : (
+                  <div className="w-full py-8 rounded-lg border border-white/15 bg-black/40 text-center text-[11px] text-amber-200 animate-pulse">
+                    🔐 암호화 인증샷 복호화 로딩 중...
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <button onClick={() => handleApprovePhoto(true)} className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg cursor-pointer">
                     ✓ 승인 (+{editPoints}P &amp; 다음 단계)
