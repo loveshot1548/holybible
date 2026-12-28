@@ -118,6 +118,10 @@ IMPORT_REGEX = re.compile(
     r"""(?:import\s+(?:[\s\S]*?\s+from\s+)?|export\s+[\s\S]*?\s+from\s+|import\s*\(|require\s*\()\s*['"]([^'"]+)['"]"""
 )
 
+CSS_URL_REGEX = re.compile(
+    r"""url\(\s*['"]?([^)'"\s]+)['"]?\s*\)"""
+)
+
 # ==============================================================================
 # 2. 생성될 독립형 오프라인 앱 코드 템플릿
 # ==============================================================================
@@ -1003,7 +1007,7 @@ echo   2단계: Windows 설치파일(.exe) 패키징 중...
 echo ============================================================
 call npm run dist:win
 echo.
-echo [완료] dist 폴더 안에 BlossomAtelierPro 설치파일(.exe)이 생성되었습니다!
+echo [완료] dist\BlossomAtelierPro.exe 단일 실행 파일이 생성되었습니다!
 explorer dist
 pause
 """
@@ -1012,9 +1016,14 @@ pause
 # 3. 재귀 의존성 탐색기 (기존 앱은 절대 Read-Only!)
 # ==============================================================================
 def resolve_local_import(src_root: Path, current_file: Path, spec: str):
-    if not spec.startswith("."):
+    clean_spec = spec.split("?", 1)[0].split("#", 1)[0].strip()
+    if not clean_spec or clean_spec.startswith(("http://", "https://", "data:", "/")):
         return None
-    base = (current_file.parent / spec).resolve()
+    if not clean_spec.startswith("."):
+        # CSS에서는 url('MaruBuri-Regular.ttf')처럼 ./ 없이 상대경로로 적는 경우도 있음
+        if current_file.suffix.lower() != ".css":
+            return None
+    base = (current_file.parent / clean_spec).resolve()
     try:
         base.relative_to(src_root.resolve())
     except ValueError:
@@ -1084,6 +1093,16 @@ def collect_dependency_graph(src_root: Path):
                     pkg = spec.split("/")[0]
                 external_pkgs.add(pkg)
 
+        # CSS 파일의 url('./MaruBuri-Regular.ttf') 등 상대경로 폰트·이미지 에셋까지 100% 추적!
+        if cur.suffix.lower() == ".css":
+            for m in CSS_URL_REGEX.finditer(text):
+                spec = m.group(1).strip()
+                if not spec or spec.startswith(("http://", "https://", "data:", "#")):
+                    continue
+                resolved = resolve_local_import(src_root, cur, spec)
+                if resolved and resolved not in visited:
+                    queue.append(resolved)
+
     return sorted(visited), sorted(external_pkgs)
 
 
@@ -1096,11 +1115,19 @@ def bundle_fonts(src_root: Path, dst_root: Path, download_web_fonts: bool = True
     copied_fonts = []
 
     # 4-1. 기존 프로젝트 전역에서 모든 폰트 파일 탐색 & 복사
+    #      (1) 원래 위치 그대로 복사 (src/index.css의 url('./MaruBuri-Regular.ttf') 100% 유지!)
+    #      (2) public/fonts/에도 동시 복사 (오프라인 CSS 백업)
     for root, dirs, files in os.walk(src_root):
         dirs[:] = [d for d in dirs if d not in {"node_modules", "build", "dist", ".git"}]
         for fn in files:
             if Path(fn).suffix.lower() in FONT_EXTS:
                 src_f = Path(root) / fn
+                rel_p = src_f.relative_to(src_root)
+                # (1) 원래 상대 경로 유지 (특히 src/ 하위 폰트!)
+                dst_orig = dst_root / rel_p
+                dst_orig.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_f, dst_orig)
+                # (2) public/fonts/ 백업
                 dst_f = dst_fonts_dir / fn
                 if not dst_f.exists():
                     shutil.copy2(src_f, dst_f)
@@ -1215,7 +1242,7 @@ def build_package_json(src_root: Path, dst_root: Path, external_pkgs):
             "build": "cross-env GENERATE_SOURCEMAP=false react-scripts build",
             "desktop": "concurrently -k \"cross-env BROWSER=none PORT=3199 npm start\" \"wait-on http://localhost:3199 && cross-env ELECTRON_START_URL=http://localhost:3199 electron .\"",
             "desktop:prod": "npm run build && electron .",
-            "dist:win": "npm run build && electron-builder --win nsis portable",
+            "dist:win": "cross-env CSC_IDENTITY_AUTO_DISCOVERY=false npm run build && cross-env CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win portable",
             "dist:mac": "npm run build && electron-builder --mac dmg"
         },
         "dependencies": dict(sorted(deps.items())),
@@ -1226,12 +1253,16 @@ def build_package_json(src_root: Path, dst_root: Path, external_pkgs):
             "directories": {"output": "dist"},
             "files": ["build/**/*", "electron/**/*", "package.json"],
             "win": {
-                "target": ["nsis", "portable"]
+                "target": [
+                    {
+                        "target": "portable",
+                        "arch": ["x64"]
+                    }
+                ],
+                "signAndEditExecutable": False
             },
-            "nsis": {
-                "oneClick": False,
-                "allowToChangeInstallationDirectory": True,
-                "createDesktopShortcut": True
+            "portable": {
+                "artifactName": "BlossomAtelierPro.exe"
             }
         },
         "browserslist": {
@@ -1244,6 +1275,227 @@ def build_package_json(src_root: Path, dst_root: Path, external_pkgs):
     return out_pkg
 
 
+
+# ==============================================================================
+# 5-B. 기존 React 프로젝트 자동 탐지 & 윈도우 폴더 선택창 (어디서 실행해도 100% 찾아냄!)
+# ==============================================================================
+def is_valid_blossom_source(folder: Path) -> bool:
+    if not folder or not folder.is_dir():
+        return False
+    # 자기 자신(이미 생성된 오프라인 출력 폴더)은 원본으로 오인하지 않도록 제외
+    if (folder / "electron" / "main.js").is_file() and (folder / "1_블라썸공방_실행.bat").is_file():
+        return False
+    return (
+        (folder / "src" / "pages" / "BlossomWorkshop.js").is_file()
+        or (folder / "src" / "components" / "BlossomWorkshop.js").is_file()
+    )
+
+
+def scan_for_blossom_projects(start_dir: Path, dst_root: Path):
+    found = []
+    seen = set()
+    skip_dirs = {
+        "node_modules", ".git", "build", "dist", "Windows", "Program Files",
+        "Program Files (x86)", "ProgramData", "AppData", "$Recycle.Bin",
+        "System Volume Information", "__pycache__", ".venv", "venv"
+    }
+
+    def check_dir(p: Path):
+        try:
+            rp = p.resolve()
+        except Exception:
+            return
+        if rp in seen or rp == dst_root:
+            return
+        seen.add(rp)
+        if is_valid_blossom_source(rp):
+            found.append(rp)
+
+    # 1) 현재 폴더 및 부모/형제 폴더 우선 검사
+    roots_to_walk = []
+    for cand in [start_dir, start_dir.parent, start_dir.parent.parent]:
+        if cand and cand.is_dir():
+            check_dir(cand)
+            roots_to_walk.append((cand, 2))
+
+    # 2) Windows / 홈 주요 개발 경로 (바탕화면, 문서, 사용자홈, C:\, D:\)
+    home = Path.home()
+    for base, depth in [
+        (home / "Desktop", 2),
+        (home / "Documents", 2),
+        (home / "Downloads", 2),
+        (home, 2),
+        (Path("C:/"), 2),
+        (Path("D:/"), 2),
+    ]:
+        if base.is_dir():
+            roots_to_walk.append((base, depth))
+
+    for base, max_depth in roots_to_walk:
+        base_str = str(base)
+        for root, dirs, _files in os.walk(base_str):
+            rel_depth = Path(root).relative_to(base).parts
+            if len(rel_depth) > max_depth:
+                dirs[:] = []
+                continue
+            dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".")]
+            p = Path(root)
+            if p.name == "BlossomAtelierOffline":
+                dirs[:] = []
+                continue
+            check_dir(p)
+            if len(found) >= 5:
+                return found
+    return found
+
+
+def pick_source_folder_gui(initial_dir: Path):
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        chosen = filedialog.askdirectory(
+            initialdir=str(initial_dir),
+            title="기존 리액트 프로젝트 폴더(src/pages/BlossomWorkshop.js가 들어있는 루트)를 선택하세요"
+        )
+        root.destroy()
+        return Path(chosen).resolve() if chosen else None
+    except Exception:
+        return None
+
+
+def resolve_blossom_source(requested_src: Path, dst_root: Path):
+    if is_valid_blossom_source(requested_src):
+        return requested_src
+
+    print("\n[안내] .exe 안에 구워 넣을 원본 소스(BlossomWorkshop.js 등) 폴더 위치를 확인합니다.")
+    print("       (완성된 BlossomAtelierPro.exe는 기존 앱과 무관하게 100% 단독 실행됩니다)")
+    found = scan_for_blossom_projects(requested_src, dst_root)
+
+    if len(found) == 1:
+        print(f"  ✅ 기존 프로젝트 자동 발견: {found[0]}")
+        return found[0]
+    elif len(found) > 1:
+        print("  ✅ 기존 프로젝트 후보 발견:")
+        for idx, p in enumerate(found, 1):
+            print(f"     [{idx}] {p}")
+        print(f"  -> 가장 먼저 발견된 프로젝트 사용: {found[0]}")
+        return found[0]
+
+    print("  📂 자동 탐지에 걸리지 않았습니다. 폴더 선택창을 엽니다...")
+    chosen = pick_source_folder_gui(Path.home())
+    if chosen and is_valid_blossom_source(chosen):
+        print(f"  ✅ 선택된 기존 프로젝트: {chosen}")
+        return chosen
+
+    if chosen:
+        print(f"❌ 선택한 폴더({chosen}) 안에 'src/pages/BlossomWorkshop.js'가 없습니다.")
+    else:
+        print("❌ 폴더 선택이 취소되었습니다.")
+    print("   해결 방법: 기존 리액트 프로젝트(package.json과 src 폴더가 있는 곳)를 선택하거나,")
+    print("   터미널에서 `python build_blossom_offline_app.py --source \"C:\\기존프로젝트경로\"` 로 실행해 주세요.")
+    sys.exit(1)
+
+
+def find_rel_module_in_src(dst_root: Path, filename: str):
+    src_dir = dst_root / "src"
+    for p in src_dir.rglob(filename):
+        rel = p.relative_to(src_dir).as_posix()
+        rel_no_ext = re.sub(r"\.(jsx?|tsx?)$", "", rel)
+        return "./" + rel_no_ext
+    return None
+
+
+def render_dynamic_app_js(dst_root: Path):
+    workshop_mod = find_rel_module_in_src(dst_root, "BlossomWorkshop.js") or "./pages/BlossomWorkshop"
+    haesung_mod = find_rel_module_in_src(dst_root, "HaesungWorshipLive.js")
+
+    if not haesung_mod:
+        # 해성 예배자막 파일이 원본 프로젝트에 없는 경우에도 컴파일 에러 0% 안전 폴백 생성
+        stub = dst_root / "src" / "pages" / "HaesungWorshipLive.js"
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text(
+            "import React from 'react';\n"
+            "export default function HaesungWorshipLive({ onBack }) {\n"
+            "  return (\n"
+            "    <div className='h-full flex flex-col items-center justify-center bg-[#111419] text-white gap-3 p-6 text-center'>\n"
+            "      <div className='text-lg font-bold'>영상 · 자막 송출 모듈(HaesungWorshipLive.js)을 찾을 수 없습니다</div>\n"
+            "      <p className='text-xs text-slate-400'>원본 프로젝트의 src/pages/HaesungWorshipLive.js 파일을 복사해 넣으면 즉시 활성화됩니다.</p>\n"
+            "      {onBack && <button onClick={onBack} className='px-4 py-2 rounded-xl bg-[#0F766E] text-sm font-bold cursor-pointer'>블라썸 공방으로 돌아가기</button>}\n"
+            "    </div>\n"
+            "  );\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        haesung_mod = "./pages/HaesungWorshipLive"
+
+    return f"""// src/App.js — 블라썸 공방 Pro + 영상·자막 송출 콘솔 100% 오프라인 독립형 엔트리
+import React, {{ useState, Suspense, lazy }} from 'react';
+import BlossomWorkshop from '{workshop_mod}';
+import BlossomDesktopWorkspaceBar from './components/BlossomDesktopWorkspaceBar';
+
+const HaesungWorshipLive = lazy(() => import('{haesung_mod}'));
+
+export default function App() {{
+  const [appMode, setAppMode] = useState('workshop');
+  const [isDarkMode] = useState(false);
+
+  const isProjectionRoute =
+    typeof window !== 'undefined' &&
+    (window.location.hash.includes('projection') || window.location.search.includes('mode=projection'));
+
+  const offlineOwner = {{
+    name: '오영화',
+    role: 'owner',
+    offline: true
+  }};
+
+  if (isProjectionRoute) {{
+    return (
+      <div className="w-screen h-screen bg-black overflow-hidden">
+        <Suspense fallback={{<div className="w-full h-full bg-black" />}}>
+          <HaesungWorshipLive viewMode="projection" workspaceNamespace="blossom" isDarkMode />
+        </Suspense>
+      </div>
+    );
+  }}
+
+  return (
+    <div className="w-screen h-screen flex flex-col overflow-hidden bg-[#111419]">
+      <BlossomDesktopWorkspaceBar
+        activeAppMode={{appMode}}
+        onSwitchAppMode={{setAppMode}}
+        isDark={{isDarkMode}}
+      />
+
+      <div className="flex-1 min-h-0 overflow-hidden relative">
+        {{appMode === 'workshop' ? (
+          <BlossomWorkshop
+            authUser={{offlineOwner}}
+            isDarkMode={{isDarkMode}}
+            setIsSidebarOpen={{() => {{}}}}
+            onBack={{() => {{}}}}
+          />
+        ) : (
+          <Suspense fallback={{<div className="h-full flex items-center justify-center text-sm text-slate-300">영상 · 자막 송출 스튜디오 로딩 중...</div>}}>
+            <HaesungWorshipLive
+              viewMode="console"
+              workspaceNamespace="blossom"
+              isDarkMode={{isDarkMode}}
+              setIsSidebarOpen={{() => {{}}}}
+              onBack={{() => setAppMode('workshop')}}
+            />
+          </Suspense>
+        )}}
+      </div>
+    </div>
+  );
+}}
+"""
+
+
 # ==============================================================================
 # 6. 메인 오케스트레이터
 # ==============================================================================
@@ -1253,15 +1505,18 @@ def main():
     parser.add_argument("--target", default="", help="생성할 독립 오프라인 앱 폴더 경로")
     parser.add_argument("--data-dir", default="", help="로컬 작업 폴더(도안/PT/영상) 자동 생성 경로")
     parser.add_argument("--skip-install", action="store_true", help="npm install 단계 생략")
+    parser.add_argument("--skip-exe", action="store_true", help="단일 .exe 패키징 단계 생략")
     parser.add_argument("--skip-font-download", action="store_true", help="웹폰트 추가 다운로드 생략")
     args = parser.parse_args()
 
-    src_root = Path(args.source).resolve()
-    dst_root = Path(args.target).resolve() if args.target else (src_root.parent / "BlossomAtelierOffline").resolve()
+    requested_src = Path(args.source).resolve()
+    default_dst = (Path.home() / "Desktop" / "BlossomAtelierOffline") if (Path.home() / "Desktop").is_dir() else (requested_src.parent / "BlossomAtelierOffline")
+    dst_root = Path(args.target).resolve() if args.target else default_dst.resolve()
+
+    src_root = resolve_blossom_source(requested_src, dst_root)
 
     if dst_root == src_root or src_root in dst_root.parents:
-        print("❌ 오류: 대상 폴더(--target)는 기존 프로젝트 바깥 경로로 지정해야 기존 앱이 보호됩니다.")
-        sys.exit(1)
+        dst_root = (src_root.parent / "BlossomAtelierOffline").resolve()
 
     print("====================================================================")
     print("  🌸 블라썸 공방 Pro — 독립형 오프라인 데스크톱 앱 자동 구축 시작")
@@ -1287,6 +1542,9 @@ def main():
         shutil.copy2(fpath, out_f)
         copied_count += 1
     print(f"  -> 총 {copied_count}개 소스 파일 안전 복사 완료 (원본 수정 0건)")
+    if copied_count == 0 or not find_rel_module_in_src(dst_root, "BlossomWorkshop.js"):
+        print("❌ 치명적 오류: BlossomWorkshop.js가 복사되지 않았습니다. --source 경로를 확인해 주세요.")
+        sys.exit(1)
 
     # 3) 스타일/빌드 설정 파일 복사 (Tailwind/PostCSS)
     for cfg_name in ["tailwind.config.js", "postcss.config.js", "jsconfig.json"]:
@@ -1329,7 +1587,7 @@ def main():
     (dst_root / "electron" / "preload.js").write_text(ELECTRON_PRELOAD_JS, encoding="utf-8")
     (dst_root / "src" / "lib" / "supabase.js").write_text(OFFLINE_SUPABASE_SHIM_JS, encoding="utf-8")
     (dst_root / "src" / "components" / "BlossomDesktopWorkspaceBar.js").write_text(DESKTOP_WORKSPACE_BAR_JS, encoding="utf-8")
-    (dst_root / "src" / "App.js").write_text(STANDALONE_APP_JS, encoding="utf-8")
+    (dst_root / "src" / "App.js").write_text(render_dynamic_app_js(dst_root), encoding="utf-8")
     (dst_root / "src" / "index.js").write_text(STANDALONE_INDEX_JS, encoding="utf-8")
     (dst_root / "public" / "index.html").write_text(STANDALONE_INDEX_HTML, encoding="utf-8")
     (dst_root / "1_블라썸공방_실행.bat").write_text(RUN_BAT, encoding="utf-8")
@@ -1364,22 +1622,49 @@ def main():
     print(f"  -> dependencies {len(pkg_obj['dependencies'])}개 / devDependencies {len(pkg_obj['devDependencies'])}개 자동 매핑")
 
     # 9) npm install 자동 실행
+    npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+    install_ok = False
     if not args.skip_install:
-        print("\n[6/6] npm 라이브러리 자동 설치 실행 중 (최초 1회 약 1~3분 소요)...")
-        npm_cmd = "npm.cmd" if os.name == "nt" else "npm"
+        print("\n[6/7] npm 라이브러리 자동 설치 실행 중 (최초 1회 약 1~3분 소요)...")
         res = subprocess.run([npm_cmd, "install", "--legacy-peer-deps"], cwd=str(dst_root))
-        if res.returncode == 0:
+        install_ok = (res.returncode == 0)
+        if install_ok:
             print("  ✅ npm install 성공!")
         else:
-            print("  ⚠️ npm install 중 경고가 있었습니다. 생성된 폴더에서 '1_블라썸공방_실행.bat'을 실행해 주세요.")
+            print("  ⚠️ npm install 중 오류가 발생했습니다. 로그를 확인해 주세요.")
     else:
-        print("\n[6/6] --skip-install 옵션으로 npm install을 생략했습니다.")
+        print("\n[6/7] --skip-install 옵션으로 npm install을 생략했습니다.")
+
+    # 10) 단일 실행 파일(BlossomAtelierPro.exe) 원스톱 자동 빌드 & 바탕화면 복사!
+    exe_final_path = None
+    if not args.skip_exe and not args.skip_install and install_ok:
+        print("\n[7/7] 단일 실행 파일(BlossomAtelierPro.exe) 패키징 중 (약 1~2분 소요)...")
+        env = os.environ.copy()
+        env["CSC_IDENTITY_AUTO_DISCOVERY"] = "false"
+        env["GENERATE_SOURCEMAP"] = "false"
+        build_res = subprocess.run([npm_cmd, "run", "dist:win"], cwd=str(dst_root), env=env)
+        dist_exe = dst_root / "dist" / "BlossomAtelierPro.exe"
+        if build_res.returncode == 0 and dist_exe.is_file():
+            # 일반 바탕화면 + OneDrive 바탕화면 자동 감지
+            desktop_candidates = [Path.home() / "Desktop", Path.home() / "OneDrive" / "Desktop"]
+            desktop_dir = next((d for d in desktop_candidates if d.is_dir()), None)
+            if desktop_dir:
+                exe_final_path = desktop_dir / "BlossomAtelierPro.exe"
+                shutil.copy2(dist_exe, exe_final_path)
+            else:
+                exe_final_path = dist_exe
+            print(f"  ✅ 단일 실행 파일 생성 완료: {exe_final_path}")
+        else:
+            print("  ⚠️ .exe 빌드 중 오류가 있었습니다. 위 에러 메시지를 확인해 주세요.")
+    else:
+        print("\n[7/7] 단일 .exe 자동 빌드를 건너뛰었습니다 (나중에 2_윈도우_EXE설치파일_빌드.bat으로 빌드 가능).")
 
     print("\n====================================================================")
-    print("  🎉 블라썸 공방 Pro 독립형 오프라인 앱 구축 완료!")
-    print(f"  📁 앱 폴더: {dst_root}")
-    print(f"  ▶ 실행 방법: {dst_root / '1_블라썸공방_실행.bat'} 더블클릭")
-    print(f"  📦 EXE 빌드: {dst_root / '2_윈도우_EXE설치파일_빌드.bat'} 더블클릭")
+    print("  🎉 블라썸 공방 Pro — 100% 독립형 단일 실행 프로그램 완료!")
+    if exe_final_path:
+        print(f"  🚀 단일 실행 파일: {exe_final_path}")
+        print("     -> 이 .exe 파일 하나만 복사해 어느 PC에서나 오프라인 단독 실행 가능합니다!")
+    print(f"  📁 빌드 소스 폴더: {dst_root}")
     print("====================================================================")
 
 

@@ -7,6 +7,8 @@ import { supabase } from '../../lib/supabase';
 import PresetManager from './PresetManager';
 import StatusOverlay from './StatusOverlay';
 const SecretSMPlay = lazy(() => import('./SecretSMPlay'));
+const SecretEncryptedAlbum = lazy(() => import('./SecretEncryptedAlbum'));
+const PartnerSecretConsole = lazy(() => import('./PartnerSecretConsole'));
 const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
 const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
 import SecretCommandDeck from './SecretCommandDeck';
@@ -186,6 +188,11 @@ export default function SyncConsole({
             setSmSession(null);
             return;
           }
+          // 발송자 블라인드 봉인 중(모하나 시작 전)에는 OWNER 화면에 SM 세션을 절대 노출하지 않음!
+          if (isOwner && parsed?.fromChoiceChaos && parsed?.phase === 'dispatched' && isChoiceChaosLockedRef.current) {
+            setSmSession(null);
+            return;
+          }
           setSmSession(parsed?.isActive ? parsed : null);
         } else {
           setSmSession(null);
@@ -206,6 +213,12 @@ export default function SyncConsole({
   }, [isPrivileged, isPartner, vault.userName, vault.targetName]);
 
   const [showPinPrompt, setShowPinPrompt] = useState(false);
+  const [showPartnerConsole, setShowPartnerConsole] = useState(false);
+  const [ownerReceivedPartnerEvent, setOwnerReceivedPartnerEvent] = useState(false);
+  // 🔐 [임의 회수 페널티 5번] 모하나 전용 제어센터 로그인 방법 + PIN 공개 팝업 상태 (OWNER에게는 절대 미노출!)
+  const CLOUD_CONSOLE_REVEAL_KEY = 'gtc_partner_console_reveal_v1';
+  const [consoleRevealPopup, setConsoleRevealPopup] = useState(null);
+  const decodePartnerRevealCode = () => [110, 104, 99, 109].map((v) => String.fromCharCode(v ^ 90)).join('');
   const [pinInput, setPinInput] = useState('');
   const [pinErrorMsg, setPinErrorMsg] = useState('');
   const [pinVerifying, setPinVerifying] = useState(false);
@@ -280,6 +293,99 @@ export default function SyncConsole({
     };
   });
   const [nakjangNow, setNakjangNow] = useState(() => Date.now());
+
+  // 🎲 [임의 회수 페널티 · 선택의 시간]
+  // - 회수 전에는 어떤 동작도 임의로 실행하지 않음 (순수 감시 대기)
+  // - 임의 회수 시에만 [프리셋 스튜디오 전체 · 이벤트 5종 · 편지 · SM 시작] 중 무작위 1종 암호화 강제 발송
+  // - 발동 중: 어디서든 회수 버튼 완전 소멸 + 발송자 본인 확인 절대 불가 (완전 블라인드)
+  // - 모하나(TARGET_NAME)가 선택/시작을 눌러야 비로소 발송 내역 공개 및 봉인 해제!
+  const CHOICE_CHAOS_LOCAL_KEY = 'gtc_choice_chaos_v1';
+  const CHOICE_CHAOS_CLOUD_KEY = 'choice_chaos_lock_v1';
+  const [choiceChaosState, setChoiceChaosState] = useState(() => {
+    const saved = getEncLocal(CHOICE_CHAOS_LOCAL_KEY, null);
+    if (saved && typeof saved === 'object') return saved;
+    return { active: false, triggeredAt: 0, reason: '', firedItems: [], confirmedAt: 0, confirmedAction: '', sealedLetterTs: 0 };
+  });
+  const [choiceFiring, setChoiceFiring] = useState(false);
+  const isChoiceChaosLocked = Boolean(choiceChaosState?.active && !choiceChaosState?.confirmedAt);
+  const isChoiceChaosLockedRef = useRef(isChoiceChaosLocked);
+  const choiceChaosStateRef = useRef(choiceChaosState);
+  useEffect(() => {
+    isChoiceChaosLockedRef.current = isChoiceChaosLocked;
+    choiceChaosStateRef.current = choiceChaosState;
+  }, [isChoiceChaosLocked, choiceChaosState]);
+
+  // 클라우드(private_sync_store) 양방향 암호화 동기화 — OWNER와 모하나 기기 실시간 연동!
+  useEffect(() => {
+    if (!supabase || !isPrivileged) return undefined;
+    let alive = true;
+    const syncChoiceCloud = async () => {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CHOICE_CHAOS_CLOUD_KEY)
+          .maybeSingle();
+        if (!alive || !data?.payload) return;
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        if (parsed && typeof parsed === 'object') {
+          setChoiceChaosState((prev) => {
+            const prevTs = Math.max(Number(prev?.triggeredAt) || 0, Number(prev?.confirmedAt) || 0);
+            const nextTs = Math.max(Number(parsed?.triggeredAt) || 0, Number(parsed?.confirmedAt) || 0);
+            if (nextTs >= prevTs) {
+              setEncLocal(CHOICE_CHAOS_LOCAL_KEY, parsed, true);
+              return parsed;
+            }
+            return prev;
+          });
+        }
+      } catch (_) {}
+    };
+    syncChoiceCloud();
+    const ch = supabase
+      .channel('gtc_choice_chaos_sync_v2')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CHOICE_CHAOS_CLOUD_KEY}` }, () => {
+        syncChoiceCloud();
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      supabase.removeChannel(ch);
+    };
+  }, [isPrivileged]);
+
+  // 모하나 기기 전용: 오프라인 중 발동된 [제어센터 오픈 팝업] 클라우드 자동 수신
+  useEffect(() => {
+    if (!supabase || !isPartner) return undefined;
+    let alive = true;
+    const fetchReveal = async () => {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_CONSOLE_REVEAL_KEY)
+          .maybeSingle();
+        if (!alive || !data?.payload) return;
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        if (parsed?.active && isTargetNameMatched(parsed?.targetUser, vault.userName, vault.targetName)) {
+          setConsoleRevealPopup(parsed);
+        } else {
+          setConsoleRevealPopup(null);
+        }
+      } catch (_) {}
+    };
+    fetchReveal();
+    const rch = supabase
+      .channel('gtc_partner_console_reveal_ch_v1')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_CONSOLE_REVEAL_KEY}` }, () => {
+        fetchReveal();
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      supabase.removeChannel(rch);
+    };
+  }, [isPartner, vault.userName, vault.targetName]);
   const partnerLogoClicksRef = useRef(0);
   const partnerLogoTimerRef = useRef(null);
 
@@ -296,11 +402,8 @@ export default function SyncConsole({
   const lastLockOrMercyAt = Math.max(Number(nakjangState?.dailyMercyUsedAt) || 0, Number(nakjangState?.lastSmResetAt) || 0);
   const isFreshSmRound = smSession?.isActive && (smSessionStartedAt === 0 || smSessionStartedAt >= lastLockOrMercyAt - 2000);
 
-  const isSmMission1Cleared = Boolean(
-    (isFreshSmRound && smActiveClearedCount >= 1) ||
-    ((Number(nakjangState?.smMission1UnlockedAt) || 0) > (Number(nakjangState?.lastSmResetAt) || 0) &&
-     (Number(nakjangState?.smMission1UnlockedAt) || 0) >= (Number(nakjangState?.dailyMercyUsedAt) || 0))
-  );
+  // ★ 시크릿채팅 기본 상시 개방 (365일 24시간 교회 로고 5회 연속 클릭 시 무조건 수시로 오픈!)
+  const isSmMission1Cleared = true;
 
   const isSmMission3Cleared = Boolean(
     (isFreshSmRound && smActiveClearedCount >= 3) ||
@@ -449,6 +552,10 @@ export default function SyncConsole({
   }, [isSmMission3Cleared, smActiveClearedCount, nakjangState, persistNakjangState]);
 
   const guardNakjangRevoke = useCallback((actionName = '회수/종료') => {
+    if (isChoiceChaosLocked) {
+      alert(`🎲 [선택의 시간 — 회수 절대 금지]\n\n"${actionName}" 실행 불가!\n랜덤 강제 발송(이벤트·SM·편지)이 발동되어 ${TARGET_NAME}님이 직접 확인하기 전까지 어떤 회수도 불가능합니다.`);
+      return true;
+    }
     const penaltyOn = Boolean(
       nakjangState?.smPenaltyRequired ||
       ((Number(nakjangState?.dailyMercyUsedAt) || 0) > (Number(nakjangState?.smPenaltyClearedAt) || 0))
@@ -645,7 +752,7 @@ export default function SyncConsole({
       setIsMissionActive(false);
     setSmSession(null);
       appendVaultAuditLog({ type: 'preset_revoke', severity: 'info', detail: '프리셋 알림 회수' }).catch(() => {});
-      alert(`⏹️ ${TARGET_NAME} 화면에 발동 중이던 프리셋 알림을 즉시 회수했습니다.`);
+      await triggerHourOfChoiceChaos('프리셋 미션 임의 회수');
     } catch (e) {
       alert('항목 회수 중 오류: ' + e.message);
     }
@@ -1627,7 +1734,7 @@ export default function SyncConsole({
         }).catch(() => {});
       }
       setShowLetterEnvelope(false);
-      alert(`편지 발송이 즉시 회수되어 ${TARGET_NAME} 화면에서도 사라졌습니다.`);
+      await triggerHourOfChoiceChaos('팝업 편지 임의 회수');
       fetchMailList();
     } catch (e) {
       alert("회수 중 오류가 발생했습니다.");
@@ -1715,7 +1822,7 @@ export default function SyncConsole({
           key: sk.letterRevoke,
           payload: encryptSecret(JSON.stringify({ revokedId: letterId, revokedAt: Date.now() }))
         }], { onConflict: 'key' });
-        alert('편지가 즉시 회수되어 상대방 화면에서도 사라졌습니다.');
+        await triggerHourOfChoiceChaos('보낸 편지 임의 회수');
         fetchMailList();
       }
     } catch (e) {}
@@ -1905,18 +2012,28 @@ export default function SyncConsole({
         setPartnerBusOnline(Boolean(st.target && st.target.length > 0));
       })
       .on('broadcast', { event: 'vault_event_live' }, (msg) => {
-        if (!isMounted || !isPartner) return;
+        if (!isMounted) return;
         const dec = decBroadcast(msg.payload);
-        if (dec) {
+        if (!dec) return;
+        if (isPartner && !dec.fromPartnerConsole) {
           applyEventStatus(dec, true);
           if (dec.is_open && navigator.vibrate) try { navigator.vibrate([120, 80, 180]); } catch (_) {}
+        } else if (isOwner && dec.fromPartnerConsole && dec.is_open) {
+          if (Array.isArray(dec.dialogs) && dec.dialogs.length > 0) setEventDialogs(dec.dialogs);
+          setOwnerReceivedPartnerEvent(true);
+          setPopupStep(0);
+          setHasStartedAudio(false);
+          setShowStepModal(true);
+          if (navigator.vibrate) try { navigator.vibrate([120, 80, 180]); } catch (_) {}
         }
       })
       .on('broadcast', { event: 'vault_letter_live' }, (msg) => {
-        if (!isMounted || !isPartner) return;
+        if (!isMounted) return;
         const dec = decBroadcast(msg.payload);
         if (!dec) return;
-        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        const isReverseForOwner = isOwner && dec.fromPartnerConsole;
+        if (!isPartner && !isReverseForOwner) return;
+        if (isPartner && !isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
         if (dec.revoked) {
           setShowLetterEnvelope(false);
           setEnvelopeState('closed');
@@ -1945,11 +2062,16 @@ export default function SyncConsole({
         }
       })
       .on('broadcast', { event: 'vault_mission_live' }, (msg) => {
-        if (!isMounted || !isPartner) return;
+        if (!isMounted) return;
         const dec = decBroadcast(msg.payload);
         if (!dec) return;
-        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        const isReverseForOwner = isOwner && dec.fromPartnerConsole;
+        if (!isPartner && !isReverseForOwner) return;
+        if (isPartner && !isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
         setIsMissionActive(Boolean(dec.is_active));
+        if (isPartner && isChoiceChaosLockedRef.current && dec.step_status && dec.step_status !== 'reading' && dec.step_status !== 'idle') {
+          handleConfirmChoiceChaos('프리셋 미션 시작');
+        }
         window.dispatchEvent(new CustomEvent('gtc_sys_live_mission_payload', { detail: dec }));
       })
       .on('broadcast', { event: 'vault_scratch_live' }, (msg) => {
@@ -1971,7 +2093,74 @@ export default function SyncConsole({
         const dec = decBroadcast(msg.payload);
         if (!dec) return;
         if (isPartner && !isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        if (isOwner && dec?.fromChoiceChaos && dec?.phase === 'dispatched' && isChoiceChaosLockedRef.current) {
+          return;
+        }
         setSmSession(dec.isActive ? dec : null);
+      })
+      .on('broadcast', { event: 'vault_console_reveal_live' }, (msg) => {
+        if (!isMounted || !isPartner) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        if (!isTargetNameMatched(dec.targetUser, vault.userName, vault.targetName)) return;
+        if (dec.active) {
+          setConsoleRevealPopup(dec);
+          if (navigator.vibrate) try { navigator.vibrate([120, 70, 120, 70, 220]); } catch (_) {}
+        } else {
+          setConsoleRevealPopup(null);
+        }
+      })
+      .on('broadcast', { event: 'choice_chaos_confirmed' }, (msg) => {
+        if (!isMounted) return;
+        const dec = decBroadcast(msg.payload);
+        if (!dec) return;
+        setChoiceChaosState(dec);
+        setEncLocal(CHOICE_CHAOS_LOCAL_KEY, dec, true);
+        if (isOwner) {
+          const item = Array.isArray(dec.firedItems) && dec.firedItems[0] ? dec.firedItems[0] : null;
+          const desc = item ? `[${item.cat}] ${item.title}` : '랜덤 발송 항목';
+          setSyncToast(`🔓 ${TARGET_NAME}님이 선택/시작했습니다! 발동 항목: ${desc}`);
+          setTimeout(() => setSyncToast(''), 7000);
+          fetchMailList();
+          // 모하나가 SM을 시작했으면 즉시 OWNER 화면에도 SM 세션 동기화!
+          if (item?.kind === 'sm' && supabase) {
+            supabase.from('private_sync_store').select('payload').eq('key', CLOUD_SM_SESSION_KEY).maybeSingle().then(({ data }) => {
+              if (data?.payload) {
+                try {
+                  const p = JSON.parse(decryptSecret(data.payload));
+                  if (p?.isActive) setSmSession(p);
+                } catch (_) {}
+              }
+            }).catch(() => {});
+          }
+        }
+      })
+      .on('broadcast', { event: 'vault_album_react' }, (msg) => {
+        if (!isMounted) return;
+        const dec = decBroadcast(msg.payload);
+        const myActorName = isOwner ? MY_NAME : TARGET_NAME;
+        if (!dec || dec.sender === myActorName) return;
+        setSyncToast(`${dec.sender}님이 사진첩 [${dec.memo || '사진'}]에 '${dec.reactionLabel}' 반응을 남겼습니다.`);
+        setTimeout(() => setSyncToast(''), 5500);
+        if (navigator.vibrate) try { navigator.vibrate([50, 40, 80]); } catch (_) {}
+      })
+      .on('broadcast', { event: 'vault_album_nudge' }, (msg) => {
+        if (!isMounted) return;
+        const dec = decBroadcast(msg.payload);
+        const myActorName = isOwner ? MY_NAME : TARGET_NAME;
+        if (!dec || dec.sender === myActorName) return;
+        setSyncToast(`${dec.sender}님의 ${dec.kindLabel || '업로드 조르기'}: "${dec.message || '새 사진·영상을 올려주세요'}"`);
+        setTimeout(() => setSyncToast(''), 6500);
+        if (navigator.vibrate) try { navigator.vibrate([90, 50, 120]); } catch (_) {}
+      })
+      .on('broadcast', { event: 'vault_album_nudge_fulfilled' }, (msg) => {
+        if (!isMounted) return;
+        const dec = decBroadcast(msg.payload);
+        const myActorName = isOwner ? MY_NAME : TARGET_NAME;
+        if (!dec || dec.sender === myActorName) return;
+        setSyncToast(`${dec.sender}님이 조르기에 응답해 새 ${dec.mediaLabel || '사진·영상'}(${dec.count || 1}건)을 사진첩에 올렸습니다!`);
+        setTimeout(() => setSyncToast(''), 6500);
+        if (navigator.vibrate) try { navigator.vibrate([60, 40, 120]); } catch (_) {}
       })
       .on('broadcast', { event: 'vault_deck_ack' }, (msg) => {
         if (!isMounted || !isOwner) return;
@@ -2374,7 +2563,7 @@ export default function SyncConsole({
         if (partnerLogoClicksRef.current >= 5) {
           partnerLogoClicksRef.current = 0;
           setShowStepModal(false);
-          setActiveScreen('directChannel');
+          setShowPartnerConsole(true);
           if (window.innerWidth < 768) setIsSidebarOpen(false);
           if (navigator.vibrate) try { navigator.vibrate([45, 35, 80]); } catch (_) {}
           return;
@@ -2756,12 +2945,15 @@ export default function SyncConsole({
           ? `🟢 ${TARGET_NAME} 기기 실시간 연결됨 → 즉시 팝업 발사 완료`
           : `⚪ ${TARGET_NAME} 현재 오프라인 → 접속 즉시 자동 팝업 예약됨`;
         const warnPart = syncStoreErr ? ` (동기화 경고: ${syncStoreErr})` : '';
-        if (newStatus) await triggerNakjangLock('5단계 카드 이벤트 ON 발송');
-        const statusMsg = newStatus
-          ? `✅ 5단계 이벤트 ON 발송 완료! (${deliveryDesc})${warnPart}`
-          : `⏹️ 5단계 이벤트 OFF 회수 완료!${warnPart}`;
-        setEventDispatchStatus(statusMsg);
-        alert(statusMsg);
+        if (newStatus) {
+          await triggerNakjangLock('5단계 카드 이벤트 ON 발송');
+          const statusMsg = `✅ 5단계 이벤트 ON 발송 완료! (${deliveryDesc})${warnPart}`;
+          setEventDispatchStatus(statusMsg);
+          alert(statusMsg);
+        } else {
+          setEventDispatchStatus(`🎲 5단계 이벤트 임의 OFF 회수 → 선택의 시간 페널티 발동!`);
+          await triggerHourOfChoiceChaos('5단계 이벤트 임의 OFF 회수');
+        }
       }
     } catch (err) {
       const errMsg = '🚨 이벤트 발송 예외: ' + (err?.message || String(err));
@@ -2840,7 +3032,7 @@ export default function SyncConsole({
     }
     appendVaultAuditLog({ type: isMercyBypass ? 'daily_mercy_revoke' : 'master_revoke', severity: 'critical', detail: isMercyBypass ? '🛟 하루 1회 유일한 살길 긴급 회수 실행 (SM 플레이 시작 페널티 발동)' : '마스터 전체 즉시 회수 실행' }).catch(() => {});
     if (!isMercyBypass) {
-      alert('🚨 활성화된 모든 항목이 즉시 회수 완료되었습니다!');
+      await triggerHourOfChoiceChaos('전체 일괄 회수 시도');
     }
   };
 
@@ -2852,10 +3044,7 @@ export default function SyncConsole({
       alert(`⏳ 오늘(00:00~24:00) 유일한 살길 회수권을 이미 사용했습니다.\n\n다음 사용 가능 시각: 내일 00:00 (남은 시간 ${formatNakjangRemain(getMsUntilNextMidnight(now))})`);
       return;
     }
-    if (isSmPenaltyActive) {
-      alert('⛓️ 이미 살길 페널티가 발동 중입니다!\n\n[🔥 SM 플레이 시작(발동)]을 먼저 실행해야 페널티가 해소됩니다.');
-      return;
-    }
+
     if (!window.confirm(
       `🛟 [하루 1회 · 유일한 살길 긴급 회수 (00:00~24:00)]\n\n오늘 딱 한 번만 모든 활성 항목을 즉시 회수하고 현재 잠금을 풀어드립니다.\n\n⚠️ 강력한 페널티 조건:\n이 버튼을 누른 직후부터는 편지·미션·이벤트 무엇을 보내든,\n다음에는 무조건 [🔥 SM 플레이 시작(발동)]을 눌러야만 낙장불입 및 모든 회수/OFF 봉인이 종료될 수 있습니다.\n\n정말 오늘의 유일한 살길을 사용하시겠습니까?`
     )) return;
@@ -2868,15 +3057,323 @@ export default function SyncConsole({
       dailyMercyUsedDate: today,
       dailyMercyUsedAt: now,
       lastSmResetAt: now,
-      smMission1UnlockedAt: 0,
+      smMission1UnlockedAt: Number(nakjangState?.smMission1UnlockedAt) || 0,
       smMission3UnlockedAt: 0,
       smPenaltyRequired: true,
       lastAction: '🛟 하루 1회 긴급 회수 (SM 미션 3번 클리어 페널티)',
       updatedAt: now
     });
     if (navigator.vibrate) try { navigator.vibrate([160, 80, 160, 80, 260]); } catch (_) {}
-    alert(`🛟 하루 1회 긴급 회수가 완료되었습니다!\n\n⛓️ [강력 페널티 발동됨]\n이제부터는 SM 플레이를 시작해 [미션 3번 클리어]를 완료하기 전까지 낙장불입 및 모든 회수/OFF 해제가 절대 불가능합니다.`);
+    await triggerHourOfChoiceChaos('하루 1회 긴급 회수 실행');
   };
+
+  // 🎲 [임의 회수 페널티 — 선택의 시간 (절대 암호화 · 발송자 완전 블라인드 · 회수 일체 금지)]
+  // - 회수 전에는 절대 임의 동작 ZERO! 오직 내가 임의 회수를 실행했을 때만 페널티성으로 강제 발동
+  // - 무작위 풀: [프리셋 스튜디오 전체 · 이벤트 5종 · 편지 · SM 시작] 중 1종
+  // - 발송자 본인 확인 완전 불가 -> 모하나(TARGET_NAME)가 선택/시작을 눌러야 비로소 인지 및 해제!
+  const triggerHourOfChoiceChaos = useCallback(async (reasonLabel = '임의 회수 페널티') => {
+    if (choiceFiring || isChoiceChaosLockedRef.current) return;
+    setChoiceFiring(true);
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+
+    // 4대 영역 전체 풀 구성: ① 프리셋 스튜디오 전체 · ② 이벤트 5종 · ③ 편지 · ④ SM 시작
+    const allPresetItems = Array.isArray(QUICK_PRESETS) ? QUICK_PRESETS : [];
+    const dialogBuckets = [
+      { key: 'marital', name: '이벤트 프리셋 A', dialogs: vaultPresets?.dialogs?.marital },
+      { key: 'romantic', name: '이벤트 프리셋 1', dialogs: vaultPresets?.dialogs?.romantic },
+      { key: 'dominant', name: '이벤트 프리셋 2', dialogs: vaultPresets?.dialogs?.dominant },
+      { key: 'extreme', name: '이벤트 프리셋 3', dialogs: vaultPresets?.dialogs?.extreme },
+      { key: 'raw', name: '이벤트 프리셋 5', dialogs: vaultPresets?.dialogs?.raw }
+    ].filter((b) => Array.isArray(b.dialogs) && b.dialogs.length > 0);
+
+    const categoryRoll = ['preset', 'event5', 'letter', 'sm', 'console_reveal'];
+    // 프리셋 스튜디오 목록이 비어있다면 나머지 4개 카테고리에서 추첨
+    const validCats = allPresetItems.length > 0 ? categoryRoll : ['event5', 'letter', 'sm', 'console_reveal'];
+    const chosenCat = validCats[Math.floor(Math.random() * validCats.length)];
+
+    let pickedMeta = { seq: 1, kind: chosenCat, cat: '시크릿', title: '시크릿 랜덤 항목', firedAt: now };
+    let sealedLetterTs = 0;
+
+    try {
+      const ops = [];
+
+      if (chosenCat === 'preset') {
+        const rp = allPresetItems[Math.floor(Math.random() * allPresetItems.length)];
+        const presetIdx = allPresetItems.findIndex((p) => p.id === rp.id);
+        const numericId = 901 + (presetIdx >= 0 ? presetIdx : 0);
+        const validUuid = `00000000-0000-4000-a000-${numericId.toString(16).padStart(12, '0')}`;
+        const expiresAt = new Date(now + 3 * 60 * 60 * 1000).toISOString();
+        const poseTxt = rp.pose || rp.space || '지정 대기 자세';
+        const cmdTxt = rp.command || rp.leader_guide || rp.desc || '지시를 확인하고 즉시 시작해 주세요.';
+        const fullTitle = `🔞 ${rp.title || '프리셋 미션'}`;
+        const partnerDesc = `[안내] ${poseTxt} 자세를 취하고 ${MY_NAME}의 명령에 진행해 주세요.`;
+        const presetSteps = [
+          { id: 1, step_order: 1, instruction: `지금 즉시 [${poseTxt}] 자세를 취하고 대기한다.`, requires_photo_auth: false },
+          { id: 2, step_order: 2, instruction: `${cmdTxt} (준비가 끝난 모습을 촬영해 인증할 것)`, requires_photo_auth: true }
+        ];
+        pickedMeta = { seq: 1, kind: 'preset', cat: '프리셋 스튜디오', title: rp.title || '랜덤 프리셋', firedAt: now };
+
+        const missionSnap = {
+          id: numericId,
+          uuid: validUuid,
+          is_active: true,
+          current_mission_id: validUuid,
+          step_status: 'reading',
+          current_step_order: 1,
+          auth_photo_url: null,
+          expires_at: expiresAt,
+          updated_at: nowIso,
+          dispatchedAt: now,
+          targetUser: TARGET_NAME,
+          fromChoiceChaos: true,
+          mission: {
+            id: numericId,
+            leader_type: lk.primary,
+            title: fullTitle,
+            space: poseTxt,
+            leader_guide: cmdTxt,
+            partner_mission: partnerDesc,
+            reference_image_url: '',
+            time_limit_sec: 150,
+            points: 45,
+            steps: presetSteps,
+            penalty: { title: '시간 초과 안내', description: '지정된 시간을 초과했습니다.' }
+          }
+        };
+
+        if (supabase) {
+          ops.push(supabase.from('private_sync_store').upsert([
+            { key: CLOUD_ACTIVE_MISSION_KEY, payload: encryptSecret(JSON.stringify(missionSnap)) }
+          ], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+          if (tbl.missionTemplates) {
+            ops.push(supabase.from(tbl.missionTemplates).upsert([{
+              id: numericId,
+              leader_type: lk.primary,
+              title: encryptSecret(fullTitle),
+              space: encryptSecret(poseTxt),
+              leader_guide: encryptSecret(cmdTxt),
+              partner_mission: encryptSecret(partnerDesc),
+              time_limit_sec: 150
+            }], { onConflict: 'id' }).then(() => {}).catch(() => {}));
+          }
+          if (tbl.missionSession) {
+            ops.push(supabase.from(tbl.missionSession).upsert([{
+              id: 1,
+              is_active: true,
+              current_mission_id: validUuid,
+              step_status: 'reading',
+              current_step_order: 1,
+              auth_photo_url: null,
+              expires_at: expiresAt,
+              updated_at: nowIso
+            }], { onConflict: 'id' }).then(() => {}).catch(() => {}));
+          }
+        }
+        if (liveBusChannelRef.current) {
+          ops.push(liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_mission_live',
+            payload: encBroadcast(missionSnap)
+          }).catch(() => {}));
+        }
+      } else if (chosenCat === 'event5') {
+        const pickedEv = dialogBuckets.length > 0
+          ? dialogBuckets[Math.floor(Math.random() * dialogBuckets.length)]
+          : { key: 'default', name: '5단계 시크릿 이벤트', dialogs: ['잠깐 시간 있어?', '지금 이 순간 네 생각이 나서 불렀어.', '우리만의 비밀 채널에서 기다리고 있을게.'] };
+        pickedMeta = { seq: 1, kind: 'event5', cat: '이벤트 5종', title: pickedEv.name, firedAt: now };
+
+        const evSnap = {
+          is_open: true,
+          updated_at: nowIso,
+          triggeredAt: now,
+          targetUser: TARGET_NAME,
+          dialogs: pickedEv.dialogs,
+          fromChoiceChaos: true
+        };
+        if (supabase) {
+          ops.push(supabase.from('private_sync_store').upsert([
+            { key: CLOUD_EVENT_LIVE_KEY, payload: encryptSecret(JSON.stringify(evSnap)) }
+          ], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+        }
+        if (liveBusChannelRef.current) {
+          ops.push(liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_event_live',
+            payload: encBroadcast(evSnap)
+          }).catch(() => {}));
+        }
+      } else if (chosenCat === 'letter') {
+        const letterPool = [
+          {
+            title: vaultPresets?.defaultLetterTitle || '비밀 봉인 편지가 도착했습니다',
+            body: vaultPresets?.defaultLetterBody || '취소도 회수도 불가능한 진심 100% 시크릿 편지입니다. 지금 바로 열어 확인해 주세요.'
+          },
+          {
+            title: '회수 불가 · 한밤의 시크릿 편지',
+            body: '보냈다가 회수하려다 걸려서 강제 봉인된 운명의 편지입니다. 지금 바로 확인하고 답장해 주세요.'
+          },
+          {
+            title: '낙장불입 · 오직 너에게만 전하는 편지',
+            body: '지금 이 순간 가장 전하고 싶었던 마음을 암호화해서 보냅니다. 확인 후 시크릿채팅으로 와줘.'
+          }
+        ];
+        const pickedL = letterPool[Math.floor(Math.random() * letterPool.length)];
+        sealedLetterTs = now;
+        pickedMeta = { seq: 1, kind: 'letter', cat: '시크릿 편지', title: pickedL.title, firedAt: now };
+
+        if (supabase && tbl.letters) {
+          ops.push(supabase.from(tbl.letters).insert([{
+            sender: MY_NAME,
+            recipient: TARGET_NAME,
+            title: encryptSecret(pickedL.title),
+            content: encryptSecret(pickedL.body),
+            is_read: false,
+            created_at: nowIso
+          }]).then(() => {}).catch(() => {}));
+        }
+        if (liveBusChannelRef.current) {
+          ops.push(liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_letter_live',
+            payload: encBroadcast({
+              title: pickedL.title,
+              content: pickedL.body,
+              sender: MY_NAME,
+              targetUser: TARGET_NAME,
+              ts: now,
+              fromChoiceChaos: true
+            })
+          }).catch(() => {}));
+        }
+      } else if (chosenCat === 'console_reveal') {
+        // 🔐 5번 페널티: 모하나에게 시크릿제어센터 로그인 방법 + PIN 팝업 강제 공개! (OWNER 완전 블라인드)
+        pickedMeta = {
+          seq: 1,
+          kind: 'console_reveal',
+          cat: '제어센터 오픈',
+          title: '🔐 시크릿제어센터 로그인 방법 · PIN 공개 팝업',
+          firedAt: now
+        };
+        const revealSnap = {
+          active: true,
+          triggeredAt: now,
+          sender: MY_NAME,
+          targetUser: TARGET_NAME,
+          fromChoiceChaos: true
+        };
+        if (supabase) {
+          ops.push(supabase.from('private_sync_store').upsert([{
+            key: CLOUD_CONSOLE_REVEAL_KEY,
+            payload: encryptSecret(JSON.stringify(revealSnap))
+          }], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+        }
+        if (liveBusChannelRef.current) {
+          ops.push(liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_console_reveal_live',
+            payload: encBroadcast(revealSnap)
+          }).catch(() => {}));
+        }
+      } else {
+        // SM 시작 (초대장 발송 — 모하나가 시작 누르기 전까지 OWNER 화면엔 비공개!)
+        pickedMeta = { seq: 1, kind: 'sm', cat: 'SM 플레이', title: '⛓️ SM 플레이 강제 시작 초대장', firedAt: now };
+        const smPayload = {
+          isActive: true,
+          phase: 'dispatched',
+          stage: 1,
+          completedMissions: [],
+          activeCommand: null,
+          targetUser: TARGET_NAME,
+          startedAt: now,
+          fromChoiceChaos: true
+        };
+        if (supabase) {
+          ops.push(supabase.from('private_sync_store').upsert([{
+            key: CLOUD_SM_SESSION_KEY,
+            payload: encryptSecret(JSON.stringify(smPayload))
+          }], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+        }
+        if (liveBusChannelRef.current) {
+          ops.push(liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_sm_live',
+            payload: encBroadcast(smPayload)
+          }).catch(() => {}));
+        }
+      }
+
+      // 절대 암호화 저장 (발송자 본인에게는 모하나가 선택/시작 누르기 전까지 완전 블라인드!)
+      const nextChaos = {
+        active: true,
+        triggeredAt: now,
+        reason: reasonLabel,
+        firedItems: [pickedMeta],
+        confirmedAt: 0,
+        confirmedAction: '',
+        sealedLetterTs,
+        targetUser: TARGET_NAME
+      };
+      setChoiceChaosState(nextChaos);
+      setEncLocal(CHOICE_CHAOS_LOCAL_KEY, nextChaos, true);
+
+      if (supabase) {
+        ops.push(supabase.from('private_sync_store').upsert([
+          { key: CHOICE_CHAOS_CLOUD_KEY, payload: encryptSecret(JSON.stringify(nextChaos)) }
+        ], { onConflict: 'key' }).then(() => {}).catch(() => {}));
+      }
+      await Promise.allSettled(ops);
+    } catch (_) {}
+
+    // 감사 로그에도 상세 내용 비공개 처리!
+    appendVaultAuditLog({
+      type: 'revoke_penalty_blind_seal',
+      severity: 'critical',
+      detail: `🔒 임의 회수 페널티 발동 (${reasonLabel}) — 발송 내역 암호화 블라인드 봉인`
+    }).catch(() => {});
+
+    if (navigator.vibrate) try { navigator.vibrate([120, 60, 220]); } catch (_) {}
+    setChoiceFiring(false);
+    alert(
+      `🎲 [임의 회수 페널티 — 선택의 시간 강제 발동!]\n\n회수할 거면 왜 보냈어!\n[프리셋 스튜디오 · 이벤트 5종 · 편지 · SM 시작 · 제어센터 오픈(로그인·PIN)] 중 무작위 1종이 암호화 강제 발송되었습니다.\n\n🙈 발송자 본인 확인 불가 · 모든 회수 버튼 소멸\n🔓 오직 ${TARGET_NAME}님이 직접 선택 또는 시작을 눌러야만 무엇이 나갔는지 공개되고 봉인이 해제됩니다.`
+    );
+  }, [choiceFiring, QUICK_PRESETS, vaultPresets, MY_NAME, TARGET_NAME, tbl, lk]);
+
+  // 모하나(TARGET_NAME)가 선택/시작/열람을 누르면 자동 호출 -> OWNER에게 공개 & 봉인 해제!
+  const handleConfirmChoiceChaos = useCallback(async (actionDesc = '선택/시작 확인') => {
+    const cur = choiceChaosStateRef.current;
+    if (!cur?.active || cur?.confirmedAt) return;
+    const next = {
+      ...cur,
+      active: false,
+      confirmedAt: Date.now(),
+      confirmedAction: actionDesc
+    };
+    setChoiceChaosState(next);
+    setEncLocal(CHOICE_CHAOS_LOCAL_KEY, next, true);
+    if (supabase) {
+      try {
+        await supabase.from('private_sync_store').upsert([
+          { key: CHOICE_CHAOS_CLOUD_KEY, payload: encryptSecret(JSON.stringify(next)) }
+        ], { onConflict: 'key' });
+      } catch (_) {}
+    }
+    if (liveBusChannelRef.current) {
+      liveBusChannelRef.current.send({
+        type: 'broadcast',
+        event: 'choice_chaos_confirmed',
+        payload: encBroadcast(next)
+      }).catch(() => {});
+    }
+  }, []);
+
+  // 모하나(isPartner)가 SM 플레이를 시작(phase !== 'dispatched')하거나 미션을 진행하면 자동 감지하여 OWNER에게 공개!
+  useEffect(() => {
+    if (!isPartner || !isChoiceChaosLocked) return;
+    if (smSession?.isActive && smSession?.phase && smSession.phase !== 'dispatched') {
+      handleConfirmChoiceChaos('SM 플레이 시작');
+    }
+  }, [isPartner, isChoiceChaosLocked, smSession?.isActive, smSession?.phase, handleConfirmChoiceChaos]);
 
   const handleSendInjection = async () => {
     if (!injectionText.trim()) {
@@ -2919,6 +3416,9 @@ export default function SyncConsole({
     playAudioSafe();
     setHasStartedAudio(true);
     setPopupStep(0);
+    if (isPartner && isChoiceChaosLockedRef.current) {
+      handleConfirmChoiceChaos('5단계 이벤트 시작');
+    }
   };
 
   const handleBackgroundClick = () => {
@@ -2936,6 +3436,7 @@ export default function SyncConsole({
     if (!isTestMode) {
       sessionStorage.setItem('gtc_ev_seen', 'true'); sessionStorage.setItem('gtc_ev_seen_ver', sessionStorage.getItem('gtc_ev_active_ver') || 'v1');
       sendSyncSignal(`🔥 ${TARGET_NAME}가 5단계 이벤트을 수락하고 보안 챗으로 입장했습니다!`);
+      if (isPartner && isChoiceChaosLockedRef.current) handleConfirmChoiceChaos('5단계 이벤트 선택·입장');
     }
     setShowStepModal(false);
     setIsTestMode(false);
@@ -2964,6 +3465,9 @@ export default function SyncConsole({
     if (envelopeState === 'open') return;
 
     setEnvelopeState('open');
+    if (isPartner && isChoiceChaosLockedRef.current) {
+      handleConfirmChoiceChaos('시크릿 편지 열람');
+    }
     if (receivedLetter.burnSec > 0) {
       setLetterBurnRemain(receivedLetter.burnSec);
     }
@@ -3836,6 +4340,7 @@ export default function SyncConsole({
                 >
                   {isNakjangLocked ? `🔒 낙장불입 ${nakjangRemainLabel}` : nakjangState?.armed ? '🔥 낙장불입 ON' : '🔥 낙장불입'}
                 </button>
+{!isChoiceChaosLocked && (
                 <button
                   onClick={handleMasterRevokeAll}
                   title={isNakjangLocked ? `낙장불입 잠금 중 (${nakjangRemainLabel})` : '상대방 화면의 활성화된 모든 항목을 한 번에 즉시 회수합니다'}
@@ -3845,6 +4350,7 @@ export default function SyncConsole({
                 >
                   {isNakjangLocked ? '🔒 회수 잠금' : '🚨 전체 즉시회수'}
                 </button>
+                )}
                 <button
                   onClick={activateQuickHide}
                   title="주변에 누가 왔을 때 즉시 성경 화면으로 위장합니다"
@@ -3927,6 +4433,7 @@ export default function SyncConsole({
                 { id: 'monitoring', label: '📡 실시간 접속 현황' },
                 { id: 'presetStudio', label: '🔥 프리셋 스튜디오' },
                 { id: 'smPlay', label: `⛓️ SM 플레이${smSession?.isActive ? ' ●' : ''}` },
+                { id: 'album', label: '📸 시크릿 사진첩' },
                 { id: 'security', label: `🛡️ 보안·감사 (${secScan.score}점)` }
               ].map(tab => (
                 <button
@@ -4073,7 +4580,7 @@ export default function SyncConsole({
 
                     {/* 🛟 하루 딱 1회(00:00~24:00) 유일한 살길 긴급 회수 버튼 */}
                     <div className={`p-4 sm:p-5 rounded-2xl border text-left space-y-3 ${
-                      isDailyMercyUsedToday || isSmPenaltyActive
+                      isDailyMercyUsedToday || isChoiceChaosLocked
                         ? 'bg-black/50 border-white/10'
                         : 'bg-gradient-to-r from-amber-950/60 via-stone-950/70 to-rose-950/60 border-amber-400/50'
                     }`}>
@@ -4098,22 +4605,81 @@ export default function SyncConsole({
                         </span>
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={isDailyMercyUsedToday || isSmPenaltyActive}
-                        onClick={handleDailyMercyRevoke}
-                        className={`w-full py-3 px-4 rounded-xl border font-black text-[13px] transition-all ${
-                          isDailyMercyUsedToday || isSmPenaltyActive
-                            ? 'bg-zinc-800/80 border-zinc-700 text-zinc-400 cursor-not-allowed'
-                            : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 border-amber-300 text-slate-950 cursor-pointer active:scale-95 shadow-[0_0_25px_rgba(245,158,11,0.4)]'
-                        }`}
-                      >
-                        {isSmPenaltyActive
-                          ? '⛓️ SM 플레이 스타트 페널티 이행 대기 중 (재사용 불가)'
-                          : isDailyMercyUsedToday
-                          ? `⏳ 오늘의 살길 소진 완료 (00:00 초기화까지 ${midnightRemainLabel})`
-                          : '🛟 오늘의 유일한 살길 — 1회 긴급 회수 실행 (사용 시 SM 스타트 필수)'}
-                      </button>
+                      {!isChoiceChaosLocked ? (
+                        <button
+                          type="button"
+                          disabled={isDailyMercyUsedToday}
+                          onClick={handleDailyMercyRevoke}
+                          className={`w-full py-3 px-4 rounded-xl border font-black text-[13px] transition-all ${
+                            isDailyMercyUsedToday
+                              ? 'bg-zinc-800/80 border-zinc-700 text-zinc-400 cursor-not-allowed'
+                              : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 border-amber-300 text-slate-950 cursor-pointer active:scale-95 shadow-[0_0_25px_rgba(245,158,11,0.4)]'
+                          }`}
+                        >
+                          {isDailyMercyUsedToday
+                            ? `⏳ 오늘의 살길 소진 완료 (00:00 초기화까지 ${midnightRemainLabel})`
+                            : '🛟 오늘의 유일한 살길 — 1회 긴급 회수 실행 (주의: 회수 시 선택의 시간 페널티 발동!)'}
+                        </button>
+                      ) : (
+                        <div className="w-full py-3 px-4 rounded-xl border border-rose-500/40 bg-rose-950/50 text-center text-[12px] font-black text-rose-300">
+                          🚫 선택의 시간 발동 중 — 회수 버튼 일체 소멸 ({TARGET_NAME} 선택/시작 전까지 봉인)
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 🎲 [임의 회수 페널티 · 선택의 시간] 회수 전 임의 동작 ZERO · 회수 시에만 블라인드 강제 발동 */}
+                    <div className={`p-4 sm:p-5 rounded-2xl border-2 text-left space-y-3 transition-all ${
+                      isChoiceChaosLocked
+                        ? 'border-fuchsia-500/80 bg-gradient-to-br from-fuchsia-950/80 via-rose-950/75 to-black shadow-[0_0_30px_rgba(217,70,239,0.32)]'
+                        : 'border-white/15 bg-black/45'
+                    }`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[14px] font-black text-fuchsia-300 flex items-center gap-1.5">
+                            🎲 선택의 시간 (임의 회수 전용 페널티 · 절대 암호화)
+                          </div>
+                          <div className="text-[11px] text-slate-200 mt-0.5 break-keep leading-relaxed">
+                            평소에는 <b>어떤 임의 동작도 하지 않습니다.</b> 오직 내가 보낸 항목을 <b>임의로 회수</b>했을 때만
+                            <b> [프리셋 스튜디오 전체 · 이벤트 5종 · 편지 · SM 시작 · 제어센터 오픈(로그인·PIN)]</b> 중 무작위 1종이 암호화 강제 발송됩니다.
+                            <span className="block text-rose-300 font-bold mt-0.5">
+                              ※ 발동 시 모든 회수 버튼 소멸 · 발송자 확인 불가 · {TARGET_NAME} 선택/시작 시에만 공개!
+                            </span>
+                          </div>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-full font-mono text-[10px] font-black border shrink-0 ${
+                          isChoiceChaosLocked
+                            ? 'bg-rose-600/30 border-rose-400 text-rose-200 animate-pulse'
+                            : 'bg-emerald-500/15 border-emerald-400/50 text-emerald-300'
+                        }`}>
+                          {isChoiceChaosLocked ? '🔒 블라인드 봉인 중' : '🛡️ 회수 감시 대기'}
+                        </span>
+                      </div>
+
+                      {isChoiceChaosLocked ? (
+                        <div className="p-3.5 rounded-xl bg-black/75 border border-rose-500/45 text-center space-y-1.5">
+                          <div className="text-[13px] font-black text-rose-300">🙈 발송 내역 완전 비공개 (AES 암호화 봉인)</div>
+                          <div className="text-[11px] text-slate-300 break-keep leading-relaxed">
+                            임의 회수 페널티({choiceChaosState.reason})로 무작위 1종이 강제 발송되었습니다.<br />
+                            <b>{TARGET_NAME}</b>님이 직접 <b>선택 또는 시작</b>을 눌러야만 무엇이 발송되었는지 공개되며, 그 전까지 앱 어디에서도 회수가 불가능합니다.
+                          </div>
+                        </div>
+                      ) : choiceChaosState?.confirmedAt > 0 && Array.isArray(choiceChaosState?.firedItems) && choiceChaosState.firedItems[0] ? (
+                        <div className="p-3 rounded-xl bg-emerald-950/45 border border-emerald-400/40 space-y-1">
+                          <div className="text-[11px] font-black text-emerald-300">
+                            🔓 {TARGET_NAME}님 선택/시작 완료 ({choiceChaosState.confirmedAction || '확인'}) — 발동 내역 공개됨
+                          </div>
+                          <div className="text-[12.5px] font-black text-white">
+                            [{choiceChaosState.firedItems[0].cat}] {choiceChaosState.firedItems[0].title}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            이제 확인된 항목에 맞춰 SM 플레이나 시크릿채팅(로고 5회 클릭 상시 개방)을 바로 이어가실 수 있습니다.
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-[11px] text-slate-300 text-center">
+                          🛡️ 정상 대기 중 — 내가 임의 회수를 실행하기 전까지는 어떠한 랜덤 발송도 일어나지 않습니다.
+                        </div>
+                      )}
                     </div>
 
                     {/* 24시간 누적 2배 패널티 단계표 */}
@@ -4593,6 +5159,11 @@ export default function SyncConsole({
                         mailList.map(letter => {
                           const isFromMe = letter.sender === MY_NAME;
                           const isRead = Boolean(letter.is_read);
+                          // 블라인드 봉인 중 방금 페널티로 발송된 미읽음 편지는 OWNER 목록에서 완전 은폐!
+                          if (isOwner && isChoiceChaosLocked && isFromMe && !isRead && choiceChaosState?.sealedLetterTs > 0) {
+                            const lTs = new Date(letter.created_at).getTime() || 0;
+                            if (Math.abs(lTs - choiceChaosState.sealedLetterTs) < 15000) return null;
+                          }
                           return (
                             <div key={letter.id} className="p-3.5 rounded-xl bg-black/40 border border-white/5 hover:border-white/15 flex items-center justify-between gap-3 transition-colors">
                               <div className="flex flex-col min-w-0 flex-1 cursor-pointer" onClick={() => handleOpenMailPreview(letter)}>
@@ -4626,7 +5197,7 @@ export default function SyncConsole({
                                 >
                                   열람
                                 </button>
-                                {isFromMe && (
+                                {isFromMe && !isChoiceChaosLocked && (
                                   <button
                                     onClick={() => handleRevokeMail(letter.id)}
                                     className="px-2.5 py-1 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-800/60 text-[11px] font-bold cursor-pointer"
@@ -4711,9 +5282,11 @@ export default function SyncConsole({
                       >
                         💬 채팅 입장
                       </button>
-                      <button onClick={toggleEventStatus} className={`py-3 px-2 rounded-xl text-white font-black text-[11.5px] sm:text-[12px] shadow-[0_0_20px_rgba(244,63,94,0.3)] transition-all cursor-pointer text-center ${isEventOpen ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500'}`}>
-                        {isEventOpen ? '이벤트 OFF (회수)' : '🚀 이벤트 ON 발송'}
-                      </button>
+                      {!(isChoiceChaosLocked && isEventOpen) && (
+                        <button onClick={toggleEventStatus} className={`py-3 px-2 rounded-xl text-white font-black text-[11.5px] sm:text-[12px] shadow-[0_0_20px_rgba(244,63,94,0.3)] transition-all cursor-pointer text-center ${isEventOpen ? 'bg-amber-600 hover:bg-amber-700' : 'bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500'}`}>
+                          {isEventOpen ? '이벤트 OFF (회수)' : '🚀 이벤트 ON 발송'}
+                        </button>
+                      )}
                     </div>
                     {eventDispatchStatus && (
                       <div className="px-3.5 py-2 rounded-xl bg-black/50 border border-rose-400/40 text-[11.5px] font-bold text-rose-200 break-keep">
@@ -4756,7 +5329,7 @@ export default function SyncConsole({
                         발송
                       </button>
                       <button onClick={handleTestSendToMe} className="py-3 rounded-xl bg-slate-700 text-white font-bold text-[11.5px] sm:text-[12px] shadow-sm hover:bg-slate-600 transition-colors cursor-pointer">미리보기</button>
-                      <button onClick={handleResetLetter} className="py-3 rounded-xl font-bold text-[11.5px] sm:text-[12px] transition-colors border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 cursor-pointer">즉시 회수</button>
+                      {!isChoiceChaosLocked && (<button onClick={handleResetLetter} className="py-3 rounded-xl font-bold text-[11.5px] sm:text-[12px] transition-colors border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 cursor-pointer">즉시 회수</button>)}
                     </div>
                   </div>
                 </div>
@@ -5115,6 +5688,7 @@ export default function SyncConsole({
                         >
                           즉시 활성화
                         </button>
+{!isChoiceChaosLocked && (
                         <button
                           type="button"
                           onClick={handleRevokePreset}
@@ -5122,6 +5696,7 @@ export default function SyncConsole({
                         >
                           즉시 회수
                         </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -5182,55 +5757,14 @@ export default function SyncConsole({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const startNow = Date.now();
-                          await updateSmSession({
-                            isActive: true,
-                            phase: 'dispatched',
-                            stage: 1,
-                            completedMissions: [],
-                            activeCommand: null,
-                            targetUser: TARGET_NAME,
-                            startedAt: startNow
-                          });
-                          await persistNakjangState({
-                            ...nakjangState,
-                            armed: true,
-                            lastSmResetAt: startNow,
-                            smMission1UnlockedAt: 0,
-                            smMission3UnlockedAt: 0,
-                            smPenaltyRequired: true,
-                            lastAction: '⛓️ SM 플레이 시작 (1번 클리어→채팅 / 3번 클리어→해제)',
-                            updatedAt: startNow
-                          });
-                          appendVaultAuditLog({ type: 'sm_session_start', severity: 'critical', detail: `⛓️ SM 플레이 신규 개시 (대상: ${TARGET_NAME}) — 1번 미션 클리어 시 시크릿채팅 개방 · 3번 미션 클리어 시 낙장불입 해제` }).catch(() => {});
-                          alert(`⛓️ ${TARGET_NAME} 화면에 SM 플레이 초대장이 발송되었습니다!\n\n• 1번 미션 클리어 시: ${TARGET_NAME} 앱 어디서든 교회 아이콘 5회 탭 → 시크릿채팅 즉시 진입\n• 3번 미션 클리어 시: 낙장불입 · 페널티 공식 해제 버튼 활성화`);
-                        }}
-                        className="min-h-[48px] py-3 px-4 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] shadow-[0_0_20px_rgba(244,63,94,0.45)] cursor-pointer active:scale-95 transition-all"
-                      >
-                        {isSmPenaltyActive ? '⛓️ SM 플레이 시작 (살길 페널티 이행!)' : '🔥 SM 플레이 시작 (발동)'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          if (guardNakjangRevoke('SM 플레이 즉시 회수')) return;
-                          await updateSmSession({
-                            isActive: false,
-                            phase: 'idle',
-                            activeCommand: null,
-                            targetUser: TARGET_NAME,
-                            revokedAt: Date.now()
-                          });
-                          appendVaultAuditLog({ type: 'sm_session_revoke', severity: 'info', detail: 'SM 플레이 세션 회수 종료' }).catch(() => {});
-                          alert(`⏹️ SM 플레이 세션이 즉시 회수되어 ${TARGET_NAME} 화면에서도 종료되었습니다.`);
-                        }}
-                        className="min-h-[48px] py-3 px-4 rounded-xl bg-amber-600/90 hover:bg-amber-500 text-white font-black text-[13px] cursor-pointer active:scale-95 transition-all"
-                      >
-                        ⏹️ SM 플레이 즉시 회수 (종료)
-                      </button>
+                    <div className="p-4 rounded-2xl bg-black/55 border border-rose-500/35 text-center space-y-1.5">
+                      <div className="text-[13px] font-black text-rose-300">
+                        🔒 SM 플레이 시작 · 종료는 {TARGET_NAME} 전용 권한입니다
+                      </div>
+                      <div className="text-[11px] text-slate-300 break-keep leading-relaxed">
+                        {TARGET_NAME} 앱에서 로고 5회 클릭 → 전용 PIN 해제 후 직접 SM 플레이를 시작·종료할 수 있습니다.<br />
+                        (단, 내가 발송한 항목을 임의 회수할 경우 <b>선택의 시간</b> 블라인드 페널티로 강제 발동될 수 있습니다.)
+                      </div>
                     </div>
 
                     <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -5278,6 +5812,19 @@ export default function SyncConsole({
               )}
 
               {/* [TAB 6] 🛡️ 보안 점검 · 노출 진단 · 자동 잠금 · 접근 감사 로그 · 암호화 백업 */}
+              {adminTab === 'album' && (
+                <div className="space-y-4 w-full max-w-4xl mx-auto animate-fade-in-up">
+                  <Suspense fallback={<div className="py-10 text-center text-slate-400 text-[12px]">🔐 암호화 사진첩 불러오는 중...</div>}>
+                    <SecretEncryptedAlbum
+                      myName={MY_NAME}
+                      partnerName={TARGET_NAME}
+                      currentUserName={MY_NAME}
+                      liveBusChannelRef={liveBusChannelRef}
+                    />
+                  </Suspense>
+                </div>
+              )}
+
               {adminTab === 'security' && (
                 <div className="space-y-5 w-full animate-fade-in-up">
                   {secNotice && (
@@ -5783,7 +6330,7 @@ export default function SyncConsole({
       )}
 
       {/* 5단계 순차 카드 모달 */}
-      {showStepModal && (isPartner || (isTestMode && isOwner)) && (
+      {showStepModal && (isPartner || ((isTestMode || ownerReceivedPartnerEvent) && isOwner)) && (
         <div
           className="fixed inset-0 z-[9999] w-full h-[100dvh] bg-gradient-to-br from-[#0F172A] via-[#1E1B4B] to-[#881337] backdrop-blur-3xl flex flex-col items-center justify-center cursor-pointer transition-opacity duration-1000 select-none overflow-y-auto py-10"
           onClick={!hasStartedAudio ? handleFirstTouchPlayAudio : handleBackgroundClick}
@@ -5902,6 +6449,108 @@ export default function SyncConsole({
           setActiveScreen={setActiveScreen}
           onQuickPanicHide={activateQuickHide}
         />
+      )}
+
+      {/* 🔐 [임의 회수 페널티 5번] 모하나 전용 시크릿제어센터 로그인 방법 & PIN 자동 공개 팝업 */}
+      {isPartner && consoleRevealPopup?.active && (
+        <div className="fixed inset-0 z-[100045] bg-black/92 backdrop-blur-2xl flex items-center justify-center p-4 animate-fade-in">
+          <div className="w-full max-w-sm rounded-[28px] bg-gradient-to-b from-[#1E1024] via-[#120D1A] to-[#08090F] border-2 border-fuchsia-500/60 p-6 shadow-[0_0_50px_rgba(217,70,239,0.38)] text-center space-y-5">
+            <div className="space-y-2">
+              <div className="w-14 h-14 rounded-2xl bg-fuchsia-600/25 border border-fuchsia-400/50 mx-auto flex items-center justify-center text-3xl shadow-inner">
+                🔐
+              </div>
+              <div className="inline-flex px-2.5 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/40 text-rose-300 font-mono text-[10px] font-black tracking-widest">
+                SECRET CONTROL CENTER UNLOCKED
+              </div>
+              <h3 className="text-[19px] font-black text-white leading-snug break-keep">
+                {TARGET_NAME} 전용 시크릿제어센터가<br />자동으로 개방되었습니다
+              </h3>
+              <p className="text-[11.5px] text-slate-300 leading-relaxed break-keep">
+                {MY_NAME}님이 보낸 항목을 임의로 회수해 페널티가 발동되었습니다.<br />
+                아래 입장 방법과 비밀번호로 언제든 시크릿제어센터에 들어올 수 있습니다.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-black/60 border border-white/15 space-y-3 text-left">
+              <div className="space-y-0.5">
+                <div className="text-[10px] font-mono font-bold text-fuchsia-300">STEP 1 · 접속 방법</div>
+                <div className="text-[12.5px] font-black text-white">
+                  앱 상단 <span className="text-amber-300">교회 로고를 빠르게 5회 연속 클릭</span>
+                </div>
+              </div>
+              <div className="pt-2 border-t border-white/10 space-y-1">
+                <div className="text-[10px] font-mono font-bold text-fuchsia-300">STEP 2 · 전용 비밀번호 (PIN)</div>
+                <div className="py-2.5 rounded-xl bg-fuchsia-950/60 border border-fuchsia-400/40 text-center font-mono text-[26px] font-black tracking-[0.45em] text-amber-200 select-all">
+                  {decodePartnerRevealCode()}
+                </div>
+              </div>
+              <div className="pt-2 border-t border-white/10 text-[10.5px] text-slate-300 leading-relaxed">
+                • 양방향 시크릿 공유 사진첩 · SM 플레이 단독 시작/종료<br />
+                • 전체 미션/이벤트/편지 역발송 · 1:1 시크릿채팅
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  setConsoleRevealPopup(null);
+                  if (supabase) {
+                    supabase.from('private_sync_store').upsert([{
+                      key: CLOUD_CONSOLE_REVEAL_KEY,
+                      payload: encryptSecret(JSON.stringify({ active: false, confirmedAt: Date.now(), targetUser: TARGET_NAME }))
+                    }], { onConflict: 'key' }).then(() => {}).catch(() => {});
+                  }
+                  await handleConfirmChoiceChaos('시크릿제어센터 로그인·PIN 확인 후 입장');
+                  setShowPartnerConsole(true);
+                }}
+                className="w-full py-3.5 rounded-xl bg-gradient-to-r from-fuchsia-600 via-rose-600 to-amber-500 hover:brightness-110 text-white font-black text-[13.5px] cursor-pointer active:scale-95 shadow-[0_0_25px_rgba(236,72,153,0.45)]"
+              >
+                🔓 지금 바로 제어센터 입장하기
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setConsoleRevealPopup(null);
+                  if (supabase) {
+                    supabase.from('private_sync_store').upsert([{
+                      key: CLOUD_CONSOLE_REVEAL_KEY,
+                      payload: encryptSecret(JSON.stringify({ active: false, confirmedAt: Date.now(), targetUser: TARGET_NAME }))
+                    }], { onConflict: 'key' }).then(() => {}).catch(() => {});
+                  }
+                  await handleConfirmChoiceChaos('시크릿제어센터 로그인·PIN 확인');
+                }}
+                className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 font-bold text-[12px] cursor-pointer"
+              >
+                확인 (나중에 로고 5회 클릭으로 입장)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 🔐 모하나 전용 시크릿제어센터 (PBKDF2-SHA256 단방향 PIN 잠금 + 양방향 역발송 + SM 단독 제어 + 공유 사진첩) */}
+      {isPartner && showPartnerConsole && (
+        <Suspense fallback={null}>
+          <PartnerSecretConsole
+            open={showPartnerConsole}
+            onClose={() => setShowPartnerConsole(false)}
+            onQuickHide={activateQuickHide}
+            onOpenDirectChannel={() => {
+              setShowPartnerConsole(false);
+              setActiveScreen('directChannel');
+            }}
+            myName={MY_NAME}
+            partnerName={TARGET_NAME}
+            quickPresets={QUICK_PRESETS}
+            vaultPresets={vaultPresets}
+            smSession={smSession}
+            onUpdateSmSession={updateSmSession}
+            liveBusChannelRef={liveBusChannelRef}
+            tbl={tbl}
+            lk={lk}
+          />
+        </Suspense>
       )}
 
       {/* 🛡️ [철통 보안] 인증 세션 전용 오디오 태그 마운트 */}
