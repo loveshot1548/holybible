@@ -21,6 +21,7 @@ const CLOUD_PARTNER_EVENT_LIVE_KEY = 'gtc_partner_event_live_v1';
 const CLOUD_PARTNER_DIALOGS_KEY = 'gtc_partner_event_dialogs_v1';
 const CLOUD_REVERSE_MISSION_KEY = 'gtc_reverse_mission_v1';
 const CLOUD_REVERSE_MISSION_PHOTO_KEY = 'gtc_reverse_mission_photo_v1';
+const CLOUD_SM_PROGRESS_KEY = 'gtc_sm_progress_cloud_v1';
 
 function hexToBytes(hex) {
   const out = new Uint8Array(hex.length / 2);
@@ -397,6 +398,7 @@ export default function PartnerSecretConsole({
   const [letterTitle, setLetterTitle] = useState('');
   const [letterBody, setLetterBody] = useState('');
   const [toast, setToast] = useState('');
+  const [savedSmProgress, setSavedSmProgress] = useState({ stage: 1, completedMissions: [], pausedAt: 0 });
 
   const instantCmds = useMemo(() => buildPartnerInstantCommands(myName), [myName]);
 
@@ -418,6 +420,30 @@ export default function PartnerSecretConsole({
         try {
           const parsed = JSON.parse(decVault(data.payload));
           if (parsed?.salt && parsed?.hash) setPinRecord({ salt: parsed.salt, hash: parsed.hash });
+        } catch (_) {}
+      })
+      .catch(() => {});
+
+    supabase
+      .from('private_sync_store')
+      .select('payload')
+      .eq('key', CLOUD_SM_PROGRESS_KEY)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!data?.payload) return;
+        try {
+          const parsed = JSON.parse(decVault(data.payload));
+          if (parsed && typeof parsed === 'object') {
+            setSavedSmProgress({
+              stage: Math.max(1, Number(parsed.stage) || 1),
+              completedMissions: Array.isArray(parsed.completedMissions)
+                ? parsed.completedMissions
+                : Array.isArray(parsed.completed)
+                ? parsed.completed
+                : [],
+              pausedAt: Number(parsed.pausedAt) || Number(parsed.updatedAt) || 0
+            });
+          }
         } catch (_) {}
       })
       .catch(() => {});
@@ -582,14 +608,55 @@ export default function PartnerSecretConsole({
   //    - 핵심 수정: targetUser/domUser=partnerName, subUser=myName, phase='active'
   //    - 시작 즉시 제어센터를 닫고 SecretSMPlay 주인님 커맨드 창을 바로 열어 진행 가능하게 함!
   // =========================================================================
-  const handleStartSmByPartner = async () => {
+  const handleStartSmByPartner = async (forceRestartFromStage1 = false) => {
     const startNow = Date.now();
+    let resumeStage = forceRestartFromStage1
+      ? 1
+      : (smSession?.isActive && smSession?.stage ? smSession.stage : (savedSmProgress?.stage || 1));
+    let resumeCompleted = forceRestartFromStage1
+      ? []
+      : (smSession?.isActive && Array.isArray(smSession?.completedMissions)
+        ? smSession.completedMissions
+        : (Array.isArray(savedSmProgress?.completedMissions) ? savedSmProgress.completedMissions : []));
+
+    // 최신 클라우드 체크포인트 재확인 (방금 종료 후 다시 들어온 경우 완벽 이어하기!)
+    if (!forceRestartFromStage1 && !smSession?.isActive && supabase) {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_SM_PROGRESS_KEY)
+          .maybeSingle();
+        if (data?.payload) {
+          const parsed = JSON.parse(decVault(data.payload));
+          if (parsed && typeof parsed === 'object') {
+            resumeStage = Math.max(1, Number(parsed.stage) || resumeStage);
+            const cList = Array.isArray(parsed.completedMissions)
+              ? parsed.completedMissions
+              : Array.isArray(parsed.completed)
+              ? parsed.completed
+              : resumeCompleted;
+            resumeCompleted = cList;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (forceRestartFromStage1 && supabase) {
+      const resetProg = { stage: 1, completed: [], completedMissions: [], pausedAt: 0, updatedAt: startNow };
+      setSavedSmProgress({ stage: 1, completedMissions: [], pausedAt: 0 });
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_SM_PROGRESS_KEY,
+        payload: encVault(JSON.stringify(resetProg))
+      }], { onConflict: 'key' }).catch(() => {});
+    }
+
     await onUpdateSmSession?.({
       isActive: true,
       phase: 'active',
       domDecision: 'continue',
-      stage: smSession?.isActive && smSession?.stage ? smSession.stage : 1,
-      completedMissions: Array.isArray(smSession?.completedMissions) ? smSession.completedMissions : [],
+      stage: resumeStage,
+      completedMissions: resumeCompleted,
       activeCommand: smSession?.isActive ? (smSession.activeCommand || null) : null,
       subEvidence: smSession?.isActive ? (smSession.subEvidence || {}) : {},
       domUser: partnerName,
@@ -600,7 +667,6 @@ export default function PartnerSecretConsole({
       updatedAt: startNow
     });
     if (navigator.vibrate) try { navigator.vibrate([70, 50, 140]); } catch (_) {}
-    // 제어센터를 닫고 주인님 전용 SM 커맨드 창을 최전면으로 오픈!
     onClose?.();
     setTimeout(() => {
       window.dispatchEvent(new Event('gtc_sm_open_dom_window'));
@@ -615,20 +681,37 @@ export default function PartnerSecretConsole({
   };
 
   const handleStopSmByPartner = async () => {
-    if (!window.confirm('진행 중인 SM 플레이를 종료하시겠습니까?')) return;
+    const curStage = Math.max(1, Number(smSession?.stage) || savedSmProgress?.stage || 1);
+    const curCompleted = Array.isArray(smSession?.completedMissions)
+      ? smSession.completedMissions
+      : (savedSmProgress?.completedMissions || []);
+    if (!window.confirm(`현재 진행(${curStage}단계 · 완료 ${curCompleted.length}건)을 저장하고 SM 플레이를 종료하시겠습니까?
+
+양쪽 기기의 모든 창이 닫히며, 다음에 다시 시작하면 멈춘 부분부터 이어집니다.`)) return;
     const stopNow = Date.now();
+    const progObj = { stage: curStage, completed: curCompleted, completedMissions: curCompleted, pausedAt: stopNow, updatedAt: stopNow };
+    setSavedSmProgress({ stage: curStage, completedMissions: curCompleted, pausedAt: stopNow });
+    if (supabase) {
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_SM_PROGRESS_KEY,
+        payload: encVault(JSON.stringify(progObj))
+      }], { onConflict: 'key' }).catch(() => {});
+    }
     await onUpdateSmSession?.({
       isActive: false,
       phase: 'idle',
+      stage: curStage,
+      completedMissions: curCompleted,
       activeCommand: null,
       subEvidence: {},
       domUser: partnerName,
       subUser: myName,
       targetUser: partnerName,
+      pausedAt: stopNow,
       revokedAt: stopNow,
       updatedAt: stopNow
     });
-    flash('⏹️ SM 플레이를 깔끔하게 종료했습니다.');
+    flash(`⏹️ ${curStage}단계 진행 저장 후 SM 플레이를 깔끔하게 종료했습니다.`);
   };
 
   // =========================================================================
@@ -1057,24 +1140,53 @@ export default function PartnerSecretConsole({
                     ⏹️ SM 플레이 종료
                   </button>
                 </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleStartSmByPartner}
-                    className="py-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] cursor-pointer active:scale-95"
-                  >
-                    🔥 SM 플레이 시작
-                  </button>
-                  <button
-                    type="button"
-                    disabled
-                    className="py-3.5 rounded-xl bg-zinc-900 border border-white/10 text-slate-500 font-black text-[13px] opacity-50"
-                  >
-                    ⏹️ SM 플레이 종료
-                  </button>
-                </div>
-              )}
+              ) : (() => {
+                const hasSavedPoint = (savedSmProgress?.stage || 1) > 1 || (savedSmProgress?.completedMissions?.length || 0) > 0 || (savedSmProgress?.pausedAt || 0) > 0;
+                return (
+                  <div className="space-y-2.5">
+                    {hasSavedPoint && (
+                      <div className="px-3.5 py-2 rounded-xl bg-amber-950/45 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-amber-200 font-bold">
+                          💾 저장된 진행: <b>{savedSmProgress.stage}단계</b> · 완료 {savedSmProgress.completedMissions.length}건
+                        </span>
+                        <span className="text-[10px] font-mono text-amber-300/80">이어하기 준비됨</span>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStartSmByPartner(false)}
+                        className="py-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] cursor-pointer active:scale-95 shadow-md"
+                      >
+                        {hasSavedPoint
+                          ? `🔥 멈춘 곳(${savedSmProgress.stage}단계)부터 이어서 시작`
+                          : '🔥 SM 플레이 시작'}
+                      </button>
+                      {hasSavedPoint ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (window.confirm('저장된 진행 기록을 초기화하고 1단계부터 새로 시작하시겠습니까?')) {
+                              handleStartSmByPartner(true);
+                            }
+                          }}
+                          className="py-3.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-slate-200 font-bold text-[12.5px] cursor-pointer active:scale-95"
+                        >
+                          ↺ 1단계부터 새로 시작
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          className="py-3.5 rounded-xl bg-zinc-900 border border-white/10 text-slate-500 font-black text-[13px] opacity-50"
+                        >
+                          ⏹️ SM 플레이 종료
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* 2. 진행 중인 역전 미션 실시간 현황 + 정신동 인증샷 검수 패널 */}

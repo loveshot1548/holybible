@@ -2260,6 +2260,10 @@ export default function SyncConsole({
           return;
         }
         if (smTs > lastSmTsRef.current) lastSmTsRef.current = smTs;
+        if (!dec.isActive && isOwner && dec.domDecision === 'stop') {
+          setSyncToast(`⏹️ ${TARGET_NAME} 주인님이 오늘 플레이를 종료했습니다. (${dec.stage || 1}단계 진행 저장됨)`);
+          setTimeout(() => setSyncToast(''), 4500);
+        }
         setSmSession(dec.isActive ? { ...dec, phase: dec.phase === 'playing' ? 'active' : dec.phase } : null);
       })
       .on('broadcast', { event: 'vault_console_reveal_live' }, (msg) => {

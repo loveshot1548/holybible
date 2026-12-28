@@ -26,6 +26,7 @@ import {
 export const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
 export const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
 const SM_PROGRESS_KEY = 'gtc_sm_progress_v1';
+export const CLOUD_SM_PROGRESS_KEY = 'gtc_sm_progress_cloud_v1';
 const SM_NOTES_KEY = 'gtc_sm_owner_notes_v1';
 const SM_PHOTO_STORE_PREFIX = 'gtc_sm_ev_photo_';
 
@@ -379,8 +380,23 @@ export default function SecretSMPlay({
     }
   }, [smSession, onUpdateSmSession, liveBusChannelRef]);
 
-  const saveProgress = useCallback((stage, completed) => {
-    setEncLocal(SM_PROGRESS_KEY, { stage, completed }, true);
+  const saveProgress = useCallback(async (stage, completed, extra = {}) => {
+    const payload = {
+      stage: Math.max(1, Number(stage) || 1),
+      completed: Array.isArray(completed) ? completed : [],
+      completedMissions: Array.isArray(completed) ? completed : [],
+      updatedAt: Date.now(),
+      ...extra
+    };
+    setEncLocal(SM_PROGRESS_KEY, payload, true);
+    if (supabase) {
+      try {
+        await supabase.from('private_sync_store').upsert([{
+          key: CLOUD_SM_PROGRESS_KEY,
+          payload: encryptSecret(JSON.stringify(payload))
+        }], { onConflict: 'key' });
+      } catch (_) {}
+    }
   }, []);
 
   const handleCornerStealthTap = () => {
@@ -498,24 +514,7 @@ export default function SecretSMPlay({
     }
 
     if (phase === 'stopped_by_dom') {
-      return createPortal(
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[99988] w-[92vw] max-w-sm px-4 py-3 rounded-2xl bg-slate-950/95 border border-amber-500/50 text-center shadow-2xl backdrop-blur-xl select-none space-y-2">
-          <div className="text-[11px] font-mono text-amber-400 font-black uppercase">STOPPED BY OWNER</div>
-          <div className="text-[13px] font-bold text-white break-keep">
-            {domName} 주인님이 오늘 플레이를 멈췄습니다.
-          </div>
-          {typeof onOpenDirectChannel === 'function' && (
-            <button
-              type="button"
-              onClick={handleJumpToSecretChat}
-              className="w-full py-2 rounded-xl bg-rose-600/90 text-white text-[11.5px] font-black cursor-pointer"
-            >
-              💬 1:1 시크릿 채팅으로 이동
-            </button>
-          )}
-        </div>,
-        document.body
-      );
+      return null;
     }
 
     const cmd = smSession.activeCommand || null;
@@ -900,6 +899,32 @@ ${domName} 주인님 권한으로 지금 바로 이 미션을 클리어하고 �
     if (navigator.vibrate) try { navigator.vibrate([80, 60, 160]); } catch (_) {}
   };
 
+  const handleStopAndSaveToday = async () => {
+    if (!window.confirm(
+      `현재 진행 상태(${currentStage}단계 · 완료 ${completedMissions.length}건)를 저장하고 오늘 플레이를 종료하시겠습니까?\n\n양쪽 기기의 모든 SM 창이 깔끔하게 닫히며, 다음에 로고 5회 클릭으로 다시 들어오면 멈춘 부분부터 이어서 시작됩니다.`
+    )) return;
+    const stopNow = Date.now();
+    await saveProgress(currentStage, completedMissions, { pausedAt: stopNow });
+    await shredAllEvidence();
+    await pushSessionPatch({
+      isActive: false,
+      phase: 'idle',
+      domDecision: 'stop',
+      stage: currentStage,
+      completedMissions,
+      activeCommand: null,
+      subEvidence: {},
+      pausedAt: stopNow,
+      revokedAt: stopNow
+    });
+    appendVaultAuditLog({
+      type: 'sm_dom_stop_and_save',
+      severity: 'info',
+      detail: `${domName} 주인님 SM 종료 (${currentStage}단계 · 완료 ${completedMissions.length}건 저장)`
+    }).catch(() => {});
+    if (navigator.vibrate) try { navigator.vibrate([50, 40, 90]); } catch (_) {}
+  };
+
   const handleUnlockNextStage = async () => {
     const nextStage = Math.min(maxStageNum, currentStage + 1);
     setCurrentStage(nextStage);
@@ -1028,24 +1053,16 @@ ${domName} 주인님 권한으로 지금 바로 이 미션을 클리어하고 �
           <button
             type="button"
             onClick={() => pushSessionPatch({ phase: 'active', domDecision: 'continue' })}
-            className={`min-h-[42px] py-2 px-3 rounded-xl font-black text-[12px] border transition-all cursor-pointer ${
-              !isStoppedToday
-                ? 'bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]'
-                : 'bg-white/5 border-white/10 text-zinc-400 hover:text-white'
-            }`}
+            className="min-h-[42px] py-2 px-3 rounded-xl font-black text-[12px] border transition-all cursor-pointer bg-emerald-600 border-emerald-400 text-white shadow-[0_0_16px_rgba(16,185,129,0.45)]"
           >
-            🔥 계속 진행하기
+            🔥 계속 진행 중 ({currentStage}단계)
           </button>
           <button
             type="button"
-            onClick={() => pushSessionPatch({ phase: 'stopped_by_dom', domDecision: 'stop', activeCommand: null })}
-            className={`min-h-[42px] py-2 px-3 rounded-xl font-black text-[12px] border transition-all cursor-pointer ${
-              isStoppedToday
-                ? 'bg-amber-600 border-amber-400 text-white shadow-[0_0_16px_rgba(245,158,11,0.45)]'
-                : 'bg-rose-950/60 border-rose-500/40 text-rose-200 hover:bg-rose-900/60'
-            }`}
+            onClick={handleStopAndSaveToday}
+            className="min-h-[42px] py-2 px-3 rounded-xl font-black text-[12px] border transition-all cursor-pointer bg-amber-600 hover:bg-amber-500 border-amber-400 text-white shadow-[0_0_16px_rgba(245,158,11,0.4)] active:scale-95"
           >
-            ⏹ 오늘은 여기서 멈추기
+            ⏹ 멈추고 종료 (진행 저장)
           </button>
         </div>
       </div>
@@ -1324,6 +1341,7 @@ ${domName} 주인님 권한으로 지금 바로 이 미션을 클리어하고 �
                     onClick={() => {
                       if (s.id <= currentStage) {
                         setCurrentStage(s.id);
+                        saveProgress(s.id, completedMissions);
                         pushSessionPatch({ stage: s.id });
                       }
                     }}
