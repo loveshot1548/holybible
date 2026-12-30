@@ -11,6 +11,8 @@ const SecretEncryptedAlbum = lazy(() => import('./SecretEncryptedAlbum'));
 const PartnerSecretConsole = lazy(() => import('./PartnerSecretConsole'));
 const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
 const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
+const CLOUD_PARTNER_GATE_KEY = 'gtc_partner_console_gate_v1';
+import { invalidateVaultPackCache } from './VaultPackLoader';
 import SecretCommandDeck from './SecretCommandDeck';
 import SecretPartnerLiveReceiver, { playDeckSoundFx } from './SecretPartnerLiveReceiver';
 import {
@@ -260,6 +262,8 @@ export default function SyncConsole({
   // 🔐 [임의 회수 페널티 5번] 모하나 전용 제어센터 로그인 방법 + PIN 공개 팝업 상태 (OWNER에게는 절대 미노출!)
   const CLOUD_CONSOLE_REVEAL_KEY = 'gtc_partner_console_reveal_v1';
   const [consoleRevealPopup, setConsoleRevealPopup] = useState(null);
+  const [partnerRevealUnlocked, setPartnerRevealUnlocked] = useState(false);
+  const [partnerConsoleManualOpen, setPartnerConsoleManualOpen] = useState(false);
   const decodePartnerRevealCode = () => [110, 104, 99, 109].map((v) => String.fromCharCode(v ^ 90)).join('');
   const [pinInput, setPinInput] = useState('');
   const [pinErrorMsg, setPinErrorMsg] = useState('');
@@ -413,8 +417,10 @@ export default function SyncConsole({
           if (parsed?.active && isTargetNameMatched(parsed?.targetUser, vault.userName, vault.targetName)) {
             if (pTs >= lastRevealTsRef.current) lastRevealTsRef.current = pTs;
             setConsoleRevealPopup(parsed);
+            setPartnerRevealUnlocked(true);
           } else if (parsed?.confirmedAt && Number(parsed.confirmedAt) >= lastRevealTsRef.current) {
             setConsoleRevealPopup(null);
+            setPartnerRevealUnlocked(true);
           }
         }
         if (pLetterData?.payload) {
@@ -517,8 +523,7 @@ export default function SyncConsole({
   const lastLockOrMercyAt = Math.max(Number(nakjangState?.dailyMercyUsedAt) || 0, Number(nakjangState?.lastSmResetAt) || 0);
   const isFreshSmRound = smSession?.isActive && (smSessionStartedAt === 0 || smSessionStartedAt >= lastLockOrMercyAt - 2000);
 
-  // ★ 시크릿채팅 기본 상시 개방 (365일 24시간 교회 로고 5회 연속 클릭 시 무조건 수시로 오픈!)
-  const isSmMission1Cleared = true;
+
 
   const isSmMission3Cleared = Boolean(
     (isFreshSmRound && smActiveClearedCount >= 3) ||
@@ -535,6 +540,48 @@ export default function SyncConsole({
   );
   const nakjangRemainMs = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - nakjangNow);
   const isNakjangLocked = nakjangRemainMs > 0 || isSmPenaltyActive;
+
+  // ★ 파트너 제어센터 로고 5연타 게이트 동기화 (기본 잠금: 리빌·SM세션·낙장불입·소유자 수동허용 전까지 무반응)
+  useEffect(() => {
+    if (!supabase || (!isOwner && !isPartner)) return undefined;
+    let alive = true;
+    const loadGate = async () => {
+      try {
+        const { data } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_PARTNER_GATE_KEY).maybeSingle();
+        if (!alive || !data?.payload) return;
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        setPartnerConsoleManualOpen(Boolean(parsed?.open));
+      } catch (_) {}
+    };
+    loadGate();
+    const gch = supabase
+      .channel('gtc_partner_gate_rt_v1')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_GATE_KEY}` }, () => {
+        loadGate();
+      })
+      .subscribe();
+    return () => { alive = false; supabase.removeChannel(gch); };
+  }, [isOwner, isPartner]);
+
+  const togglePartnerConsoleManualGate = async () => {
+    if (!supabase || !isOwner) return;
+    const nextVal = !partnerConsoleManualOpen;
+    setPartnerConsoleManualOpen(nextVal);
+    try {
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_PARTNER_GATE_KEY,
+        payload: encryptSecret(JSON.stringify({ open: nextVal, updatedAt: Date.now() }))
+      }], { onConflict: 'key' });
+    } catch (_) {}
+  };
+
+  const isSmMission1Cleared = Boolean(
+    partnerConsoleManualOpen ||
+    partnerRevealUnlocked ||
+    consoleRevealPopup?.active ||
+    smSession?.isActive ||
+    isNakjangLocked
+  );
   const nakjangRemainLabel = isSmPenaltyActive
     ? `SM 3미션 필수 (${Math.min(3, smActiveClearedCount)}/3)`
     : formatNakjangRemain(nakjangRemainMs);
@@ -6000,43 +6047,67 @@ export default function SyncConsole({
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <div className="text-[11px] text-slate-300 break-keep">
-                        <span className="font-black text-emerald-300 block">🔐 F12 평문 노출 0% · 암호화 콘텐츠 팩 동기화</span>
-                        <span>sm_content_pack.json을 1회 올리면 AES-256으로 암호화되어 클라우드에 저장됩니다.</span>
-                        {smPackStatus && <span className="block text-amber-300 font-bold mt-0.5">{smPackStatus}</span>}
+                    <div className="pt-3 border-t border-white/10 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="text-[11px] text-slate-300 break-keep">
+                          <span className="font-black text-emerald-300 block">🔐 F12 평문 노출 0% · AES-256 통합 마스터 팩 업로드</span>
+                          <span>vault_master_pack_upload.json(또는 sm_content_pack.json)을 1회 올리면 AES-256 암호화되어 전 모듈(미션·스크래치·코스·1:1채널·큐시트·SM)에 즉시 동기화됩니다.</span>
+                          {smPackStatus && <span className="block text-amber-300 font-bold mt-0.5">{smPackStatus}</span>}
+                        </div>
+                        <div className="shrink-0">
+                          <input
+                            ref={smPackInputRef}
+                            type="file"
+                            accept=".json,application/json"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              if (!f || !supabase) return;
+                              try {
+                                const parsed = JSON.parse(await f.text());
+                                if (!Array.isArray(parsed?.stages)) throw new Error('올바른 마스터/SM JSON 파일이 아닙니다.');
+                                const { error } = await supabase.from('private_sync_store').upsert([{
+                                  key: CLOUD_SM_CONTENT_KEY,
+                                  payload: encryptSecret(JSON.stringify(parsed))
+                                }], { onConflict: 'key' });
+                                if (error) throw error;
+                                invalidateVaultPackCache();
+                                const extraCnt = (Array.isArray(parsed.spicyExpansionMissions) ? parsed.spicyExpansionMissions.length : 0)
+                                  + (Array.isArray(parsed.scratchCards) ? parsed.scratchCards.length : 0)
+                                  + (Array.isArray(parsed.surpriseMissions) ? parsed.surpriseMissions.length : 0);
+                                setSmPackStatus(`✓ AES-256 암호화 완료 (${parsed.stages.length}단계 · 추가항목 ${extraCnt}건)`);
+                                appendVaultAuditLog({ type: 'sm_pack_upload', severity: 'info', detail: `통합 암호화 마스터 팩 업로드 (${parsed.stages.length}단계)` }).catch(() => {});
+                              } catch (err) {
+                                setSmPackStatus('업로드 실패: ' + (err?.message || '오류'));
+                              }
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => smPackInputRef.current?.click()}
+                            className="h-9 px-3.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11.5px] font-black cursor-pointer"
+                          >
+                            📦 통합 마스터 팩 업로드
+                          </button>
+                        </div>
                       </div>
-                      <div className="shrink-0">
-                        <input
-                          ref={smPackInputRef}
-                          type="file"
-                          accept=".json,application/json"
-                          className="hidden"
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = '';
-                            if (!f || !supabase) return;
-                            try {
-                              const parsed = JSON.parse(await f.text());
-                              if (!Array.isArray(parsed?.stages)) throw new Error('올바른 sm_content_pack.json이 아닙니다.');
-                              const { error } = await supabase.from('private_sync_store').upsert([{
-                                key: CLOUD_SM_CONTENT_KEY,
-                                payload: encryptSecret(JSON.stringify(parsed))
-                              }], { onConflict: 'key' });
-                              if (error) throw error;
-                              setSmPackStatus(`✓ ${parsed.stages.length}단계 암호화 클라우드 저장 완료`);
-                              appendVaultAuditLog({ type: 'sm_pack_upload', severity: 'info', detail: `SM 암호화 콘텐츠 팩 업로드 (${parsed.stages.length}단계)` }).catch(() => {});
-                            } catch (err) {
-                              setSmPackStatus('업로드 실패: ' + (err?.message || '오류'));
-                            }
-                          }}
-                        />
+
+                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
+                        <div className="text-slate-300 break-keep">
+                          <span className="font-black text-amber-300 block">🛡️ {TARGET_NAME} 로고 5연타 진입 잠금 (은닉 게이트)</span>
+                          <span>OFF일 때는 리빌·SM·낙장불입 발동 전까지 {TARGET_NAME} 화면에서 로고 5연타가 완전히 무반응입니다.</span>
+                        </div>
                         <button
                           type="button"
-                          onClick={() => smPackInputRef.current?.click()}
-                          className="h-9 px-3.5 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-[11.5px] font-black cursor-pointer"
+                          onClick={togglePartnerConsoleManualGate}
+                          className={`h-8 px-3 rounded-lg font-black text-[11px] shrink-0 cursor-pointer border ${
+                            partnerConsoleManualOpen
+                              ? 'bg-amber-600 text-white border-amber-400'
+                              : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
+                          }`}
                         >
-                          📦 암호화 팩 업로드
+                          {partnerConsoleManualOpen ? '상시 허용 ON' : '발사 전 잠금 (기본)'}
                         </button>
                       </div>
                     </div>

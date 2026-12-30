@@ -24,6 +24,7 @@ import {
   saveMissionCourse,
   appendVaultAuditLog
 } from '../../lib/privateVault';
+import { fetchVaultMasterPack, resolvePackTokens, subscribeVaultPackUpdates } from './VaultPackLoader';
 
 const LOCAL_STORAGE_KEY = 'gtc_cfg_presets_v5';
 const LEGACY_PRESET_KEYS = ['gtc_cfg_presets_v4', 'gtc_cfg_presets_v3', 'gtc_cfg_presets_v2', 'gtc_cfg_presets_v1'];
@@ -104,649 +105,21 @@ const sanitizeMissionsForLocalStorage = (list, stripHeavyImages = false) =>
   });
 const generateSafeInt4Id = () => Math.floor(10000 + Math.random() * 890000);
 
-const TAG_FILTERS = ['전체', '수치/고수위', '인증샷', '자세유지', '노출/거울', '목소리/고백', '역전'];
+const TAG_FILTERS = ['전체', '기본', '인증샷', '자세유지', '음성/고백', '역전', '연속코스'];
 
-// =====================================================================
-// 🔥 극한 수치 · 고수위 확장 미션팩 (Primary 18종 + Secondary 역전 10종)
-// 규칙: 항문 완전 제외 / 보지는 자지 전용 구멍 / 여자는 자지 갈망 광인 / 남자는 보지 갈망
-// 신규 추가: 갱뱅·쓰리썸 초대, 성인극장 전라, 차 안 전라 오픈, 랜덤채팅 초대, 내토라레
-// 기존 유지: 수치, 방치, 손구속, 안대, 야외·화장실
-// =====================================================================
-const buildSpicyExpansionPack = (primaryKey, secondaryKey, ownerName, targetName) => [
-  // ========== Primary (주인 주도 · 극한 수치) ==========
-  {
-    id: 201,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '노출/거울', '인증샷'],
-    points: 60,
-    title: '🔞 전신거울 앞 완전 나체 + 다리 찢고 자지 갈망 표정 강제',
-    space: '침실 전신거울 앞',
-    leader_guide: `${targetName}에게 옷을 한 올도 남기지 말고 전부 벗긴다. 전신거울 앞에 세운 뒤 양손을 머리 뒤로 깍지 끼게 하고, 다리를 어깨 너비보다 훨씬 넓게 벌리게 한다. 거울 속 자신의 완전히 벌린 보지를 한 순간도 눈을 떼지 못하게 만들고, "자지가 보고 싶다", "비어있다", "넣어달라"는 표정을 강제한다. 손이 내려오거나 다리가 조금이라도 오므라들면 즉시 스팽킹.`,
-    partner_mission: `옷을 전부 벗고 전신거울 앞에 선다. 양손은 머리 뒤로 올리고 다리는 최대한 넓게 벌린다. 거울 속 자신의 벌린 보지를 똑바로 응시하며 "자지가 너무 넣고 싶어서 미치겠어요"라는 표정을 60초 이상 유지한다. 손이 내려오면 안 된다. 벌린 보지 근접 인증샷을 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 2011, step_order: 1, instruction: '옷을 전부 벗고 전신거울 앞에 서서 양손을 머리 뒤로 올리고 다리를 최대한 넓게 벌린다.', requires_photo_auth: false },
-      { id: 2012, step_order: 2, instruction: '벌린 보지를 거울에 비추며 자지를 갈망하는 표정을 60초 이상 유지한 뒤 근접 인증샷 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '완전 개방 강제 연장', description: '시간 초과 시 손가락으로 보지 입술을 양쪽으로 최대한 벌린 채로 1분 더 대기하고, "지금 이 보지가 자지 없이는 아무 쓸모가 없어요" 음성 메시지 전송.' }
-  },
-  {
-    id: 202,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '목소리/고백', '자세유지'],
-    points: 55,
-    title: '🔞 무릎 꿇고 자지 갈망 미친듯이 음성 고백',
-    space: '침대 옆 바닥',
-    leader_guide: `${targetName}을 바닥에 무릎 꿇리고 허리를 세운 채 두 손을 허벅지 위에 올리게 한다. 시선을 아래로 고정시킨 뒤, 오늘 밤 자지를 얼마나 갈망하는지, 보지가 얼마나 텅 비어있는지, 자지 없이는 아무것도 아닌지를 꾸미지 말고 미친듯이 말하게 시킨다.`,
-    partner_mission: `침대 옆 바닥에 무릎 꿇고 앉아 두 손을 무릎 위에 모은다. "주인님, 제 보지가 자지로 꽉 채워지지 않으면 미치겠어요. 비어있는 게 너무 싫어요. 자지만 있으면 돼요"처럼 가장 처절하고 솔직한 자지 갈망을 4문장 이상 또박또박 음성으로 녹음해 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2021, step_order: 1, instruction: '바닥에 무릎 꿇고 앉아 40초간 자세를 고정하며 자지에 대한 갈망을 정리한다.', requires_photo_auth: false },
-      { id: 2022, step_order: 2, instruction: '무릎 꿇은 자세 인증샷과 함께 "주인님, 제 보지는 자지 없이는 아무것도 아니에요"를 또박또박 2회 이상 녹음 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '재녹음 강제', description: '목소리가 작거나 얼버무리면 "지금 보지가 너무 비어서 자지가 들어오기만을 미친듯이 기다리고 있어요" 문장을 추가해 다시 녹음한다. 실패 시 반복.' }
-  },
-  {
-    id: 203,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '자세유지', '인증샷'],
-    points: 65,
-    title: '🔞 침대 끝 올포즈 + 보지 완전히 벌린 채 2분 30초 대기',
-    space: '침대 끝 모서리',
-    leader_guide: `하의와 속옷을 완전히 벗기고 침대 끝에서 엎드리게 한다. 가슴은 매트리스에 완전히 붙이고 엉덩이를 최대한 높이 치켜들게 한 뒤, 양손으로 엉덩이 볼을 양쪽으로 힘껏 벌려 보지가 숨김없이 완전히 노출되게 고정시킨다. 2분 30초간 그 자세를 유지하게 한다. 다리가 조금이라도 오므라들면 스팽킹.`,
-    partner_mission: `하의와 속옷을 전부 벗고 침대 끝에 엎드린다. 엉덩이를 최대한 높이 들고 양손으로 엉덩이 볼을 힘껏 벌려 보지가 그대로 보이게 한다. 다리를 모으지 말고 2분 30초간 버틴 뒤 인증샷을 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 2031, step_order: 1, instruction: '하의·팬티를 완전히 벗고 침대 끝에서 엉덩이를 높이 치켜든 올포즈를 잡는다.', requires_photo_auth: false },
-      { id: 2032, step_order: 2, instruction: '양손으로 엉덩이 볼을 힘껏 벌려 보지가 완전히 노출된 상태로 2분 30초 대기 후 인증샷을 즉시 전송한다.', requires_photo_auth: true }
-    ],
-    penalty: { title: '무방비 자세 강제 연장', description: '시간 초과 시 다음 명령이 떨어질 때까지 팬티를 입지 않고 4분간 같은 자세 유지 + 스팽킹 15대 적립.' }
-  },
-  {
-    id: 204,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '노출/거울', '인증샷'],
-    points: 70,
-    title: '🔞 현관문 앞 노팬티 + 보지 양쪽으로 벌린 채 45초 스릴 대기',
-    space: '현관/거실 문 앞 (실내 잠금 확인)',
-    leader_guide: `문이 완전히 잠긴 실내에서 지금 입고 있던 팬티를 그 자리에서 벗기게 한다. 현관문 바로 앞에 세운 뒤, 한 손으로 팬티를 들고 다른 한 손으로 보지 입술을 양쪽으로 최대한 벌리게 한다. 누가 볼까 싶은 수치심 속에서 45초간 그 자세를 유지하게 한다.`,
-    partner_mission: `현관 잠금을 확인한 뒤 팬티를 벗어 한 손에 쥔다. 하의 아래 노팬티 상태로 현관문 바로 앞에 서서, 다른 한 손으로 보지 입술을 양쪽으로 힘껏 벌린 채 45초간 버틴다. 팬티를 든 손과 벌린 보지가 함께 나오게 인증한다.`,
-    reference_image_url: '',
-    time_limit_sec: 150,
-    steps: [
-      { id: 2041, step_order: 1, instruction: '실내 잠금을 확인하고 팬티를 벗어 한 손에 쥔 채 현관문 바로 앞에 선다.', requires_photo_auth: false },
-      { id: 2042, step_order: 2, instruction: '다른 한 손으로 보지 입술을 양쪽으로 최대한 벌린 상태로 45초 대기 후 인증샷 전송 (오늘 밤까지 노팬티 유지).', requires_photo_auth: true }
-    ],
-    penalty: { title: '노팬티 + 노브라 장시간 연장', description: '실패 시 지금부터 4시간 동안 집 안에서 속옷 착용 전면 금지 + 30분마다 보지 상태 보고.' }
-  },
-  {
-    id: 205,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '노출/거울', '인증샷'],
-    points: 65,
-    title: '🔞 바디 마킹 (허벅지·아랫배·보지 위 "자지 전용 구멍" 낙인)',
-    space: '화장대 / 침실',
-    leader_guide: `립스틱이나 아이라이너로 허벅지 안쪽, 아랫배, 그리고 보지 바로 위에 "${ownerName} 자지 전용 구멍" 또는 원하는 수치 문구를 직접 적게 한다. 자기 손으로 가장 은밀한 부위에 소유 표식을 새기는 수치감을 극대화한다.`,
-    partner_mission: `립스틱이나 아이라이너를 꺼내 허벅지 안쪽, 아랫배, 보지 바로 위 맨살에 "${ownerName} 자지 전용 구멍 ♡"라고 또박또박 직접 적는다. 지우지 말고 오늘 밤 만날 때까지 유지하며 근접 인증샷을 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 2051, step_order: 1, instruction: '립스틱 또는 아이라이너를 준비해 하의를 내리고 허벅지 안쪽·아랫배·보지 위 맨살을 드러낸다.', requires_photo_auth: false },
-      { id: 2052, step_order: 2, instruction: `맨살에 "${ownerName} 자지 전용 구멍" 문구와 하트를 직접 적고 글씨가 선명하게 보이도록 근접 인증샷 전송.`, requires_photo_auth: true }
-    ],
-    penalty: { title: '삼중 낙인 강제', description: '시간 초과 시 쇄골 아래 가슴 위쪽과 허벅지 바깥쪽에도 동일 문구를 추가로 적고 인증한다.' }
-  },
-  {
-    id: 206,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '자세유지', '인증샷'],
-    points: 70,
-    title: '🔞 침대 헤드보드 M자 다리 찢고 보지 완전 개방 2분 30초',
-    space: '침대 중앙',
-    leader_guide: `속옷을 완전히 벗긴 채 침대 헤드보드에 등을 기대고 두 다리를 M자로 최대한 활짝 벌리게 한다. 양손은 가리지 못하도록 머리 위나 침대 난간을 잡게 하고, 손가락으로 보지 입술을 양쪽으로 힘껏 벌려 안쪽까지 숨김없이 보이게 한 뒤 2분 30초간 시선을 정면에 고정시킨다.`,
-    partner_mission: `침대 등받이에 기대앉아 하의를 벗고 두 무릎을 바깥쪽으로 최대한 활짝 열어 M자 자세를 만든다. 양손은 머리 위로 올리고, 손가락으로 보지 입술을 양쪽으로 힘껏 벌려 안쪽이 보이게 한 채 2분 30초간 그대로 유지하며 인증한다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2061, step_order: 1, instruction: '하의를 탈의하고 침대에 기대어 M자 자세로 다리를 최대한 벌린 뒤 양손을 머리 위로 고정한다.', requires_photo_auth: false },
-      { id: 2062, step_order: 2, instruction: '손가락으로 보지 입술을 양쪽으로 힘껏 벌려 안쪽이 드러나게 1인칭 시점 인증샷을 찍어 즉시 전송한다.', requires_photo_auth: true }
-    ],
-    penalty: { title: '시선 고정 + 자지 대기 강제', description: '움직이거나 가렸을 경우 다음 만남 시 침대에서 눈 마주친 채 M자 자세로 7분 고정 후 즉시 자지 삽입.' }
-  },
-  {
-    id: 207,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '노출/거울', '인증샷'],
-    points: 55,
-    title: '🔞 샤워 직후 물기 맨몸 + 타월 한 장으로 보지 아슬아슬 가리기',
-    space: '욕실 거울 앞',
-    leader_guide: `샤워 직후 물기를 완전히 닦지 않은 상태에서 수건 한 장만 가슴 아래로 아슬아슬하게 걸치게 한다. 김 서린 거울을 손으로 닦고, 타월 끝을 살짝 내려 젖은 보지 라인이 노골적으로 비치게 인증샷을 받는다.`,
-    partner_mission: `물기가 남아있는 맨몸에 속옷 없이 타월 한 장만 느슨하게 두른다. 거울 앞에서 타월 끝을 한 손으로 살짝 내려 젖은 보지와 엉덩이 라인이 아슬아슬하게 보이게 찍어 전송한다.`,
-    reference_image_url: '',
-    time_limit_sec: 160,
-    steps: [
-      { id: 2071, step_order: 1, instruction: '속옷을 입지 않은 맨몸 상태로 타월 1장만 느슨하게 두르고 욕실 거울 앞에 선다.', requires_photo_auth: false },
-      { id: 2072, step_order: 2, instruction: '타월이 흘러내릴 듯한 아슬아슬한 포즈로 젖은 보지 라인이 보이게 거울 셀카를 찍어 즉시 전송한다.', requires_photo_auth: true }
-    ],
-    penalty: { title: '타월 완전 제거 강제', description: '시간 초과 시 타월을 바닥에 내려놓고 45초간 맨몸 전신(앞·뒤) 실루엣 인증.' }
-  },
-  {
-    id: 208,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '자세유지', '손구속', '안대'],
-    points: 70,
-    title: '🔞 안대 + 손 완전 구속 4분간 무방비 대기 (자지 갈망만 남기기)',
-    space: '침대 중앙',
-    leader_guide: `안대나 스카프로 눈을 완전히 가리고, 양손을 머리 위나 침대 난간에 제대로 고정(스카프·넥타이로 움직임이 거의 없게 묶기)한 채 침대에 눕게 한다. 언제 자지가 들어올지 모르는 긴장감 속에서 4분간 손가락 하나 움직이지 않고 대기시킨다. 중간에 저항하면 연장.`,
-    partner_mission: `안대나 옷가지로 눈을 완벽히 가리고, 양손을 머리 위로 제대로 고정한 채 침대 위에 반듯하게 눕는다. 4분간 숨소리에만 집중하며 "자지가 들어오기만을 기다리는" 상태로 대기한다. 손이 풀리면 안 된다.`,
-    reference_image_url: '',
-    time_limit_sec: 240,
-    steps: [
-      { id: 2081, step_order: 1, instruction: '눈을 완전히 가리고 양손을 머리 위로 제대로 고정한 무방비 자세를 취한다.', requires_photo_auth: false },
-      { id: 2082, step_order: 2, instruction: '눈 가린 상태 그대로 4분 타이머를 버틴 뒤, 완료 버튼을 누르고 지금 보지가 얼마나 텅 비어있는지 한 줄로 보고한다.', requires_photo_auth: false }
-    ],
-    penalty: { title: '감각 집중 강제 연장', description: '중도 포기 시 실제 만남에서 20분간 안대 + 손 구속 상태로 거부 금지 코스 확정.' }
-  },
-  {
-    id: 209,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '인증샷', '노출/거울'],
-    points: 65,
-    title: '🔞 팬티 살짝 내린 10초 휘발 근접 + 보지 양쪽으로 벌리기 클로즈업',
-    space: '침실 / 드레스룸',
-    leader_guide: `지금 입고 있는 팬티 한쪽 끝을 손가락으로 골반 아래까지 살짝 끌어내리게 한다. 1:1 채널 [10s임시] 기능으로 보지 입술을 양쪽으로 힘껏 벌린 근접샷을 받아 10초만 감상 후 영구 파기한다.`,
-    partner_mission: `입고 있는 팬티의 양쪽 끈을 손가락에 걸어 골반 아래로 아슬아슬하게 끌어내린다. 손가락으로 보지 입술을 양쪽으로 힘껏 벌린 근접 구도로 촬영해 즉시 전송한다.`,
-    reference_image_url: '',
-    time_limit_sec: 130,
-    steps: [
-      { id: 2091, step_order: 1, instruction: '조명을 은은하게 낮추고 팬티 한쪽 라인을 손가락으로 골반 아래까지 천천히 끌어내린다.', requires_photo_auth: false },
-      { id: 2092, step_order: 2, instruction: '손가락으로 보지 입술을 양쪽으로 힘껏 벌린 순간을 근접 촬영해 승인 요청 전송 (승인 즉시 서버 영구 삭제).', requires_photo_auth: true }
-    ],
-    penalty: { title: '즉시 완전 탈의 강제', description: '시간 초과 시 팬티를 무릎까지 완전히 내린 포즈로 재촬영 + 보지 더 크게 벌리기.' }
-  },
-  {
-    id: 210,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '목소리/고백', '자세유지'],
-    points: 75,
-    title: '🔞 셀프 터치 2분 애태우기 & 절정 직전 멈춤 + 자지 갈망 처절 보고',
-    space: '침대 위',
-    leader_guide: `2분 동안 자신의 가장 민감한 부위(클리토리스/보지 입구)를 천천히 스스로 자극하게 하되, 절대 끝까지 가지 말고 직전에서 멈추게 한다. 달아오른 숨소리와 멈춘 직후의 "자지가 필요하다", "비어있다"는 처절한 보고를 바로 받는다.`,
-    partner_mission: `침대에 누워 2분 동안 스스로 가장 예민한 곳을 천천히 애무한다. 단, 절대 혼자 끝내면 안 되며 2분이 끝나면 즉시 손을 떼고 1:1 채널에 거친 숨소리 음성과 "지금 보지가 너무 텅 비어서 자지가 들어가야만 살 것 같아요" 보고를 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2101, step_order: 1, instruction: '침대에 누워 2분간 천천히 스스로 민감한 곳을 자극하며 열기를 끌어올린다 (절대 혼자 마무리 금지).', requires_photo_auth: false },
-      { id: 2102, step_order: 2, instruction: '손을 떼고 1:1 채널에 15초 숨소리 음성 + "지금 보지가 자지 없이는 견딜 수 없어요" 메시지 전송 후 완료 터치.', requires_photo_auth: false }
-    ],
-    penalty: { title: '손 완전 구속 후 참기', description: '규칙 위반 시 다음 만남에서 내가 허락할 때까지 절대 먼저 만지기 금지 + 손 구속 상태로 자지 대기.' }
-  },
-  {
-    id: 211,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '방치', '자세유지'],
-    points: 65,
-    title: '🔞 극한 방치 - 옆에 있어도 완전히 무시당하며 자지 갈망만 키우기',
-    space: '소파 / 침대',
-    leader_guide: `${targetName}을 옆에 두고, 자신은 휴대폰을 보거나 다른 일을 하는 척하며 ${targetName}이 스스로 보지를 만지게 시킨다. 시선 한 번 주지 않고 완전히 무시하는 분위기 속에서 "자지가 필요하다"는 갈망만 미친듯이 키우게 한다.`,
-    partner_mission: `옆에 주인님이 있어도 시선을 한 번도 받지 못한 채, 스스로 보지를 만지며 흥분을 끌어올린다. 90초간 완전히 방관당하는 느낌으로 자극한 뒤 "자지가 너무 필요해서 미치겠어요" 상태 보고를 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 150,
-    steps: [
-      { id: 2111, step_order: 1, instruction: '옆에 주인님이 있는 상태에서 스스로 보지를 만지기 시작한다.', requires_photo_auth: false },
-      { id: 2112, step_order: 2, instruction: '90초간 완전히 방관당하는 느낌으로 자극한 뒤 "지금 보지가 자지를 미친듯이 원해요" 보고 전송.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 잔인한 방치', description: '실패 시 3분 30초로 연장 + 절정 금지 + 자지 갈망 보고를 두 번 추가.' }
-  },
-  {
-    id: 212,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '노출/거울', '인증샷', '야외'],
-    points: 75,
-    title: '🔞 야외 화장실 / 공용 화장실 근처 노팬티 극한 스릴 (실내 안전)',
-    space: '화장실 문 앞 / 공용 공간 근처 (실내 잠금 필수)',
-    leader_guide: `집 안 화장실이나 공용 공간 근처에서 노팬티 상태로 자세를 취하게 한다. "혹시 누가 올지도 모른다"는 긴장감을 극한으로 주며 수치심을 최대한 끌어올린다. (실제 위험 없이 문이 잠긴 실내에서만 진행)`,
-    partner_mission: `화장실 문 앞이나 공용 공간 근처에서 팬티를 벗고, 문이 잠긴 상태에서 다리를 넓게 벌린 채 90초간 버틴다. 긴장감을 느끼며 인증샷을 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2121, step_order: 1, instruction: '화장실 문 앞에서 팬티를 벗고 다리를 넓게 벌린 자세를 잡는다. (문 잠금 확인)', requires_photo_auth: false },
-      { id: 2122, step_order: 2, instruction: '90초간 극한 긴장감을 느끼며 대기 후 인증샷 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '더 긴 스릴 강제', description: '실패 시 2분으로 연장 + 보지 양쪽으로 벌린 상태 추가.' }
-  },
-  {
-    id: 213,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '손구속', '자세유지'],
-    points: 70,
-    title: '🔞 손 뒤로 완전 구속 + 무릎 꿇고 자지 갈망 처절 대기',
-    space: '침실 바닥',
-    leader_guide: `${targetName}의 양손을 등 뒤로 모으게 하거나 제대로 묶은 뒤, 무릎을 꿇리고 시선을 아래로 고정시킨다. 자지가 앞에 있어도 만질 수 없는 상태로 갈망만 미친듯이 키우게 한다.`,
-    partner_mission: `양손을 등 뒤로 제대로 모은 채 무릎을 꿇고 앉는다. 자지가 앞에 있어도 손을 쓸 수 없는 상태로 90초간 버틴 뒤, "손을 쓸 수 없어서 더 원해요. 자지가 필요해요" 보고를 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2131, step_order: 1, instruction: '양손을 등 뒤로 제대로 모으고 무릎을 꿇은 자세를 취한다.', requires_photo_auth: false },
-      { id: 2132, step_order: 2, instruction: '손 구속 상태로 90초 대기 후 "자지가 너무 필요해서 미치겠어요" 보고 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '구속 강제 연장', description: '실패 시 손 구속 시간을 2배로 늘리고 시선도 바닥에 고정.' }
-  },
-  {
-    id: 214,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '안대', '방치', '자세유지'],
-    points: 75,
-    title: '🔞 안대 + 극한 방치 - 눈 가린 채 혼자 남겨두고 자지 갈망 미치게 키우기',
-    space: '침대 위',
-    leader_guide: `${targetName}의 눈을 안대로 완전히 가리고 침대에 눕힌 뒤, 실제로 잠시 자리를 비우거나 다른 일을 한다. 혼자 남겨진 상태에서 보지가 텅 비어있다는 감각과 자지에 대한 갈망만 미친듯이 키우게 한다.`,
-    partner_mission: `안대로 눈을 완전히 가리고 침대에 눕는다. 주인님이 자리를 비운 것처럼 느끼며 3분간 혼자 남겨진 상태로 버틴다. 끝나면 "혼자 있어서 보지가 더 텅 비어 느껴졌어요. 자지가 너무 필요해요" 보고를 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 240,
-    steps: [
-      { id: 2141, step_order: 1, instruction: '안대로 눈을 완전히 가리고 침대에 반듯하게 눕는다.', requires_photo_auth: false },
-      { id: 2142, step_order: 2, instruction: '3분간 혼자 남겨진 느낌으로 버틴 뒤 자지 갈망 상태를 처절하게 보고한다.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 잔인한 방치', description: '실패 시 5분으로 연장 + 손도 머리 위로 고정.' }
-  },
-
-  // ========== 신규 추가: 갱뱅·쓰리썸·성인극장·차·랜덤채팅·내토라레 ==========
-  {
-    id: 215,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '쓰리썸', '갱뱅', '목소리/고백'],
-    points: 80,
-    title: '🔞 쓰리썸·갱뱅 초대 상상 + 자지 여러 개 갈망 음성 고백',
-    space: '침실',
-    leader_guide: `${targetName}에게 "지금 네 앞에 자지가 여러 개 있다"고 상상하게 시킨다. 그 자지들을 어떻게 받고 싶은지, 보지가 어떻게 쓰이고 싶은지를 처절하게 말하게 한다.`,
-    partner_mission: `"지금 제 앞에 자지가 3개 있어요. 하나씩 번갈아 넣고 싶고, 보지가 비는 순간이 싫어요"처럼 쓰리썸·갱뱅 상상을 하며 자지 갈망을 4문장 이상 음성으로 녹음해 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 2151, step_order: 1, instruction: '쓰리썸·갱뱅 상상을 하며 자지 갈망을 정리한다.', requires_photo_auth: false },
-      { id: 2152, step_order: 2, instruction: '자지가 여러 개 있는 상황을 처절하게 음성으로 고백하고 전송.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 자세히 강제', description: '실패 시 체위별로 더 자세히 말하게 재녹음.' }
-  },
-  {
-    id: 216,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '성인극장', '노출', '인증샷'],
-    points: 85,
-    title: '🔞 성인극장 전라 컨셉 - 어두운 좌석에서 완전 나체 대기',
-    space: '어두운 방 / 소파 (성인극장 상상)',
-    leader_guide: `어두운 방에서 성인극장에 있는 것처럼 설정한다. ${targetName}을 완전 나체로 만들고, 주변에 다른 사람들이 있다고 상상하게 한 뒤 보지를 가리지 않은 채 대기시킨다.`,
-    partner_mission: `어두운 방에서 옷을 전부 벗고, "성인극장 좌석에 앉아 있다"고 상상한다. 주변에 시선이 있다고 느끼며 보지를 가리지 않은 채 2분간 버틴 뒤 인증샷을 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 2161, step_order: 1, instruction: '옷을 전부 벗고 어두운 방에 앉아 성인극장에 있는 것처럼 상상한다.', requires_photo_auth: false },
-      { id: 2162, step_order: 2, instruction: '보지를 가리지 않은 채 2분 대기 후 인증샷 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '더 노출 강제', description: '실패 시 다리를 벌린 상태로 1분 추가.' }
-  },
-  {
-    id: 217,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '차', '노출', '인증샷'],
-    points: 80,
-    title: '🔞 차 안에서 완전 전라 후 창문/문 살짝 오픈 이동',
-    space: '차 안 (안전한 장소에서)',
-    leader_guide: `차 안에서 ${targetName}을 완전 나체로 만든다. 창문이나 문을 살짝 열고 이동하는 스릴을 주며, 보지가 노출된 상태를 유지하게 한다. (실제 위험 없이 안전한 장소·시간대에서만)`,
-    partner_mission: `차 안에서 옷을 전부 벗는다. 창문이나 문을 살짝 연 상태로 짧은 거리를 이동하며, 보지가 노출된 긴장감을 느낀 뒤 인증샷을 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2171, step_order: 1, instruction: '차 안에서 옷을 전부 벗고 전라 상태가 된다.', requires_photo_auth: false },
-      { id: 2172, step_order: 2, instruction: '창문/문을 살짝 연 상태로 짧은 이동 후 인증샷 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '더 오픈 강제', description: '실패 시 창문을 더 열고 30초 추가 대기.' }
-  },
-  {
-    id: 218,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '랜덤채팅', '초대', '목소리/고백'],
-    points: 75,
-    title: '🔞 랜덤채팅으로 초대하는 척 + 자지 갈망 메시지 작성',
-    space: '1:1 채널',
-    leader_guide: `${targetName}에게 랜덤채팅으로 누군가를 초대하는 것처럼 메시지를 쓰게 한다. 자신의 보지가 자지를 갈망하는 상태를 노골적으로 표현하게 시킨다.`,
-    partner_mission: `랜덤채팅에 초대하는 것처럼 "지금 보지가 너무 비어서 자지가 필요해요. 와서 채워주세요" 같은 노골적인 메시지를 작성해 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 150,
-    steps: [
-      { id: 2181, step_order: 1, instruction: '랜덤채팅 초대 메시지를 자지 갈망 중심으로 작성한다.', requires_photo_auth: false },
-      { id: 2182, step_order: 2, instruction: '작성한 메시지를 전송하고 승인 대기.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 노골적으로', description: '실패 시 더 적나라한 표현으로 재작성.' }
-  },
-  {
-    id: 219,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '내토라레', 'NTR', '목소리/고백'],
-    points: 85,
-    title: '🔞 내토라레 - 다른 남자에게 보지를 내주는 상상 + 처절 보고',
-    space: '침실',
-    leader_guide: `${targetName}에게 "지금 다른 남자가 네 보지를 쓰고 있다"고 상상하게 시킨다. 그 상황에서 어떤 기분인지, 자지가 들어오고 있는지, 자신이 어떻게 느끼는지 처절하게 보고하게 한다.`,
-    partner_mission: `"지금 다른 남자의 자지가 제 보지에 들어왔어요. 주인님이 보고 있는 것 같아서 더 수치스러워요"처럼 내토라레 상상을 하며 상태를 음성으로 보고한다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 2191, step_order: 1, instruction: '다른 남자에게 보지를 내주는 상상을 한다.', requires_photo_auth: false },
-      { id: 2192, step_order: 2, instruction: '내토라레 상황에서의 기분과 상태를 처절하게 음성 보고.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 자세히 강제', description: '실패 시 체위와 느낌을 더 자세히 말하게 재녹음.' }
-  },
-  {
-    id: 220,
-    leader_type: primaryKey,
-    tags: ['수치/고수위', '내토라레', 'NTR', '방치'],
-    points: 80,
-    title: '🔞 내토라레 방치 - 다른 남자에게 맡기고 혼자 지켜보는 상상',
-    space: '침실 / 소파',
-    leader_guide: `${targetName}을 방치하듯 두고, "지금 다른 남자가 너를 쓰고 있고 나는 지켜만 본다"고 상상하게 시킨다. 그 수치와 갈망을 키우게 한다.`,
-    partner_mission: `혼자 남겨진 듯한 상태에서 "주인님이 다른 남자에게 저를 맡기고 지켜보고 있어요"라고 상상하며 2분간 버틴 뒤 상태 보고를 보낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 2201, step_order: 1, instruction: '다른 남자에게 맡겨진 상상을 하며 대기한다.', requires_photo_auth: false },
-      { id: 2202, step_order: 2, instruction: '2분 후 내토라레 방치 상태를 보고한다.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 긴 방치', description: '실패 시 3분으로 연장 + 더 처절한 보고.' }
-  },
-
-  // ========== Secondary (Target 주도 · 역전) ==========
-  {
-    id: 301,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '자세유지'],
-    points: 65,
-    title: '👑 역전! 바닥 무릎 꿇고 보지 앞에서 시선 고정 복종 선언',
-    space: '침실 바닥',
-    leader_guide: `오늘은 ${targetName}이 완벽한 주인님이다. ${ownerName}을 바닥에 무릎 꿇리고 두 손을 등 뒤로 모으게 한 뒤, 보지 앞에서 올려다보며 오늘 밤 요구사항 3가지를 무조건 수락하게 만든다.`,
-    partner_mission: `${ownerName}을 무릎 꿇린 상태로 보지 앞에서 눈을 내려다보며 "오늘 밤 내 말에 토 달지 말고 다 들어줘. 보지도 내가 원하는 대로 써"라고 지시하고, 복종 선언 인증을 받아낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 160,
-    steps: [
-      { id: 3011, step_order: 1, instruction: `${ownerName}은 바닥에 무릎 꿇고 두 손을 등 뒤로 모은 채 보지 앞에서 올려다보는 자세를 취한다.`, requires_photo_auth: false },
-      { id: 3012, step_order: 2, instruction: `무릎 꿇은 자세 인증과 함께 "${targetName} 주인님, 오늘 밤 보지도 시키는 대로 다 쓰겠습니다" 선언.`, requires_photo_auth: true }
-    ],
-    penalty: { title: '복종 시간 강제 연장', description: '늦거나 반항하면 소원권 1장 즉시 몰수 + 40분 추가 봉사.' }
-  },
-  {
-    id: 302,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '노출/거울', '인증샷'],
-    points: 60,
-    title: '👑 역전! 상의 완전 탈의 & 자지 철저 신체 검사 인증',
-    space: '거울 앞 / 침실',
-    leader_guide: `${targetName}이 지정하는 각도 그대로 ${ownerName}에게 상의를 완전히 벗고 거울 앞에 서게 한다. 자지를 정면·측면으로 철저히 검사하듯 인증을 받아낸다.`,
-    partner_mission: `${ownerName}에게 상의 탈의 지시를 내리고, 자지·가슴 중 원하는 부위를 골라 근접 사진과 "내 몸 다 당신 거야" 고백을 받아낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 130,
-    steps: [
-      { id: 3021, step_order: 1, instruction: `${ownerName} 상의를 완전히 벗고 거울 앞에 정면으로 선다.`, requires_photo_auth: false },
-      { id: 3022, step_order: 2, instruction: `${targetName}이 원하는 부위(자지)를 근접 촬영해 즉시 승인 요청 전송.`, requires_photo_auth: true }
-    ],
-    penalty: { title: '전신 검사 강제 추가', description: '시간 초과 시 하의까지 벗고 자지 단독 전신 추가 인증 + 발기 상태 상세 보고.' }
-  },
-  {
-    id: 303,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '목소리/고백'],
-    points: 60,
-    title: '👑 역전! 3분간 무조건 "네, 주인님" + 보지 사용법 철저 심문',
-    space: '1:1 다이렉트 채널',
-    leader_guide: `3분 동안 ${targetName}이 던지는 가장 적나라하고 부끄러운 질문 5가지에 ${ownerName}이 변명·회피 없이 끝말마다 "네, 주인님"을 붙여 대답하게 한다. 특히 보지를 어떻게 쓰고 싶은지 직설적으로 묻는다.`,
-    partner_mission: `평소 궁금했던 은밀한 판타지·가장 흥분되는 순간·선호 체위·보지 사용법을 직설적으로 물어보고, 한 치의 거짓 없이 솔직한 답변을 받아낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 3031, step_order: 1, instruction: `1:1 채널에서 ${targetName}의 직설 질문 5개를 대기하고 첫 답장에 "심문 준비됐습니다, 주인님" 전송.`, requires_photo_auth: false },
-      { id: 3032, step_order: 2, instruction: '5가지 질문 모두 회피 없이 구체적으로 답변 완료 후 터치.', requires_photo_auth: false }
-    ],
-    penalty: { title: '비밀 강제 추가 폭로', description: '얼버무리면 가장 부끄러운 흑역사/판타지 1개 음성 녹음 추가 + 보지 사용법 더 자세히.' }
-  },
-  {
-    id: 304,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '자세유지', '손구속'],
-    points: 70,
-    title: '👑 역전! 침대 위 손 완전 구속 무저항 대기 + 보지 마음대로',
-    space: '침대 위',
-    leader_guide: `${ownerName}을 침대 위에 반듯하게 눕히고 두 손을 머리 위로 제대로 고정(스카프나 넥타이로 움직임이 거의 없게 묶기)한 채 ${targetName}이 위에서 원하는 대로 보지를 만지고 리드할 수 있게 완전히 맡기게 한다.`,
-    partner_mission: `완벽한 주도권을 쥐고 침대에 누워 무방비 상태인 ${ownerName}을 천천히 애태우며 먼저 손대지 못하게 통제한다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 3041, step_order: 1, instruction: '침대에 누워 양손을 머리 위로 제대로 고정하고 2분 30초간 절대 먼저 움직이지 않겠다고 선언한다.', requires_photo_auth: false },
-      { id: 3042, step_order: 2, instruction: '누워서 손 올린 무저항 자세 인증 후 주도권 완전 이양 완료.', requires_photo_auth: true }
-    ],
-    penalty: { title: '손대기 금지 강제 연장', description: '먼저 손대면 20분간 터치 금지 & 받기만 하기.' }
-  },
-  {
-    id: 305,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '목소리/고백'],
-    points: 65,
-    title: '👑 역전! 오늘 밤 적나라한 보지 갈망 50초 음성 고백',
-    space: '조용한 방',
-    leader_guide: `${ownerName}에게 오늘 밤 ${targetName}의 보지를 어떻게 쓰고 싶은지, 얼마나 갈망하는지를 돌려 말하지 말고 50초 동안 생생하게 음성 녹음하게 시킨다.`,
-    partner_mission: `녹음된 음성을 들으며 가장 마음에 드는 문장을 골라 오늘 밤 1순위로 실행하게 확정 짓는다.`,
-    reference_image_url: '',
-    time_limit_sec: 140,
-    steps: [
-      { id: 3051, step_order: 1, instruction: '1:1 채널 음성 녹음 버튼을 누르고 50초 이상 멈추지 않고 오늘 밤 원하는 모든 것(보지 사용법 포함)을 솔직하게 말한다.', requires_photo_auth: false },
-      { id: 3052, step_order: 2, instruction: '음성 전송 완료 후 승인 대기.', requires_photo_auth: false }
-    ],
-    penalty: { title: '귓속말 강제 재녹음', description: '짧거나 쑥스러워 끊으면 1분 20초짜리 풀버전으로 재녹음 + 더 적나라하게.' }
-  },
-  {
-    id: 306,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '인증샷'],
-    points: 75,
-    title: '👑 역전! 전신 오일 마사지 & 1순위 체위 헌납 + 사정 완전 관리',
-    space: '침실',
-    leader_guide: `${targetName}이 왕처럼 누워있고 ${ownerName}이 오일/로션을 준비해 목덜미부터 허리, 허벅지 안쪽, 보지까지 25분 풀코스 봉사 + 원하는 체위 1순위 예약을 확약하게 한다.`,
-    partner_mission: `오일·조명·음악 세팅 인증을 받고, 오늘 밤 완벽하게 대접받는 풀코스를 즐긴다. 사정 타이밍도 내가 완전히 정한다.`,
-    reference_image_url: '',
-    time_limit_sec: 200,
-    steps: [
-      { id: 3061, step_order: 1, instruction: '마사지 오일/로션과 무드등을 침대 옆에 세팅한다.', requires_photo_auth: false },
-      { id: 3062, step_order: 2, instruction: '세팅 완료 사진과 함께 "주인님 모실 준비 완료, 사정도 주인님 마음대로" 인증 전송.', requires_photo_auth: true }
-    ],
-    penalty: { title: '마사지 강제 추가', description: '준비 미흡 시 주말에도 동일 풀코스 1회 추가 봉사 + 사정 금지 연장.' }
-  },
-  {
-    id: 307,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '자세유지', '손구속'],
-    points: 70,
-    title: '👑 역전! 자지 묶기 + 40분 동안 만지기 금지 (보지 갈망만)',
-    space: '침실',
-    leader_guide: `${ownerName}의 자지를 부드러운 끈이나 천으로 제대로 묶고, 40분 동안 만지지 못하게 한다. 흥분이 쌓이게 방치하며 보지에 대한 갈망만 미친듯이 키우게 한다.`,
-    partner_mission: `${ownerName}의 자지를 묶은 뒤 40분간 만지지 못하게 통제한다. 중간에 발기 상태를 확인하며 수치를 준다.`,
-    reference_image_url: '',
-    time_limit_sec: 140,
-    steps: [
-      { id: 3071, step_order: 1, instruction: '자지를 부드러운 끈으로 제대로 묶고 40분 타이머를 시작한다.', requires_photo_auth: false },
-      { id: 3072, step_order: 2, instruction: '묶인 상태 인증 후 40분 대기 완료 보고.', requires_photo_auth: true }
-    ],
-    penalty: { title: '더 오래 묶기 강제', description: '실패 시 55분으로 연장 + 사정 금지.' }
-  },
-  {
-    id: 308,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '안대', '방치'],
-    points: 65,
-    title: '👑 역전! 안대 씌우고 극한 방치하며 보지 갈망 미치게 키우기',
-    space: '침대 위',
-    leader_guide: `${ownerName}의 눈을 안대로 완전히 가리고 침대에 눕힌 뒤, 실제로 잠시 자리를 비우거나 다른 일을 한다. 혼자 남겨진 상태에서 보지에 대한 갈망만 미친듯이 키우게 한다.`,
-    partner_mission: `${ownerName}의 눈을 가리고 3분간 혼자 남겨둔다. 끝나면 "보지가 너무 그리웠어요" 같은 보고를 받아낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 3081, step_order: 1, instruction: '안대로 눈을 완전히 가리고 침대에 눕힌다.', requires_photo_auth: false },
-      { id: 3082, step_order: 2, instruction: '3분간 방치한 뒤 보지 갈망 상태 보고를 받는다.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 잔인한 방치', description: '실패 시 5분으로 연장 + 손도 고정.' }
-  },
-  {
-    id: 309,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '쓰리썸', '갱뱅'],
-    points: 80,
-    title: '👑 역전! 쓰리썸·갱뱅으로 보지를 공유하는 상상 강제',
-    space: '침실',
-    leader_guide: `${ownerName}에게 "지금 네 보지를 여러 명이 번갈아 쓰고 있다"고 상상하게 시킨다. 그 상황에서 어떤 기분인지 말하게 한다.`,
-    partner_mission: `${ownerName}에게 쓰리썸·갱뱅으로 보지가 공유되는 상상을 강제하고, 상태를 보고하게 한다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 3091, step_order: 1, instruction: '보지가 여러 명에게 공유되는 상상을 한다.', requires_photo_auth: false },
-      { id: 3092, step_order: 2, instruction: '그 상황에서의 기분을 보고한다.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 자세히', description: '실패 시 더 노골적으로 재보고.' }
-  },
-  {
-    id: 310,
-    leader_type: secondaryKey,
-    tags: ['수치/고수위', '역전', '내토라레', 'NTR'],
-    points: 85,
-    title: '👑 역전! 내토라레 - 다른 여자에게 자지를 내주는 상상 강제',
-    space: '침실',
-    leader_guide: `${ownerName}에게 "지금 다른 여자가 네 자지를 쓰고 있다"고 상상하게 시킨다. 그 수치와 갈망을 말하게 한다.`,
-    partner_mission: `${ownerName}에게 다른 여자에게 자지를 내주는 상상을 강제하고, "보지가 그리워요" 같은 보고를 받아낸다.`,
-    reference_image_url: '',
-    time_limit_sec: 180,
-    steps: [
-      { id: 3101, step_order: 1, instruction: '다른 여자에게 자지를 내주는 상상을 한다.', requires_photo_auth: false },
-      { id: 3102, step_order: 2, instruction: '그 상황에서의 기분을 보고한다.', requires_photo_auth: false }
-    ],
-    penalty: { title: '더 처절하게', description: '실패 시 더 자세히 재보고.' }
-  }
-];
-
-const SPICY_ROULETTE_EXT = {
-  places: [
-    '전신거울 앞', '침대 끝 모서리', '욕실 샤워부스', '드레스룸 안쪽', '현관문 앞(잠금)',
-    '소파 등받이', '어두운 무드등 침대', '식탁 의자 위', '화장실 문 앞(잠금)', '창가 근처(커튼 반쯤)',
-    '바닥에 무릎 꿇은 채', '헤드보드에 손 완전 구속된 채', '차 안', '어두운 방(성인극장 상상)'
-  ],
-  primaryPoses: [
-    '상의 완전 탈의 후 양손 머리 뒤 고정 + 다리 최대한 벌리기',
-    '팬티만 내리고 침대 끝 올포즈(엉덩이 업) + 엉덩이 볼 힘껏 벌려 보지 완전 노출',
-    '무릎 꿇고 두 손 뒤로 완전 모은 채 시선 고정 + 입 벌리기',
-    '침대 헤드보드 기대어 M자 다리 최대한 벌리기 + 보지 입술 양쪽으로 벌리기',
-    '속옷 벗어 손에 쥐고 거울 앞 90초 정지 + 보지 완전 노출',
-    '안대로 눈 가리고 양손 머리 위로 완전 구속 무방비 눕기 + 다리 벌리기',
-    '타월 1장만 느슨하게 걸치고 쇄골·가슴·보지 라인 아슬아슬 노출',
-    '립스틱으로 허벅지 안쪽·아랫배·보지 위에 "자지 전용 구멍" 문구 직접 적기',
-    '손가락으로 클리토리스 문지르며 거울 응시 + 자지 갈망 표정 강제',
-    '손 뒤로 완전 구속한 채 무릎 꿇고 자지 갈망 처절 대기',
-    '화장실 문 앞에서 노팬티로 다리 넓게 벌리기',
-    '옆에 있어도 완전히 무시당하는 척하며 자지 갈망만 미치게 키우기',
-    '성인극장 상상하며 완전 나체로 대기',
-    '차 안에서 전라 상태로 창문 살짝 열고 대기'
-  ],
-  secondaryPoses: [
-    '바닥에 무릎 꿇고 보지 앞에서 올려다보며 주인님 호칭 복종',
-    '상의 탈의 후 지정 부위(자지) 철저 근접 신체 검사',
-    '침대에 손 위로 완전 고정한 채 2분 30초간 무저항 대기',
-    '전신 마사지 오일 세팅 & 1순위 체위 헌납 선언',
-    '50초간 숨김없는 적나라한 욕구(보지 사용법 포함) 음성 고백',
-    '자지 제대로 묶고 40분 만지기 금지',
-    '안대 씌우고 극한 방치하며 보지 갈망 미치게 키우기',
-    '쓰리썸·갱뱅으로 보지가 공유되는 상상 강제',
-    '다른 여자에게 자지를 내주는 내토라레 상상 강제'
-  ],
-  primaryRules: [
-    '절대 손으로 가리지 말고 정면 응시 유지',
-    '끝말마다 "네, 주인님" 붙여서 대답하기',
-    '승인 전까지 속옷 다시 입기 절대 금지',
-    '10초 휘발 근접 인증샷 1장 필수 첨부 (보지 포함)',
-    '2분 셀프 터치 후 직전에 멈추고 숨소리 + 자지 갈망 처절 보고',
-    '부끄러운 욕구 1문장 음성으로 또박또박 녹음 (자지 명시)',
-    '손가락으로 보지 입술을 양쪽으로 힘껏 벌린 채 유지',
-    '손 구속/안대 상태에서도 거부하지 않기',
-    '쓰리썸·갱뱅·내토라레 상상을 거부하지 않기'
-  ],
-  secondaryRules: [
-    '3분간 반항·변명 금지, 모든 질문에 100% 솔직 답변',
-    '허락 떨어질 때까지 먼저 손대기 절대 금지',
-    '원하는 체위·분위기·사정 타이밍 1순위 즉시 확정 약속',
-    '목소리 낮추지 말고 50초 풀버전 음성 고백 (보지 사용법 포함)',
-    '자지를 묶거나 방치해도 불평하지 않기',
-    '내토라레·쓰리썸 상상을 거부하지 않기'
-  ],
-  penalties: [
-    { title: '노팬티 4시간 강제 유지', desc: '지금 즉시 팬티를 벗어 서랍에 넣고 4시간 동안 착용 금지 + 30분마다 보지 상태 확인 인증.' },
-    { title: '수치 고백 음성 7회 반복', desc: '"지금 보지가 너무 부끄럽고 텅 비어있어요, 빨리 자지를 넣어주세요" 또박또박 7회 녹음 전송.' },
-    { title: '바디 마킹 낙인 강제 추가', desc: '허벅지 안쪽·아랫배·보지 위에 "자지 전용 구멍" 문구 직접 적고 근접 인증샷 전송.' },
-    { title: '무방비 안대 + 손 완전 구속 코스 확정', desc: '다음 만남 시작 20분간 눈 가리고 손 구속한 채 거부 금지 코스 확정.' },
-    { title: '소원권 100P 즉시 차감', desc: '지갑 포인트 100P 차감 또는 즉석 스팽킹 15대 적립.' },
-    { title: '더 잔인한 방치', desc: '방치 시간을 2배로 늘리고 자지 갈망 보고를 추가로 받는다.' },
-    { title: '사정 금지 강제 연장', desc: '오늘 밤 사정은 내가 허락할 때까지 금지.' },
-    { title: '내토라레·쓰리썸 상상 강제 연장', desc: '더 길고 처절하게 다시 상상하고 보고한다.' }
-  ]
+const EMPTY_ROULETTE_EXT = {
+  places: [],
+  primaryPoses: [],
+  secondaryPoses: [],
+  primaryRules: [],
+  secondaryRules: [],
+  penalties: []
 };
 
-const SPICY_INSTANT_COMMANDS = {
-  primary: [
-    '지금 당장 브라 풀고 15초 인증해',
-    '팬티 벗어서 손에 쥔 사진 바로 보내',
-    '거울 앞에서 45초 동안 가리지 말고 다리 최대한 벌리고 서 있어',
-    '지금 제일 넣고 싶은 자지 상태를 정확히 말해봐',
-    '침대 끝에 엉덩이 들고 보지 양쪽으로 벌리고 1분 30초 대기해',
-    '목소리 떨리는 숨소리 8초 음성으로 보내',
-    '오늘 밤 집에서 속옷 입지 말고 기다려',
-    '허벅지 안쪽이랑 보지 위에 "자지 전용 구멍" 적고 찍어 보내',
-    '손가락으로 클리토리스 문지르면서 거울 봐',
-    '손 뒤로 완전 묶고 무릎 꿇은 채로 자지 갈망 말해',
-    '화장실 문 앞에서 노팬티로 45초 서 있어',
-    '지금 보지가 얼마나 텅 비어있는지 손가락으로 확인하고 보고해',
-    '안대 쓰고 3분 동안 혼자 남겨져 봐',
-    '쓰리썸 상상하면서 자지 여러 개 갈망한다고 말해',
-    '성인극장에 있는 것처럼 나체로 2분 대기해',
-    '차 안에서 전라로 창문 살짝 열고 인증해',
-    '랜덤채팅으로 자지 갈망 초대 메시지 써봐',
-    '다른 남자에게 보지를 내주는 상상하고 보고해'
-  ],
-  secondary: [
-    '지금 당장 상의 벗고 내 앞에 자지 철저히 검사받아',
-    '오늘 밤 주도권 100% 내 거야, 네 주인님 해봐',
-    '지금 나한테 제일 하고 싶은 거 적나라하게 말해 (보지 포함)',
-    '3분간 변명 금지! 내 질문에 다 솔직히 답해',
-    '오늘 밤 전신 마사지 풀코스 지금 예약 확정해',
-    '자지 제대로 묶고 40분 동안 만지지 마',
-    '안대 씌우고 3분 동안 방치해봐',
-    '사정 타이밍은 내가 완전히 정한다, 알겠지?',
-    '보지가 여러 명에게 공유되는 상상해봐',
-    '다른 여자에게 자지를 내주는 상상하고 보고해'
-  ]
+const EMPTY_INSTANT_COMMANDS = {
+  primary: [],
+  secondary: []
 };
-
-const SCRATCH_CARD_PRESETS = [
-  { id: 'sc_1', badge: '🔞 극한 수치', title: '즉시 노브라·노팬티 20분 챌린지', body: '지금 입고 있는 속옷(위·아래 전부)을 20분간 벗어두고, 손에 쥔 속옷과 양쪽으로 벌린 보지 인증샷을 1:1 채널로 보내세요!', rewardPoints: 65 },
-  { id: 'sc_2', badge: '💋 처절 고백', title: '25초 적나라한 자지 갈망 음성 녹음', body: '지금 당장 머릿속에 떠오르는 가장 야한 생각(자지·체위·강도) 1가지를 돌려 말하지 말고 25초 음성으로 녹음해 보내세요!', rewardPoints: 55 },
-  { id: 'sc_3', badge: '📸 10초 휘발', title: '팬티 살짝 내린 10초 클로즈업 + 보지 양쪽으로 벌리기', body: '1:1 채널 [10s임시] 버튼으로 팬티 라인을 손가락으로 살짝 내리고 보지 입술을 양쪽으로 힘껏 벌린 근접샷 1장 전송! (10초 후 영구 소멸)', rewardPoints: 65 },
-  { id: 'sc_4', badge: '🔥 자세 대기', title: '침대 끝 올포즈 + 엉덩이 힘껏 벌리기 2분', body: '하의 탈의 후 침대 끝에서 엉덩이를 높게 치켜들고 양손으로 볼을 힘껏 벌려 2분간 대기하세요. 인증 완료 시 60P 즉시 적립!', rewardPoints: 60 },
-  { id: 'sc_5', badge: '✍️ 바디 마킹', title: '허벅지·아랫배·보지 위 "자지 전용 구멍" 낙인', body: '립스틱/펜으로 허벅지 안쪽·아랫배·보지 위에 상대방 이름 + "자지 전용 구멍"을 적고 오늘 밤까지 유지하세요!', rewardPoints: 70 },
-  { id: 'sc_6', badge: '👑 역전 찬스', title: '주도권 50분 역전 당첨!', body: '축하합니다! 오늘 밤 50분간 당신이 주인님입니다. 원하는 자세·명령·사정 관리 1가지를 지금 바로 지정하세요!', rewardPoints: 50 },
-  { id: 'sc_7', badge: '🎁 럭키 보너스', title: '보너스 +100P & 소원권 50% 할인', body: '행운 당첨! 지갑에 100P가 즉시 적립됩니다. 오늘 밤 받고 싶은 스킨십·체위 1가지를 당당하게 요구하세요!', rewardPoints: 100 },
-  { id: 'sc_8', badge: '🔥 애태우기', title: '2분 셀프 터치 멈춤 챌린지', body: '2분간 가장 민감한 부위를 천천히 자극하다가 직전에서 멈추고 "보지가 너무 텅 비어서 자지가 필요해요" 한 줄 보고하세요!', rewardPoints: 70 },
-  { id: 'sc_9', badge: '🔒 손구속·안대', title: '안대 + 손 완전 구속 3분 무방비 대기', body: '안대로 눈을 가리고 양손을 머리 위로 제대로 고정한 채 3분간 버틴 뒤, 자지 갈망 상태를 처절하게 보고하세요!', rewardPoints: 65 },
-  { id: 'sc_10', badge: '🚪 야외·화장실 스릴', title: '화장실 문 앞 노팬티 90초', body: '화장실 문 앞에서 팬티를 벗고 90초간 버틴 뒤 인증샷을 보내세요. (문 잠금 필수, 실내 안전)', rewardPoints: 70 },
-  { id: 'sc_11', badge: '👁️ 극한 방치', title: '안대 쓰고 혼자 3분 방치', body: '안대로 눈을 가리고 3분간 혼자 남겨진 느낌으로 버틴 뒤, "보지가 더 텅 비어 느껴졌어요. 자지가 필요해요" 보고를 보내세요!', rewardPoints: 60 },
-  { id: 'sc_12', badge: '👥 쓰리썸·갱뱅', title: '자지 여러 개 갈망 고백', body: '쓰리썸·갱뱅 상상을 하며 "자지가 여러 개 필요해요"를 처절하게 음성으로 녹음해 보내세요!', rewardPoints: 75 },
-  { id: 'sc_13', badge: '🎬 성인극장', title: '성인극장 전라 대기 2분', body: '어두운 방에서 성인극장에 있는 것처럼 완전 나체로 2분간 버틴 뒤 인증샷을 보내세요!', rewardPoints: 80 },
-  { id: 'sc_14', badge: '🚗 차 안 전라', title: '차 안 전라 + 창문 살짝 오픈', body: '차 안에서 옷을 전부 벗고 창문을 살짝 연 상태로 인증샷을 보내세요! (안전한 장소에서)', rewardPoints: 75 },
-  { id: 'sc_15', badge: '💬 랜덤채팅 초대', title: '자지 갈망 랜덤채팅 메시지', body: '랜덤채팅으로 초대하는 것처럼 "보지가 비어서 자지가 필요해요" 메시지를 작성해 보내세요!', rewardPoints: 70 },
-  { id: 'sc_16', badge: '💔 내토라레', title: '다른 남자에게 보지 내주는 상상', body: '다른 남자에게 보지를 내주는 상상을 하며 상태를 처절하게 음성으로 보고하세요!', rewardPoints: 80 }
-];
 
 // Supabase UUID(RFC 4122) 100% 규격 자동 변환 헬퍼
 const toValidUUID = (rawId) => {
@@ -800,9 +173,65 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
   const primaryKey = lk.primary || 'primary';
   const secondaryKey = lk.secondary || 'secondary';
 
-  const spicyDefaults = useMemo(
-    () => buildSpicyExpansionPack(primaryKey, secondaryKey, ownerName, targetName),
+  // ★ AES-256 암호화 클라우드 마스터 팩 (Owner 인증 세션 메모리 전용 복호화)
+  const [vaultPack, setVaultPack] = useState(null);
+
+  useEffect(() => {
+    if (!isOwner) {
+      setVaultPack(null);
+      return undefined;
+    }
+    let alive = true;
+    fetchVaultMasterPack().then((pk) => {
+      if (alive && pk) setVaultPack(pk);
+    });
+    const unsub = subscribeVaultPackUpdates((pk) => {
+      if (alive) setVaultPack(pk || null);
+    });
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [isOwner]);
+
+  const packTokens = useMemo(
+    () => ({
+      '{{PRIMARY}}': primaryKey,
+      '{{SECONDARY}}': secondaryKey,
+      '{{OWNER}}': ownerName,
+      '{{TARGET}}': targetName
+    }),
     [primaryKey, secondaryKey, ownerName, targetName]
+  );
+
+  const spicyDefaults = useMemo(() => {
+    if (!Array.isArray(vaultPack?.spicyExpansionMissions)) return [];
+    return resolvePackTokens(vaultPack.spicyExpansionMissions, packTokens);
+  }, [vaultPack, packTokens]);
+
+  const rouletteExt = useMemo(
+    () => (vaultPack?.rouletteExt ? { ...EMPTY_ROULETTE_EXT, ...vaultPack.rouletteExt } : EMPTY_ROULETTE_EXT),
+    [vaultPack]
+  );
+
+  const instantCmdExt = useMemo(
+    () => (vaultPack?.instantCommands ? { ...EMPTY_INSTANT_COMMANDS, ...vaultPack.instantCommands } : EMPTY_INSTANT_COMMANDS),
+    [vaultPack]
+  );
+
+  const scratchCardPresets = useMemo(
+    () => (Array.isArray(vaultPack?.scratchCards) ? resolvePackTokens(vaultPack.scratchCards, packTokens) : []),
+    [vaultPack, packTokens]
+  );
+
+  const coursePresets = useMemo(
+    () => (Array.isArray(vaultPack?.coursePresets) ? resolvePackTokens(vaultPack.coursePresets, packTokens) : []),
+    [vaultPack, packTokens]
+  );
+
+  const reversePenaltiesMap = useMemo(
+    () => (vaultPack?.reversePenalties && typeof vaultPack.reversePenalties === 'object' ? resolvePackTokens(vaultPack.reversePenalties, packTokens) : {}),
+    [vaultPack, packTokens]
   );
 
   // 서브 섹션 탭: editor | course | wallet | history
@@ -1303,14 +732,14 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
     const isPrimary = activeLeaderTab === 'primary';
     const prefix = isPrimary ? primaryKey : secondaryKey;
     const poolKeys = Object.keys(roulettePools || {});
-    const places = [...(roulettePools.places || []), ...SPICY_ROULETTE_EXT.places];
+    const places = [...(roulettePools.places || []), ...rouletteExt.places];
     const poseKey = poolKeys.find((k) => k.startsWith(prefix) && k.endsWith('Poses'));
     const ruleKey = poolKeys.find((k) => k.startsWith(prefix) && k.endsWith('es') && k !== poseKey && !k.endsWith('ties'));
     const extraKey = poolKeys.find((k) => k.startsWith(prefix) && k.endsWith('ties'));
 
-    const posePool = [...((poseKey && roulettePools[poseKey]) || []), ...(isPrimary ? SPICY_ROULETTE_EXT.primaryPoses : SPICY_ROULETTE_EXT.secondaryPoses)];
-    const rulePool = [...((ruleKey && roulettePools[ruleKey]) || []), ...(isPrimary ? SPICY_ROULETTE_EXT.primaryRules : SPICY_ROULETTE_EXT.secondaryRules)];
-    const extraPool = [...((extraKey && roulettePools[extraKey]) || []), ...SPICY_ROULETTE_EXT.penalties];
+    const posePool = [...((poseKey && roulettePools[poseKey]) || []), ...(isPrimary ? rouletteExt.primaryPoses : rouletteExt.secondaryPoses)];
+    const rulePool = [...((ruleKey && roulettePools[ruleKey]) || []), ...(isPrimary ? rouletteExt.primaryRules : rouletteExt.secondaryRules)];
+    const extraPool = [...((extraKey && roulettePools[extraKey]) || []), ...rouletteExt.penalties];
 
     const randPlace = places[Math.floor(Math.random() * places.length)];
     const randPose = posePool[Math.floor(Math.random() * posePool.length)];
@@ -1806,6 +1235,49 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
     }
   };
 
+  // 암호화 클라우드 연속 코스 프리셋 1클릭 큐 적용
+  const handleApplyCoursePreset = async (preset) => {
+    if (!preset || !Array.isArray(preset.missions) || preset.missions.length === 0) return;
+    let working = [...missions];
+    const nextQueue = [];
+    let nextId = Math.max(350, ...working.map((m) => Number(m.id) || 0)) + 1;
+
+    preset.missions.forEach((cm, idx) => {
+      const cleanKey = String(cm.title || '').slice(0, 12);
+      let found = working.find((m) => m.title === cm.title || (cleanKey && String(m.title || '').includes(cleanKey) && m.leader_type === secondaryKey));
+      if (!found) {
+        const nid = nextId++;
+        found = {
+          id: nid,
+          uuid: toValidUUID(nid),
+          leader_type: secondaryKey,
+          tags: ['역전', '연속코스'],
+          points: Number(cm.points) || 55,
+          title: cm.title,
+          space: '실내',
+          leader_guide: `${targetName} 주도 코스 ${idx + 1}단계 지령: ${cm.body}`,
+          partner_mission: cm.body,
+          reference_image_url: '',
+          time_limit_sec: Number(cm.timeLimit) || 180,
+          steps: [
+            { id: nid * 10 + 1, step_order: 1, instruction: cm.body, requires_photo_auth: true }
+          ],
+          penalty: reversePenaltiesMap.time_over_basic || { title: '시간 초과', description: '지정 시간 내 미완료 시 재도전' }
+        };
+        working.push(found);
+      }
+      nextQueue.push({ id: found.id, title: found.title });
+    });
+
+    if (working.length !== missions.length) {
+      setMissions(working);
+      try { saveEncryptedLocal(working); } catch (_) {}
+    }
+    setCourseQueue(nextQueue);
+    setCourseIntervalMin(Number(preset.intervalMin) || 3);
+    alert(`[${preset.name}] ${nextQueue.length}단계가 시퀀서 큐에 세팅되었습니다.`);
+  };
+
   // 코스 관리 핸들러
   const handleStartCourse = async () => {
     if (courseQueue.length === 0) return alert('코스에 최소 1개 이상의 미션을 추가하세요.');
@@ -1904,9 +1376,9 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
     const dbCmds = activeLeaderTab === 'primary'
       ? (instantCmdPresets[primaryKey] || [])
       : (instantCmdPresets[secondaryKey] || []);
-    const spicyCmds = activeLeaderTab === 'primary' ? SPICY_INSTANT_COMMANDS.primary : SPICY_INSTANT_COMMANDS.secondary;
+    const spicyCmds = activeLeaderTab === 'primary' ? instantCmdExt.primary : instantCmdExt.secondary;
     return Array.from(new Set([...spicyCmds, ...dbCmds]));
-  }, [activeLeaderTab, instantCmdPresets, primaryKey, secondaryKey]);
+  }, [activeLeaderTab, instantCmdPresets, instantCmdExt, primaryKey, secondaryKey]);
 
   const primaryCount = useMemo(() => missions.filter((m) => m.leader_type === primaryKey).length, [missions, primaryKey]);
   const secondaryCount = useMemo(() => missions.filter((m) => m.leader_type === secondaryKey).length, [missions, secondaryKey]);
@@ -2388,7 +1860,21 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
               </div>
 
               <div className="flex flex-col gap-1.5 p-3 bg-red-950/25 border border-red-900/60 rounded-xl">
-                <span className="font-bold text-red-400 text-[11px]">시간 초과 / 실패 시 수치 페널티</span>
+                <span className="font-bold text-red-400 text-[11px]">시간 초과 / 실패 시 페널티</span>
+                {Object.keys(reversePenaltiesMap).length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {Object.entries(reversePenaltiesMap).map(([pk, pv]) => (
+                      <button
+                        key={pk}
+                        type="button"
+                        onClick={() => setEditPenalty({ title: pv.title, description: pv.description })}
+                        className="px-2 py-0.5 rounded-md bg-red-950/70 hover:bg-red-800/80 border border-red-700/50 text-rose-200 text-[9.5px] font-bold cursor-pointer"
+                      >
+                        {pv.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <input type="text" placeholder="페널티 제목..." value={editPenalty.title} onChange={e => setEditPenalty({ ...editPenalty, title: e.target.value })} className="bg-black border border-red-900/80 px-2.5 py-1.5 text-white font-bold rounded outline-none text-[11px] select-text" />
                 <textarea rows={2} placeholder="페널티 상세..." value={editPenalty.description} onChange={e => setEditPenalty({ ...editPenalty, description: e.target.value })} className="bg-black border border-red-900/80 p-2 text-white rounded outline-none resize-y text-[11px] select-text" />
               </div>
@@ -2423,8 +1909,13 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
               )}
             </div>
 
+            {scratchCardPresets.length === 0 && (
+              <div className="p-3 rounded-xl bg-black/40 border border-dashed border-amber-500/30 text-[11px] text-amber-200/80 text-center">
+                암호화 마스터 팩(vault_master_pack_upload.json)을 클라우드에 업로드하면 24종 스크래치 카드 프리셋이 자동 복호화됩니다.
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {SCRATCH_CARD_PRESETS.map((sc) => (
+              {scratchCardPresets.map((sc) => (
                 <div key={sc.id} className="p-3 rounded-xl bg-black/55 border border-white/10 flex flex-col justify-between gap-2">
                   <div>
                     <div className="flex items-center justify-between gap-1">
@@ -2449,10 +1940,10 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
             <div className="p-3 rounded-xl bg-black/60 border border-amber-500/30 space-y-2">
               <span className="text-[11px] font-black text-amber-200 block">직접 작성해서 스크래치 카드 발사</span>
               <div className="flex gap-2">
-                <input type="text" value={customScratchTitle} onChange={(e) => setCustomScratchTitle(e.target.value)} placeholder="카드 제목 (예: 오늘 밤 특급 수치 지령)" className="flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none select-text" />
+                <input type="text" value={customScratchTitle} onChange={(e) => setCustomScratchTitle(e.target.value)} placeholder="카드 제목을 입력하세요..." className="flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none select-text" />
                 <input type="number" value={customScratchPts} onChange={(e) => setCustomScratchPts(Number(e.target.value))} className="w-20 px-2 py-1.5 rounded-lg bg-zinc-950 border border-amber-500/40 text-amber-300 font-mono text-right text-[11.5px]" />
               </div>
-              <textarea rows={2} value={customScratchBody} onChange={(e) => setCustomScratchBody(e.target.value)} placeholder="긁었을 때 나타날 적나라한 미션/보상 내용을 입력하세요..." className="w-full p-2.5 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none resize-none select-text" />
+              <textarea rows={2} value={customScratchBody} onChange={(e) => setCustomScratchBody(e.target.value)} placeholder="긁었을 때 나타날 미션/보상 내용을 입력하세요..." className="w-full p-2.5 rounded-lg bg-zinc-950 border border-white/15 text-white text-[11.5px] outline-none resize-none select-text" />
               <button
                 type="button"
                 onClick={() => {
@@ -2480,6 +1971,26 @@ export default function PresetManager({ liveBusChannelRef = null, partnerBusOnli
                 </button>
               )}
             </div>
+
+            {coursePresets.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {coursePresets.map((cp) => (
+                  <div key={cp.id} className="p-2.5 rounded-xl bg-rose-950/35 border border-rose-500/35 flex flex-col justify-between gap-1.5">
+                    <div>
+                      <div className="text-[11px] font-black text-rose-200">{cp.name}</div>
+                      <div className="text-[10px] text-zinc-400 mt-0.5 break-keep">{cp.description} · 간격 {cp.intervalMin}분</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyCoursePreset(cp)}
+                      className="w-full py-1.5 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white font-black text-[10.5px] cursor-pointer"
+                    >
+                      이 코스 큐에 담기 ({cp.missions.length}단계)
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {courseQueue.length === 0 ? (
               <div className="py-6 text-center text-zinc-500 text-[11.5px] border border-dashed border-white/10 rounded-xl">

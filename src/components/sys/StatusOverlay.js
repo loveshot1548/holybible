@@ -22,6 +22,7 @@ import {
   fetchScratchCard,
   saveScratchCard
 } from '../../lib/privateVault';
+import { fetchVaultMasterPack } from './VaultPackLoader';
 
 const CLOUD_ACTIVE_MISSION_KEY = 'gtc_active_mission_v2';
 const CLOUD_ACTIVE_MISSION_PHOTO_KEY = 'gtc_active_mission_photo_v1';
@@ -70,13 +71,11 @@ const isTargetNameMatched = (payloadTarget, myRealName, myVaultTarget) => {
   return candidates.some((c) => c === cleanPayload || c.startsWith(cleanPayload) || cleanPayload.startsWith(c));
 };
 
-const SPICY_QUICK_REPLIES = [
-  '지금 벗고 준비 중이야',
-  '너무 부끄러워... 잠깐만',
-  '자세 잡았어, 빨리 봐줘',
-  '인증샷 지금 찍고 있어',
-  '오늘 밤 시키는 대로 다 할게',
-  '심장 터질 것 같이 떨려'
+const NEUTRAL_QUICK_REPLIES = [
+  '확인했어',
+  '준비 중이야',
+  '잠깐만 기다려줘',
+  '인증 완료했어'
 ];
 
 const parseMissionIdFromDb = (rawId) => {
@@ -261,7 +260,7 @@ export default function StatusOverlay({ liveBusChannelRef = null } = {}) {
   const myPhotoCloudKey = isOwner ? CLOUD_REVERSE_MISSION_PHOTO_KEY : CLOUD_ACTIVE_MISSION_PHOTO_KEY;
 
   const [fallbackTemplates, setFallbackTemplates] = useState([]);
-  const [quickReplies, setQuickReplies] = useState(SPICY_QUICK_REPLIES);
+  const [quickReplies, setQuickReplies] = useState(NEUTRAL_QUICK_REPLIES);
 
   useEffect(() => {
     if (!isPartner) return;
@@ -270,7 +269,7 @@ export default function StatusOverlay({ liveBusChannelRef = null } = {}) {
       if (!alive || !presets) return;
       if (Array.isArray(presets.templates)) setFallbackTemplates(presets.templates);
       if (Array.isArray(presets.quickReplies) && presets.quickReplies.length > 0) {
-        setQuickReplies(Array.from(new Set([...SPICY_QUICK_REPLIES, ...presets.quickReplies])).slice(0, 8));
+        setQuickReplies(Array.from(new Set([...NEUTRAL_QUICK_REPLIES, ...presets.quickReplies])).slice(0, 8));
       }
     });
     return () => { alive = false; };
@@ -279,6 +278,19 @@ export default function StatusOverlay({ liveBusChannelRef = null } = {}) {
   const [showModal, setShowModal] = useState(false);
   const [session, setSession] = useState(null);
   const [missionData, setMissionData] = useState(null);
+
+  useEffect(() => {
+    if (!missionData) {
+      setQuickReplies(NEUTRAL_QUICK_REPLIES);
+      return undefined;
+    }
+    let alive = true;
+    fetchVaultMasterPack().then((pk) => {
+      if (!alive || !Array.isArray(pk?.statusQuickReplies) || pk.statusQuickReplies.length === 0) return;
+      setQuickReplies(Array.from(new Set([...pk.statusQuickReplies, ...NEUTRAL_QUICK_REPLIES])).slice(0, 8));
+    });
+    return () => { alive = false; };
+  }, [missionData]);
   const [steps, setSteps] = useState([]);
 
   const [isAccepted, setIsAccepted] = useState(false);

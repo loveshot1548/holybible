@@ -22,6 +22,7 @@ import {
   fetchRewardWallet,
   awardMissionPoints
 } from '../../lib/privateVault';
+import { fetchVaultMasterPack, resolvePackTokens, subscribeVaultPackUpdates } from './VaultPackLoader';
 
 export const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
 export const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
@@ -56,36 +57,8 @@ function compressSmImageToDataUrl(file, maxSide = 1024, quality = 0.80) {
   });
 }
 
-function buildFallbackSmStages(subName, domName) {
-  return [
-    {
-      id: 1,
-      title: '1단계 · 복종 서약 & 시선 고정',
-      subtitle: `${domName} 주인님의 첫 통제를 받아들이고 준비 자세를 취합니다.`,
-      missions: [
-        { id: 'fb_1_1', title: '무릎 꿇고 첫 복종 선언', body: `${subName}은 바닥에 무릎 꿇고 두 손을 등 뒤로 모은 뒤 "${domName} 주인님, 오늘 밤 명령에 따르겠습니다"를 보고하세요.`, points: 25, timeLimit: 180 },
-        { id: 'fb_1_2', title: '상의 탈의 & 대기 자세 인증', body: `상의를 정리하고 거울 앞에서 대기 자세를 취한 뒤 주인님께 인증을 제출하세요.`, points: 30, timeLimit: 180 }
-      ]
-    },
-    {
-      id: 2,
-      title: '2단계 · 거리 좁히기 & 음성 복종',
-      subtitle: '호흡과 목소리까지 주인님 리드에 맞춥니다.',
-      missions: [
-        { id: 'fb_2_1', title: '30초 솔직한 욕구 음성 보고', body: `지금 ${domName} 주인님에게 가장 원하는 것을 돌려 말하지 말고 30초 음성으로 제출하세요.`, points: 35, timeLimit: 180 },
-        { id: 'fb_2_2', title: '양손 머리 위 고정 2분 대기', body: `침대에 누워 양손을 머리 위에 고정한 채 2분간 먼저 움직이지 않고 대기하세요.`, points: 35, timeLimit: 180 }
-      ]
-    },
-    {
-      id: 3,
-      title: '3단계 · 감각 통제 & 집중',
-      subtitle: '시각을 제한하고 주인님의 지시에만 반응합니다.',
-      missions: [
-        { id: 'fb_3_1', title: '안대 착용 & 무저항 대기', body: `눈을 가리고 침대 중앙에 누워 주인님의 다음 지령이 떨어질 때까지 움직이지 마세요.`, points: 45, timeLimit: 240 },
-        { id: 'fb_3_2', title: '주인님 맞춤 체위·마사지 세팅', body: `오일·조명을 세팅하고 오늘 밤 1순위 요청을 수락 인증하세요.`, points: 50, timeLimit: 240 }
-      ]
-    }
-  ];
+function buildFallbackSmStages() {
+  return [];
 }
 
 const SUB_QUICK_REPORTS = [
@@ -127,7 +100,17 @@ export default function SecretSMPlay({
   const domName = vault.targetName || 'PARTNER';
   const subName = vault.ownerName || 'OWNER';
 
-  const [contentPack, setContentPack] = useState({ stages: [], penalties: {} });
+  const [contentPack, setContentPack] = useState({
+    stages: [],
+    altStages: [],
+    penalties: {},
+    reversePenalties: {},
+    surpriseMissions: [],
+    rewards: [],
+    slaveContract: null
+  });
+  const [packSourceMode, setPackSourceMode] = useState('main');
+  const [domExtraTab, setDomExtraTab] = useState('surprise');
   const [packLoading, setPackLoading] = useState(true);
 
   const [currentStage, setCurrentStage] = useState(1);
@@ -178,134 +161,34 @@ export default function SecretSMPlay({
   }, []);
 
   useEffect(() => {
-    if (!vault.authorized || !supabase) return undefined;
-    let alive = true;
-    const loadEncryptedPack = async () => {
-      setPackLoading(true);
-      try {
-        const { data } = await supabase
-          .from('private_sync_store')
-          .select('payload')
-          .eq('key', CLOUD_SM_CONTENT_KEY)
-          .maybeSingle();
-        if (!alive) return;
-        if (data?.payload) {
-          const parsed = JSON.parse(decryptSecret(data.payload));
-          if (parsed && Array.isArray(parsed.stages)) {
-            setContentPack({
-              stages: parsed.stages,
-              penalties: parsed.penalties && typeof parsed.penalties === 'object' ? parsed.penalties : {}
-            });
-          }
-        }
-      } catch (_) {} finally {
-        if (alive) setPackLoading(false);
-      }
-    };
-    loadEncryptedPack();
-    const ch = supabase
-      .channel('gtc_sm_content_pack_rt_v1')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_SM_CONTENT_KEY}` }, () => {
-        loadEncryptedPack();
-      })
-      .subscribe();
-    return () => { alive = false; supabase.removeChannel(ch); };
-  }, [vault.authorized]);
-
-  useEffect(() => {
-    const onOpenDom = () => {
-      setPanicDisguise(false);
-      setDomMinimized(false);
-    };
-    window.addEventListener('gtc_sm_open_dom_window', onOpenDom);
-    return () => window.removeEventListener('gtc_sm_open_dom_window', onOpenDom);
-  }, []);
-
-  // Dom 측: private_sync_store 암호화 사진 인증 자동 복호화 로드 (Storage 권한/HEIC 깨짐 원천 해결)
-  useEffect(() => {
-    const pEv = smSession?.subEvidence?.photo;
-    if (!pEv) {
-      setDomLoadedPhoto('');
+    if (!vault.authorized || !supabase || !smSession?.isActive) {
+      setContentPack({ stages: [], altStages: [], penalties: {}, reversePenalties: {}, surpriseMissions: [], rewards: [], slaveContract: null });
+      setPackLoading(false);
       return undefined;
     }
-    if (pEv.storeKey && supabase) {
-      let alive = true;
-      supabase
-        .from('private_sync_store')
-        .select('payload')
-        .eq('key', pEv.storeKey)
-        .maybeSingle()
-        .then(({ data }) => {
-          if (!alive) return;
-          if (data?.payload) {
-            const dec = decryptSecret(data.payload);
-            if (dec && dec.startsWith('data:image/')) {
-              setDomLoadedPhoto(dec);
-              return;
-            }
-          }
-          if (pEv.url) setDomLoadedPhoto(decryptSecret(pEv.url) || '');
-        })
-        .catch(() => {
-          if (alive && pEv.url) setDomLoadedPhoto(decryptSecret(pEv.url) || '');
-        });
-      return () => { alive = false; };
-    }
-    if (pEv.url) {
-      setDomLoadedPhoto(decryptSecret(pEv.url) || '');
-    }
-    return undefined;
-  }, [smSession?.subEvidence?.photo?.storeKey, smSession?.subEvidence?.photo?.url, smSession?.subEvidence?.photo?.at]);
-
-  useEffect(() => {
-    const saved = getEncLocal(SM_PROGRESS_KEY, null, true);
-    if (saved) {
-      setCurrentStage(saved.stage || 1);
-      setCompletedMissions(saved.completed || []);
-    }
-    const notes = getEncLocal(SM_NOTES_KEY, '');
-    if (notes) setOwnerNotes(notes);
-    fetchRewardWallet().then((w) => {
-      if (w) setWallet(w);
+    let alive = true;
+    const applyDecryptedPack = (parsed) => {
+      if (!alive || !parsed || !Array.isArray(parsed.stages)) return;
+      const tokens = { '{{SUB}}': subName, '{{DOM}}': domName, '{{OWNER}}': subName, '{{TARGET}}': domName };
+      setContentPack({
+        stages: resolvePackTokens(parsed.stages, tokens),
+        altStages: Array.isArray(parsed.altStages) ? resolvePackTokens(parsed.altStages, tokens) : [],
+        penalties: parsed.penalties && typeof parsed.penalties === 'object' ? resolvePackTokens(parsed.penalties, tokens) : {},
+        reversePenalties: parsed.reversePenalties && typeof parsed.reversePenalties === 'object' ? resolvePackTokens(parsed.reversePenalties, tokens) : {},
+        surpriseMissions: Array.isArray(parsed.surpriseMissions) ? resolvePackTokens(parsed.surpriseMissions, tokens) : [],
+        rewards: Array.isArray(parsed.rewards) ? resolvePackTokens(parsed.rewards, tokens) : [],
+        slaveContract: parsed.slaveContract ? resolvePackTokens(parsed.slaveContract, tokens) : null
+      });
+    };
+    setPackLoading(true);
+    fetchVaultMasterPack()
+      .then((pk) => { if (pk) applyDecryptedPack(pk); })
+      .finally(() => { if (alive) setPackLoading(false); });
+    const unsub = subscribeVaultPackUpdates((pk) => {
+      if (pk) applyDecryptedPack(pk);
     });
-    acquireWakeLock();
-    return () => {
-      releaseWakeLock();
-      if (recTimerRef.current) clearInterval(recTimerRef.current);
-    };
-  }, [acquireWakeLock, releaseWakeLock]);
-
-  useEffect(() => {
-    if (!vault.authorized) return undefined;
-    const triggerDisguise = () => {
-      setPanicDisguise(true);
-      releaseWakeLock();
-    };
-    const onVis = () => {
-      if (document.visibilityState === 'hidden') {
-        const policy = getVaultSecurityPolicy();
-        if (policy.autoDisguiseChatOnHide || policy.autoLockOnHide) triggerDisguise();
-      }
-    };
-    let lastEsc = 0;
-    const onKey = (e) => {
-      if (e.key === 'Escape') {
-        const now = Date.now();
-        if (now - lastEsc < 480) triggerDisguise();
-        lastEsc = now;
-      }
-    };
-    const unsubKill = subscribeRemoteKillSwitch(triggerDisguise);
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('vault:visibility-hidden', triggerDisguise);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      unsubKill();
-      document.removeEventListener('visibilitychange', onVis);
-      window.removeEventListener('vault:visibility-hidden', triggerDisguise);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [vault.authorized, releaseWakeLock]);
+    return () => { alive = false; unsub(); };
+  }, [vault.authorized, smSession?.isActive, subName, domName]);
 
   useEffect(() => {
     if (!smSession) return;
@@ -457,10 +340,15 @@ export default function SecretSMPlay({
 
   const rawPhase = smSession.phase || 'dispatched';
   const phase = rawPhase === 'playing' ? 'active' : rawPhase;
-  const stagesList = (Array.isArray(contentPack.stages) && contentPack.stages.length > 0)
-    ? contentPack.stages
-    : buildFallbackSmStages(subName, domName);
+  const altStagesList = Array.isArray(contentPack.altStages) ? contentPack.altStages : [];
+  const stagesList = (packSourceMode === 'alt' && altStagesList.length > 0)
+    ? altStagesList
+    : (Array.isArray(contentPack.stages) && contentPack.stages.length > 0 ? contentPack.stages : buildFallbackSmStages());
   const penaltiesMap = contentPack.penalties || {};
+  const reversePenaltiesMap = contentPack.reversePenalties || {};
+  const surpriseList = Array.isArray(contentPack.surpriseMissions) ? contentPack.surpriseMissions : [];
+  const rewardsList = Array.isArray(contentPack.rewards) ? contentPack.rewards : [];
+  const slaveContractObj = contentPack.slaveContract || null;
   const maxStageNum = Math.max(1, stagesList.length || 12);
 
   // 3종 인증 미디어 상태 계산 (사진 + 음성 + 영상)
@@ -1242,6 +1130,28 @@ ${domName} 주인님 권한으로 지금 바로 이 미션을 클리어하고 �
             </div>
           ) : (
             <>
+              {altStagesList.length > 0 && (
+                <div className="flex items-center justify-between gap-2 flex-wrap p-2 rounded-xl bg-black/55 border border-white/10">
+                  <span className="text-[11px] font-black text-rose-300">활성 12단계 팩</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setPackSourceMode('main')}
+                      className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black cursor-pointer ${packSourceMode === 'main' ? 'bg-rose-600 text-white' : 'bg-white/10 text-zinc-300'}`}
+                    >
+                      기본 12단계
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPackSourceMode('alt')}
+                      className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black cursor-pointer ${packSourceMode === 'alt' ? 'bg-fuchsia-600 text-white' : 'bg-white/10 text-zinc-300'}`}
+                    >
+                      확장 12단계
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex gap-0.5">
                 {stagesList.map((s) => (
                   <div
@@ -1365,7 +1275,135 @@ ${domName} 주인님 권한으로 지금 바로 이 미션을 클리어하고 �
             </>
           )}
 
-          <div className="p-4 rounded-2xl bg-black/70 border border-white/10 space-y-2 pb-6">
+          {(surpriseList.length > 0 || Object.keys(reversePenaltiesMap).length > 0 || rewardsList.length > 0 || slaveContractObj) && (
+            <div className="p-4 rounded-2xl bg-gradient-to-b from-zinc-950 to-black border border-amber-500/35 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[13px] font-black text-amber-300">⚡ 돌발 · 전용 페널티 · 포상 · 계약서</span>
+                <div className="flex gap-1 flex-wrap">
+                  {[
+                    { id: 'surprise', label: `돌발 (${surpriseList.length})` },
+                    { id: 'penalties', label: `전용페널티 (${Object.keys(reversePenaltiesMap).length})` },
+                    { id: 'rewards', label: `포상 (${rewardsList.length})` },
+                    { id: 'contract', label: '계약서' }
+                  ].map((tb) => (
+                    <button
+                      key={tb.id}
+                      type="button"
+                      onClick={() => setDomExtraTab(tb.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black cursor-pointer ${domExtraTab === tb.id ? 'bg-amber-600 text-white' : 'bg-white/10 text-zinc-300 hover:bg-white/15'}`}
+                    >
+                      {tb.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {domExtraTab === 'surprise' && (
+                <div className="space-y-2">
+                  {surpriseList.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={dispatching || isStoppedToday}
+                      onClick={() => {
+                        const pick = surpriseList[Math.floor(Math.random() * surpriseList.length)];
+                        if (pick) handleDispatchCommand(pick, false);
+                      }}
+                      className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 text-white font-black text-[11.5px] cursor-pointer disabled:opacity-40"
+                    >
+                      🎲 돌발 미션 1개 랜덤 즉시 발사
+                    </button>
+                  )}
+                  <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
+                    {surpriseList.map((sm) => (
+                      <div key={sm.id} className="p-3 rounded-xl bg-black/60 border border-white/10 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-black text-white">{sm.title}</span>
+                          <span className="text-[10px] font-mono text-amber-400 shrink-0">+{sm.points || 0}P</span>
+                        </div>
+                        <p className="text-[11px] text-zinc-300 leading-relaxed break-keep">{sm.body}</p>
+                        <button
+                          type="button"
+                          disabled={dispatching || isStoppedToday}
+                          onClick={() => handleDispatchCommand(sm, false)}
+                          className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[10.5px] cursor-pointer disabled:opacity-40"
+                        >
+                          즉시 발사
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {domExtraTab === 'penalties' && (
+                <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
+                  {Object.entries(reversePenaltiesMap).map(([pk, pv]) => (
+                    <div key={pk} className="p-3 rounded-xl bg-red-950/30 border border-red-800/50 space-y-1.5">
+                      <div className="text-[12px] font-black text-rose-300">{pv.title}</div>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed break-keep">{pv.description}</p>
+                      <button
+                        type="button"
+                        disabled={dispatching || isStoppedToday}
+                        onClick={() => handleDispatchCommand({ id: `pen_${pk}`, title: pv.title, body: pv.description, points: -40, timeLimit: 300 }, true)}
+                        className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-600 text-white font-black text-[10.5px] cursor-pointer disabled:opacity-40"
+                      >
+                        페널티 즉시 발사
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {domExtraTab === 'rewards' && (
+                <div className="space-y-2">
+                  {rewardsList.map((rw) => (
+                    <div key={rw.id} className="p-3 rounded-xl bg-emerald-950/25 border border-emerald-700/40 space-y-1.5">
+                      <div className="text-[12px] font-black text-emerald-300">{rw.title}</div>
+                      <p className="text-[11px] text-zinc-300 leading-relaxed break-keep">{rw.body}</p>
+                      <button
+                        type="button"
+                        disabled={dispatching || isStoppedToday}
+                        onClick={() => handleDispatchCommand({ id: rw.id, title: rw.title, body: rw.body, points: rw.points || 0, timeLimit: 180 }, false)}
+                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[10.5px] cursor-pointer disabled:opacity-40"
+                      >
+                        포상 하달
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {domExtraTab === 'contract' && slaveContractObj && (
+                <div className="p-3.5 rounded-xl bg-rose-950/35 border border-rose-500/50 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-black text-rose-200">{slaveContractObj.title}</span>
+                    <span className="text-[10.5px] font-mono text-amber-300">+{slaveContractObj.points || 500}P</span>
+                  </div>
+                  <p className="text-[11px] text-rose-200/80 break-keep">{slaveContractObj.description}</p>
+                  <pre className="p-2.5 rounded-lg bg-black/70 border border-white/10 text-[11px] text-zinc-200 whitespace-pre-wrap font-sans leading-relaxed max-h-[200px] overflow-y-auto">
+                    {slaveContractObj.contractText}
+                  </pre>
+                  <button
+                    type="button"
+                    disabled={dispatching || isStoppedToday}
+                    onClick={() => handleDispatchCommand({
+                      id: 'contract_permanent',
+                      title: slaveContractObj.title,
+                      body: slaveContractObj.contractText,
+                      points: slaveContractObj.points || 500,
+                      requiresPhoto: true,
+                      timeLimit: 600
+                    }, false)}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-fuchsia-700 hover:brightness-110 text-white font-black text-[12px] cursor-pointer disabled:opacity-40"
+                  >
+                    계약서 작성 명령 발사
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+                    <div className="p-4 rounded-2xl bg-black/70 border border-white/10 space-y-2 pb-6">
             <div className="text-[12px] font-black text-amber-300">{domName} 전용 관찰 메모</div>
             <textarea
               value={ownerNotes}

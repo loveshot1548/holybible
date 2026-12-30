@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { encBroadcast, getEncLocal, setEncLocal } from '../../lib/privateVault';
 import { playDeckSoundFx } from './SecretPartnerLiveReceiver';
+import { fetchVaultMasterPack, subscribeVaultPackUpdates } from './VaultPackLoader';
 
 const CUE_STORAGE_KEY = 'gtc_vault_cuesheets_v1';
 const RULES_STORAGE_KEY = 'gtc_vault_ifttt_rules_v1';
@@ -46,6 +47,16 @@ const DEFAULT_IFTTT_RULES = {
   onLetterReadAlert: {
     enabled: true,
     fxId: 'sparkle'
+  },
+  onMissionFail: {
+    enabled: false,
+    delaySec: 2,
+    text: ''
+  },
+  onLongIdle: {
+    enabled: false,
+    idleMin: 15,
+    text: ''
   }
 };
 
@@ -156,6 +167,28 @@ export default function SecretCommandDeck({
     return saved && typeof saved === 'object' ? { ...DEFAULT_IFTTT_RULES, ...saved } : DEFAULT_IFTTT_RULES;
   });
 
+  const [cloudIftttPreset, setCloudIftttPreset] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    const applyPack = (pk) => {
+      if (!alive || !pk) return;
+      if (Array.isArray(pk.cueSheets) && pk.cueSheets.length > 0) {
+        setCueSheets((prev) => {
+          const ids = new Set(prev.map((c) => c.id));
+          const extra = pk.cueSheets.filter((c) => c && c.id && !ids.has(c.id));
+          return extra.length > 0 ? [...prev, ...extra] : prev;
+        });
+      }
+      if (pk.iftttRules && typeof pk.iftttRules === 'object') {
+        setCloudIftttPreset(pk.iftttRules);
+      }
+    };
+    fetchVaultMasterPack().then(applyPack);
+    const unsub = subscribeVaultPackUpdates(applyPack);
+    return () => { alive = false; unsub(); };
+  }, []);
+
   const [scheduledJobs, setScheduledJobs] = useState(() => {
     const saved = getEncLocal(SCHED_STORAGE_KEY);
     return Array.isArray(saved) ? saved : [];
@@ -250,6 +283,28 @@ export default function SecretCommandDeck({
     prevReadCountRef.current = curRead;
   }, [mailList, myName, targetName, rules.onLetterReadAlert, onAppendFeed]);
 
+  const lastActivityTsRef = useRef(Date.now());
+  const idleFiredRef = useRef(false);
+  useEffect(() => {
+    lastActivityTsRef.current = Date.now();
+    idleFiredRef.current = false;
+  }, [partnerActivity?.currentPage, partnerActivity?.lastSeenAt, partnerBusOnline]);
+
+  useEffect(() => {
+    if (!partnerBusOnline || !rules.onLongIdle?.enabled) return undefined;
+    const iv = setInterval(() => {
+      const limitMs = Math.max(1, Number(rules.onLongIdle?.idleMin) || 15) * 60 * 1000;
+      if (!idleFiredRef.current && Date.now() - lastActivityTsRef.current >= limitMs) {
+        idleFiredRef.current = true;
+        emitDeckCommand(
+          { kind: 'live_toast', text: rules.onLongIdle.text || '잠시 확인해 줘.', burnSec: 30 },
+          `🤖 IFTTT 장시간 무응답(${rules.onLongIdle.idleMin || 15}분)`
+        );
+      }
+    }, 30000);
+    return () => clearInterval(iv);
+  }, [partnerBusOnline, rules.onLongIdle, emitDeckCommand]);
+
   // 정밀 스케줄러 폴링 (15초마다 예정 시각 도달 작업 자동 실행)
   useEffect(() => {
     const tick = () => {
@@ -306,7 +361,7 @@ export default function SecretCommandDeck({
           emitDeckCommand({ kind: 'bgm_control', action: 'play', volume: step.volume ?? 0.35 }, `🎬 큐시트: ${step.label}`);
         } else if (step.kind === 'sound_fx') {
           emitDeckCommand({ kind: 'sound_fx', fxId: step.fxId || 'chime', volume: 0.25 }, `🎬 큐시트: ${step.label}`);
-        } else if (step.kind === 'toast') {
+        } else if (step.kind === 'toast' || step.kind === 'live_toast') {
           emitDeckCommand({ kind: 'live_toast', text: step.text, burnSec: step.burnSec || 30 }, `🎬 큐시트: ${step.label}`);
         } else if (step.kind === 'ack_ping') {
           emitDeckCommand({ kind: 'ack_ping', question: step.question || '지금 괜찮아?' }, `🎬 큐시트: ${step.label}`);
@@ -1061,7 +1116,22 @@ export default function SecretCommandDeck({
 
           {/* 2) IFTTT 조건부 자동 트리거 */}
           <div className="p-4 rounded-2xl bg-[#0F172A]/85 border border-white/10 space-y-3">
-            <div className="text-[13px] font-black text-white">🤖 조건부 자동화 룰 (IFTTT)</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[13px] font-black text-white">🤖 조건부 자동화 룰 (IFTTT)</span>
+              {cloudIftttPreset && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = { ...DEFAULT_IFTTT_RULES, ...cloudIftttPreset };
+                    setRules(next);
+                    setEncLocal(RULES_STORAGE_KEY, next);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-white text-[10px] font-black cursor-pointer"
+                >
+                  암호화 팩 룰 적용
+                </button>
+              )}
+            </div>
 
             {/* Rule 1 */}
             <div className="p-3 rounded-xl bg-black/35 border border-white/10 space-y-2">
@@ -1147,6 +1217,83 @@ export default function SecretCommandDeck({
                 />
               </label>
               <p className="text-[10.5px] text-slate-400 mt-1">상대방이 편지 봉투를 여는 즉시 관제실에 스파클 사운드가 울립니다.</p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-black/35 border border-white/10 space-y-2">
+              <label className="flex items-center justify-between text-[12px] font-bold text-rose-300 cursor-pointer">
+                <span>미션 실패 시 즉시 안내 발송</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(rules.onMissionFail?.enabled)}
+                  onChange={(e) => {
+                    const next = { ...rules, onMissionFail: { ...rules.onMissionFail, enabled: e.target.checked } };
+                    setRules(next);
+                    setEncLocal(RULES_STORAGE_KEY, next);
+                  }}
+                  className="accent-rose-400"
+                />
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={rules.onMissionFail?.text || ''}
+                  onChange={(e) => {
+                    const next = { ...rules, onMissionFail: { ...rules.onMissionFail, text: e.target.value } };
+                    setRules(next);
+                    setEncLocal(RULES_STORAGE_KEY, next);
+                  }}
+                  placeholder="실패 안내 메시지..."
+                  className="flex-1 min-w-0 h-8 px-2 rounded-lg bg-slate-900 border border-white/10 text-[11px] text-white outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => emitDeckCommand({ kind: 'live_toast', text: rules.onMissionFail?.text || '다시 확인해 줘.', burnSec: 35 }, '🤖 실패 안내 발송')}
+                  className="px-2 h-8 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-[10px] font-black shrink-0 cursor-pointer"
+                >
+                  발사
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-black/35 border border-white/10 space-y-2">
+              <label className="flex items-center justify-between text-[12px] font-bold text-fuchsia-300 cursor-pointer">
+                <span>장시간 무응답({rules.onLongIdle?.idleMin || 15}분) 알림</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(rules.onLongIdle?.enabled)}
+                  onChange={(e) => {
+                    const next = { ...rules, onLongIdle: { ...rules.onLongIdle, enabled: e.target.checked } };
+                    setRules(next);
+                    setEncLocal(RULES_STORAGE_KEY, next);
+                  }}
+                  className="accent-fuchsia-400"
+                />
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  value={rules.onLongIdle?.idleMin || 15}
+                  onChange={(e) => {
+                    const next = { ...rules, onLongIdle: { ...rules.onLongIdle, idleMin: Number(e.target.value) || 15 } };
+                    setRules(next);
+                    setEncLocal(RULES_STORAGE_KEY, next);
+                  }}
+                  className="w-16 h-8 px-2 rounded-lg bg-slate-900 border border-white/10 text-[11px] font-mono text-white outline-none"
+                />
+                <input
+                  type="text"
+                  value={rules.onLongIdle?.text || ''}
+                  onChange={(e) => {
+                    const next = { ...rules, onLongIdle: { ...rules.onLongIdle, text: e.target.value } };
+                    setRules(next);
+                    setEncLocal(RULES_STORAGE_KEY, next);
+                  }}
+                  placeholder="무응답 알림 메시지..."
+                  className="flex-1 min-w-0 h-8 px-2 rounded-lg bg-slate-900 border border-white/10 text-[11px] text-white outline-none"
+                />
+              </div>
             </div>
           </div>
 

@@ -9,6 +9,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { encVault, decVault, encBroadcast, fetchEncryptedPreset } from '../../lib/privateVault';
 import SecretEncryptedAlbum from './SecretEncryptedAlbum';
+import { fetchVaultMasterPack, resolvePackTokens, subscribeVaultPackUpdates } from './VaultPackLoader';
 
 // 단방향 PBKDF2-SHA256 (210,000회 키 스트레칭) — 원문 PIN은 코드 어디에도 존재하지 않으며 복호화 절대 불가
 const DEFAULT_PARTNER_PIN_SALT_HEX = 'd2d1cc0d2eb430c9da488aac92453651ad6611398de5c91049226b8f9ca8e5f1';
@@ -90,247 +91,39 @@ function safeUnwrapImg(raw) {
   return /^(https?:\/\/|\/|blob:|data:image\/)/i.test(cur) ? cur : '';
 }
 
-// 모하나(주인) → 정신동(수행자) 전용 역전 미션 12종
-function buildPartnerToOwnerMissions(ownerName, partnerName) {
+// 기본 중립 폴백 (실제 미션·이벤트·즉석 명령은 PIN 해제 후 AES-256 클라우드 마스터 팩에서 메모리 복호화)
+function buildFallbackPartnerMissions(ownerName, partnerName) {
   return [
     {
-      id: 701,
-      title: '바닥 무릎 꿇고 복종 선언 인증',
-      space: '침실 바닥',
-      points: 55,
-      time_limit_sec: 160,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 지금 즉시 바닥에 무릎을 꿇고 두 손을 등 뒤로 모은 채 올려다보며, 오늘 밤 내 말에 절대 복종하겠다고 선언하라.`,
-      partner_mission: `${partnerName} 주인님 앞에 무릎 꿇고 두 손을 등 뒤로 모은 자세를 취한다. 자세 인증샷과 함께 "주인님, 오늘 밤 시키는 대로 다 하겠습니다" 선언.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `${ownerName}은 지금 즉시 바닥에 무릎 꿇고 두 손을 등 뒤로 모은 자세를 취한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `무릎 꿇은 복종 자세를 촬영해 ${partnerName} 주인님께 인증샷을 전송한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '복종 시간 30분 연장', description: '지연 또는 거부 시 오늘 밤 30분간 추가 봉사 및 소원권 1장 즉시 몰수.' }
-    },
-    {
-      id: 702,
-      title: '상의 완전 탈의 & 거울 앞 신체 검사',
-      space: '침실 전신거울 앞',
-      points: 60,
-      time_limit_sec: 150,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 상의를 완전히 벗고 거울 앞에 정면으로 서서 양손을 머리 뒤에 올린 채 내 검사를 받아라.`,
-      partner_mission: `상의를 완전히 벗고 거울 앞에 정면으로 선다. 양손을 머리 뒤로 올린 무방비 자세로 촬영해 즉시 인증샷을 보낸다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `상의를 완전히 탈의하고 거울 앞에 정면으로 서서 양손을 머리 뒤로 올린다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `거울 속 정면 상반신 인증샷을 찍어 ${partnerName} 주인님께 즉시 제출한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '하의까지 추가 검사', description: '시간 초과 시 하의까지 벗고 전신 추가 인증 제출.' }
-    },
-    {
-      id: 703,
-      title: '침대 위 양손 머리 위 고정 · 무저항 대기',
-      space: '침대 중앙',
-      points: 65,
+      id: 700,
+      title: '커스텀 요청 보내기',
+      space: '실내',
+      points: 30,
       time_limit_sec: 180,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 침대 위에 반듯하게 누워 양손을 머리 위로 고정하고, 내가 허락할 때까지 절대 먼저 만지지 말고 2분간 대기하라.`,
-      partner_mission: `침대 중앙에 반듯하게 누워 양손을 머리 위 베개나 난간에 고정한다. 2분간 먼저 움직이지 않고 대기하며 인증샷을 전송한다.`,
+      leader_guide: `${partnerName}의 요청을 입력해 전달하세요.`,
+      partner_mission: `${ownerName}에게 전달할 내용을 작성하고 인증을 요청합니다.`,
       steps: [
-        { id: 1, step_order: 1, instruction: `침대에 누워 양손을 머리 위로 올리고 "먼저 손대지 않겠습니다" 자세를 고정한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `양손을 올린 무저항 대기 자세를 촬영해 ${partnerName} 주인님께 전송한다.`, requires_photo_auth: true }
+        { id: 1, step_order: 1, instruction: '요청 내용을 확인하고 준비합니다.', requires_photo_auth: false },
+        { id: 2, step_order: 2, instruction: '완료 후 인증을 제출합니다.', requires_photo_auth: true }
       ],
-      penalty: { title: '터치 금지 20분 연장', description: '먼저 움직이거나 손대면 20분간 받기만 하기 확정.' }
-    },
-    {
-      id: 704,
-      title: '3분간 끝말마다 "네, 주인님" 직설 심문',
-      space: '1:1 다이렉트 채널',
-      points: 55,
-      time_limit_sec: 200,
-      leader_guide: `${partnerName} 주인님 명령: 지금부터 3분간 내가 시크릿채팅에서 묻는 모든 은밀한 질문에 변명·회피 없이 끝말마다 "네, 주인님"을 붙여 100% 솔직하게 답하라.`,
-      partner_mission: `시크릿채팅에 즉시 "심문 준비됐습니다, ${partnerName} 주인님"을 보내고, 이어지는 5가지 질문에 숨김없이 답변한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `시크릿채팅에 들어가 "${partnerName} 주인님, 심문 준비됐습니다"를 전송한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `주인님의 질문에 모두 솔직하게 답변한 뒤 완료 버튼을 누른다.`, requires_photo_auth: false }
-      ],
-      penalty: { title: '비밀 판타지 음성 고백', description: '얼버무리면 가장 은밀한 판타지 1가지를 30초 음성으로 추가 제출.' }
-    },
-    {
-      id: 705,
-      title: '오늘 밤 원하는 것 45초 적나라한 음성 고백',
-      space: '조용한 방 / 시크릿채팅',
-      points: 65,
-      time_limit_sec: 180,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 오늘 밤 나에게 어떻게 안기고 싶고 무엇을 하고 싶은지 돌려 말하지 말고 45초 이상 생생하게 음성 녹음해 보내라.`,
-      partner_mission: `시크릿채팅 음성 녹음으로 45초 이상 멈추지 않고 오늘 밤 ${partnerName}에게 원하는 모든 것을 솔직하게 고백해 전송한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `조용한 공간에서 오늘 밤 ${partnerName} 주인님께 바라는 것을 정리한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `시크릿채팅으로 45초 음성 고백을 전송한 뒤 완료를 누른다.`, requires_photo_auth: false }
-      ],
-      penalty: { title: '1분 풀버전 재녹음', description: '짧거나 쑥스러워 끊으면 1분 10초 풀버전으로 재녹음.' }
-    },
-    {
-      id: 706,
-      title: '전신 오일 마사지 & 1순위 체위 헌납 세팅',
-      space: '침실',
-      points: 70,
-      time_limit_sec: 200,
-      leader_guide: `${partnerName} 주인님 명령: 오늘 밤 나를 왕처럼 모실 준비를 하라. 마사지 오일·무드등·음악을 세팅하고 25분 전신 마사지 풀코스를 예약 확정하라.`,
-      partner_mission: `침대 옆에 마사지 오일(또는 로션)과 은은한 조명을 세팅하고 인증샷을 보내 ${partnerName} 주인님 모실 준비를 보고한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `마사지 오일/로션과 무드등을 침대 옆에 깔끔하게 세팅한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `세팅 완료 인증샷을 촬영해 ${partnerName} 주인님께 제출한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '주말 풀코스 1회 추가', description: '세팅 미흡 시 이번 주말에도 동일 전신 마사지 1회 추가.' }
-    },
-    {
-      id: 707,
-      title: '하의 탈의 & 근접 상태 보고 (10초 확인)',
-      space: '침실 / 드레스룸',
-      points: 75,
-      time_limit_sec: 150,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 지금 즉시 하의를 내리고 현재 상태를 솔직하게 근접 촬영해 나에게 보고하라.`,
-      partner_mission: `하의를 탈의하고 현재 상태를 숨김없이 근접 촬영해 ${partnerName} 주인님께 암호화 인증샷으로 전송한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `드레스룸 또는 침실에서 하의를 탈의하고 준비한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `현재 상태 근접 인증샷을 찍어 ${partnerName} 주인님께 전송한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '30분간 만지기 금지', description: '지연 시 지금부터 30분간 스스로 만지기 전면 금지.' }
-    },
-    {
-      id: 708,
-      title: '안대 착용 · 3분간 혼자 남겨져 기다리기',
-      space: '침대 위',
-      points: 65,
-      time_limit_sec: 210,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 눈을 완전히 가리고 침대에 누워 3분간 아무것도 보지 못한 채 내가 오기만을 애타게 기다려라.`,
-      partner_mission: `안대나 스카프로 눈을 가리고 침대에 반듯하게 누워 3분간 기다린 뒤, 얼마나 애탔는지 시크릿채팅으로 보고한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `안대나 천으로 눈을 완전히 가리고 침대에 누워 대기한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `안대 착용 인증 후 3분 대기 완료 및 소감을 보고한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '5분 연장 + 양손 고정', description: '중도 포기 시 5분으로 연장하고 양손까지 머리 위 고정.' }
-    },
-    {
-      id: 709,
-      title: '사정 타이밍 · 스킨십 100% 주인님 통제 서약',
-      space: '침실',
-      points: 75,
-      time_limit_sec: 150,
-      leader_guide: `${partnerName} 주인님 명령: 오늘 밤 시작부터 끝까지 모든 스킨십 속도와 마무리는 오직 ${partnerName}의 허락 하에만 가능하다. 서약 문구를 적어 인증하라.`,
-      partner_mission: `종이나 손등에 "오늘 밤 모든 주도권과 마무리는 ${partnerName} 주인님 뜻대로"라고 적어 인증샷을 보낸다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `메모지나 손등에 복종 서약 문구를 직접 작성한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `작성한 서약 문구가 선명히 보이게 촬영해 전송한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '허락 전 금지 2회 연장', description: '규칙 위반 시 다음 만남에서도 동일 통제 코스 적용.' }
-    },
-    {
-      id: 710,
-      title: '허벅지 · 가슴에 "모하나 전용" 바디 마킹',
-      space: '화장대 / 침실',
-      points: 70,
-      time_limit_sec: 180,
-      leader_guide: `${partnerName} 주인님 명령: 펜이나 아이라이너로 ${ownerName}의 가슴 위나 허벅지 안쪽에 "${partnerName} 전용 ♡"이라고 직접 적고 만날 때까지 지우지 마라.`,
-      partner_mission: `펜으로 맨살에 "${partnerName} 전용 ♡"을 또박또박 직접 적고 근접 인증샷을 전송한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `펜을 준비해 가슴 위 또는 허벅지 안쪽 맨살에 "${partnerName} 전용 ♡"을 적는다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `글씨가 선명하게 보이도록 근접 인증샷을 전송한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '양쪽 이중 낙인', description: '시간 초과 시 쇄골 아래와 허벅지 양쪽에 모두 기입.' }
-    },
-    {
-      id: 711,
-      title: '지금 당장 거울 앞 심장 뛰는 10초 영상 인증',
-      space: '거울 앞',
-      points: 60,
-      time_limit_sec: 180,
-      leader_guide: `${partnerName} 주인님 명령: ${ownerName}은 지금 있는 곳에서 나를 부르는 10초짜리 시크릿 영상이나 인증샷을 찍어 공유 사진첩과 미션함에 올려라.`,
-      partner_mission: `거울 앞에서 "${partnerName} 주인님, 지금 보고 싶습니다"를 말하며 인증샷(또는 사진첩 영상)을 제출한다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `거울 앞에 서서 ${partnerName} 주인님을 바라보듯 자세를 잡는다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `인증샷을 제출하고 공유 사진첩에도 보관한다.`, requires_photo_auth: true }
-      ],
-      penalty: { title: '추가 클로즈업 1장', description: '미제출 시 추가 근접 사진 1장 제출.' }
-    },
-    {
-      id: 712,
-      title: '오늘 밤 소원권 100% 이행 긴급 호출',
-      space: '원하는 장소',
-      points: 80,
-      time_limit_sec: 180,
-      leader_guide: `${partnerName} 주인님 명령: 오늘 밤 내가 원하는 데이트·무드·스킨십·선물 중 1가지를 거절 없이 즉시 이행할 준비를 완료하라.`,
-      partner_mission: `${partnerName} 주인님의 소원 호출을 수락하고, 현재 위치·도착 가능 시간과 함께 즉시 수락 응답을 보낸다.`,
-      steps: [
-        { id: 1, step_order: 1, instruction: `현재 일정과 준비 상태를 점검하고 주인님 호출을 수락한다.`, requires_photo_auth: false },
-        { id: 2, step_order: 2, instruction: `시크릿채팅으로 수락 메시지와 준비 완료 인증을 보낸다.`, requires_photo_auth: false }
-      ],
-      penalty: { title: '소원권 2장으로 증액', description: '지연 시 소원권 1장 추가 적립.' }
+      penalty: { title: '시간 연장', description: '지연 시 다음 요청에 추가 조건을 적용합니다.' }
     }
   ];
 }
 
-// 모하나(주인) → 정신동(수행자) 전용 5단계 카드 이벤트 프리셋 5종
-function buildPartnerEventPresets(ownerName, partnerName) {
+function buildFallbackEventPresets(ownerName) {
   return {
-    marital: {
-      label: '프리셋 A · 다정 유혹',
-      dialogs: [
-        `${ownerName} 오빠, 잠깐 하던 거 멈추고 내 말만 들어봐.`,
-        `오늘 하루 종일 오빠 생각나서 내가 먼저 불렀어.`,
-        `지금 이 순간만큼은 아무 생각 말고 나한테만 집중해 줘.`,
-        `오늘 밤엔 내가 먼저 다가가고 싶은 기분이야.`,
-        `지금 바로 시크릿채팅으로 들어와. 내가 기다리고 있을게.`
-      ]
-    },
-    romantic: {
-      label: '프리셋 1 · 은밀 호출',
-      dialogs: [
-        `여보, 지금 혼자 있지? 아무도 못 보게 화면 살짝 돌려.`,
-        `지금 내 심장 소리 들릴 만큼 오빠가 너무 보고 싶어.`,
-        `오늘 밤은 평소보다 훨씬 더 깊고 뜨겁게 안기고 싶어.`,
-        `내가 준비해 둔 시크릿 미션이랑 편지가 기다리고 있어.`,
-        `지금 바로 들어와서 나한테 대답해 줘, ${ownerName}.`
-      ]
-    },
     dominant: {
-      label: '프리셋 2 · 여왕 주도',
+      label: '기본 5단계',
       dialogs: [
-        `${ownerName}, 오늘은 내가 먼저 주도권 잡을 거야.`,
-        `토 달지 말고 지금부터 내가 하는 말 하나도 놓치지 마.`,
-        `내 눈 똑바로 보고, 오늘 밤엔 무조건 내 리드에만 따라와.`,
-        `내가 시키는 자세랑 명령, 거절은 없는 거 알지?`,
-        `준비됐으면 지금 당장 들어와서 "네, ${partnerName} 주인님"이라고 해.`
-      ]
-    },
-    extreme: {
-      label: '프리셋 3 · 절대 복종',
-      dialogs: [
-        `똑바로 들어, ${ownerName}. 지금부터 너는 내 명령만 수행해.`,
-        `오늘 밤 네 몸도, 네 시선도, 네 호흡도 전부 내 통제 아래야.`,
-        `내가 허락하기 전엔 먼저 움직이지도, 끝내지도 못해.`,
-        `조금이라도 늦거나 망설이면 바로 페널티 들어갈 거야.`,
-        `지금 즉시 시크릿채팅으로 입장해서 복종 보고해.`
-      ]
-    },
-    raw: {
-      label: '프리셋 5 · 직설 고수위',
-      dialogs: [
-        `${ownerName}, 지금 당장 옷 정리하고 내 명령 받을 준비해.`,
-        `오늘 밤은 내가 위에서 끝까지 네 반응 하나하나 다 확인할 거야.`,
-        `숨소리도 참지 마. 지금 얼마나 원하는지 전부 내 앞에서 고백해.`,
-        `내가 원하는 각도, 내가 원하는 속도 그대로 다 맞춰야 해.`,
-        `지금 바로 들어와. 기다리게 하지 마.`
+        `${ownerName}, 잠시 하던 일을 멈추고 확인해 줘.`,
+        '지금 전달할 메시지가 있어.',
+        '잠시 집중해서 끝까지 읽어줘.',
+        '준비가 됐으면 아래 버튼을 눌러줘.',
+        '지금 바로 1:1 채널로 입장해 줘.'
       ]
     }
   };
-}
-
-function buildPartnerInstantCommands(ownerName) {
-  return [
-    `${ownerName}, 지금 당장 상의 벗고 15초 인증해`,
-    '오늘 밤 주도권 100% 내 거야, "네 주인님" 해봐',
-    '지금 나한테 제일 하고 싶은 거 솔직하게 말해봐',
-    '3분간 변명 금지! 지금 시크릿채팅으로 들어와',
-    '오늘 밤 전신 마사지 풀코스 지금 예약 확정해',
-    '지금 무릎 꿇고 대기 자세 인증샷 바로 보내',
-    '목소리 낮추지 말고 20초 고백 음성 지금 녹음해',
-    '오늘 밤 끝나는 타이밍은 내가 정해, 알겠지?'
-  ];
 }
 
 export default function PartnerSecretConsole({
@@ -360,11 +153,25 @@ export default function PartnerSecretConsole({
   const [newPin1, setNewPin1] = useState('');
   const [newPin2, setNewPin2] = useState('');
 
-  // 모하나 → 정신동 전용 역전 미션 목록 (기본 12종 + DB secondary 역전팩 자동 병합)
-  const defaultReverseMissions = useMemo(
-    () => buildPartnerToOwnerMissions(myName, partnerName),
-    [myName, partnerName]
+  // ★ PIN 해제(open && unlocked) 이후에만 메모리에서 암호화 마스터 팩 복호화
+  const [vaultPack, setVaultPack] = useState(null);
+  const pscTokens = useMemo(
+    () => ({
+      '{{OWNER}}': myName,
+      '{{TARGET}}': partnerName,
+      '{{PRIMARY}}': lk?.primary || 'primary',
+      '{{SECONDARY}}': lk?.secondary || 'secondary'
+    }),
+    [myName, partnerName, lk?.primary, lk?.secondary]
   );
+
+  const defaultReverseMissions = useMemo(() => {
+    if (unlocked && Array.isArray(vaultPack?.partnerReverseMissions) && vaultPack.partnerReverseMissions.length > 0) {
+      return resolvePackTokens(vaultPack.partnerReverseMissions, pscTokens);
+    }
+    return buildFallbackPartnerMissions(myName, partnerName);
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
   const [dbReverseMissions, setDbReverseMissions] = useState([]);
   const reverseMissions = useMemo(() => {
     const map = new Map();
@@ -380,34 +187,39 @@ export default function PartnerSecretConsole({
   const [customCmd, setCustomCmd] = useState('');
   const [customInstantText, setCustomInstantText] = useState('');
 
-  // 모하나가 보낸 역전 미션의 실시간 수행 현황 & 인증샷 검수
   const [liveRevMission, setLiveRevMission] = useState(null);
   const [liveRevPhoto, setLiveRevPhoto] = useState('');
   const [inspectPhoto, setInspectPhoto] = useState(false);
 
-  // 모하나 → 정신동 전용 5단계 이벤트 (5종 프리셋 + Step 1~5 전체 편집)
-  const partnerEventPresets = useMemo(
-    () => buildPartnerEventPresets(myName, partnerName),
-    [myName, partnerName]
-  );
+  const partnerEventPresets = useMemo(() => {
+    if (unlocked && vaultPack?.partnerEventPresets && typeof vaultPack.partnerEventPresets === 'object') {
+      return resolvePackTokens(vaultPack.partnerEventPresets, pscTokens);
+    }
+    return buildFallbackEventPresets(myName);
+  }, [unlocked, vaultPack, pscTokens, myName]);
+
   const [eventTheme, setEventTheme] = useState('dominant');
-  const [eventDialogs, setEventDialogs] = useState(() => buildPartnerEventPresets(myName, partnerName).dominant.dialogs);
+  const [eventDialogs, setEventDialogs] = useState(() => buildFallbackEventPresets(myName).dominant.dialogs);
   const [isReverseEventOpen, setIsReverseEventOpen] = useState(false);
 
-  // 편지 상태
   const [letterTitle, setLetterTitle] = useState('');
   const [letterBody, setLetterBody] = useState('');
   const [toast, setToast] = useState('');
   const [savedSmProgress, setSavedSmProgress] = useState({ stage: 1, completedMissions: [], pausedAt: 0 });
 
-  const instantCmds = useMemo(() => buildPartnerInstantCommands(myName), [myName]);
+  const instantCmds = useMemo(() => {
+    if (unlocked && Array.isArray(vaultPack?.partnerInstantCommands)) {
+      return resolvePackTokens(vaultPack.partnerInstantCommands, pscTokens);
+    }
+    return [];
+  }, [unlocked, vaultPack, pscTokens]);
 
   const flash = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 4000);
   };
 
-  // PIN 로드 + DB secondary 역전 미션 + 저장된 모하나 5단계 문구 로드
+  // 1) PIN 해시만 먼저 로드 (미해제 상태에서 민감 데이터 복호화 0%)
   useEffect(() => {
     if (!open || !supabase) return;
     supabase
@@ -423,6 +235,30 @@ export default function PartnerSecretConsole({
         } catch (_) {}
       })
       .catch(() => {});
+  }, [open]);
+
+  // 2) PIN 해제(open && unlocked) 이후에만 암호화 클라우드 마스터 팩 · 진행도 · 문구 메모리 복호화
+  useEffect(() => {
+    if (!open || !unlocked || !supabase) {
+      setVaultPack(null);
+      return undefined;
+    }
+    let alive = true;
+    fetchVaultMasterPack().then((pk) => {
+      if (!alive || !pk) return;
+      setVaultPack(pk);
+      const firstDialogs = pk?.partnerEventPresets?.dominant?.dialogs;
+      if (Array.isArray(firstDialogs) && firstDialogs.length > 0) {
+        setEventDialogs((prev) => {
+          const fb = buildFallbackEventPresets(myName).dominant.dialogs;
+          const isFallback = Array.isArray(prev) && prev.length === fb.length && prev[0] === fb[0];
+          return isFallback ? resolvePackTokens(firstDialogs, pscTokens) : prev;
+        });
+      }
+    });
+    const unsub = subscribeVaultPackUpdates((pk) => {
+      if (alive) setVaultPack(pk || null);
+    });
 
     supabase
       .from('private_sync_store')
@@ -430,7 +266,7 @@ export default function PartnerSecretConsole({
       .eq('key', CLOUD_SM_PROGRESS_KEY)
       .maybeSingle()
       .then(({ data }) => {
-        if (!data?.payload) return;
+        if (!alive || !data?.payload) return;
         try {
           const parsed = JSON.parse(decVault(data.payload));
           if (parsed && typeof parsed === 'object') {
@@ -454,7 +290,7 @@ export default function PartnerSecretConsole({
       .eq('key', CLOUD_PARTNER_DIALOGS_KEY)
       .maybeSingle()
       .then(({ data }) => {
-        if (!data?.payload) return;
+        if (!alive || !data?.payload) return;
         try {
           const parsed = JSON.parse(decVault(data.payload));
           if (Array.isArray(parsed) && parsed.length > 0) setEventDialogs(parsed);
@@ -465,6 +301,7 @@ export default function PartnerSecretConsole({
     if (sk?.positionPresets) {
       fetchEncryptedPreset(sk.positionPresets, null)
         .then((presets) => {
+          if (!alive) return;
           const secKey = lk?.secondary || 'secondary';
           const list = Array.isArray(presets?.templates)
             ? presets.templates.filter((t) => t && t.leader_type === secKey)
@@ -473,9 +310,13 @@ export default function PartnerSecretConsole({
         })
         .catch(() => {});
     }
-  }, [open, sk?.positionPresets, lk?.secondary]);
 
-  // 모하나가 보낸 역전 미션 실시간 상태 + 암호화 인증샷 동기화
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [open, unlocked, sk?.positionPresets, lk?.secondary, myName, pscTokens]);
+
   const fetchLiveReverseMission = useCallback(async () => {
     if (!supabase) return;
     try {
@@ -899,7 +740,8 @@ export default function PartnerSecretConsole({
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
     const cleanDialogs = eventDialogs.map((d) => String(d || '').trim()).filter(Boolean);
-    const finalDialogs = cleanDialogs.length > 0 ? cleanDialogs : partnerEventPresets.dominant.dialogs;
+    const fallbackDlgs = partnerEventPresets.dominant?.dialogs || Object.values(partnerEventPresets)[0]?.dialogs || [];
+    const finalDialogs = cleanDialogs.length > 0 ? cleanDialogs : fallbackDlgs;
     const evSnap = {
       is_open: Boolean(turnOn),
       updated_at: nowIso,

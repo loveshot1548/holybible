@@ -19,44 +19,33 @@ import {
   saveDirectStudioConfig,
   awardMissionPoints
 } from '../../lib/privateVault';
+import { fetchVaultMasterPack, subscribeVaultPackUpdates } from './VaultPackLoader';
 
-const SPICY_CHOICE_TEMPLATES = [
-  { id: 'ch_1', title: '🔞 오늘 밤 주도권 스타일 블라인드 선택', description: '둘 다 고르기 전까지 비밀! 일치하면 +10% & +25P, 다르면 즉석 수치 미션!', requireType: 'choice', optionA: '거칠고 직설적인 명령 · 복종 코스', optionB: '천천히 묶고 애태우는 감각 집중 코스' },
-  { id: 'ch_2', title: '🔞 선호하는 수치 플레이 블라인드 투표', description: '오늘 밤 딱 하나를 선택한다면?', requireType: 'choice', optionA: '거울 앞 정면 노출 · 시선 고정', optionB: '안대 착용 · 무방비 완전 맡기기' },
-  { id: 'ch_3', title: '🔞 지금 당장 받고 싶은 10초 인증', description: '블라인드로 골라 동시 공개!', requireType: 'choice', optionA: '팬티 살짝 내린 10초 클로즈업', optionB: '노브라 상반신 거울 실루엣' },
-  { id: 'ch_4', title: '🔞 오늘 밤 첫 시작 포인트', description: '어디부터 시작할지 동시에 고르자', requireType: 'choice', optionA: '바닥 무릎 꿇고 적나라한 음성 고백', optionB: '침대 끝 엉덩이 들고 올포즈 대기' },
-  { id: 'ch_5', title: '🔞 바디 마킹 vs 노팬티 대기', description: '더 짜릿하고 부끄러운 쪽은?', requireType: 'choice', optionA: '허벅지 안쪽 소유 문구 직접 낙인', optionB: '지금부터 2시간 노팬티 강제 유지' },
-  { id: 'ch_6', title: '🔞 오늘 밤 주도자 결정전', description: '오늘 밤 누가 명령을 내릴까?', requireType: 'choice', optionA: '원래대로 강하게 리드받기', optionB: '오늘은 100% 역전해서 주인님 되기' }
-];
+const SPICY_CHOICE_TEMPLATES = [];
+const SPICY_DC_QUICK_CHIPS = [];
+const SPICY_DC_OWNER_POOL = [];
+const SPICY_DC_PARTNER_POOL = [];
 
-const SPICY_DC_QUICK_CHIPS = [
-  '지금 당장 브라 풀고 10초 휘발 사진 보내',
-  '팬티 벗어서 손에 쥔 인증샷 바로 찍어',
-  '거울 앞에서 가리지 말고 30초 서 있어봐',
-  '지금 제일 만져지고 싶은 곳 돌려 말하지 말고 말해',
-  '침대 끝에 엉덩이 들고 올포즈로 1분 대기해',
-  '지금 숨소리 10초 음성으로 바로 녹음해 보내',
-  '허벅지 안쪽에 내 이름 적고 근접샷 보내',
-  '오늘 밤 집에서 속옷 입지 말고 기다려'
-];
+const mergeUniqueStrings = (baseArr = [], extraArr = []) => {
+  const seen = new Set();
+  const out = [];
+  [...(Array.isArray(baseArr) ? baseArr : []), ...(Array.isArray(extraArr) ? extraArr : [])].forEach((s) => {
+    const t = String(s || '').trim();
+    if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+  });
+  return out;
+};
 
-const SPICY_DC_OWNER_POOL = [
-  '🔞 지금 즉시 브라 풀고 상의 걷어 올린 10초 휘발 인증샷 전송!',
-  '🔞 팬티 벗어 손에 쥐고 현관문 앞에서 30초 대기 후 인증!',
-  '🔞 침대 끝에서 하의 탈의 후 엉덩이 높게 든 올포즈 90초 대기!',
-  '🔞 립스틱으로 허벅지 안쪽에 소유 문구 직접 적고 근접 인증샷!',
-  '🔞 바닥에 무릎 꿇고 "주인님, 오늘 밤 제일 원하는 건..." 15초 음성 녹음!',
-  '🔞 침대 헤드보드 기대어 M자 자세로 다리 벌리고 60초 정지!',
-  '🔞 60초 셀프 터치 후 절정 직전에 손 떼고 거친 숨소리 음성 전송!'
-];
-
-const SPICY_DC_PARTNER_POOL = [
-  '👑 역전! 지금 즉시 상의 완전 탈의하고 정면 근접 인증샷 보내!',
-  '👑 역전! 바닥에 무릎 꿇고 "주인님, 오늘 밤 시키는 대로 다 할게요" 음성 녹음!',
-  '👑 역전! 오늘 밤 내 몸 어디부터 어떻게 해주고 싶은지 30초 적나라하게 고백해!',
-  '👑 역전! 침대에 누워 양손 머리 위로 고정하고 2분간 무저항 대기 인증!',
-  '👑 역전! 지금 내가 묻는 가장 야한 질문 3가지에 변명 없이 100% 솔직 답변!'
-];
+const mergeUniqueCards = (baseArr = [], extraArr = []) => {
+  const seen = new Set();
+  const out = [];
+  [...(Array.isArray(baseArr) ? baseArr : []), ...(Array.isArray(extraArr) ? extraArr : [])].forEach((c) => {
+    if (!c) return;
+    const k = c.id || c.title;
+    if (k && !seen.has(k)) { seen.add(k); out.push(c); }
+  });
+  return out;
+};
 
 const decodePayload = (content) => {
   const decrypted = decryptText(content);
@@ -1058,6 +1047,24 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         setCardTemplates((prev) => (prev.length > SPICY_CHOICE_TEMPLATES.length ? prev : [...SPICY_CHOICE_TEMPLATES, ...presets.cardTemplates]));
       }
     });
+    if (isOwner) {
+      fetchVaultMasterPack().then((pk) => {
+        if (!alive || !pk?.directChannel) return;
+        const dcPack = pk.directChannel;
+        if (Array.isArray(dcPack.quickChips) && dcPack.quickChips.length) {
+          setQuickChips((prev) => mergeUniqueStrings(prev, dcPack.quickChips));
+        }
+        if (Array.isArray(dcPack.ownerPool) && dcPack.ownerPool.length) {
+          setOwnerPool((prev) => mergeUniqueStrings(prev, dcPack.ownerPool));
+        }
+        if (Array.isArray(dcPack.partnerPool) && dcPack.partnerPool.length) {
+          setPartnerPool((prev) => mergeUniqueStrings(prev, dcPack.partnerPool));
+        }
+        if (Array.isArray(dcPack.choiceTemplates) && dcPack.choiceTemplates.length) {
+          setCardTemplates((prev) => mergeUniqueCards(prev, dcPack.choiceTemplates));
+        }
+      });
+    }
     fetchDirectStudioConfig(null).then((cloudCfg) => {
       if (!alive || !cloudCfg) return;
       if (cloudCfg.config) setTriggerConfig(cloudCfg.config);
@@ -1066,8 +1073,18 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
       if (Array.isArray(cloudCfg.wordDict)) setWordDict(cloudCfg.wordDict);
       if (Array.isArray(cloudCfg.cardTemplates) && cloudCfg.cardTemplates.length) setCardTemplates(cloudCfg.cardTemplates);
     });
-    return () => { alive = false; };
-  }, [vault.authorized, sk.chatPresets]);
+    const unsubPack = isOwner
+      ? subscribeVaultPackUpdates((pk) => {
+          if (!alive || !pk?.directChannel) return;
+          const dcPack = pk.directChannel;
+          if (Array.isArray(dcPack.quickChips)) setQuickChips((prev) => mergeUniqueStrings(prev, dcPack.quickChips));
+          if (Array.isArray(dcPack.ownerPool)) setOwnerPool((prev) => mergeUniqueStrings(prev, dcPack.ownerPool));
+          if (Array.isArray(dcPack.partnerPool)) setPartnerPool((prev) => mergeUniqueStrings(prev, dcPack.partnerPool));
+          if (Array.isArray(dcPack.choiceTemplates)) setCardTemplates((prev) => mergeUniqueCards(prev, dcPack.choiceTemplates));
+        })
+      : () => {};
+    return () => { alive = false; unsubPack(); };
+  }, [vault.authorized, isOwner, sk.chatPresets]);
 
   // 🛡️ 탭 이탈·화면 잠금 시 자동 성경 묵상표 위장 + 포커스 이탈 블러 가림막 + 원격 Kill-Switch
   useEffect(() => {
@@ -2383,8 +2400,8 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
         </div>
       )}
 
-      {/* 퀵 메시지 바 */}
-      {showQuickChips && (
+      {/* 퀵 메시지 바 (Owner 전용) */}
+      {isOwner && showQuickChips && quickChips.length > 0 && (
         <div className="relative z-20 px-3 py-2 bg-rose-950/85 border-t border-rose-500/40 flex gap-1.5 overflow-x-auto hide-scrollbar">
           {quickChips.map((chip, idx) => (
             <button
@@ -2434,15 +2451,17 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowQuickChips((prev) => !prev)}
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
-                showQuickChips ? 'bg-rose-600 text-white border-rose-400' : 'bg-white/5 border-white/10 text-rose-300'
-              }`}
-            >
-              퀵문구
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={() => setShowQuickChips((prev) => !prev)}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
+                  showQuickChips ? 'bg-rose-600 text-white border-rose-400' : 'bg-white/5 border-white/10 text-rose-300'
+                }`}
+              >
+                퀵문구
+              </button>
+            )}
 
             <button
               type="button"
@@ -2503,14 +2522,16 @@ export default function DirectChannel({ currentUser, setActiveScreen }) {
               ⚡
             </button>
 
-            <button
-              type="button"
-              onClick={handlePickRandomPrompt}
-              className="px-1.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-rose-400 text-[11px] cursor-pointer"
-              title="랜덤 항목 보내기"
-            >
-              🎲
-            </button>
+            {isOwner && (
+              <button
+                type="button"
+                onClick={handlePickRandomPrompt}
+                className="px-1.5 py-0.5 rounded-full bg-white/5 border border-white/10 text-rose-400 text-[11px] cursor-pointer"
+                title="랜덤 항목 보내기"
+              >
+                🎲
+              </button>
+            )}
 
             <button
               type="button"
