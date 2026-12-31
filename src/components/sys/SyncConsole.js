@@ -12,6 +12,24 @@ const PartnerSecretConsole = lazy(() => import('./PartnerSecretConsole'));
 const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
 const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
 const CLOUD_PARTNER_GATE_KEY = 'gtc_partner_console_gate_v1';
+const CLOUD_TIMED_INVITE_KEY = 'gtc_partner_timed_invite_v1';
+const LOCAL_TIMED_INVITE_HISTORY_KEY = 'gtc_timed_invite_history_v1';
+
+function toLocalDateTimeValue(ts) {
+  const d = new Date(Number(ts) || Date.now());
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatInviteRemain(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) return `${h}시간 ${String(m).padStart(2, '0')}분`;
+  if (m > 0) return `${m}분 ${String(s).padStart(2, '0')}초`;
+  return `${s}초`;
+}
 const LOCAL_PARTNER_GATE_KEY = 'gtc_partner_console_gate_local_v1';
 import { invalidateVaultPackCache } from './VaultPackLoader';
 import SecretCommandDeck from './SecretCommandDeck';
@@ -259,6 +277,26 @@ export default function SyncConsole({
 
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const [showPartnerConsole, setShowPartnerConsole] = useState(false);
+  // ★ v6 한시적 휘발성 시크릿제어센터 편지 초대 이벤트 (날짜·시간 예약/재발송 · 상단 핑크 라인 팝업 · 무비번 입장 · 승낙/거절 · 미접속 시 자연 휘발)
+  const [timedInvite, setTimedInvite] = useState(null);
+  const [timedInviteNow, setTimedInviteNow] = useState(() => Date.now());
+  const [partnerInviteBypass, setPartnerInviteBypass] = useState(false);
+  const [ownerPreviewInvite, setOwnerPreviewInvite] = useState(null);
+  const [inviteBannerInput, setInviteBannerInput] = useState('');
+  const [inviteTitleInput, setInviteTitleInput] = useState('');
+  const [inviteBodyInput, setInviteBodyInput] = useState('');
+  const [inviteStartInput, setInviteStartInput] = useState(() => toLocalDateTimeValue(Date.now()));
+  const [inviteEndInput, setInviteEndInput] = useState(() => toLocalDateTimeValue(Date.now() + 60 * 60 * 1000));
+  const [inviteSaving, setInviteSaving] = useState(false);
+  const [inviteStatusMsg, setInviteStatusMsg] = useState('');
+  const [inviteHistory, setInviteHistory] = useState(() => {
+    try {
+      const saved = getEncLocal(LOCAL_TIMED_INVITE_HISTORY_KEY, [], true);
+      return Array.isArray(saved) ? saved : [];
+    } catch (_) {
+      return [];
+    }
+  });
   const [ownerReceivedPartnerEvent, setOwnerReceivedPartnerEvent] = useState(false);
   // 🔐 [임의 회수 페널티 5번] 모하나 전용 제어센터 로그인 방법 + PIN 공개 팝업 상태 (OWNER에게는 절대 미노출!)
   const CLOUD_CONSOLE_REVEAL_KEY = 'gtc_partner_console_reveal_v1';
@@ -656,11 +694,245 @@ export default function SyncConsole({
     } catch (_) {}
   };
 
+  // ★ v6 한시적 시크릿 편지 초대장 실시간 동기화 (Supabase + Broadcast + 5초 폴링)
+  const applyTimedInvitePayload = useCallback((parsed) => {
+    if (!parsed || typeof parsed !== 'object' || !parsed.id) {
+      setTimedInvite(null);
+      return;
+    }
+    setTimedInvite(parsed);
+  }, []);
+
   useEffect(() => {
-    if (isPartner && partnerGateMode === 'locked' && showPartnerConsole) {
+    if (!supabase || (!isOwner && !isPartner)) return undefined;
+    let alive = true;
+    const loadInvite = async () => {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_TIMED_INVITE_KEY)
+          .maybeSingle();
+        if (!alive) return;
+        if (!data?.payload) {
+          setTimedInvite(null);
+          return;
+        }
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        applyTimedInvitePayload(parsed);
+      } catch (_) {}
+    };
+    loadInvite();
+    const onInvVis = () => {
+      if (document.visibilityState === 'visible') loadInvite();
+    };
+    document.addEventListener('visibilitychange', onInvVis);
+    const invPoll = setInterval(() => {
+      if (!document.hidden) loadInvite();
+    }, 5000);
+    const ich = supabase
+      .channel(`gtc_timed_invite_rt_v6_${isOwner ? 'own' : 'prt'}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_TIMED_INVITE_KEY}` }, () => {
+        loadInvite();
+      })
+      .on('broadcast', { event: 'vault_timed_invite_sync' }, ({ payload }) => {
+        try {
+          if (!payload) return;
+          const parsed = JSON.parse(decryptSecret(typeof payload === 'string' ? payload : payload.d || ''));
+          applyTimedInvitePayload(parsed);
+        } catch (_) {}
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      clearInterval(invPoll);
+      document.removeEventListener('visibilitychange', onInvVis);
+      supabase.removeChannel(ich);
+    };
+  }, [isOwner, isPartner, applyTimedInvitePayload]);
+
+  // 1초 타이머 (예약/개방 카운트다운 및 시간 만료 시 자동 휘발!)
+  useEffect(() => {
+    if (!timedInvite?.id || timedInvite.status === 'cancelled' || timedInvite.status === 'declined') return undefined;
+    const tick = setInterval(() => {
+      setTimedInviteNow(Date.now());
+    }, 1000);
+    return () => clearInterval(tick);
+  }, [timedInvite?.id, timedInvite?.status]);
+
+  const timedInvitePhase = useMemo(() => {
+    if (!timedInvite?.id) return 'none';
+    if (timedInvite.status === 'cancelled') return 'cancelled';
+    if (timedInvite.status === 'declined') return 'declined';
+    const startMs = Number(timedInvite.startAt) || 0;
+    const endMs = Number(timedInvite.endAt) || 0;
+    if (endMs <= startMs || timedInviteNow >= endMs) return 'expired';
+    if (timedInviteNow < startMs) return 'scheduled';
+    return timedInvite.status === 'accepted' ? 'accepted_live' : 'live';
+  }, [timedInvite, timedInviteNow]);
+
+  const isTimedInviteWindowActive = timedInvitePhase === 'live' || timedInvitePhase === 'accepted_live';
+  const timedInviteRemainMs = isTimedInviteWindowActive ? Math.max(0, (Number(timedInvite?.endAt) || 0) - timedInviteNow) : 0;
+  const timedInviteUntilStartMs = timedInvitePhase === 'scheduled' ? Math.max(0, (Number(timedInvite?.startAt) || 0) - timedInviteNow) : 0;
+
+  // 시간 만료 시 모하나 화면에서 자동 휘발 & 제어센터 자동 닫힘 (로고 5회 잠금 상태 존중)
+  useEffect(() => {
+    if (isPartner && partnerInviteBypass && !isTimedInviteWindowActive) {
+      setPartnerInviteBypass(false);
+      if (partnerGateMode === 'locked' && showPartnerConsole) {
+        setShowPartnerConsole(false);
+      }
+    }
+  }, [isPartner, partnerInviteBypass, isTimedInviteWindowActive, partnerGateMode, showPartnerConsole]);
+
+  // 기존 로고 5회 완전 잠금 가드: 단, 유효한 한시적 초대 패스 입장 중에는 차단하지 않음!
+  useEffect(() => {
+    if (isPartner && partnerGateMode === 'locked' && showPartnerConsole && !(partnerInviteBypass && isTimedInviteWindowActive)) {
       setShowPartnerConsole(false);
     }
-  }, [isPartner, partnerGateMode, showPartnerConsole]);
+  }, [isPartner, partnerGateMode, showPartnerConsole, partnerInviteBypass, isTimedInviteWindowActive]);
+
+  const persistTimedInviteToCloud = useCallback(async (nextObj) => {
+    setTimedInvite(nextObj);
+    setTimedInviteNow(Date.now());
+    if (!supabase) return;
+    const encPayload = nextObj ? encryptSecret(JSON.stringify(nextObj)) : '';
+    try {
+      await supabase.from('private_sync_store').upsert([{
+        key: CLOUD_TIMED_INVITE_KEY,
+        payload: encPayload
+      }], { onConflict: 'key' }).then(() => {}, () => {});
+      if (liveBusChannelRef?.current && encPayload) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_timed_invite_sync',
+          payload: encPayload
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, [liveBusChannelRef]);
+
+  const handleDispatchTimedInvite = async () => {
+    if (!isOwner) return;
+    const sMs = new Date(inviteStartInput).getTime();
+    const eMs = new Date(inviteEndInput).getTime();
+    if (!Number.isFinite(sMs) || !Number.isFinite(eMs) || eMs <= sMs) {
+      alert('종료 날짜/시간은 시작 날짜/시간보다 뒤여야 합니다.');
+      return;
+    }
+    if (eMs <= Date.now()) {
+      alert('종료 시간이 이미 지났습니다. 현재 이후의 종료 시간을 설정해 주세요.');
+      return;
+    }
+    const cleanBody = inviteBodyInput.trim();
+    if (!cleanBody) {
+      alert('편지 본문 내용을 입력해 주세요.');
+      return;
+    }
+    const now = Date.now();
+    const cleanBanner = inviteBannerInput.trim() || `${MY_NAME}이 보낸 편지`;
+    const cleanTitle = inviteTitleInput.trim() || `${TARGET_NAME}에게 보내는 비밀 초대장`;
+    const nextObj = {
+      id: `inv_${now}`,
+      bannerText: cleanBanner,
+      title: cleanTitle,
+      body: cleanBody,
+      senderName: MY_NAME,
+      targetUser: TARGET_NAME,
+      startAt: sMs,
+      endAt: eMs,
+      status: 'scheduled',
+      acceptedAt: 0,
+      declinedAt: 0,
+      createdAt: now,
+      updatedAt: now
+    };
+    setInviteSaving(true);
+    try {
+      await persistTimedInviteToCloud(nextObj);
+      const nextHist = [
+        { id: nextObj.id, bannerText: cleanBanner, title: cleanTitle, body: cleanBody, savedAt: now },
+        ...inviteHistory.filter((x) => x.title !== cleanTitle || x.body !== cleanBody)
+      ].slice(0, 8);
+      setInviteHistory(nextHist);
+      setEncLocal(LOCAL_TIMED_INVITE_HISTORY_KEY, nextHist, true);
+      const isImmediate = sMs <= now + 15000;
+      setInviteStatusMsg(
+        isImmediate
+          ? `🌸 즉시 발송 완료! 지금부터 ${formatInviteRemain(eMs - now)} 동안 ${TARGET_NAME} 앱 상단에 분홍색 라인 팝업이 표시되며, 미접속 시 자동 휘발됩니다.`
+          : `⏳ 예약 발송 완료! 설정한 시작 시각에 ${TARGET_NAME} 앱 상단에 자동 표시되고 종료 시각이 지나면 휘발됩니다.`
+      );
+    } finally {
+      setInviteSaving(false);
+    }
+  };
+
+  const handleCancelTimedInvite = async () => {
+    if (!isOwner || !timedInvite) return;
+    if (!window.confirm('현재 예약/개방 중인 한시적 초대 이벤트를 즉시 회수(취소)할까요?')) return;
+    const now = Date.now();
+    await persistTimedInviteToCloud({
+      ...timedInvite,
+      status: 'cancelled',
+      updatedAt: now
+    });
+    setInviteStatusMsg('⏹ 한시적 초대 이벤트를 즉시 회수했습니다.');
+  };
+
+  const handlePartnerAcceptTimedInvite = useCallback(async () => {
+    if (ownerPreviewInvite) {
+      setOwnerPreviewInvite((prev) => (prev ? { ...prev, status: 'accepted', acceptedAt: Date.now() } : null));
+      return;
+    }
+    if (!timedInvite?.id) return;
+    const now = Date.now();
+    const updated = {
+      ...timedInvite,
+      status: 'accepted',
+      acceptedAt: now,
+      updatedAt: now
+    };
+    await persistTimedInviteToCloud(updated);
+    try {
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_deck_ack',
+          payload: encBroadcast({ sender: TARGET_NAME, status: 'invite_accepted', label: `🌸 ${TARGET_NAME}님이 비밀 편지를 승낙하고 시크릿제어센터에 입장했습니다!`, ts: now })
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, [ownerPreviewInvite, timedInvite, persistTimedInviteToCloud, liveBusChannelRef, TARGET_NAME]);
+
+  const handlePartnerDeclineTimedInvite = useCallback(async () => {
+    if (ownerPreviewInvite) {
+      setOwnerPreviewInvite(null);
+      setShowPartnerConsole(false);
+      setShowAdminModal(true);
+      return;
+    }
+    const now = Date.now();
+    setPartnerInviteBypass(false);
+    setShowPartnerConsole(false);
+    if (timedInvite?.id) {
+      const updated = {
+        ...timedInvite,
+        status: 'declined',
+        declinedAt: now,
+        updatedAt: now
+      };
+      await persistTimedInviteToCloud(updated);
+      try {
+        if (liveBusChannelRef?.current) {
+          liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_deck_ack',
+            payload: encBroadcast({ sender: TARGET_NAME, status: 'invite_declined', label: `🚪 ${TARGET_NAME}님이 비밀 편지 초대를 거절하고 나갔습니다.`, ts: now })
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+  }, [ownerPreviewInvite, timedInvite, persistTimedInviteToCloud, liveBusChannelRef, TARGET_NAME]);
 
   const isPartnerLogoGateOpen = useMemo(() => {
     if (partnerGateMode === 'locked') return false;
@@ -4357,6 +4629,35 @@ export default function SyncConsole({
         </div>
       )}
 
+      {/* 🌸 [v6 한시적 시크릿 편지 초대장] 모하나 앱 상단 분홍색 라인 팝업 (클릭 시 무비번 입장 -> 전체화면 편지 -> 승낙/거절 · 만료 시 자동 휘발!) */}
+      {isPartner && isTimedInviteWindowActive && !showPartnerConsole && (
+        <div className="fixed top-2 sm:top-3 inset-x-3 z-[99998] flex justify-center pointer-events-none animate-fade-in">
+          <button
+            type="button"
+            onClick={() => {
+              setPartnerInviteBypass(true);
+              setShowPartnerConsole(true);
+            }}
+            className="pointer-events-auto w-full max-w-[460px] px-4 py-2.5 rounded-full bg-gradient-to-r from-[#FF85B3] via-[#EC4899] to-[#D6336C] hover:brightness-105 text-white border border-white/45 shadow-[0_8px_28px_rgba(236,72,153,0.45)] flex items-center justify-between gap-2.5 cursor-pointer active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-white animate-ping shrink-0" />
+              <span className="text-[13px] font-black tracking-tight truncate">
+                💌 {timedInvite?.bannerText || `${MY_NAME}이 보낸 편지`}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-black/20 font-mono text-[10px] font-bold">
+                {formatInviteRemain(timedInviteRemainMs)}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-white text-[#C2255C] text-[10.5px] font-black shadow-2xs">
+                {timedInvitePhase === 'accepted_live' ? '다시 입장 →' : '열기 →'}
+              </span>
+            </div>
+          </button>
+        </div>
+      )}
+
       {showLoveTemp && (
         <div
           onClick={() => sendSyncSignal(`🌡️ 상태 지수가 ${dynamicTemp}℃로 업데이트되었습니다!`)}
@@ -4850,6 +5151,7 @@ export default function SyncConsole({
                 { id: 'deck', label: '🎛️ 라이브 관제 데크' },
                 { id: 'orchestration', label: '🔥 테마 & 효과 설정' },
                 { id: 'mailbox', label: '💌 1:1 메시지 보관함' },
+                { id: 'timedInvite', label: `🌸 한시적 초대${isTimedInviteWindowActive ? ' ●' : timedInvitePhase === 'scheduled' ? ' ⏳' : ''}` },
                 { id: 'event', label: '💍 5단계 카드 이벤트' },
                 { id: 'monitoring', label: '📡 실시간 접속 현황' },
                 { id: 'presetStudio', label: '🔥 프리셋 스튜디오' },
@@ -5637,6 +5939,237 @@ export default function SyncConsole({
               )}
 
               {/* [TAB 3] 5단계 카드 이벤트 */}
+              {/* [TAB] 🌸 한시적 휘발성 시크릿제어센터 편지 초대 이벤트 */}
+              {adminTab === 'timedInvite' && (
+                <div className="space-y-4 w-full max-w-3xl mx-auto animate-fade-in-up">
+                  <div className="p-4 sm:p-6 rounded-[26px] bg-gradient-to-br from-pink-950/55 via-slate-900/85 to-rose-950/45 border border-pink-400/35 space-y-4 shadow-[0_0_40px_rgba(236,72,153,0.16)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10.5px] font-mono font-black tracking-widest text-pink-300 uppercase">
+                          VOLATILE TIMED SECRET INVITATION
+                        </div>
+                        <h3 className="text-[16px] sm:text-[18px] font-black text-white mt-0.5">
+                          🌸 한시적 시크릿 편지 초대장 (무비번 입장 · 미접속 시 자동 휘발)
+                        </h3>
+                      </div>
+                      <span className={`px-3 py-1 rounded-full text-[11px] font-black border ${
+                        timedInvitePhase === 'live'
+                          ? 'bg-pink-500/25 border-pink-300 text-pink-200 animate-pulse'
+                          : timedInvitePhase === 'accepted_live'
+                          ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                          : timedInvitePhase === 'scheduled'
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                          : timedInvitePhase === 'declined'
+                          ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                          : 'bg-white/10 border-white/15 text-slate-300'
+                      }`}>
+                        {timedInvitePhase === 'live' && `🌸 개방 중 · 남은 ${formatInviteRemain(timedInviteRemainMs)}`}
+                        {timedInvitePhase === 'accepted_live' && `✅ ${TARGET_NAME} 승낙 입장함 · 남은 ${formatInviteRemain(timedInviteRemainMs)}`}
+                        {timedInvitePhase === 'scheduled' && `⏳ 예약 대기 · 시작까지 ${formatInviteRemain(timedInviteUntilStartMs)}`}
+                        {timedInvitePhase === 'declined' && `🚪 ${TARGET_NAME} 거절함`}
+                        {timedInvitePhase === 'expired' && '💨 시간 만료 휘발됨'}
+                        {timedInvitePhase === 'cancelled' && '⏹ 회수(취소)됨'}
+                        {timedInvitePhase === 'none' && '⚪ 발송 대기'}
+                      </span>
+                    </div>
+
+                    <p className="text-[12px] text-slate-300 leading-relaxed break-keep">
+                      지정한 날짜·시간 동안만 {TARGET_NAME} 앱 최상단에 <b>분홍색 라인 팝업(“{inviteBannerInput || `${MY_NAME}이 보낸 편지`}”)</b>이 표시됩니다.<br />
+                      • 클릭 시 <b>비밀번호 없이 즉시 입장</b> → 첫 화면 전체에 아래 편지 + <b>[승낙 / 거절]</b> 버튼 표시<br />
+                      • <b>승낙</b>: 시크릿제어센터 오픈 · <b>거절</b>: 즉시 퇴장 · <b>시간 내 미접속</b>: 흔적 없이 자연 휘발
+                    </p>
+
+                    {/* 현재 발송/예약 상태 상세 카드 */}
+                    {timedInvite?.id && (
+                      <div className="p-3.5 rounded-2xl bg-black/45 border border-white/10 text-[11.5px] space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-black text-pink-200">현재 등록된 초대장: “{timedInvite.title}”</span>
+                          <span className="font-mono text-[10.5px] text-slate-400">
+                            {toLocalDateTimeValue(timedInvite.startAt).replace('T', ' ')} ~ {toLocalDateTimeValue(timedInvite.endAt).replace('T', ' ')}
+                          </span>
+                        </div>
+                        {timedInvite.acceptedAt > 0 && (
+                          <div className="text-emerald-300 font-bold text-[11px]">
+                            ✅ {TARGET_NAME} 승낙 시각: {new Date(timedInvite.acceptedAt).toLocaleString('ko-KR')}
+                          </div>
+                        )}
+                        {timedInvite.declinedAt > 0 && (
+                          <div className="text-rose-300 font-bold text-[11px]">
+                            🚪 {TARGET_NAME} 거절 시각: {new Date(timedInvite.declinedAt).toLocaleString('ko-KR')}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* 날짜 · 시간 예약 설정 */}
+                    <div className="p-3.5 rounded-2xl bg-black/35 border border-white/10 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12px] font-black text-pink-300">① 개방 날짜 · 유지 시간 설정 (언제든 새 시간으로 재발송)</span>
+                        <div className="flex flex-wrap gap-1">
+                          {[
+                            { l: '지금+30분', min: 30 },
+                            { l: '지금+1시간', min: 60 },
+                            { l: '지금+3시간', min: 180 },
+                            { l: '지금+6시간', min: 360 }
+                          ].map((q) => (
+                            <button
+                              key={q.l}
+                              type="button"
+                              onClick={() => {
+                                const now = Date.now();
+                                setInviteStartInput(toLocalDateTimeValue(now));
+                                setInviteEndInput(toLocalDateTimeValue(now + q.min * 60 * 1000));
+                              }}
+                              className="px-2 py-1 rounded-lg bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/35 text-pink-200 text-[10.5px] font-black cursor-pointer"
+                            >
+                              {q.l}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const now = new Date();
+                              const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 0, 0);
+                              setInviteStartInput(toLocalDateTimeValue(now.getTime()));
+                              setInviteEndInput(toLocalDateTimeValue(Math.max(now.getTime() + 30 * 60 * 1000, end.getTime())));
+                            }}
+                            className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-slate-200 text-[10.5px] font-bold cursor-pointer"
+                          >
+                            오늘 자정까지
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11.5px]">
+                        <label className="space-y-1">
+                          <span className="text-[10.5px] font-bold text-slate-300">개방 시작 날짜 · 시간</span>
+                          <input
+                            type="datetime-local"
+                            value={inviteStartInput}
+                            onChange={(e) => setInviteStartInput(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl bg-black/55 border border-white/15 text-white font-mono text-[12px] outline-none focus:border-pink-400"
+                          />
+                        </label>
+                        <label className="space-y-1">
+                          <span className="text-[10.5px] font-bold text-slate-300">자동 휘발(종료) 날짜 · 시간</span>
+                          <input
+                            type="datetime-local"
+                            value={inviteEndInput}
+                            onChange={(e) => setInviteEndInput(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl bg-black/55 border border-white/15 text-white font-mono text-[12px] outline-none focus:border-pink-400"
+                          />
+                        </label>
+                      </div>
+                    </div>
+
+                    {/* 편지 작성 영역 */}
+                    <div className="p-3.5 rounded-2xl bg-black/35 border border-white/10 space-y-2.5">
+                      <span className="text-[12px] font-black text-pink-300 block">② 상단 분홍색 라인 배너 &amp; 전체화면 편지 작성</span>
+                      <input
+                        type="text"
+                        value={inviteBannerInput}
+                        onChange={(e) => setInviteBannerInput(e.target.value)}
+                        placeholder={`상단 분홍색 라인 문구 (기본: ${MY_NAME}이 보낸 편지)`}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/55 border border-white/15 text-white text-[12.5px] font-bold outline-none focus:border-pink-400 select-text"
+                      />
+                      <input
+                        type="text"
+                        value={inviteTitleInput}
+                        onChange={(e) => setInviteTitleInput(e.target.value)}
+                        placeholder={`편지 제목 (예: ${TARGET_NAME}에게, 오늘 잠깐만 내 공간으로 들어와 줄래?)`}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-black/55 border border-white/15 text-white text-[13px] font-black outline-none focus:border-pink-400 select-text"
+                      />
+                      <textarea
+                        rows={7}
+                        value={inviteBodyInput}
+                        onChange={(e) => setInviteBodyInput(e.target.value)}
+                        placeholder={`${TARGET_NAME}가 상단 분홍색 라인을 누르면 첫 화면 전체에 표시될 편지를 자유롭게 작성하세요...\n\n승낙 버튼을 누르면 시크릿제어센터가 열리고, 거절을 누르면 바로 밖으로 나가게 됩니다.`}
+                        className="w-full p-3.5 rounded-xl bg-black/55 border border-white/15 text-white text-[12.5px] leading-[1.8] outline-none resize-none focus:border-pink-400 select-text"
+                      />
+                    </div>
+
+                    {/* 실행 버튼 3종 */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={inviteSaving}
+                        onClick={handleDispatchTimedInvite}
+                        className="sm:col-span-2 py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF85B3] via-[#EC4899] to-[#D6336C] hover:brightness-110 text-white font-black text-[13px] shadow-[0_8px_24px_rgba(236,72,153,0.4)] cursor-pointer active:scale-[0.98] disabled:opacity-50"
+                      >
+                        {inviteSaving ? '암호화 발송 중...' : '🚀 설정한 날짜·시간으로 초대장 발송 (재발송)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const sMs = new Date(inviteStartInput).getTime() || Date.now();
+                          const eMs = Math.max(Date.now() + 3600000, new Date(inviteEndInput).getTime() || (Date.now() + 3600000));
+                          setOwnerPreviewInvite({
+                            id: `preview_${Date.now()}`,
+                            bannerText: inviteBannerInput.trim() || `${MY_NAME}이 보낸 편지`,
+                            title: inviteTitleInput.trim() || `${TARGET_NAME}에게 보내는 비밀 초대장`,
+                            body: inviteBodyInput.trim() || `여기에 ${MY_NAME}님이 작성한 편지 본문이 첫 화면 전체로 표시됩니다.\n\n승낙하면 시크릿제어센터로 바로 입장하고, 거절하면 밖으로 나갑니다.`,
+                            senderName: MY_NAME,
+                            startAt: sMs,
+                            endAt: eMs,
+                            status: 'scheduled',
+                            isPreview: true
+                          });
+                          setShowAdminModal(false);
+                          setShowPartnerConsole(true);
+                        }}
+                        className="py-3.5 px-3 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/15 text-white font-black text-[12px] cursor-pointer"
+                      >
+                        👁️ 편지 화면 미리보기
+                      </button>
+                    </div>
+
+                    {(isTimedInviteWindowActive || timedInvitePhase === 'scheduled') && (
+                      <button
+                        type="button"
+                        onClick={handleCancelTimedInvite}
+                        className="w-full py-2.5 rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-[11.5px] font-black cursor-pointer"
+                      >
+                        ⏹ 현재 예약/개방 중인 초대장 즉시 회수 (즉시 닫기)
+                      </button>
+                    )}
+
+                    {inviteStatusMsg && (
+                      <div className="px-3.5 py-2.5 rounded-xl bg-pink-500/15 border border-pink-400/40 text-pink-100 text-[11.5px] font-bold break-keep">
+                        {inviteStatusMsg}
+                      </div>
+                    )}
+
+                    {/* 이전 발송 편지 빠른 불러오기 (재발송 편의) */}
+                    {inviteHistory.length > 0 && (
+                      <div className="pt-2 border-t border-white/10 space-y-2">
+                        <div className="text-[11px] font-black text-slate-300">📋 최근 발송 편지 (클릭해 불러온 뒤 날짜·시간만 바꿔 재발송)</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {inviteHistory.map((hi) => (
+                            <button
+                              key={hi.id}
+                              type="button"
+                              onClick={() => {
+                                setInviteBannerInput(hi.bannerText || '');
+                                setInviteTitleInput(hi.title || '');
+                                setInviteBodyInput(hi.body || '');
+                                const now = Date.now();
+                                setInviteStartInput(toLocalDateTimeValue(now));
+                                setInviteEndInput(toLocalDateTimeValue(now + 60 * 60 * 1000));
+                                setInviteStatusMsg(`📋 "${hi.title}" 편지를 불러왔습니다. 날짜·시간을 확인한 뒤 발송 버튼을 누르세요.`);
+                              }}
+                              className="p-2.5 rounded-xl bg-black/40 hover:bg-white/10 border border-white/10 text-left cursor-pointer transition-colors"
+                            >
+                              <div className="text-[11.5px] font-black text-pink-200 truncate">{hi.title}</div>
+                              <div className="text-[10px] text-slate-400 truncate mt-0.5">{hi.body}</div>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {adminTab === 'event' && (
                 <div className="space-y-4 w-full animate-fade-in-up">
                   <div className="p-4 sm:p-6 rounded-[24px] bg-gradient-to-br from-rose-950/40 to-slate-900/60 border border-rose-500/20 flex flex-col gap-4">
@@ -7040,10 +7573,23 @@ export default function SyncConsole({
         <Suspense fallback={null}>
           <PartnerSecretConsole
             open={showPartnerConsole}
-            isOwnerPreview={isOwner}
-            onClose={() => setShowPartnerConsole(false)}
+            isOwnerPreview={isOwner && !ownerPreviewInvite}
+            timedInvite={ownerPreviewInvite || (partnerInviteBypass && isTimedInviteWindowActive ? timedInvite : null)}
+            bypassPinByInvite={Boolean(ownerPreviewInvite || (partnerInviteBypass && isTimedInviteWindowActive))}
+            timedInviteRemainText={ownerPreviewInvite ? '미리보기 모드' : (isTimedInviteWindowActive ? formatInviteRemain(timedInviteRemainMs) : '')}
+            onAcceptTimedInvite={handlePartnerAcceptTimedInvite}
+            onDeclineTimedInvite={handlePartnerDeclineTimedInvite}
+            onClose={() => {
+              setShowPartnerConsole(false);
+              setPartnerInviteBypass(false);
+              if (ownerPreviewInvite) {
+                setOwnerPreviewInvite(null);
+                setShowAdminModal(true);
+              }
+            }}
             onBackToOwnerConsole={isOwner ? () => {
               setShowPartnerConsole(false);
+              setOwnerPreviewInvite(null);
               setShowAdminModal(true);
             } : undefined}
             onQuickHide={activateQuickHide}

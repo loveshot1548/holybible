@@ -197,6 +197,11 @@ function buildFallbackEventPresets(ownerName) {
 export default function PartnerSecretConsole({
   open = false,
   isOwnerPreview = false,
+  timedInvite = null,
+  bypassPinByInvite = false,
+  timedInviteRemainText = '',
+  onAcceptTimedInvite = null,
+  onDeclineTimedInvite = null,
   onBackToOwnerConsole = null,
   onClose,
   onQuickHide,
@@ -210,7 +215,8 @@ export default function PartnerSecretConsole({
   lk = {},
   sk = {}
 }) {
-  const [unlocked, setUnlocked] = useState(() => Boolean(isOwnerPreview));
+  const [unlocked, setUnlocked] = useState(() => Boolean(isOwnerPreview || (bypassPinByInvite && timedInvite?.status === 'accepted')));
+  const [inviteAccepted, setInviteAccepted] = useState(() => Boolean(timedInvite?.status === 'accepted'));
   const [ownerEditMode, setOwnerEditMode] = useState(false);
   const [ownerTestPinScreen, setOwnerTestPinScreen] = useState(false);
   const [loungeConfig, setLoungeConfig] = useState(() => buildDefaultLoungeConfig(myName, partnerName));
@@ -826,6 +832,7 @@ export default function PartnerSecretConsole({
   useEffect(() => {
     if (!open) {
       setUnlocked(Boolean(isOwnerPreview));
+      setInviteAccepted(false);
       setOwnerTestPinScreen(false);
       setPinInput('');
       setPinError('');
@@ -833,8 +840,16 @@ export default function PartnerSecretConsole({
       setPhotoRevealed(false);
     } else if (isOwnerPreview) {
       setUnlocked(true);
+    } else if (bypassPinByInvite && timedInvite) {
+      if (timedInvite.status === 'accepted') {
+        setInviteAccepted(true);
+        setUnlocked(true);
+      } else {
+        setInviteAccepted(false);
+        setUnlocked(false);
+      }
     }
-  }, [open, isOwnerPreview]);
+  }, [open, isOwnerPreview, bypassPinByInvite, timedInvite?.id, timedInvite?.status]);
 
   const handleVerifyPin = useCallback(async (e) => {
     if (e) e.preventDefault();
@@ -1321,6 +1336,91 @@ export default function PartnerSecretConsole({
   };
 
   if (!open) return null;
+
+  // =========================================================================
+  // STEP 0 (v6): 한시적 시크릿 편지 초대장 전체 화면 (무비번 입장 -> 승낙 시 제어센터 오픈 / 거절 시 밖으로!)
+  // =========================================================================
+  if (bypassPinByInvite && timedInvite && !inviteAccepted) {
+    return (
+      <div className="fixed inset-0 z-[100040] bg-gradient-to-br from-[#FFF4F8] via-[#FFE6F0] to-[#FBD2E4] text-[#3B1326] flex flex-col overflow-hidden select-none animate-fade-in">
+        {/* 은은한 봄꽃 파스텔 핑크 글로우 */}
+        <div className="pointer-events-none fixed inset-0 overflow-hidden">
+          <div className="absolute -top-24 -left-16 w-80 h-80 rounded-full bg-[#FF9EC5]/40 blur-3xl" />
+          <div className="absolute top-1/3 -right-24 w-96 h-96 rounded-full bg-[#FFD1E5]/55 blur-3xl" />
+          <div className="absolute -bottom-24 left-1/4 w-80 h-80 rounded-full bg-[#FFA8CC]/35 blur-3xl" />
+        </div>
+
+        {/* 상단 바: 보낸 사람 + 남은 개방 시간 */}
+        <div className="relative z-10 shrink-0 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
+          <span className="px-3 py-1 rounded-full bg-white/80 backdrop-blur-md border border-[#F5C2D7] text-[#C2255C] text-[11px] font-black shadow-2xs">
+            💌 {timedInvite.bannerText || `${myName}이 보낸 편지`}
+          </span>
+          {timedInviteRemainText && (
+            <span className="px-3 py-1 rounded-full bg-[#3B1326]/10 border border-[#F3B5CF] text-[#7A1C41] font-mono text-[10.5px] font-black">
+              ⏳ {timedInviteRemainText}
+            </span>
+          )}
+        </div>
+
+        {/* 중앙 전체화면 편지지 */}
+        <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center p-4 sm:p-8 overflow-y-auto">
+          <div className="w-full max-w-[540px] max-h-full rounded-[32px] bg-white/90 backdrop-blur-2xl border-2 border-[#F5C2D7] shadow-[0_24px_65px_rgba(214,51,108,0.22)] flex flex-col overflow-hidden">
+            {/* 상단 편지 헤더 */}
+            <div className="shrink-0 px-6 pt-7 pb-5 bg-gradient-to-br from-[#FF85B3]/18 via-[#FFF5F9] to-white border-b border-[#F7D6E4] text-center space-y-2">
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#D6336C] text-white flex items-center justify-center text-[26px] shadow-[0_8px_22px_rgba(236,72,153,0.38)]">
+                💌
+              </div>
+              <div className="text-[10.5px] font-mono font-black tracking-[0.22em] text-[#D6336C] uppercase">
+                FROM {myName} · SECRET INVITATION
+              </div>
+              <h2 className="text-[20px] sm:text-[23px] font-black text-[#3B1326] leading-snug tracking-tight break-keep">
+                {timedInvite.title || `${partnerName}에게 보내는 편지`}
+              </h2>
+            </div>
+
+            {/* 편지 본문 (긴 편지도 부드럽게 스크롤) */}
+            <div className="flex-1 min-h-[160px] overflow-y-auto px-6 sm:px-8 py-6">
+              <div className="text-[14.5px] sm:text-[15.5px] font-semibold text-[#4A1C32] leading-[1.95] whitespace-pre-wrap break-keep">
+                {timedInvite.body}
+              </div>
+              <div className="mt-6 pt-4 border-t border-dashed border-[#F3C6D9] text-right text-[12px] font-black text-[#B8295A]">
+                — {myName} 보냄
+              </div>
+            </div>
+
+            {/* 하단 승낙 / 거절 2버튼 */}
+            <div className="shrink-0 px-6 pb-6 pt-4 bg-[#FFF7FA]/90 border-t border-[#F7D6E4] space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await onDeclineTimedInvite?.();
+                  }}
+                  className="py-3.5 px-4 rounded-2xl bg-white hover:bg-[#FFF0F6] border-2 border-[#EBC2D4] text-[#7A284B] font-black text-[14px] cursor-pointer active:scale-[0.98] transition-all"
+                >
+                  거절
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setInviteAccepted(true);
+                    setUnlocked(true);
+                    await onAcceptTimedInvite?.();
+                  }}
+                  className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF85B3] via-[#EC4899] to-[#D6336C] hover:brightness-105 text-white font-black text-[14.5px] shadow-[0_10px_26px_rgba(236,72,153,0.40)] cursor-pointer active:scale-[0.98] transition-all"
+                >
+                  🌸 승낙
+                </button>
+              </div>
+              <p className="text-center text-[10.5px] font-bold text-[#9C3D66]/85">
+                승낙하면 {partnerName} 전용 시크릿제어센터가 열리고, 거절하면 바로 밖으로 나갑니다.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // =========================================================================
   // STEP 1: 단방향 PBKDF2-SHA256 인증 게이트 (완벽 위장: 시스템 유지보수 패널)
