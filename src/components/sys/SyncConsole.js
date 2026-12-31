@@ -1,7 +1,7 @@
 // src/components/sys/SyncConsole.js
 // 서버 세션 검증 통과 기기에만 React.lazy로 동적 로드되는 전용 제어·동기화 엔진
 // (하드코딩 키 · 실명 · 전화번호 · 프리셋 평문 0건 — 모든 프리셋은 private_sync_store 암호문에서 런타임 복호화)
-import React, { useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
+import React, { useMemo,  useState, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import PresetManager from './PresetManager';
@@ -12,6 +12,7 @@ const PartnerSecretConsole = lazy(() => import('./PartnerSecretConsole'));
 const CLOUD_SM_SESSION_KEY = 'gtc_sm_session_v1';
 const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
 const CLOUD_PARTNER_GATE_KEY = 'gtc_partner_console_gate_v1';
+const LOCAL_PARTNER_GATE_KEY = 'gtc_partner_console_gate_local_v1';
 import { invalidateVaultPackCache } from './VaultPackLoader';
 import SecretCommandDeck from './SecretCommandDeck';
 import SecretPartnerLiveReceiver, { playDeckSoundFx } from './SecretPartnerLiveReceiver';
@@ -263,7 +264,15 @@ export default function SyncConsole({
   const CLOUD_CONSOLE_REVEAL_KEY = 'gtc_partner_console_reveal_v1';
   const [consoleRevealPopup, setConsoleRevealPopup] = useState(null);
   const [partnerRevealUnlocked, setPartnerRevealUnlocked] = useState(false);
-  const [partnerConsoleManualOpen, setPartnerConsoleManualOpen] = useState(false);
+  const [partnerGateState, setPartnerGateState] = useState(() => {
+    const cached = getEncLocal(LOCAL_PARTNER_GATE_KEY, null, true);
+    if (cached && typeof cached === 'object' && ['locked', 'auto', 'open'].includes(cached.mode)) {
+      return { mode: cached.mode, lockedAt: Number(cached.lockedAt) || 0, updatedAt: Number(cached.updatedAt) || 0 };
+    }
+    return { mode: 'locked', lockedAt: 0, updatedAt: 0 };
+  });
+  const partnerGateMode = partnerGateState.mode;
+  const partnerGateLockedAt = partnerGateState.lockedAt;
   const decodePartnerRevealCode = () => [110, 104, 99, 109].map((v) => String.fromCharCode(v ^ 90)).join('');
   const [pinInput, setPinInput] = useState('');
   const [pinErrorMsg, setPinErrorMsg] = useState('');
@@ -420,7 +429,9 @@ export default function SyncConsole({
             setPartnerRevealUnlocked(true);
           } else if (parsed?.confirmedAt && Number(parsed.confirmedAt) >= lastRevealTsRef.current) {
             setConsoleRevealPopup(null);
-            setPartnerRevealUnlocked(true);
+            if (Number(parsed.confirmedAt) > (Number(partnerGateLockedAt) || 0)) {
+              setPartnerRevealUnlocked(true);
+            }
           }
         }
         if (pLetterData?.payload) {
@@ -508,7 +519,9 @@ export default function SyncConsole({
     };
   }, [isOwner, ownerReceivedPartnerEvent]);
   const partnerLogoClicksRef = useRef(0);
+  const partnerLogoTapTimesRef = useRef([]);
   const partnerLogoTimerRef = useRef(null);
+  const partnerEventOpenDelayRef = useRef(null);
 
   useEffect(() => {
     const iv = setInterval(() => setNakjangNow(Date.now()), 1000);
@@ -541,46 +554,135 @@ export default function SyncConsole({
   const nakjangRemainMs = Math.max(0, (Number(nakjangState?.lockedUntil) || 0) - nakjangNow);
   const isNakjangLocked = nakjangRemainMs > 0 || isSmPenaltyActive;
 
-  // ★ 파트너 제어센터 로고 5연타 게이트 동기화 (기본 잠금: 리빌·SM세션·낙장불입·소유자 수동허용 전까지 무반응)
+  // ★ 파트너(모하나) 제어센터 로고 5회 클릭 잠금 게이트 동기화 (완전 잠금 / 발사 후 자동개방 / 상시 허용)
+  const applyPartnerGatePayload = useCallback((parsed) => {
+    if (!parsed || typeof parsed !== 'object') return;
+    const resolvedMode = ['locked', 'auto', 'open'].includes(parsed.mode)
+      ? parsed.mode
+      : parsed.open === true
+      ? 'open'
+      : 'locked';
+    const nextGate = {
+      mode: resolvedMode,
+      lockedAt: Number(parsed.lockedAt) || 0,
+      updatedAt: Number(parsed.updatedAt) || Date.now()
+    };
+    setPartnerGateState((prev) => {
+      if (prev.mode === nextGate.mode && prev.lockedAt === nextGate.lockedAt && prev.updatedAt === nextGate.updatedAt) {
+        return prev;
+      }
+      setEncLocal(LOCAL_PARTNER_GATE_KEY, nextGate, true);
+      return nextGate;
+    });
+    if (resolvedMode === 'locked') {
+      partnerLogoClicksRef.current = 0;
+      partnerLogoTapTimesRef.current = [];
+      setPartnerRevealUnlocked(false);
+      setShowPartnerConsole(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!supabase || (!isOwner && !isPartner)) return undefined;
     let alive = true;
     const loadGate = async () => {
       try {
-        const { data } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_PARTNER_GATE_KEY).maybeSingle();
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_PARTNER_GATE_KEY)
+          .maybeSingle();
         if (!alive || !data?.payload) return;
         const parsed = JSON.parse(decryptSecret(data.payload));
-        setPartnerConsoleManualOpen(Boolean(parsed?.open));
+        applyPartnerGatePayload(parsed);
       } catch (_) {}
     };
     loadGate();
+    const onGateVis = () => {
+      if (document.visibilityState === 'visible') loadGate();
+    };
+    document.addEventListener('visibilitychange', onGateVis);
+    const gatePoll = setInterval(() => {
+      if (!document.hidden) loadGate();
+    }, 5000);
     const gch = supabase
-      .channel('gtc_partner_gate_rt_v1')
+      .channel('gtc_partner_gate_rt_v2')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_GATE_KEY}` }, () => {
         loadGate();
       })
+      .on('broadcast', { event: 'vault_partner_gate_sync' }, ({ payload }) => {
+        try {
+          if (!payload) return;
+          const parsed = JSON.parse(decryptSecret(typeof payload === 'string' ? payload : payload.d || ''));
+          applyPartnerGatePayload(parsed);
+        } catch (_) {}
+      })
       .subscribe();
-    return () => { alive = false; supabase.removeChannel(gch); };
-  }, [isOwner, isPartner]);
+    return () => {
+      alive = false;
+      clearInterval(gatePoll);
+      document.removeEventListener('visibilitychange', onGateVis);
+      supabase.removeChannel(gch);
+    };
+  }, [isOwner, isPartner, applyPartnerGatePayload]);
 
-  const togglePartnerConsoleManualGate = async () => {
+  const setPartnerConsoleGateMode = async (nextMode) => {
     if (!supabase || !isOwner) return;
-    const nextVal = !partnerConsoleManualOpen;
-    setPartnerConsoleManualOpen(nextVal);
+    if (!['locked', 'auto', 'open'].includes(nextMode)) return;
+    const now = Date.now();
+    const nextLockedAt = nextMode === 'locked' ? now : (nextMode === 'auto' ? now : 0);
+    const nextGate = { mode: nextMode, open: nextMode === 'open', lockedAt: nextLockedAt, updatedAt: now };
+    setPartnerGateState(nextGate);
+    setEncLocal(LOCAL_PARTNER_GATE_KEY, nextGate, true);
     try {
+      const encPayload = encryptSecret(JSON.stringify(nextGate));
       await supabase.from('private_sync_store').upsert([{
         key: CLOUD_PARTNER_GATE_KEY,
-        payload: encryptSecret(JSON.stringify({ open: nextVal, updatedAt: Date.now() }))
+        payload: encPayload
       }], { onConflict: 'key' });
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_partner_gate_sync',
+          payload: encPayload
+        }).catch(() => {});
+      }
+      if (nextMode === 'locked') {
+        await supabase.from('private_sync_store').upsert([{
+          key: CLOUD_CONSOLE_REVEAL_KEY,
+          payload: encryptSecret(JSON.stringify({ active: false, lockedAt: now, targetUser: TARGET_NAME }))
+        }], { onConflict: 'key' }).catch(() => {});
+      }
     } catch (_) {}
   };
 
+  useEffect(() => {
+    if (isPartner && partnerGateMode === 'locked' && showPartnerConsole) {
+      setShowPartnerConsole(false);
+    }
+  }, [isPartner, partnerGateMode, showPartnerConsole]);
+
+  const isPartnerLogoGateOpen = useMemo(() => {
+    if (partnerGateMode === 'locked') return false;
+    if (partnerGateMode === 'open') return true;
+    const sinceTs = Number(partnerGateLockedAt) || 0;
+    const hasFreshReveal = Boolean(
+      consoleRevealPopup?.active ||
+      (partnerRevealUnlocked && (Number(lastRevealTsRef.current) || 0) > sinceTs)
+    );
+    const hasFreshSm = Boolean(smSession?.isActive && (Number(smSession?.startedAt) || Number(smSession?.updatedAt) || 0) > sinceTs);
+    const hasFreshNakjang = Boolean(isNakjangLocked && (Number(nakjangState?.updatedAt) || 0) > sinceTs);
+    return hasFreshReveal || hasFreshSm || hasFreshNakjang;
+  }, [partnerGateMode, partnerGateLockedAt, consoleRevealPopup?.active, partnerRevealUnlocked, smSession?.isActive, smSession?.startedAt, smSession?.updatedAt, isNakjangLocked, nakjangState?.updatedAt]);
+
   const isSmMission1Cleared = Boolean(
-    partnerConsoleManualOpen ||
-    partnerRevealUnlocked ||
-    consoleRevealPopup?.active ||
-    smSession?.isActive ||
-    isNakjangLocked
+    isPartnerLogoGateOpen ||
+    (partnerGateMode !== 'locked' && (
+      partnerRevealUnlocked ||
+      consoleRevealPopup?.active ||
+      smSession?.isActive ||
+      isNakjangLocked
+    ))
   );
   const nakjangRemainLabel = isSmPenaltyActive
     ? `SM 3미션 필수 (${Math.min(3, smActiveClearedCount)}/3)`
@@ -1504,7 +1606,7 @@ export default function SyncConsole({
     }
   }, [isPrivileged]);
 
-  const sendSyncSignal = async (signalText = `💓 ${TARGET_NAME}가 당신의 알림에 응답했습니다!`) => {
+  const sendSyncSignal = async (signalText = `💓 ${TARGET_NAME}가 ${MY_NAME} 알림에 응답했습니다!`) => {
     if (!isPrivileged) return;
     if (navigator.vibrate) navigator.vibrate([80, 120, 80, 250]);
     const nextTemp = Math.min(40.5, Number((dynamicTemp + 0.3).toFixed(1)));
@@ -2774,26 +2876,54 @@ export default function SyncConsole({
         clickTimeoutRef.current = setTimeout(() => setLogoClicks(0), 1000);
       }
     } else if (isPartner) {
-      if (isSmMission1Cleared) {
-        partnerLogoClicksRef.current += 1;
-        if (partnerLogoTimerRef.current) clearTimeout(partnerLogoTimerRef.current);
-        if (partnerLogoClicksRef.current >= 5) {
-          partnerLogoClicksRef.current = 0;
-          setShowStepModal(false);
-          setShowPartnerConsole(true);
-          if (window.innerWidth < 768) setIsSidebarOpen(false);
-          if (navigator.vibrate) try { navigator.vibrate([45, 35, 80]); } catch (_) {}
-          return;
-        }
-        partnerLogoTimerRef.current = setTimeout(() => { partnerLogoClicksRef.current = 0; }, 1400);
-      } else {
+      // 🔒 완전 잠금 또는 게이트 미개방 시 로고 5회 클릭은 100% 무반응 차단!
+      if (!isPartnerLogoGateOpen) {
         partnerLogoClicksRef.current = 0;
+        partnerLogoTapTimesRef.current = [];
+        if (partnerLogoTimerRef.current) clearTimeout(partnerLogoTimerRef.current);
+        if (partnerEventOpenDelayRef.current) clearTimeout(partnerEventOpenDelayRef.current);
+        if (isEventOpen) {
+          setHasStartedAudio(false);
+          setPopupStep(0);
+          setShowStepModal(true);
+          if (window.innerWidth < 768) setIsSidebarOpen(false);
+        }
+        return;
       }
-      if (isEventOpen && partnerLogoClicksRef.current <= 1) {
-        setHasStartedAudio(false);
-        setPopupStep(0);
-        setShowStepModal(true);
+
+      // 🔓 게이트 개방 상태: 모바일 터치 지터/속도 편차에 강한 2.4초 롤링 5연타 카운터
+      const nowTap = Date.now();
+      const recentTaps = [...(partnerLogoTapTimesRef.current || []), nowTap].filter((ts) => nowTap - ts <= 2400);
+      partnerLogoTapTimesRef.current = recentTaps;
+      partnerLogoClicksRef.current = recentTaps.length;
+
+      if (partnerLogoTimerRef.current) clearTimeout(partnerLogoTimerRef.current);
+      if (partnerEventOpenDelayRef.current) clearTimeout(partnerEventOpenDelayRef.current);
+
+      if (recentTaps.length >= 5) {
+        partnerLogoClicksRef.current = 0;
+        partnerLogoTapTimesRef.current = [];
+        setShowStepModal(false);
+        setShowPartnerConsole(true);
         if (window.innerWidth < 768) setIsSidebarOpen(false);
+        if (navigator.vibrate) try { navigator.vibrate([45, 35, 80]); } catch (_) {}
+        return;
+      }
+
+      partnerLogoTimerRef.current = setTimeout(() => {
+        partnerLogoClicksRef.current = 0;
+        partnerLogoTapTimesRef.current = [];
+      }, 2400);
+
+      if (isEventOpen && recentTaps.length === 1) {
+        partnerEventOpenDelayRef.current = setTimeout(() => {
+          if (partnerLogoTapTimesRef.current.length <= 1) {
+            setHasStartedAudio(false);
+            setPopupStep(0);
+            setShowStepModal(true);
+            if (window.innerWidth < 768) setIsSidebarOpen(false);
+          }
+        }, 320);
       }
     }
   };
@@ -4115,7 +4245,7 @@ export default function SyncConsole({
           </div>
           <button
             onClick={() => {
-              sendSyncSignal(`💓 ${TARGET_NAME}가 당신의 실시간 알림 고백에 뜨거운 응답했습니다!`);
+              sendSyncSignal(`💓 ${TARGET_NAME}가 ${MY_NAME}의 실시간 알림에 응답했습니다!`);
               setDismissedOverlays(prev => ({ ...prev, haptic_heartbeat: true }));
             }}
             className="w-full py-1.5 rounded-xl bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/40 text-rose-200 text-[11px] font-black cursor-pointer transition-all"
@@ -4130,7 +4260,7 @@ export default function SyncConsole({
           onClick={() => {
             if (activeTest === 'sleep_mode') handleStopTest();
             else {
-              sendSyncSignal(`🌙 ${TARGET_NAME}가 당신의 화면에서 화면을 확인했습니다.`);
+              sendSyncSignal(`🌙 ${TARGET_NAME}가 ${MY_NAME} 화면 알림을 확인했습니다.`);
               setFeatureFlags(prev => ({ ...prev, sleep_mode: false }));
             }
           }}
@@ -4170,7 +4300,7 @@ export default function SyncConsole({
           </div>
           <button
             onClick={() => {
-              sendSyncSignal(`🫂 ${TARGET_NAME}가 당신의 응답했습니다!`);
+              sendSyncSignal(`🫂 ${TARGET_NAME}가 ${MY_NAME} 알림에 응답했습니다!`);
               setDismissedOverlays(prev => ({ ...prev, shelter_trigger: true }));
             }}
             className="w-full py-1.5 rounded-xl bg-rose-600/30 hover:bg-rose-600/50 border border-rose-500/40 text-rose-200 text-[11px] font-black cursor-pointer transition-all"
@@ -4313,7 +4443,7 @@ export default function SyncConsole({
               onClick={() => {
                 setShowCapsuleModal(false);
                 const doneMap = getEncLocal('gtc_cfg_sched_done_e', {}, true) || {}; setEncLocal('gtc_cfg_sched_done_e', { ...doneMap, [customTexts.capsule_time || 'instant']: true });
-                sendSyncSignal(`💌 ${TARGET_NAME}가 당신이 예약 메시지를 확인했습니다!`);
+                sendSyncSignal(`💌 ${TARGET_NAME}가 ${MY_NAME} 예약 메시지를 확인했습니다!`);
               }}
               className="w-full py-3 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 text-white font-black text-[13px] shadow-[0_0_20px_rgba(244,63,94,0.4)] active:scale-95 transition-all cursor-pointer text-center"
             >
@@ -6093,22 +6223,43 @@ export default function SyncConsole({
                         </div>
                       </div>
 
-                      <div className="p-2.5 rounded-xl bg-black/40 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px]">
-                        <div className="text-slate-300 break-keep">
-                          <span className="font-black text-amber-300 block">🛡️ {TARGET_NAME} 로고 5연타 진입 잠금 (은닉 게이트)</span>
-                          <span>OFF일 때는 리빌·SM·낙장불입 발동 전까지 {TARGET_NAME} 화면에서 로고 5연타가 완전히 무반응입니다.</span>
+                      <div className="p-3 rounded-xl bg-black/45 border border-white/15 space-y-2 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-black text-amber-300">🛡️ {TARGET_NAME} 폰 로고 5회 클릭 진입 잠금 제어</span>
+                          <span className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-black ${
+                            partnerGateMode === 'locked'
+                              ? 'bg-rose-600 text-white'
+                              : partnerGateMode === 'open'
+                              ? 'bg-emerald-500 text-slate-950'
+                              : 'bg-amber-500 text-slate-950'
+                          }`}>
+                            {partnerGateMode === 'locked' ? '🔒 완전 잠금 중' : partnerGateMode === 'open' ? '🔓 상시 허용 중' : '⚡ 발사 후 자동개방'}
+                          </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={togglePartnerConsoleManualGate}
-                          className={`h-8 px-3 rounded-lg font-black text-[11px] shrink-0 cursor-pointer border ${
-                            partnerConsoleManualOpen
-                              ? 'bg-amber-600 text-white border-amber-400'
-                              : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
-                          }`}
-                        >
-                          {partnerConsoleManualOpen ? '상시 허용 ON' : '발사 전 잠금 (기본)'}
-                        </button>
+                        <p className="text-[10.5px] text-slate-300 break-keep leading-relaxed">
+                          • <b>완전 잠금</b>: {TARGET_NAME} 폰에서 로고 5회 클릭을 100% 무반응 차단(열려있던 창도 즉시 닫힘).<br />
+                          • <b>발사 후 자동개방</b>: 잠금 시점 이후 새로 SM·리빌 발동 시에만 개방. • <b>상시 허용</b>: 언제든 5회 클릭으로 입장.
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {[
+                            { id: 'locked', label: '🔒 완전 잠금', act: 'bg-rose-600 text-white border-rose-400' },
+                            { id: 'auto', label: '⚡ 발사 후 자동', act: 'bg-amber-600 text-white border-amber-400' },
+                            { id: 'open', label: '🔓 상시 허용', act: 'bg-emerald-600 text-white border-emerald-400' }
+                          ].map((gm) => (
+                            <button
+                              key={gm.id}
+                              type="button"
+                              onClick={() => setPartnerConsoleGateMode(gm.id)}
+                              className={`h-8 px-2 rounded-lg font-black text-[10.5px] cursor-pointer border transition-all ${
+                                partnerGateMode === gm.id
+                                  ? gm.act
+                                  : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
+                              }`}
+                            >
+                              {gm.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>

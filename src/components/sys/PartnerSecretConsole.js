@@ -1,10 +1,11 @@
 // src/components/sys/PartnerSecretConsole.js
-// 모하나 전용 시크릿제어센터 v2
-// - 외관 위장: 시스템 유지보수 패널 (복호화 불가 PBKDF2-SHA256 21만회 단방향 PIN 잠금)
-// - SM 플레이 단독 시작/종료 (시작 즉시 모하나 주인님 커맨드 창 자동 오픈 + 양방향 동기화)
-// - 모하나 → 정신동 전용 역전 미션 12종 + 커스텀 지령 + 즉석 명령 + 인증샷 실시간 검수(승인/반려)
-// - 모하나 → 정신동 전용 5단계 이벤트 5종 프리셋 + Step 1~5 개별 편집/저장/발동/회수
-// - 암호화 편지 역발송 · 1클릭 시퀀스 호출 · 양방향 공유 사진첩
+// 모하나 주인님 전용 시크릿제어센터 v3 (봄꽃 파스텔 핑크 프라이빗 라운지)
+// - 미해제 시 외관 위장: 시스템 유지보수 패널 (복호화 불가 PBKDF2-SHA256 21만회 단방향 PIN 잠금)
+// - 해제 후: 모하나(주인) 전용 봄꽃 파스텔 핑크 프라이빗 라운지 · 지령 대상 정신동(모하나 전용)
+// - 기존 AES-256 암호화(encVault/decVault/encBroadcast) · Supabase 키 · VaultPackLoader 메모리 복호화 100% 보존
+// - SM 플레이 1~12단계 비주얼 트랙 · 단독 시작/단계 지정/커맨드 창/저장 종료
+// - 통합 미션 덱(주인 지령 · 1~12단계 개별 · 돌발 호출 · 연속 코스 · 포상/계약서 · 자유 직접 지령) + 인증샷 블러 검수
+// - 즉석 명령 · 5단계 시크릿 이벤트 · 암호화 비밀 편지 · 1클릭 호출 시그널 · 공유 사진첩 · 1:1 시크릿채팅
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { encVault, decVault, encBroadcast, fetchEncryptedPreset } from '../../lib/privateVault';
@@ -91,19 +92,50 @@ function safeUnwrapImg(raw) {
   return /^(https?:\/\/|\/|blob:|data:image\/)/i.test(cur) ? cur : '';
 }
 
+// 어색한 구식 호칭 실시간 정제 (기존 클라우드 팩에서도 자연스러운 톤 유지)
+function sanitizePartnerCopy(value, ownerName = '정신동', partnerName = '모하나') {
+  if (value === null || value === undefined) return value;
+  if (typeof value === 'string') {
+    return value
+      .replace(/\uC5EC\uBCF4,\s*/g, `${ownerName}, `)
+      .replace(/\uC5EC\uBCF4/g, ownerName)
+      .replace(/\uB0B4 \uBAB8 \uB2E4 \uB2F9\uC2E0 \uAC70\uC57C/g, `내 몸 다 ${partnerName} 주인님 거야`)
+      .replace(/\uB2F9\uC2E0\uC774 \uC8FC\uC778\uB2D8/g, '완벽한 주인님')
+      .replace(/\uB2F9\uC2E0/g, '주인님');
+  }
+  if (Array.isArray(value)) return value.map((v) => sanitizePartnerCopy(v, ownerName, partnerName));
+  if (typeof value === 'object') {
+    const out = {};
+    Object.keys(value).forEach((k) => {
+      out[k] = sanitizePartnerCopy(value[k], ownerName, partnerName);
+    });
+    return out;
+  }
+  return value;
+}
+
+function formatTimerLabel(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  if (!s) return '자유 시간';
+  if (s < 60) return `${s}초`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return r > 0 ? `${m}분 ${r}초` : `${m}분`;
+}
+
 // 기본 중립 폴백 (실제 미션·이벤트·즉석 명령은 PIN 해제 후 AES-256 클라우드 마스터 팩에서 메모리 복호화)
 function buildFallbackPartnerMissions(ownerName, partnerName) {
   return [
     {
       id: 700,
-      title: '커스텀 요청 보내기',
+      title: '직접 지령 보내기',
       space: '실내',
       points: 30,
       time_limit_sec: 180,
-      leader_guide: `${partnerName}의 요청을 입력해 전달하세요.`,
+      leader_guide: `${partnerName} 주인님의 지령을 입력해 전달하세요.`,
       partner_mission: `${ownerName}에게 전달할 내용을 작성하고 인증을 요청합니다.`,
       steps: [
-        { id: 1, step_order: 1, instruction: '요청 내용을 확인하고 준비합니다.', requires_photo_auth: false },
+        { id: 1, step_order: 1, instruction: '지령 내용을 확인하고 준비합니다.', requires_photo_auth: false },
         { id: 2, step_order: 2, instruction: '완료 후 인증을 제출합니다.', requires_photo_auth: true }
       ],
       penalty: { title: '시간 연장', description: '지연 시 다음 요청에 추가 조건을 적용합니다.' }
@@ -116,11 +148,11 @@ function buildFallbackEventPresets(ownerName) {
     dominant: {
       label: '기본 5단계',
       dialogs: [
-        `${ownerName}, 잠시 하던 일을 멈추고 확인해 줘.`,
-        '지금 전달할 메시지가 있어.',
-        '잠시 집중해서 끝까지 읽어줘.',
-        '준비가 됐으면 아래 버튼을 눌러줘.',
-        '지금 바로 1:1 채널로 입장해 줘.'
+        `${ownerName}, 잠시 하던 일을 멈추고 내 말에 집중해.`,
+        '지금 내가 먼저 부르는 거야.',
+        '다른 생각 말고 끝까지 집중해서 읽어.',
+        '준비가 됐으면 아래 버튼을 눌러.',
+        '지금 바로 1:1 시크릿채팅으로 들어와.'
       ]
     }
   };
@@ -148,7 +180,7 @@ export default function PartnerSecretConsole({
     salt: DEFAULT_PARTNER_PIN_SALT_HEX,
     hash: DEFAULT_PARTNER_PIN_HASH_HEX
   });
-  const [activeTab, setActiveTab] = useState('sm');
+  const [activeTab, setActiveTab] = useState('lounge'); // 'lounge' | 'missions' | 'dispatch' | 'album'
   const [showPinChange, setShowPinChange] = useState(false);
   const [newPin1, setNewPin1] = useState('');
   const [newPin2, setNewPin2] = useState('');
@@ -159,15 +191,26 @@ export default function PartnerSecretConsole({
     () => ({
       '{{OWNER}}': myName,
       '{{TARGET}}': partnerName,
+      '{{DOM}}': partnerName,
+      '{{SUB}}': myName,
       '{{PRIMARY}}': lk?.primary || 'primary',
       '{{SECONDARY}}': lk?.secondary || 'secondary'
     }),
     [myName, partnerName, lk?.primary, lk?.secondary]
   );
 
+  // 1) 1~12단계 SM 스테이지 (vaultPack.stages)
+  const smStages = useMemo(() => {
+    if (unlocked && Array.isArray(vaultPack?.stages) && vaultPack.stages.length > 0) {
+      return sanitizePartnerCopy(resolvePackTokens(vaultPack.stages, pscTokens), myName, partnerName);
+    }
+    return [];
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  // 2) 주인 역전·고수위 지령 덱 (vaultPack.partnerReverseMissions + DB)
   const defaultReverseMissions = useMemo(() => {
     if (unlocked && Array.isArray(vaultPack?.partnerReverseMissions) && vaultPack.partnerReverseMissions.length > 0) {
-      return resolvePackTokens(vaultPack.partnerReverseMissions, pscTokens);
+      return sanitizePartnerCopy(resolvePackTokens(vaultPack.partnerReverseMissions, pscTokens), myName, partnerName);
     }
     return buildFallbackPartnerMissions(myName, partnerName);
   }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
@@ -175,28 +218,133 @@ export default function PartnerSecretConsole({
   const [dbReverseMissions, setDbReverseMissions] = useState([]);
   const reverseMissions = useMemo(() => {
     const map = new Map();
-    defaultReverseMissions.forEach((m) => map.set(m.id, m));
-    dbReverseMissions.forEach((m) => {
-      if (m && m.id && !map.has(m.id)) map.set(m.id, m);
+    defaultReverseMissions.forEach((m, idx) => {
+      const k = m?.id ? `rev_${m.id}_${idx}` : `rev_i_${idx}`;
+      if (!Array.from(map.values()).some((ex) => ex.title === m.title)) {
+        map.set(k, { ...m, _cat: 'reverse', _key: k });
+      }
+    });
+    dbReverseMissions.forEach((m, idx) => {
+      if (m && m.title && !Array.from(map.values()).some((ex) => ex.title === m.title)) {
+        const k = `db_${m.id || idx}`;
+        map.set(k, { ...m, _cat: 'reverse', _key: k });
+      }
     });
     return Array.from(map.values());
   }, [defaultReverseMissions, dbReverseMissions]);
 
-  const [selectedPresetIdx, setSelectedPresetIdx] = useState(0);
+  // 3) 1~12단계 개별 미션 플래튼 목록
+  const stageMissionsFlat = useMemo(() => {
+    const list = [];
+    smStages.forEach((st) => {
+      (st.missions || []).forEach((m, mi) => {
+        list.push({
+          id: 8000 + (Number(st.id) || 1) * 10 + mi,
+          _key: `stg_${st.id}_${m.id || mi}`,
+          _cat: 'stage',
+          stageNum: Number(st.id) || 1,
+          stageTitle: st.title,
+          title: `[${st.id}단계] ${m.title}`,
+          space: `${st.id}단계 · ${partnerName} 주인님 지정`,
+          points: Number(m.points) || 40,
+          time_limit_sec: Number(m.timeLimit) || 180,
+          requiresPhoto: Boolean(m.requiresPhoto),
+          leader_guide: st.subtitle || `${partnerName} 주인님 ${st.id}단계 조교 지령`,
+          partner_mission: m.body || '',
+          steps: [
+            { id: 1, step_order: 1, instruction: `${partnerName} 주인님 ${st.id}단계 지령 확인 후 자세를 잡으세요.`, requires_photo_auth: false },
+            { id: 2, step_order: 2, instruction: m.body || '지령 수행 후 인증을 제출하세요.', requires_photo_auth: Boolean(m.requiresPhoto) }
+          ],
+          penalty: { title: `${st.id}단계 페널티`, description: '지연·미흡 시 즉시 추가 복종 및 페널티 적용.' }
+        });
+      });
+    });
+    return list;
+  }, [smStages, partnerName]);
+
+  // 4) 돌발 호출 미션 (집 / 직장 / 외출)
+  const surpriseMissionsList = useMemo(() => {
+    if (!unlocked || !Array.isArray(vaultPack?.surpriseMissions)) return [];
+    const resolved = sanitizePartnerCopy(resolvePackTokens(vaultPack.surpriseMissions, pscTokens), myName, partnerName);
+    return resolved.map((m, idx) => ({
+      id: 9000 + idx,
+      _key: `sur_${m.id || idx}`,
+      _cat: 'surprise',
+      title: m.title,
+      space: m.title?.includes('직장') ? '직장 (긴급)' : m.title?.includes('외출') ? '외출 중' : '지금 있는 곳',
+      points: Number(m.points) || 45,
+      time_limit_sec: Number(m.timeLimit) || 90,
+      requiresPhoto: Boolean(m.requiresPhoto),
+      leader_guide: `${partnerName} 주인님 긴급 돌발 호출`,
+      partner_mission: m.body || '',
+      steps: [
+        { id: 1, step_order: 1, instruction: `⚡ 긴급 돌발 호출! 즉시 하던 일을 멈추고 준비하세요.`, requires_photo_auth: false },
+        { id: 2, step_order: 2, instruction: m.body || '즉시 수행 후 인증하세요.', requires_photo_auth: Boolean(m.requiresPhoto) }
+      ],
+      penalty: { title: '돌발 지연 페널티', description: '지연·거절 시 즉시 가혹 페널티 및 소원권 추가.' }
+    }));
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  // 5) 연속 코스 프리셋 & 포상/노예계약서
+  const coursePresets = useMemo(() => {
+    if (!unlocked || !Array.isArray(vaultPack?.coursePresets)) return [];
+    return sanitizePartnerCopy(resolvePackTokens(vaultPack.coursePresets, pscTokens), myName, partnerName);
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  const rewardsList = useMemo(() => {
+    if (!unlocked || !Array.isArray(vaultPack?.rewards)) return [];
+    return sanitizePartnerCopy(resolvePackTokens(vaultPack.rewards, pscTokens), myName, partnerName);
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  const slaveContract = useMemo(() => {
+    if (!unlocked || !vaultPack?.slaveContract) return null;
+    return sanitizePartnerCopy(resolvePackTokens(vaultPack.slaveContract, pscTokens), myName, partnerName);
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  // 6) 모하나 전용 즉석 명령 목록 (partnerInstantCommands + 모하나용 quickChips 통합)
+  const instantCmds = useMemo(() => {
+    const out = [];
+    if (unlocked && Array.isArray(vaultPack?.partnerInstantCommands)) {
+      sanitizePartnerCopy(resolvePackTokens(vaultPack.partnerInstantCommands, pscTokens), myName, partnerName)
+        .forEach((c) => { if (c && !out.includes(c)) out.push(c); });
+    }
+    if (unlocked && Array.isArray(vaultPack?.directChannel?.quickChips)) {
+      sanitizePartnerCopy(resolvePackTokens(vaultPack.directChannel.quickChips, pscTokens), myName, partnerName)
+        .filter((c) => /자지|모하나|무릎|M자|개자지|허벅지/.test(c))
+        .forEach((c) => { if (c && !out.includes(c)) out.push(c); });
+    }
+    return out;
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  const partnerEventPresets = useMemo(() => {
+    if (unlocked && vaultPack?.partnerEventPresets && typeof vaultPack.partnerEventPresets === 'object') {
+      return sanitizePartnerCopy(resolvePackTokens(vaultPack.partnerEventPresets, pscTokens), myName, partnerName);
+    }
+    return buildFallbackEventPresets(myName);
+  }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  // UI 인터랙션 상태
+  const [missionCat, setMissionCat] = useState('reverse'); // 'reverse' | 'stage' | 'surprise' | 'course' | 'special' | 'custom'
+  const [missionSearch, setMissionSearch] = useState('');
+  const [selectedMissionKey, setSelectedMissionKey] = useState('');
+  const [previewStageNum, setPreviewStageNum] = useState(1);
+  const [activeCourseTrack, setActiveCourseTrack] = useState(null); // { courseId, stepIdx }
+
   const [customPose, setCustomPose] = useState('');
   const [customCmd, setCustomCmd] = useState('');
   const [customInstantText, setCustomInstantText] = useState('');
 
+  // 자유 직접 지령 상태
+  const [freeTitle, setFreeTitle] = useState('');
+  const [freeSpace, setFreeSpace] = useState('침실');
+  const [freeBody, setFreeBody] = useState('');
+  const [freeTimeSec, setFreeTimeSec] = useState(180);
+  const [freePhotoReq, setFreePhotoReq] = useState(true);
+
   const [liveRevMission, setLiveRevMission] = useState(null);
   const [liveRevPhoto, setLiveRevPhoto] = useState('');
+  const [photoRevealed, setPhotoRevealed] = useState(false);
   const [inspectPhoto, setInspectPhoto] = useState(false);
-
-  const partnerEventPresets = useMemo(() => {
-    if (unlocked && vaultPack?.partnerEventPresets && typeof vaultPack.partnerEventPresets === 'object') {
-      return resolvePackTokens(vaultPack.partnerEventPresets, pscTokens);
-    }
-    return buildFallbackEventPresets(myName);
-  }, [unlocked, vaultPack, pscTokens, myName]);
 
   const [eventTheme, setEventTheme] = useState('dominant');
   const [eventDialogs, setEventDialogs] = useState(() => buildFallbackEventPresets(myName).dominant.dialogs);
@@ -207,17 +355,32 @@ export default function PartnerSecretConsole({
   const [toast, setToast] = useState('');
   const [savedSmProgress, setSavedSmProgress] = useState({ stage: 1, completedMissions: [], pausedAt: 0 });
 
-  const instantCmds = useMemo(() => {
-    if (unlocked && Array.isArray(vaultPack?.partnerInstantCommands)) {
-      return resolvePackTokens(vaultPack.partnerInstantCommands, pscTokens);
-    }
-    return [];
-  }, [unlocked, vaultPack, pscTokens]);
-
   const flash = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(''), 4000);
+    setTimeout(() => setToast(''), 4200);
   };
+
+  // 현재 카테고리 표시 미션 목록
+  const visibleMissionList = useMemo(() => {
+    const base =
+      missionCat === 'stage'
+        ? stageMissionsFlat
+        : missionCat === 'surprise'
+        ? surpriseMissionsList
+        : reverseMissions;
+    const q = missionSearch.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((m) =>
+      `${m.title || ''} ${m.space || ''} ${m.partner_mission || ''}`.toLowerCase().includes(q)
+    );
+  }, [missionCat, stageMissionsFlat, surpriseMissionsList, reverseMissions, missionSearch]);
+
+  const activeMission = useMemo(() => {
+    if (!visibleMissionList.length) return null;
+    return visibleMissionList.find((m) => m._key === selectedMissionKey) || visibleMissionList[0];
+  }, [visibleMissionList, selectedMissionKey]);
+
+  const totalDeckCount = reverseMissions.length + stageMissionsFlat.length + surpriseMissionsList.length;
 
   // 1) PIN 해시만 먼저 로드 (미해제 상태에서 민감 데이터 복호화 0%)
   useEffect(() => {
@@ -252,7 +415,9 @@ export default function PartnerSecretConsole({
         setEventDialogs((prev) => {
           const fb = buildFallbackEventPresets(myName).dominant.dialogs;
           const isFallback = Array.isArray(prev) && prev.length === fb.length && prev[0] === fb[0];
-          return isFallback ? resolvePackTokens(firstDialogs, pscTokens) : prev;
+          return isFallback
+            ? sanitizePartnerCopy(resolvePackTokens(firstDialogs, pscTokens), myName, partnerName)
+            : prev;
         });
       }
     });
@@ -270,8 +435,9 @@ export default function PartnerSecretConsole({
         try {
           const parsed = JSON.parse(decVault(data.payload));
           if (parsed && typeof parsed === 'object') {
+            const stg = Math.max(1, Number(parsed.stage) || 1);
             setSavedSmProgress({
-              stage: Math.max(1, Number(parsed.stage) || 1),
+              stage: stg,
               completedMissions: Array.isArray(parsed.completedMissions)
                 ? parsed.completedMissions
                 : Array.isArray(parsed.completed)
@@ -279,6 +445,7 @@ export default function PartnerSecretConsole({
                 : [],
               pausedAt: Number(parsed.pausedAt) || Number(parsed.updatedAt) || 0
             });
+            setPreviewStageNum(stg);
           }
         } catch (_) {}
       })
@@ -293,7 +460,9 @@ export default function PartnerSecretConsole({
         if (!alive || !data?.payload) return;
         try {
           const parsed = JSON.parse(decVault(data.payload));
-          if (Array.isArray(parsed) && parsed.length > 0) setEventDialogs(parsed);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setEventDialogs(sanitizePartnerCopy(parsed, myName, partnerName));
+          }
         } catch (_) {}
       })
       .catch(() => {});
@@ -306,7 +475,7 @@ export default function PartnerSecretConsole({
           const list = Array.isArray(presets?.templates)
             ? presets.templates.filter((t) => t && t.leader_type === secKey)
             : [];
-          if (list.length > 0) setDbReverseMissions(list);
+          if (list.length > 0) setDbReverseMissions(sanitizePartnerCopy(list, myName, partnerName));
         })
         .catch(() => {});
     }
@@ -315,7 +484,7 @@ export default function PartnerSecretConsole({
       alive = false;
       unsub();
     };
-  }, [open, unlocked, sk?.positionPresets, lk?.secondary, myName, pscTokens]);
+  }, [open, unlocked, sk?.positionPresets, lk?.secondary, myName, partnerName, pscTokens]);
 
   const fetchLiveReverseMission = useCallback(async () => {
     if (!supabase) return;
@@ -331,13 +500,19 @@ export default function PartnerSecretConsole({
         if (parsed?.is_active && parsed?.step_status === 'pending_approval') {
           const inlineImg = safeUnwrapImg(parsed.auth_photo_url || '');
           const storeImg = pRow?.payload ? safeUnwrapImg(pRow.payload) : '';
-          setLiveRevPhoto(storeImg || inlineImg || '');
+          const nextImg = storeImg || inlineImg || '';
+          setLiveRevPhoto((prev) => {
+            if (prev !== nextImg) setPhotoRevealed(false);
+            return nextImg;
+          });
         } else {
           setLiveRevPhoto('');
+          setPhotoRevealed(false);
         }
       } else {
         setLiveRevMission(null);
         setLiveRevPhoto('');
+        setPhotoRevealed(false);
       }
       if (evRow?.payload) {
         try {
@@ -352,7 +527,7 @@ export default function PartnerSecretConsole({
     if (!open || !unlocked || !supabase) return undefined;
     fetchLiveReverseMission();
     const ch = supabase
-      .channel('gtc_partner_rev_mission_rt_v2')
+      .channel('gtc_partner_rev_mission_rt_v3')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_REVERSE_MISSION_KEY}` }, () => {
         fetchLiveReverseMission();
       })
@@ -378,6 +553,7 @@ export default function PartnerSecretConsole({
       setPinInput('');
       setPinError('');
       setShowPinChange(false);
+      setPhotoRevealed(false);
     }
   }, [open]);
 
@@ -400,7 +576,7 @@ export default function PartnerSecretConsole({
         writePinGuard({ fails: 0, lockedUntil: 0 });
         setUnlocked(true);
         setPinInput('');
-        if (navigator.vibrate) try { navigator.vibrate([45, 35, 80]); } catch (_) {}
+        if (navigator.vibrate) try { navigator.vibrate([40, 30, 70]); } catch (_) {}
       } else {
         const nextFails = (guard.fails || 0) + 1;
         const lockedUntil = nextFails >= 5 ? now + 5 * 60 * 1000 : 0;
@@ -445,13 +621,13 @@ export default function PartnerSecretConsole({
   };
 
   // =========================================================================
-  // 1) SM 플레이 시작 / 커맨드 창 열기 / 종료 (모하나 단독 권한!)
-  //    - 핵심 수정: targetUser/domUser=partnerName, subUser=myName, phase='active'
-  //    - 시작 즉시 제어센터를 닫고 SecretSMPlay 주인님 커맨드 창을 바로 열어 진행 가능하게 함!
+  // 1) SM 플레이 시작 (이어서 / 1단계 / 선택 단계) · 커맨드 창 열기 · 저장 종료
   // =========================================================================
-  const handleStartSmByPartner = async (forceRestartFromStage1 = false) => {
+  const handleStartSmByPartner = async (forceRestartFromStage1 = false, explicitStage = null) => {
     const startNow = Date.now();
-    let resumeStage = forceRestartFromStage1
+    let resumeStage = explicitStage
+      ? Math.max(1, Math.min(12, Number(explicitStage)))
+      : forceRestartFromStage1
       ? 1
       : (smSession?.isActive && smSession?.stage ? smSession.stage : (savedSmProgress?.stage || 1));
     let resumeCompleted = forceRestartFromStage1
@@ -460,8 +636,7 @@ export default function PartnerSecretConsole({
         ? smSession.completedMissions
         : (Array.isArray(savedSmProgress?.completedMissions) ? savedSmProgress.completedMissions : []));
 
-    // 최신 클라우드 체크포인트 재확인 (방금 종료 후 다시 들어온 경우 완벽 이어하기!)
-    if (!forceRestartFromStage1 && !smSession?.isActive && supabase) {
+    if (!forceRestartFromStage1 && !explicitStage && !smSession?.isActive && supabase) {
       try {
         const { data } = await supabase
           .from('private_sync_store')
@@ -472,12 +647,11 @@ export default function PartnerSecretConsole({
           const parsed = JSON.parse(decVault(data.payload));
           if (parsed && typeof parsed === 'object') {
             resumeStage = Math.max(1, Number(parsed.stage) || resumeStage);
-            const cList = Array.isArray(parsed.completedMissions)
+            resumeCompleted = Array.isArray(parsed.completedMissions)
               ? parsed.completedMissions
               : Array.isArray(parsed.completed)
               ? parsed.completed
               : resumeCompleted;
-            resumeCompleted = cList;
           }
         }
       } catch (_) {}
@@ -507,7 +681,7 @@ export default function PartnerSecretConsole({
       startedAt: smSession?.isActive && smSession?.startedAt ? smSession.startedAt : startNow,
       updatedAt: startNow
     });
-    if (navigator.vibrate) try { navigator.vibrate([70, 50, 140]); } catch (_) {}
+    if (navigator.vibrate) try { navigator.vibrate([60, 45, 130]); } catch (_) {}
     onClose?.();
     setTimeout(() => {
       window.dispatchEvent(new Event('gtc_sm_open_dom_window'));
@@ -526,9 +700,9 @@ export default function PartnerSecretConsole({
     const curCompleted = Array.isArray(smSession?.completedMissions)
       ? smSession.completedMissions
       : (savedSmProgress?.completedMissions || []);
-    if (!window.confirm(`현재 진행(${curStage}단계 · 완료 ${curCompleted.length}건)을 저장하고 SM 플레이를 종료하시겠습니까?
-
-양쪽 기기의 모든 창이 닫히며, 다음에 다시 시작하면 멈춘 부분부터 이어집니다.`)) return;
+    if (!window.confirm(
+      `현재 진행(${curStage}단계 · 완료 ${curCompleted.length}건)을 저장하고 SM 플레이를 종료할까요?\n\n양쪽 화면이 깔끔하게 닫히며, 다음에 다시 시작하면 멈춘 곳부터 이어집니다.`
+    )) return;
     const stopNow = Date.now();
     const progObj = { stage: curStage, completed: curCompleted, completedMissions: curCompleted, pausedAt: stopNow, updatedAt: stopNow };
     setSavedSmProgress({ stage: curStage, completedMissions: curCompleted, pausedAt: stopNow });
@@ -552,28 +726,32 @@ export default function PartnerSecretConsole({
       revokedAt: stopNow,
       updatedAt: stopNow
     });
-    flash(`⏹️ ${curStage}단계 진행 저장 후 SM 플레이를 깔끔하게 종료했습니다.`);
+    flash(`🌸 ${curStage}단계 진행 저장 후 SM 플레이를 깔끔하게 종료했어요.`);
   };
 
   // =========================================================================
-  // 2) 모하나 → 정신동 전용 역전 미션 발송 + 실시간 검수(승인/반려/회수)
+  // 2) 모하나 → 정신동 전용 미션 발송 + 실시간 인증 검수(승인/반려/회수)
   // =========================================================================
-  const handleReverseDispatchPreset = async (preset) => {
+  const handleReverseDispatchPreset = async (preset, overrideOpts = {}) => {
     if (!preset) return;
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
-    const numericId = Number(preset.id) || (700 + Math.max(0, selectedPresetIdx));
+    const numericId = Number(preset.id) || (700 + Math.floor(Math.random() * 200));
     const validUuid = `00000000-0000-4000-b000-${numericId.toString(16).padStart(12, '0')}`;
-    const poseTxt = customPose.trim() || preset.space || preset.pose || '지정 장소';
-    const guideTxt = preset.leader_guide || `${partnerName} 주인님의 역전 지령입니다.`;
-    const cmdTxt = customCmd.trim() || preset.partner_mission || preset.command || `${partnerName} 주인님의 지시에 따라 즉시 수행하세요.`;
-    const fullTitle = preset.title?.startsWith('👑') ? preset.title : `👑 [${partnerName} 지령] ${preset.title || '역전 미션'}`;
+    const poseTxt = (overrideOpts.space ?? customPose).trim() || preset.space || preset.pose || '침실';
+    const guideTxt = preset.leader_guide || `${partnerName} 주인님의 전용 지령입니다.`;
+    const extraCmd = (overrideOpts.cmd ?? customCmd).trim();
+    const baseMissionTxt = preset.partner_mission || preset.body || preset.command || `${partnerName} 주인님의 지시에 따라 즉시 수행하세요.`;
+    const cmdTxt = extraCmd ? `${baseMissionTxt}\n\n[🌸 ${partnerName} 주인님 추가 지령] ${extraCmd}` : baseMissionTxt;
+    const rawTitle = String(preset.title || '전용 지령');
+    const fullTitle = rawTitle.startsWith('👑') || rawTitle.startsWith('🌸') ? rawTitle : `👑 [${partnerName} 지령] ${rawTitle}`;
+    const reqPhoto = preset.requiresPhoto !== undefined ? Boolean(preset.requiresPhoto) : true;
 
-    const steps = Array.isArray(preset.steps) && preset.steps.length > 0 && !customCmd.trim()
+    const steps = Array.isArray(preset.steps) && preset.steps.length > 0 && !extraCmd
       ? preset.steps
       : [
-          { id: 1, step_order: 1, instruction: `${partnerName} 주인님 지령 [${poseTxt}]: 자세를 잡고 준비하세요.`, requires_photo_auth: false },
-          { id: 2, step_order: 2, instruction: `${cmdTxt} (수행 모습을 촬영해 인증샷을 제출하세요)`, requires_photo_auth: true }
+          { id: 1, step_order: 1, instruction: `${partnerName} 주인님 지령 [${poseTxt}]: 지금 바로 자세를 잡고 준비하세요.`, requires_photo_auth: false },
+          { id: 2, step_order: 2, instruction: cmdTxt, requires_photo_auth: reqPhoto }
         ];
 
     const snap = {
@@ -599,7 +777,7 @@ export default function PartnerSecretConsole({
         space: poseTxt,
         leader_guide: guideTxt,
         partner_mission: cmdTxt,
-        time_limit_sec: Number(preset.time_limit_sec) || 160,
+        time_limit_sec: Number(preset.time_limit_sec || preset.timeLimit) || 180,
         points: Number(preset.points) || 55,
         steps,
         penalty: preset.penalty || { title: '지연 페널티', description: `${partnerName} 주인님 소원권 1장 즉시 추가.` }
@@ -622,12 +800,49 @@ export default function PartnerSecretConsole({
       }
       setLiveRevMission(snap);
       setLiveRevPhoto('');
+      setPhotoRevealed(false);
       setCustomPose('');
       setCustomCmd('');
-      flash(`⚡ [${preset.title}] 역전 미션을 ${myName}님 화면으로 즉시 발송했습니다!`);
+      if (navigator.vibrate) try { navigator.vibrate([45, 30, 75]); } catch (_) {}
+      flash(`🌸 [${rawTitle}] 지령을 ${myName} 화면으로 즉시 발송했어요!`);
     } catch (e) {
       alert('미션 발송 오류: ' + (e?.message || String(e)));
     }
+  };
+
+  const handleDispatchFreeCustomMission = async () => {
+    if (!freeBody.trim()) return alert(`${myName}에게 내릴 지령 내용을 입력해 주세요.`);
+    await handleReverseDispatchPreset(
+      {
+        id: 9800 + (Date.now() % 190),
+        title: freeTitle.trim() || `${partnerName} 주인님 즉흥 지령`,
+        space: freeSpace.trim() || '침실',
+        points: 70,
+        time_limit_sec: Number(freeTimeSec) || 180,
+        requiresPhoto: freePhotoReq,
+        leader_guide: `${partnerName} 주인님 자유 지령`,
+        partner_mission: freeBody.trim()
+      },
+      { space: freeSpace.trim() || '침실', cmd: '' }
+    );
+    setFreeTitle('');
+    setFreeBody('');
+  };
+
+  const handleDispatchCourseStep = async (course, stepIdx) => {
+    const m = course?.missions?.[stepIdx];
+    if (!m) return;
+    setActiveCourseTrack({ courseId: course.id, stepIdx });
+    await handleReverseDispatchPreset({
+      id: 9500 + stepIdx,
+      title: `[${course.name} · ${stepIdx + 1}/${course.missions.length}] ${m.title}`,
+      space: `${course.name} · STEP ${stepIdx + 1}`,
+      points: Number(m.points) || 65,
+      time_limit_sec: Number(m.timeLimit) || 180,
+      requiresPhoto: true,
+      leader_guide: course.description || `${partnerName} 주인님 연속 코스`,
+      partner_mission: m.body
+    });
   };
 
   const handleApproveReverseMission = async (approved) => {
@@ -659,8 +874,11 @@ export default function PartnerSecretConsole({
       }).catch(() => {});
     }
     setLiveRevMission(nextSnap);
-    if (approved) setLiveRevPhoto('');
-    flash(approved ? (isLast ? `✓ ${myName}님의 미션 수행을 최종 승인했습니다!` : `✓ Step 승인! 다음 단계로 넘어갔습니다.`) : `✕ 반려(페널티) 처리했습니다.`);
+    if (approved) {
+      setLiveRevPhoto('');
+      setPhotoRevealed(false);
+    }
+    flash(approved ? (isLast ? `🌸 ${myName}의 수행을 최종 승인했어요!` : `✓ Step 승인! 다음 단계로 넘어갔어요.`) : `✕ 반려(페널티) 처리했어요.`);
   };
 
   const handleRevokeReverseMission = async () => {
@@ -688,7 +906,8 @@ export default function PartnerSecretConsole({
     }
     setLiveRevMission(null);
     setLiveRevPhoto('');
-    flash('⏹️ 진행 중이던 역전 미션을 회수했습니다.');
+    setPhotoRevealed(false);
+    flash('⏹ 진행 중이던 미션을 깔끔하게 회수했어요.');
   };
 
   // 모하나 → 정신동 즉석 명령 발송
@@ -701,7 +920,7 @@ export default function PartnerSecretConsole({
         payload: encVault(JSON.stringify({
           sender: partnerName,
           targetUser: myName,
-          message: `👑 [${partnerName} 즉석 명령] ${clean}`,
+          message: `👑 [${partnerName} 주인님 즉석 명령] ${clean}`,
           temp: 40.2,
           timestamp: Date.now()
         }))
@@ -715,7 +934,8 @@ export default function PartnerSecretConsole({
       }).catch(() => {});
     }
     setCustomInstantText('');
-    flash(`⚡ ${myName}님 화면에 즉석 명령을 보냈습니다!`);
+    if (navigator.vibrate) try { navigator.vibrate([35, 25, 55]); } catch (_) {}
+    flash(`⚡ ${myName} 화면 상단에 즉석 명령을 바로 보냈어요!`);
   };
 
   // =========================================================================
@@ -733,7 +953,7 @@ export default function PartnerSecretConsole({
       key: CLOUD_PARTNER_DIALOGS_KEY,
       payload: encVault(JSON.stringify(eventDialogs))
     }], { onConflict: 'key' });
-    flash('💾 5단계 이벤트 문구가 암호화 저장되었습니다.');
+    flash('💾 5단계 이벤트 문구가 암호화 저장되었어요.');
   };
 
   const handleReverseSendEvent = async (turnOn = true) => {
@@ -766,18 +986,18 @@ export default function PartnerSecretConsole({
         });
       }
       setIsReverseEventOpen(Boolean(turnOn));
-      flash(turnOn ? `💍 모하나 전용 5단계 이벤트를 ${myName}님 화면에 발동했습니다!` : `⏹️ ${myName}님 화면의 5단계 이벤트를 회수했습니다.`);
+      flash(turnOn ? `🌸 ${partnerName} 전용 5단계 이벤트를 ${myName} 화면에 발동했어요!` : `⏹ ${myName} 화면의 5단계 이벤트를 회수했어요.`);
     } catch (e) {
       alert('이벤트 발송 오류: ' + (e?.message || String(e)));
     }
   };
 
-  // 4) 시크릿 편지 역발송 (모하나 -> 정신동)
+  // 4) 암호화 편지 역발송 (모하나 -> 정신동)
   const handleReverseSendLetter = async () => {
     if (!letterBody.trim()) return alert('편지 내용을 입력해 주세요.');
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
-    const tStr = letterTitle.trim() || `${partnerName}님이 보낸 시크릿 편지`;
+    const tStr = letterTitle.trim() || `${partnerName} 주인님의 시크릿 편지`;
     const bStr = letterBody.trim();
     try {
       let insertedId = null;
@@ -809,7 +1029,7 @@ export default function PartnerSecretConsole({
       }
       setLetterTitle('');
       setLetterBody('');
-      flash(`💌 암호화 시크릿 편지를 ${myName}님에게 보냈습니다!`);
+      flash(`💌 암호화 비밀 편지를 ${myName}에게 보냈어요!`);
     } catch (e) {
       alert('편지 발송 오류: ' + (e?.message || String(e)));
     }
@@ -822,12 +1042,15 @@ export default function PartnerSecretConsole({
       event: 'vault_deck_ack',
       payload: encBroadcast({ sender: partnerName, status: 'partner_seq', label, ts: Date.now() })
     }).catch(() => {});
-    flash(`✨ [${label}] 시그널을 ${myName}님에게 보냈습니다!`);
+    if (navigator.vibrate) try { navigator.vibrate([30, 20, 45]); } catch (_) {}
+    flash(`🌸 [${label}] 시그널을 ${myName}에게 보냈어요!`);
   };
 
   if (!open) return null;
 
-  // STEP 1: 단방향 PBKDF2-SHA256 인증 게이트 (외관: 시스템 유지보수 패널)
+  // =========================================================================
+  // STEP 1: 단방향 PBKDF2-SHA256 인증 게이트 (완벽 위장: 시스템 유지보수 패널)
+  // =========================================================================
   if (!unlocked) {
     return (
       <div className="fixed inset-0 z-[100040] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
@@ -883,240 +1106,482 @@ export default function PartnerSecretConsole({
     );
   }
 
-  // STEP 2: 모하나 전용 시크릿제어센터 (100% 모하나 → 정신동 기준!)
-  const activePreset = reverseMissions[selectedPresetIdx] || reverseMissions[0] || null;
+  // =========================================================================
+  // STEP 2: 🌸 MO·HA·NA PRIVATE LOUNGE (봄꽃 파스텔 핑크 모하나 주인님 전용 공간)
+  // =========================================================================
+  const curSmStage = Math.max(1, Number(smSession?.stage) || savedSmProgress?.stage || 1);
+  const curSmCompletedCnt = smSession?.isActive
+    ? (Array.isArray(smSession?.completedMissions) ? smSession.completedMissions.length : 0)
+    : (savedSmProgress?.completedMissions?.length || 0);
+  const hasSavedPoint = (savedSmProgress?.stage || 1) > 1 || (savedSmProgress?.completedMissions?.length || 0) > 0 || (savedSmProgress?.pausedAt || 0) > 0;
+  const previewStageObj = smStages.find((s) => Number(s.id) === Number(previewStageNum)) || smStages[0] || null;
+
+  // 라이브 미션 수신·검수 카드 (라운지 & 미션덱 공용)
+  const renderLiveMissionBanner = () => {
+    if (!liveRevMission?.is_active) return null;
+    const isPending = liveRevMission.step_status === 'pending_approval';
+    const isDone = liveRevMission.step_status === 'completed';
+    const isFailed = liveRevMission.step_status === 'failed';
+    return (
+      <div className="rounded-3xl bg-white/90 backdrop-blur-xl border-2 border-[#F06595] shadow-[0_12px_32px_rgba(230,73,128,0.18)] p-4 sm:p-5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-[10.5px] font-black text-[#C2255C] tracking-wider uppercase">
+              <span className="w-2 h-2 rounded-full bg-[#E64980] animate-ping" />
+              {myName} LIVE · STEP {liveRevMission.current_step_order || 1}
+            </div>
+            <div className="text-[14.5px] font-black text-[#3B1326] mt-0.5 break-keep">
+              {liveRevMission.mission?.title}
+            </div>
+          </div>
+          <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-black shrink-0 ${
+            isPending
+              ? 'bg-gradient-to-r from-[#FF6B9D] to-[#E64980] text-white shadow-sm animate-bounce'
+              : isDone
+              ? 'bg-emerald-500 text-white'
+              : isFailed
+              ? 'bg-rose-100 text-rose-700 border border-rose-300'
+              : 'bg-[#FFF0F6] text-[#C2255C] border border-[#F5C2D7]'
+          }`}>
+            {isPending ? '📸 인증샷 도착!' : isDone ? '✓ 완료됨' : isFailed ? '반려 · 페널티' : '수행 중'}
+          </span>
+        </div>
+
+        {liveRevMission.last_quick_reply && (
+          <div className="px-3.5 py-2.5 rounded-2xl bg-[#FFF0F6] border border-[#F7C5DA] text-[12px] font-bold text-[#6E1F40]">
+            💬 {myName} 보고: {liveRevMission.last_quick_reply}
+          </div>
+        )}
+
+        {isPending && (
+          <div className="space-y-2.5">
+            {liveRevPhoto ? (
+              <div className="relative rounded-2xl overflow-hidden border-2 border-[#F5B8D1] bg-[#FFF5F8]">
+                <img
+                  src={liveRevPhoto}
+                  alt="인증샷"
+                  onClick={() => (photoRevealed ? setInspectPhoto(true) : setPhotoRevealed(true))}
+                  className={`w-full max-h-64 object-cover cursor-pointer transition-all duration-300 ${photoRevealed ? 'blur-0' : 'blur-2xl scale-105'}`}
+                />
+                {!photoRevealed && (
+                  <button
+                    type="button"
+                    onClick={() => setPhotoRevealed(true)}
+                    className="absolute inset-0 flex flex-col items-center justify-center bg-[#3B1326]/30 text-white font-black text-[13px] gap-1 cursor-pointer"
+                  >
+                    <span className="px-4 py-2 rounded-full bg-white/90 text-[#B8295A] shadow-md">
+                      🌸 터치해서 인증샷 확인하기
+                    </span>
+                    <span className="text-[10.5px] text-white/90">주변 시선 보호 블러 적용 중</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="py-6 rounded-2xl bg-[#FFF5F8] border border-[#F5C6DA] text-center text-[11.5px] text-[#A84A73] font-bold animate-pulse">
+                🔐 암호화 인증샷 복호화 중...
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleApproveReverseMission(true)}
+                className="py-3 rounded-2xl bg-gradient-to-r from-[#20C997] to-[#12B886] hover:brightness-105 text-white font-black text-[12.5px] shadow-sm cursor-pointer active:scale-95"
+              >
+                ✓ 승인 (잘했어)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleApproveReverseMission(false)}
+                className="py-3 rounded-2xl bg-gradient-to-r from-[#F03E3E] to-[#D6336C] hover:brightness-105 text-white font-black text-[12.5px] shadow-sm cursor-pointer active:scale-95"
+              >
+                ✕ 반려 (페널티)
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between pt-1">
+          {photoRevealed && liveRevPhoto ? (
+            <button type="button" onClick={() => setPhotoRevealed(false)} className="text-[11px] font-bold text-[#A84A73] hover:text-[#7A1C41] cursor-pointer">
+              🙈 사진 다시 가리기
+            </button>
+          ) : <span />}
+          <button
+            type="button"
+            onClick={handleRevokeReverseMission}
+            className="px-3 py-1.5 rounded-xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F5C2D7] text-[11px] font-black text-[#A61E4D] cursor-pointer"
+          >
+            미션 회수 ⏹
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="fixed inset-0 z-[100040] bg-[#0B0E16] text-white flex flex-col overflow-hidden">
-      <header className="shrink-0 px-3.5 py-3 border-b border-white/10 bg-[#121622] flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0" />
+    <div
+      style={{ colorScheme: 'light' }}
+      className="fixed inset-0 z-[100040] bg-gradient-to-br from-[#FFF6F9] via-[#FFEAF2] to-[#FBD6E7] text-[#3B1326] flex flex-col overflow-hidden select-none"
+    >
+      {/* 은은한 봄꽃 파스텔 핑크 보케 글로우 레이어 */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-24 -left-16 w-72 h-72 rounded-full bg-[#FFB3D1]/35 blur-3xl" />
+        <div className="absolute top-1/3 -right-20 w-80 h-80 rounded-full bg-[#FFD6E7]/50 blur-3xl" />
+        <div className="absolute -bottom-24 left-1/4 w-72 h-72 rounded-full bg-[#FFA8CC]/30 blur-3xl" />
+      </div>
+
+      {/* 상단 모하나 시그니처 글래스 헤더 */}
+      <header className="relative z-10 shrink-0 px-3.5 sm:px-5 py-3 pt-[max(12px,env(safe-area-inset-top))] bg-white/75 backdrop-blur-xl border-b border-[#F5C6DA] flex items-center justify-between gap-2 shadow-[0_4px_20px_rgba(225,75,135,0.08)]">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-2xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#D6336C] text-white flex items-center justify-center text-[17px] shadow-[0_4px_14px_rgba(236,72,153,0.35)] shrink-0">
+            🌸
+          </div>
           <div className="min-w-0">
-            <div className="text-[13.5px] font-black truncate">{partnerName} 전용 시크릿제어센터</div>
-            <div className="text-[10px] text-rose-300/80 font-mono">지령 대상: {myName} · E2EE 암호화 활성</div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[14px] font-black tracking-tight text-[#3B1326] truncate">
+                {partnerName} 주인님 라운지
+              </span>
+              <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-[#FFF0F6] border border-[#F5C2D7] text-[9.5px] font-black text-[#C2255C]">
+                PRIVATE
+              </span>
+            </div>
+            <div className="text-[10.5px] font-bold text-[#9C3D66] flex items-center gap-1.5 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#E64980] animate-pulse shrink-0" />
+              <span>{myName} · {partnerName} 전용 대기 중 · E2EE</span>
+            </div>
           </div>
         </div>
+
         <div className="flex items-center gap-1.5 shrink-0">
-          <button type="button" onClick={() => setShowPinChange((v) => !v)} className="px-2.5 py-1.5 rounded-xl bg-white/10 text-slate-200 text-[11px] font-bold cursor-pointer">
+          <button
+            type="button"
+            onClick={() => setShowPinChange((v) => !v)}
+            className="px-2.5 py-1.5 rounded-xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F5C2D7] text-[#8A1C4A] text-[11px] font-black cursor-pointer"
+          >
             🔑 PIN
           </button>
-          <button type="button" onClick={() => { onClose?.(); onQuickHide?.(); }} className="px-2.5 py-1.5 rounded-xl bg-slate-800 border border-white/15 text-amber-200 text-[11px] font-black cursor-pointer">
-            🛡️ 화면 전환
+          <button
+            type="button"
+            onClick={() => { onClose?.(); onQuickHide?.(); }}
+            className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#5C243C] to-[#3B1326] text-[#FFD8E8] text-[11px] font-black shadow-xs cursor-pointer"
+          >
+            🛡️ 위장
           </button>
-          <button type="button" onClick={onClose} className="w-8 h-8 rounded-xl bg-white/10 text-white font-black cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-8 h-8 rounded-xl bg-white/80 hover:bg-[#FFE0ED] border border-[#F5C2D7] text-[#7A1C41] font-black cursor-pointer"
+          >
             ✕
           </button>
         </div>
       </header>
 
+      {/* PIN 변경 바 */}
       {showPinChange && (
-        <div className="shrink-0 px-4 py-3 bg-rose-950/40 border-b border-rose-500/30 flex flex-wrap items-center gap-2 text-[11.5px]">
-          <input type="password" inputMode="numeric" value={newPin1} onChange={(e) => setNewPin1(e.target.value)} placeholder="새 PIN (4~8자리)" className="px-3 py-1.5 rounded-lg bg-black/50 border border-white/15 text-white outline-none w-36" />
-          <input type="password" inputMode="numeric" value={newPin2} onChange={(e) => setNewPin2(e.target.value)} placeholder="새 PIN 확인" className="px-3 py-1.5 rounded-lg bg-black/50 border border-white/15 text-white outline-none w-36" />
-          <button type="button" onClick={handleSaveNewPin} className="px-3 py-1.5 rounded-lg bg-rose-600 text-white font-black cursor-pointer">암호화 저장</button>
+        <div className="relative z-10 shrink-0 px-4 py-3 bg-[#FFF0F6]/95 border-b border-[#F5B8D1] flex flex-wrap items-center gap-2 text-[11.5px]">
+          <input
+            type="password"
+            inputMode="numeric"
+            value={newPin1}
+            onChange={(e) => setNewPin1(e.target.value)}
+            placeholder="새 PIN (4~8자리)"
+            className="px-3 py-1.5 rounded-xl bg-white border border-[#F3B5CF] text-[#3B1326] outline-none w-36 font-mono"
+          />
+          <input
+            type="password"
+            inputMode="numeric"
+            value={newPin2}
+            onChange={(e) => setNewPin2(e.target.value)}
+            placeholder="새 PIN 확인"
+            className="px-3 py-1.5 rounded-xl bg-white border border-[#F3B5CF] text-[#3B1326] outline-none w-36 font-mono"
+          />
+          <button
+            type="button"
+            onClick={handleSaveNewPin}
+            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#EC4899] to-[#D6336C] text-white font-black cursor-pointer"
+          >
+            암호화 저장
+          </button>
         </div>
       )}
 
+      {/* 토스트 알림 */}
       {toast && (
-        <div className="shrink-0 px-4 py-2 bg-emerald-600/25 border-b border-emerald-400/40 text-emerald-200 text-[11.5px] font-black text-center">
+        <div className="relative z-10 shrink-0 px-4 py-2.5 bg-gradient-to-r from-[#EC4899] via-[#E11D6D] to-[#F43F5E] text-white text-[12px] font-black text-center shadow-md">
           {toast}
         </div>
       )}
 
-      <nav className="shrink-0 px-3 py-2 border-b border-white/10 bg-black/30 flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
+      {/* 스타일리시 봄꽃 파스텔 핑크 탭 네비게이션 */}
+      <nav className="relative z-10 shrink-0 px-3 py-2 bg-white/60 backdrop-blur-md border-b border-[#F5C6DA] flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
         {[
-          { id: 'sm', label: `⛓️ SM · ${myName} 지령${smSession?.isActive ? ' ●' : ''}` },
-          { id: 'dispatch', label: '🔥 5단계 이벤트 · 편지' },
-          { id: 'album', label: '📸 시크릿 사진첩' },
+          { id: 'lounge', label: `🌸 라운지 · SM${smSession?.isActive ? ' ●' : ''}` },
+          { id: 'missions', label: `👑 미션 덱 (${totalDeckCount})` },
+          { id: 'dispatch', label: `💌 이벤트 · 편지${isReverseEventOpen ? ' ●' : ''}` },
+          { id: 'album', label: '📸 사진첩' },
           { id: 'chat', label: '💬 시크릿채팅' }
-        ].map((tb) => (
-          <button
-            key={tb.id}
-            type="button"
-            onClick={() => {
-              if (tb.id === 'chat') {
-                onClose?.();
-                onOpenDirectChannel?.();
-              } else {
-                setActiveTab(tb.id);
-              }
-            }}
-            className={`px-3.5 py-2 rounded-xl text-[12px] font-black border shrink-0 cursor-pointer transition-all ${activeTab === tb.id ? 'bg-rose-600/30 border-rose-400 text-white' : 'bg-white/5 border-transparent text-slate-400 hover:text-white'}`}
-          >
-            {tb.label}
-          </button>
-        ))}
+        ].map((tb) => {
+          const isAct = activeTab === tb.id;
+          return (
+            <button
+              key={tb.id}
+              type="button"
+              onClick={() => {
+                if (tb.id === 'chat') {
+                  onClose?.();
+                  onOpenDirectChannel?.();
+                } else {
+                  setActiveTab(tb.id);
+                }
+              }}
+              className={`px-3.5 py-2 rounded-2xl text-[12px] font-black border shrink-0 cursor-pointer transition-all ${
+                isAct
+                  ? 'bg-gradient-to-r from-[#EC4899] to-[#D6336C] border-transparent text-white shadow-[0_4px_14px_rgba(230,73,128,0.32)]'
+                  : 'bg-white/80 border-[#F5C6DA] text-[#7A284B] hover:bg-[#FFF0F6]'
+              }`}
+            >
+              {tb.label}
+            </button>
+          );
+        })}
       </nav>
 
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 max-w-4xl w-full mx-auto space-y-5 pb-16">
-        {activeTab === 'sm' && (
+      {/* 메인 콘텐츠 스크롤 영역 */}
+      <div className="relative z-10 flex-1 overflow-y-auto p-3.5 sm:p-6 max-w-4xl w-full mx-auto space-y-5 pb-20">
+
+        {/* ================================================================= */}
+        {/* [TAB 1] 🌸 모하나 프라이빗 라운지 · SM 시작 & 즉석 지령 */}
+        {/* ================================================================= */}
+        {activeTab === 'lounge' && (
           <div className="space-y-5">
-            {/* 1. SM 플레이 제어 (모하나 단독 권한 — 시작 시 커맨드 창 즉시 오픈!) */}
-            <div className="p-5 rounded-2xl bg-gradient-to-br from-rose-950/60 via-[#150812] to-black border border-rose-500/40 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+            {/* 모하나 전용 웰컴 시그니처 히어로 */}
+            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#C2255C] text-white p-5 sm:p-6 shadow-[0_14px_38px_rgba(214,51,108,0.28)]">
+              <div className="pointer-events-none absolute -top-10 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl" />
+              <div className="pointer-events-none absolute -bottom-12 -left-10 w-40 h-40 rounded-full bg-[#FFE3EE]/20 blur-2xl" />
+              <div className="relative space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[10.5px] font-black tracking-wide">
+                    🌸 MO·HA·NA PRIVATE LOUNGE
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-black/20 text-[10.5px] font-black">
+                    {smSession?.isActive ? `🔥 SM 진행 중 · ${curSmStage}단계` : `✨ ${myName} 명령 대기 중`}
+                  </span>
+                </div>
+
                 <div>
-                  <div className="text-[15px] font-black text-rose-300">⛓️ SM 플레이 전용 제어 ({partnerName} 단독 권한)</div>
-                  <div className="text-[11px] text-slate-300 mt-0.5 break-keep">
-                    [시작]을 누르면 즉시 {partnerName} 주인님 커맨드 창이 열리고 {myName}님 화면이 명령 수신 모드로 전환됩니다.
+                  <h2 className="text-[20px] sm:text-[23px] font-black leading-snug tracking-tight break-keep">
+                    {partnerName} 주인님, 오늘 {myName}을 어떻게 갖고 놀까요?
+                  </h2>
+                  <p className="text-[12px] text-white/90 mt-1 leading-relaxed break-keep">
+                    여기는 오직 {partnerName} 주인님만을 위해 열린 비밀 공간이에요. 부드럽게 시작해도 좋고, 마음 가는 대로 거칠게 지령을 내려도 {myName}은 전부 따를 준비가 되어 있어요.
+                  </p>
+                </div>
+
+                {/* 3단 실시간 현황 미니 글래스 카드 */}
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="rounded-2xl bg-white/18 backdrop-blur-md p-2.5 text-center border border-white/20">
+                    <div className="text-[10px] text-white/80 font-bold">SM 진행 단계</div>
+                    <div className="text-[15px] font-black mt-0.5">{curSmStage} / 12단계</div>
+                  </div>
+                  <div className="rounded-2xl bg-white/18 backdrop-blur-md p-2.5 text-center border border-white/20">
+                    <div className="text-[10px] text-white/80 font-bold">완료한 지령</div>
+                    <div className="text-[15px] font-black mt-0.5">{curSmCompletedCnt}건</div>
+                  </div>
+                  <div className="rounded-2xl bg-white/18 backdrop-blur-md p-2.5 text-center border border-white/20">
+                    <div className="text-[10px] text-white/80 font-bold">전용 미션 덱</div>
+                    <div className="text-[15px] font-black mt-0.5">{totalDeckCount}종</div>
                   </div>
                 </div>
-                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black border shrink-0 ${smSession?.isActive ? 'bg-rose-600/30 border-rose-400 text-rose-200 animate-pulse' : 'bg-white/10 border-white/15 text-slate-300'}`}>
-                  {smSession?.isActive ? `● 진행 중 (${smSession.stage || 1}단계)` : '대기 중'}
+              </div>
+            </div>
+
+            {/* 진행 중 미션 / 인증샷 도착 라이브 배너 */}
+            {renderLiveMissionBanner()}
+
+            {/* SM 플레이 12단계 비주얼 런처 */}
+            <div className="rounded-3xl bg-white/85 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.10)] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[15.5px] font-black text-[#3B1326]">
+                    👑 SM 플레이 원터치 시작 ({partnerName} 단독 권한)
+                  </div>
+                  <div className="text-[11.5px] text-[#7D3A58] mt-0.5 break-keep">
+                    시작을 누르면 바로 {partnerName} 주인님 커맨드 창이 열리고, {myName} 화면이 실시간 명령 수신 모드로 전환돼요.
+                  </div>
+                </div>
+                <span className={`px-3 py-1 rounded-full text-[10.5px] font-black border ${
+                  smSession?.isActive
+                    ? 'bg-[#FFE0ED] border-[#F06595] text-[#C2255C] animate-pulse'
+                    : 'bg-[#FFF5F8] border-[#F5C6DA] text-[#9C3D66]'
+                }`}>
+                  {smSession?.isActive ? `● LIVE · ${curSmStage}단계` : '준비 완료'}
                 </span>
               </div>
 
+              {/* 메인 SM 시작 / 열기 / 종료 버튼 */}
               {smSession?.isActive ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <button
                     type="button"
                     onClick={handleOpenActiveSmWindow}
-                    className="py-3.5 rounded-xl bg-gradient-to-r from-amber-500 via-rose-600 to-fuchsia-600 hover:brightness-110 text-white font-black text-[13.5px] cursor-pointer active:scale-95 shadow-lg"
+                    className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF6B9D] via-[#E64980] to-[#C2255C] hover:brightness-105 text-white font-black text-[13.5px] shadow-[0_8px_22px_rgba(230,73,128,0.35)] cursor-pointer active:scale-[0.98]"
                   >
-                    👑 SM 커맨드 창 바로 열기 (명령 내리기)
+                    👑 SM 주인님 커맨드 창 바로 열기
                   </button>
                   <button
                     type="button"
                     onClick={handleStopSmByPartner}
-                    className="py-3.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-slate-200 font-black text-[13px] cursor-pointer active:scale-95"
+                    className="py-3.5 px-4 rounded-2xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F3B5CF] text-[#8A1C4A] font-black text-[13px] cursor-pointer active:scale-[0.98]"
                   >
-                    ⏹️ SM 플레이 종료
+                    ⏹ 오늘 플레이 저장하고 종료
                   </button>
                 </div>
-              ) : (() => {
-                const hasSavedPoint = (savedSmProgress?.stage || 1) > 1 || (savedSmProgress?.completedMissions?.length || 0) > 0 || (savedSmProgress?.pausedAt || 0) > 0;
-                return (
-                  <div className="space-y-2.5">
-                    {hasSavedPoint && (
-                      <div className="px-3.5 py-2 rounded-xl bg-amber-950/45 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-amber-200 font-bold">
-                          💾 저장된 진행: <b>{savedSmProgress.stage}단계</b> · 완료 {savedSmProgress.completedMissions.length}건
-                        </span>
-                        <span className="text-[10px] font-mono text-amber-300/80">이어하기 준비됨</span>
-                      </div>
-                    )}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              ) : (
+                <div className="space-y-2.5">
+                  {hasSavedPoint && (
+                    <div className="px-3.5 py-2.5 rounded-2xl bg-[#FFF0F6] border border-[#F5B8D1] flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="text-[#8A1C4A] font-bold">
+                        🎀 저장된 진행: <b>{savedSmProgress.stage}단계</b> · 완료 {savedSmProgress.completedMissions.length}건
+                      </span>
+                      <span className="text-[10.5px] font-black text-[#D6336C]">바로 이어하기 가능</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleStartSmByPartner(false)}
+                      className="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF6B9D] via-[#E64980] to-[#C2255C] hover:brightness-105 text-white font-black text-[13.5px] shadow-[0_8px_22px_rgba(230,73,128,0.35)] cursor-pointer active:scale-[0.98]"
+                    >
+                      {hasSavedPoint ? `🔥 멈춘 곳(${savedSmProgress.stage}단계)부터 SM 시작` : '🔥 지금 바로 SM 플레이 시작'}
+                    </button>
+                    {hasSavedPoint ? (
                       <button
                         type="button"
-                        onClick={() => handleStartSmByPartner(false)}
-                        className="py-3.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[13px] cursor-pointer active:scale-95 shadow-md"
+                        onClick={() => {
+                          if (window.confirm('저장된 진행 기록을 초기화하고 1단계부터 새로 시작할까요?')) {
+                            handleStartSmByPartner(true);
+                          }
+                        }}
+                        className="py-3.5 px-4 rounded-2xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F3B5CF] text-[#8A1C4A] font-black text-[12.5px] cursor-pointer active:scale-[0.98]"
                       >
-                        {hasSavedPoint
-                          ? `🔥 멈춘 곳(${savedSmProgress.stage}단계)부터 이어서 시작`
-                          : '🔥 SM 플레이 시작'}
+                        ↺ 1단계부터 새로 시작하기
                       </button>
-                      {hasSavedPoint ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm('저장된 진행 기록을 초기화하고 1단계부터 새로 시작하시겠습니까?')) {
-                              handleStartSmByPartner(true);
-                            }
-                          }}
-                          className="py-3.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-white/15 text-slate-200 font-bold text-[12.5px] cursor-pointer active:scale-95"
-                        >
-                          ↺ 1단계부터 새로 시작
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled
-                          className="py-3.5 rounded-xl bg-zinc-900 border border-white/10 text-slate-500 font-black text-[13px] opacity-50"
-                        >
-                          ⏹️ SM 플레이 종료
-                        </button>
-                      )}
-                    </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('missions')}
+                        className="py-3.5 px-4 rounded-2xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F3B5CF] text-[#8A1C4A] font-black text-[13px] cursor-pointer active:scale-[0.98]"
+                      >
+                        👑 미션 먼저 구경하고 고르기 →
+                      </button>
+                    )}
                   </div>
-                );
-              })()}
+                </div>
+              )}
+
+              {/* 1~12단계 비주얼 스테이지 셀렉터 + 미리보기 */}
+              {smStages.length > 0 && (
+                <div className="pt-3 border-t border-[#F7D6E4] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-black text-[#6E1F40]">
+                      🌸 1~12단계 수위 코스 미리보기 (원하는 단계 터치)
+                    </span>
+                    <span className="text-[10.5px] font-bold text-[#B84573]">
+                      선택: {previewStageNum}단계
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-12 gap-1.5">
+                    {smStages.map((st) => {
+                      const n = Number(st.id);
+                      const isSel = Number(previewStageNum) === n;
+                      const isCur = curSmStage === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setPreviewStageNum(n)}
+                          className={`py-2 rounded-xl text-[11px] font-black border transition-all cursor-pointer ${
+                            isSel
+                              ? 'bg-gradient-to-b from-[#EC4899] to-[#C2255C] text-white border-transparent shadow-sm scale-105'
+                              : isCur
+                              ? 'bg-[#FFE0ED] border-[#F06595] text-[#A61E4D]'
+                              : 'bg-[#FFF7FA] border-[#F5CEE0] text-[#7D3A58] hover:bg-[#FFEBF3]'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {previewStageObj && (
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-[#FFF5F9] to-[#FFEBF3] border border-[#F5C2D7] space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[13px] font-black text-[#3B1326]">{previewStageObj.title}</div>
+                          <div className="text-[11px] text-[#7D3A58] mt-0.5 break-keep">{previewStageObj.subtitle}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleStartSmByPartner(false, previewStageObj.id)}
+                          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#EC4899] to-[#D6336C] text-white text-[11px] font-black shadow-xs cursor-pointer active:scale-95 shrink-0"
+                        >
+                          🔥 {previewStageObj.id}단계로 바로 SM 시작
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {(previewStageObj.missions || []).map((m, mi) => (
+                          <div key={m.id || mi} className="p-3 rounded-2xl bg-white/85 border border-[#F5CEE0] flex flex-col justify-between gap-2">
+                            <div>
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[11.5px] font-black text-[#3B1326]">{m.title}</span>
+                                <span className="text-[10px] font-mono font-black text-[#D6336C] shrink-0">+{m.points || 30}P</span>
+                              </div>
+                              <p className="text-[10.5px] text-[#6E3450] mt-1 line-clamp-2 leading-relaxed break-keep">{m.body}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleReverseDispatchPreset({
+                                id: 8000 + Number(previewStageObj.id) * 10 + mi,
+                                title: `[${previewStageObj.id}단계] ${m.title}`,
+                                space: `${previewStageObj.id}단계 · ${partnerName} 주인님 지정`,
+                                points: m.points || 40,
+                                time_limit_sec: m.timeLimit || 180,
+                                requiresPhoto: Boolean(m.requiresPhoto),
+                                leader_guide: previewStageObj.subtitle,
+                                partner_mission: m.body
+                              })}
+                              className="w-full py-1.5 rounded-xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F3B5CF] text-[#B8295A] text-[11px] font-black cursor-pointer"
+                            >
+                              ⚡ 이 미션만 {myName}에게 바로 발송
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* 2. 진행 중인 역전 미션 실시간 현황 + 정신동 인증샷 검수 패널 */}
-            {liveRevMission?.is_active && (
-              <div className="p-4 rounded-2xl bg-rose-950/30 border-2 border-rose-500/60 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-mono font-black text-rose-300 uppercase">
-                      {myName} LIVE STATUS · STEP {liveRevMission.current_step_order || 1}
-                    </div>
-                    <div className="text-[13.5px] font-black text-white mt-0.5">{liveRevMission.mission?.title}</div>
-                  </div>
-                  <span className={`px-2.5 py-1 rounded-lg text-[10.5px] font-black shrink-0 ${
-                    liveRevMission.step_status === 'pending_approval'
-                      ? 'bg-amber-500 text-slate-950 animate-bounce'
-                      : liveRevMission.step_status === 'completed'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-white/10 text-slate-200'
-                  }`}>
-                    {liveRevMission.step_status === 'pending_approval'
-                      ? '📸 인증샷 도착!'
-                      : liveRevMission.step_status === 'completed'
-                      ? '✓ 완료됨'
-                      : liveRevMission.step_status === 'failed'
-                      ? '반려/시간초과'
-                      : '수행 중'}
-                  </span>
+            {/* 1클릭 즉석 명령 바 (파스텔 핑크 퀵 지령) */}
+            <div className="rounded-3xl bg-white/85 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.09)] p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-[13.5px] font-black text-[#3B1326]">
+                  ⚡ 1클릭 즉석 명령 ({myName} 화면에 바로 띄우기)
                 </div>
-
-                {liveRevMission.last_quick_reply && (
-                  <div className="px-3 py-2 rounded-xl bg-black/55 border border-rose-500/35 text-[12px] font-bold text-rose-100">
-                    💬 {myName} 응답: {liveRevMission.last_quick_reply}
-                  </div>
-                )}
-
-                {liveRevMission.step_status === 'pending_approval' && (
-                  <div className="space-y-2">
-                    {liveRevPhoto ? (
-                      <img
-                        src={liveRevPhoto}
-                        alt="인증샷"
-                        onClick={() => setInspectPhoto(true)}
-                        className="w-full max-h-60 object-cover rounded-xl border border-white/20 cursor-pointer"
-                      />
-                    ) : (
-                      <div className="py-6 rounded-xl bg-black/50 border border-white/10 text-center text-[11px] text-slate-400 animate-pulse">
-                        암호화 인증샷 복호화 중...
-                      </div>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleApproveReverseMission(true)}
-                        className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[12px] cursor-pointer"
-                      >
-                        ✓ 승인 (다음/완료)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleApproveReverseMission(false)}
-                        className="py-2.5 rounded-xl bg-red-800 hover:bg-red-700 text-white font-black text-[12px] cursor-pointer"
-                      >
-                        ✕ 반려 (페널티)
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex justify-end">
-                  <button type="button" onClick={handleRevokeReverseMission} className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-rose-700 text-[11px] font-bold text-slate-200 cursor-pointer">
-                    미션 회수 ⏹
-                  </button>
-                </div>
+                <span className="text-[10px] font-bold text-[#B84573]">터치 즉시 발송</span>
               </div>
-            )}
-
-            {/* 3. 모하나 → 정신동 즉석 명령 바 */}
-            <div className="p-4 rounded-2xl bg-black/45 border border-fuchsia-500/30 space-y-2.5">
-              <div className="text-[12px] font-black text-fuchsia-300">⚡ {partnerName} → {myName} 1클릭 즉석 명령</div>
-              <div className="flex gap-1.5 overflow-x-auto hide-scrollbar pb-1">
+              <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
                 {instantCmds.map((cmd, i) => (
                   <button
                     key={i}
                     type="button"
                     onClick={() => handleSendPartnerInstantCmd(cmd)}
-                    className="px-3 py-1.5 rounded-xl bg-fuchsia-950/60 hover:bg-fuchsia-600 border border-fuchsia-500/40 text-fuchsia-100 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                    className="px-3.5 py-2 rounded-2xl bg-[#FFF0F6] hover:bg-gradient-to-r hover:from-[#EC4899] hover:to-[#D6336C] hover:text-white border border-[#F5C2D7] text-[#7A1C41] text-[11.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95"
                   >
-                    "{cmd}"
+                    “{cmd}”
                   </button>
                 ))}
               </div>
@@ -1126,84 +1591,375 @@ export default function PartnerSecretConsole({
                   value={customInstantText}
                   onChange={(e) => setCustomInstantText(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleSendPartnerInstantCmd(customInstantText); }}
-                  placeholder={`${myName}님 화면 상단에 보낼 즉석 명령 직접 입력...`}
-                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-[12px] outline-none"
+                  placeholder={`${myName} 화면에 바로 보낼 한 줄 명령을 적어보세요...`}
+                  className="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] placeholder:text-[#B97A97] text-[12.5px] font-bold outline-none focus:border-[#E64980]"
                 />
                 <button
                   type="button"
                   onClick={() => handleSendPartnerInstantCmd(customInstantText)}
-                  className="px-3.5 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white font-black text-[12px] shrink-0 cursor-pointer"
+                  className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#EC4899] to-[#D6336C] hover:brightness-105 text-white font-black text-[12.5px] shrink-0 shadow-sm cursor-pointer active:scale-95"
                 >
                   발송 ⚡
                 </button>
               </div>
             </div>
 
-            {/* 4. 모하나 → 정신동 전용 역전 미션 프리셋 목록 */}
-            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-[14px] font-black text-white">
-                  👑 {partnerName} → {myName} 전용 역전 미션 ({reverseMissions.length}종)
-                </div>
-                <span className="text-[10px] font-mono text-rose-300">수행자: {myName}</span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1">
-                {reverseMissions.map((p, idx) => (
-                  <button
-                    key={p.id || idx}
-                    type="button"
-                    onClick={() => setSelectedPresetIdx(idx)}
-                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${selectedPresetIdx === idx ? 'bg-rose-600/20 border-rose-400 text-white' : 'bg-black/40 border-white/10 text-slate-300 hover:border-white/25'}`}
-                  >
-                    <div className="text-[12px] font-black truncate">{p.title}</div>
-                    <div className="text-[10.5px] text-slate-400 truncate mt-0.5">📍 {p.space || '침실'} · +{p.points || 55}P</div>
-                  </button>
-                ))}
-              </div>
-
-              {activePreset && (
-                <div className="p-4 rounded-xl bg-black/55 border border-rose-500/35 space-y-2.5">
-                  <div className="text-[12.5px] font-black text-rose-300">선택 지령: {activePreset.title}</div>
-                  <p className="text-[11.5px] text-slate-200 leading-relaxed break-keep">
-                    {activePreset.partner_mission || activePreset.leader_guide}
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={customPose}
-                      onChange={(e) => setCustomPose(e.target.value)}
-                      placeholder={`장소 수정 (기본: ${activePreset.space || '침실'})`}
-                      className="px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-[12px] outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={customCmd}
-                      onChange={(e) => setCustomCmd(e.target.value)}
-                      placeholder={`${myName}님에게 보낼 추가 지령 (선택)...`}
-                      className="px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-[12px] outline-none"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleReverseDispatchPreset(activePreset)}
-                    className="w-full py-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-rose-600 hover:brightness-110 text-white font-black text-[13px] cursor-pointer active:scale-95"
-                  >
-                    ⚡ {myName}님에게 이 역전 미션 즉시 발송
-                  </button>
-                </div>
-              )}
+            {/* 빠른 이동 숏컷 카드 4종 */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              {[
+                { ic: '👑', t: '미션 덱 고르기', sub: `${totalDeckCount}종 지령 선택`, fn: () => setActiveTab('missions') },
+                { ic: '🌸', t: '5단계 이벤트', sub: isReverseEventOpen ? '발동 중' : '연출 · 발송', fn: () => setActiveTab('dispatch') },
+                { ic: '📸', t: '시크릿 사진첩', sub: '암호화 공유 앨범', fn: () => setActiveTab('album') },
+                { ic: '💬', t: '1:1 시크릿채팅', sub: `${myName}와 바로 대화`, fn: () => { onClose?.(); onOpenDirectChannel?.(); } }
+              ].map((scCard) => (
+                <button
+                  key={scCard.t}
+                  type="button"
+                  onClick={scCard.fn}
+                  className="p-3.5 rounded-2xl bg-white/80 hover:bg-white border border-[#F5C6DA] text-left shadow-xs hover:shadow-md transition-all cursor-pointer active:scale-[0.98]"
+                >
+                  <div className="text-[20px]">{scCard.ic}</div>
+                  <div className="text-[12.5px] font-black text-[#3B1326] mt-1">{scCard.t}</div>
+                  <div className="text-[10.5px] text-[#9C3D66] font-semibold mt-0.5">{scCard.sub}</div>
+                </button>
+              ))}
             </div>
           </div>
         )}
 
+        {/* ================================================================= */}
+        {/* [TAB 2] 👑 모하나 전용 미션 선택 & 즉시 발송 덱 */}
+        {/* ================================================================= */}
+        {activeTab === 'missions' && (
+          <div className="space-y-4">
+            {renderLiveMissionBanner()}
+
+            {/* 카테고리 필터 칩 */}
+            <div className="rounded-3xl bg-white/85 backdrop-blur-xl border border-[#F5C6DA] p-4 space-y-3 shadow-[0_8px_24px_rgba(219,75,130,0.09)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[15px] font-black text-[#3B1326]">👑 {partnerName} 주인님 미션 아틀리에</div>
+                  <div className="text-[11px] text-[#8C3B5E] mt-0.5">마음에 드는 카드를 골라 터치 한 번으로 {myName}에게 지령을 내려보세요.</div>
+                </div>
+                {['reverse', 'stage', 'surprise'].includes(missionCat) && visibleMissionList.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pick = visibleMissionList[Math.floor(Math.random() * visibleMissionList.length)];
+                      if (pick) setSelectedMissionKey(pick._key);
+                      flash(`🎲 랜덤 미션 선택: ${pick?.title}`);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FF85B3] to-[#E64980] text-white text-[11px] font-black shadow-xs cursor-pointer active:scale-95"
+                  >
+                    🎲 랜덤 뽑기
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'reverse', l: `👑 주인 지령 (${reverseMissions.length})` },
+                  { id: 'stage', l: `🔥 1~12단계 (${stageMissionsFlat.length})` },
+                  { id: 'surprise', l: `⚡ 돌발 호출 (${surpriseMissionsList.length})` },
+                  { id: 'course', l: `🎀 연속 코스 (${coursePresets.length})` },
+                  { id: 'special', l: '📜 포상 · 노예계약서' },
+                  { id: 'custom', l: '✍️ 직접 지령 작성' }
+                ].map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => { setMissionCat(c.id); setSelectedMissionKey(''); }}
+                    className={`px-3 py-1.5 rounded-xl text-[11.5px] font-black border cursor-pointer transition-all ${
+                      missionCat === c.id
+                        ? 'bg-gradient-to-r from-[#EC4899] to-[#D6336C] border-transparent text-white shadow-xs'
+                        : 'bg-[#FFF5F9] border-[#F5C6DA] text-[#7A284B] hover:bg-[#FFE6F0]'
+                    }`}
+                  >
+                    {c.l}
+                  </button>
+                ))}
+              </div>
+
+              {['reverse', 'stage', 'surprise'].includes(missionCat) && (
+                <input
+                  type="text"
+                  value={missionSearch}
+                  onChange={(e) => setMissionSearch(e.target.value)}
+                  placeholder="키워드 검색 (예: 거울, 무릎, 음성, 안대, 낙인, 직장, 노팬티...)"
+                  className="w-full px-3.5 py-2 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[12px] text-[#3B1326] placeholder:text-[#B97A97] font-semibold outline-none focus:border-[#E64980]"
+                />
+              )}
+            </div>
+
+            {/* A) 카드형 미션 선택 덱 (주인 지령 / 1~12단계 / 돌발 호출) */}
+            {['reverse', 'stage', 'surprise'].includes(missionCat) && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[320px] overflow-y-auto pr-1">
+                  {visibleMissionList.map((m) => {
+                    const isSel = activeMission?._key === m._key;
+                    const reqPhoto = m.requiresPhoto !== undefined ? m.requiresPhoto : Boolean(m.steps?.some((s) => s.requires_photo_auth));
+                    return (
+                      <button
+                        key={m._key}
+                        type="button"
+                        onClick={() => setSelectedMissionKey(m._key)}
+                        className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
+                          isSel
+                            ? 'bg-gradient-to-br from-[#FFF0F6] to-[#FFE0ED] border-[#E64980] ring-2 ring-[#F06595]/30 shadow-md'
+                            : 'bg-white/85 border-[#F5CEE0] hover:border-[#F08CB5] hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-[12.5px] font-black text-[#3B1326] leading-snug break-keep">{m.title}</div>
+                          <span className="px-2 py-0.5 rounded-full bg-[#FFE6F0] text-[#C2255C] font-mono text-[10px] font-black shrink-0">
+                            +{m.points || 55}P
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2 text-[10px] font-bold text-[#8C3B5E]">
+                          <span>📍 {m.space || '침실'}</span>
+                          <span>· ⏱ {formatTimerLabel(m.time_limit_sec)}</span>
+                          {reqPhoto && <span className="px-1.5 py-0.5 rounded-md bg-[#FFF0F6] border border-[#F5C2D7] text-[#C2255C]">📸 인증</span>}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeMission && (
+                  <div className="rounded-3xl bg-white/92 backdrop-blur-xl border-2 border-[#F06595]/65 p-5 shadow-[0_12px_30px_rgba(230,73,128,0.14)] space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#FFE0ED] text-[#C2255C] text-[10.5px] font-black">
+                        🌸 선택된 지령 미리보기
+                      </span>
+                      <span className="text-[11px] font-mono font-black text-[#A61E4D]">
+                        +{activeMission.points || 55}P · {formatTimerLabel(activeMission.time_limit_sec)}
+                      </span>
+                    </div>
+
+                    <div className="text-[15px] font-black text-[#3B1326] break-keep">{activeMission.title}</div>
+
+                    <div className="p-3.5 rounded-2xl bg-[#FFF6FA] border border-[#F5CEE0] text-[12px] text-[#522038] leading-relaxed whitespace-pre-line break-keep">
+                      {activeMission.partner_mission || activeMission.leader_guide}
+                    </div>
+
+                    {activeMission.penalty?.description && (
+                      <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 font-bold break-keep">
+                        ⚠️ 실패 시 페널티 [{activeMission.penalty.title}]: {activeMission.penalty.description}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={customPose}
+                        onChange={(e) => setCustomPose(e.target.value)}
+                        placeholder={`장소 변경 (기본: ${activeMission.space || '침실'})`}
+                        className="px-3.5 py-2.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12px] font-semibold outline-none focus:border-[#E64980]"
+                      />
+                      <input
+                        type="text"
+                        value={customCmd}
+                        onChange={(e) => setCustomCmd(e.target.value)}
+                        placeholder={`${myName}에게 덧붙일 한 마디 (선택)...`}
+                        className="px-3.5 py-2.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12px] font-semibold outline-none focus:border-[#E64980]"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleReverseDispatchPreset(activeMission)}
+                      className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF6B9D] via-[#E64980] to-[#C2255C] hover:brightness-105 text-white font-black text-[13.5px] shadow-[0_8px_22px_rgba(230,73,128,0.34)] cursor-pointer active:scale-[0.98]"
+                    >
+                      🌸 지금 바로 {myName}에게 이 미션 발송 ⚡
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* B) 연속 코스 시퀀스 (vaultPack.coursePresets) */}
+            {missionCat === 'course' && (
+              <div className="space-y-3">
+                {coursePresets.map((course) => (
+                  <div key={course.id} className="rounded-3xl bg-white/90 border border-[#F5C6DA] p-5 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[14.5px] font-black text-[#3B1326]">🎀 {course.name}</div>
+                        <div className="text-[11.5px] text-[#8C3B5E] mt-0.5">{course.description}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDispatchCourseStep(course, 0)}
+                        className="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-[#EC4899] to-[#D6336C] text-white text-[11.5px] font-black shadow-xs cursor-pointer active:scale-95"
+                      >
+                        🔥 STEP 1부터 시작
+                      </button>
+                    </div>
+                    <div className="space-y-2">
+                      {(course.missions || []).map((cm, ci) => {
+                        const isTracking = activeCourseTrack?.courseId === course.id && activeCourseTrack?.stepIdx === ci;
+                        return (
+                          <div key={ci} className={`p-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${isTracking ? 'bg-[#FFF0F6] border-[#E64980]' : 'bg-[#FFF9FB] border-[#F6D5E3]'}`}>
+                            <div className="min-w-0">
+                              <div className="text-[12px] font-black text-[#3B1326]">STEP {ci + 1} · {cm.title}</div>
+                              <p className="text-[11px] text-[#6E3450] mt-0.5 break-keep">{cm.body}</p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDispatchCourseStep(course, ci)}
+                              className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#FFE0ED] border border-[#F3B5CF] text-[#B8295A] text-[11px] font-black shrink-0 cursor-pointer"
+                            >
+                              ⚡ 발송
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* C) 포상 & 노예계약서 */}
+            {missionCat === 'special' && (
+              <div className="space-y-4">
+                {slaveContract && (
+                  <div className="rounded-3xl bg-gradient-to-br from-[#FFF0F6] via-white to-[#FFE4EF] border-2 border-[#E64980] p-5 shadow-md space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[15px] font-black text-[#A61E4D]">📜 {slaveContract.title}</div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-[#D6336C] text-white font-mono text-[10.5px] font-black">
+                        +{slaveContract.points || 500}P
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-[#7D3A58]">{slaveContract.description}</p>
+                    <div className="p-3.5 rounded-2xl bg-white/90 border border-[#F5C2D7] text-[11.5px] text-[#3B1326] whitespace-pre-line leading-relaxed max-h-56 overflow-y-auto">
+                      {slaveContract.contractText}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleReverseDispatchPreset({
+                        id: 9999,
+                        title: `📜 ${slaveContract.title}`,
+                        space: `${partnerName} 주인님 앞`,
+                        points: slaveContract.points || 500,
+                        time_limit_sec: 300,
+                        requiresPhoto: true,
+                        leader_guide: slaveContract.description,
+                        partner_mission: slaveContract.contractText
+                      })}
+                      className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D6336C] via-[#C2255C] to-[#9C1446] text-white font-black text-[13px] shadow-md cursor-pointer active:scale-[0.98]"
+                    >
+                      📜 {myName}에게 영구 노예계약서 서명 지령 발송
+                    </button>
+                  </div>
+                )}
+
+                {rewardsList.length > 0 && (
+                  <div className="rounded-3xl bg-white/85 border border-[#F5C6DA] p-5 space-y-3">
+                    <div className="text-[14px] font-black text-[#3B1326]">🎀 {partnerName} 주인님 특별 포상 내리기</div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {rewardsList.map((rw) => (
+                        <div key={rw.id} className="p-3.5 rounded-2xl bg-[#FFF6FA] border border-[#F5CEE0] flex flex-col justify-between gap-2.5">
+                          <div>
+                            <div className="text-[12.5px] font-black text-[#A61E4D]">{rw.title}</div>
+                            <p className="text-[11px] text-[#6E3450] mt-1 leading-relaxed break-keep">{rw.body}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSendPartnerInstantCmd(`[🎀 특별 포상 허락] ${rw.title} — ${rw.body}`)}
+                            className="w-full py-2 rounded-xl bg-gradient-to-r from-[#FF85B3] to-[#E64980] text-white text-[11.5px] font-black cursor-pointer active:scale-95"
+                          >
+                            🎀 이 포상 바로 하사하기
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* D) 자유 직접 지령 작성 */}
+            {missionCat === 'custom' && (
+              <div className="rounded-3xl bg-white/90 border border-[#F5C6DA] p-5 shadow-sm space-y-3.5">
+                <div className="text-[15px] font-black text-[#3B1326]">✍️ {partnerName} 주인님 자유 지령 직접 쓰기</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={freeTitle}
+                    onChange={(e) => setFreeTitle(e.target.value)}
+                    placeholder="지령 제목 (예: 지금 바로 무릎 꿇고 인증)"
+                    className="px-3.5 py-2.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12.5px] font-bold outline-none focus:border-[#E64980]"
+                  />
+                  <input
+                    type="text"
+                    value={freeSpace}
+                    onChange={(e) => setFreeSpace(e.target.value)}
+                    placeholder="지정 장소 (예: 침실 전신거울 앞)"
+                    className="px-3.5 py-2.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12.5px] font-bold outline-none focus:border-[#E64980]"
+                  />
+                </div>
+                <textarea
+                  rows={4}
+                  value={freeBody}
+                  onChange={(e) => setFreeBody(e.target.value)}
+                  placeholder={`${myName}에게 시키고 싶은 자세, 멘트, 규칙을 마음껏 적어주세요...`}
+                  className="w-full p-3.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12.5px] font-medium outline-none focus:border-[#E64980] resize-none"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-[#FFF5F9] border border-[#F5CEE0] text-[11.5px] font-bold text-[#7A284B]">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={freePhotoReq}
+                      onChange={(e) => setFreePhotoReq(e.target.checked)}
+                      className="accent-[#E64980] w-4 h-4"
+                    />
+                    <span>📸 인증샷 제출 필수</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <span>⏱ 제한시간</span>
+                    <select
+                      value={freeTimeSec}
+                      onChange={(e) => setFreeTimeSec(Number(e.target.value))}
+                      className="px-2.5 py-1 rounded-xl bg-white border border-[#F3B5CF] font-mono font-black text-[#C2255C] outline-none"
+                    >
+                      <option value={60}>1분</option>
+                      <option value={120}>2분</option>
+                      <option value={180}>3분</option>
+                      <option value={300}>5분</option>
+                      <option value={600}>10분</option>
+                    </select>
+                  </label>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDispatchFreeCustomMission}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF6B9D] via-[#E64980] to-[#C2255C] hover:brightness-105 text-white font-black text-[13.5px] shadow-[0_8px_22px_rgba(230,73,128,0.34)] cursor-pointer active:scale-[0.98]"
+                >
+                  🌸 작성한 지령 {myName}에게 즉시 발송 ⚡
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================================================================= */}
+        {/* [TAB 3] 💌 5단계 시크릿 이벤트 · 암호화 편지 · 1클릭 호출 시그널 */}
+        {/* ================================================================= */}
         {activeTab === 'dispatch' && (
           <div className="space-y-5">
-            {/* 모하나 → 정신동 전용 5단계 이벤트 (5종 역전 프리셋 + Step 1~5 편집!) */}
-            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
+            {/* 5단계 시크릿 이벤트 스튜디오 */}
+            <div className="rounded-3xl bg-white/88 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.10)] p-5 space-y-3.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-[14px] font-black text-rose-300">💍 5단계 시크릿 이벤트 ({partnerName} → {myName} 전용)</div>
-                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${isReverseEventOpen ? 'bg-rose-600/30 border-rose-400 text-rose-200' : 'bg-white/5 border-white/10 text-slate-400'}`}>
+                <div>
+                  <div className="text-[15px] font-black text-[#3B1326]">🌸 5단계 시크릿 이벤트 ({partnerName} → {myName})</div>
+                  <div className="text-[11px] text-[#8C3B5E] mt-0.5">무드를 고르고 멘트를 다듬은 뒤 발동하면 {myName} 화면에 5단계 연출이 뜹니다.</div>
+                </div>
+                <span className={`px-3 py-1 rounded-full text-[10.5px] font-black border ${
+                  isReverseEventOpen
+                    ? 'bg-[#FFE0ED] border-[#F06595] text-[#C2255C] animate-pulse'
+                    : 'bg-[#FFF5F8] border-[#F5C6DA] text-[#9C3D66]'
+                }`}>
                   {isReverseEventOpen ? '● 발동 중' : '대기 OFF'}
                 </span>
               </div>
@@ -1214,17 +1970,23 @@ export default function PartnerSecretConsole({
                     key={key}
                     type="button"
                     onClick={() => handleSelectPartnerEventTheme(key)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${eventTheme === key ? 'bg-rose-600/30 border-rose-400 text-white' : 'bg-black/40 border-white/10 text-slate-400 hover:text-white'}`}
+                    className={`px-3 py-1.5 rounded-xl text-[11.5px] font-black border cursor-pointer transition-all ${
+                      eventTheme === key
+                        ? 'bg-gradient-to-r from-[#EC4899] to-[#D6336C] border-transparent text-white shadow-xs'
+                        : 'bg-[#FFF5F9] border-[#F5C6DA] text-[#7A284B] hover:bg-[#FFE6F0]'
+                    }`}
                   >
                     {meta.label}
                   </button>
                 ))}
               </div>
 
-              <div className="space-y-2 bg-black/35 p-3 rounded-xl border border-white/10">
+              <div className="space-y-2 bg-[#FFF7FA] p-3.5 rounded-2xl border border-[#F5CEE0]">
                 {eventDialogs.map((line, idx) => (
                   <div key={idx} className="flex items-center gap-2">
-                    <span className="text-[10.5px] font-mono font-black text-rose-400 w-11 shrink-0">Step {idx + 1}</span>
+                    <span className="px-2 py-1 rounded-lg bg-[#FFE0ED] text-[10px] font-mono font-black text-[#C2255C] shrink-0">
+                      Step {idx + 1}
+                    </span>
                     <input
                       type="text"
                       value={line}
@@ -1233,7 +1995,7 @@ export default function PartnerSecretConsole({
                         next[idx] = e.target.value;
                         setEventDialogs(next);
                       }}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-black/60 border border-white/10 text-white text-[12px] font-bold outline-none focus:border-rose-400"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-[#F3B5CF] text-[#3B1326] text-[12px] font-bold outline-none focus:border-[#E64980]"
                     />
                   </div>
                 ))}
@@ -1243,68 +2005,90 @@ export default function PartnerSecretConsole({
                 <button
                   type="button"
                   onClick={handleSavePartnerDialogs}
-                  className="py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 font-bold text-[12px] cursor-pointer"
+                  className="py-2.5 rounded-2xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F3B5CF] text-[#8A1C4A] font-black text-[12px] cursor-pointer"
                 >
                   💾 문구만 저장
                 </button>
                 <button
                   type="button"
                   onClick={() => handleReverseSendEvent(true)}
-                  className="py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:brightness-110 text-white font-black text-[12.5px] cursor-pointer active:scale-95"
+                  className="py-2.5 rounded-2xl bg-gradient-to-r from-[#FF6B9D] via-[#E64980] to-[#C2255C] hover:brightness-105 text-white font-black text-[12.5px] shadow-sm cursor-pointer active:scale-95"
                 >
-                  🚀 {myName}님에게 발동 ON
+                  🌸 {myName} 화면에 발동 ON
                 </button>
                 <button
                   type="button"
                   onClick={() => handleReverseSendEvent(false)}
-                  className="py-2.5 rounded-xl bg-amber-700/80 hover:bg-amber-600 text-white font-black text-[12px] cursor-pointer"
+                  className="py-2.5 rounded-2xl bg-[#5C243C] hover:bg-[#471A2E] text-[#FFD8E8] font-black text-[12px] cursor-pointer"
                 >
-                  ⏹️ 이벤트 OFF (회수)
+                  ⏹ 이벤트 OFF (회수)
                 </button>
               </div>
             </div>
 
-            {/* 암호화 편지 역발송 */}
-            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-3">
-              <div className="text-[14px] font-black text-amber-300">💌 암호화 시크릿 편지 보내기 ({partnerName} → {myName})</div>
+            {/* 암호화 비밀 편지 역발송 */}
+            <div className="rounded-3xl bg-white/88 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.09)] p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[15px] font-black text-[#3B1326]">💌 암호화 비밀 편지 ({partnerName} → {myName})</div>
+                <div className="flex flex-wrap gap-1">
+                  {[
+                    { l: '🌸 생각나', t: `${myName}, 지금 잠깐 내 생각만 해`, b: `오늘따라 자꾸 생각나서 먼저 보냈어.\n지금 하던 일 잠깐 멈추고 나한테만 집중해.\n오늘 밤엔 내가 원하는 대로 다 맞춰줄 거지?` },
+                    { l: '👑 오늘 밤 예고', t: `오늘 밤은 ${partnerName} 주인님 타임`, b: `${myName}, 오늘 밤 주도권은 100% 내 거야.\n거절도 변명도 없이 내가 시키는 대로 전부 따라와.\n준비됐으면 지금 바로 시크릿채팅으로 보고해.` },
+                    { l: '🔥 명령 대기', t: `지금 당장 명령 받을 준비해`, b: `아무도 못 보게 화면 살짝 가리고 읽어.\n지금부터 내가 부를 때마다 바로 반응해야 해.\n얼마나 기다렸는지 솔직하게 말해봐.` }
+                  ].map((tpl) => (
+                    <button
+                      key={tpl.l}
+                      type="button"
+                      onClick={() => { setLetterTitle(tpl.t); setLetterBody(tpl.b); }}
+                      className="px-2.5 py-1 rounded-xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F5C2D7] text-[#B8295A] text-[10.5px] font-black cursor-pointer"
+                    >
+                      {tpl.l}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <input
                 type="text"
                 value={letterTitle}
                 onChange={(e) => setLetterTitle(e.target.value)}
                 placeholder="편지 제목..."
-                className="w-full px-3 py-2.5 rounded-xl bg-black/50 border border-white/15 text-white text-[12px] font-bold outline-none"
+                className="w-full px-3.5 py-2.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12.5px] font-bold outline-none focus:border-[#E64980]"
               />
               <textarea
                 rows={4}
                 value={letterBody}
                 onChange={(e) => setLetterBody(e.target.value)}
-                placeholder={`${myName}님에게 보낼 비밀 편지 내용 (AES-256 암호화 전송)...`}
-                className="w-full p-3 rounded-xl bg-black/50 border border-white/15 text-white text-[12px] outline-none resize-none"
+                placeholder={`${myName}에게 보낼 은밀한 편지 내용 (AES-256 암호화 전송)...`}
+                className="w-full p-3.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12.5px] outline-none focus:border-[#E64980] resize-none"
               />
               <button
                 type="button"
                 onClick={handleReverseSendLetter}
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-slate-950 font-black text-[13px] cursor-pointer active:scale-95"
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF85B3] via-[#E64980] to-[#C2255C] text-white font-black text-[13px] shadow-md cursor-pointer active:scale-[0.98]"
               >
-                💌 암호화 편지 즉시 발송
+                💌 암호화 비밀 편지 즉시 발송
               </button>
             </div>
 
-            {/* 1클릭 시퀀스 호출 시그널 */}
-            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/10 space-y-2.5">
-              <div className="text-[14px] font-black text-fuchsia-300">✨ 1클릭 호출 시그널 ({partnerName} → {myName})</div>
+            {/* 1클릭 호출 시그널 패드 */}
+            <div className="rounded-3xl bg-white/88 backdrop-blur-xl border border-[#F5C6DA] p-5 space-y-3">
+              <div className="text-[14.5px] font-black text-[#3B1326]">✨ 1클릭 실시간 호출 시그널 ({partnerName} → {myName})</div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
-                  '💓 지금 바로 보고 싶어',
-                  '💬 시크릿채팅 들어와',
-                  '🔥 오늘 밤 내가 주도할게',
-                  '📸 사진첩 확인해줘!'
+                  '🌸 지금 바로 내 생각만 해',
+                  '💬 시크릿채팅 바로 들어와',
+                  '👑 오늘 밤 주도권은 내 거야',
+                  '📸 지금 바로 인증샷 보내',
+                  '🔥 무릎 꿇고 명령 대기해',
+                  '💓 심장 뛰는 음성 녹음해',
+                  '🎀 잘했어, 오늘 포상 줄게',
+                  '⚡ 지금 당장 응답해!'
                 ].map((sig) => (
                   <button
                     key={sig}
                     type="button"
                     onClick={() => handleReverseSignal(sig)}
-                    className="py-2.5 px-2 rounded-xl bg-fuchsia-950/50 border border-fuchsia-500/35 hover:bg-fuchsia-900/60 text-fuchsia-100 text-[11px] font-bold cursor-pointer active:scale-95"
+                    className="py-3 px-2.5 rounded-2xl bg-[#FFF5F9] hover:bg-gradient-to-r hover:from-[#EC4899] hover:to-[#D6336C] hover:text-white border border-[#F5C6DA] text-[#7A1C41] text-[11.5px] font-black cursor-pointer transition-all active:scale-95"
                   >
                     {sig}
                   </button>
@@ -1314,22 +2098,32 @@ export default function PartnerSecretConsole({
           </div>
         )}
 
+        {/* ================================================================= */}
+        {/* [TAB 4] 📸 암호화 공유 사진첩 */}
+        {/* ================================================================= */}
         {activeTab === 'album' && (
-          <SecretEncryptedAlbum
-            myName={myName}
-            partnerName={partnerName}
-            currentUserName={partnerName}
-            liveBusChannelRef={liveBusChannelRef}
-          />
+          <div className="rounded-3xl bg-white/85 backdrop-blur-xl border border-[#F5C6DA] p-3 sm:p-4 shadow-sm">
+            <SecretEncryptedAlbum
+              myName={myName}
+              partnerName={partnerName}
+              currentUserName={partnerName}
+              liveBusChannelRef={liveBusChannelRef}
+            />
+          </div>
         )}
       </div>
 
+      {/* 인증샷 원본 전체화면 확대 모달 */}
       {inspectPhoto && liveRevPhoto && (
         <div
           onClick={() => setInspectPhoto(false)}
-          className="fixed inset-0 z-[100055] bg-black/92 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[100055] bg-[#1F0914]/92 backdrop-blur-md flex items-center justify-center p-4"
         >
-          <img src={liveRevPhoto} alt="인증샷 원본" className="max-h-[85dvh] max-w-full rounded-2xl border border-white/20 object-contain" />
+          <img
+            src={liveRevPhoto}
+            alt="인증샷 원본"
+            className="max-h-[85dvh] max-w-full rounded-3xl border-2 border-[#F5B8D1] object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>
