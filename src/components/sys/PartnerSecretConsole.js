@@ -24,6 +24,42 @@ const CLOUD_PARTNER_DIALOGS_KEY = 'gtc_partner_event_dialogs_v1';
 const CLOUD_REVERSE_MISSION_KEY = 'gtc_reverse_mission_v1';
 const CLOUD_REVERSE_MISSION_PHOTO_KEY = 'gtc_reverse_mission_photo_v1';
 const CLOUD_SM_PROGRESS_KEY = 'gtc_sm_progress_cloud_v1';
+const CLOUD_PARTNER_LOUNGE_CONFIG_KEY = 'gtc_partner_lounge_config_v1';
+
+function buildDefaultLoungeConfig(myName, partnerName) {
+  return {
+    headerTitle: `${loungeConfig.headerTitle || `${partnerName} 주인님 라운지`}`,
+    heroBadge: '{loungeConfig.heroBadge || '🌸 MO·HA·NA PRIVATE LOUNGE'}',
+    heroTitle: `${partnerName} 주인님, 오늘 ${myName}을 어떻게 갖고 놀까요?`,
+    heroDesc: `여기는 오직 ${partnerName} 주인님만을 위해 열린 비밀 공간이에요. 부드럽게 시작해도 좋고, 마음 가는 대로 거칠게 지령을 내려도 ${myName}은 전부 따를 준비가 되어 있어요.`,
+    showTabs: { missions: true, dispatch: true, album: true, chat: true },
+    showQuickShortcuts: true,
+    customInstantCmds: null, // null이면 마스터 팩 기본 목록 사용, 배열이면 사용자 편집본 우선 반영
+    letterTemplates: [
+      { l: '🌸 생각나', t: `${myName}, 지금 잠깐 내 생각만 해`, b: `오늘따라 자꾸 생각나서 먼저 보냈어.
+지금 하던 일 잠깐 멈추고 나한테만 집중해.
+오늘 밤엔 내가 원하는 대로 다 맞춰줄 거지?` },
+      { l: '👑 오늘 밤 예고', t: `오늘 밤은 ${partnerName} 주인님 타임`, b: `${myName}, 오늘 밤 주도권은 100% 내 거야.
+거절도 변명도 없이 내가 시키는 대로 전부 따라와.
+준비됐으면 지금 바로 시크릿채팅으로 보고해.` },
+      { l: '🔥 명령 대기', t: `지금 당장 명령 받을 준비해`, b: `아무도 못 보게 화면 살짝 가리고 읽어.
+지금부터 내가 부를 때마다 바로 반응해야 해.
+얼마나 기다렸는지 솔직하게 말해봐.` }
+    ],
+    draftLetter: { title: '', body: '' },
+    quickSignals: [
+      '🌸 지금 바로 내 생각만 해',
+      '💬 시크릿채팅 바로 들어와',
+      '👑 오늘 밤 주도권은 내 거야',
+      '📸 지금 바로 인증샷 보내',
+      '🔥 무릎 꿇고 명령 대기해',
+      '💓 심장 뛰는 음성 녹음해',
+      '🎀 잘했어, 오늘 포상 줄게',
+      '⚡ 지금 당장 응답해!'
+    ],
+    updatedAt: 0
+  };
+}
 
 function hexToBytes(hex) {
   const out = new Uint8Array(hex.length / 2);
@@ -160,6 +196,8 @@ function buildFallbackEventPresets(ownerName) {
 
 export default function PartnerSecretConsole({
   open = false,
+  isOwnerPreview = false,
+  onBackToOwnerConsole = null,
   onClose,
   onQuickHide,
   onOpenDirectChannel,
@@ -172,7 +210,15 @@ export default function PartnerSecretConsole({
   lk = {},
   sk = {}
 }) {
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState(() => Boolean(isOwnerPreview));
+  const [ownerEditMode, setOwnerEditMode] = useState(false);
+  const [ownerTestPinScreen, setOwnerTestPinScreen] = useState(false);
+  const [loungeConfig, setLoungeConfig] = useState(() => buildDefaultLoungeConfig(myName, partnerName));
+  const [syncingConfig, setSyncingConfig] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState(0);
+  const [newInstantDraft, setNewInstantDraft] = useState('');
+  const [newSignalDraft, setNewSignalDraft] = useState('');
+  const [newTplLabel, setNewTplLabel] = useState('');
   const [pinInput, setPinInput] = useState('');
   const [pinChecking, setPinChecking] = useState(false);
   const [pinError, setPinError] = useState('');
@@ -315,6 +361,27 @@ export default function PartnerSecretConsole({
     }
     return out;
   }, [unlocked, vaultPack, pscTokens, myName, partnerName]);
+
+  const effectiveInstantCmds = useMemo(() => {
+    if (Array.isArray(loungeConfig?.customInstantCmds)) {
+      return loungeConfig.customInstantCmds;
+    }
+    return instantCmds;
+  }, [loungeConfig?.customInstantCmds, instantCmds]);
+
+  const effectiveLetterTemplates = useMemo(() => {
+    if (Array.isArray(loungeConfig?.letterTemplates) && loungeConfig.letterTemplates.length > 0) {
+      return loungeConfig.letterTemplates;
+    }
+    return buildDefaultLoungeConfig(myName, partnerName).letterTemplates;
+  }, [loungeConfig?.letterTemplates, myName, partnerName]);
+
+  const effectiveQuickSignals = useMemo(() => {
+    if (Array.isArray(loungeConfig?.quickSignals) && loungeConfig.quickSignals.length > 0) {
+      return loungeConfig.quickSignals;
+    }
+    return buildDefaultLoungeConfig(myName, partnerName).quickSignals;
+  }, [loungeConfig?.quickSignals, myName, partnerName]);
 
   const partnerEventPresets = useMemo(() => {
     if (unlocked && vaultPack?.partnerEventPresets && typeof vaultPack.partnerEventPresets === 'object') {
@@ -486,6 +553,92 @@ export default function PartnerSecretConsole({
     };
   }, [open, unlocked, sk?.positionPresets, lk?.secondary, myName, partnerName, pscTokens]);
 
+  const applyLoungeConfigPayload = useCallback((parsed, notifyPartner = false) => {
+    if (!parsed || typeof parsed !== 'object') return;
+    const def = buildDefaultLoungeConfig(myName, partnerName);
+    const merged = {
+      ...def,
+      ...parsed,
+      showTabs: { ...def.showTabs, ...(parsed.showTabs || {}) }
+    };
+    setLoungeConfig((prev) => {
+      if ((Number(parsed.updatedAt) || 0) > 0 && (Number(parsed.updatedAt) || 0) === (Number(prev?.updatedAt) || 0)) {
+        return prev;
+      }
+      if (parsed.draftLetter && typeof parsed.draftLetter === 'object') {
+        if (typeof parsed.draftLetter.title === 'string') setLetterTitle(parsed.draftLetter.title);
+        if (typeof parsed.draftLetter.body === 'string') setLetterBody(parsed.draftLetter.body);
+      }
+      if (Array.isArray(parsed.eventDialogs) && parsed.eventDialogs.length > 0) {
+        setEventDialogs(sanitizePartnerCopy(parsed.eventDialogs, myName, partnerName));
+      }
+      if (notifyPartner && !isOwnerPreview) {
+        flash('🌸 라운지 구성·편지가 최신 상태로 실시간 동기화되었어요!');
+      }
+      return merged;
+    });
+    if (Number(parsed.updatedAt) > 0) setLastSyncedAt(Number(parsed.updatedAt));
+  }, [myName, partnerName, isOwnerPreview]);
+
+  const fetchLiveLoungeConfig = useCallback(async (notifyPartner = false) => {
+    if (!supabase) return;
+    try {
+      const [{ data: cfgRow }, { data: dlgRow }] = await Promise.all([
+        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_PARTNER_LOUNGE_CONFIG_KEY).maybeSingle(),
+        supabase.from('private_sync_store').select('payload').eq('key', CLOUD_PARTNER_DIALOGS_KEY).maybeSingle()
+      ]);
+      if (cfgRow?.payload) {
+        try {
+          const parsed = JSON.parse(decVault(cfgRow.payload));
+          applyLoungeConfigPayload(parsed, notifyPartner);
+        } catch (_) {}
+      }
+      if (dlgRow?.payload) {
+        try {
+          const parsedDlg = JSON.parse(decVault(dlgRow.payload));
+          if (Array.isArray(parsedDlg) && parsedDlg.length > 0) {
+            setEventDialogs(sanitizePartnerCopy(parsedDlg, myName, partnerName));
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }, [applyLoungeConfigPayload, myName, partnerName]);
+
+  const persistLoungeConfigRealtime = useCallback(async (nextConfigOverride = null, toastMsg = '') => {
+    if (!supabase) return;
+    setSyncingConfig(true);
+    try {
+      const now = Date.now();
+      const baseCfg = nextConfigOverride || loungeConfig;
+      const payloadObj = {
+        ...baseCfg,
+        draftLetter: { title: letterTitle, body: letterBody },
+        eventDialogs: eventDialogs,
+        updatedAt: now
+      };
+      setLoungeConfig(payloadObj);
+      setLastSyncedAt(now);
+      const encCfg = encVault(JSON.stringify(payloadObj));
+      const encDlgs = encVault(JSON.stringify(eventDialogs));
+      await supabase.from('private_sync_store').upsert([
+        { key: CLOUD_PARTNER_LOUNGE_CONFIG_KEY, payload: encCfg },
+        { key: CLOUD_PARTNER_DIALOGS_KEY, payload: encDlgs }
+      ], { onConflict: 'key' });
+      if (liveBusChannelRef?.current) {
+        await liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_partner_lounge_sync',
+          payload: encBroadcast(payloadObj)
+        }).catch(() => {});
+      }
+      flash(toastMsg || `☁️ ${partnerName} 폰 화면에 제어센터 구성·편지가 실시간 암호화 동기화되었습니다!`);
+    } catch (e) {
+      alert('실시간 동기화 오류: ' + (e?.message || String(e)));
+    } finally {
+      setSyncingConfig(false);
+    }
+  }, [loungeConfig, letterTitle, letterBody, eventDialogs, liveBusChannelRef, partnerName]);
+
   const fetchLiveReverseMission = useCallback(async () => {
     if (!supabase) return;
     try {
@@ -526,8 +679,9 @@ export default function PartnerSecretConsole({
   useEffect(() => {
     if (!open || !unlocked || !supabase) return undefined;
     fetchLiveReverseMission();
+    fetchLiveLoungeConfig(false);
     const ch = supabase
-      .channel('gtc_partner_rev_mission_rt_v3')
+      .channel(`gtc_partner_rev_mission_rt_v4_${isOwnerPreview ? 'own' : 'prt'}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_REVERSE_MISSION_KEY}` }, () => {
         fetchLiveReverseMission();
       })
@@ -537,25 +691,37 @@ export default function PartnerSecretConsole({
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_EVENT_LIVE_KEY}` }, () => {
         fetchLiveReverseMission();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_LOUNGE_CONFIG_KEY}` }, () => {
+        fetchLiveLoungeConfig(true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_DIALOGS_KEY}` }, () => {
+        fetchLiveLoungeConfig(true);
+      })
       .subscribe();
     const iv = setInterval(() => {
-      if (!document.hidden) fetchLiveReverseMission();
+      if (!document.hidden) {
+        fetchLiveReverseMission();
+        if (!ownerEditMode) fetchLiveLoungeConfig(false);
+      }
     }, 6000);
     return () => {
       clearInterval(iv);
       supabase.removeChannel(ch);
     };
-  }, [open, unlocked, fetchLiveReverseMission]);
+  }, [open, unlocked, isOwnerPreview, ownerEditMode, fetchLiveReverseMission, fetchLiveLoungeConfig]);
 
   useEffect(() => {
     if (!open) {
-      setUnlocked(false);
+      setUnlocked(Boolean(isOwnerPreview));
+      setOwnerTestPinScreen(false);
       setPinInput('');
       setPinError('');
       setShowPinChange(false);
       setPhotoRevealed(false);
+    } else if (isOwnerPreview) {
+      setUnlocked(true);
     }
-  }, [open]);
+  }, [open, isOwnerPreview]);
 
   const handleVerifyPin = useCallback(async (e) => {
     if (e) e.preventDefault();
@@ -948,12 +1114,7 @@ export default function PartnerSecretConsole({
   };
 
   const handleSavePartnerDialogs = async () => {
-    if (!supabase) return;
-    await supabase.from('private_sync_store').upsert([{
-      key: CLOUD_PARTNER_DIALOGS_KEY,
-      payload: encVault(JSON.stringify(eventDialogs))
-    }], { onConflict: 'key' });
-    flash('💾 5단계 이벤트 문구가 암호화 저장되었어요.');
+    await persistLoungeConfigRealtime(loungeConfig, `☁️ 5단계 이벤트 문구가 ${partnerName} 폰과 실시간 동기화 저장되었어요!`);
   };
 
   const handleReverseSendEvent = async (turnOn = true) => {
@@ -1051,7 +1212,7 @@ export default function PartnerSecretConsole({
   // =========================================================================
   // STEP 1: 단방향 PBKDF2-SHA256 인증 게이트 (완벽 위장: 시스템 유지보수 패널)
   // =========================================================================
-  if (!unlocked) {
+  if (!unlocked || (isOwnerPreview && ownerTestPinScreen)) {
     return (
       <div className="fixed inset-0 z-[100040] bg-black/65 backdrop-blur-sm flex items-center justify-center p-4">
         <form
@@ -1088,10 +1249,10 @@ export default function PartnerSecretConsole({
           <div className="grid grid-cols-2 gap-2 pt-0.5">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => (isOwnerPreview && ownerTestPinScreen ? setOwnerTestPinScreen(false) : onClose?.())}
               className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 font-semibold text-[12.5px] cursor-pointer"
             >
-              닫기
+              {isOwnerPreview && ownerTestPinScreen ? '라운지 복귀' : '닫기'}
             </button>
             <button
               type="submit"
@@ -1230,6 +1391,58 @@ export default function PartnerSecretConsole({
         <div className="absolute -bottom-24 left-1/4 w-72 h-72 rounded-full bg-[#FFA8CC]/30 blur-3xl" />
       </div>
 
+      {/* ★ 정신동 관리자 전용 실시간 점검·편집·동기화 바 (모하나 폰에서는 0% 비노출!) */}
+      {isOwnerPreview && (
+        <div className="relative z-20 shrink-0 px-3 sm:px-4 py-1.5 bg-gradient-to-r from-[#1E1B4B] via-[#312E81] to-[#581C87] text-white border-b border-white/15 flex flex-wrap items-center justify-between gap-2 text-[11px] shadow-md">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="px-2 py-0.5 rounded-full bg-pink-500/30 border border-pink-300/40 text-pink-200 font-mono text-[9.5px] font-black shrink-0">
+              ADMIN LIVE SYNC
+            </span>
+            <span className="font-extrabold truncate">
+              {partnerName} 전용 화면 점검 중 {lastSyncedAt > 0 ? `· 최근 동기화 ${new Date(lastSyncedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            <button
+              type="button"
+              onClick={() => setOwnerEditMode((v) => !v)}
+              className={`h-7 px-2.5 rounded-xl font-black text-[10.5px] border cursor-pointer transition-all ${
+                ownerEditMode
+                  ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-xs'
+                  : 'bg-white/12 hover:bg-white/20 text-white border-white/20'
+              }`}
+            >
+              {ownerEditMode ? '✏️ 구성 편집 ON (수정 중)' : '✏️ 구성·편지 편집 켜기'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setOwnerTestPinScreen(true)}
+              className="h-7 px-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-[10.5px] cursor-pointer"
+              title="모하나 폰에서 처음 뜨는 위장 PIN 잠금 화면 점검"
+            >
+              🔒 PIN 화면 점검
+            </button>
+            <button
+              type="button"
+              disabled={syncingConfig}
+              onClick={() => persistLoungeConfigRealtime()}
+              className="h-7 px-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-white font-black text-[10.5px] shadow-sm cursor-pointer disabled:opacity-50"
+            >
+              {syncingConfig ? '동기화 중...' : `☁️ ${partnerName} 폰 즉시 동기화`}
+            </button>
+            {typeof onBackToOwnerConsole === 'function' && (
+              <button
+                type="button"
+                onClick={onBackToOwnerConsole}
+                className="h-7 px-2.5 rounded-xl bg-white text-slate-950 hover:bg-slate-100 font-black text-[10.5px] cursor-pointer"
+              >
+                ← 내 제어센터 복귀
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 상단 모하나 시그니처 글래스 헤더 */}
       <header className="relative z-10 shrink-0 px-3.5 sm:px-5 py-3 pt-[max(12px,env(safe-area-inset-top))] bg-white/75 backdrop-blur-xl border-b border-[#F5C6DA] flex items-center justify-between gap-2 shadow-[0_4px_20px_rgba(225,75,135,0.08)]">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -1316,12 +1529,12 @@ export default function PartnerSecretConsole({
       {/* 스타일리시 봄꽃 파스텔 핑크 탭 네비게이션 */}
       <nav className="relative z-10 shrink-0 px-3 py-2 bg-white/60 backdrop-blur-md border-b border-[#F5C6DA] flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
         {[
-          { id: 'lounge', label: `🌸 라운지 · SM${smSession?.isActive ? ' ●' : ''}` },
-          { id: 'missions', label: `👑 미션 덱 (${totalDeckCount})` },
-          { id: 'dispatch', label: `💌 이벤트 · 편지${isReverseEventOpen ? ' ●' : ''}` },
-          { id: 'album', label: '📸 사진첩' },
-          { id: 'chat', label: '💬 시크릿채팅' }
-        ].map((tb) => {
+          { id: 'lounge', label: `🌸 라운지 · SM${smSession?.isActive ? ' ●' : ''}`, show: true },
+          { id: 'missions', label: `👑 미션 덱 (${totalDeckCount})`, show: loungeConfig.showTabs?.missions !== false },
+          { id: 'dispatch', label: `💌 이벤트 · 편지${isReverseEventOpen ? ' ●' : ''}`, show: loungeConfig.showTabs?.dispatch !== false },
+          { id: 'album', label: '📸 사진첩', show: loungeConfig.showTabs?.album !== false },
+          { id: 'chat', label: '💬 시크릿채팅', show: loungeConfig.showTabs?.chat !== false }
+        ].filter((tb) => tb.show || (isOwnerPreview && ownerEditMode)).map((tb) => {
           const isAct = activeTab === tb.id;
           return (
             <button
@@ -1355,6 +1568,69 @@ export default function PartnerSecretConsole({
         {/* ================================================================= */}
         {activeTab === 'lounge' && (
           <div className="space-y-5">
+            {/* ★ 관리자 구성 편집 패널 (편집 ON일 때만 노출 · 저장 시 모하나 폰 실시간 반영!) */}
+            {isOwnerPreview && ownerEditMode && (
+              <div className="rounded-3xl bg-white/95 border-2 border-indigo-400 shadow-lg p-4 space-y-3 text-[#1E1B4B]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-indigo-100">
+                  <span className="text-[12.5px] font-black text-indigo-700">✏️ 라운지 헤더 · 웰컴 문구 · 탭 구성 실시간 편집</span>
+                  <button
+                    type="button"
+                    disabled={syncingConfig}
+                    onClick={() => persistLoungeConfigRealtime()}
+                    className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
+                  >
+                    ☁️ 변경사항 즉시 동기화
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11.5px]">
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] font-bold text-indigo-700">상단 헤더 타이틀</span>
+                    <input type="text" value={loungeConfig.headerTitle || ''} onChange={(e) => setLoungeConfig((p) => ({ ...p, headerTitle: e.target.value }))} className="w-full px-3 py-1.5 rounded-xl bg-indigo-50/60 border border-indigo-200 font-bold outline-none" />
+                  </label>
+                  <label className="space-y-0.5">
+                    <span className="text-[10px] font-bold text-indigo-700">히어로 배지 문구</span>
+                    <input type="text" value={loungeConfig.heroBadge || ''} onChange={(e) => setLoungeConfig((p) => ({ ...p, heroBadge: e.target.value }))} className="w-full px-3 py-1.5 rounded-xl bg-indigo-50/60 border border-indigo-200 font-mono font-bold outline-none" />
+                  </label>
+                  <label className="space-y-0.5 sm:col-span-2">
+                    <span className="text-[10px] font-bold text-indigo-700">웰컴 메인 문구</span>
+                    <input type="text" value={loungeConfig.heroTitle || ''} onChange={(e) => setLoungeConfig((p) => ({ ...p, heroTitle: e.target.value }))} className="w-full px-3 py-1.5 rounded-xl bg-indigo-50/60 border border-indigo-200 font-black outline-none" />
+                  </label>
+                  <label className="space-y-0.5 sm:col-span-2">
+                    <span className="text-[10px] font-bold text-indigo-700">웰컴 서브 설명</span>
+                    <textarea rows={2} value={loungeConfig.heroDesc || ''} onChange={(e) => setLoungeConfig((p) => ({ ...p, heroDesc: e.target.value }))} className="w-full px-3 py-1.5 rounded-xl bg-indigo-50/60 border border-indigo-200 outline-none resize-none" />
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] font-bold">
+                  <span className="text-indigo-700">노출 탭:</span>
+                  {[
+                    { k: 'missions', l: '미션 덱' },
+                    { k: 'dispatch', l: '이벤트·편지' },
+                    { k: 'album', l: '사진첩' },
+                    { k: 'chat', l: '시크릿채팅' }
+                  ].map((tb) => (
+                    <label key={tb.k} className="inline-flex items-center gap-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={loungeConfig.showTabs?.[tb.k] !== false}
+                        onChange={(e) => setLoungeConfig((p) => ({ ...p, showTabs: { ...(p.showTabs || {}), [tb.k]: e.target.checked } }))}
+                        className="accent-indigo-600"
+                      />
+                      <span>{tb.l}</span>
+                    </label>
+                  ))}
+                  <label className="inline-flex items-center gap-1 cursor-pointer ml-auto">
+                    <input
+                      type="checkbox"
+                      checked={loungeConfig.showQuickShortcuts !== false}
+                      onChange={(e) => setLoungeConfig((p) => ({ ...p, showQuickShortcuts: e.target.checked }))}
+                      className="accent-indigo-600"
+                    />
+                    <span>하단 숏컷 카드</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
             {/* 모하나 전용 웰컴 시그니처 히어로 */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#C2255C] text-white p-5 sm:p-6 shadow-[0_14px_38px_rgba(214,51,108,0.28)]">
               <div className="pointer-events-none absolute -top-10 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl" />
@@ -1371,10 +1647,10 @@ export default function PartnerSecretConsole({
 
                 <div>
                   <h2 className="text-[20px] sm:text-[23px] font-black leading-snug tracking-tight break-keep">
-                    {partnerName} 주인님, 오늘 {myName}을 어떻게 갖고 놀까요?
+                    {loungeConfig.heroTitle || `${partnerName} 주인님, 오늘 ${myName}을 어떻게 갖고 놀까요?`}
                   </h2>
                   <p className="text-[12px] text-white/90 mt-1 leading-relaxed break-keep">
-                    여기는 오직 {partnerName} 주인님만을 위해 열린 비밀 공간이에요. 부드럽게 시작해도 좋고, 마음 가는 대로 거칠게 지령을 내려도 {myName}은 전부 따를 준비가 되어 있어요.
+                    {loungeConfig.heroDesc || `여기는 오직 ${partnerName} 주인님만을 위해 열린 비밀 공간이에요.`}
                   </p>
                 </div>
 
@@ -1574,17 +1850,56 @@ export default function PartnerSecretConsole({
                 <span className="text-[10px] font-bold text-[#B84573]">터치 즉시 발송</span>
               </div>
               <div className="flex gap-2 overflow-x-auto hide-scrollbar pb-1">
-                {instantCmds.map((cmd, i) => (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => handleSendPartnerInstantCmd(cmd)}
-                    className="px-3.5 py-2 rounded-2xl bg-[#FFF0F6] hover:bg-gradient-to-r hover:from-[#EC4899] hover:to-[#D6336C] hover:text-white border border-[#F5C2D7] text-[#7A1C41] text-[11.5px] font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-all active:scale-95"
-                  >
-                    “{cmd}”
-                  </button>
+                {effectiveInstantCmds.map((cmd, i) => (
+                  <div key={i} className="inline-flex items-center shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSendPartnerInstantCmd(cmd)}
+                      className={`px-3.5 py-2 bg-[#FFF0F6] hover:bg-gradient-to-r hover:from-[#EC4899] hover:to-[#D6336C] hover:text-white border border-[#F5C2D7] text-[#7A1C41] text-[11.5px] font-extrabold whitespace-nowrap cursor-pointer transition-all active:scale-95 ${isOwnerPreview && ownerEditMode ? 'rounded-l-2xl border-r-0' : 'rounded-2xl'}`}
+                    >
+                      “{cmd}”
+                    </button>
+                    {isOwnerPreview && ownerEditMode && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextList = effectiveInstantCmds.filter((_, idx2) => idx2 !== i);
+                          const nextCfg = { ...loungeConfig, customInstantCmds: nextList };
+                          persistLoungeConfigRealtime(nextCfg, '☁️ 즉석 명령 칩 삭제 후 실시간 동기화했어요!');
+                        }}
+                        className="px-2 py-2 rounded-r-2xl bg-rose-100 hover:bg-rose-500 hover:text-white border border-[#F5C2D7] text-rose-700 text-[11px] font-black cursor-pointer"
+                        title="칩 삭제"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
+              {isOwnerPreview && ownerEditMode && (
+                <div className="flex gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={newInstantDraft}
+                    onChange={(e) => setNewInstantDraft(e.target.value)}
+                    placeholder="모하나 화면에 추가할 1클릭 즉석 명령 칩 입력..."
+                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-[#1E1B4B] text-[11.5px] font-bold outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = newInstantDraft.trim();
+                      if (!v) return;
+                      const nextCfg = { ...loungeConfig, customInstantCmds: [v, ...effectiveInstantCmds] };
+                      setNewInstantDraft('');
+                      persistLoungeConfigRealtime(nextCfg, '☁️ 새 즉석 명령 칩을 모하나 폰에 실시간 반영했어요!');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black cursor-pointer shrink-0"
+                  >
+                    + 칩 추가·동기화
+                  </button>
+                </div>
+              )}
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -1605,6 +1920,7 @@ export default function PartnerSecretConsole({
             </div>
 
             {/* 빠른 이동 숏컷 카드 4종 */}
+            {loungeConfig.showQuickShortcuts !== false && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {[
                 { ic: '👑', t: '미션 덱 고르기', sub: `${totalDeckCount}종 지령 선택`, fn: () => setActiveTab('missions') },
@@ -1624,6 +1940,7 @@ export default function PartnerSecretConsole({
                 </button>
               ))}
             </div>
+            )}
           </div>
         )}
 
@@ -2026,24 +2343,33 @@ export default function PartnerSecretConsole({
               </div>
             </div>
 
-            {/* 암호화 비밀 편지 역발송 */}
+            {/* 암호화 비밀 편지 역발송 + 관리자 실시간 초안·템플릿 동기화 */}
             <div className="rounded-3xl bg-white/88 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.09)] p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-[15px] font-black text-[#3B1326]">💌 암호화 비밀 편지 ({partnerName} → {myName})</div>
                 <div className="flex flex-wrap gap-1">
-                  {[
-                    { l: '🌸 생각나', t: `${myName}, 지금 잠깐 내 생각만 해`, b: `오늘따라 자꾸 생각나서 먼저 보냈어.\n지금 하던 일 잠깐 멈추고 나한테만 집중해.\n오늘 밤엔 내가 원하는 대로 다 맞춰줄 거지?` },
-                    { l: '👑 오늘 밤 예고', t: `오늘 밤은 ${partnerName} 주인님 타임`, b: `${myName}, 오늘 밤 주도권은 100% 내 거야.\n거절도 변명도 없이 내가 시키는 대로 전부 따라와.\n준비됐으면 지금 바로 시크릿채팅으로 보고해.` },
-                    { l: '🔥 명령 대기', t: `지금 당장 명령 받을 준비해`, b: `아무도 못 보게 화면 살짝 가리고 읽어.\n지금부터 내가 부를 때마다 바로 반응해야 해.\n얼마나 기다렸는지 솔직하게 말해봐.` }
-                  ].map((tpl) => (
-                    <button
-                      key={tpl.l}
-                      type="button"
-                      onClick={() => { setLetterTitle(tpl.t); setLetterBody(tpl.b); }}
-                      className="px-2.5 py-1 rounded-xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F5C2D7] text-[#B8295A] text-[10.5px] font-black cursor-pointer"
-                    >
-                      {tpl.l}
-                    </button>
+                  {effectiveLetterTemplates.map((tpl, ti) => (
+                    <div key={`${tpl.l}_${ti}`} className="inline-flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => { setLetterTitle(tpl.t); setLetterBody(tpl.b); }}
+                        className={`px-2.5 py-1 bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F5C2D7] text-[#B8295A] text-[10.5px] font-black cursor-pointer ${isOwnerPreview && ownerEditMode ? 'rounded-l-xl border-r-0' : 'rounded-xl'}`}
+                      >
+                        {tpl.l}
+                      </button>
+                      {isOwnerPreview && ownerEditMode && effectiveLetterTemplates.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextTpls = effectiveLetterTemplates.filter((_, k) => k !== ti);
+                            persistLoungeConfigRealtime({ ...loungeConfig, letterTemplates: nextTpls }, '☁️ 편지 템플릿 삭제 후 실시간 동기화했어요!');
+                          }}
+                          className="px-1.5 py-1 rounded-r-xl bg-rose-100 hover:bg-rose-500 hover:text-white border border-[#F5C2D7] text-rose-700 text-[10px] font-black cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -2061,6 +2387,42 @@ export default function PartnerSecretConsole({
                 placeholder={`${myName}에게 보낼 은밀한 편지 내용 (AES-256 암호화 전송)...`}
                 className="w-full p-3.5 rounded-2xl bg-[#FFF8FB] border border-[#F3B5CF] text-[#3B1326] text-[12.5px] outline-none focus:border-[#E64980] resize-none"
               />
+              {isOwnerPreview && (
+                <div className="p-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 space-y-2 text-[#1E1B4B]">
+                  <div className="text-[11px] font-black text-indigo-700">☁️ 관리자 실시간 편지 동기화 (모하나 폰 편지함에 즉시 반영)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      disabled={syncingConfig}
+                      onClick={() => persistLoungeConfigRealtime(loungeConfig, `☁️ 현재 작성한 편지 초안을 ${partnerName} 폰 편지 입력칸에 실시간 동기화했어요!`)}
+                      className="flex-1 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-black cursor-pointer"
+                    >
+                      💾 편지 초안 {partnerName} 폰에 실시간 동기화
+                    </button>
+                    <input
+                      type="text"
+                      value={newTplLabel}
+                      onChange={(e) => setNewTplLabel(e.target.value)}
+                      placeholder="새 템플릿 이름 (예: 🌸 데이트)"
+                      className="w-40 px-2.5 py-1.5 rounded-xl bg-white border border-indigo-200 text-[11px] font-bold outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={syncingConfig}
+                      onClick={() => {
+                        if (!letterBody.trim()) return alert('템플릿으로 저장할 편지 내용을 먼저 입력해 주세요.');
+                        const lbl = newTplLabel.trim() || `🌸 템플릿 ${effectiveLetterTemplates.length + 1}`;
+                        const nextTpls = [...effectiveLetterTemplates, { l: lbl, t: letterTitle.trim() || lbl, b: letterBody.trim() }];
+                        setNewTplLabel('');
+                        persistLoungeConfigRealtime({ ...loungeConfig, letterTemplates: nextTpls }, `☁️ [${lbl}] 편지 템플릿을 추가해 ${partnerName} 폰에 실시간 동기화했어요!`);
+                      }}
+                      className="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer shrink-0"
+                    >
+                      + 템플릿 저장·동기화
+                    </button>
+                  </div>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={handleReverseSendLetter}
@@ -2074,26 +2436,53 @@ export default function PartnerSecretConsole({
             <div className="rounded-3xl bg-white/88 backdrop-blur-xl border border-[#F5C6DA] p-5 space-y-3">
               <div className="text-[14.5px] font-black text-[#3B1326]">✨ 1클릭 실시간 호출 시그널 ({partnerName} → {myName})</div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  '🌸 지금 바로 내 생각만 해',
-                  '💬 시크릿채팅 바로 들어와',
-                  '👑 오늘 밤 주도권은 내 거야',
-                  '📸 지금 바로 인증샷 보내',
-                  '🔥 무릎 꿇고 명령 대기해',
-                  '💓 심장 뛰는 음성 녹음해',
-                  '🎀 잘했어, 오늘 포상 줄게',
-                  '⚡ 지금 당장 응답해!'
-                ].map((sig) => (
-                  <button
-                    key={sig}
-                    type="button"
-                    onClick={() => handleReverseSignal(sig)}
-                    className="py-3 px-2.5 rounded-2xl bg-[#FFF5F9] hover:bg-gradient-to-r hover:from-[#EC4899] hover:to-[#D6336C] hover:text-white border border-[#F5C6DA] text-[#7A1C41] text-[11.5px] font-black cursor-pointer transition-all active:scale-95"
-                  >
-                    {sig}
-                  </button>
+                {effectiveQuickSignals.map((sig, si) => (
+                  <div key={`${sig}_${si}`} className="relative flex">
+                    <button
+                      type="button"
+                      onClick={() => handleReverseSignal(sig)}
+                      className="flex-1 py-3 px-2.5 rounded-2xl bg-[#FFF5F9] hover:bg-gradient-to-r hover:from-[#EC4899] hover:to-[#D6336C] hover:text-white border border-[#F5C6DA] text-[#7A1C41] text-[11.5px] font-black cursor-pointer transition-all active:scale-95"
+                    >
+                      {sig}
+                    </button>
+                    {isOwnerPreview && ownerEditMode && effectiveQuickSignals.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextSigs = effectiveQuickSignals.filter((_, k) => k !== si);
+                          persistLoungeConfigRealtime({ ...loungeConfig, quickSignals: nextSigs }, '☁️ 호출 시그널 삭제 후 실시간 동기화했어요!');
+                        }}
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center cursor-pointer shadow"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
+              {isOwnerPreview && ownerEditMode && (
+                <div className="flex gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    value={newSignalDraft}
+                    onChange={(e) => setNewSignalDraft(e.target.value)}
+                    placeholder="모하나 화면에 추가할 1클릭 호출 시그널 입력..."
+                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-indigo-50/70 border border-indigo-200 text-[#1E1B4B] text-[11.5px] font-bold outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const v = newSignalDraft.trim();
+                      if (!v) return;
+                      setNewSignalDraft('');
+                      persistLoungeConfigRealtime({ ...loungeConfig, quickSignals: [...effectiveQuickSignals, v] }, '☁️ 새 호출 시그널을 모하나 폰에 실시간 반영했어요!');
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 text-white text-[11px] font-black cursor-pointer shrink-0"
+                  >
+                    + 시그널 추가·동기화
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

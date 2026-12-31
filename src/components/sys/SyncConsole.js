@@ -4769,6 +4769,17 @@ export default function SyncConsole({
                   🛡️ 화면 전환
                 </button>
                 <button
+                  type="button"
+                  onClick={() => {
+                    setShowAdminModal(false);
+                    setShowPartnerConsole(true);
+                  }}
+                  title={`${TARGET_NAME} 전용 시크릿제어센터 화면으로 즉시 전환해 구성 점검 및 실시간 동기화 수정`}
+                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-pink-500 via-rose-500 to-fuchsia-500 hover:brightness-110 text-white text-[11px] font-black flex items-center gap-1 shadow-sm cursor-pointer active:scale-95 transition-all shrink-0 border border-pink-300/40"
+                >
+                  🌸 {TARGET_NAME} 화면 전환
+                </button>
+                <button
                   onClick={() => {
                     setShowAdminModal(false);
                     setActiveScreen('directChannel');
@@ -6260,6 +6271,16 @@ export default function SyncConsole({
                             </button>
                           ))}
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAdminModal(false);
+                            setShowPartnerConsole(true);
+                          }}
+                          className="w-full h-8 rounded-lg bg-gradient-to-r from-pink-500 to-rose-500 hover:brightness-110 text-white text-[11px] font-black cursor-pointer transition-all"
+                        >
+                          🌸 {TARGET_NAME} 전용 제어센터 화면으로 전환 (실시간 구성·편지 동기화 편집)
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -6984,12 +7005,17 @@ export default function SyncConsole({
         </div>
       )}
 
-      {/* 🔐 모하나 전용 시크릿제어센터 (PBKDF2-SHA256 단방향 PIN 잠금 + 양방향 역발송 + SM 단독 제어 + 공유 사진첩) */}
-      {isPartner && showPartnerConsole && (
+      {/* 🔐 모하나 전용 시크릿제어센터 (파트너 접근 + 정신동 관리자 실시간 전환·편집·동기화 지원) */}
+      {(isPartner || isOwner) && showPartnerConsole && (
         <Suspense fallback={null}>
           <PartnerSecretConsole
             open={showPartnerConsole}
+            isOwnerPreview={isOwner}
             onClose={() => setShowPartnerConsole(false)}
+            onBackToOwnerConsole={isOwner ? () => {
+              setShowPartnerConsole(false);
+              setShowAdminModal(true);
+            } : undefined}
             onQuickHide={activateQuickHide}
             onOpenDirectChannel={() => {
               setShowPartnerConsole(false);
