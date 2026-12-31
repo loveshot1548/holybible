@@ -651,7 +651,7 @@ export default function SyncConsole({
         await supabase.from('private_sync_store').upsert([{
           key: CLOUD_CONSOLE_REVEAL_KEY,
           payload: encryptSecret(JSON.stringify({ active: false, lockedAt: now, targetUser: TARGET_NAME }))
-        }], { onConflict: 'key' }).catch(() => {});
+        }], { onConflict: 'key' }).then(() => {}, () => {});
       }
     } catch (_) {}
   };
@@ -3495,7 +3495,7 @@ export default function SyncConsole({
           await supabase.from('private_sync_store').upsert([
             { key: CLOUD_ACTIVE_MISSION_KEY, payload: encryptSecret(JSON.stringify(missionSnap)) },
             { key: CLOUD_ACTIVE_MISSION_PHOTO_KEY, payload: '' }
-          ], { onConflict: 'key' }).catch(() => {});
+          ], { onConflict: 'key' }).then(() => {}, () => {});
           if (tbl.missionTemplates) {
             await supabase.from(tbl.missionTemplates).upsert([{
               id: numericId,
@@ -3505,7 +3505,7 @@ export default function SyncConsole({
               leader_guide: encryptSecret(cmdTxt),
               partner_mission: encryptSecret(partnerDesc),
               time_limit_sec: 150
-            }], { onConflict: 'id' }).catch(() => {});
+            }], { onConflict: 'id' }).then(() => {}, () => {});
           }
           if (tbl.missionSession) {
             await supabase.from(tbl.missionSession).upsert([{
@@ -3517,7 +3517,7 @@ export default function SyncConsole({
               auth_photo_url: null,
               expires_at: expiresAt,
               updated_at: nowIso
-            }], { onConflict: 'id' }).catch(() => {});
+            }], { onConflict: 'id' }).then(() => {}, () => {});
           }
         }
         if (liveBusChannelRef.current) {
@@ -3544,9 +3544,9 @@ export default function SyncConsole({
         if (supabase) {
           await supabase.from('private_sync_store').upsert([
             { key: CLOUD_EVENT_LIVE_KEY, payload: encryptSecret(JSON.stringify(evSnap)) }
-          ], { onConflict: 'key' }).catch(() => {});
+          ], { onConflict: 'key' }).then(() => {}, () => {});
           if (tbl.config) {
-            await supabase.from(tbl.config).upsert({ id: 1, is_open: true, updated_at: nowIso }, { onConflict: 'id' }).catch(() => {});
+            await supabase.from(tbl.config).upsert({ id: 1, is_open: true, updated_at: nowIso }, { onConflict: 'id' }).then(() => {}, () => {});
           }
         }
         if (liveBusChannelRef.current) {
@@ -3602,7 +3602,7 @@ export default function SyncConsole({
               triggeredAt: now,
               fromChoiceChaos: true
             }))
-          }], { onConflict: 'key' }).catch(() => {});
+          }], { onConflict: 'key' }).then(() => {}, () => {});
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
@@ -3639,7 +3639,7 @@ export default function SyncConsole({
           await supabase.from('private_sync_store').upsert([{
             key: CLOUD_CONSOLE_REVEAL_KEY,
             payload: encryptSecret(JSON.stringify(revealSnap))
-          }], { onConflict: 'key' }).catch(() => {});
+          }], { onConflict: 'key' }).then(() => {}, () => {});
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
@@ -3668,7 +3668,7 @@ export default function SyncConsole({
           await supabase.from('private_sync_store').upsert([{
             key: CLOUD_SM_SESSION_KEY,
             payload: encryptSecret(JSON.stringify(smPayload))
-          }], { onConflict: 'key' }).catch(() => {});
+          }], { onConflict: 'key' }).then(() => {}, () => {});
         }
         if (liveBusChannelRef.current) {
           ops.push(liveBusChannelRef.current.send({
@@ -6271,16 +6271,46 @@ export default function SyncConsole({
                             </button>
                           ))}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowAdminModal(false);
-                            setShowPartnerConsole(true);
-                          }}
-                          className="w-full h-8 rounded-lg bg-gradient-to-r from-pink-500 to-rose-500 hover:brightness-110 text-white text-[11px] font-black cursor-pointer transition-all"
-                        >
-                          🌸 {TARGET_NAME} 전용 제어센터 화면으로 전환 (실시간 구성·편지 동기화 편집)
-                        </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowAdminModal(false);
+                              setShowPartnerConsole(true);
+                            }}
+                            className="sm:col-span-2 h-8 rounded-lg bg-gradient-to-r from-pink-500 to-rose-500 hover:brightness-110 text-white text-[11px] font-black cursor-pointer transition-all"
+                          >
+                            🌸 {TARGET_NAME} 전용 제어센터 화면 전환 (점검·편집)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!window.confirm(`${TARGET_NAME} 라운지의 SM 진행 기록(1단계·0건), 미션, 이벤트, 편집 설정을 모두 완전 초기화면으로 리셋할까요?`)) return;
+                              const now = Date.now();
+                              const nowIso = new Date(now).toISOString();
+                              try { localStorage.removeItem('gtc_sm_progress_v1'); } catch (_) {}
+                              if (supabase) {
+                                try {
+                                  await supabase.from('private_sync_store').upsert([
+                                    { key: 'gtc_sm_progress_cloud_v1', payload: encryptSecret(JSON.stringify({ stage: 1, completed: [], completedMissions: [], pausedAt: 0, updatedAt: 0 })) },
+                                    { key: 'gtc_reverse_mission_v1', payload: encryptSecret(JSON.stringify({ is_active: false, step_status: 'idle', fromPartnerConsole: true, sender: TARGET_NAME, targetUser: MY_NAME, revokedAt: now, updated_at: nowIso })) },
+                                    { key: 'gtc_reverse_mission_photo_v1', payload: '' },
+                                    { key: 'gtc_partner_event_live_v1', payload: encryptSecret(JSON.stringify({ is_open: false, updated_at: nowIso, triggeredAt: now, sender: TARGET_NAME, targetUser: MY_NAME, fromPartnerConsole: true })) },
+                                    { key: 'gtc_partner_lounge_config_v1', payload: '' }
+                                  ], { onConflict: 'key' });
+                                } catch (_) {}
+                              }
+                              await updateSmSession({
+                                isActive: false, phase: 'idle', stage: 1, completedMissions: [], activeCommand: null, subEvidence: {},
+                                domUser: TARGET_NAME, subUser: MY_NAME, targetUser: TARGET_NAME, pausedAt: 0, startedAt: 0, revokedAt: now, updatedAt: now
+                              });
+                              alert(`✨ ${TARGET_NAME} 전용 제어센터가 완전 초기화면으로 리셋되었습니다!`);
+                            }}
+                            className="h-8 rounded-lg bg-rose-700/90 hover:bg-rose-600 border border-rose-400/40 text-white text-[10.5px] font-black cursor-pointer transition-all"
+                          >
+                            🔄 완전 초기화면 리셋
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>

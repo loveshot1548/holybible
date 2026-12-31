@@ -28,8 +28,8 @@ const CLOUD_PARTNER_LOUNGE_CONFIG_KEY = 'gtc_partner_lounge_config_v1';
 
 function buildDefaultLoungeConfig(myName, partnerName) {
   return {
-    headerTitle: `${loungeConfig.headerTitle || `${partnerName} 주인님 라운지`}`,
-    heroBadge: '{loungeConfig.heroBadge || '🌸 MO·HA·NA PRIVATE LOUNGE'}',
+    headerTitle: `${partnerName} 주인님 라운지`,
+    heroBadge: '🌸 MO·HA·NA PRIVATE LOUNGE',
     heroTitle: `${partnerName} 주인님, 오늘 ${myName}을 어떻게 갖고 놀까요?`,
     heroDesc: `여기는 오직 ${partnerName} 주인님만을 위해 열린 비밀 공간이에요. 부드럽게 시작해도 좋고, 마음 가는 대로 거칠게 지령을 내려도 ${myName}은 전부 따를 준비가 되어 있어요.`,
     showTabs: { missions: true, dispatch: true, album: true, chat: true },
@@ -510,7 +510,7 @@ export default function PartnerSecretConsole({
                 : Array.isArray(parsed.completed)
                 ? parsed.completed
                 : [],
-              pausedAt: Number(parsed.pausedAt) || Number(parsed.updatedAt) || 0
+              pausedAt: Number(parsed.pausedAt) || 0
             });
             setPreviewStageNum(stg);
           }
@@ -639,6 +639,102 @@ export default function PartnerSecretConsole({
     }
   }, [loungeConfig, letterTitle, letterBody, eventDialogs, liveBusChannelRef, partnerName]);
 
+
+  // ★ v5 완전 초기화면 리셋 (SM 진행 1단계/0건 + 활성 미션/이벤트/편지초안/라운지 커스텀 편집 전부 최초 초기 상태로 리셋 & 양쪽 실시간 동기화!)
+  const handleFullResetToInitialScreen = useCallback(async () => {
+    if (!window.confirm(
+      `모하나 전용 라운지를 완전 초기화면으로 리셋할까요?\n\n• SM 플레이 진행 기록 초기화 (1단계 · 완료 0건)\n• 진행 중 역전 미션 · 5단계 이벤트 OFF\n• 편지 초안 · 라운지 편집 구성 최초 기본값 복원\n• 모하나 폰 화면에도 실시간 동기화 반영`
+    )) return;
+    setSyncingConfig(true);
+    try {
+      const now = Date.now();
+      const nowIso = new Date(now).toISOString();
+      const freshConfig = { ...buildDefaultLoungeConfig(myName, partnerName), updatedAt: now };
+      const defaultPackDlgs = vaultPack?.partnerEventPresets?.dominant?.dialogs;
+      const freshDialogs = Array.isArray(defaultPackDlgs) && defaultPackDlgs.length > 0
+        ? sanitizePartnerCopy(resolvePackTokens(defaultPackDlgs, pscTokens), myName, partnerName)
+        : buildFallbackEventPresets(myName).dominant.dialogs;
+
+      const freshProg = { stage: 1, completed: [], completedMissions: [], pausedAt: 0, updatedAt: 0 };
+      const offMission = { is_active: false, step_status: 'idle', fromPartnerConsole: true, sender: partnerName, targetUser: myName, revokedAt: now, updated_at: nowIso };
+      const offEvent = { is_open: false, updated_at: nowIso, triggeredAt: now, sender: partnerName, targetUser: myName, dialogs: freshDialogs, fromPartnerConsole: true };
+
+      // 1) 로컬 상태 전부 최초 초기값 복원
+      try { localStorage.removeItem('gtc_sm_progress_v1'); } catch (_) {}
+      setSavedSmProgress({ stage: 1, completedMissions: [], pausedAt: 0 });
+      setPreviewStageNum(1);
+      setLiveRevMission(null);
+      setLiveRevPhoto('');
+      setPhotoRevealed(false);
+      setIsReverseEventOpen(false);
+      setEventTheme('dominant');
+      setEventDialogs(freshDialogs);
+      setLetterTitle('');
+      setLetterBody('');
+      setCustomPose('');
+      setCustomCmd('');
+      setCustomInstantText('');
+      setFreeTitle('');
+      setFreeBody('');
+      setMissionCat('reverse');
+      setMissionSearch('');
+      setSelectedMissionKey('');
+      setActiveCourseTrack(null);
+      setOwnerEditMode(false);
+      setOwnerTestPinScreen(false);
+      setActiveTab('lounge');
+      setLoungeConfig(freshConfig);
+      setLastSyncedAt(now);
+
+      // 2) 클라우드 암호화 상태 일괄 초기화
+      if (supabase) {
+        try {
+          await supabase.from('private_sync_store').upsert([
+            { key: CLOUD_SM_PROGRESS_KEY, payload: encVault(JSON.stringify(freshProg)) },
+            { key: CLOUD_REVERSE_MISSION_KEY, payload: encVault(JSON.stringify(offMission)) },
+            { key: CLOUD_REVERSE_MISSION_PHOTO_KEY, payload: '' },
+            { key: CLOUD_PARTNER_EVENT_LIVE_KEY, payload: encVault(JSON.stringify(offEvent)) },
+            { key: CLOUD_PARTNER_DIALOGS_KEY, payload: encVault(JSON.stringify(freshDialogs)) },
+            { key: CLOUD_PARTNER_LOUNGE_CONFIG_KEY, payload: encVault(JSON.stringify({ ...freshConfig, draftLetter: { title: '', body: '' }, eventDialogs: freshDialogs })) }
+          ], { onConflict: 'key' });
+        } catch (_) {}
+      }
+
+      // 3) SM 세션 완전 비활성화 + 브로드캐스트 실시간 동기화
+      await onUpdateSmSession?.({
+        isActive: false,
+        phase: 'idle',
+        stage: 1,
+        completedMissions: [],
+        activeCommand: null,
+        subEvidence: {},
+        domUser: partnerName,
+        subUser: myName,
+        targetUser: partnerName,
+        pausedAt: 0,
+        startedAt: 0,
+        revokedAt: now,
+        updatedAt: now
+      });
+
+      if (liveBusChannelRef?.current) {
+        try {
+          await Promise.all([
+            liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_mission_live', payload: encBroadcast(offMission) }),
+            liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_event_live', payload: encBroadcast(offEvent) }),
+            liveBusChannelRef.current.send({ type: 'broadcast', event: 'vault_partner_lounge_sync', payload: encBroadcast({ ...freshConfig, draftLetter: { title: '', body: '' }, eventDialogs: freshDialogs }) })
+          ]);
+        } catch (_) {}
+      }
+
+      flash('✨ 완전 초기화면으로 리셋 완료! 모하나 폰에도 최초 초기 화면이 실시간 반영되었어요.');
+    } catch (e) {
+      alert('초기화 처리 오류: ' + (e?.message || String(e)));
+    } finally {
+      setSyncingConfig(false);
+    }
+  }, [myName, partnerName, vaultPack, pscTokens, onUpdateSmSession, liveBusChannelRef]);
+
   const fetchLiveReverseMission = useCallback(async () => {
     if (!supabase) return;
     try {
@@ -696,6 +792,23 @@ export default function PartnerSecretConsole({
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_PARTNER_DIALOGS_KEY}` }, () => {
         fetchLiveLoungeConfig(true);
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_SM_PROGRESS_KEY}` }, async () => {
+        try {
+          const { data } = await supabase.from('private_sync_store').select('payload').eq('key', CLOUD_SM_PROGRESS_KEY).maybeSingle();
+          if (data?.payload) {
+            const parsed = JSON.parse(decVault(data.payload));
+            if (parsed && typeof parsed === 'object') {
+              const stg = Math.max(1, Number(parsed.stage) || 1);
+              setSavedSmProgress({
+                stage: stg,
+                completedMissions: Array.isArray(parsed.completedMissions) ? parsed.completedMissions : Array.isArray(parsed.completed) ? parsed.completed : [],
+                pausedAt: Number(parsed.pausedAt) || 0
+              });
+              setPreviewStageNum(stg);
+            }
+          }
+        } catch (_) {}
       })
       .subscribe();
     const iv = setInterval(() => {
@@ -829,7 +942,7 @@ export default function PartnerSecretConsole({
       await supabase.from('private_sync_store').upsert([{
         key: CLOUD_SM_PROGRESS_KEY,
         payload: encVault(JSON.stringify(resetProg))
-      }], { onConflict: 'key' }).catch(() => {});
+      }], { onConflict: 'key' }).then(() => {}, () => {});
     }
 
     await onUpdateSmSession?.({
@@ -876,7 +989,7 @@ export default function PartnerSecretConsole({
       await supabase.from('private_sync_store').upsert([{
         key: CLOUD_SM_PROGRESS_KEY,
         payload: encVault(JSON.stringify(progObj))
-      }], { onConflict: 'key' }).catch(() => {});
+      }], { onConflict: 'key' }).then(() => {}, () => {});
     }
     await onUpdateSmSession?.({
       isActive: false,
@@ -1090,7 +1203,7 @@ export default function PartnerSecretConsole({
           temp: 40.2,
           timestamp: Date.now()
         }))
-      }], { onConflict: 'key' }).catch(() => {});
+      }], { onConflict: 'key' }).then(() => {}, () => {});
     }
     if (liveBusChannelRef?.current) {
       await liveBusChannelRef.current.send({
@@ -1274,7 +1387,7 @@ export default function PartnerSecretConsole({
   const curSmCompletedCnt = smSession?.isActive
     ? (Array.isArray(smSession?.completedMissions) ? smSession.completedMissions.length : 0)
     : (savedSmProgress?.completedMissions?.length || 0);
-  const hasSavedPoint = (savedSmProgress?.stage || 1) > 1 || (savedSmProgress?.completedMissions?.length || 0) > 0 || (savedSmProgress?.pausedAt || 0) > 0;
+  const hasSavedPoint = (savedSmProgress?.stage || 1) > 1 || (savedSmProgress?.completedMissions?.length || 0) > 0;
   const previewStageObj = smStages.find((s) => Number(s.id) === Number(previewStageNum)) || smStages[0] || null;
 
   // 라이브 미션 수신·검수 카드 (라운지 & 미션덱 공용)
@@ -1430,6 +1543,15 @@ export default function PartnerSecretConsole({
             >
               {syncingConfig ? '동기화 중...' : `☁️ ${partnerName} 폰 즉시 동기화`}
             </button>
+            <button
+              type="button"
+              disabled={syncingConfig}
+              onClick={handleFullResetToInitialScreen}
+              title="SM 진행·미션·이벤트·편지·구성 편집을 모두 최초 초기 화면 상태로 완전 리셋"
+              className="h-7 px-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 border border-rose-300/40 text-white font-black text-[10.5px] cursor-pointer disabled:opacity-50"
+            >
+              🔄 완전 초기화면 리셋
+            </button>
             {typeof onBackToOwnerConsole === 'function' && (
               <button
                 type="button"
@@ -1452,7 +1574,7 @@ export default function PartnerSecretConsole({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <span className="text-[14px] font-black tracking-tight text-[#3B1326] truncate">
-                {partnerName} 주인님 라운지
+                {loungeConfig.headerTitle || `${partnerName} 주인님 라운지`}
               </span>
               <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full bg-[#FFF0F6] border border-[#F5C2D7] text-[9.5px] font-black text-[#C2255C]">
                 PRIVATE
@@ -1638,7 +1760,7 @@ export default function PartnerSecretConsole({
               <div className="relative space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="px-3 py-1 rounded-full bg-white/20 backdrop-blur-md text-[10.5px] font-black tracking-wide">
-                    🌸 MO·HA·NA PRIVATE LOUNGE
+                    {loungeConfig.heroBadge || '🌸 MO·HA·NA PRIVATE LOUNGE'}
                   </span>
                   <span className="px-2.5 py-1 rounded-full bg-black/20 text-[10.5px] font-black">
                     {smSession?.isActive ? `🔥 SM 진행 중 · ${curSmStage}단계` : `✨ ${myName} 명령 대기 중`}
