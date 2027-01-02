@@ -1,0 +1,20 @@
+{
+  "version": "haesung_real_drums_v1",
+  "updatedAt": "2026-12-31T10:46:43.160Z",
+  "drums": {
+    "kick": "/samples/drums/kick.mp3",
+    "snare": "/samples/drums/snare.mp3",
+    "hhc": "/samples/drums/hihat.mp3",
+    "tomH": "/samples/drums/tom1.mp3",
+    "tomM": "/samples/drums/tom2.mp3",
+    "tomF": "/samples/drums/tom3.mp3",
+    "hho": "/samples/drums/openhat.wav",
+    "hhp": "/samples/drums/hh_pedal.wav",
+    "rim": "/samples/drums/rim.wav",
+    "crashL": "/samples/drums/crash_l.wav",
+    "crashR": "/samples/drums/crash_r.wav",
+    "ride": "/samples/drums/ride.wav",
+    "rideBell": "/samples/drums/ride_bell.wav",
+    "clap": "/samples/drums/clap.wav"
+  }
+}

@@ -270,8 +270,12 @@ export default function SermonArchiveAdvanced({
     : 'bg-[#F8F9FA] border-[#E5E8EC] text-[#191F28] placeholder:text-[#94A3B8] focus:border-[#2563EB]';
 
   // 5대 실전 뷰: 'playbook'(테마별 실전 허브) | 'write'(언약 선언 작성) | 'pending'(전페이지 수집함) | 'matrix'(누적 분석) | 'feed'(피드·시즌)
+  const currentCalYear = String(Math.max(2027, new Date().getFullYear()));
+  const [selectedYear, setSelectedYear] = useState(currentCalYear); // '2027' | '2026' | 'ALL'
   const [activeView, setActiveView] = useState('playbook');
   const [selectedThemeTab, setSelectedThemeTab] = useState('ALL');
+  const [yearMottoMap, setYearMottoMap] = useState(() => getLocalJson('gtc_year_motto_map_v1', {}));
+  const [isEditingMotto, setIsEditingMotto] = useState(false);
   const [matrixDimension, setMatrixDimension] = useState('resolution');
   const [activeCategoryFilter, setActiveCategoryFilter] = useState('ALL');
   const [pendingSourceFilter, setPendingSourceFilter] = useState('ALL');
@@ -370,6 +374,35 @@ export default function SermonArchiveAdvanced({
       localStorage.setItem('today_spiritual_declaration_v1', todayDeclaration);
     } catch (_) {}
   }, [todayDeclaration]);
+
+  useEffect(() => {
+    setLocalJson('gtc_year_motto_map_v1', yearMottoMap);
+  }, [yearMottoMap]);
+
+  // 설교 분석(SermonArchiveAnalytics)에서 [실천연동]으로 넘어온 초안 자동 열기
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('covenant_import_draft');
+      if (!raw) return;
+      localStorage.removeItem('covenant_import_draft');
+      const d = JSON.parse(raw);
+      if (d && d.title) {
+        const inferredCat = classifyTextToCategory(`${d.title} ${d.verse || ''}`, lifeCategories, seasonKeywords);
+        const preset = THEME_PLAYBOOK_PRESETS[inferredCat] || THEME_PLAYBOOK_PRESETS['개인 영성'];
+        setPbDraft({
+          category: inferredCat,
+          title: d.title,
+          verse: d.verse || '',
+          sourceLabel: d.sourceLabel || '설교 분석 연동',
+          trigger: preset.trigger,
+          stopHabit: preset.stopHabit,
+          startHabit: preset.startHabit,
+          stepsText: preset.steps.join('\n')
+        });
+        setShowPlaybookModal(true);
+      }
+    } catch (_) {}
+  }, [lifeCategories, seasonKeywords]);
 
   // =====================================================================
   // A. 전 페이지 종합 정보 자동 수집기 (설교 적용질문 · 매일 QT · 기도함 · 감사다이어리 · 트래커)
@@ -520,7 +553,10 @@ export default function SermonArchiveAdvanced({
     return items.sort((a, b) => (a.date < b.date ? 1 : -1));
   }, [dailyData, globalPrayers, getArr, lifeCategories, seasonKeywords, syncTick]);
 
-  const pendingItems = useMemo(() => collectedItems.filter((it) => !it.done), [collectedItems]);
+  const pendingItems = useMemo(
+    () => collectedItems.filter((it) => !it.done && (selectedYear === 'ALL' || String(it.date || '').startsWith(selectedYear))),
+    [collectedItems, selectedYear]
+  );
 
   // =====================================================================
   // B. 통합 통계 (플레이북 + 언약 선언 로그 + 연동 항목, 지능형 영역 분류 반영)
@@ -592,7 +628,10 @@ export default function SermonArchiveAdvanced({
       });
     });
 
-    unifiedList.sort((a, b) => ((a.date || '') < (b.date || '') ? 1 : -1));
+    const scopedList = selectedYear === 'ALL'
+      ? unifiedList
+      : unifiedList.filter((item) => String(item.date || '').startsWith(selectedYear));
+    scopedList.sort((a, b) => ((a.date || '') < (b.date || '') ? 1 : -1));
 
     let totalActions = 0;
     let completedActions = 0;
@@ -603,7 +642,8 @@ export default function SermonArchiveAdvanced({
     const byTheme = {};
     const byDate = {};
 
-    unifiedList.forEach((item) => {
+    const byMonth = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, total: 0, done: 0 }));
+    scopedList.forEach((item) => {
       totalActions += 1;
       const isDone = item.status === 'VICTORY';
       if (isDone) completedActions += 1;
@@ -615,12 +655,19 @@ export default function SermonArchiveAdvanced({
 
       const thm = item.theme || '말씀론';
       byTheme[thm] = (byTheme[thm] || 0) + 1;
-      if (item.date) byDate[item.date] = (byDate[item.date] || 0) + 1;
+      if (item.date) {
+        byDate[item.date] = (byDate[item.date] || 0) + 1;
+        const mNum = parseInt(String(item.date).slice(5, 7), 10);
+        if (mNum >= 1 && mNum <= 12) {
+          byMonth[mNum - 1].total += 1;
+          if (isDone) byMonth[mNum - 1].done += 1;
+        }
+      }
     });
 
     const completionRate = totalActions === 0 ? 0 : Math.round((completedActions / totalActions) * 100);
-    return { unifiedList, totalActions, completedActions, completionRate, byCategory, byTheme, byDate };
-  }, [playbooks, lifeWorshipLogs, dailyData, getArr, lifeCategories, seasonKeywords, syncTick]);
+    return { unifiedList: scopedList, totalActions, completedActions, completionRate, byCategory, byTheme, byDate, byMonth };
+  }, [playbooks, lifeWorshipLogs, dailyData, getArr, lifeCategories, seasonKeywords, selectedYear, syncTick]);
 
   // =====================================================================
   // C. 실전 행동요령(Action Playbook) 생성 · 체크 · 열매 메모 핸들러
@@ -788,8 +835,8 @@ export default function SermonArchiveAdvanced({
         if (!comp.includes(lq.qIdx)) {
           const nextComp = [...comp, lq.qIdx];
           qtDaily[lq.date] = { ...dayData, completedActions: nextComp };
-          if (typeof updateDay === 'function' && lq.date === getLocalYmd()) {
-            updateDay({ completedActions: nextComp });
+          if (typeof updateDay === 'function') {
+            updateDay({ completedActions: nextComp }, lq.date);
           }
         }
       });
@@ -889,9 +936,12 @@ export default function SermonArchiveAdvanced({
   };
 
   const visiblePlaybooks = useMemo(() => {
-    if (selectedThemeTab === 'ALL') return playbooks;
-    return playbooks.filter((pb) => pb.category === selectedThemeTab);
-  }, [playbooks, selectedThemeTab]);
+    return playbooks.filter((pb) => {
+      const matchYear = selectedYear === 'ALL' || String(pb.date || '').startsWith(selectedYear);
+      const matchTheme = selectedThemeTab === 'ALL' || pb.category === selectedThemeTab;
+      return matchYear && matchTheme;
+    });
+  }, [playbooks, selectedThemeTab, selectedYear]);
 
   const visibleCollectedForTheme = useMemo(() => {
     const base = selectedThemeTab === 'ALL' ? pendingItems : pendingItems.filter((it) => it.category === selectedThemeTab);
@@ -970,6 +1020,20 @@ export default function SermonArchiveAdvanced({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <div className={`hidden sm:inline-flex p-0.5 rounded-lg border ${borderClass} ${subBg} text-[11px] font-mono font-bold`}>
+              {[currentCalYear, '2026', 'ALL'].map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => setSelectedYear(yr)}
+                  className={`px-2 py-1 rounded-md cursor-pointer ${
+                    selectedYear === yr ? 'bg-[#2563EB] text-white' : textSub
+                  }`}
+                >
+                  {yr === 'ALL' ? '전체' : `${yr.slice(2)}년`}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => openPlaybookBuilderFromSource(null)}
@@ -1021,12 +1085,56 @@ export default function SermonArchiveAdvanced({
             <div className="space-y-4">
               {/* 오늘의 믿음 선언 + 시즌 태그 통합 헤더 */}
               <section className={`p-4 rounded-2xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[12.5px] font-bold text-[#D97706] flex items-center gap-1.5">
-                    <Flame className="w-4 h-4" /> 오늘의 믿음 선언 · 실전 나침반
+                    <Flame className="w-4 h-4" /> {selectedYear === 'ALL' ? '전체' : `${selectedYear}년`} 믿음 선언 · 실전 나침반
                   </span>
-                  <span className={`text-[11px] font-mono ${textSub}`}>{getLocalYmd()}</span>
+                  <div className="flex items-center gap-1.5">
+                    <div className={`sm:hidden inline-flex p-0.5 rounded-lg border ${borderClass} ${subBg} text-[10.5px] font-mono font-bold`}>
+                      {[currentCalYear, '2026', 'ALL'].map((yr) => (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() => setSelectedYear(yr)}
+                          className={`px-1.5 py-0.5 rounded cursor-pointer ${selectedYear === yr ? 'bg-[#2563EB] text-white' : textSub}`}
+                        >
+                          {yr === 'ALL' ? '전체' : `${yr.slice(2)}년`}
+                        </button>
+                      ))}
+                    </div>
+                    <span className={`text-[11px] font-mono ${textSub}`}>{getLocalYmd()}</span>
+                  </div>
                 </div>
+
+                {/* 2027 연간 신앙 표어 / 올해의 말씀 */}
+                {selectedYear !== 'ALL' && (
+                  <div className={`px-3 py-2 rounded-xl border ${borderClass} ${subBg} flex items-center justify-between gap-2 text-[12px]`}>
+                    {isEditingMotto ? (
+                      <div className="flex-1 flex gap-1.5">
+                        <input
+                          type="text"
+                          value={yearMottoMap[selectedYear] || ''}
+                          onChange={(e) => setYearMottoMap((p) => ({ ...p, [selectedYear]: e.target.value }))}
+                          onKeyDown={(e) => { if (e.key === 'Enter') { setIsEditingMotto(false); showToast(`${selectedYear}년 신앙 표어가 저장되었습니다.`); } }}
+                          placeholder={`${selectedYear}년 한 해 붙잡을 나의 신앙 표어 / 올해의 말씀`}
+                          autoFocus
+                          className={`flex-1 h-8 px-2.5 rounded-lg border text-[12px] outline-none select-text ${inputClass}`}
+                        />
+                        <button type="button" onClick={() => { setIsEditingMotto(false); showToast(`${selectedYear}년 신앙 표어가 저장되었습니다.`); }} className="px-2.5 h-8 rounded-lg bg-[#2563EB] text-white text-[11px] font-bold cursor-pointer">저장</button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="min-w-0 truncate">
+                          <span className="font-mono font-bold text-[#2563EB] mr-1.5">{selectedYear} 표어</span>
+                          <span className="font-semibold">{yearMottoMap[selectedYear] || `${selectedYear}년 올해의 말씀 · 신앙 표어를 설정해 보세요`}</span>
+                        </div>
+                        <button type="button" onClick={() => setIsEditingMotto(true)} className="text-[11px] font-bold text-[#2563EB] hover:underline shrink-0 cursor-pointer">
+                          {yearMottoMap[selectedYear] ? '수정' : '설정'}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
 
                 {isDeclaring ? (
                   <div className="flex gap-2">
@@ -1672,7 +1780,30 @@ export default function SermonArchiveAdvanced({
               )}
 
               {matrixDimension === 'date' && (
-                <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
+                <div className="space-y-3">
+                  <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-[14px] font-bold flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-[#2563EB]" /> {selectedYear === 'ALL' ? '전체' : `${selectedYear}년`} 월별 실천 누적 추이
+                      </h3>
+                      <span className={`text-[11.5px] font-mono ${textSub}`}>완료 {stats.completedActions}/{stats.totalActions}건</span>
+                    </div>
+                    <div className="grid grid-cols-12 gap-1.5 items-end h-28 pt-2">
+                      {(stats.byMonth || []).map((mItem) => {
+                        const maxM = Math.max(...(stats.byMonth || []).map((x) => x.total), 1);
+                        const hPct = mItem.total > 0 ? Math.max(16, Math.round((mItem.total / maxM) * 100)) : 8;
+                        return (
+                          <div key={mItem.month} className="flex flex-col items-center gap-1 h-full justify-end">
+                            <span className={`text-[9.5px] font-mono font-bold ${textSub}`}>{mItem.total > 0 ? mItem.total : ''}</span>
+                            <div className={`w-full rounded-t ${mItem.total > 0 ? 'bg-[#0D9488]' : subBg}`} style={{ height: `${hPct}%` }} />
+                            <span className={`text-[9.5px] font-mono ${textSub}`}>{mItem.month}월</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className={`p-4 sm:p-5 rounded-2xl border ${borderClass} ${surfaceBg} space-y-3`}>
                   <h3 className="text-[14px] font-bold flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-[#0D9488]" /> 최근 14일 실천 추이
                   </h3>
@@ -1694,6 +1825,7 @@ export default function SermonArchiveAdvanced({
                     })}
                   </div>
                 </section>
+                </div>
               )}
 
               {matrixDimension === 'learning' && (

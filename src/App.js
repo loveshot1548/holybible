@@ -1561,7 +1561,7 @@ export function Home({
     setSheetStage((prev) => (prev === 'peek' ? 'half' : prev === 'half' ? 'full' : 'peek'));
   };
 
-  const savedStart = localStorage.getItem('readChallengeStart') || readChallengeStart || '2026-01-01';
+  const savedStart = localStorage.getItem('readChallengeStart') || readChallengeStart || '2027-01-01';
   const startD = new Date(`${savedStart}T00:00:00`);
   const todayD = new Date(`${getLocalToday()}T00:00:00`);
   const dDay = Math.max(1, Math.floor((todayD.getTime() - startD.getTime()) / 86400000) + 1);
@@ -3115,7 +3115,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
     if (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) {
       if (readChallengeStart !== saved) setReadChallengeStart(saved);
     } else {
-      const initDate = readChallengeStart && /^\d{4}-\d{2}-\d{2}$/.test(readChallengeStart) ? readChallengeStart : '2026-01-01';
+      const initDate = readChallengeStart && /^\d{4}-\d{2}-\d{2}$/.test(readChallengeStart) ? readChallengeStart : '2027-01-01';
       localStorage.setItem('readChallengeStart', initDate);
       if (readChallengeStart !== initDate) setReadChallengeStart(initDate);
     }
@@ -4754,6 +4754,8 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
             mcheyneEditorRef={mcheyneEditorRef}
             bibles={bibles}
             date={date}
+            setDate={setDate}
+            authUser={authUser}
             currDay={currDay}
             ymdStr={ymdStr}
             mcheyneActivePlan={mcheyneActivePlan}
@@ -6090,7 +6092,7 @@ const [showDiaryCover, setShowDiaryCover] = useState(() => {
 
                     {modal.type === 'bibleChallenge' &&
                       (() => {
-                        const startDate = localStorage.getItem('readChallengeStart') || readChallengeStart || '2026-01-01';
+                        const startDate = localStorage.getItem('readChallengeStart') || readChallengeStart || '2027-01-01';
                         const startD = new Date(`${startDate}T00:00:00`);
                         const todayD = new Date(`${getLocalToday()}T00:00:00`);
                         const dDay = Math.max(1, Math.floor((todayD.getTime() - startD.getTime()) / 86400000) + 1);

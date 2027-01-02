@@ -30,6 +30,16 @@ import {
   cleanKoreanText
 } from '../lib/academicMorphologyEngine';
 import { supabase } from '../lib/supabase';
+import {
+  SCHOLARLY_SOURCE_REGISTRY,
+  resolveCommentaryProvenance,
+  extractManuscriptSigla,
+  formatScholarlyCitation,
+  normalizeOriginalScript,
+  getOriginalTextStyle,
+  parseEnhancedMorphology,
+  segmentVerseIntoPhrases
+} from '../lib/biblicalExegesisEngine';
 import { ensureKrv4TxtLoaded, splitPericopeAndVerse } from '../pages/Bible';
 import fallbackBibleJson from '../ko_ko.json';
 
@@ -323,11 +333,7 @@ export const stripHebrewVowels = (text) => {
 };
 
 export const cleanTypography = (text, isOT, mode = 'vowels') => {
-  if (!text || typeof text !== 'string') return '';
-  if (!isOT) return text;
-  if (mode === 'consonants') return stripHebrewVowels(text);
-  if (mode === 'vowels') return text.replace(/[\u0591-\u05AF]/g, '');
-  return text;
+  return normalizeOriginalScript(text, isOT, mode);
 };
 
 export const assembleLiteralTranslation = (wordsList) => {
@@ -970,19 +976,21 @@ export default function Interlinear({
     fetch('/data/net_notes.json').then((r) => (r.ok ? r.json() : {})).then((d) => setNetNotesDb(d || {})).catch(() => {});
     fetch('/data/easton_dict.json').then((r) => (r.ok ? r.json() : {})).then((d) => setEastonDb(d || {})).catch(() => {});
     fetch('/data/targum_peshitta.json').then((r) => (r.ok ? r.json() : {})).then((d) => setTargumPeshittaDb(d || {})).catch(() => {});
+    fetch('/data/commentaries.json').then((r) => (r.ok ? r.json() : {})).then((d) => setCommentaryDb((prev) => ({ ...(d || {}), ...prev }))).catch(() => {});
+    fetch('/data/matthew_henry.json').then((r) => (r.ok ? r.json() : {})).then((d) => setMatthewHenryDb((prev) => ({ ...(d || {}), ...prev }))).catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!currentBookMeta.ko) return;
     fetch(`/data/commentaries_by_chapter/${currentBookMeta.ko}_${chapter}.json`)
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((d) => setCommentaryDb(d || {}))
-      .catch(() => setCommentaryDb({}));
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setCommentaryDb((prev) => ({ ...prev, ...d })); })
+      .catch(() => {});
 
     fetch(`/data/matthew_henry_by_chapter/${currentBookMeta.ko}_${chapter}.json`)
-      .then((r) => (r.ok ? r.json() : {}))
-      .then((d) => setMatthewHenryDb(d || {}))
-      .catch(() => setMatthewHenryDb({}));
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d) setMatthewHenryDb((prev) => ({ ...prev, ...d })); })
+      .catch(() => {});
   }, [currentBookMeta.ko, chapter]);
 
   const handlePrevVerse = useCallback(() => {
@@ -1112,11 +1120,11 @@ export default function Interlinear({
           const masterEntry = lookupStrongsMaster(cachedMasterStrongs, sId);
           const dbDict = dictMap.get(sId) || {};
 
-          const academicMorph = parseAcademicMorphology(w.grammar, isOT);
+          const academicMorph = parseEnhancedMorphology(w.grammar, isOT);
           const theologyInsight = getTheologicalGrammarInsight(w.grammar, isOT);
 
-          const inflectedWord = (w.original_word || '').trim();
-          const lemmaWord = (masterEntry.original || dbDict.original_word || inflectedWord).trim();
+          const inflectedWord = normalizeOriginalScript(w.original_word || '', isOT, 'vowels');
+          const lemmaWord = normalizeOriginalScript(masterEntry.original || dbDict.original_word || inflectedWord, isOT, 'vowels');
           const isInflectedDifferent = Boolean(lemmaWord && inflectedWord && lemmaWord !== inflectedWord);
 
           const resolved = resolveBiblicalMeaning({
@@ -1332,7 +1340,24 @@ export default function Interlinear({
     showToast('논문용 1:1 형태론·구문론 분석표(Markdown)가 복사되었습니다.');
   }, [currentBookMeta.ko, chapter, verse, koVerseText, webVerseText, enVerseText, words, showToast]);
 
-  // ★ 3종 단어카드(QT · 예배노트 · 감사 다이어리) 통합 저장 엔진
+  const versePhrases = useMemo(() => segmentVerseIntoPhrases(words, isOT), [words, isOT]);
+
+  const handleCopyScholarlyCitation = useCallback(
+    (sourceKey, bodyText, commentatorRaw = '') => {
+      const citation = formatScholarlyCitation({
+        sourceKey,
+        commentatorRaw,
+        refLabel: `${currentBookMeta.ko} ${chapter}:${verse}`,
+        isOT,
+        bodyText: decodeHtmlEntities(bodyText)
+      });
+      navigator.clipboard?.writeText?.(citation);
+      showToast('학술 출처가 포함된 강해 인용문이 복사되었습니다.');
+    },
+    [currentBookMeta.ko, chapter, verse, isOT, showToast]
+  );
+
+  // ★ 3종 단어카드(QT · 예배노트 · 감사 다이어리) 통합 저장 엔진 (원전 출처 포함)
   const buildWordCardPayload = useCallback(
     (word) => ({
       id: `wc_${Date.now()}_${word.strongs}`,
@@ -1344,6 +1369,7 @@ export default function Interlinear({
       eng: word.eng,
       grammar: word.grammarDecoded,
       role: word.academicMorph?.syntacticRole || '',
+      sourceCitation: `${isOT ? 'BHS' : 'NA28'} · Strong's ${word.strongs} (${isOT ? 'BDB' : "Thayer's"})`,
       ref: `${currentBookMeta.ko} ${chapter}:${verse}`,
       isOT,
       savedAt: new Date().toISOString()
@@ -1363,7 +1389,7 @@ export default function Interlinear({
 
         const allQt = JSON.parse(localStorage.getItem('qt_daily') || '{}');
         const todayData = allQt[today] || {};
-        const insightText = `\n[원어카드 · ${card.ref}] ${card.inflected} (${card.strongs}) — ${card.kor} (${card.eng}) | ${card.grammar}\n`;
+        const insightText = `\n[원어카드 · ${card.ref} · ${card.sourceCitation}] ${card.inflected} [${card.pron}] — ${card.kor} (${card.eng}) | ${card.grammar}\n`;
         allQt[today] = { ...todayData, qtMeditation: (todayData.qtMeditation || '') + insightText };
         localStorage.setItem('qt_daily', JSON.stringify(allQt));
         window.dispatchEvent(new Event('storage'));
@@ -1385,7 +1411,7 @@ export default function Interlinear({
 
         const allDaily = JSON.parse(localStorage.getItem('days_data') || '{}');
         const todayData = allDaily[today] || {};
-        const insightHtml = `<p><b>[원어카드 · ${card.ref}] ${card.inflected} (${card.strongs})</b>: ${card.kor} (${card.eng}) — <i>${card.grammar}</i></p>`;
+        const insightHtml = `<p><b>[원어카드 · ${card.ref} · ${card.sourceCitation}] ${card.inflected} [${card.pron}]</b>: ${card.kor} (${card.eng}) — <i>${card.grammar}</i></p>`;
         allDaily[today] = { ...todayData, sermonNotes: (todayData.sermonNotes || '') + insightHtml };
         localStorage.setItem('days_data', JSON.stringify(allDaily));
         window.dispatchEvent(new Event('storage'));
@@ -1413,7 +1439,7 @@ export default function Interlinear({
           mood: '감사',
           mcheyneDone: [false, false, false, false]
         };
-        const cardLine = `[원어카드 · ${card.ref}] ${card.inflected} (${card.strongs}) : ${card.kor} (${card.eng}) — ${card.grammar}`;
+        const cardLine = `[원어카드 · ${card.ref} · ${card.sourceCitation}] ${card.inflected} [${card.pron}] : ${card.kor} (${card.eng}) — ${card.grammar}`;
         prevPage.freeMemo = prevPage.freeMemo ? `${prevPage.freeMemo}\n${cardLine}` : cardLine;
         localStorage.setItem(pageKey, JSON.stringify(prevPage));
         window.dispatchEvent(new Event('storage'));
@@ -1431,9 +1457,7 @@ export default function Interlinear({
   const textMain = isDark ? 'text-[#F8FAFC]' : 'text-[#191F28]';
   const textSub = isDark ? 'text-[#94A3B8]' : 'text-[#64748B]';
 
-  const originalFontStyle = isOT
-    ? { fontFamily: "'SBL Hebrew', 'Taamey Frank CLM', 'Ezra SIL', serif", direction: 'rtl' }
-    : { fontFamily: "'SBL Greek', 'Cardo', 'Times New Roman', serif", direction: 'ltr' };
+  const originalFontStyle = getOriginalTextStyle(isOT);
 
   return (
     <div
@@ -1625,6 +1649,7 @@ export default function Interlinear({
               <div className={`flex p-0.5 rounded-lg ${subBg} text-[11.5px] font-bold overflow-x-auto hide-scrollbar gap-0.5`}>
                 {[
                   { id: 'parallel', label: '동시대조' },
+                  { id: 'phrases', label: '문구별 파싱' },
                   { id: 'matrix', label: '1:1 학술표' },
                   { id: 'trilingual', label: '3중 어절표' },
                   { id: 'web', label: 'WEB 스튜디오' },
@@ -1749,6 +1774,90 @@ export default function Interlinear({
 
               {/* 역본 & 1:1 학술표 출력 */}
               <div className="space-y-2 text-left">
+                {bibleVersion === 'phrases' && (
+                  <div className="space-y-2">
+                    <div className={`px-3 py-2 rounded-lg border ${borderClass} ${subBg} flex items-center justify-between gap-2 text-[11px]`}>
+                      <span className="font-bold text-[#2563EB]">
+                        {isOT ? SCHOLARLY_SOURCE_REGISTRY.primary_ot.code : SCHOLARLY_SOURCE_REGISTRY.primary_nt.code} · 문구별(Phrase-by-Phrase) 원어 구문 파싱 ({versePhrases.length}개 문구)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const summary = versePhrases
+                            .map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`)
+                            .join('\n');
+                          handleCopyScholarlyCitation(isOT ? 'primary_ot' : 'primary_nt', summary);
+                        }}
+                        className="text-[#0D9488] font-bold hover:underline cursor-pointer shrink-0"
+                      >
+                        문구표 출처 복사
+                      </button>
+                    </div>
+                    {versePhrases.length === 0 ? (
+                      <div className={`py-6 text-center text-[12px] ${textSub}`}>원어 문구 데이터를 불러오는 중입니다.</div>
+                    ) : (
+                      versePhrases.map((ph) => (
+                        <div key={ph.id} className={`p-3 rounded-xl border ${borderClass} ${subBg} space-y-2`}>
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="w-5 h-5 rounded-md bg-[#2563EB] text-white text-[10.5px] font-mono font-bold flex items-center justify-center shrink-0">
+                                {ph.index}
+                              </span>
+                              <span className="text-[11.5px] font-bold text-[#0D9488]">{ph.roleLabel}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => speakAudio(ph.originalPhrase, isOT ? 'he-IL' : 'el-GR')}
+                              className={`px-2 py-0.5 rounded-md border ${borderClass} ${surfaceBg} text-[10.5px] font-bold flex items-center gap-1 cursor-pointer`}
+                            >
+                              <Volume2 className="w-3 h-3 text-[#2563EB]" />
+                              <span>문구 발음</span>
+                            </button>
+                          </div>
+
+                          <div className={`p-2.5 rounded-lg border ${borderClass} ${surfaceBg} space-y-1`}>
+                            <div
+                              style={originalFontStyle}
+                              dir={isOT ? 'rtl' : 'ltr'}
+                              className={`text-[20px] sm:text-[22px] font-bold leading-relaxed ${isOT ? 'text-right' : 'text-left'}`}
+                            >
+                              {cleanTypography(ph.originalPhrase, isOT, typographyMode)}
+                            </div>
+                            {ph.pronPhrase && (
+                              <div className={`text-[11.5px] font-mono ${textSub}`} dir="ltr">[{ph.pronPhrase}]</div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[12.5px]">
+                            <span className="font-bold text-[#0D9488]">{ph.korLiteral}</span>
+                            {ph.engLiteral && <span className={`font-mono text-[11px] ${textSub}`}>{ph.engLiteral}</span>}
+                          </div>
+
+                          <div className="flex flex-wrap gap-1 pt-0.5" dir={isOT ? 'rtl' : 'ltr'}>
+                            {ph.words.map((pw) => (
+                              <button
+                                key={pw.id}
+                                type="button"
+                                onClick={() => handleSelectWord(pw, true)}
+                                className={`px-2 py-0.5 rounded-md border text-[11px] cursor-pointer inline-flex items-center gap-1 ${
+                                  activeWordOrder === pw.word_order
+                                    ? 'bg-[#2563EB] text-white border-[#2563EB]'
+                                    : `${surfaceBg} ${borderClass} hover:border-[#2563EB]`
+                                }`}
+                              >
+                                <span style={originalFontStyle} className="font-bold text-[13px]">
+                                  {cleanTypography(pw.inflected, isOT, typographyMode)}
+                                </span>
+                                <span dir="ltr" className="opacity-85">{pw.korContextual}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+
                 {bibleVersion === 'matrix' && (
                   <div className={`rounded-xl border ${borderClass} overflow-x-auto`}>
                     <table className="w-full text-left border-collapse text-[11.5px] min-w-[620px]">
@@ -2247,9 +2356,14 @@ export default function Interlinear({
                   </button>
                   {openPanels.lxx && (
                     <div className="p-2.5 space-y-2 text-[12.5px]">
+                      <div className={`px-2.5 py-1.5 rounded-lg ${subBg} flex items-center justify-between gap-2 text-[10.5px]`}>
+                        <span className={textSub}><b>출처:</b> {SCHOLARLY_SOURCE_REGISTRY.lxx.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.lxx.era})</span>
+                        <button type="button" onClick={() => handleCopyScholarlyCitation('lxx', `${currentLxxParallel.lxxText}
+${currentLxxParallel.differenceAnalysis || ''}`)} className="text-[#2563EB] font-bold shrink-0 cursor-pointer hover:underline">출처복사</button>
+                      </div>
                       <div className={`p-2 rounded-lg border ${borderClass}`}>
-                        <span className={`text-[10px] font-bold ${textSub} block`}>LXX</span>
-                        <p style={{ fontFamily: "'SBL Greek', serif" }} className="text-[14.5px] font-bold">{currentLxxParallel.lxxText}</p>
+                        <span className={`text-[10px] font-bold ${textSub} block`}>LXX 헬라어 본문 (구약 {currentLxxParallel.otRef})</span>
+                        <p style={getOriginalTextStyle(false)} className="text-[14.5px] font-bold">{normalizeOriginalScript(currentLxxParallel.lxxText, false)}</p>
                       </div>
                       <p className={textSub}>{decodeHtmlEntities(currentLxxParallel.differenceAnalysis)}</p>
                     </div>
@@ -2269,6 +2383,11 @@ export default function Interlinear({
                   </button>
                   {openPanels.targumPeshitta && (
                     <div className="p-2.5 space-y-2">
+                      <div className={`px-2.5 py-1.5 rounded-lg ${subBg} flex items-center justify-between gap-2 text-[10.5px]`}>
+                        <span className={textSub}><b>출처:</b> {SCHOLARLY_SOURCE_REGISTRY.targumPeshitta.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.targumPeshitta.era})</span>
+                        <button type="button" onClick={() => handleCopyScholarlyCitation('targumPeshitta', `${currentTargumPeshitta.targumKo || ''}
+${currentTargumPeshitta.peshittaKo || ''}`)} className="text-[#2563EB] font-bold shrink-0 cursor-pointer hover:underline">출처복사</button>
+                      </div>
                       {currentTargumPeshitta.targumAramaic && (
                         <div className={`p-2 rounded-lg border ${borderClass}`} dir="rtl">
                           <p style={{ fontFamily: "'SBL Hebrew', serif" }} className="text-[15px] font-bold">{currentTargumPeshitta.targumAramaic}</p>
@@ -2297,7 +2416,11 @@ export default function Interlinear({
                     {openPanels.josephus ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                   </button>
                   {openPanels.josephus && (
-                    <div className="p-2.5 space-y-1">
+                    <div className="p-2.5 space-y-1.5">
+                      <div className={`px-2.5 py-1.5 rounded-lg ${subBg} flex items-center justify-between gap-2 text-[10.5px]`}>
+                        <span className={textSub}><b>출처:</b> {SCHOLARLY_SOURCE_REGISTRY.josephus.authorKo} · {SCHOLARLY_SOURCE_REGISTRY.josephus.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.josephus.era})</span>
+                        <button type="button" onClick={() => handleCopyScholarlyCitation('josephus', `${currentJosephus.historicalEvent}: ${currentJosephus.summary}`)} className="text-[#2563EB] font-bold shrink-0 cursor-pointer hover:underline">출처복사</button>
+                      </div>
                       <span className="text-[12.5px] font-bold block">{decodeHtmlEntities(currentJosephus.historicalEvent)}</span>
                       <p className={`text-[12.5px] leading-relaxed ${textSub}`}>{decodeHtmlEntities(currentJosephus.summary)}</p>
                     </div>
@@ -2359,8 +2482,22 @@ export default function Interlinear({
                     const mergedVerseNum = vLeadMatch ? Number(vLeadMatch[1]) : null;
                     const isAdjacentMerged = mergedVerseNum !== null && mergedVerseNum !== Number(verse);
 
+                    const commProv = resolveCommentaryProvenance(currentCommentary.commentator, isOT);
                     return (
                       <div className="p-3 space-y-2">
+                        <div className={`px-2.5 py-1.5 rounded-lg border ${borderClass} ${subBg} flex items-start justify-between gap-2 text-[10.5px]`}>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="font-bold text-[#2563EB] truncate">{commProv.authorKo} · {commProv.era}</div>
+                            <div className={`${textSub} truncate`}>{commProv.workTitle} ({commProv.tradition})</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyScholarlyCitation('commentary', translatedMap[`comm_${chapter}_${verse}`] || currentCommentary.exegesis, currentCommentary.commentator)}
+                            className="px-2 py-0.5 rounded bg-[#2563EB]/12 text-[#2563EB] font-bold shrink-0 cursor-pointer"
+                          >
+                            출처복사
+                          </button>
+                        </div>
                         {isAdjacentMerged && (
                           <div className={`px-2.5 py-1 rounded-lg ${subBg} text-[11px] font-bold text-amber-700 dark:text-amber-300`}>
                             참고: 원전 주석({currentCommentary.commentator})은 {mergedVerseNum}절과 {verse}절을 한 문단으로 묶어 해설합니다.
@@ -2398,6 +2535,19 @@ export default function Interlinear({
                   </div>
                   {openPanels.matthewHenry && (
                     <div className="p-3 space-y-2">
+                      <div className={`px-2.5 py-1.5 rounded-lg border ${borderClass} ${subBg} flex items-start justify-between gap-2 text-[10.5px]`}>
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="font-bold text-[#0D9488] truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo} · {SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era}</div>
+                          <div className={`${textSub} truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyScholarlyCitation('matthewHenry', translatedMap[`mh_${chapter}_${verse}`] || currentMatthewHenry.devotionalExegesis)}
+                          className="px-2 py-0.5 rounded bg-[#0D9488]/15 text-[#0D9488] font-bold shrink-0 cursor-pointer"
+                        >
+                          출처복사
+                        </button>
+                      </div>
                       {renderParagraphBlocks(translatedMap[`mh_${chapter}_${verse}`] || currentMatthewHenry.devotionalExegesis, textMain)}
                       {currentMatthewHenry.practicalApplication && (
                         <div className={`pt-2 border-t ${borderClass}`}>
@@ -2427,12 +2577,35 @@ export default function Interlinear({
                       {openPanels.netNotes ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </button>
                   </div>
-                  {openPanels.netNotes && (
-                    <div className="p-3 space-y-1">
-                      <span className="text-[12.5px] font-bold block">{decodeHtmlEntities(currentNetNote.title)}</span>
-                      {renderParagraphBlocks(translatedMap[`net_${chapter}_${verse}`] || currentNetNote.note, textSub)}
-                    </div>
-                  )}
+                  {openPanels.netNotes && (() => {
+                    const siglaList = extractManuscriptSigla(`${currentNetNote.title || ''} ${currentNetNote.note || ''}`);
+                    return (
+                      <div className="p-3 space-y-2">
+                        <div className={`px-2.5 py-1.5 rounded-lg border ${borderClass} ${subBg} flex items-start justify-between gap-2 text-[10.5px]`}>
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="font-bold text-[#D97706] truncate">{SCHOLARLY_SOURCE_REGISTRY.netNotes.workTitle}</div>
+                            <div className={`${textSub} truncate`}>{SCHOLARLY_SOURCE_REGISTRY.netNotes.authorKo} ({SCHOLARLY_SOURCE_REGISTRY.netNotes.era})</div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyScholarlyCitation('netNotes', translatedMap[`net_${chapter}_${verse}`] || currentNetNote.note)}
+                            className="px-2 py-0.5 rounded bg-[#D97706]/15 text-[#D97706] font-bold shrink-0 cursor-pointer"
+                          >
+                            출처복사
+                          </button>
+                        </div>
+                        {siglaList.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {siglaList.map((sg) => (
+                              <span key={sg.key} className={`px-2 py-0.5 rounded text-[10px] font-bold ${subBg} text-[#D97706]`}>{sg.label}</span>
+                            ))}
+                          </div>
+                        )}
+                        <span className="text-[12.5px] font-bold block">{decodeHtmlEntities(currentNetNote.title)}</span>
+                        {renderParagraphBlocks(translatedMap[`net_${chapter}_${verse}`] || currentNetNote.note, textSub)}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2454,7 +2627,11 @@ export default function Interlinear({
                     </button>
                   </div>
                   {openPanels.easton && (
-                    <div className="p-3">
+                    <div className="p-3 space-y-2">
+                      <div className={`px-2.5 py-1.5 rounded-lg border ${borderClass} ${subBg} flex items-center justify-between gap-2 text-[10.5px]`}>
+                        <span className={`${textSub} truncate`}><b>출처:</b> {SCHOLARLY_SOURCE_REGISTRY.easton.authorKo} · {SCHOLARLY_SOURCE_REGISTRY.easton.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.easton.era})</span>
+                        <button type="button" onClick={() => handleCopyScholarlyCitation('easton', translatedMap[`easton_${chapter}_${verse}`] || currentEaston.definition)} className="text-[#2563EB] font-bold shrink-0 cursor-pointer hover:underline">출처복사</button>
+                      </div>
                       {renderParagraphBlocks(translatedMap[`easton_${chapter}_${verse}`] || currentEaston.definition, textSub)}
                     </div>
                   )}

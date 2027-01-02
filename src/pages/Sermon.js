@@ -11,6 +11,18 @@ import { getCrossReferences } from '../lib/tskHelper';
 import SermonMindMapPro from '../components/SermonMindMapPro';
 import SermonApplicationPoster from '../components/SermonApplicationPoster';
 import { analyzeHebrewSyntaxFromWords } from '../lib/hebrewSyntaxEngine';
+import {
+  SCHOLARLY_SOURCE_REGISTRY,
+  resolveCommentaryProvenance,
+  extractManuscriptSigla,
+  formatScholarlyCitation,
+  normalizeOriginalScript,
+  getOriginalTextStyle,
+  getStrongsCandidates,
+  fetchUnifiedInterlinearVerse,
+  loadVerseScholarlyBundle
+} from '../lib/biblicalExegesisEngine';
+import { useSermonStt } from '../lib/sermonSttEngine';
 import { BibleGalaxyArcModal, BIBLE_66_CANON, extractBibleRefInfo } from '../pages/BibleKnowledgeGalaxy';
 import {
   ensureKrv4TxtLoaded,
@@ -46,6 +58,7 @@ import {
   Share2,
   Sparkles,
   Target,
+  Upload,
   Video,
   Volume2,
   X
@@ -658,16 +671,16 @@ export default function Sermon({
   const [timestampMemoInput, setTimestampMemoInput] = useState('');
   const videoBookmarks = Array.isArray(safeDay.videoBookmarks) ? safeDay.videoBookmarks : [];
 
-  // 실시간 음성 받아쓰기(STT) 상태 + 자동 재시작 ref
-  const [isSpeechRecording, setIsSpeechRecording] = useState(false);
+  // ★ 하이브리드 STT(TinyASR 36MB 오프라인 AI · 브라우저 STT) 타깃/옵션 상태
   const [sttTargetField, setSttTargetField] = useState('notes');
-  const [sttInterimText, setSttInterimText] = useState('');
-  const sermonRecRef = useRef(null);
-  const shouldKeepRecRef = useRef(false);
+  const [sttTagYoutubeTime, setSttTagYoutubeTime] = useState(false);
+  const sttAudioFileInputRef = useRef(null);
   const sttTargetRef = useRef('notes');
-  useEffect(() => {
-    sttTargetRef.current = sttTargetField;
-  }, [sttTargetField]);
+  const ytSecForSttRef = useRef(0);
+  const sttTagYtRef = useRef(false);
+  useEffect(() => { sttTargetRef.current = sttTargetField; }, [sttTargetField]);
+  useEffect(() => { ytSecForSttRef.current = ytCurrentSec; }, [ytCurrentSec]);
+  useEffect(() => { sttTagYtRef.current = sttTagYoutubeTime; }, [sttTagYoutubeTime]);
 
   // 전체화면 시네마 워크스테이션 & 원어·아크·말씀찾기 상태
   const [isLiveCinemaMode, setIsLiveCinemaMode] = useState(false);
@@ -693,6 +706,9 @@ export default function Sermon({
   // 10대 학술 원어 강해 모달 상태
   const [inspectorTarget, setInspectorTarget] = useState(null);
   const [inspectorWords, setInspectorWords] = useState([]);
+  const [inspectorPhrases, setInspectorPhrases] = useState([]);
+  const [inspectorSyntax, setInspectorSyntax] = useState(null);
+  const [inspectorBundle, setInspectorBundle] = useState(null);
   const [isInspectorLoading, setIsInspectorLoading] = useState(false);
   const [selectedWordDetail, setSelectedWordDetail] = useState(null);
   const [concordanceTotalCount, setConcordanceTotalCount] = useState(0);
@@ -1332,7 +1348,7 @@ export default function Sermon({
           const { data, count, error } = await supabase
             .from('interlinear_bible')
             .select('book, chapter, verse, original_word, korean_trans', { count: 'exact' })
-            .eq('strongs_id', word.strongs)
+            .in('strongs_id', getStrongsCandidates(word.strongs))
             .order('id', { ascending: true })
             .limit(40);
 
@@ -1379,6 +1395,9 @@ export default function Sermon({
         allChapterVerses: scriptData.allChapterVerses || scriptData.verses
       });
       setInspectorWords([]);
+      setInspectorPhrases([]);
+      setInspectorSyntax(null);
+      setInspectorBundle(null);
       setSelectedWordDetail(null);
       setConcordanceList([]);
       setConcordanceTotalCount(0);
@@ -1388,66 +1407,16 @@ export default function Sermon({
         .then((refs) => setCrossRefs(refs || []))
         .catch(() => setCrossRefs([]));
 
+      loadVerseScholarlyBundle(koBook, parseInt(chNum, 10), parseInt(vNum, 10))
+        .then((bundle) => setInspectorBundle(bundle))
+        .catch(() => {});
+
       try {
-        const masterDict = await ensureMasterStrongs();
-        if (!supabase) return;
-
-        const { data: wordsData } = await supabase
-          .from('interlinear_bible')
-          .select('*')
-          .eq('book', koBook)
-          .eq('chapter', parseInt(chNum, 10))
-          .eq('verse', parseInt(vNum, 10))
-          .order('word_order', { ascending: true });
-
-        if (wordsData && wordsData.length > 0) {
-          const strongIds = Array.from(new Set(wordsData.map((w) => w.strongs_id).filter(Boolean)));
-          let dictMap = new Map();
-
-          if (strongIds.length > 0) {
-            const { data: dictRows } = await supabase
-              .from('strongs_dictionary')
-              .select('*')
-              .in('strongs_id', strongIds);
-            if (dictRows && dictRows.length > 0) {
-              dictRows.forEach((row) => dictMap.set(row.strongs_id, row));
-            }
-          }
-
-          const enriched = wordsData.map((w) => {
-            const sId = (w.strongs_id || '').trim();
-            const master = masterDict?.[sId] || {};
-            const dbDict = dictMap.get(sId) || {};
-            const morph = decodeExhaustiveMorphology(w.grammar);
-
-            const inflectedWord = (w.original_word || '').trim();
-            const lemmaWord = (master.original || dbDict.original_word || inflectedWord).trim();
-            const isInflectedDifferent = lemmaWord && inflectedWord && lemmaWord !== inflectedWord;
-            const lemmaMeaning = master.korean || dbDict.meaning || w.korean_trans || '원어 어휘';
-            const finalPron = master.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
-            const cleanEng = (master.eng || w.gloss || w.korean_trans || 'n/a').toLowerCase();
-            const userCustom = customNotesMap[sId] || null;
-
-            return {
-              id: w.id || w.word_order,
-              order: w.word_order,
-              inflected: inflectedWord,
-              lemma: lemmaWord,
-              isInflectedDifferent,
-              pron: finalPron,
-              korContextual: decodeHtmlEntities(userCustom?.translation || lemmaMeaning),
-              korLemma: decodeHtmlEntities(lemmaMeaning),
-              eng: decodeHtmlEntities(cleanEng),
-              grammarDecoded: morph.label,
-              strongs: sId || (isOT ? 'H0000' : 'G0000'),
-              note: decodeHtmlEntities(master.note || ''),
-              userCustomNote: userCustom
-            };
-          });
-
-          setInspectorWords(enriched);
-          if (enriched.length > 0) handleSelectInspectorWord(enriched[0]);
-        }
+        const result = await fetchUnifiedInterlinearVerse(koBook, parseInt(chNum, 10), parseInt(vNum, 10), { customNotesMap });
+        setInspectorWords(result.words || []);
+        setInspectorPhrases(result.phrases || []);
+        setInspectorSyntax(result.syntax || null);
+        if (result.words && result.words.length > 0) handleSelectInspectorWord(result.words[0]);
       } catch (err) {
         console.error('원어 인스펙터 로드 오류:', err);
       } finally {
@@ -1462,7 +1431,8 @@ export default function Sermon({
     const lemmaNotice = word.isInflectedDifferent ? ` (원형: ${word.lemma})` : '';
     const customMemoNotice =
       customInputMemo || word.userCustomNote?.memo ? `<br/>↳ 연구 메모: ${customInputMemo || word.userCustomNote?.memo}` : '';
-    const htmlSnippet = `<p><b>[${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse} 원어강해] ${word.inflected}${lemmaNotice} (${word.strongs})</b>: ${customInputTrans || word.korContextual} — <i>${word.grammarDecoded}</i>${customMemoNotice}</p>`;
+    const srcTag = word.sourceCitation || `${inspectorTarget.isOT ? 'BHS' : 'NA28'} · Strong's ${word.strongs}`;
+    const htmlSnippet = `<p><b>[${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse} 원어강해 · 출처: ${srcTag}] ${word.inflected}${lemmaNotice} [${word.pron || ''}]</b>: ${customInputTrans || word.korContextual} (${word.eng || ''}) — <i>${word.grammarDecoded}</i>${customMemoNotice}</p>`;
     const prev = safeDay.sermonNotes || '';
     updateDay && updateDay({ sermonNotes: prev + htmlSnippet });
     showToast(`[${word.inflected}] 원어 강해가 설교 필기장에 삽입되었습니다.`);
@@ -1758,95 +1728,69 @@ export default function Sermon({
     }
   };
 
-  // ★ 실시간 STT(음성 필기) 엔진 — 침묵 시 자동 재시작 안정화
-  const toggleSpeechRecognition = useCallback(() => {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return alert('현재 브라우저에서 음성 인식을 지원하지 않습니다.');
+  // ★ 하이브리드 STT (TinyASR 36MB 오프라인 AI + 브라우저 STT 폴백 + 성경 66권 자동 보정)
+  const commitSermonSttChunk = useCallback(
+    (cleanText) => {
+      if (!cleanText || !setDailyData) return;
+      const target = sttTargetRef.current;
+      const timePrefix =
+        sttTagYtRef.current && ytSecForSttRef.current > 0
+          ? `[⏱ ${formatSecondsToMMSS(ytSecForSttRef.current)}] `
+          : '';
+      const finalChunk = `${timePrefix}${cleanText.trim()}`;
 
-    if (isSpeechRecording) {
-      shouldKeepRecRef.current = false;
-      setIsSpeechRecording(false);
-      setSttInterimText('');
-      if (sermonRecRef.current) {
-        try { sermonRecRef.current.stop(); } catch (_) {}
-        sermonRecRef.current = null;
+      setDailyData((prev) => {
+        const d = prev[date] || {};
+        if (target === 'conviction') {
+          return { ...prev, [date]: { ...d, sermonConviction: `${d.sermonConviction || ''} ${finalChunk}`.trim() } };
+        }
+        if (target === 'point1') {
+          return { ...prev, [date]: { ...d, sermonPoint1: `${d.sermonPoint1 || ''} ${finalChunk}`.trim() } };
+        }
+        if (target === 'point2') {
+          return { ...prev, [date]: { ...d, sermonPoint2: `${d.sermonPoint2 || ''} ${finalChunk}`.trim() } };
+        }
+        if (target === 'point3') {
+          return { ...prev, [date]: { ...d, sermonPoint3: `${d.sermonPoint3 || ''} ${finalChunk}`.trim() } };
+        }
+        if (target === 'apply') {
+          const curArr = Array.isArray(d.applyQuestions) ? [...d.applyQuestions] : [];
+          if (curArr.length === 0) curArr.push(finalChunk);
+          else curArr[curArr.length - 1] = `${curArr[curArr.length - 1]} ${finalChunk}`.trim();
+          return { ...prev, [date]: { ...d, applyQuestions: curArr } };
+        }
+        const safeHtmlChunk = timePrefix
+          ? `<p><b style="color:#2563EB;">${timePrefix.trim()}</b> ${cleanText.trim()}</p>`
+          : `<p>${cleanText.trim()}</p>`;
+        return { ...prev, [date]: { ...d, sermonNotes: (d.sermonNotes || '') + safeHtmlChunk } };
+      });
+    },
+    [date, setDailyData]
+  );
+
+  const stt = useSermonStt({
+    onCommit: commitSermonSttChunk,
+    onNotify: showToast
+  });
+
+  const isSpeechRecording = stt.isRecording;
+  const sttInterimText = stt.interimText;
+  const toggleSpeechRecognition = stt.toggleRecording;
+
+  const handleInsertDetectedSttRef = useCallback(
+    (refLabel) => {
+      const scriptData = getLocalScriptureVerses(refLabel, krv4TxtDb);
+      if (!scriptData.parsed || !scriptData.verses.length) {
+        handleOpenKrv4ScriptureView(refLabel, 'example');
+        return;
       }
-      return;
-    }
-
-    try {
-      const rec = new SR();
-      rec.lang = 'ko-KR';
-      rec.continuous = true;
-      rec.interimResults = true;
-      sermonRecRef.current = rec;
-      shouldKeepRecRef.current = true;
-
-      rec.onresult = (ev) => {
-        let finalChunk = '';
-        let interimChunk = '';
-        for (let i = ev.resultIndex; i < ev.results.length; ++i) {
-          const transcript = ev.results[i][0].transcript;
-          if (ev.results[i].isFinal) finalChunk += transcript.trim() + ' ';
-          else interimChunk += transcript;
-        }
-        setSttInterimText(interimChunk);
-
-        if (finalChunk && setDailyData) {
-          const target = sttTargetRef.current;
-          setDailyData((prev) => {
-            const d = prev[date] || {};
-            if (target === 'conviction') return { ...prev, [date]: { ...d, sermonConviction: ((d.sermonConviction || '') + ' ' + finalChunk).trim() } };
-            if (target === 'point1') return { ...prev, [date]: { ...d, sermonPoint1: ((d.sermonPoint1 || '') + ' ' + finalChunk).trim() } };
-            if (target === 'point2') return { ...prev, [date]: { ...d, sermonPoint2: ((d.sermonPoint2 || '') + ' ' + finalChunk).trim() } };
-            if (target === 'point3') return { ...prev, [date]: { ...d, sermonPoint3: ((d.sermonPoint3 || '') + ' ' + finalChunk).trim() } };
-            if (target === 'apply') {
-              const curArr = Array.isArray(d.applyQuestions) ? [...d.applyQuestions] : [];
-              if (curArr.length === 0) curArr.push(finalChunk.trim());
-              else curArr[curArr.length - 1] = (curArr[curArr.length - 1] + ' ' + finalChunk).trim();
-              return { ...prev, [date]: { ...d, applyQuestions: curArr } };
-            }
-            return { ...prev, [date]: { ...d, sermonNotes: (d.sermonNotes || '') + `<p>${finalChunk.trim()}</p>` } };
-          });
-        }
-      };
-
-      rec.onerror = (ev) => {
-        if (ev?.error === 'not-allowed' || ev?.error === 'service-not-allowed') {
-          shouldKeepRecRef.current = false;
-          setIsSpeechRecording(false);
-        }
-      };
-
-      rec.onend = () => {
-        if (shouldKeepRecRef.current) {
-          try {
-            rec.start();
-            return;
-          } catch (_) {}
-        }
-        setIsSpeechRecording(false);
-        setSttInterimText('');
-        sermonRecRef.current = null;
-      };
-
-      rec.start();
-      setIsSpeechRecording(true);
-    } catch (_) {
-      shouldKeepRecRef.current = false;
-      setIsSpeechRecording(false);
-      setSttInterimText('');
-    }
-  }, [isSpeechRecording, date, setDailyData]);
-
-  useEffect(() => {
-    return () => {
-      shouldKeepRecRef.current = false;
-      if (sermonRecRef.current) {
-        try { sermonRecRef.current.stop(); } catch (_) {}
-      }
-    };
-  }, []);
+      const combined = scriptData.verses
+        .map((v) => (scriptData.verses.length > 1 ? `(${v.vNum}) ${v.text}` : v.text))
+        .join(' ');
+      handleInsertVerseToSermonNotes(scriptData.parsed.displayLabel, combined, false);
+    },
+    [krv4TxtDb, handleOpenKrv4ScriptureView, handleInsertVerseToSermonNotes]
+  );
 
   const pageBg = isDark ? 'bg-[#0F1115]' : 'bg-[#F5F6F8]';
   const surfaceBg = isDark ? 'bg-[#171A21]' : 'bg-white';
@@ -1866,21 +1810,20 @@ export default function Sermon({
     ? 'bg-[#2563EB]/15 text-[#93C5FD] hover:bg-[#2563EB]/25'
     : 'bg-[#2563EB]/10 text-[#1D4ED8] hover:bg-[#2563EB]/15';
 
-  const originalFontStyle = (isOT) =>
-    isOT
-      ? { fontFamily: "'SBL Hebrew', 'Taamey Frank CLM', 'Ezra SIL', serif", direction: 'rtl' }
-      : { fontFamily: "'SBL Greek', 'Cardo', 'Times New Roman', serif", direction: 'ltr' };
+  const originalFontStyle = (isOT) => getOriginalTextStyle(isOT);
 
   const currentInspectorKey = inspectorTarget ? `${inspectorTarget.book}-${inspectorTarget.chapter}-${inspectorTarget.verse}` : '';
-  const currentCommentary = commentaryDb[currentInspectorKey] || null;
-  const currentMatthewHenry = matthewHenryDb[currentInspectorKey] || null;
+  const currentCommentary = inspectorBundle?.commentary || commentaryDb[currentInspectorKey] || null;
+  const currentMatthewHenry = inspectorBundle?.matthewHenry || matthewHenryDb[currentInspectorKey] || null;
+  const currentNetNote = inspectorBundle?.netNote || null;
 
   const currentHebrewSyntax = useMemo(() => {
+    if (inspectorSyntax) return inspectorSyntax;
     if (inspectorTarget?.isOT && inspectorWords && inspectorWords.length > 0) {
       return analyzeHebrewSyntaxFromWords(inspectorWords);
     }
     return null;
-  }, [inspectorTarget, inspectorWords]);
+  }, [inspectorSyntax, inspectorTarget, inspectorWords]);
 
   const renderStickersCallback = useCallback(() => {
     if (!StickerLayer) return null;
@@ -2331,6 +2274,17 @@ export default function Sermon({
         ref={captureInputRef}
         accept="image/*"
         onChange={handleUploadCaptureFile}
+        className="hidden"
+      />
+      <input
+        type="file"
+        ref={sttAudioFileInputRef}
+        accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) stt.transcribeAudioFile(f);
+        }}
         className="hidden"
       />
 
@@ -3152,18 +3106,69 @@ export default function Sermon({
 
                     {noteWorkspaceTab === 'editor' && (
                       <div className="flex items-center gap-1.5 flex-wrap">
+                        <div className={`inline-flex p-0.5 rounded-lg border text-[11px] font-bold ${borderClass} ${subSurfaceBg}`}>
+                          <button
+                            type="button"
+                            disabled={isSpeechRecording}
+                            onClick={() => stt.setEngineMode('tinyasr')}
+                            className={`px-2 py-1 rounded-md cursor-pointer disabled:opacity-50 ${
+                              stt.engineMode === 'tinyasr' ? 'bg-[#0D9488] text-white' : textSub
+                            }`}
+                            title="TinyASR 36MB 오프라인 AI 엔진 (무료·무제한·끊김 없음)"
+                          >
+                            AI 36MB
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSpeechRecording}
+                            onClick={() => stt.setEngineMode('browser')}
+                            className={`px-2 py-1 rounded-md cursor-pointer disabled:opacity-50 ${
+                              stt.engineMode === 'browser' ? 'bg-[#2563EB] text-white' : textSub
+                            }`}
+                            title="브라우저 내장 음성 인식"
+                          >
+                            기본 STT
+                          </button>
+                        </div>
+
                         <select
                           value={sttTargetField}
                           onChange={(e) => setSttTargetField(e.target.value)}
-                          className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold outline-none ${subSurfaceBg} ${textMain}`}
+                          className={`px-2 py-1.5 rounded-lg text-[11.5px] font-bold outline-none ${subSurfaceBg} ${textMain}`}
                         >
-                          <option value="notes">음성: 본문 필기장</option>
-                          <option value="conviction">음성: 핵심 한문장</option>
-                          <option value="point1">음성: 제1대지</option>
-                          <option value="point2">음성: 제2대지</option>
-                          <option value="point3">음성: 제3대지</option>
-                          <option value="apply">음성: 적용질문</option>
+                          <option value="notes">대상: 본문 필기장</option>
+                          <option value="conviction">대상: 핵심 한문장</option>
+                          <option value="point1">대상: 제1대지</option>
+                          <option value="point2">대상: 제2대지</option>
+                          <option value="point3">대상: 제3대지</option>
+                          <option value="apply">대상: 적용질문</option>
                         </select>
+
+                        {activeYoutubeId && (
+                          <button
+                            type="button"
+                            onClick={() => setSttTagYoutubeTime((v) => !v)}
+                            className={`px-2 py-1.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                              sttTagYoutubeTime ? bluePillClass : `${subSurfaceBg} ${textSub}`
+                            }`}
+                            title="받아쓰기 문장 앞에 현재 유튜브 재생 시간([⏱ mm:ss]) 자동 기록"
+                          >
+                            <Clock className="w-3 h-3" />
+                            <span>시간태그</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => sttAudioFileInputRef.current?.click()}
+                          disabled={stt.fileBusy}
+                          className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${amberPillClass}`}
+                          title="설교 녹음 파일(MP3/M4A/WAV)을 TinyASR 오프라인 AI로 일괄 텍스트 변환"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>{stt.fileBusy ? `변환 ${stt.filePct}%` : '녹음파일'}</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={toggleSpeechRecognition}
@@ -3178,9 +3183,69 @@ export default function Sermon({
                     )}
                   </div>
 
-                  {isSpeechRecording && sttInterimText && (
-                    <div className={`px-3.5 py-2 rounded-xl text-[13px] font-medium ${sagePillClass}`}>
-                      인식 중: {sttInterimText}
+                  {/* 모델 최초 로딩 / 녹음 파일 변환 진행 바 */}
+                  {(stt.modelStatus === 'loading' || stt.fileBusy) && (
+                    <div className={`px-3.5 py-2 rounded-xl border ${borderClass} ${subSurfaceBg} space-y-1.5`}>
+                      <div className="flex items-center justify-between text-[11.5px] font-bold">
+                        <span className="text-[#0D9488]">
+                          {stt.fileBusy ? '설교 녹음 파일 오프라인 AI 변환 중...' : (stt.loadStage || 'TinyASR 한국어 모델 로딩 중...')}
+                        </span>
+                        <span className="font-mono">{stt.fileBusy ? stt.filePct : stt.loadPct}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full overflow-hidden bg-black/10 dark:bg-white/10">
+                        <div
+                          className="h-full bg-[#0D9488] transition-all duration-200"
+                          style={{ width: `${stt.fileBusy ? stt.filePct : stt.loadPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 실시간 녹음 음량 레벨 + 인식 중 문장 + 감지된 성경 구절 1클릭 본문 삽입 */}
+                  {(isSpeechRecording || stt.detectedRefs.length > 0) && (
+                    <div className={`px-3.5 py-2.5 rounded-xl border ${borderClass} ${subSurfaceBg} space-y-2`}>
+                      {isSpeechRecording && (
+                        <div className="flex items-center gap-2.5">
+                          <span className="inline-flex items-center gap-1.5 text-[11px] font-black text-[#0D9488] shrink-0">
+                            <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                            {stt.engineMode === 'tinyasr' && stt.modelStatus === 'ready' ? 'TinyASR AI 듣는 중' : '브라우저 STT 듣는 중'}
+                          </span>
+                          <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-black/10 dark:bg-white/10">
+                            <div
+                              className="h-full bg-gradient-to-r from-[#0D9488] to-[#D97706] transition-all duration-75"
+                              style={{ width: `${Math.max(4, stt.audioLevel)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                      {isSpeechRecording && sttInterimText && (
+                        <div className={`text-[13px] font-medium leading-snug ${textMain}`}>
+                          <span className="text-[#0D9488] font-bold mr-1.5">인식 중:</span>
+                          {sttInterimText}
+                        </div>
+                      )}
+                      {stt.detectedRefs.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className={`text-[11px] font-bold ${textSub}`}>음성 감지 구절 (클릭 시 개역개정 4판 삽입):</span>
+                          {stt.detectedRefs.map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => handleInsertDetectedSttRef(r)}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer ${amberPillClass}`}
+                            >
+                              + {r}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={stt.clearDetectedRefs}
+                            className={`text-[10.5px] font-bold ml-auto cursor-pointer ${textSub}`}
+                          >
+                            지우기
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -3672,24 +3737,124 @@ export default function Sermon({
                 </div>
               )}
 
+              {inspectorPhrases.length > 0 && (
+                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-2`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[12px] text-[#2563EB]">
+                      문구별 원어 파싱 ({inspectorTarget.isOT ? 'BHS 히브리어' : 'NA28 헬라어'} · {inspectorPhrases.length}문구)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = inspectorPhrases.map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`).join('\n');
+                        const cited = formatScholarlyCitation({ sourceKey: inspectorTarget.isOT ? 'primary_ot' : 'primary_nt', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: txt });
+                        updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${cited.replace(/\n/g, '<br/>')}</p>` });
+                        showToast('문구별 원어 파싱(출처 포함)이 설교 필기장에 삽입되었습니다.');
+                      }}
+                      className="text-[11px] font-bold text-[#0D9488] cursor-pointer hover:underline"
+                    >
+                      필기장에 삽입
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {inspectorPhrases.map((ph) => (
+                      <div key={ph.id} className={`p-2.5 rounded-lg ${subSurfaceBg} space-y-1`}>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
+                          {ph.pronPhrase && <span className={`font-mono ${textSub}`}>[{ph.pronPhrase}]</span>}
+                        </div>
+                        <div style={originalFontStyle(inspectorTarget.isOT)} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'} className={`text-[17px] font-bold ${inspectorTarget.isOT ? 'text-right' : 'text-left'}`}>
+                          {normalizeOriginalScript(ph.originalPhrase, inspectorTarget.isOT, 'vowels')}
+                        </div>
+                        <div className={`text-[12.5px] font-medium ${textMain}`}>{ph.korLiteral}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {currentHebrewSyntax && (
-                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1`}>
-                  <span className="font-bold text-[12px] text-[#0D9488] block">히브리어 구문론 분석</span>
-                  <p className={`text-[14px] leading-relaxed ${textMain}`}>{currentHebrewSyntax.summary}</p>
+                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
+                  <span className="font-bold text-[12px] text-[#0D9488] block">
+                    {inspectorTarget.isOT ? 'BHS 히브리어 구문론 분석' : 'NA28 헬라어 구문론 분석'}
+                  </span>
+                  {Array.isArray(currentHebrewSyntax.clauseHierarchy) && currentHebrewSyntax.clauseHierarchy.length > 0 ? (
+                    currentHebrewSyntax.clauseHierarchy.map((c, idx) => (
+                      <div key={idx} className={`p-2 rounded-lg flex justify-between gap-2 text-[12px] ${subSurfaceBg}`}>
+                        <span style={originalFontStyle(inspectorTarget.isOT)} className="font-bold">{c.unit}</span>
+                        <span className={textSub}>{c.role}</span>
+                      </div>
+                    ))
+                  ) : (
+                    <p className={`text-[14px] leading-relaxed ${textMain}`}>{currentHebrewSyntax.summary || currentHebrewSyntax.cantillationExegesis}</p>
+                  )}
                 </div>
               )}
-              {currentCommentary && (
-                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1`}>
-                  <span className="font-bold text-[12px] text-[#2563EB] block">학술 주석 ({currentCommentary.commentator})</span>
-                  <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentCommentary.exegesis)}</p>
-                </div>
-              )}
+
+              {currentCommentary && (() => {
+                const prov = resolveCommentaryProvenance(currentCommentary.commentator, inspectorTarget.isOT);
+                return (
+                  <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-[12px] text-[#2563EB] block truncate">학술 주석 · {prov.authorKo}</span>
+                        <span className={`text-[10.5px] ${textSub} block truncate`}>{prov.workTitle} ({prov.era})</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const cited = formatScholarlyCitation({ sourceKey: 'commentary', commentatorRaw: currentCommentary.commentator, refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: decodeHtmlEntities(currentCommentary.exegesis) });
+                          updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${cited.replace(/\n/g, '<br/>')}</p>` });
+                          showToast('출처 포함 학술 주석이 설교 필기장에 삽입되었습니다.');
+                        }}
+                        className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer shrink-0 ${bluePillClass}`}
+                      >
+                        출처 삽입
+                      </button>
+                    </div>
+                    <p className={`text-[14px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentCommentary.exegesis)}</p>
+                  </div>
+                );
+              })()}
+
               {currentMatthewHenry && (
-                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1`}>
-                  <span className="font-bold text-[12px] text-[#0D9488] block">매튜 헨리 강해</span>
-                  <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentMatthewHenry.devotionalExegesis)}</p>
+                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="font-bold text-[12px] text-[#0D9488] block truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo}</span>
+                      <span className={`text-[10.5px] ${textSub} block truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era})</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cited = formatScholarlyCitation({ sourceKey: 'matthewHenry', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: decodeHtmlEntities(currentMatthewHenry.devotionalExegesis) });
+                        updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${cited.replace(/\n/g, '<br/>')}</p>` });
+                        showToast('출처 포함 매튜헨리 강해가 설교 필기장에 삽입되었습니다.');
+                      }}
+                      className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer shrink-0 ${sagePillClass}`}
+                    >
+                      출처 삽입
+                    </button>
+                  </div>
+                  <p className={`text-[14px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentMatthewHenry.devotionalExegesis)}</p>
                 </div>
               )}
+
+              {currentNetNote && (() => {
+                const siglaList = extractManuscriptSigla(`${currentNetNote.title || ''} ${currentNetNote.note || ''}`);
+                return (
+                  <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
+                    <span className="font-bold text-[12px] text-[#D97706] block">NET 사본 비평 각주 ({SCHOLARLY_SOURCE_REGISTRY.netNotes.era})</span>
+                    {siglaList.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {siglaList.map((sg) => <span key={sg.key} className={`px-2 py-0.5 rounded text-[10px] font-bold ${amberPillClass}`}>{sg.label}</span>)}
+                      </div>
+                    )}
+                    <span className="font-bold text-[13px] block">{decodeHtmlEntities(currentNetNote.title)}</span>
+                    <p className={`text-[14px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -3718,6 +3883,17 @@ export default function Sermon({
                     <span>{formatSecondsToMMSS(ytCurrentSec)}</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={toggleSpeechRecognition}
+                  className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                    isSpeechRecording ? 'bg-[#D97706] text-white animate-pulse' : 'bg-[#0D9488] text-white'
+                  }`}
+                  title="전체화면 시네마 모드에서 실시간 음성 받아쓰기 (TinyASR 오프라인 AI)"
+                >
+                  <Mic className="w-3.5 h-3.5" />
+                  <span>{isSpeechRecording ? '음성 중지' : '음성 받아쓰기'}</span>
+                </button>
                 <button type="button" onClick={handleDirectTabCapture} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${inlineFreezeItem ? 'bg-rose-600 text-white' : isLiveCaptureLinked ? 'bg-[#D97706] text-white' : amberPillClass}`}>{inlineFreezeItem ? '재생 복귀' : isLiveCaptureLinked ? '즉시 드래그스캔' : '영상 바로 스캔'}</button>
                 <button type="button" onClick={handleToggleOcrStudioModal} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>스캔창</button>
                 <button type="button" onClick={() => handleOpenKrv4ScriptureView('', 'example')} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${sagePillClass}`}>예시구절</button>
@@ -3847,8 +4023,26 @@ export default function Sermon({
                 )}
 
                 {cinemaHudTab === 'notes' && (
-                  <div onKeyDownCapture={handleEditorContainerKeyDown} className={`sermon-rich-scope h-full min-h-[300px] rounded-xl overflow-hidden border ${borderClass}`}>
-                    <RichTextEditor value={safeDay.sermonNotes || ''} onChange={handleRichTextChange} placeholder="영상을 보며 자유롭게 필기하세요..." isDarkMode={isDark} />
+                  <div className="space-y-2.5 h-full flex flex-col">
+                    {(isSpeechRecording || stt.detectedRefs.length > 0) && (
+                      <div className={`p-2.5 rounded-xl border ${borderClass} ${subSurfaceBg} space-y-1.5 shrink-0`}>
+                        {isSpeechRecording && (
+                          <div className="text-[12px] font-bold text-[#0D9488]">
+                            {sttInterimText ? `인식 중: ${sttInterimText}` : '음성 받아쓰기 활성 (설교 말씀을 듣는 중...)'}
+                          </div>
+                        )}
+                        {stt.detectedRefs.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {stt.detectedRefs.map((r) => (
+                              <button key={r} type="button" onClick={() => handleInsertDetectedSttRef(r)} className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${amberPillClass}`}>+ {r}</button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    <div onKeyDownCapture={handleEditorContainerKeyDown} className={`sermon-rich-scope flex-1 min-h-[280px] rounded-xl overflow-hidden border ${borderClass}`}>
+                      <RichTextEditor value={safeDay.sermonNotes || ''} onChange={handleRichTextChange} placeholder="영상을 보며 자유롭게 필기하거나 상단 [음성 받아쓰기]로 받아쓰세요..." isDarkMode={isDark} />
+                    </div>
                   </div>
                 )}
 

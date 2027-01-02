@@ -34,6 +34,16 @@ import {
   resolveBiblicalMeaning,
   getInflectedPronunciation
 } from '../lib/academicMorphologyEngine';
+import {
+  SCHOLARLY_SOURCE_REGISTRY,
+  resolveCommentaryProvenance,
+  extractManuscriptSigla,
+  formatScholarlyCitation,
+  normalizeOriginalScript,
+  getOriginalTextStyle,
+  fetchUnifiedInterlinearVerse,
+  loadVerseScholarlyBundle
+} from '../lib/biblicalExegesisEngine';
 import CryptoJS from 'crypto-js';
 
 // =====================================================================
@@ -1110,6 +1120,9 @@ export default function Bible({
 
   const [inspectorTarget, setInspectorTarget] = useState(null);
   const [inspectorWords, setInspectorWords] = useState([]);
+  const [inspectorPhrases, setInspectorPhrases] = useState([]);
+  const [inspectorSyntax, setInspectorSyntax] = useState(null);
+  const [inspectorBundle, setInspectorBundle] = useState(null);
   const [isInspectorLoading, setIsInspectorLoading] = useState(false);
   const [selectedWordDetail, setSelectedWordDetail] = useState(null);
   const [modalTab, setModalTab] = useState('scholarly');
@@ -1669,6 +1682,9 @@ export default function Bible({
 
       setInspectorTarget({ book: koBook, bookEn: currentBookMeta.en, chapter: chNum, verse: vNum, text: decodeHtmlEntities(verseText), easyText, webText, isOT });
       setInspectorWords([]);
+      setInspectorPhrases([]);
+      setInspectorSyntax(null);
+      setInspectorBundle(null);
       setSelectedWordDetail(null);
       setConcordanceList([]);
       setConcordanceTotalCount(0);
@@ -1678,75 +1694,16 @@ export default function Bible({
         .then((refs) => setCrossRefs(refs || []))
         .catch(() => setCrossRefs([]));
 
+      loadVerseScholarlyBundle(koBook, parseInt(chNum, 10), parseInt(vNum, 10))
+        .then((bundle) => setInspectorBundle(bundle))
+        .catch(() => {});
+
       try {
-        const masterDict = await ensureMasterStrongs();
-        if (!supabase) return;
-        const { data: wordsData } = await supabase
-          .from('interlinear_bible')
-          .select('*')
-          .eq('book', koBook)
-          .eq('chapter', parseInt(chNum, 10))
-          .eq('verse', parseInt(vNum, 10))
-          .order('word_order', { ascending: true });
-
-        if (wordsData && wordsData.length > 0) {
-          const strongIds = Array.from(new Set(wordsData.map((w) => (w.strongs_id || '').trim()).filter(Boolean)));
-          let dictMap = new Map();
-
-          if (strongIds.length > 0) {
-            const { data: dictRows } = await supabase.from('strongs_dictionary').select('*').in('strongs_id', strongIds);
-            if (dictRows && dictRows.length > 0) dictRows.forEach((row) => dictMap.set(row.strongs_id, row));
-          }
-
-          const enriched = wordsData.map((w) => {
-            const sId = (w.strongs_id || '').trim().toUpperCase();
-            const master = lookupStrongsEntry(masterDict, sId);
-            const dbDict = dictMap.get(sId) || {};
-            const acMorph = parseAcademicMorphology(w.grammar, isOT);
-            const resolved = resolveBiblicalMeaning({ strongsId: sId, masterEntry: master, dbDict, dbRow: w });
-
-            const inflectedWord = (w.original_word || '').trim();
-            const lemmaWord = (master.original || dbDict.original_word || inflectedWord).trim();
-            const isInflectedDifferent = Boolean(lemmaWord && inflectedWord && lemmaWord !== inflectedWord);
-
-            const lemmaMeaning = resolved.korean || '원어 어휘';
-            const baseContextual = applyContextualCaseEnding(lemmaMeaning, acMorph.caseCode, isOT);
-            const contextualKorean = isOT && acMorph.suffixKo && !baseContextual.includes(acMorph.suffixKo)
-              ? `${acMorph.suffixKo} ${baseContextual.split(',')[0].trim()}`
-              : baseContextual;
-
-            const lemmaPron = resolved.overridePron || master.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
-            const finalPron = resolved.overridePron
-              ? resolved.overridePron
-              : isInflectedDifferent
-              ? getInflectedPronunciation(inflectedWord, isOT, lemmaPron)
-              : lemmaPron || getInflectedPronunciation(inflectedWord, isOT, '');
-
-            const cleanEng = resolved.eng || 'n/a';
-            const userCustom = customNotesMap[sId] || null;
-
-            return {
-              id: w.id || w.word_order,
-              order: w.word_order,
-              inflected: inflectedWord,
-              lemma: lemmaWord,
-              isInflectedDifferent,
-              pron: finalPron,
-              korContextual: decodeHtmlEntities(userCustom?.translation || contextualKorean),
-              korLemma: decodeHtmlEntities(lemmaMeaning),
-              eng: decodeHtmlEntities(cleanEng),
-              grammarDecoded: acMorph.summary || decodeExhaustiveMorphology(w.grammar).label,
-              caseType: acMorph.caseCode,
-              isOT,
-              strongs: sId || (isOT ? 'H0000' : 'G0000'),
-              note: decodeHtmlEntities(resolved.overrideNote || master.note || ''),
-              userCustomNote: userCustom
-            };
-          });
-
-          setInspectorWords(enriched);
-          if (enriched.length > 0) handleSelectInspectorWord(enriched[0]);
-        }
+        const result = await fetchUnifiedInterlinearVerse(koBook, parseInt(chNum, 10), parseInt(vNum, 10), { customNotesMap });
+        setInspectorWords(result.words || []);
+        setInspectorPhrases(result.phrases || []);
+        setInspectorSyntax(result.syntax || null);
+        if (result.words && result.words.length > 0) handleSelectInspectorWord(result.words[0]);
       } catch (err) {
         console.error('원어 인스펙터 로드 실패:', err);
       } finally {
@@ -1776,15 +1733,39 @@ export default function Bible({
     setTranslatingKey(null);
   };
 
+  const handleSaveCustomLexiconNote = useCallback(() => {
+    if (!selectedWordDetail || !selectedWordDetail.strongs || !inspectorTarget) return;
+    const sId = selectedWordDetail.strongs;
+    const updatedMap = {
+      ...customNotesMap,
+      [sId]: {
+        strongs: sId,
+        lemma: selectedWordDetail.lemma,
+        book: inspectorTarget.book,
+        chapter: Number(inspectorTarget.chapter),
+        verse: Number(inspectorTarget.verse),
+        translation: customInputTrans.trim(),
+        memo: customInputMemo.trim(),
+        updatedAt: new Date().toISOString()
+      }
+    };
+    setCustomNotesMap(updatedMap);
+    try { localStorage.setItem('custom_lexicon_notes', JSON.stringify(updatedMap)); } catch (_) {}
+    setInspectorWords((prev) => prev.map((w) => (w.strongs === sId ? { ...w, korContextual: customInputTrans.trim() || w.korContextual, userCustomNote: updatedMap[sId] } : w)));
+    setSelectedWordDetail((prev) => (prev && prev.strongs === sId ? { ...prev, korContextual: customInputTrans.trim() || prev.korContextual, userCustomNote: updatedMap[sId] } : prev));
+    showToast(`${selectedWordDetail.lemma} (${sId}) 연구 메모가 저장되었습니다.`);
+  }, [selectedWordDetail, inspectorTarget, customNotesMap, customInputTrans, customInputMemo, showToast]);
+
   const handleInsertWordToFreeNote = (word) => {
     const lemmaNotice = word.isInflectedDifferent ? ` (원형: ${word.lemma})` : '';
+    const srcTag = word.sourceCitation || `${inspectorTarget?.isOT ? 'BHS' : 'NA28'} · Strong's ${word.strongs}`;
     const customMemoNotice = word.userCustomNote?.memo ? `\n   메모: ${word.userCustomNote.memo}` : '';
-    const insightLine = `\n[원어묵상] ${word.inflected}${lemmaNotice} (${word.strongs}): ${word.korContextual} (${word.eng}) — ${word.grammarDecoded}${customMemoNotice}\n`;
+    const insightLine = `\n[원어묵상 · ${inspectorTarget?.book || ''} ${inspectorTarget?.chapter || ''}:${inspectorTarget?.verse || ''} · 출처: ${srcTag}] ${word.inflected}${lemmaNotice} [${word.pron || ''}]: ${word.korContextual} (${word.eng}) — ${word.grammarDecoded}${customMemoNotice}\n`;
 
     const updated = (noteContent || '') + insightLine;
     setNoteContent(updated);
     if (updateDay) updateDay({ bibleFreeNote: updated });
-    showToast(`[${word.inflected}] 원어 강해가 필사 노트에 기록되었습니다.`);
+    showToast(`[${word.inflected}] 출처 포함 원어 강해가 필사 노트에 기록되었습니다.`);
   };
 
   const isDark = isDarkMode;
@@ -1801,15 +1782,12 @@ export default function Bible({
   const amberPillClass = isDark ? 'bg-[#D97706]/15 text-[#FCD34D]' : 'bg-[#D97706]/10 text-[#B45309]';
   const bluePillClass = isDark ? 'bg-[#2563EB]/15 text-[#93C5FD]' : 'bg-[#2563EB]/10 text-[#1D4ED8]';
 
-  const originalFontStyle = (isOT) =>
-    isOT
-      ? { fontFamily: "'SBL Hebrew', 'Taamey Frank CLM', 'Ezra SIL', serif", direction: 'rtl' }
-      : { fontFamily: "'SBL Greek', 'Cardo', 'Times New Roman', serif", direction: 'ltr' };
+  const originalFontStyle = (isOT) => getOriginalTextStyle(isOT);
 
   const currentKey = inspectorTarget ? `${inspectorTarget.book}-${inspectorTarget.chapter}-${inspectorTarget.verse}` : '';
-  const currentCommentary = commentaryDb[currentKey] || null;
-  const currentMatthewHenry = matthewHenryDb[currentKey] || null;
-  const currentNetNote = netNotesDb[currentKey] || null;
+  const currentCommentary = inspectorBundle?.commentary || commentaryDb[currentKey] || null;
+  const currentMatthewHenry = inspectorBundle?.matthewHenry || matthewHenryDb[currentKey] || null;
+  const currentNetNote = inspectorBundle?.netNote || netNotesDb[currentKey] || null;
 
   const currentIdxInTodaysPlan = todaysPlanChapters.findIndex((c) => c.en === currentBookMeta.en && c.chapter === currentChapterNum);
   const nextPlanChapter =
@@ -2336,36 +2314,110 @@ export default function Bible({
 
               {modalTab === 'scholarly' && (
                 <div className="space-y-3">
+                  {inspectorPhrases.length > 0 && (
+                    <div className={`p-3.5 rounded-xl border ${borderClass} space-y-2`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[12px] text-[#2563EB]">
+                          문구별 원어 파싱 ({inspectorTarget.isOT ? 'BHS 히브리어' : 'NA28 헬라어'} · {inspectorPhrases.length}문구)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const txt = inspectorPhrases.map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`).join('\n');
+                            navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: inspectorTarget.isOT ? 'primary_ot' : 'primary_nt', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: txt }));
+                            showToast('문구별 파싱 출처 인용문이 복사되었습니다.');
+                          }}
+                          className="text-[11px] font-bold text-[#0D9488] cursor-pointer hover:underline"
+                        >
+                          출처 복사
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {inspectorPhrases.map((ph) => (
+                          <div key={ph.id} className={`p-2.5 rounded-lg ${subSurfaceBg} space-y-1`}>
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
+                              {ph.pronPhrase && <span className={`font-mono ${textSub}`}>[{ph.pronPhrase}]</span>}
+                            </div>
+                            <div style={originalFontStyle(inspectorTarget.isOT)} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'} className={`text-[17px] font-bold ${inspectorTarget.isOT ? 'text-right' : 'text-left'}`}>
+                              {normalizeOriginalScript(ph.originalPhrase, inspectorTarget.isOT, 'vowels')}
+                            </div>
+                            <div className={`text-[12.5px] font-medium ${textMain}`}>{ph.korLiteral}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {inspectorSyntax?.clauseHierarchy?.length > 0 && (
+                    <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
+                      <span className="font-bold text-[12px] text-[#0D9488] block">
+                        {inspectorTarget.isOT ? 'BHS 히브리어 구문 구조' : 'NA28 헬라어 구문 구조'}
+                      </span>
+                      {inspectorSyntax.clauseHierarchy.map((c, idx) => (
+                        <div key={idx} className={`p-2 rounded-lg flex justify-between gap-2 text-[12px] ${subSurfaceBg}`}>
+                          <span style={originalFontStyle(inspectorTarget.isOT)} className="font-bold">{c.unit}</span>
+                          <span className={textSub}>{c.role}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {crossRefs.length > 0 && (
                     <div className={`p-3.5 rounded-xl border ${borderClass}`}>
-                      <span className="font-bold text-[12px] text-[#D97706] block mb-2">교차참조 ({crossRefs.length}구절)</span>
+                      <span className="font-bold text-[12px] text-[#D97706] block mb-2">상호교차참조 ({SCHOLARLY_SOURCE_REGISTRY.tsk.code} · {crossRefs.length}구절)</span>
                       <div className="flex flex-wrap gap-1.5">{crossRefs.map((ref, idx) => <span key={idx} className={`px-2 py-1 rounded-md text-[12px] font-medium ${subSurfaceBg} ${textMain}`}>{ref.label}</span>)}</div>
                     </div>
                   )}
-                  {currentCommentary && (
-                    <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[12px] text-[#2563EB]">학술 주석 ({currentCommentary.commentator})</span>
-                        <button type="button" onClick={() => handleTranslateScholarlyBlock(`comm_${currentKey}`, currentCommentary.exegesis)} className={`px-2.5 py-1 rounded-md text-[12px] font-bold cursor-pointer ${bluePillClass}`}>{translatingKey === `comm_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`comm_${currentKey}`] ? '원문 보기' : '한국어 번역'}</button>
+                  {currentCommentary && (() => {
+                    const prov = resolveCommentaryProvenance(currentCommentary.commentator, inspectorTarget.isOT);
+                    return (
+                      <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-bold text-[12px] text-[#2563EB] block truncate">학술 주석 · {prov.authorKo}</span>
+                            <span className={`text-[10.5px] ${textSub} block truncate`}>{prov.workTitle} ({prov.era})</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'commentary', commentatorRaw: currentCommentary.commentator, refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis })); showToast('출처 포함 주석이 복사되었습니다.'); }} className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
+                            <button type="button" onClick={() => handleTranslateScholarlyBlock(`comm_${currentKey}`, currentCommentary.exegesis)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer ${bluePillClass}`}>{translatingKey === `comm_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`comm_${currentKey}`] ? '원문' : '번역'}</button>
+                          </div>
+                        </div>
+                        <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis)}</p>
                       </div>
-                      <p className={`text-[15px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis)}</p>
-                    </div>
-                  )}
+                    );
+                  })()}
                   {currentMatthewHenry && (
                     <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[12px] text-[#0D9488]">매튜 헨리 묵상 강해</span>
-                        <button type="button" onClick={() => handleTranslateScholarlyBlock(`mh_${currentKey}`, currentMatthewHenry.devotionalExegesis)} className={`px-2.5 py-1 rounded-md text-[12px] font-bold cursor-pointer ${sagePillClass}`}>{translatingKey === `mh_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`mh_${currentKey}`] ? '원문 보기' : '한국어 번역'}</button>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-bold text-[12px] text-[#0D9488] block truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo}</span>
+                          <span className={`text-[10.5px] ${textSub} block truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era})</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'matthewHenry', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis })); showToast('출처 포함 매튜헨리 강해가 복사되었습니다.'); }} className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
+                          <button type="button" onClick={() => handleTranslateScholarlyBlock(`mh_${currentKey}`, currentMatthewHenry.devotionalExegesis)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer ${sagePillClass}`}>{translatingKey === `mh_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`mh_${currentKey}`] ? '원문' : '번역'}</button>
+                        </div>
                       </div>
-                      <p className={`text-[15px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis)}</p>
+                      <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis)}</p>
                     </div>
                   )}
-                  {currentNetNote && (
-                    <div className={`p-4 rounded-xl border ${borderClass} space-y-1`}>
-                      <span className="font-bold text-[12px] text-[#D97706] block">비평 각주: {decodeHtmlEntities(currentNetNote.title)}</span>
-                      <p className={`text-[15px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
-                    </div>
-                  )}
+                  {currentNetNote && (() => {
+                    const siglaList = extractManuscriptSigla(`${currentNetNote.title || ''} ${currentNetNote.note || ''}`);
+                    return (
+                      <div className={`p-4 rounded-xl border ${borderClass} space-y-1.5`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[12px] text-[#D97706]">NET 사본 비평 각주 ({SCHOLARLY_SOURCE_REGISTRY.netNotes.era})</span>
+                          <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'netNotes', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: currentNetNote.note })); showToast('NET 사본비평 출처 인용문이 복사되었습니다.'); }} className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
+                        </div>
+                        {siglaList.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {siglaList.map((sg) => <span key={sg.key} className={`px-2 py-0.5 rounded text-[10px] font-bold ${amberPillClass}`}>{sg.label}</span>)}
+                          </div>
+                        )}
+                        <span className="font-bold text-[13px] block">{decodeHtmlEntities(currentNetNote.title)}</span>
+                        <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2385,6 +2437,7 @@ export default function Bible({
                 <div className="space-y-3">
                   <input type="text" value={customInputTrans} onChange={(e) => setCustomInputTrans(e.target.value)} placeholder="대표 번역어 입력" className={`w-full px-3.5 py-2.5 rounded-xl text-[15px] font-medium ${subSurfaceBg} ${textMain} outline-none`} />
                   <textarea value={customInputMemo} onChange={(e) => setCustomInputMemo(e.target.value)} rows={3} placeholder="개인 연구 메모를 기록하세요" className={`w-full p-3.5 rounded-xl text-[15px] ${subSurfaceBg} ${textMain} outline-none resize-none`} />
+                  <button type="button" onClick={handleSaveCustomLexiconNote} className="w-full py-2.5 rounded-xl bg-[#2563EB] text-white font-bold text-[14px] cursor-pointer">연구 메모 저장</button>
                 </div>
               )}
             </div>

@@ -1,25 +1,21 @@
 {
+  "version": "haesung_real_drums_v1",
+  "updatedAt": "2026-12-31T10:46:43.162Z",
   "drums": {
-    "kick": "/samples/haesung/kick.wav",
-    "snare": "/samples/haesung/snare.wav",
-    "rim": "/samples/haesung/rim.wav",
-    "clap": "/samples/haesung/clap.wav",
-    "hihat": "/samples/haesung/hihat.wav",
-    "openhat": "/samples/haesung/openhat.wav",
-    "tom_h": "/samples/haesung/tom_h.wav",
-    "tom_m": "/samples/haesung/tom_m.wav",
-    "tom_l": "/samples/haesung/tom_l.wav",
-    "crash": "/samples/haesung/crash.wav",
-    "ride": "/samples/haesung/ride.wav"
+    "kick": "/samples/drums/kick.mp3",
+    "snare": "/samples/drums/snare.mp3",
+    "hihat": "/samples/drums/hihat.mp3",
+    "openhat": "/samples/drums/openhat.wav",
+    "hhp": "/samples/drums/hh_pedal.wav",
+    "rim": "/samples/drums/rim.wav",
+    "clap": "/samples/drums/clap.wav",
+    "tom_h": "/samples/drums/tom1.mp3",
+    "tom_m": "/samples/drums/tom2.mp3",
+    "tom_l": "/samples/drums/tom3.mp3",
+    "crash": "/samples/drums/crash_l.wav",
+    "crash_r": "/samples/drums/crash_r.wav",
+    "ride": "/samples/drums/ride.wav",
+    "ride_bell": "/samples/drums/ride_bell.wav"
   },
-  "guitar": {
-    "G": "/samples/haesung/guitar_G.wav",
-    "D": "/samples/haesung/guitar_D.wav",
-    "Em7": "/samples/haesung/guitar_Em7.wav",
-    "C2": "/samples/haesung/guitar_C2.wav",
-    "Am7": "/samples/haesung/guitar_Am7.wav",
-    "Bm7": "/samples/haesung/guitar_Bm7.wav",
-    "G_swell": "/samples/haesung/guitar_G_swell.wav",
-    "C2_swell": "/samples/haesung/guitar_C2_swell.wav"
-  }
+  "guitar": {}
 }

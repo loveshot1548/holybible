@@ -6,7 +6,9 @@ import {
   ChevronUp,
   Check,
   Copy,
+  Calendar,
   Lock,
+  Plus,
   Unlock,
   Search,
   Share2,
@@ -158,7 +160,8 @@ function extractStandardDate(rec, title, raw) {
   const korMatch = targetStr.match(/(20\d{2})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?/);
   if (korMatch) return `${korMatch[1]}-${korMatch[2].padStart(2, '0')}-${korMatch[3].padStart(2, '0')}`;
 
-  return rec.date || '2026-01-01';
+  const fallbackYear = Math.max(2027, new Date().getFullYear());
+  return rec.date || `${fallbackYear}-01-01`;
 }
 
 function getWeekNumber(dateStr) {
@@ -594,7 +597,8 @@ const SermonCard = ({
   savedThanksDecls = [],
   onSaveThanksDecl,
   savedWordCards = [],
-  onInspectWordCard
+  onInspectWordCard,
+  onSendToPractice
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [isAddingDecl, setIsAddingDecl] = useState(false);
@@ -666,6 +670,16 @@ const SermonCard = ({
           >
             원어 연동
           </button>
+          {onSendToPractice && (
+            <button
+              type="button"
+              onClick={() => onSendToPractice(record)}
+              className="px-2 py-1 rounded-lg text-[11px] font-bold bg-[#D97706]/10 text-[#D97706] cursor-pointer"
+              title="이 설교를 [삶의 적용과 실천] 행동요령으로 보내기"
+            >
+              실천연동
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1062,8 +1076,30 @@ export default function SermonArchiveAnalytics({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedBook, setSelectedBook] = useState('all');
   const [selectedTag, setSelectedTag] = useState('all');
+  const currentCalYear = String(Math.max(2027, new Date().getFullYear()));
+  const currentWeekOfYear = getWeekNumber(new Date().toISOString().slice(0, 10)) || 1;
   const [filterMonth, setFilterMonth] = useState('');
-  const [selectedYear, setSelectedYear] = useState('2026');
+  const [selectedYear, setSelectedYear] = useState(currentCalYear);
+  const [listYearFilter, setListYearFilter] = useState('ALL');
+  const [showCanonMap, setShowCanonMap] = useState(false);
+  const [showQuickAddModal, setShowQuickAddModal] = useState(false);
+  const [quickForm, setQuickForm] = useState({
+    date: new Date().toISOString().slice(0, 10),
+    title: '',
+    scripture: '',
+    preacher: '담임목사',
+    applyQuestion: '',
+    thanksDecl: '',
+    summary: ''
+  });
+  const [customSermons, setCustomSermons] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('gtc_custom_sermon_archive_v2027') || '[]');
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
+  });
 
   const [activeTab, setActiveTab] = useState('dashboard');
   const [selectedWeek, setSelectedWeek] = useState(1);
@@ -1108,7 +1144,7 @@ export default function SermonArchiveAnalytics({
         const dData = (dailyData && dailyData[targetDate]) || {};
         const prevArr = Array.isArray(dData.thanksDeclarations) ? dData.thanksDeclarations.filter(Boolean) : [];
         if (!prevArr.includes(text)) {
-          updateDay(targetDate, { ...dData, thanksDeclarations: [...prevArr, text] });
+          updateDay({ thanksDeclarations: [...prevArr, text] }, targetDate);
         }
       }
       showToast('주일 감사선포가 저장되었습니다.');
@@ -1185,23 +1221,104 @@ export default function SermonArchiveAnalytics({
 
   const toggleAction = useCallback(
     (sermonDate, qIdx) => {
-      if (!updateDay) return;
       const dayData = (dailyData && dailyData[sermonDate]) || {};
-      const completed = dayData.completedActions || [];
+      const completed = Array.isArray(dayData.completedActions) ? dayData.completedActions : [];
       const newCompleted = completed.includes(qIdx) ? completed.filter((i) => i !== qIdx) : [...completed, qIdx];
-      updateDay(sermonDate, { ...dayData, completedActions: newCompleted });
+      if (typeof updateDay === 'function') {
+        updateDay({ completedActions: newCompleted }, sermonDate);
+      }
+      showToast(completed.includes(qIdx) ? '실천 체크를 해제했습니다.' : '적용 실천 완료로 기록되었습니다.');
     },
-    [dailyData, updateDay]
+    [dailyData, updateDay, showToast]
   );
 
   const handleSaveActionMemo = useCallback(
     (sermonDate, qIdx, memoText) => {
-      if (!updateDay) return;
+      if (typeof updateDay !== 'function') return;
       const dayData = (dailyData && dailyData[sermonDate]) || {};
       const actionMemos = dayData.actionMemos || {};
-      updateDay(sermonDate, { ...dayData, actionMemos: { ...actionMemos, [qIdx]: memoText } });
+      updateDay({ actionMemos: { ...actionMemos, [qIdx]: memoText } }, sermonDate);
     },
     [dailyData, updateDay]
+  );
+
+  const handleSaveQuick2027Sermon = useCallback(() => {
+    const cleanTitle = quickForm.title.trim();
+    const cleanDate = quickForm.date || new Date().toISOString().slice(0, 10);
+    if (!cleanTitle) return showToast('설교 제목을 입력해 주세요.');
+    const applyQs = quickForm.applyQuestion
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const thanksArr = quickForm.thanksDecl
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const newRec = {
+      id: `cust_sermon_${Date.now()}`,
+      date: cleanDate,
+      title: cleanTitle,
+      main_scripture: quickForm.scripture.trim(),
+      preacher: quickForm.preacher.trim() || '담임목사',
+      application_questions: applyQs,
+      raw_text: [
+        quickForm.scripture.trim() ? `본문: ${quickForm.scripture.trim()}` : '',
+        thanksArr.length ? `주일 감사선포:\n${thanksArr.map((t, i) => `${i + 1}. ${t}`).join('\n')}` : '',
+        quickForm.summary.trim(),
+        applyQs.length ? `적용 질문:\n${applyQs.map((q) => `적용: ${q}`).join('\n')}` : ''
+      ].filter(Boolean).join('\n\n'),
+      source: 'user_custom'
+    };
+
+    setCustomSermons((prev) => {
+      const next = [newRec, ...prev.filter((x) => !(x.date === cleanDate && x.title === cleanTitle))];
+      try { localStorage.setItem('gtc_custom_sermon_archive_v2027', JSON.stringify(next)); } catch (_) {}
+      return next;
+    });
+
+    if (typeof updateDay === 'function') {
+      const prevD = (dailyData && dailyData[cleanDate]) || {};
+      updateDay({
+        sermonTitle: cleanTitle,
+        sermonReference: quickForm.scripture.trim() || prevD.sermonReference || '',
+        sermonPreacher: quickForm.preacher.trim() || prevD.sermonPreacher || '',
+        sermonNotes: quickForm.summary.trim() ? `<p>${quickForm.summary.trim().replace(/\n/g, '</p><p>')}</p>` : (prevD.sermonNotes || ''),
+        applyQuestions: applyQs.length ? applyQs : (prevD.applyQuestions || []),
+        thanksDeclarations: thanksArr.length ? thanksArr : (prevD.thanksDeclarations || [])
+      }, cleanDate);
+    }
+
+    const yr = cleanDate.slice(0, 4);
+    if (yr) setSelectedYear(yr);
+    setShowQuickAddModal(false);
+    setQuickForm({
+      date: new Date().toISOString().slice(0, 10),
+      title: '',
+      scripture: '',
+      preacher: '담임목사',
+      applyQuestion: '',
+      thanksDecl: '',
+      summary: ''
+    });
+    showToast(`${cleanDate} 설교가 분석 아카이브와 예배노트에 등록되었습니다.`);
+  }, [quickForm, dailyData, updateDay, showToast]);
+
+  const handleSendSermonToPractice = useCallback(
+    (rec) => {
+      try {
+        const draft = {
+          title: rec.applyQuestions?.[0] || rec.title || '설교 적용 실천',
+          verse: rec.mainScriptureDisplay || '',
+          sourceLabel: `설교 분석 (${rec.date})`,
+          date: rec.date
+        };
+        localStorage.setItem('covenant_import_draft', JSON.stringify(draft));
+        showToast('삶의 적용과 실천 행동요령으로 이동합니다.');
+        if (typeof setActiveScreen === 'function') setActiveScreen('sermonArchiveAdvanced');
+      } catch (_) {}
+    },
+    [setActiveScreen, showToast]
   );
 
   const handleJumpToInterlinear = useCallback(
@@ -1292,13 +1409,63 @@ export default function SermonArchiveAnalytics({
   }, [popupVerse, getBibleTextLocal]);
 
   const enrichedSermonRecords = useMemo(() => {
-    if (!sermonData) return [];
     let rawList = [];
-    if (Array.isArray(sermonData)) rawList = sermonData;
-    else if (sermonData.sermons && Array.isArray(sermonData.sermons)) rawList = sermonData.sermons;
-    else if (sermonData.index) {
-      Object.keys(sermonData.index).forEach((v) => (sermonData.index[v] || []).forEach((rec) => rawList.push(rec)));
+    if (sermonData) {
+      if (Array.isArray(sermonData)) rawList = [...sermonData];
+      else if (sermonData.sermons && Array.isArray(sermonData.sermons)) rawList = [...sermonData.sermons];
+      else if (sermonData.index) {
+        Object.keys(sermonData.index).forEach((v) => (sermonData.index[v] || []).forEach((rec) => rawList.push(rec)));
+      }
     }
+
+    // 1) 직접 등록한 2027+ 설교 레코드 병합
+    const existingKeys = new Set(
+      rawList.map((r) => `${r.date || ''}::${String(r.title || '').trim()}`)
+    );
+    (Array.isArray(customSermons) ? customSermons : []).forEach((cr) => {
+      const k = `${cr.date || ''}::${String(cr.title || '').trim()}`;
+      if (!existingKeys.has(k)) {
+        existingKeys.add(k);
+        rawList.push(cr);
+      }
+    });
+
+    // 2) 예배 노트(dailyData + localStorage qt_daily)에 작성된 2027/2026 설교 실시간 자동 병합!
+    let lsDaily = {};
+    try { lsDaily = JSON.parse(localStorage.getItem('qt_daily') || '{}') || {}; } catch (_) {}
+    const mergedDaily = { ...lsDaily, ...(dailyData || {}) };
+    Object.entries(mergedDaily).forEach(([dKey, dVal]) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dKey) || !dVal || typeof dVal !== 'object') return;
+      const sTitle = String(dVal.sermonTitle || '').trim();
+      const sRef = String(dVal.sermonReference || '').trim();
+      const sNotesPlain = String(dVal.sermonNotes || '').replace(/<[^>]*>?/gm, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      const sPoints = [dVal.sermonPoint1, dVal.sermonPoint2, dVal.sermonPoint3].filter((x) => x && String(x).trim());
+      if (!sTitle && !sRef && sNotesPlain.length < 10 && sPoints.length === 0) return;
+
+      const resolvedTitle = sTitle || (sRef ? `${sRef} 예배 말씀` : `${dKey} 예배 설교`);
+      const dupByDateTitle = existingKeys.has(`${dKey}::${resolvedTitle}`);
+      const dupBySameDateArchive = rawList.some((r) => r.date === dKey && r.source !== 'daily_note');
+      if (dupByDateTitle || dupBySameDateArchive) return;
+
+      existingKeys.add(`${dKey}::${resolvedTitle}`);
+      const composedRaw = [
+        sRef ? `본문: ${sRef}` : '',
+        dVal.sermonConviction ? `핵심 요약: ${dVal.sermonConviction}` : '',
+        sPoints.length ? sPoints.map((pt, pi) => `${pi + 1}. ${pt}`).join('\n') : '',
+        sNotesPlain
+      ].filter(Boolean).join('\n\n');
+
+      rawList.push({
+        id: `daily_sermon_${dKey}`,
+        date: dKey,
+        title: resolvedTitle,
+        main_scripture: sRef,
+        preacher: dVal.sermonPreacher || '예배 노트',
+        application_questions: Array.isArray(dVal.applyQuestions) ? dVal.applyQuestions.filter(Boolean) : [],
+        raw_text: composedRaw,
+        source: 'daily_note'
+      });
+    });
 
     return rawList
       .map((rec, index) => {
@@ -1315,7 +1482,7 @@ export default function SermonArchiveAnalytics({
         const tags = (rec.tags && rec.tags.length > 0 ? rec.tags : ['말씀묵상']).filter((tg) => tg !== '말씀묵상');
         const date = extractStandardDate(rec, title, raw);
         const timestamp = new Date(date).getTime() || 0;
-        const year = date.split('-')[0] || '2026';
+        const year = date.split('-')[0] || currentCalYear;
         const weekNum = getWeekNumber(date) || 1;
 
         const dayData = (dailyData && dailyData[date]) || {};
@@ -1362,15 +1529,26 @@ export default function SermonArchiveAnalytics({
         };
       })
       .sort((a, b) => b.timestamp - a.timestamp);
-  }, [sermonData, dailyData]);
+  }, [sermonData, dailyData, customSermons]);
 
   const availableYears = useMemo(() => {
-    const years = new Set(enrichedSermonRecords.map((r) => r.year).filter((y) => y && y.length === 4));
-    if (years.size === 0) years.add('2026');
+    const years = new Set([currentCalYear, '2026']);
+    enrichedSermonRecords.forEach((r) => {
+      if (r.year && r.year.length === 4) years.add(r.year);
+    });
     return Array.from(years).sort().reverse();
+  }, [enrichedSermonRecords, currentCalYear]);
+
+  const yearCountsMap = useMemo(() => {
+    const map = { ALL: enrichedSermonRecords.length };
+    enrichedSermonRecords.forEach((r) => {
+      map[r.year] = (map[r.year] || 0) + 1;
+    });
+    return map;
   }, [enrichedSermonRecords]);
 
   const yearFilteredRecords = useMemo(() => {
+    if (selectedYear === 'ALL') return enrichedSermonRecords;
     return enrichedSermonRecords.filter((r) => r.year === selectedYear);
   }, [enrichedSermonRecords, selectedYear]);
 
@@ -1387,7 +1565,7 @@ export default function SermonArchiveAnalytics({
       return {
         weekNum,
         quarter: Math.ceil(weekNum / 13),
-        dateRange: getWeekDateRange(selectedYear, weekNum),
+        dateRange: getWeekDateRange(selectedYear === 'ALL' ? Number(currentCalYear) : Number(selectedYear), weekNum),
         sermons,
         hasSermon: sermons.length > 0,
         count: sermons.length,
@@ -1434,6 +1612,7 @@ export default function SermonArchiveAnalytics({
 
   const {
     bookList,
+    bookCountsMap,
     tagList,
     citedVerseStats,
     stats,
@@ -1446,6 +1625,7 @@ export default function SermonArchiveAnalytics({
     annualDiscourseTelemetry
   } = useMemo(() => {
     const books = new Set();
+    const bookCounts = new Map();
     const tags = new Set();
     const citedVerses = new Map();
     let otCount = 0;
@@ -1480,6 +1660,7 @@ export default function SermonArchiveAnalytics({
       const book = rec.detectedBook || '기타';
       if (book !== '기타 말씀') {
         books.add(book);
+        bookCounts.set(book, (bookCounts.get(book) || 0) + 1);
         const grp = getCanonGroup(book);
         if (canonGroupCounts[grp] !== undefined) canonGroupCounts[grp]++;
       }
@@ -1527,9 +1708,11 @@ export default function SermonArchiveAnalytics({
       .sort((a, b) => b.count - a.count);
 
     const sortedBooks = Array.from(books).sort();
+    const topBookEntry = Array.from(bookCounts.entries()).sort((a, b) => b[1] - a[1])[0];
 
     return {
       bookList: sortedBooks,
+      bookCountsMap: Object.fromEntries(bookCounts.entries()),
       tagList: Array.from(tags).sort(),
       citedVerseStats: sortedCitedVerses,
       stats: { otPercent, ntPercent },
@@ -1550,7 +1733,7 @@ export default function SermonArchiveAnalytics({
       monthlyPulseStats: monthlyPulse,
       annualDiscourseTelemetry: {
         totalVersesCited: sortedCitedVerses.reduce((acc, cur) => acc + cur[1], 0),
-        topBook: sortedBooks[0] || '갈라디아서'
+        topBook: topBookEntry ? `${topBookEntry[0]} (${topBookEntry[1]}편)` : '기록 대기중'
       }
     };
   }, [yearFilteredRecords]);
@@ -1591,9 +1774,10 @@ export default function SermonArchiveAnalytics({
       const matchesBook = selectedBook === 'all' || rec.detectedBook === selectedBook;
       const matchesTag = selectedTag === 'all' || (Array.isArray(rec.tags) && rec.tags.includes(selectedTag));
       const matchesDate = !filterMonth || rec.date.startsWith(filterMonth);
-      return matchesSearch && matchesBook && matchesTag && matchesDate;
+      const matchesYear = listYearFilter === 'ALL' || rec.year === listYearFilter;
+      return matchesSearch && matchesBook && matchesTag && matchesDate && matchesYear;
     });
-  }, [enrichedSermonRecords, searchTerm, selectedBook, selectedTag, filterMonth]);
+  }, [enrichedSermonRecords, searchTerm, selectedBook, selectedTag, filterMonth, listYearFilter]);
 
   // 글로벌 SaaS 3색 조화 토큰 (다크/라이트 100% 호환)
   const pageBg = isDark ? 'bg-[#0F1115]' : 'bg-[#F5F6F8]';
@@ -1690,24 +1874,136 @@ export default function SermonArchiveAnalytics({
           {/* TAB 1: 연간 분석 대시보드 */}
           {activeTab === 'dashboard' && (
             <>
-              {/* 연도 선택 바 */}
-              <div className={`p-3 rounded-xl border ${borderClass} ${surfaceBg} flex items-center justify-between gap-2`}>
-                <span className="text-[13px] font-bold">기준 연도</span>
-                <div className="flex gap-1">
-                  {availableYears.map((y) => (
+              {/* 2027년 기준 연도 선택 & 빠른 설교 등록 바 */}
+              <div className={`p-3 rounded-xl border ${borderClass} ${surfaceBg} flex flex-wrap items-center justify-between gap-2`}>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[13px] font-bold">기준 연도</span>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {availableYears.map((y) => (
+                      <button
+                        key={y}
+                        type="button"
+                        onClick={() => setSelectedYear(y)}
+                        className={`px-3 py-1 rounded-lg text-[12px] font-mono font-bold cursor-pointer inline-flex items-center gap-1 ${
+                          selectedYear === y ? 'bg-[#2563EB] text-white' : `${subBg} ${textSub}`
+                        }`}
+                      >
+                        <span>{y}년</span>
+                        <span className={`text-[10px] px-1 rounded ${selectedYear === y ? 'bg-white/20 text-white' : 'opacity-70'}`}>
+                          {yearCountsMap[y] || 0}
+                        </span>
+                      </button>
+                    ))}
                     <button
-                      key={y}
                       type="button"
-                      onClick={() => setSelectedYear(y)}
-                      className={`px-3 py-1 rounded-lg text-[12px] font-mono font-bold cursor-pointer ${
-                        selectedYear === y ? 'bg-[#2563EB] text-white' : `${subBg} ${textSub}`
+                      onClick={() => setSelectedYear('ALL')}
+                      className={`px-3 py-1 rounded-lg text-[12px] font-mono font-bold cursor-pointer inline-flex items-center gap-1 ${
+                        selectedYear === 'ALL' ? 'bg-[#0D9488] text-white' : `${subBg} ${textSub}`
                       }`}
                     >
-                      {y}년
+                      <span>전체 누적</span>
+                      <span className={`text-[10px] px-1 rounded ${selectedYear === 'ALL' ? 'bg-white/20 text-white' : 'opacity-70'}`}>
+                        {yearCountsMap.ALL || 0}
+                      </span>
                     </button>
-                  ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowCanonMap((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold border ${borderClass} ${showCanonMap ? 'bg-[#0D9488] text-white border-[#0D9488]' : `${subBg} ${textMain}`} cursor-pointer`}
+                  >
+                    66권 현황
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickAddModal(true)}
+                    className="px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{currentCalYear} 설교 등록</span>
+                  </button>
                 </div>
               </div>
+
+              {/* 2027년 신규 시작 안내 (2027년 데이터가 아직 0편일 때만 부드럽게 안내) */}
+              {selectedYear === currentCalYear && yearFilteredRecords.length === 0 && (
+                <div className={`p-3.5 rounded-xl border border-[#2563EB]/30 bg-[#2563EB]/8 flex flex-wrap items-center justify-between gap-2.5`}>
+                  <div className="space-y-0.5">
+                    <div className="text-[13px] font-bold text-[#2563EB]">
+                      {currentCalYear}년 설교 분석이 준비되었습니다 (예배 노트 자동 연동)
+                    </div>
+                    <p className={`text-[12px] ${textSub}`}>
+                      예배 노트에 주일·수요 설교를 작성하거나 위 [{currentCalYear} 설교 등록]으로 입력하면 52주 히트맵과 66권 커버리지에 실시간 누적됩니다.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {typeof setActiveScreen === 'function' && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveScreen('sermon')}
+                        className="px-3 py-1.5 rounded-lg bg-[#2563EB] text-white text-[12px] font-bold cursor-pointer"
+                      >
+                        예배 노트 쓰기
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedYear('2026')}
+                      className={`px-3 py-1.5 rounded-lg border ${borderClass} ${surfaceBg} text-[12px] font-bold cursor-pointer`}
+                    >
+                      2026년 ({yearCountsMap['2026'] || 0}편) 보기
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 66권 성경 강해 커버리지 미니맵 (토글) */}
+              {showCanonMap && (
+                <section className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} space-y-2.5`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[13.5px] font-bold">
+                        {selectedYear === 'ALL' ? '전체 누적' : `${selectedYear}년`} 성경 66권 강해 커버리지 ({bookList.length}/66권)
+                      </h3>
+                      <p className={`text-[11px] ${textSub}`}>강해가 있는 성경권을 누르면 해당 권의 설교 목록으로 바로 이동합니다.</p>
+                    </div>
+                    <button type="button" onClick={() => setShowCanonMap(false)} className={`p-1 rounded-lg ${subBg} cursor-pointer`}><X className="w-4 h-4" /></button>
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-11 gap-1">
+                    {BIBLE_BOOKS_ORDER.map((bk) => {
+                      const cnt = bookCountsMap?.[bk] || 0;
+                      const isOT = isOTBook(bk);
+                      return (
+                        <button
+                          key={bk}
+                          type="button"
+                          onClick={() => {
+                            if (cnt > 0) {
+                              setSelectedBook(bk);
+                              setListYearFilter(selectedYear);
+                              setActiveTab('list');
+                            }
+                          }}
+                          title={`${bk}: ${cnt}편`}
+                          className={`px-1 py-1.5 rounded-lg border text-center text-[10.5px] font-bold truncate transition-colors ${
+                            cnt > 0
+                              ? isOT
+                                ? 'bg-[#D97706]/15 border-[#D97706]/45 text-[#D97706] cursor-pointer hover:bg-[#D97706]/25'
+                                : 'bg-[#2563EB]/15 border-[#2563EB]/45 text-[#2563EB] cursor-pointer hover:bg-[#2563EB]/25'
+                              : `${subBg} ${borderClass} ${textSub} opacity-45`
+                          }`}
+                        >
+                          <span className="block truncate">{bk.slice(0, 3)}</span>
+                          <span className="text-[9px] font-mono block">{cnt > 0 ? `${cnt}` : '-'}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
               {/* 4대 핵심 KPI 카드 */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -1765,7 +2061,7 @@ export default function SermonArchiveAnalytics({
               <section className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} space-y-3`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-[14.5px] font-bold">{selectedYear}년 52주 강해 히트맵</h2>
+                    <h2 className="text-[14.5px] font-bold">{selectedYear === 'ALL' ? '전체 누적' : `${selectedYear}년`} 52주 강해 히트맵</h2>
                     <p className={`text-[11.5px] ${textSub}`}>주차 타일을 누르면 해당 주간의 설교 목록을 바로 확인합니다.</p>
                   </div>
                   <div className={`flex items-center gap-3 text-[11px] ${textSub}`}>
@@ -1789,20 +2085,34 @@ export default function SermonArchiveAnalytics({
                             const weekNum = start + idx;
                             const tile = weekMatrix[weekNum - 1];
                             const has = tile?.hasSermon;
+                            const isNowWeek = selectedYear === currentCalYear && weekNum === currentWeekOfYear;
                             return (
                               <button
                                 key={weekNum}
                                 type="button"
-                                onClick={() => has && setWeekDetailModal(tile)}
-                                className={`p-1 rounded-lg border text-center min-h-[42px] flex flex-col items-center justify-center transition-colors ${
+                                onClick={() => {
+                                  if (has) {
+                                    setWeekDetailModal(tile);
+                                  } else if (selectedYear !== 'ALL') {
+                                    const jan1 = new Date(Number(selectedYear), 0, 1);
+                                    const sun = new Date(Number(selectedYear), 0, 1 - jan1.getDay() + (weekNum - 1) * 7);
+                                    const ymd = `${sun.getFullYear()}-${String(sun.getMonth() + 1).padStart(2, '0')}-${String(sun.getDate()).padStart(2, '0')}`;
+                                    setQuickForm((p) => ({ ...p, date: ymd }));
+                                    setShowQuickAddModal(true);
+                                  }
+                                }}
+                                title={`${weekNum}주차 (${tile?.dateRange || ''})${has ? ` · ${tile.count}편` : ' · 클릭해 설교 등록'}`}
+                                className={`p-1 rounded-lg border text-center min-h-[42px] flex flex-col items-center justify-center transition-colors cursor-pointer ${
                                   has
-                                    ? 'bg-[#2563EB]/12 border-[#2563EB]/40 text-[#2563EB] cursor-pointer hover:bg-[#2563EB]/20'
-                                    : `${subBg} ${borderClass} ${textSub} opacity-45`
-                                }`}
+                                    ? 'bg-[#2563EB]/12 border-[#2563EB]/40 text-[#2563EB] hover:bg-[#2563EB]/20'
+                                    : isNowWeek
+                                    ? 'bg-[#0D9488]/12 border-[#0D9488] text-[#0D9488]'
+                                    : `${subBg} ${borderClass} ${textSub} opacity-50 hover:opacity-85`
+                                } ${isNowWeek ? 'ring-1 ring-[#0D9488]' : ''}`}
                               >
-                                <span className="text-[9px] font-mono opacity-75">{weekNum}W</span>
+                                <span className="text-[9px] font-mono opacity-80">{isNowWeek ? 'NOW' : `${weekNum}W`}</span>
                                 <span className="text-[10.5px] font-bold truncate max-w-full">
-                                  {has ? tile.primaryBook.slice(0, 2) : '-'}
+                                  {has ? tile.primaryBook.slice(0, 2) : '+'}
                                 </span>
                               </button>
                             );
@@ -1866,7 +2176,7 @@ export default function SermonArchiveAnalytics({
 
                 <section className={`p-4 rounded-xl border ${borderClass} ${surfaceBg} flex flex-col justify-between space-y-3`}>
                   <div className="flex items-center justify-between">
-                    <h3 className="text-[14px] font-bold">{selectedYear}년 월별 강해 추이</h3>
+                    <h3 className="text-[14px] font-bold">{selectedYear === 'ALL' ? '전체 누적' : `${selectedYear}년`} 월별 강해 추이</h3>
                     <span className={`text-[11.5px] font-mono ${textSub}`}>인용 {annualDiscourseTelemetry.totalVersesCited}회</span>
                   </div>
                   <div className="grid grid-cols-12 gap-1.5 items-end h-36 pt-2">
@@ -2119,7 +2429,17 @@ export default function SermonArchiveAnalytics({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <select
+                    value={listYearFilter}
+                    onChange={(e) => setListYearFilter(e.target.value)}
+                    className={`h-9 px-2.5 rounded-lg text-[12.5px] font-bold border outline-none cursor-pointer ${inputClass}`}
+                  >
+                    <option value="ALL">전체 연도 ({yearCountsMap.ALL || 0})</option>
+                    {availableYears.map((y) => (
+                      <option key={y} value={y}>{y}년 ({yearCountsMap[y] || 0}편)</option>
+                    ))}
+                  </select>
                   <input
                     type="month"
                     value={filterMonth}
@@ -2188,6 +2508,7 @@ export default function SermonArchiveAnalytics({
                       onSaveThanksDecl={handleSaveThanksDecl}
                       savedWordCards={sermonWordCardsMap[record.date] || []}
                       onInspectWordCard={setInspectedWordCard}
+                      onSendToPractice={handleSendSermonToPractice}
                     />
                   ))
                 )}
@@ -2419,6 +2740,116 @@ export default function SermonArchiveAnalytics({
               className="w-full py-2 rounded-xl border border-rose-500/30 text-rose-500 text-[12px] font-bold cursor-pointer"
             >
               이 단어카드 삭제
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 7. 2027 설교 빠른 등록 모달 (분석 아카이브 + 예배노트 동시 저장) */}
+      {showQuickAddModal && (
+        <div
+          onClick={() => setShowQuickAddModal(false)}
+          className="fixed inset-0 z-[1260] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full sm:max-w-lg rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-4 sm:p-5 flex flex-col max-h-[88dvh] space-y-3 shadow-2xl text-left`}
+          >
+            <div className={`flex items-center justify-between pb-2.5 border-b ${borderClass}`}>
+              <div>
+                <span className="text-[11px] font-mono font-bold text-[#2563EB] block">{currentCalYear} SERMON ARCHIVE</span>
+                <h3 className="text-[15.5px] font-bold">설교 기록 빠른 등록 (52주 히트맵 즉시 반영)</h3>
+              </div>
+              <button type="button" onClick={() => setShowQuickAddModal(false)} className={`p-1.5 rounded-lg ${subBg} cursor-pointer`}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-2.5 hide-scrollbar text-[12.5px]">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={`text-[11px] font-bold ${textSub} block mb-1`}>설교 일자</label>
+                  <input
+                    type="date"
+                    value={quickForm.date}
+                    onChange={(e) => setQuickForm((p) => ({ ...p, date: e.target.value }))}
+                    className={`w-full h-9 px-2.5 rounded-xl border font-mono outline-none ${inputClass}`}
+                  />
+                </div>
+                <div>
+                  <label className={`text-[11px] font-bold ${textSub} block mb-1`}>설교자</label>
+                  <input
+                    type="text"
+                    value={quickForm.preacher}
+                    onChange={(e) => setQuickForm((p) => ({ ...p, preacher: e.target.value }))}
+                    placeholder="담임목사"
+                    className={`w-full h-9 px-2.5 rounded-xl border outline-none select-text ${inputClass}`}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className={`text-[11px] font-bold ${textSub} block mb-1`}>설교 제목 *</label>
+                <input
+                  type="text"
+                  value={quickForm.title}
+                  onChange={(e) => setQuickForm((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="예: 광야에서 길을 여시는 하나님"
+                  className={`w-full h-9 px-3 rounded-xl border font-bold outline-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div>
+                <label className={`text-[11px] font-bold ${textSub} block mb-1`}>설교 본문 구절</label>
+                <input
+                  type="text"
+                  value={quickForm.scripture}
+                  onChange={(e) => setQuickForm((p) => ({ ...p, scripture: e.target.value }))}
+                  placeholder="예: 이사야 43:18-21, 로마서 8:28"
+                  className={`w-full h-9 px-3 rounded-xl border outline-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-[#D97706] block mb-1">주일 감사선포 (줄바꿈으로 여러 줄 가능)</label>
+                <textarea
+                  rows={2}
+                  value={quickForm.thanksDecl}
+                  onChange={(e) => setQuickForm((p) => ({ ...p, thanksDecl: e.target.value }))}
+                  placeholder="나는 2027년 새해에도 말씀을 주심을 감사합니다..."
+                  className={`w-full p-2.5 rounded-xl border outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-bold text-[#0D9488] block mb-1">적용 질문 (줄바꿈으로 여러 문항 입력)</label>
+                <textarea
+                  rows={2}
+                  value={quickForm.applyQuestion}
+                  onChange={(e) => setQuickForm((p) => ({ ...p, applyQuestion: e.target.value }))}
+                  placeholder="오늘 내 삶의 현장에서 내려놓아야 할 염려는 무엇입니까?"
+                  className={`w-full p-2.5 rounded-xl border outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+
+              <div>
+                <label className={`text-[11px] font-bold ${textSub} block mb-1`}>핵심 설교 요약</label>
+                <textarea
+                  rows={3}
+                  value={quickForm.summary}
+                  onChange={(e) => setQuickForm((p) => ({ ...p, summary: e.target.value }))}
+                  placeholder="설교 핵심 대지와 은혜받은 내용을 간단히 정리하세요..."
+                  className={`w-full p-2.5 rounded-xl border outline-none resize-none select-text ${inputClass}`}
+                />
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSaveQuick2027Sermon}
+              className="w-full py-3 rounded-xl bg-[#2563EB] hover:bg-[#1D4ED8] text-white text-[13.5px] font-bold cursor-pointer shrink-0"
+            >
+              설교 아카이브 · 예배노트에 저장
             </button>
           </div>
         </div>

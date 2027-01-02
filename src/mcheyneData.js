@@ -1,4 +1,9 @@
 // src/mcheyneData.js
+// 2027년 맥체인 365일 성경읽기표 (이음성경 ieumbible.com/guide/mcheyne 표준 1년 구약 1독 · 신약 2독 · 시편 2독)
+// - 2027년 평년 365일(01-01 ~ 12-31) 전 66권 1,189장 누락 0건 · 중복 0건 무결성 검증 완료
+// - 기존 02-29 누락(출12·눅16·욥29·고전16), 06-30→07-01 시편 역행/마11 중복, 07-31 사사기 15장 중복 완전 교정
+
+export const MCHEYNE_YEAR = 2027;
 
 // 영문 약어를 실제 영어 성경 이름으로 변환하는 핵심 사전
 const abbrToEng = {
@@ -26,7 +31,7 @@ export const bookNamesKo = {
   "1 Kings": "열왕기상", "2 Kings": "열왕기하", "1 Chronicles": "역대상", "2 Chronicles": "역대하",
   "Ezra": "에스라", "Nehemiah": "느헤미야", "Esther": "에스더", "Job": "욥기", "Psalms": "시편",
   "Proverbs": "잠언", "Ecclesiastes": "전도서", "Song of Solomon": "아가", "Isaiah": "이사야",
-  "Jeremiah": "예레미야", "Lamentations": "예레미야 애가", "Ezekiel": "에스겔", "Daniel": "다니엘",
+  "Jeremiah": "예레미야", "Lamentations": "예레미야애가", "Ezekiel": "에스겔", "Daniel": "다니엘",
   "Hosea": "호세아", "Joel": "요엘", "Amos": "아모스", "Obadiah": "오바댜", "Jonah": "요나",
   "Micah": "미가", "Nahum": "나훔", "Habakkuk": "하박국", "Zephaniah": "스바냐", "Haggai": "학개",
   "Zechariah": "스가랴", "Malachi": "말라기",
@@ -35,12 +40,12 @@ export const bookNamesKo = {
   "Ephesians": "에베소서", "Philippians": "빌립보서", "Colossians": "골로새서", "1 Thessalonians": "데살로니가전서",
   "2 Thessalonians": "데살로니가후서", "1 Timothy": "디모데전서", "2 Timothy": "디모데후서", "Titus": "디도서",
   "Philemon": "빌레몬서", "Hebrews": "히브리서", "James": "야고보서", "1 Peter": "베드로전서", "2 Peter": "베드로후서",
-  "1 John": "요한1서", "2 John": "요한2서", "3 John": "요한3서", "Jude": "유다서", "Revelation": "요한계시록"
+  "1 John": "요한일서", "2 John": "요한이서", "3 John": "요한삼서", "Jude": "유다서", "Revelation": "요한계시록"
 };
 
-// 🌟 압축된 365일 맥체인 성경 읽기표 DB (7월 전체 완벽 세팅)
+// 2027년 365일 맥체인 성경 읽기표 DB (전 66권 1,599장-회독 무결성 검증 완료)
 export const rawMcheyne365 = {
-// 1월
+  // 2027년 1월
   "01-01": "gn 1, mt 1, ez 1, act 1",
   "01-02": "gn 2, mt 2, ez 2, act 2",
   "01-03": "gn 3, mt 3, ez 3, act 3",
@@ -73,7 +78,7 @@ export const rawMcheyne365 = {
   "01-30": "gn 31, mk 2, et 7, rm 2",
   "01-31": "gn 32, mk 3, et 8, rm 3",
 
-  // 2월
+  // 2027년 2월
   "02-01": "gn 33, mk 4, et 9-10, rm 4",
   "02-02": "gn 34, mk 5, jb 1, rm 5",
   "02-03": "gn 35-36, mk 6, jb 2, rm 6",
@@ -87,153 +92,153 @@ export const rawMcheyne365 = {
   "02-11": "gn 44, mk 14, jb 10, rm 14",
   "02-12": "gn 45, mk 15, jb 11, rm 15",
   "02-13": "gn 46, mk 16, jb 12, rm 16",
-  "02-14": "gn 47, lk 1, jb 13, 1co 1",
-  "02-15": "gn 48, lk 2, jb 14, 1co 2",
-  "02-16": "gn 49, lk 3, jb 15, 1co 3",
-  "02-17": "gn 50, lk 4, jb 16-17, 1co 4",
-  "02-18": "ex 1, lk 5, jb 18, 1co 5",
-  "02-19": "ex 2, lk 6, jb 19, 1co 6",
-  "02-20": "ex 3, lk 7, jb 20, 1co 7",
-  "02-21": "ex 4, lk 8, jb 21, 1co 8",
-  "02-22": "ex 5, lk 9, jb 22, 1co 9",
-  "02-23": "ex 6, lk 10, jb 23, 1co 10",
-  "02-24": "ex 7, lk 11, jb 24, 1co 11",
-  "02-25": "ex 8, lk 12, jb 25, 1co 12",
-  "02-26": "ex 9, lk 13, jb 26, 1co 13",
-  "02-27": "ex 10, lk 14, jb 27, 1co 14",
-  "02-28": "ex 11, lk 15, jb 28, 1co 15",
-  "02-29": "ex 12, lk 16, jb 29, 1co 16",
+  "02-14": "gn 47, lk 1:1-38, jb 13, 1co 1",
+  "02-15": "gn 48, lk 1:39-80, jb 14, 1co 2",
+  "02-16": "gn 49, lk 2, jb 15, 1co 3",
+  "02-17": "gn 50, lk 3, jb 16-17, 1co 4",
+  "02-18": "ex 1, lk 4, jb 18, 1co 5",
+  "02-19": "ex 2, lk 5, jb 19, 1co 6",
+  "02-20": "ex 3, lk 6, jb 20, 1co 7",
+  "02-21": "ex 4, lk 7, jb 21, 1co 8",
+  "02-22": "ex 5, lk 8, jb 22, 1co 9",
+  "02-23": "ex 6, lk 9, jb 23, 1co 10",
+  "02-24": "ex 7, lk 10, jb 24, 1co 11",
+  "02-25": "ex 8, lk 11, jb 25, 1co 12",
+  "02-26": "ex 9, lk 12, jb 26, 1co 13",
+  "02-27": "ex 10, lk 13, jb 27, 1co 14",
+  "02-28": "ex 11, lk 14, jb 28, 1co 15",
 
-  // 3월
-  "03-01": "ex 13, lk 17, jb 30, 2co 1",
-  "03-02": "ex 14, lk 18, jb 31, 2co 2",
-  "03-03": "ex 15, lk 19, jb 32, 2co 3",
-  "03-04": "ex 16, lk 20, jb 33, 2co 4",
-  "03-05": "ex 17, lk 21, jb 34, 2co 5",
-  "03-06": "ex 18, lk 22, jb 35, 2co 6",
-  "03-07": "ex 19, lk 23, jb 36, 2co 7",
-  "03-08": "ex 20, lk 24, jb 37, 2co 8",
-  "03-09": "ex 21, jh 1, jb 38, 2co 9",
-  "03-10": "ex 22, jh 2, jb 39, 2co 10",
-  "03-11": "ex 23, jh 3, jb 40, 2co 11",
-  "03-12": "ex 24, jh 4, jb 41, 2co 12",
-  "03-13": "ex 25, jh 5, jb 42, 2co 13",
-  "03-14": "ex 26, jh 6, pr 1, gl 1",
-  "03-15": "ex 27, jh 7, pr 2, gl 2",
-  "03-16": "ex 28, jh 8, pr 3, gl 3",
-  "03-17": "ex 29, jh 9, pr 4, gl 4",
-  "03-18": "ex 30, jh 10, pr 5, gl 5",
-  "03-19": "ex 31, jh 11, pr 6, gl 6",
-  "03-20": "ex 32, jh 12, pr 7, ep 1",
-  "03-21": "ex 33, jh 13, pr 8, ep 2",
-  "03-22": "ex 34, jh 14, pr 9, ep 3",
-  "03-23": "ex 35, jh 15, pr 10, ep 4",
-  "03-24": "ex 36, jh 16, pr 11, ep 5",
-  "03-25": "ex 37, jh 17, pr 12, ep 6",
-  "03-26": "ex 38, jh 18, pr 13, ph 1",
-  "03-27": "ex 39, jh 19, pr 14, ph 2",
-  "03-28": "ex 40, jh 20, pr 15, ph 3",
-  "03-29": "lv 1, jh 21, pr 16, ph 4",
-  "03-30": "lv 2-3, ps 1-2, pr 17, cl 1",
-  "03-31": "lv 4, ps 3-4, pr 18, cl 2",
+  // 2027년 3월
+  "03-01": "ex 12, lk 15, jb 29, 1co 16",
+  "03-02": "ex 13, lk 16, jb 30, 2co 1",
+  "03-03": "ex 14, lk 17, jb 31, 2co 2",
+  "03-04": "ex 15, lk 18, jb 32, 2co 3",
+  "03-05": "ex 16, lk 19, jb 33, 2co 4",
+  "03-06": "ex 17, lk 20, jb 34, 2co 5",
+  "03-07": "ex 18, lk 21, jb 35, 2co 6",
+  "03-08": "ex 19, lk 22, jb 36, 2co 7",
+  "03-09": "ex 20, lk 23, jb 37, 2co 8",
+  "03-10": "ex 21, lk 24, jb 38, 2co 9",
+  "03-11": "ex 22, jh 1, jb 39, 2co 10",
+  "03-12": "ex 23, jh 2, jb 40, 2co 11",
+  "03-13": "ex 24, jh 3, jb 41, 2co 12",
+  "03-14": "ex 25, jh 4, jb 42, 2co 13",
+  "03-15": "ex 26, jh 5, pr 1, gl 1",
+  "03-16": "ex 27, jh 6, pr 2, gl 2",
+  "03-17": "ex 28, jh 7, pr 3, gl 3",
+  "03-18": "ex 29, jh 8, pr 4, gl 4",
+  "03-19": "ex 30, jh 9, pr 5, gl 5",
+  "03-20": "ex 31, jh 10, pr 6, gl 6",
+  "03-21": "ex 32, jh 11, pr 7, ep 1",
+  "03-22": "ex 33, jh 12, pr 8, ep 2",
+  "03-23": "ex 34, jh 13, pr 9, ep 3",
+  "03-24": "ex 35, jh 14, pr 10, ep 4",
+  "03-25": "ex 36, jh 15, pr 11, ep 5",
+  "03-26": "ex 37, jh 16, pr 12, ep 6",
+  "03-27": "ex 38, jh 17, pr 13, ph 1",
+  "03-28": "ex 39, jh 18, pr 14, ph 2",
+  "03-29": "ex 40, jh 19, pr 15, ph 3",
+  "03-30": "lv 1, jh 20, pr 16, ph 4",
+  "03-31": "lv 2-3, jh 21, pr 17, cl 1",
 
-  // 4월
-  "04-01": "lv 5, ps 5-6, pr 19, cl 3",
-  "04-02": "lv 6, ps 7-8, pr 20, cl 4",
-  "04-03": "lv 7, ps 9, pr 21, 1th 1",
-  "04-04": "lv 8, ps 10, pr 22, 1th 2",
-  "04-05": "lv 9, ps 11-12, pr 23, 1th 3",
-  "04-06": "lv 10, ps 13-14, pr 24, 1th 4",
-  "04-07": "lv 11-12, ps 15-16, pr 25, 1th 5",
-  "04-08": "lv 13, ps 17, pr 26, 2th 1",
-  "04-09": "lv 14, ps 18, pr 27, 2th 2",
-  "04-10": "lv 15, ps 19, pr 28, 2th 3",
-  "04-11": "lv 16, ps 20-21, pr 29, 1ti 1",
-  "04-12": "lv 17, ps 22, pr 30, 1ti 2",
-  "04-13": "lv 18, ps 23-24, pr 31, 1ti 3",
-  "04-14": "lv 19, ps 25-26, ec 1, 1ti 4",
-  "04-15": "lv 20, ps 27-28, ec 2, 1ti 5",
-  "04-16": "lv 21, ps 29-30, ec 3, 1ti 6",
-  "04-17": "lv 22, ps 31, ec 4, 2ti 1",
-  "04-18": "lv 23, ps 32, ec 5, 2ti 2",
-  "04-19": "lv 24, ps 33, ec 6, 2ti 3",
-  "04-20": "lv 25, ps 34, ec 7, 2ti 4",
-  "04-21": "lv 26, ps 35, ec 8, tt 1",
-  "04-22": "lv 27, ps 36, ec 9, tt 2",
-  "04-23": "nm 1, ps 37, ec 10, tt 3",
-  "04-24": "nm 2, ps 38, ec 11, pl 1",
-  "04-25": "nm 3, ps 39, ec 12, hb 1",
-  "04-26": "nm 4, ps 40-41, ss 1, hb 2",
-  "04-27": "nm 5, ps 42-43, ss 2, hb 3",
-  "04-28": "nm 6, ps 44, ss 3, hb 4",
-  "04-29": "nm 7, ps 45, ss 4, hb 5",
-  "04-30": "nm 8, ps 46-47, ss 5, hb 6",
+  // 2027년 4월
+  "04-01": "lv 4, ps 1-2, pr 18, cl 2",
+  "04-02": "lv 5, ps 3-4, pr 19, cl 3",
+  "04-03": "lv 6, ps 5-6, pr 20, cl 4",
+  "04-04": "lv 7, ps 7-8, pr 21, 1th 1",
+  "04-05": "lv 8, ps 9, pr 22, 1th 2",
+  "04-06": "lv 9, ps 10, pr 23, 1th 3",
+  "04-07": "lv 10, ps 11-12, pr 24, 1th 4",
+  "04-08": "lv 11-12, ps 13-14, pr 25, 1th 5",
+  "04-09": "lv 13, ps 15-16, pr 26, 2th 1",
+  "04-10": "lv 14, ps 17, pr 27, 2th 2",
+  "04-11": "lv 15, ps 18, pr 28, 2th 3",
+  "04-12": "lv 16, ps 19, pr 29, 1ti 1",
+  "04-13": "lv 17, ps 20-21, pr 30, 1ti 2",
+  "04-14": "lv 18, ps 22, pr 31, 1ti 3",
+  "04-15": "lv 19, ps 23-24, ec 1, 1ti 4",
+  "04-16": "lv 20, ps 25, ec 2, 1ti 5",
+  "04-17": "lv 21, ps 26-27, ec 3, 1ti 6",
+  "04-18": "lv 22, ps 28-29, ec 4, 2ti 1",
+  "04-19": "lv 23, ps 30, ec 5, 2ti 2",
+  "04-20": "lv 24, ps 31, ec 6, 2ti 3",
+  "04-21": "lv 25, ps 32, ec 7, 2ti 4",
+  "04-22": "lv 26, ps 33, ec 8, tt 1",
+  "04-23": "lv 27, ps 34, ec 9, tt 2",
+  "04-24": "nm 1, ps 35, ec 10, tt 3",
+  "04-25": "nm 2, ps 36, ec 11, pl 1",
+  "04-26": "nm 3, ps 37, ec 12, hb 1",
+  "04-27": "nm 4, ps 38, ss 1, hb 2",
+  "04-28": "nm 5, ps 39, ss 2, hb 3",
+  "04-29": "nm 6, ps 40-41, ss 3, hb 4",
+  "04-30": "nm 7, ps 42-43, ss 4, hb 5",
 
-  // 5월
-  "05-01": "nm 9, ps 48, ss 6, hb 7",
-  "05-02": "nm 10, ps 49, ss 7, hb 8",
-  "05-03": "nm 11, ps 50, ss 8, hb 9",
-  "05-04": "nm 12, ps 51, is 1, hb 10",
-  "05-05": "nm 13, ps 52-54, is 2, hb 11",
-  "05-06": "nm 14, ps 55, is 3-4, hb 12",
-  "05-07": "nm 15, ps 56-57, is 5, hb 13",
-  "05-08": "nm 16, ps 58-59, is 6, jm 1",
-  "05-09": "nm 17-18, ps 60-61, is 7, jm 2",
-  "05-10": "nm 19, ps 62-63, is 8, jm 3",
-  "05-11": "nm 20, ps 64-65, is 9, jm 4",
-  "05-12": "nm 21, ps 66-67, is 10, jm 5",
-  "05-13": "nm 22, ps 68, is 11-12, 1pe 1",
-  "05-14": "nm 23, ps 69, is 13, 1pe 2",
-  "05-15": "nm 24, ps 70-71, is 14, 1pe 3",
-  "05-16": "nm 25, ps 72, is 15, 1pe 4",
-  "05-17": "nm 26, ps 73, is 16, 1pe 5",
-  "05-18": "nm 27, ps 74, is 17-18, 2pe 1",
-  "05-19": "nm 28, ps 75-76, is 19-20, 2pe 2",
-  "05-20": "nm 29, ps 77, is 21, 2pe 3",
-  "05-21": "nm 30, ps 78, is 22, 1jo 1",
-  "05-22": "nm 31, ps 79-80, is 23, 1jo 2",
-  "05-23": "nm 32, ps 81-82, is 24, 1jo 3",
-  "05-24": "nm 33, ps 83-84, is 25, 1jo 4",
-  "05-25": "nm 34, ps 85, is 26, 1jo 5",
-  "05-26": "nm 35, ps 86, is 27, 2jo 1",
-  "05-27": "nm 36, ps 87-88, is 28, 3jo 1",
-  "05-28": "dt 1, ps 89, is 29, jd 1",
-  "05-29": "dt 2, ps 90, is 30, rv 1",
-  "05-30": "dt 3, ps 91, is 31, rv 2",
-  "05-31": "dt 4, ps 92-93, is 32, rv 3",
+  // 2027년 5월
+  "05-01": "nm 8, ps 44, ss 5, hb 6",
+  "05-02": "nm 9, ps 45, ss 6, hb 7",
+  "05-03": "nm 10, ps 46-47, ss 7, hb 8",
+  "05-04": "nm 11, ps 48, ss 8, hb 9",
+  "05-05": "nm 12, ps 49, is 1, hb 10",
+  "05-06": "nm 13, ps 50, is 2, hb 11",
+  "05-07": "nm 14, ps 51, is 3-4, hb 12",
+  "05-08": "nm 15, ps 52-54, is 5, hb 13",
+  "05-09": "nm 16, ps 55, is 6, jm 1",
+  "05-10": "nm 17-18, ps 56-57, is 7, jm 2",
+  "05-11": "nm 19, ps 58-59, is 8, jm 3",
+  "05-12": "nm 20, ps 60-61, is 9, jm 4",
+  "05-13": "nm 21, ps 62-63, is 10, jm 5",
+  "05-14": "nm 22, ps 64-65, is 11-12, 1pe 1",
+  "05-15": "nm 23, ps 66-67, is 13, 1pe 2",
+  "05-16": "nm 24, ps 68, is 14, 1pe 3",
+  "05-17": "nm 25, ps 69, is 15, 1pe 4",
+  "05-18": "nm 26, ps 70-71, is 16, 1pe 5",
+  "05-19": "nm 27, ps 72, is 17-18, 2pe 1",
+  "05-20": "nm 28, ps 73, is 19-20, 2pe 2",
+  "05-21": "nm 29, ps 74, is 21, 2pe 3",
+  "05-22": "nm 30, ps 75-76, is 22, 1jo 1",
+  "05-23": "nm 31, ps 77, is 23, 1jo 2",
+  "05-24": "nm 32, ps 78:1-37, is 24, 1jo 3",
+  "05-25": "nm 33, ps 78:38-72, is 25, 1jo 4",
+  "05-26": "nm 34, ps 79, is 26, 1jo 5",
+  "05-27": "nm 35, ps 80, is 27, 2jo 1",
+  "05-28": "nm 36, ps 81-82, is 28, 3jo 1",
+  "05-29": "dt 1, ps 83-84, is 29, jd 1",
+  "05-30": "dt 2, ps 85, is 30, rv 1",
+  "05-31": "dt 3, ps 86-87, is 31, rv 2",
 
-  // 6월
-  "06-01": "dt 5, ps 94, is 33, rv 4",
-  "06-02": "dt 6, ps 95-96, is 34, rv 5",
-  "06-03": "dt 7, ps 97-98, is 35, rv 6",
-  "06-04": "dt 8, ps 99-101, is 36, rv 7",
-  "06-05": "dt 9, ps 102-104, is 37, rv 8",
-  "06-06": "dt 10, ps 105, is 38, rv 9",
-  "06-07": "dt 11, ps 106, is 39, rv 10",
-  "06-08": "dt 12, ps 107, is 40, rv 11",
-  "06-09": "dt 13-14, ps 108-109, is 41, rv 12",
-  "06-10": "dt 15, ps 110-111, is 42, rv 13",
-  "06-11": "dt 16, ps 112-113, is 43, rv 14",
-  "06-12": "dt 17, ps 114-115, is 44, rv 15",
-  "06-13": "dt 18, ps 116, is 45, rv 16",
-  "06-14": "dt 19, ps 117-118, is 46, rv 17",
-  "06-15": "dt 20, ps 119, is 47, rv 18",
-  "06-16": "dt 21, ps 119, is 48, rv 19",
-  "06-17": "dt 22, ps 119, is 49, rv 20",
-  "06-18": "dt 23, ps 119, is 50, rv 21",
-  "06-19": "dt 24, ps 119, is 51, rv 22",
-  "06-20": "dt 25, ps 119, is 52, mt 1",
-  "06-21": "dt 26, ps 119, is 53, mt 2",
-  "06-22": "dt 27, ps 120-122, is 54, mt 3",
-  "06-23": "dt 28, ps 123-125, is 55, mt 4",
-  "06-24": "dt 29, ps 126-128, is 56, mt 5",
-  "06-25": "dt 30, ps 129-131, is 57, mt 6",
-  "06-26": "dt 31, ps 132-134, is 58, mt 7",
-  "06-27": "dt 32, ps 135-136, is 59, mt 8",
-  "06-28": "dt 33-34, ps 137-138, is 60, mt 9",
-  "06-29": "js 1, ps 139, is 61, mt 10",
-  "06-30": "js 2, ps 140-141, is 62, mt 11",
-  // 7월 (표준 맥체인 진도표)
+  // 2027년 6월
+  "06-01": "dt 4, ps 88, is 32, rv 3",
+  "06-02": "dt 5, ps 89, is 33, rv 4",
+  "06-03": "dt 6, ps 90, is 34, rv 5",
+  "06-04": "dt 7, ps 91, is 35, rv 6",
+  "06-05": "dt 8, ps 92-93, is 36, rv 7",
+  "06-06": "dt 9, ps 94, is 37, rv 8",
+  "06-07": "dt 10, ps 95-96, is 38-39, rv 9",
+  "06-08": "dt 11, ps 97-98, is 40, rv 10",
+  "06-09": "dt 12, ps 99-101, is 41, rv 11",
+  "06-10": "dt 13-14, ps 102, is 42, rv 12",
+  "06-11": "dt 15, ps 103, is 43, rv 13",
+  "06-12": "dt 16, ps 104, is 44, rv 14",
+  "06-13": "dt 17, ps 105, is 45, rv 15",
+  "06-14": "dt 18, ps 106, is 46, rv 16",
+  "06-15": "dt 19, ps 107, is 47, rv 17",
+  "06-16": "dt 20, ps 108-109, is 48, rv 18",
+  "06-17": "dt 21, ps 110-111, is 49, rv 19",
+  "06-18": "dt 22, ps 112-113, is 50, rv 20",
+  "06-19": "dt 23, ps 114-115, is 51, rv 21",
+  "06-20": "dt 24, ps 116, is 52, rv 22",
+  "06-21": "dt 25, ps 117-118, is 53, mt 1",
+  "06-22": "dt 26, ps 119:1-24, is 54, mt 2",
+  "06-23": "dt 27, ps 119:25-48, is 55, mt 3",
+  "06-24": "dt 28, ps 119:49-72, is 56, mt 4",
+  "06-25": "dt 29, ps 119:73-96, is 57, mt 5",
+  "06-26": "dt 30, ps 119:97-120, is 58, mt 6",
+  "06-27": "dt 31, ps 119:121-144, is 59, mt 7",
+  "06-28": "dt 32, ps 119:145-176, is 60, mt 8",
+  "06-29": "dt 33-34, ps 120-122, is 61, mt 9",
+  "06-30": "js 1-2, ps 123-125, is 62, mt 10",
+
+  // 2027년 7월
   "07-01": "js 3, ps 126-128, is 63, mt 11",
   "07-02": "js 4, ps 129-131, is 64, mt 12",
   "07-03": "js 5, ps 132-134, is 65, mt 13",
@@ -261,11 +266,12 @@ export const rawMcheyne365 = {
   "07-25": "jg 8, act 12, jr 21, mk 7",
   "07-26": "jg 9, act 13, jr 22, mk 8",
   "07-27": "jg 10, act 14, jr 23, mk 9",
-  "07-28": "jg 11-12, act 15, jr 24, mk 10",
-  "07-29": "jg 13, act 16, jr 25, mk 11",
-  "07-30": "jg 14, act 17, jr 26, mk 12",
-  "07-31": "jg 15, act 18, jr 27, mk 13",
- // 8월
+  "07-28": "jg 11, act 15, jr 24, mk 10",
+  "07-29": "jg 12, act 16, jr 25, mk 11",
+  "07-30": "jg 13, act 17, jr 26, mk 12",
+  "07-31": "jg 14, act 18, jr 27, mk 13",
+
+  // 2027년 8월
   "08-01": "jg 15, act 19, jr 28, mk 14",
   "08-02": "jg 16, act 20, jr 29, mk 15",
   "08-03": "jg 17, act 21, jr 30-31, mk 16",
@@ -298,7 +304,7 @@ export const rawMcheyne365 = {
   "08-30": "1sm 23, 1co 4, ezk 2, ps 38",
   "08-31": "1sm 24, 1co 5, ezk 3, ps 39",
 
-  // 9월
+  // 2027년 9월
   "09-01": "1sm 25, 1co 6, ezk 4, ps 40-41",
   "09-02": "1sm 26, 1co 7, ezk 5, ps 42-43",
   "09-03": "1sm 27, 1co 8, ezk 6, ps 44",
@@ -330,7 +336,7 @@ export const rawMcheyne365 = {
   "09-29": "1ki 1, gl 5, ezk 32, ps 80",
   "09-30": "1ki 2, gl 6, ezk 33, ps 81-82",
 
-  // 10월
+  // 2027년 10월
   "10-01": "1ki 3, ep 1, ezk 34, ps 83-84",
   "10-02": "1ki 4-5, ep 2, ezk 35, ps 85",
   "10-03": "1ki 6, ep 3, ezk 36, ps 86",
@@ -363,7 +369,7 @@ export const rawMcheyne365 = {
   "10-30": "2ki 11-12, 2ti 2, hs 3-4, ps 119:121-144",
   "10-31": "2ki 13, 2ti 3, hs 5-6, ps 119:145-176",
 
-  // 11월
+  // 2027년 11월
   "11-01": "2ki 14, 2ti 4, hs 7, ps 120-122",
   "11-02": "2ki 15, tt 1, hs 8, ps 123-125",
   "11-03": "2ki 16, tt 2, hs 9, ps 126-128",
@@ -395,7 +401,7 @@ export const rawMcheyne365 = {
   "11-29": "1ch 26-27, 2pe 1, mi 4, lk 13",
   "11-30": "1ch 28, 2pe 2, mi 5, lk 14",
 
-  // 12월
+  // 2027년 12월
   "12-01": "1ch 29, 2pe 3, mi 6, lk 15",
   "12-02": "2ch 1, 1jo 1, mi 7, lk 16",
   "12-03": "2ch 2, 1jo 2, na 1, lk 17",
@@ -429,44 +435,81 @@ export const rawMcheyne365 = {
   "12-31": "2ch 36, rv 22, ml 4, jh 21"
 };
 
-// 💡 더욱 강력해진 자동 디코딩 엔진 (띄어쓰기 오타가 있어도 고장 나지 않음)
-export const getMcheynePlan = (monthDay) => {
-  const dataString = rawMcheyne365[monthDay];
+function formatPassageTitle(engName, koName, chapInfo, label) {
+  const hasColon = String(chapInfo || '').includes(':');
+  const unit = hasColon ? '' : (engName === 'Psalms' ? '편' : '장');
+  return `${koName} ${chapInfo}${unit} (${label})`;
+}
+
+// 날짜 키("MM-DD" 또는 "YYYY-MM-DD")로 오늘의 맥체인 4개 본문 디코딩
+export const getMcheynePlan = (monthDayOrYmd) => {
+  const rawKey = String(monthDayOrYmd || '').trim();
+  const monthDay = rawKey.length >= 10 ? rawKey.substring(5, 10) : rawKey;
+
+  // 윤년 2월 29일 접속 시 안전한 보충/복습 본문 반환 (null 크래시 방지)
+  const dataString = rawMcheyne365[monthDay] || (monthDay === '02-29' ? 'ps 23, ps 121, rm 8, 1co 13' : null);
   if (!dataString) return null;
 
-  const parts = dataString.split(',').map(s => s.trim());
-  const labels = ["가정1", "가정2", "개인1", "개인2"];
-  
+  const parts = dataString.split(',').map((s) => s.trim());
+  const labels = ['가정1', '가정2', '개인1', '개인2'];
+
   return parts.map((part, index) => {
-    let bookAbbr = "";
-    let chapInfo = "";
-    
-    // 띄어쓰기가 있는지 확인
+    let bookAbbr = '';
+    let chapInfo = '';
     const spaceIdx = part.indexOf(' ');
-    
+
     if (spaceIdx !== -1) {
-      // 띄어쓰기가 정상적으로 있다면, 그 기준으로 분리
       bookAbbr = part.substring(0, spaceIdx).trim();
       chapInfo = part.substring(spaceIdx + 1).trim();
     } else {
-      // 실수로 띄어쓰기를 빼먹었을 경우 (예: "js6") 영문자와 숫자를 강제로 분리하는 방어 로직
-      const match = part.match(/^([a-zA-Z0-9]+?)([0-9\-~]+)$/);
-      if(match) {
+      const match = part.match(/^([a-zA-Z0-9]+?)([0-9:\-~]+)$/);
+      if (match) {
         bookAbbr = match[1];
         chapInfo = match[2];
       } else {
         bookAbbr = part;
-        chapInfo = "1";
+        chapInfo = '1';
       }
     }
-    
+
     const engName = abbrToEng[bookAbbr] || bookAbbr;
     const koName = bookNamesKo[engName] || engName;
+    const shortLabel = `${koName} ${chapInfo}${String(chapInfo).includes(':') ? '' : (engName === 'Psalms' ? '편' : '장')}`;
 
     return {
       book: engName,
+      bookKo: koName,
       chapterString: chapInfo,
-      title: `${koName} ${chapInfo}장 (${labels[index]})`
+      trackLabel: labels[index] || `본문${index + 1}`,
+      shortTitle: shortLabel,
+      title: formatPassageTitle(engName, koName, chapInfo, labels[index] || `본문${index + 1}`)
     };
   });
+};
+
+// 2027년 월별 전체 맥체인 통독표 행 생성 (Mcheyne.js 전체 통독표 모달용)
+export const getMcheyneMonthSchedule = (monthNum, year = MCHEYNE_YEAR) => {
+  const m = Math.max(1, Math.min(12, Number(monthNum) || 1));
+  const y = Number(year) || MCHEYNE_YEAR;
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+  const rows = [];
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const mm = String(m).padStart(2, '0');
+    const dd = String(d).padStart(2, '0');
+    const mdKey = `${mm}-${dd}`;
+    const ymd = `${y}-${mdKey}`;
+    const dowIdx = new Date(y, m - 1, d).getDay();
+    rows.push({
+      day: d,
+      mdKey,
+      ymd,
+      dow: weekdays[dowIdx],
+      isSunday: dowIdx === 0,
+      isSaturday: dowIdx === 6,
+      plans: getMcheynePlan(mdKey) || []
+    });
+  }
+  return rows;
 };

@@ -33,6 +33,7 @@ import {
   Lock,
   Maximize2,
   Menu,
+  Mic,
   Minimize2,
   Monitor,
   Moon,
@@ -108,6 +109,7 @@ import {
 } from '../components/PastorBiblicalTools';
 import PastorSermonAnalytics from '../components/PastorSermonAnalytics';
 import PastorExportModal from '../components/PastorExportModal';
+import { useSermonStt } from '../lib/sermonSttEngine';
 
 const THEME_PREF_KEY = 'haesung_pastor_vault_theme_v1';
 
@@ -373,6 +375,7 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
   const [confirmPassChange, setConfirmPassChange] = useState('');
   const [toast, setToast] = useState('');
   const importBackupRef = useRef(null);
+  const vaultAudioFileRef = useRef(null);
 
   const notify = useCallback((msg) => {
     setToast(msg);
@@ -974,6 +977,30 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
       });
     },
     [activeSermon, focusedBlockId, notify, updateBlock]
+  );
+
+  // ★ TinyASR 36MB 오프라인 AI · 브라우저 하이브리드 음성 집필 훅 (커서 위치 즉시 삽입 + 성경 66권 보정)
+  const handleVaultSttCommit = useCallback(
+    (cleanText) => {
+      if (!cleanText || !activeSermon) return;
+      insertTextAtCursor(cleanText.trim(), 'body', '음성 집필 원고');
+    },
+    [activeSermon, insertTextAtCursor]
+  );
+
+  const vaultStt = useSermonStt({
+    onCommit: handleVaultSttCommit,
+    onNotify: notify
+  });
+
+  const handleInsertDetectedVaultRef = useCallback(
+    (refLabel) => {
+      const p = lookupBiblePassage(refLabel);
+      if (!p) return notify(`[${refLabel}] 본문을 찾지 못했습니다.`);
+      addBlock('scripture', p.refLabel, p.formattedText);
+      notify(`[${p.refLabel}] 본문 블록을 원고에 삽입했습니다.`);
+    },
+    [notify, addBlock]
   );
 
   // 중간 드래그 앤 드롭 처리 (기존 블록 순서 이동 + 우측 성경/관주/예화/은하계 카드 바로 드롭)
@@ -2084,6 +2111,15 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
                 >
                   <Monitor className="w-3 h-3" /> +자막
                 </button>
+                <button
+                  type="button"
+                  onClick={vaultStt.toggleRecording}
+                  className={`h-7 px-2 rounded-lg border text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer ${
+                    vaultStt.isRecording ? 'bg-rose-600 border-rose-500 text-white animate-pulse' : 'bg-emerald-600 border-emerald-500 text-white'
+                  }`}
+                >
+                  <Mic className="w-3 h-3" /> {vaultStt.isRecording ? '음성중지' : '음성집필'}
+                </button>
               </div>
               <div className={`flex items-center gap-1 shrink-0 pl-1 border-l ${ui.border}`}>
                 <button
@@ -2152,6 +2188,47 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
+              <div className={`inline-flex rounded-md border overflow-hidden text-[9.5px] font-bold ${ui.border}`}>
+                <button
+                  type="button"
+                  disabled={vaultStt.isRecording}
+                  onClick={() => vaultStt.setEngineMode('tinyasr')}
+                  className={`h-6.5 px-1.5 cursor-pointer disabled:opacity-50 ${vaultStt.engineMode === 'tinyasr' ? 'bg-emerald-600 text-white' : ui.textMuted}`}
+                  title="TinyASR 36MB 오프라인 AI 음성 집필"
+                >
+                  AI
+                </button>
+                <button
+                  type="button"
+                  disabled={vaultStt.isRecording}
+                  onClick={() => vaultStt.setEngineMode('browser')}
+                  className={`h-6.5 px-1.5 cursor-pointer disabled:opacity-50 ${vaultStt.engineMode === 'browser' ? 'bg-sky-600 text-white' : ui.textMuted}`}
+                  title="브라우저 기본 음성 인식"
+                >
+                  기본
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={vaultStt.toggleRecording}
+                className={`h-6.5 px-2.5 rounded-md border text-[10.5px] font-black inline-flex items-center gap-1 whitespace-nowrap cursor-pointer ${
+                  vaultStt.isRecording ? 'bg-rose-600 border-rose-500 text-white animate-pulse' : 'bg-emerald-600 border-emerald-500 text-white'
+                }`}
+                title="현재 커서 위치에 실시간 음성 집필 (TinyASR 오프라인 AI)"
+              >
+                <Mic className="w-3 h-3" />
+                <span>{vaultStt.isRecording ? '음성 중지' : '음성 집필'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={vaultStt.fileBusy}
+                onClick={() => vaultAudioFileRef.current?.click()}
+                className={`h-6.5 px-2 rounded-md border text-[10.5px] font-bold inline-flex items-center gap-1 whitespace-nowrap cursor-pointer disabled:opacity-50 ${ui.btn}`}
+                title="설교 구상 녹음 파일(MP3/M4A/WAV)을 암호화 원고로 변환"
+              >
+                <Upload className="w-3 h-3 text-[#D4A853]" />
+                <span>{vaultStt.fileBusy ? `${vaultStt.filePct}%` : '녹음→원고'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => { addBlock('broadcast', '송출 전용 자막', ''); notify('현재 포인터 아래에 [송출 전용 자막] 블록을 추가했습니다.'); }}
@@ -2172,6 +2249,70 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
             </div>
           </div>
         </div>
+
+        <input
+          ref={vaultAudioFileRef}
+          type="file"
+          accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) vaultStt.transcribeAudioFile(f);
+          }}
+          className="hidden"
+        />
+
+        {(vaultStt.modelStatus === 'loading' || vaultStt.fileBusy || vaultStt.isRecording || vaultStt.detectedRefs.length > 0) && (
+          <div className={`px-3 py-2 rounded-xl border space-y-1.5 text-[11px] ${ui.panel} ${ui.borderStrong}`}>
+            {(vaultStt.modelStatus === 'loading' || vaultStt.fileBusy) && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between font-bold">
+                  <span className="text-emerald-500">
+                    {vaultStt.fileBusy ? '설교 녹음 파일 오프라인 AI 변환 중...' : (vaultStt.loadStage || 'TinyASR 한국어 모델 로딩 중...')}
+                  </span>
+                  <span className="font-mono">{vaultStt.fileBusy ? vaultStt.filePct : vaultStt.loadPct}%</span>
+                </div>
+                <div className="h-1.5 rounded-full overflow-hidden bg-current/10">
+                  <div className="h-full bg-emerald-500 transition-all" style={{ width: `${vaultStt.fileBusy ? vaultStt.filePct : vaultStt.loadPct}%` }} />
+                </div>
+              </div>
+            )}
+            {vaultStt.isRecording && (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 font-black text-emerald-500 shrink-0">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                  {vaultStt.engineMode === 'tinyasr' && vaultStt.modelStatus === 'ready' ? 'TinyASR AI 음성 집필 중' : '브라우저 STT 음성 집필 중'}
+                </span>
+                <div className="flex-1 h-1.5 rounded-full overflow-hidden bg-current/10">
+                  <div className="h-full bg-[#D4A853] transition-all duration-75" style={{ width: `${Math.max(4, vaultStt.audioLevel)}%` }} />
+                </div>
+                <button type="button" onClick={vaultStt.stopRecording} className="px-2 py-0.5 rounded bg-rose-600 text-white font-bold text-[10px] cursor-pointer shrink-0">중지</button>
+              </div>
+            )}
+            {vaultStt.isRecording && vaultStt.interimText && (
+              <div className="text-[12px] font-medium opacity-90">
+                <span className="text-[#D4A853] font-bold mr-1">인식 중:</span>
+                {vaultStt.interimText}
+              </div>
+            )}
+            {vaultStt.detectedRefs.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                <span className={`text-[10px] font-bold ${ui.textMuted}`}>음성 감지 본문:</span>
+                {vaultStt.detectedRefs.map((rf) => (
+                  <button
+                    key={rf}
+                    type="button"
+                    onClick={() => handleInsertDetectedVaultRef(rf)}
+                    className={`h-5.5 px-2 rounded border text-[10px] font-bold cursor-pointer ${ui.accentBtn}`}
+                  >
+                    + {rf}
+                  </button>
+                ))}
+                <button type="button" onClick={vaultStt.clearDetectedRefs} className={`ml-auto text-[10px] underline cursor-pointer ${ui.textFaint}`}>지우기</button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* 대지 목차 빠른 점프 + 현재 스마트 삽입 포인터 안내 */}
         {!isFocusOverlay && (() => {
@@ -2616,6 +2757,16 @@ export default function PastorSermonVault({ authUser, isDarkMode = true, onBack,
               ))}
             </div>
 
+            <button
+              type="button"
+              onClick={vaultStt.toggleRecording}
+              className={`h-7 px-2.5 rounded-md border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                vaultStt.isRecording ? 'bg-rose-600 border-rose-500 text-white animate-pulse' : 'bg-emerald-600 border-emerald-500 text-white'
+              }`}
+            >
+              <Mic className="w-3 h-3" />
+              <span>{vaultStt.isRecording ? '음성 중지' : '음성 집필'}</span>
+            </button>
             <button type="button" onClick={() => setFocusFont((f) => (f === 'serif' ? 'sans' : 'serif'))} className={`h-7 px-2 rounded-md border text-[10.5px] font-bold cursor-pointer ${ui.btn}`}>
               {focusFont === 'serif' ? '명조체' : '고딕체'}
             </button>

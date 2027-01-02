@@ -122,30 +122,66 @@ class HaesungVjAudioEngine {
     if (!ctx) return { drums: 0, guitar: 0 };
     let dCnt = 0;
     let gCnt = 0;
-    try {
-      const res = await fetch('/samples/haesung/manifest.json');
-      if (!res.ok) return { drums: 0, guitar: 0 };
-      const man = await res.json();
-      for (const [k, url] of Object.entries(man.drums || {})) {
+    const staleV1Keys = new Set(['openhat', 'hho', 'hhp', 'rim', 'clap', 'crash', 'crashL', 'crash_r', 'crashR', 'ride', 'ride_bell', 'rideBell']);
+    const manifests = ['/samples/drums/manifest.json', '/samples/haesung/manifest.json'];
+    for (const mUrl of manifests) {
+      try {
+        const res = await fetch(mUrl);
+        const ct = res.headers?.get('content-type') || '';
+        if (!res.ok || ct.includes('text/html')) continue;
+        const man = await res.json();
+        const isV2Clean = String(man?.version || '').includes('v2');
+        for (const [k, url] of Object.entries(man.drums || {})) {
+          if (this.sampleBuffers.has(k)) continue;
+          if (!isV2Clean && staleV1Keys.has(k) && String(url).endsWith('.wav')) continue;
+          try {
+            const r = await fetch(url);
+            const rct = r.headers?.get('content-type') || '';
+            if (!r.ok || rct.includes('text/html')) continue;
+            const ab = await r.arrayBuffer();
+            if (ab.byteLength < 256) continue;
+            const dec = await ctx.decodeAudioData(ab);
+            this.sampleBuffers.set(k, dec);
+            dCnt++;
+          } catch (_) {}
+        }
+        for (const [k, url] of Object.entries(man.guitar || {})) {
+          if (this.guitarBuffers.has(k)) continue;
+          try {
+            const r = await fetch(url);
+            if (!r.ok) continue;
+            const ab = await r.arrayBuffer();
+            if (ab.byteLength < 256) continue;
+            this.guitarBuffers.set(k, await ctx.decodeAudioData(ab));
+            gCnt++;
+          } catch (_) {}
+        }
+      } catch (_) {}
+    }
+
+    // Tone.js 실사 어쿠스틱 드럼 CDN 자동 폴백 (로컬 파일이 아직 없을 때 즉시 실사 음질 확보!)
+    const cdnFallback = {
+      kick: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/kick.mp3',
+      snare: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/snare.mp3',
+      hihat: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/hihat.mp3',
+      tom_h: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/tom1.mp3',
+      tom_m: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/tom2.mp3',
+      tom_l: 'https://tonejs.github.io/audio/drum-samples/acoustic-kit/tom3.mp3'
+    };
+    await Promise.all(
+      Object.entries(cdnFallback).map(async ([k, url]) => {
+        if (this.sampleBuffers.has(k)) return;
         try {
           const r = await fetch(url);
-          if (!r.ok) continue;
+          if (!r.ok) return;
           const ab = await r.arrayBuffer();
+          if (ab.byteLength < 256) return;
           this.sampleBuffers.set(k, await ctx.decodeAudioData(ab));
           dCnt++;
         } catch (_) {}
-      }
-      for (const [k, url] of Object.entries(man.guitar || {})) {
-        try {
-          const r = await fetch(url);
-          if (!r.ok) continue;
-          const ab = await r.arrayBuffer();
-          this.guitarBuffers.set(k, await ctx.decodeAudioData(ab));
-          gCnt++;
-        } catch (_) {}
-      }
-    } catch (_) {}
-    return { drums: dCnt, guitar: gCnt };
+      })
+    );
+    return { drums: this.sampleBuffers.size, guitar: gCnt };
   }
 
   async loadSampleFiles(fileList) {
@@ -187,36 +223,61 @@ class HaesungVjAudioEngine {
     const vel = Math.max(0.05, Math.min(1.25, velocity));
     const punch = Math.max(0.3, Math.min(1.4, punchPct / 68));
 
-    const sample = this.sampleBuffers.get(padId);
+    const aliasMap = {
+      hhc: 'hihat', hho: 'openhat', hhp: 'hhp', hh_pedal: 'hhp',
+      tomH: 'tom_h', tomM: 'tom_m', tomF: 'tom_l',
+      crashL: 'crash', crashR: 'crash_r', rideBell: 'ride_bell'
+    };
+    const key = aliasMap[padId] || padId;
+
+    // 하이햇 초크: 클로즈햇 또는 하이햇 페달 시 오픈햇 잔향 즉시 컷
+    if ((key === 'hihat' || key === 'hhp') && this._openHatGain) {
+      try {
+        this._openHatGain.gain.cancelScheduledValues(now);
+        this._openHatGain.gain.setValueAtTime(Math.max(0.0001, this._openHatGain.gain.value || 0.2), now);
+        this._openHatGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.025);
+      } catch (_) {}
+      this._openHatGain = null;
+    }
+
+    const sample = this.sampleBuffers.get(key) || this.sampleBuffers.get(padId);
     if (sample) {
       const src = ctx.createBufferSource();
       src.buffer = sample;
+      src.playbackRate.setValueAtTime(1 + (Math.random() - 0.5) * 0.02, now);
       const g = ctx.createGain();
-      g.gain.setValueAtTime(vel * 0.96, now);
+      g.gain.setValueAtTime(vel * 0.98, now);
       src.connect(g);
       g.connect(this.masterGain);
       src.start(now);
+      if (key === 'openhat') this._openHatGain = g;
       return;
     }
 
-    // 스튜디오급 물리 합성 폴백
-    if (padId === 'kick') {
+    // 스튜디오급 다층 물리 어쿠스틱 DSP (14피스 완비)
+    if (key === 'kick') {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(152 * punch, now);
-      osc.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-      g.gain.setValueAtTime(1.15 * vel, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.40);
+      osc.frequency.setValueAtTime(158 * punch, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+      g.gain.setValueAtTime(1.12 * vel, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
       osc.connect(g); g.connect(this.masterGain);
-      osc.start(now); osc.stop(now + 0.42);
-    } else if (padId === 'snare') {
+      osc.start(now); osc.stop(now + 0.44);
+
+      const clk = ctx.createBufferSource();
+      clk.buffer = this._noiseBuffer(0.03);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800;
+      const cg = ctx.createGain(); cg.gain.setValueAtTime(0.32 * vel * punch, now); cg.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+      clk.connect(bp); bp.connect(cg); cg.connect(this.masterGain);
+      clk.start(now); clk.stop(now + 0.03);
+    } else if (key === 'snare') {
       const noise = ctx.createBufferSource();
       noise.buffer = this._noiseBuffer(0.28);
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = 1050;
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1150;
       const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.78 * vel * punch, now);
+      ng.gain.setValueAtTime(0.76 * vel * punch, now);
       ng.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
       noise.connect(hp); hp.connect(ng); ng.connect(this.masterGain);
       noise.start(now); noise.stop(now + 0.27);
@@ -224,55 +285,79 @@ class HaesungVjAudioEngine {
       const body = ctx.createOscillator();
       const bg = ctx.createGain();
       body.type = 'triangle';
-      body.frequency.setValueAtTime(200, now);
-      body.frequency.exponentialRampToValueAtTime(95, now + 0.09);
+      body.frequency.setValueAtTime(210, now);
+      body.frequency.exponentialRampToValueAtTime(115, now + 0.085);
       bg.gain.setValueAtTime(0.62 * vel, now);
-      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
       body.connect(bg); bg.connect(this.masterGain);
-      body.start(now); body.stop(now + 0.13);
-    } else if (padId === 'rim' || padId === 'clap') {
+      body.start(now); body.stop(now + 0.15);
+    } else if (key === 'rim' || key === 'clap') {
       const noise = ctx.createBufferSource();
-      noise.buffer = this._noiseBuffer(0.11);
+      noise.buffer = this._noiseBuffer(0.14);
       const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.frequency.value = padId === 'rim' ? 2350 : 1620;
+      bp.type = 'bandpass'; bp.frequency.value = key === 'rim' ? 2550 : 1580;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.72 * vel, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, now + (key === 'rim' ? 0.065 : 0.13));
       noise.connect(bp); bp.connect(g); g.connect(this.masterGain);
-      noise.start(now); noise.stop(now + 0.10);
-    } else if (padId === 'hihat' || padId === 'openhat') {
-      const dur = padId === 'openhat' ? 0.58 : 0.09;
+      noise.start(now); noise.stop(now + 0.14);
+    } else if (key === 'hihat' || key === 'openhat' || key === 'hhp') {
+      const dur = key === 'openhat' ? 0.62 : 0.085;
       const noise = ctx.createBufferSource();
       noise.buffer = this._noiseBuffer(dur);
       const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = padId === 'openhat' ? 5200 : 7000;
+      hp.type = 'highpass'; hp.frequency.value = key === 'openhat' ? 5400 : key === 'hhp' ? 4600 : 7200;
       const g = ctx.createGain();
-      g.gain.setValueAtTime((padId === 'openhat' ? 0.42 : 0.34) * vel, now);
+      g.gain.setValueAtTime((key === 'openhat' ? 0.44 : 0.34) * vel, now);
       g.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.94);
       noise.connect(hp); hp.connect(g); g.connect(this.masterGain);
       noise.start(now); noise.stop(now + dur);
-    } else if (padId === 'crash' || padId === 'ride') {
-      const dur = padId === 'crash' ? 1.55 : 0.95;
-      const noise = ctx.createBufferSource();
-      noise.buffer = this._noiseBuffer(dur);
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass'; hp.frequency.value = padId === 'crash' ? 3000 : 4200;
-      const g = ctx.createGain();
-      g.gain.setValueAtTime((padId === 'crash' ? 0.56 : 0.38) * vel, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.95);
-      noise.connect(hp); hp.connect(g); g.connect(this.masterGain);
-      noise.start(now); noise.stop(now + dur);
+      if (key === 'openhat') this._openHatGain = g;
+    } else if (key === 'crash' || key === 'crash_r' || key === 'ride' || key === 'ride_bell') {
+      const isCrash = key === 'crash' || key === 'crash_r';
+      const dur = isCrash ? 1.55 : 0.95;
+      // 2밴드 청정 심벌 워시 (징/저중역 울림 제거!)
+      const n1 = ctx.createBufferSource();
+      n1.buffer = this._noiseBuffer(dur);
+      const bp1 = ctx.createBiquadFilter();
+      bp1.type = 'bandpass'; bp1.frequency.value = key === 'crash' ? 4800 : key === 'crash_r' ? 5600 : 6200; bp1.Q.value = 1.0;
+      const g1 = ctx.createGain();
+      g1.gain.setValueAtTime((isCrash ? 0.42 : 0.28) * vel, now);
+      g1.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.95);
+      n1.connect(bp1); bp1.connect(g1); g1.connect(this.masterGain);
+      n1.start(now); n1.stop(now + dur);
+
+      const n2 = ctx.createBufferSource();
+      n2.buffer = this._noiseBuffer(dur * 0.65);
+      const hp2 = ctx.createBiquadFilter();
+      hp2.type = 'highpass'; hp2.frequency.value = 8400;
+      const g2 = ctx.createGain();
+      g2.gain.setValueAtTime((isCrash ? 0.30 : 0.22) * vel, now);
+      g2.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.62);
+      n2.connect(hp2); hp2.connect(g2); g2.connect(this.masterGain);
+      n2.start(now); n2.stop(now + dur * 0.65);
+
+      if (key === 'ride_bell') {
+        const bell = ctx.createOscillator();
+        const bg = ctx.createGain();
+        bell.type = 'sine';
+        bell.frequency.setValueAtTime(2820, now);
+        bg.gain.setValueAtTime(vel * 0.16, now);
+        bg.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+        bell.connect(bg); bg.connect(this.masterGain);
+        bell.start(now); bell.stop(now + 0.38);
+      }
     } else {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
-      const startF = padId === 'tom_h' ? 220 : padId === 'tom_m' ? 175 : 132;
-      osc.frequency.setValueAtTime(startF, now);
-      osc.frequency.exponentialRampToValueAtTime(startF * 0.48, now + 0.30);
-      g.gain.setValueAtTime(0.8 * vel, now);
-      g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+      const startF = key === 'tom_h' ? 222 : key === 'tom_m' ? 156 : 98;
+      osc.frequency.setValueAtTime(startF * 1.45, now);
+      osc.frequency.exponentialRampToValueAtTime(startF * 0.78, now + 0.28);
+      g.gain.setValueAtTime(0.82 * vel, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       osc.connect(g); g.connect(this.masterGain);
-      osc.start(now); osc.stop(now + 0.36);
+      osc.start(now); osc.stop(now + 0.40);
     }
   }
 

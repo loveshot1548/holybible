@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { BIBLE_66_BOOKS, cleanTypography } from './Interlinear';
 import { resolveBiblicalMeaning, getInflectedPronunciation } from '../lib/academicMorphologyEngine';
+import { lookupStrongsInMaster, normalizeOriginalScript } from '../lib/biblicalExegesisEngine';
 import { CuteIcon, drawVectorStampOnCanvas } from '../components/KidsCuteIcons';
 import { supabase } from '../lib/supabase';
 
@@ -423,11 +424,19 @@ export default function InterlinearKids({ isDarkMode, setActiveScreen }) {
   }, [currentBookMeta.ko, chapter, verse, easyBibleDb]);
 
   const enrichedKidsWords = useMemo(() => {
-    return (words || []).map((w, idx) => {
+    const dedupMap = new Map();
+    (words || []).forEach((w, i) => {
+      const ord = Number(w.word_order) || (i + 1);
+      if (!dedupMap.has(ord)) dedupMap.set(ord, w);
+    });
+    const uniqueWords = Array.from(dedupMap.values()).sort((a, b) => (Number(a.word_order) || 0) - (Number(b.word_order) || 0));
+
+    return uniqueWords.map((w, idx) => {
       const sId = (w.strongs_id || '').trim().toUpperCase();
-      const origClean = w.original_word?.replace(/[\u0591-\u05C7]/g, '') || '';
+      const normalizedOrig = normalizeOriginalScript(w.original_word || '', isOT, 'vowels');
+      const origClean = normalizedOrig.replace(/[\u0591-\u05C7]/g, '');
       const gOverride = GRAMMAR_OVERRIDES[sId] || GRAMMAR_OVERRIDES[origClean];
-      const mEntry = masterDict[sId] || {};
+      const mEntry = lookupStrongsInMaster(masterDict, sId);
       const resolved = resolveBiblicalMeaning({ strongsId: sId, masterEntry: mEntry, dbRow: w });
 
       let displayKor = gOverride?.kor || resolved.korean;

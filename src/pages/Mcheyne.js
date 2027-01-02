@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
   ArrowLeft,
   BookOpen,
+  Calendar,
   Check,
   ChevronDown,
   Compass,
@@ -26,9 +27,20 @@ import {
 import { supabase } from '../lib/supabase';
 import { getCrossReferences } from '../lib/tskHelper';
 import { analyzeHebrewSyntaxFromWords } from '../lib/hebrewSyntaxEngine';
+import {
+  SCHOLARLY_SOURCE_REGISTRY,
+  resolveCommentaryProvenance,
+  extractManuscriptSigla,
+  formatScholarlyCitation,
+  normalizeOriginalScript,
+  getOriginalTextStyle,
+  fetchUnifiedInterlinearVerse,
+  loadVerseScholarlyBundle
+} from '../lib/biblicalExegesisEngine';
 import CryptoJS from 'crypto-js';
 import { BibleGalaxyArcModal, extractAllBibleRefsFromText } from '../pages/BibleKnowledgeGalaxy';
 import { ensureKrv4TxtLoaded, splitPericopeAndVerse } from '../pages/Bible';
+import { getMcheyneMonthSchedule, MCHEYNE_YEAR } from '../mcheyneData';
 
 // =====================================================================
 // 암호화 유틸리티
@@ -692,6 +704,7 @@ export default function Mcheyne({
   setIsSidebarOpen,
   isSidebarOpen,
   date,
+  setDate,
   currDay = {},
   ymdStr,
   bibles = [],
@@ -724,6 +737,11 @@ export default function Mcheyne({
   const [actionToast, setActionToast] = useState('');
 
   const [showDevotionGuide, setShowDevotionGuide] = useState(false);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [scheduleMonth, setScheduleMonth] = useState(() => {
+    const parsedM = parseInt(String(date || '').slice(5, 7), 10);
+    return parsedM >= 1 && parsedM <= 12 ? parsedM : (new Date().getMonth() + 1);
+  });
   const [mcheyneDevotionsDb, setMcheyneDevotionsDb] = useState({});
 
   const [partnerActivity, setPartnerActivity] = useState(false);
@@ -763,6 +781,9 @@ export default function Mcheyne({
   // 원어 강해 인스펙터 상태
   const [inspectorTarget, setInspectorTarget] = useState(null);
   const [inspectorWords, setInspectorWords] = useState([]);
+  const [inspectorPhrases, setInspectorPhrases] = useState([]);
+  const [inspectorSyntax, setInspectorSyntax] = useState(null);
+  const [inspectorBundle, setInspectorBundle] = useState(null);
   const [isInspectorLoading, setIsInspectorLoading] = useState(false);
   const [selectedWordDetail, setSelectedWordDetail] = useState(null);
   const [modalTab, setModalTab] = useState('scholarly');
@@ -921,6 +942,26 @@ export default function Mcheyne({
     if (!mp) return { chapters: [1], verseRange: null };
     const rawStr = String(mp.chapterString || '1').trim();
 
+    // 1) 다장 걸쳐 절 분할 (예: "5:1-6:11", "12:1-13:1") 완벽 지원
+    const crossChapMatch = rawStr.match(/^(\d+):(\d+)\s*[-~]\s*(\d+):(\d+)$/);
+    if (crossChapMatch) {
+      const c1 = parseInt(crossChapMatch[1], 10) || 1;
+      const v1 = parseInt(crossChapMatch[2], 10) || 1;
+      const c2 = parseInt(crossChapMatch[3], 10) || c1;
+      const v2 = parseInt(crossChapMatch[4], 10) || 999;
+      const chaps = [];
+      const verseRange = {};
+      for (let c = c1; c <= c2; c++) {
+        chaps.push(c);
+        verseRange[c] = {
+          start: c === c1 ? v1 : 1,
+          end: c === c2 ? v2 : 999
+        };
+      }
+      return { chapters: chaps, verseRange };
+    }
+
+    // 2) 단일 장 내 절 분할 (예: "1:1-38", "78:1-37", "119:1-24")
     if (rawStr.includes(':')) {
       const [chapPart, versePart] = rawStr.split(':');
       const chap = parseInt(chapPart, 10) || 1;
@@ -937,6 +978,7 @@ export default function Mcheyne({
       return { chapters: [chap], verseRange: { [chap]: { start: startV, end: endV } } };
     }
 
+    // 3) 복수 장 범위 (예: "9-10", "148-150")
     if (rawStr.includes('-') || rawStr.includes('~')) {
       const [sc, ec] = rawStr.split(/[-~]/);
       const startC = parseInt(sc, 10) || 1;
@@ -1259,6 +1301,9 @@ export default function Mcheyne({
         isOT
       });
       setInspectorWords([]);
+      setInspectorPhrases([]);
+      setInspectorSyntax(null);
+      setInspectorBundle(null);
       setSelectedWordDetail(null);
       setConcordanceList([]);
       setConcordanceTotalCount(0);
@@ -1268,72 +1313,16 @@ export default function Mcheyne({
         .then((refs) => setCrossRefs(refs || []))
         .catch(() => setCrossRefs([]));
 
+      loadVerseScholarlyBundle(koBook, parseInt(chNum, 10), parseInt(vNum, 10))
+        .then((bundle) => setInspectorBundle(bundle))
+        .catch(() => {});
+
       try {
-        const masterDict = await ensureMasterStrongs();
-        if (!supabase) return;
-        const { data: wordsData } = await supabase
-          .from('interlinear_bible')
-          .select('*')
-          .eq('book', koBook)
-          .eq('chapter', parseInt(chNum, 10))
-          .eq('verse', parseInt(vNum, 10))
-          .order('word_order', { ascending: true });
-
-        if (wordsData && wordsData.length > 0) {
-          const strongIds = Array.from(new Set(wordsData.map((w) => (w.strongs_id || '').trim()).filter(Boolean)));
-          const dictMap = new Map();
-
-          if (strongIds.length > 0) {
-            const { data: dictRows } = await supabase.from('strongs_dictionary').select('*').in('strongs_id', strongIds);
-            if (dictRows && dictRows.length > 0) {
-              dictRows.forEach((row) => dictMap.set(row.strongs_id, row));
-            }
-          }
-
-          const enriched = wordsData.map((w) => {
-            const sId = (w.strongs_id || '').trim();
-            const master = lookupStrongsEntry(masterDict, sId);
-            const dbDict = dictMap.get(sId) || {};
-            const morph = decodeExhaustiveMorphology(w.grammar);
-
-            const inflectedWord = (w.original_word || '').trim();
-            const lemmaWord = (master.original || dbDict.original_word || inflectedWord).trim();
-            const isInflectedDifferent = lemmaWord && inflectedWord && lemmaWord !== inflectedWord;
-
-            let lemmaMeaning = master.korean || dbDict.meaning || '';
-            if (!lemmaMeaning || !/[가-힣]/.test(lemmaMeaning)) {
-              if (w.korean_trans && /[가-힣]/.test(w.korean_trans)) lemmaMeaning = w.korean_trans;
-              else if (master.usage && /[가-힣]/.test(master.usage)) lemmaMeaning = master.usage.split(',')[0].trim();
-              else lemmaMeaning = '원어 어휘';
-            }
-
-            const contextualKorean = applyContextualCaseEnding(lemmaMeaning, morph.caseType, isOT);
-            const finalPron = master.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : '');
-            const cleanEng = (master.eng || w.gloss || w.korean_trans || 'n/a').replace(/[[\]]/g, '').toLowerCase();
-            const userCustom = customNotesMap[sId] || null;
-
-            return {
-              id: w.id || w.word_order,
-              order: w.word_order,
-              inflected: inflectedWord,
-              lemma: lemmaWord,
-              isInflectedDifferent,
-              pron: finalPron,
-              korContextual: decodeHtmlEntities(userCustom?.translation || contextualKorean),
-              korLemma: decodeHtmlEntities(lemmaMeaning),
-              eng: decodeHtmlEntities(cleanEng),
-              grammarDecoded: morph.label,
-              caseType: morph.caseType,
-              isOT,
-              strongs: sId || (isOT ? 'H0000' : 'G0000'),
-              note: decodeHtmlEntities(master.note || ''),
-              userCustomNote: userCustom
-            };
-          });
-
-          setInspectorWords(enriched);
-          if (enriched.length > 0) handleSelectInspectorWord(enriched[0]);
-        }
+        const result = await fetchUnifiedInterlinearVerse(koBook, parseInt(chNum, 10), parseInt(vNum, 10), { customNotesMap });
+        setInspectorWords(result.words || []);
+        setInspectorPhrases(result.phrases || []);
+        setInspectorSyntax(result.syntax || null);
+        if (result.words && result.words.length > 0) handleSelectInspectorWord(result.words[0]);
       } catch (err) {
         console.error('원어 인스펙터 로드 실패:', err);
       } finally {
@@ -1362,7 +1351,8 @@ export default function Mcheyne({
   const handleInsertWordToMcheyneNote = (word) => {
     const lemmaNotice = word.isInflectedDifferent ? ` (원형: ${word.lemma})` : '';
     const customMemoNotice = word.userCustomNote?.memo ? `\n   메모: ${word.userCustomNote.memo}` : '';
-    const insightLine = `\n[원어묵상] ${word.inflected}${lemmaNotice} (${word.strongs}): ${word.korContextual} (${word.eng}) — ${word.grammarDecoded}${customMemoNotice}\n`;
+    const srcTag = word.sourceCitation || `${inspectorTarget?.isOT ? 'BHS' : 'NA28'} · Strong's ${word.strongs}`;
+    const insightLine = `\n[원어묵상 · ${inspectorTarget?.book || ''} ${inspectorTarget?.chapter || ''}:${inspectorTarget?.verse || ''} · 출처: ${srcTag}] ${word.inflected}${lemmaNotice} [${word.pron || ''}]: ${word.korContextual} (${word.eng}) — ${word.grammarDecoded}${customMemoNotice}\n`;
 
     const updatedNote = (noteContent || '') + insightLine;
     setNoteContent(updatedNote);
@@ -1459,22 +1449,20 @@ export default function Mcheyne({
       ? 'text-[17px] leading-[1.85]'
       : 'text-[15px] leading-[1.75]';
 
-  const originalFontStyle = (isOT) =>
-    isOT
-      ? { fontFamily: "'SBL Hebrew', 'Taamey Frank CLM', 'Ezra SIL', serif", direction: 'rtl' }
-      : { fontFamily: "'SBL Greek', 'Cardo', 'Times New Roman', serif", direction: 'ltr' };
+  const originalFontStyle = (isOT) => getOriginalTextStyle(isOT);
 
   const currentKey = inspectorTarget ? `${inspectorTarget.book}-${inspectorTarget.chapter}-${inspectorTarget.verse}` : '';
-  const currentCommentary = commentaryDb[currentKey] || null;
-  const currentMatthewHenry = matthewHenryDb[currentKey] || null;
-  const currentNetNote = netNotesDb[currentKey] || null;
+  const currentCommentary = inspectorBundle?.commentary || commentaryDb[currentKey] || null;
+  const currentMatthewHenry = inspectorBundle?.matthewHenry || matthewHenryDb[currentKey] || null;
+  const currentNetNote = inspectorBundle?.netNote || netNotesDb[currentKey] || null;
 
   const currentHebrewSyntax = useMemo(() => {
+    if (inspectorSyntax) return inspectorSyntax;
     if (inspectorTarget?.isOT && inspectorWords && inspectorWords.length > 0) {
       return analyzeHebrewSyntaxFromWords(inspectorWords);
     }
     return null;
-  }, [inspectorTarget, inspectorWords]);
+  }, [inspectorSyntax, inspectorTarget, inspectorWords]);
 
   return (
     <div className={`flex-1 flex flex-col h-full relative overflow-hidden font-sans select-none ${pageBg}`}>
@@ -1508,6 +1496,19 @@ export default function Mcheyne({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              const parsedM = parseInt(String(date || '').slice(5, 7), 10);
+              if (parsedM >= 1 && parsedM <= 12) setScheduleMonth(parsedM);
+              setShowScheduleModal(true);
+            }}
+            className={`h-8 px-2.5 rounded-lg text-[12px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap ${amberPillClass}`}
+            title="2027년 365일 맥체인 전체 통독표 열기"
+          >
+            <Calendar className="w-3.5 h-3.5" />
+            <span>{MCHEYNE_YEAR} 통독표</span>
+          </button>
           <div className={`flex items-center p-0.5 rounded-lg text-[12px] font-bold ${subSurfaceBg}`}>
             <button type="button" onClick={() => setFontSizeLevel((l) => Math.max(0, l - 1))} className={`px-2 py-1 rounded-md cursor-pointer ${textSub}`}>가-</button>
             <button type="button" onClick={() => setFontSizeLevel((l) => Math.min(2, l + 1))} className={`px-2 py-1 rounded-md cursor-pointer ${textSub}`}>가+</button>
@@ -1818,9 +1819,44 @@ export default function Mcheyne({
 
               {modalTab === 'scholarly' && (
                 <div className="space-y-3">
+                  {inspectorPhrases.length > 0 && (
+                    <div className={`p-3.5 rounded-xl border ${borderClass} space-y-2`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[12px] text-[#2563EB]">
+                          문구별 원어 파싱 ({inspectorTarget.isOT ? 'BHS 히브리어' : 'NA28 헬라어'} · {inspectorPhrases.length}문구)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const txt = inspectorPhrases.map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`).join('\n');
+                            navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: inspectorTarget.isOT ? 'primary_ot' : 'primary_nt', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: txt }));
+                            showToast('문구별 원어 파싱 출처 인용문이 복사되었습니다.');
+                          }}
+                          className="text-[11px] font-bold text-[#0D9488] cursor-pointer hover:underline"
+                        >
+                          출처 복사
+                        </button>
+                      </div>
+                      <div className="space-y-1.5">
+                        {inspectorPhrases.map((ph) => (
+                          <div key={ph.id} className={`p-2.5 rounded-lg ${subSurfaceBg} space-y-1`}>
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
+                              {ph.pronPhrase && <span className={`font-mono ${textSub}`}>[{ph.pronPhrase}]</span>}
+                            </div>
+                            <div style={originalFontStyle(inspectorTarget.isOT)} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'} className={`text-[17px] font-bold ${inspectorTarget.isOT ? 'text-right' : 'text-left'}`}>
+                              {normalizeOriginalScript(ph.originalPhrase, inspectorTarget.isOT, 'vowels')}
+                            </div>
+                            <div className={`text-[12.5px] font-medium ${textMain}`}>{ph.korLiteral}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {crossRefs.length > 0 && (
                     <div className={`p-3.5 rounded-xl border ${borderClass}`}>
-                      <span className="font-bold text-[12px] text-[#D97706] block mb-2">교차참조 ({crossRefs.length}구절)</span>
+                      <span className="font-bold text-[12px] text-[#D97706] block mb-2">상호교차참조 ({SCHOLARLY_SOURCE_REGISTRY.tsk.code} · {crossRefs.length}구절)</span>
                       <div className="flex flex-wrap gap-1.5">
                         {crossRefs.map((ref, idx) => (
                           <button key={idx} type="button" onClick={() => { setInspectorTarget(null); openGalaxyPopup('arc', ref.label); }} className={`px-2 py-1 rounded-md text-[12px] font-medium ${subSurfaceBg} ${textMain} cursor-pointer`}>{ref.label}</button>
@@ -1829,48 +1865,77 @@ export default function Mcheyne({
                     </div>
                   )}
 
-                  {currentHebrewSyntax && (
+                  {currentHebrewSyntax?.clauseHierarchy?.length > 0 && (
                     <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                      <span className="font-bold text-[12px] text-[#0D9488] block">히브리어 구문 구조</span>
+                      <span className="font-bold text-[12px] text-[#0D9488] block">
+                        {inspectorTarget.isOT ? 'BHS 히브리어 구문 구조' : 'NA28 헬라어 구문 구조'}
+                      </span>
                       {currentHebrewSyntax.clauseHierarchy.map((c, idx) => (
-                        <div key={idx} className={`p-2 rounded-lg flex justify-between text-[12px] ${subSurfaceBg}`}>
-                          <span style={originalFontStyle(true)} className="font-bold">{c.unit}</span>
+                        <div key={idx} className={`p-2 rounded-lg flex justify-between gap-2 text-[12px] ${subSurfaceBg}`}>
+                          <span style={originalFontStyle(inspectorTarget.isOT)} className="font-bold">{c.unit}</span>
                           <span className={textSub}>{c.role}</span>
                         </div>
                       ))}
                     </div>
                   )}
 
-                  {currentCommentary && (
-                    <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[12px] text-[#2563EB]">학술 주석 ({currentCommentary.commentator})</span>
-                        <button type="button" onClick={() => handleTranslateScholarlyBlock(`comm_${currentKey}`, currentCommentary.exegesis)} className={`px-2.5 py-1 rounded-md text-[12px] font-bold cursor-pointer ${bluePillClass}`}>
-                          {translatingKey === `comm_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`comm_${currentKey}`] ? '원문 보기' : '한국어 번역'}
-                        </button>
+                  {currentCommentary && (() => {
+                    const prov = resolveCommentaryProvenance(currentCommentary.commentator, inspectorTarget.isOT);
+                    return (
+                      <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-bold text-[12px] text-[#2563EB] block truncate">학술 주석 · {prov.authorKo}</span>
+                            <span className={`text-[10.5px] ${textSub} block truncate`}>{prov.workTitle} ({prov.era})</span>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'commentary', commentatorRaw: currentCommentary.commentator, refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis })); showToast('출처 포함 주석이 복사되었습니다.'); }} className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
+                            <button type="button" onClick={() => handleTranslateScholarlyBlock(`comm_${currentKey}`, currentCommentary.exegesis)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer ${bluePillClass}`}>
+                              {translatingKey === `comm_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`comm_${currentKey}`] ? '원문' : '번역'}
+                            </button>
+                          </div>
+                        </div>
+                        <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis)}</p>
                       </div>
-                      <p className={`text-[15px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis)}</p>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {currentMatthewHenry && (
                     <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-[12px] text-[#0D9488]">매튜 헨리 묵상 강해</span>
-                        <button type="button" onClick={() => handleTranslateScholarlyBlock(`mh_${currentKey}`, currentMatthewHenry.devotionalExegesis)} className={`px-2.5 py-1 rounded-md text-[12px] font-bold cursor-pointer ${sagePillClass}`}>
-                          {translatingKey === `mh_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`mh_${currentKey}`] ? '원문 보기' : '한국어 번역'}
-                        </button>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-bold text-[12px] text-[#0D9488] block truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo}</span>
+                          <span className={`text-[10.5px] ${textSub} block truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era})</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'matthewHenry', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis })); showToast('출처 포함 매튜헨리 강해가 복사되었습니다.'); }} className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
+                          <button type="button" onClick={() => handleTranslateScholarlyBlock(`mh_${currentKey}`, currentMatthewHenry.devotionalExegesis)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer ${sagePillClass}`}>
+                            {translatingKey === `mh_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`mh_${currentKey}`] ? '원문' : '번역'}
+                          </button>
+                        </div>
                       </div>
-                      <p className={`text-[15px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis)}</p>
+                      <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis)}</p>
                     </div>
                   )}
 
-                  {currentNetNote && (
-                    <div className={`p-4 rounded-xl border ${borderClass} space-y-1`}>
-                      <span className="font-bold text-[12px] text-[#D97706] block">비평 각주: {decodeHtmlEntities(currentNetNote.title)}</span>
-                      <p className={`text-[15px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
-                    </div>
-                  )}
+                  {currentNetNote && (() => {
+                    const siglaList = extractManuscriptSigla(`${currentNetNote.title || ''} ${currentNetNote.note || ''}`);
+                    return (
+                      <div className={`p-4 rounded-xl border ${borderClass} space-y-1.5`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[12px] text-[#D97706]">NET 사본 비평 각주 ({SCHOLARLY_SOURCE_REGISTRY.netNotes.era})</span>
+                          <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'netNotes', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: currentNetNote.note })); showToast('NET 사본비평 출처 인용문이 복사되었습니다.'); }} className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
+                        </div>
+                        {siglaList.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {siglaList.map((sg) => <span key={sg.key} className={`px-2 py-0.5 rounded text-[10px] font-bold ${amberPillClass}`}>{sg.label}</span>)}
+                          </div>
+                        )}
+                        <span className="font-bold text-[13px] block">{decodeHtmlEntities(currentNetNote.title)}</span>
+                        <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1930,6 +1995,146 @@ export default function Mcheyne({
           </div>
         </div>
       )}
+
+      {/* 5. 2027년 맥체인 365일 월별 전체 통독표 모달 */}
+      {showScheduleModal && (() => {
+        const monthRows = getMcheyneMonthSchedule(scheduleMonth, MCHEYNE_YEAR);
+        const activeMd = String(date || '').slice(5, 10);
+        return (
+          <div
+            className="fixed inset-0 z-[999999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none"
+            onClick={() => setShowScheduleModal(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full sm:max-w-3xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-4 sm:p-5 flex flex-col max-h-[88dvh] overflow-hidden`}
+            >
+              <div className={`flex items-center justify-between gap-2 border-b ${borderClass} pb-3 shrink-0`}>
+                <div>
+                  <span className="text-[11.5px] font-bold text-[#0D9488] block">
+                    구약 1독 · 신약 2독 · 시편 2독 (365일 표준표)
+                  </span>
+                  <h2 className="text-[17px] font-bold tracking-tight">
+                    {MCHEYNE_YEAR}년 맥체인 성경읽기 통독표
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowScheduleModal(false)}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center ${subSurfaceBg} ${textMain} cursor-pointer`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* 1월 ~ 12월 선택 탭 */}
+              <div className="grid grid-cols-6 sm:grid-cols-12 gap-1 my-3 shrink-0">
+                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((mNum) => (
+                  <button
+                    key={mNum}
+                    type="button"
+                    onClick={() => setScheduleMonth(mNum)}
+                    className={`py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${
+                      scheduleMonth === mNum ? 'bg-[#2563EB] text-white' : `${subSurfaceBg} ${textSub}`
+                    }`}
+                  >
+                    {mNum}월
+                  </button>
+                ))}
+              </div>
+
+              {/* 월별 일자 · 4개 본문 테이블 */}
+              <div className={`flex-1 overflow-y-auto hide-scrollbar border ${borderClass} rounded-xl`}>
+                <table className="w-full text-left border-collapse text-[12px] sm:text-[13px]">
+                  <thead className={`sticky top-0 z-10 ${subSurfaceBg} border-b ${borderClass}`}>
+                    <tr>
+                      <th className="py-2 px-2.5 font-bold whitespace-nowrap w-[72px]">날짜</th>
+                      <th className="py-2 px-2 font-bold">가정 1 (구약)</th>
+                      <th className="py-2 px-2 font-bold">가정 2 (신약·시)</th>
+                      <th className="py-2 px-2 font-bold">개인 1 (구약)</th>
+                      <th className="py-2 px-2 font-bold">개인 2 (신약·시)</th>
+                    </tr>
+                  </thead>
+                  <tbody className={`divide-y ${dividerClass}`}>
+                    {monthRows.map((row) => {
+                      const isCurrDay = row.mdKey === activeMd;
+                      return (
+                        <tr
+                          key={row.ymd}
+                          className={
+                            isCurrDay
+                              ? isDark
+                                ? 'bg-[#0D9488]/20'
+                                : 'bg-[#0D9488]/10'
+                              : isDark
+                              ? 'hover:bg-white/[0.03]'
+                              : 'hover:bg-black/[0.02]'
+                          }
+                        >
+                          <td className="py-2 px-2.5 font-bold whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (typeof setDate === 'function') setDate(row.ymd);
+                                if (typeof setMcheynePlanIdx === 'function') setMcheynePlanIdx(0);
+                                setShowScheduleModal(false);
+                                showToast(`${MCHEYNE_YEAR}년 ${scheduleMonth}월 ${row.day}일(${row.dow}) 맥체인 본문으로 이동했습니다.`);
+                              }}
+                              className={`cursor-pointer hover:underline ${
+                                row.isSunday ? 'text-rose-500' : row.isSaturday ? 'text-[#2563EB]' : textMain
+                              }`}
+                            >
+                              {scheduleMonth}/{row.day}({row.dow})
+                            </button>
+                          </td>
+                          {row.plans.map((pItem, pIdx) => {
+                            const firstChap = parseInt(String(pItem.chapterString || '1').split(/[:\-~]/)[0], 10) || 1;
+                            const isDone = Boolean((readVerses || {})[`${pItem.book}-${firstChap}-0`]);
+                            return (
+                              <td key={pIdx} className="py-1.5 px-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (typeof setDate === 'function') setDate(row.ymd);
+                                    if (typeof setMcheynePlanIdx === 'function') setMcheynePlanIdx(pIdx);
+                                    setShowScheduleModal(false);
+                                    showToast(`${row.ymd} · ${pItem.shortTitle} 열림`);
+                                  }}
+                                  className={`w-full text-left px-2 py-1 rounded-md text-[11.5px] sm:text-[12px] font-medium truncate cursor-pointer transition-colors ${
+                                    isDone
+                                      ? isDark
+                                        ? 'bg-[#0D9488]/20 text-[#5EEAD4]'
+                                        : 'bg-[#0D9488]/10 text-[#0F766E]'
+                                      : `${textMain} hover:bg-[#2563EB]/10`
+                                  }`}
+                                  title={`${row.ymd} ${pItem.title}`}
+                                >
+                                  {isDone ? '✓ ' : ''}{pItem.shortTitle}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className={`pt-3 flex items-center justify-between gap-2 text-[11.5px] ${textSub} shrink-0`}>
+                <span>원하는 날짜나 본문을 클릭하면 해당 일자의 맥체인 읽기로 바로 이동합니다.</span>
+                <button
+                  type="button"
+                  onClick={() => setShowScheduleModal(false)}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#2563EB] text-white font-bold cursor-pointer shrink-0"
+                >
+                  닫기
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

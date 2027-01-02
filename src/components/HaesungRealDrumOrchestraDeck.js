@@ -13,8 +13,18 @@ import {
   ListMusic,
   ChevronLeft,
   ChevronRight,
-  Mic
+  Mic,
+  Upload,
+  Sliders
 } from 'lucide-react';
+import {
+  ACOUSTIC_DRUM_PIECES,
+  SEQUENCER_DRUM_LANES,
+  WORSHIP_DRUM_GROOVES_32,
+  createEmptyAcousticGrid,
+  haesungRealDrums,
+  InteractiveDrumNotationStaff
+} from './HaesungRealAcousticDrumEngine';
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const midiToFreq = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -373,16 +383,18 @@ const INITIAL_ORCHESTRA = [
   { id: 'harp', name: '콘서트 하프 (Harp)', family: '발현', color: '#A855F7', octOffset: 12, vol: 0.70, mute: false, solo: false }
 ];
 
-// 탑다운 실사 드럼 킷 SVG 좌표 및 규격
+// ★ v2 겹침 0% 실사 탑다운 12피스 어쿠스틱 드럼 킷 SVG 좌표 (920×455 · 킥/페달/크래쉬R/라이드벨 완비!)
 const REAL_DRUM_PIECES = [
-  { id: 'crashL', kind: 'cymbal', cx: 165, cy: 118, r: 84, label: 'CRASH L', sub: '크래시' },
-  { id: 'ride', kind: 'cymbal', cx: 635, cy: 125, r: 90, label: 'RIDE', sub: '라이드' },
-  { id: 'hhc', kind: 'cymbal', cx: 125, cy: 268, r: 62, label: 'HI-HAT', sub: '하이햇' },
-  { id: 'kick', kind: 'kick', cx: 400, cy: 170, r: 78, label: 'KICK', sub: '베이스 킥' },
-  { id: 'tomH', kind: 'drum', cx: 318, cy: 158, r: 58, shell: '#9A3412', label: 'HIGH TOM', sub: '하이탐' },
-  { id: 'tomM', kind: 'drum', cx: 482, cy: 158, r: 64, shell: '#7C2D12', label: 'MID TOM', sub: '미드탐' },
-  { id: 'snare', kind: 'drum', cx: 266, cy: 298, r: 72, shell: '#64748B', label: 'SNARE', sub: '스네어' },
-  { id: 'tomF', kind: 'drum', cx: 565, cy: 296, r: 78, shell: '#7C2D12', label: 'FLOOR TOM', sub: '플로어탐' }
+  { id: 'crashL', kind: 'cymbal', cx: 155, cy: 108, r: 78, label: 'CRASH L', sub: '크래쉬 심벌' },
+  { id: 'ride', kind: 'ride', cx: 695, cy: 122, r: 84, label: 'RIDE', sub: '라이드 심벌' },
+  { id: 'crashR', kind: 'cymbal', cx: 836, cy: 222, r: 66, label: 'CRASH R', sub: '크래쉬 R' },
+  { id: 'hhc', kind: 'cymbal', cx: 108, cy: 262, r: 62, label: 'HI-HAT', sub: '하이햇' },
+  { id: 'hhp', kind: 'pedal', cx: 118, cy: 386, w: 68, h: 46, label: 'HH PEDAL', sub: '하이햇페달' },
+  { id: 'tomH', kind: 'drum', cx: 365, cy: 126, r: 58, shell: '#9A3412', label: 'HIGH TOM 1', sub: '하이탐탐1' },
+  { id: 'tomM', kind: 'drum', cx: 522, cy: 126, r: 64, shell: '#7C2D12', label: 'MID TOM 2', sub: '미들탐탐2' },
+  { id: 'kick', kind: 'kick', cx: 444, cy: 264, r: 76, label: 'KICK · BASS', sub: '킥, 베이스' },
+  { id: 'snare', kind: 'snare', cx: 268, cy: 312, r: 72, shell: '#64748B', label: 'SNARE', sub: '스네어' },
+  { id: 'tomF', kind: 'drum', cx: 642, cy: 312, r: 78, shell: '#7C2D12', label: 'LOW TOM 3', sub: '로우탐탐3' }
 ];
 
 export default function HaesungRealDrumOrchestraDeck({
@@ -399,10 +411,28 @@ export default function HaesungRealDrumOrchestraDeck({
 
   const [tab, setTab] = useState('drums');
   const [hitFlash, setHitFlash] = useState({});
-  const [drumSampleCount, setDrumSampleCount] = useState(0);
-  const [drumPunch, setDrumPunch] = useState(0.68);
-  const [drumReverb, setDrumReverb] = useState(0.35);
+  const [drumSampleInfo, setDrumSampleInfo] = useState(() => haesungRealDrums.getSampleSummary());
+  const [drumPunch, setDrumPunch] = useState(0.72);
+  const [drumReverb, setDrumReverb] = useState(0.32);
   const [drumPitch, setDrumPitch] = useState(0);
+  const [drumView, setDrumView] = useState('kit');
+  const [seqSteps, setSeqSteps] = useState(32);
+  const [seqPlaying, setSeqPlaying] = useState(false);
+  const [seqCurStep, setSeqCurStep] = useState(-1);
+  const [seqGrid, setSeqGrid] = useState(() => WORSHIP_DRUM_GROOVES_32[0].grid);
+  const [showMixerRack, setShowMixerRack] = useState(false);
+  const [pieceVols, setPieceVols] = useState(() => {
+    const m = {};
+    ACOUSTIC_DRUM_PIECES.forEach((p) => { m[p.id] = 100; });
+    return m;
+  });
+  const drumUploadRef = useRef(null);
+  const seqGridRef = useRef(seqGrid);
+  seqGridRef.current = seqGrid;
+  const seqStepsRef = useRef(seqSteps);
+  seqStepsRef.current = seqSteps;
+  const seqOptsRef = useRef({ bpm, drumPunch, drumReverb, drumPitch });
+  seqOptsRef.current = { bpm, drumPunch, drumReverb, drumPitch };
 
   // 프로 메트로놈 상태
   const [metroOn, setMetroOn] = useState(false);
@@ -423,16 +453,17 @@ export default function HaesungRealDrumOrchestraDeck({
   const toast = (m) => { if (typeof notify === 'function') notify(m); };
   const beatsPerBar = timeSig === '3/4' ? 3 : timeSig === '6/8' ? 6 : timeSig === '2/4' ? 2 : 4;
 
-  // 첫 터치 또는 마운트 시 실제 HD 어쿠스틱 드럼 샘플 자동 프리로드
-  const bootDrumSamples = useCallback(() => {
-    getAudio().loadRealDrumSamples((cnt) => setDrumSampleCount(cnt));
+  useEffect(() => {
+    const unsub = haesungRealDrums.subscribe((info) => setDrumSampleInfo(info));
+    haesungRealDrums.loadStudioSamples(false).then((info) => setDrumSampleInfo(info));
+    return unsub;
   }, []);
 
-  const triggerDrum = useCallback((piece, vol = 0.90, when = 0) => {
-    const a = getAudio();
-    if (!a.samplesBooted) a.loadRealDrumSamples((cnt) => setDrumSampleCount(cnt));
-    a.setReverbLevel(drumReverb);
-    a.hitDrum(piece, { vol, punch: drumPunch, pitch: drumPitch, when });
+  const bootDrumSamples = useCallback(() => {
+    haesungRealDrums.loadStudioSamples(false).then((info) => setDrumSampleInfo(info));
+  }, []);
+
+  const flashPieceVisual = useCallback((piece) => {
     setHitFlash((prev) => ({ ...prev, [piece]: Date.now() }));
     setTimeout(() => {
       setHitFlash((prev) => {
@@ -440,32 +471,86 @@ export default function HaesungRealDrumOrchestraDeck({
         delete next[piece];
         return next;
       });
-    }, 180);
-  }, [drumReverb, drumPunch, drumPitch]);
+    }, 160);
+  }, []);
+
+  const triggerDrum = useCallback((piece, vol = 0.92, when = 0) => {
+    haesungRealDrums.setReverbLevel(drumReverb);
+    haesungRealDrums.hit(piece, { vol, punch: drumPunch, pitch: drumPitch, when });
+    flashPieceVisual(piece);
+  }, [drumReverb, drumPunch, drumPitch, flashPieceVisual]);
 
   const runQuickFill = (kind) => {
-    const a = getAudio();
-    const t0 = a.ensure().currentTime;
-    const step = 60 / Math.max(50, bpm) / 4;
-    if (kind === 'rlr_roll') {
-      const seq = ['snare', 'snare', 'tomH', 'tomH', 'tomM', 'tomM', 'tomF', 'tomF', 'crashL'];
-      seq.forEach((p, i) => setTimeout(() => triggerDrum(p, 0.72 + i * 0.03), Math.round(i * step * 1000)));
-      toast('RLR 16비트 탐 롤 필인 실행!');
-    } else if (kind === 'worship_buildup') {
-      for (let i = 0; i < 8; i++) {
-        setTimeout(() => {
-          triggerDrum('kick', 0.55 + i * 0.05);
-          triggerDrum('tomF', 0.48 + i * 0.06);
-          if (i === 7) triggerDrum('crashL', 0.95);
-        }, Math.round(i * step * 2 * 1000));
-      }
-      toast('워십 크레센도 빌드업 실행!');
-    } else if (kind === 'crash_stop') {
-      triggerDrum('kick', 0.95, t0);
-      triggerDrum('crashL', 0.92, t0);
-      triggerDrum('ride', 0.85, t0);
-    }
+    haesungRealDrums.setReverbLevel(drumReverb);
+    haesungRealDrums.playQuickFill(kind, bpm, { punch: drumPunch, pitch: drumPitch }, flashPieceVisual);
+    const names = {
+      rlr_roll: 'RLR 16비트 탐 롤 필인 실행!',
+      worship_buildup: '워십 크레센도 빌드업 실행!',
+      crash_stop: '크래시 스톱! (킥 + 좌/우 크래쉬)',
+      tom_cascade: '스네어 → 탐1·2·3 하강 필인 실행!',
+      triplet_fill: '셋잇단(트리플렛) 워십 필인 실행!',
+      ballad_rim_break: '발라드 림샷 + 하이햇페달 브레이크 실행!'
+    };
+    toast(names[kind] || '드럼 필인 실행!');
   };
+
+  useEffect(() => {
+    if (tab !== 'drums') return undefined;
+    const onKeyDown = (e) => {
+      if (e.repeat) return;
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      const hit = ACOUSTIC_DRUM_PIECES.find((p) => p.key.toLowerCase() === k || p.altKey === k);
+      if (hit) {
+        e.preventDefault();
+        triggerDrum(hit.id, 0.94);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tab, triggerDrum]);
+
+  useEffect(() => {
+    if (!seqPlaying) {
+      setSeqCurStep(-1);
+      return undefined;
+    }
+    const ctx = haesungRealDrums.ensure();
+    if (!ctx) return undefined;
+    let nextTime = ctx.currentTime + 0.04;
+    let counter = 0;
+
+    const iv = setInterval(() => {
+      const { bpm: curBpm, drumPunch: p, drumReverb: r, drumPitch: pt } = seqOptsRef.current;
+      const totalSteps = seqStepsRef.current || 32;
+      const stepDur = 60 / Math.max(45, curBpm) / 4;
+      haesungRealDrums.setReverbLevel(r);
+
+      while (nextTime < ctx.currentTime + 0.11) {
+        const sIdx = counter % totalSteps;
+        const gNow = seqGridRef.current;
+        const hitIds = [];
+        SEQUENCER_DRUM_LANES.forEach((lane) => {
+          if (gNow?.[lane.id]?.[sIdx]) {
+            const vel = sIdx % 4 === 0 ? 0.94 : sIdx % 2 === 0 ? 0.78 : 0.66;
+            haesungRealDrums.hit(lane.id, { vol: vel, punch: p, pitch: pt, when: nextTime });
+            hitIds.push(lane.id);
+          }
+        });
+        const delayMs = Math.max(0, (nextTime - ctx.currentTime) * 1000);
+        setTimeout(() => {
+          setSeqCurStep(sIdx);
+          hitIds.forEach((id) => flashPieceVisual(id));
+        }, delayMs);
+
+        nextTime += stepDur;
+        counter += 1;
+      }
+    }, 25);
+
+    return () => clearInterval(iv);
+  }, [seqPlaying, flashPieceVisual]);
 
   useEffect(() => {
     if (!metroOn) return undefined;
@@ -557,8 +642,10 @@ export default function HaesungRealDrumOrchestraDeck({
           })}
         </div>
         <div className="flex items-center gap-2 text-[11px] font-mono px-2">
-          <span className={`px-2 py-0.5 rounded font-bold ${drumSampleCount > 0 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-slate-400'}`}>
-            {drumSampleCount > 0 ? `REAL HD DRUMS (${drumSampleCount})` : 'HD SAMPLE READY'}
+          <span className={`px-2 py-0.5 rounded font-bold ${drumSampleInfo.totalLoaded > 0 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35' : 'bg-white/10 text-slate-400'}`}>
+            {drumSampleInfo.totalLoaded > 0
+              ? `HD REAL DRUMS (${drumSampleInfo.totalLoaded}/${drumSampleInfo.totalPieces}${drumSampleInfo.localCount > 0 ? ' · LOCAL' : ''})`
+              : 'STUDIO DSP READY'}
           </span>
           <span className="text-amber-300 font-bold">BPM {bpm} · KEY {NOTE_NAMES[(keyOffset + 120) % 12]}</span>
         </div>
@@ -568,180 +655,415 @@ export default function HaesungRealDrumOrchestraDeck({
           1. 실사 탑다운 어쿠스틱 드럼 킷 (브러시드 브론즈 심벌 · 코티드 드럼헤드 · 크롬 러그)
       ===================================================================== */}
       {tab === 'drums' && (
-        <div className="rounded-2xl bg-[#131720] border border-white/10 p-4 space-y-3.5">
+        <div className="rounded-2xl bg-[#131720] border border-white/10 p-3.5 sm:p-4 space-y-3.5">
+          <input
+            ref={drumUploadRef}
+            type="file"
+            accept="audio/*,.wav,.mp3,.ogg"
+            multiple
+            className="hidden"
+            onChange={async (e) => {
+              const cnt = await haesungRealDrums.loadCustomFiles(e.target.files);
+              e.target.value = '';
+              if (cnt > 0) toast(`커스텀 스튜디오 HD 드럼 샘플 ${cnt}개 장착 완료!`);
+            }}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[14px] font-black text-amber-300">REAL ACOUSTIC DRUM KIT · STUDIO STAGE</div>
-              <div className="text-[11px] text-slate-400">실제 어쿠스틱 드럼 킷 배치 · 브러시드 브론즈 심벌 & 코티드 헤드 멀티터치 연주</div>
+              <div className="text-[14px] font-black text-amber-300">REAL ACOUSTIC DRUM KIT · 14-PIECE STUDIO STAGE</div>
+              <div className="text-[11px] text-slate-400">
+                실사 14피스 배치 (킥·스네어·림샷·하이햇/페달·탐1·2·3·크래쉬L/R·라이드/벨) · 실시간 5선 드럼 악보 · 하이햇 초크
+              </div>
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
-              <button type="button" onClick={() => runQuickFill('rlr_roll')} className="h-8 px-3 rounded-xl bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-black cursor-pointer hover:bg-amber-500/30">
-                RLR 16비트 탐 롤
+              <div className="inline-flex p-0.5 rounded-xl bg-black/40 border border-white/10 text-[10.5px] font-black">
+                {[
+                  { id: 'kit', l: '실사 드럼킷' },
+                  { id: 'pads', l: '14칸 라이브 패드' },
+                  { id: 'seq', l: `${seqSteps}칸 시퀀서` }
+                ].map((vw) => (
+                  <button
+                    key={vw.id}
+                    type="button"
+                    onClick={() => setDrumView(vw.id)}
+                    className={`h-7 px-2.5 rounded-lg cursor-pointer transition-colors ${drumView === vw.id ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:text-white'}`}
+                  >
+                    {vw.l}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => drumUploadRef.current?.click()}
+                className="h-8 px-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-100 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="내 PC의 실사 WAV/MP3 드럼 샘플을 바로 불러옵니다 (Download_RealDrum_HD_Samples.bat으로 14종 일괄 설치 가능)"
+              >
+                <Upload className="w-3.5 h-3.5 text-amber-300" /> 내 WAV 로드
               </button>
-              <button type="button" onClick={() => runQuickFill('worship_buildup')} className="h-8 px-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 text-[11px] font-black cursor-pointer hover:bg-emerald-500/30">
-                워십 크레센도 빌드업
-              </button>
-              <button type="button" onClick={() => runQuickFill('crash_stop')} className="h-8 px-3 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-300 text-[11px] font-black cursor-pointer hover:bg-rose-500/30">
-                크래시 스톱!
+              <button
+                type="button"
+                onClick={() => setShowMixerRack((v) => !v)}
+                className={`h-8 px-2.5 rounded-xl border text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer ${showMixerRack ? 'bg-sky-500 text-slate-950 border-sky-400' : 'bg-white/5 border-white/15 text-slate-200'}`}
+              >
+                <Sliders className="w-3.5 h-3.5" /> 킷 믹서
               </button>
             </div>
           </div>
 
-          {/* 실사 탑다운 어쿠스틱 드럼 SVG 스테이지 */}
-          <div className="rounded-2xl bg-[radial-gradient(ellipse_at_center,#25221E_0%,#121318_70%,#0A0B0F_100%)] border border-white/10 p-2 sm:p-4 overflow-hidden">
-            <svg viewBox="0 0 800 410" className="w-full max-w-[780px] mx-auto h-auto select-none" style={{ touchAction: 'none' }}>
-              <defs>
-                {/* 브러시드 브론즈 심벌 그라데이션 */}
-                <radialGradient id="cymbalBronze" cx="42%" cy="38%" r="60%">
-                  <stop offset="0%" stopColor="#FEF08A" />
-                  <stop offset="28%" stopColor="#D99B26" />
-                  <stop offset="68%" stopColor="#926012" />
-                  <stop offset="100%" stopColor="#5C3A08" />
-                </radialGradient>
-                {/* 코티드 화이트 드럼헤드 (Remo Ambassador 느낌) */}
-                <radialGradient id="drumHeadCoated" cx="46%" cy="44%" r="58%">
-                  <stop offset="0%" stopColor="#FFFFFF" />
-                  <stop offset="72%" stopColor="#E7E5E4" />
-                  <stop offset="94%" stopColor="#C7C2BC" />
-                  <stop offset="100%" stopColor="#A8A29E" />
-                </radialGradient>
-                {/* 블랙 베이스 킥 드럼 헤드 */}
-                <radialGradient id="kickBlack" cx="50%" cy="45%" r="55%">
-                  <stop offset="0%" stopColor="#27272A" />
-                  <stop offset="75%" stopColor="#121215" />
-                  <stop offset="100%" stopColor="#050507" />
-                </radialGradient>
-                {/* 크롬 스탠드 하드웨어 */}
-                <linearGradient id="chromePipe" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#64748B" />
-                  <stop offset="50%" stopColor="#F1F5F9" />
-                  <stop offset="100%" stopColor="#475569" />
-                </linearGradient>
-              </defs>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {[
+              { id: 'rlr_roll', l: 'RLR 16비트 탐 롤', cls: 'bg-amber-500/20 border-amber-400/50 text-amber-300' },
+              { id: 'worship_buildup', l: '워십 크레센도 빌드업', cls: 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300' },
+              { id: 'tom_cascade', l: '탐1·2·3 하강 필인', cls: 'bg-orange-500/20 border-orange-400/50 text-orange-300' },
+              { id: 'triplet_fill', l: '셋잇단 필인', cls: 'bg-sky-500/20 border-sky-400/50 text-sky-300' },
+              { id: 'ballad_rim_break', l: '발라드 림샷 브레이크', cls: 'bg-violet-500/20 border-violet-400/50 text-violet-300' },
+              { id: 'crash_stop', l: '크래시 스톱!', cls: 'bg-rose-500/20 border-rose-400/50 text-rose-300' }
+            ].map((fl) => (
+              <button
+                key={fl.id}
+                type="button"
+                onClick={() => runQuickFill(fl.id)}
+                className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-black cursor-pointer hover:brightness-110 active:scale-95 transition-all ${fl.cls}`}
+              >
+                {fl.l}
+              </button>
+            ))}
+          </div>
 
-              {/* 드럼 러그(카펫) 원형 무대 그림자 */}
-              <ellipse cx="400" cy="220" rx="340" ry="170" fill="rgba(0,0,0,0.45)" />
+          {drumView === 'kit' && (
+            <div className="rounded-2xl bg-[radial-gradient(ellipse_at_center,#25221E_0%,#121318_70%,#0A0B0F_100%)] border border-white/10 p-2 sm:p-4 overflow-hidden space-y-2.5">
+              <svg viewBox="0 0 920 455" className="w-full max-w-[880px] mx-auto h-auto select-none" style={{ touchAction: 'none' }}>
+                <defs>
+                  <radialGradient id="cymbalBronze" cx="42%" cy="38%" r="60%">
+                    <stop offset="0%" stopColor="#FEF08A" />
+                    <stop offset="28%" stopColor="#D99B26" />
+                    <stop offset="68%" stopColor="#926012" />
+                    <stop offset="100%" stopColor="#5C3A08" />
+                  </radialGradient>
+                  <radialGradient id="drumHeadCoated" cx="46%" cy="44%" r="58%">
+                    <stop offset="0%" stopColor="#FFFFFF" />
+                    <stop offset="72%" stopColor="#E7E5E4" />
+                    <stop offset="94%" stopColor="#C7C2BC" />
+                    <stop offset="100%" stopColor="#A8A29E" />
+                  </radialGradient>
+                  <radialGradient id="kickBlack" cx="50%" cy="45%" r="55%">
+                    <stop offset="0%" stopColor="#27272A" />
+                    <stop offset="75%" stopColor="#121215" />
+                    <stop offset="100%" stopColor="#050507" />
+                  </radialGradient>
+                  <linearGradient id="chromePipe" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#64748B" />
+                    <stop offset="50%" stopColor="#F1F5F9" />
+                    <stop offset="100%" stopColor="#475569" />
+                  </linearGradient>
+                </defs>
 
-              {/* 크롬 스탠드 파이프 & 킥 페달 하드웨어 */}
-              <g stroke="url(#chromePipe)" strokeWidth="6" strokeLinecap="round" opacity="0.75">
-                <line x1="165" y1="118" x2="210" y2="215" />
-                <line x1="635" y1="125" x2="590" y2="225" />
-                <line x1="318" y1="158" x2="400" y2="170" />
-                <line x1="482" y1="158" x2="400" y2="170" />
-              </g>
+                <ellipse cx="460" cy="245" rx="400" ry="188" fill="rgba(0,0,0,0.45)" stroke="rgba(255,255,255,0.06)" strokeWidth="2" />
 
-              {/* 8개 리얼 드럼 & 심벌 피스 렌더링 */}
-              {REAL_DRUM_PIECES.map((p) => {
-                const isHit = Boolean(hitFlash[p.id]);
-                const lugs = p.kind === 'drum' ? 8 : 0;
-                return (
-                  <g
-                    key={p.id}
-                    onPointerDown={(e) => { e.preventDefault(); triggerDrum(p.id, 0.92); }}
-                    style={{
-                      cursor: 'pointer',
-                      transformOrigin: `${p.cx}px ${p.cy}px`,
-                      transform: isHit ? 'scale(0.955)' : 'scale(1)',
-                      transition: 'transform 70ms ease-out'
-                    }}
+                <g stroke="url(#chromePipe)" strokeWidth="6" strokeLinecap="round" opacity="0.72">
+                  <line x1="155" y1="108" x2="195" y2="215" />
+                  <line x1="695" y1="122" x2="660" y2="235" />
+                  <line x1="836" y1="222" x2="735" y2="280" />
+                  <line x1="108" y1="262" x2="118" y2="365" />
+                  <line x1="365" y1="126" x2="444" y2="210" />
+                  <line x1="522" y1="126" x2="444" y2="210" />
+                </g>
+
+                {REAL_DRUM_PIECES.map((p) => {
+                  const isHit = Boolean(hitFlash[p.id]);
+                  const isBellHit = p.kind === 'ride' && Boolean(hitFlash.rideBell);
+                  const isRimHit = p.kind === 'snare' && Boolean(hitFlash.rim);
+                  const lugs = (p.kind === 'drum' || p.kind === 'snare') ? 8 : 0;
+
+                  if (p.kind === 'pedal') {
+                    return (
+                      <g
+                        key={p.id}
+                        onPointerDown={(e) => { e.preventDefault(); triggerDrum('hhp', 0.90); }}
+                        style={{
+                          cursor: 'pointer',
+                          transformOrigin: `${p.cx}px ${p.cy}px`,
+                          transform: isHit ? 'scale(0.93)' : 'scale(1)',
+                          transition: 'transform 65ms ease-out'
+                        }}
+                      >
+                        {isHit && <rect x={p.cx - p.w / 2 - 6} y={p.cy - p.h / 2 - 6} width={p.w + 12} height={p.h + 12} rx="14" fill="none" stroke="#FBBF24" strokeWidth="3.5" />}
+                        <rect x={p.cx - p.w / 2} y={p.cy - p.h / 2} width={p.w} height={p.h} rx="10" fill="#1E293B" stroke="#CBD5E1" strokeWidth="2.5" />
+                        <line x1={p.cx - 18} y1={p.cy - 10} x2={p.cx + 18} y2={p.cy - 10} stroke="#64748B" strokeWidth="3" strokeLinecap="round" />
+                        <line x1={p.cx - 18} y1={p.cy - 2} x2={p.cx + 18} y2={p.cy - 2} stroke="#64748B" strokeWidth="3" strokeLinecap="round" />
+                        <text x={p.cx} y={p.cy + 14} textAnchor="middle" fontSize="9.5" fontWeight="900" fill="#FDE68A" style={{ pointerEvents: 'none' }}>{p.sub}</text>
+                      </g>
+                    );
+                  }
+
+                  return (
+                    <g
+                      key={p.id}
+                      onPointerDown={(e) => { e.preventDefault(); triggerDrum(p.id, 0.94); }}
+                      style={{
+                        cursor: 'pointer',
+                        transformOrigin: `${p.cx}px ${p.cy}px`,
+                        transform: isHit ? 'scale(0.955)' : 'scale(1)',
+                        transition: 'transform 65ms ease-out'
+                      }}
+                    >
+                      {(isHit || isBellHit || isRimHit) && (
+                        <circle cx={p.cx} cy={p.cy} r={p.r + 13} fill="none" stroke={isRimHit ? '#FB7185' : '#FBBF24'} strokeWidth="4" opacity="0.88" />
+                      )}
+
+                      <circle cx={p.cx + 4} cy={p.cy + 10} r={p.r} fill="rgba(0,0,0,0.55)" />
+
+                      {(p.kind === 'cymbal' || p.kind === 'ride') && (
+                        <>
+                          <circle cx={p.cx} cy={p.cy} r={p.r} fill="url(#cymbalBronze)" stroke="#FDE68A" strokeWidth="1.8" />
+                          <circle cx={p.cx} cy={p.cy} r={p.r * 0.78} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="0.9" />
+                          <circle cx={p.cx} cy={p.cy} r={p.r * 0.56} fill="none" stroke="rgba(0,0,0,0.18)" strokeWidth="0.9" />
+                          <circle
+                            cx={p.cx}
+                            cy={p.cy}
+                            r={p.r * 0.27}
+                            fill={isBellHit ? '#FEF08A' : '#F59E0B'}
+                            stroke="#FEF3C7"
+                            strokeWidth="1.4"
+                            onPointerDown={p.kind === 'ride' ? (e) => { e.stopPropagation(); e.preventDefault(); triggerDrum('rideBell', 0.94); } : undefined}
+                          />
+                          <circle cx={p.cx} cy={p.cy} r={5.5} fill="#1E293B" stroke="#E2E8F0" strokeWidth="1.5" style={{ pointerEvents: 'none' }} />
+                          {p.kind === 'ride' && (
+                            <text x={p.cx} y={p.cy - p.r * 0.34} textAnchor="middle" fontSize="9" fontWeight="900" fill="#FEF3C7" style={{ pointerEvents: 'none' }}>BELL</text>
+                          )}
+                        </>
+                      )}
+
+                      {p.kind === 'kick' && (
+                        <>
+                          <rect x={p.cx - 86} y={p.cy - 64} width="172" height="128" rx="22" fill="#1C1917" stroke="#B45309" strokeWidth="5" />
+                          <circle cx={p.cx} cy={p.cy} r={p.r * 0.78} fill="url(#kickBlack)" stroke="#D4AF37" strokeWidth="3.5" />
+                          <rect x={p.cx - 22} y={p.cy + 58} width="44" height="58" rx="8" fill="#334155" stroke="#E2E8F0" strokeWidth="2.2" />
+                          <line x1={p.cx} y1={p.cy + 14} x2={p.cx} y2={p.cy + 62} stroke="#F8FAFC" strokeWidth="4" strokeLinecap="round" />
+                          <circle cx={p.cx} cy={p.cy + 8} r={13} fill="#27272A" stroke="#38BDF8" strokeWidth="2" />
+                        </>
+                      )}
+
+                      {(p.kind === 'drum' || p.kind === 'snare') && (
+                        <>
+                          <circle
+                            cx={p.cx}
+                            cy={p.cy}
+                            r={p.r + 7}
+                            fill={p.shell}
+                            stroke={isRimHit ? '#FB7185' : '#CBD5E1'}
+                            strokeWidth="4.5"
+                            onPointerDown={p.kind === 'snare' ? (e) => { e.stopPropagation(); e.preventDefault(); triggerDrum('rim', 0.90); } : undefined}
+                          />
+                          <circle cx={p.cx} cy={p.cy} r={p.r - 2} fill="url(#drumHeadCoated)" stroke="#94A3B8" strokeWidth="1.2" />
+                          {Array.from({ length: lugs }).map((_, li) => {
+                            const ang = (li / lugs) * Math.PI * 2;
+                            return <circle key={li} cx={p.cx + Math.cos(ang) * (p.r + 3)} cy={p.cy + Math.sin(ang) * (p.r + 3)} r="3.2" fill="#E2E8F0" stroke="#334155" strokeWidth="0.8" style={{ pointerEvents: 'none' }} />;
+                          })}
+                          <circle cx={p.cx} cy={p.cy} r={p.r * 0.28} fill="rgba(148,163,184,0.18)" style={{ pointerEvents: 'none' }} />
+                          {p.kind === 'snare' && (
+                            <text x={p.cx} y={p.cy - p.r + 16} textAnchor="middle" fontSize="8.5" fontWeight="900" fill="#64748B" style={{ pointerEvents: 'none' }}>RIM (테두리)</text>
+                          )}
+                        </>
+                      )}
+
+                      <text
+                        x={p.cx}
+                        y={p.cy + (p.kind === 'cymbal' || p.kind === 'ride' ? p.r * 0.56 : p.kind === 'kick' ? -18 : 2)}
+                        textAnchor="middle"
+                        fontSize="12"
+                        fontWeight="900"
+                        fill={(p.kind === 'drum' || p.kind === 'snare') ? '#1E293B' : '#FFFFFF'}
+                        style={{ pointerEvents: 'none' }}
+                      >
+                        {p.label}
+                      </text>
+                      <text
+                        x={p.cx}
+                        y={p.cy + (p.kind === 'cymbal' || p.kind === 'ride' ? p.r * 0.74 : p.kind === 'kick' ? -3 : 17)}
+                        textAnchor="middle"
+                        fontSize="10.5"
+                        fontWeight="800"
+                        fill={(p.kind === 'drum' || p.kind === 'snare') ? '#475569' : 'rgba(255,255,255,0.88)'}
+                        style={{ pointerEvents: 'none' }}
+                      >
+                        {p.sub}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-[820px] mx-auto pt-1">
+                {[
+                  { id: 'hho', label: 'OPEN HI-HAT (오픈햇 · 5)' },
+                  { id: 'hhp', label: 'HH PEDAL (하이햇 페달 · 6)' },
+                  { id: 'rim', label: 'CROSS STICK (림샷 · 3)' },
+                  { id: 'clap', label: 'WORSHIP CLAP (클랩 · W)' }
+                ].map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onPointerDown={(e) => { e.preventDefault(); triggerDrum(d.id, 0.90); }}
+                    className={`h-9 rounded-xl border text-[10.5px] font-extrabold cursor-pointer transition-all ${
+                      hitFlash[d.id] ? 'bg-amber-400 text-slate-950 border-amber-300 scale-[0.97]' : 'bg-white/[0.07] border-white/10 text-slate-200 hover:bg-white/15'
+                    }`}
                   >
-                    {/* 타격 충격파 링 */}
-                    {isHit && (
-                      <circle cx={p.cx} cy={p.cy} r={p.r + 14} fill="none" stroke="#FBBF24" strokeWidth="4" opacity="0.85" />
-                    )}
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-                    {/* 바닥 그림자 */}
-                    <circle cx={p.cx + 4} cy={p.cy + 10} r={p.r} fill="rgba(0,0,0,0.55)" />
-
-                    {p.kind === 'cymbal' && (
-                      <>
-                        <circle cx={p.cx} cy={p.cy} r={p.r} fill="url(#cymbalBronze)" stroke="#FDE68A" strokeWidth="1.8" />
-                        {/* 심벌 선반 가공 미세 음구(Grooves) */}
-                        <circle cx={p.cx} cy={p.cy} r={p.r * 0.78} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="0.9" />
-                        <circle cx={p.cx} cy={p.cy} r={p.r * 0.56} fill="none" stroke="rgba(0,0,0,0.18)" strokeWidth="0.9" />
-                        {/* 심벌 벨 & 클러치 너트 */}
-                        <circle cx={p.cx} cy={p.cy} r={p.r * 0.24} fill="#F59E0B" stroke="#FEF3C7" strokeWidth="1.2" />
-                        <circle cx={p.cx} cy={p.cy} r={5.5} fill="#1E293B" stroke="#E2E8F0" strokeWidth="1.5" />
-                      </>
-                    )}
-
-                    {p.kind === 'kick' && (
-                      <>
-                        <rect x={p.cx - 88} y={p.cy - 42} width="176" height="92" rx="18" fill="#1C1917" stroke="#9A3412" strokeWidth="6" />
-                        <circle cx={p.cx} cy={p.cy + 4} r={p.r * 0.72} fill="url(#kickBlack)" stroke="#D4AF37" strokeWidth="3.5" />
-                        {/* 비터 패치 */}
-                        <circle cx={p.cx} cy={p.cy + 4} r={14} fill="#27272A" stroke="#F59E0B" strokeWidth="1.5" />
-                      </>
-                    )}
-
-                    {p.kind === 'drum' && (
-                      <>
-                        {/* 우드 쉘 & 크롬 후프 */}
-                        <circle cx={p.cx} cy={p.cy} r={p.r + 5} fill={p.shell} stroke="#CBD5E1" strokeWidth="3.5" />
-                        {/* 코티드 화이트 헤드 */}
-                        <circle cx={p.cx} cy={p.cy} r={p.r - 2} fill="url(#drumHeadCoated)" stroke="#94A3B8" strokeWidth="1.2" />
-                        {/* 8개 크롬 텐션 러그 */}
-                        {Array.from({ length: lugs }).map((_, li) => {
-                          const ang = (li / lugs) * Math.PI * 2;
-                          const lx = p.cx + Math.cos(ang) * (p.r + 2);
-                          const ly = p.cy + Math.sin(ang) * (p.r + 2);
-                          return <circle key={li} cx={lx} cy={ly} r="3.2" fill="#E2E8F0" stroke="#334155" strokeWidth="0.8" />;
-                        })}
-                        {/* 중앙 스틱 타격 존 */}
-                        <circle cx={p.cx} cy={p.cy} r={p.r * 0.28} fill="rgba(148,163,184,0.18)" />
-                      </>
-                    )}
-
-                    {/* 라벨 */}
-                    <text
-                      x={p.cx}
-                      y={p.cy + (p.kind === 'cymbal' ? p.r * 0.56 : 2)}
-                      textAnchor="middle"
-                      fontSize="12"
-                      fontWeight="900"
-                      fill={p.kind === 'drum' ? '#1E293B' : '#FFFFFF'}
-                      style={{ pointerEvents: 'none' }}
-                    >
-                      {p.label}
-                    </text>
-                    <text
-                      x={p.cx}
-                      y={p.cy + (p.kind === 'cymbal' ? p.r * 0.72 : 16)}
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontWeight="700"
-                      fill={p.kind === 'drum' ? '#475569' : 'rgba(255,255,255,0.82)'}
-                      style={{ pointerEvents: 'none' }}
-                    >
-                      {p.sub}
-                    </text>
-                  </g>
+          {drumView === 'pads' && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 p-2.5 rounded-2xl bg-black/35 border border-white/10">
+              {ACOUSTIC_DRUM_PIECES.map((p) => {
+                const isHit = Boolean(hitFlash[p.id]);
+                const hasSample = Boolean(drumSampleInfo.loadedIds?.includes(p.id));
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    style={{ touchAction: 'none' }}
+                    onPointerDown={(e) => { e.preventDefault(); triggerDrum(p.id, 0.94); }}
+                    className={`h-22 py-3 px-2 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all select-none relative ${
+                      isHit ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_24px_rgba(251,191,36,0.55)]' : 'bg-[#171C28] hover:bg-[#1F2636] border-white/10 text-white'
+                    }`}
+                  >
+                    <span className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ${hasSample ? 'bg-emerald-400' : 'bg-slate-600'}`} title={hasSample ? 'HD 실사 샘플 로드됨' : '물리 어쿠스틱 DSP'} />
+                    <span className="text-[11.5px] font-mono font-black leading-none">{p.label}</span>
+                    <span className={`text-[10.5px] font-bold ${isHit ? 'text-slate-900' : 'text-slate-300'}`}>{p.ko}</span>
+                    <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${isHit ? 'bg-black/15 text-slate-950' : 'bg-black/40 text-amber-300'}`}>KEY {p.key}</span>
+                  </button>
                 );
               })}
-            </svg>
-
-            {/* 보조 주법 3종 (오픈햇 · 크로스스틱 · 크래시 R) */}
-            <div className="grid grid-cols-3 gap-2 max-w-[680px] mx-auto pt-2 pb-1">
-              {[
-                { id: 'hho', label: 'OPEN HI-HAT (오픈햇)' },
-                { id: 'rim', label: 'CROSS STICK (발라드 림샷)' },
-                { id: 'crashR', label: 'CRASH R (오른쪽 크래시)' }
-              ].map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  onPointerDown={() => triggerDrum(d.id, 0.88)}
-                  className={`h-9 rounded-xl border text-[11px] font-extrabold cursor-pointer transition-all ${
-                    hitFlash[d.id] ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-white/[0.07] border-white/10 text-slate-200 hover:bg-white/15'
-                  }`}
-                >
-                  {d.label}
-                </button>
-              ))}
             </div>
-          </div>
+          )}
 
-          {/* 드럼 마스터 이펙트 랙 */}
+          {drumView === 'seq' && (
+            <div className="p-3 rounded-2xl bg-black/35 border border-white/10 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setSeqPlaying((v) => !v)}
+                    className={`h-8 px-3.5 rounded-xl font-black text-[11.5px] inline-flex items-center gap-1.5 cursor-pointer ${seqPlaying ? 'bg-rose-600 text-white' : 'bg-emerald-500 text-slate-950'}`}
+                  >
+                    {seqPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                    {seqPlaying ? '정지' : '드럼 루프 재생'}
+                  </button>
+                  <div className="inline-flex p-0.5 rounded-lg bg-black/50 border border-white/10 text-[10.5px] font-mono font-black">
+                    {[16, 32].map((n) => (
+                      <button key={n} type="button" onClick={() => setSeqSteps(n)} className={`h-7 px-2.5 rounded cursor-pointer ${seqSteps === n ? 'bg-amber-400 text-slate-950' : 'text-slate-300'}`}>
+                        {n}칸 ({n / 16}마디)
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSeqGrid(createEmptyAcousticGrid(32))}
+                    className="h-8 px-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" /> 비우기
+                  </button>
+                </div>
+                <div className="flex items-center gap-1 overflow-x-auto">
+                  {WORSHIP_DRUM_GROOVES_32.map((gr) => (
+                    <button
+                      key={gr.id}
+                      type="button"
+                      onClick={() => {
+                        setSeqGrid(gr.grid);
+                        if (typeof setBpm === 'function') setBpm(gr.bpm);
+                        toast(`[${gr.label}] 32칸 워십 패턴 로드 (${gr.bpm} BPM)`);
+                      }}
+                      className="h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/15 border border-white/10 text-[10px] font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      {gr.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto pb-1">
+                <div style={{ minWidth: seqSteps === 32 ? '880px' : '540px' }} className="space-y-1">
+                  {SEQUENCER_DRUM_LANES.map((lane) => (
+                    <div key={lane.id} className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => { e.preventDefault(); triggerDrum(lane.id, 0.90); }}
+                        className="w-24 h-6 px-2 rounded bg-white/[0.07] hover:bg-white/15 border border-white/10 text-[9.5px] font-mono font-bold text-left truncate shrink-0 cursor-pointer"
+                      >
+                        {lane.ko}
+                      </button>
+                      <div className="flex-1 grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${seqSteps}, minmax(0, 1fr))` }}>
+                        {Array.from({ length: seqSteps }).map((_, sIdx) => {
+                          const on = Boolean(seqGrid[lane.id]?.[sIdx]);
+                          const isNow = seqPlaying && seqCurStep === sIdx;
+                          return (
+                            <button
+                              key={sIdx}
+                              type="button"
+                              onClick={() => {
+                                setSeqGrid((prev) => {
+                                  const row = [...(prev[lane.id] || Array(32).fill(false))];
+                                  row[sIdx] = !row[sIdx];
+                                  return { ...prev, [lane.id]: row };
+                                });
+                              }}
+                              style={on ? { backgroundColor: lane.color, borderColor: lane.color } : undefined}
+                              className={`h-6 rounded-[4px] border cursor-pointer transition-all ${isNow ? 'ring-2 ring-white scale-105 z-10' : ''} ${
+                                !on ? (sIdx % 16 === 0 ? 'bg-white/15 border-white/25' : sIdx % 4 === 0 ? 'bg-white/10 border-white/15' : 'bg-white/[0.03] border-white/10') : ''
+                              }`}
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <InteractiveDrumNotationStaff
+            hitFlash={hitFlash}
+            onHitPiece={(id) => triggerDrum(id, 0.92)}
+          />
+
+          {showMixerRack && (
+            <div className="p-3 rounded-xl bg-black/40 border border-sky-400/30 space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-black text-sky-300">
+                <span>14피스 개별 드럼 볼륨 믹서 (좌우 스테레오 팬 자동 배치)</span>
+                <span className="text-[10px] font-mono text-slate-400">로컬 HD 설치: Download_RealDrum_HD_Samples.bat</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-[10px]">
+                {ACOUSTIC_DRUM_PIECES.map((p) => (
+                  <label key={p.id} className="p-2 rounded-lg bg-white/[0.04] border border-white/10 space-y-1">
+                    <div className="flex justify-between font-bold">
+                      <span className="truncate">{p.ko}</span>
+                      <span className="font-mono text-amber-300">{pieceVols[p.id] ?? 100}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={125}
+                      value={pieceVols[p.id] ?? 100}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setPieceVols((prev) => ({ ...prev, [p.id]: v }));
+                        haesungRealDrums.setPieceMix(p.id, { vol: v / 100 });
+                      }}
+                      className="w-full accent-sky-400"
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-black/30 border border-white/10 text-[11px]">
             <label className="space-y-1">
               <div className="flex justify-between font-bold"><span className="text-slate-300">어택 펀치 (Punch)</span><span className="font-mono text-amber-300">{Math.round(drumPunch * 100)}%</span></div>

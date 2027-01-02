@@ -1,0 +1,20 @@
+{
+  "engine": "tinyasr",
+  "version": "1.0",
+  "language": "ko",
+  "license": "Apache-2.0",
+  "source": "https://github.com/dkaraush/tinyasr",
+  "ready": true,
+  "files": {
+    "koModel": "ko.tzf.gz",
+    "wasmFile": "tinyasr.wasm"
+  },
+  "sizes": {
+    "koModel": 37771646,
+    "wasmFile": 885977
+  },
+  "sha256Prefix": {
+    "koModel": "90628502ceb88b0d",
+    "wasmFile": "feaf674f85b66ff8"
+  }
+}

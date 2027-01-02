@@ -20,6 +20,11 @@ import { useAppStore } from '../store/useAppStore';
 import { BIBLE_66_CANON, extractAllBibleRefsFromText } from './BibleKnowledgeGalaxy';
 import { getCrossReferences } from '../lib/tskHelper';
 import { supabase } from '../lib/supabase';
+import {
+  SCHOLARLY_SOURCE_REGISTRY,
+  getOriginalTextStyle,
+  fetchUnifiedInterlinearVerse
+} from '../lib/biblicalExegesisEngine';
 import { ensureKrv4TxtLoaded, splitPericopeAndVerse } from './Bible';
 import bibleData from '../ko_ko.json';
 
@@ -528,6 +533,7 @@ export default function BibleSecondBrain3D({
   const [rawSermons, setRawSermons] = useState(null);
   const [liveCrossRefs, setLiveCrossRefs] = useState([]);
   const [liveInterlinear, setLiveInterlinear] = useState([]);
+  const [livePhrases, setLivePhrases] = useState([]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
@@ -562,20 +568,21 @@ export default function BibleSecondBrain3D({
     return () => { alive = false; };
   }, [selectedBookKo, selectedChap, selectedVerse]);
 
-  // 실시간 Supabase 원어 인터리니어 단어 분해 파싱
+  // 실시간 통합 원어(히브리어/헬라어) 파싱 및 문구별 분절
   useEffect(() => {
     let alive = true;
-    if (!supabase) return;
-    supabase
-      .from('interlinear_bible')
-      .select('word_order, original_word, pronunciation, korean_trans, strongs_id, grammar')
-      .eq('book', selectedBookKo)
-      .eq('chapter', Number(selectedChap) || 1)
-      .eq('verse', Number(selectedVerse) || 1)
-      .order('word_order', { ascending: true })
-      .limit(10)
-      .then(({ data }) => { if (alive) setLiveInterlinear(Array.isArray(data) ? data : []); })
-      .catch(() => { if (alive) setLiveInterlinear([]); });
+    fetchUnifiedInterlinearVerse(selectedBookKo, Number(selectedChap) || 1, Number(selectedVerse) || 1)
+      .then((res) => {
+        if (!alive) return;
+        setLiveInterlinear((res.words || []).slice(0, 12));
+        setLivePhrases(res.phrases || []);
+      })
+      .catch(() => {
+        if (alive) {
+          setLiveInterlinear([]);
+          setLivePhrases([]);
+        }
+      });
     return () => { alive = false; };
   }, [selectedBookKo, selectedChap, selectedVerse]);
 
@@ -823,13 +830,18 @@ export default function BibleSecondBrain3D({
                 </div>
 
                 {previewVersion === 'orig' ? (
-                  <div className="p-2.5 rounded-lg bg-[#04060A] border border-white/10 text-[12px]">
+                  <div className="p-2.5 rounded-lg bg-[#04060A] border border-white/10 text-[12px] space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span>출처: {activeBookDetail.meta.isOT ? SCHOLARLY_SOURCE_REGISTRY.primary_ot.code : SCHOLARLY_SOURCE_REGISTRY.primary_nt.code}</span>
+                      {livePhrases.length > 0 && <span className="text-teal-300">{livePhrases.length}개 문구 파싱</span>}
+                    </div>
                     {liveInterlinear.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap gap-1.5" dir={activeBookDetail.meta.isOT ? 'rtl' : 'ltr'}>
                         {liveInterlinear.map((w, i) => (
-                          <span key={i} className="px-2 py-1 rounded bg-amber-500/10 border border-amber-400/30 text-[11px]">
-                            <b className="text-amber-300 mr-1">{w.original_word}</b>
-                            <span className="text-slate-300">{w.korean_trans}</span>
+                          <span key={i} className="px-2 py-1 rounded bg-amber-500/10 border border-amber-400/30 text-[11px] inline-flex items-center gap-1" title={`${w.strongs || ''} ${w.pron || ''} · ${w.grammarDecoded || ''}`}>
+                            <b style={getOriginalTextStyle(w.isOT)} className="text-amber-300">{w.inflected || w.original_word}</b>
+                            <span dir="ltr" className="text-slate-200">{w.korContextual || w.korean_trans}</span>
+                            {w.strongs && <span dir="ltr" className="text-[9.5px] font-mono text-amber-200/70">{w.strongs}</span>}
                           </span>
                         ))}
                       </div>
@@ -947,12 +959,16 @@ export default function BibleSecondBrain3D({
               {previewVersion === 'orig' ? (
                 <div className="p-3 rounded-lg bg-[#04060A] border border-white/10 space-y-1.5">
                   {liveInterlinear.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      {liveInterlinear.map((w, i) => (
-                        <span key={i} className="px-2 py-1 rounded bg-amber-500/10 border border-amber-400/30 text-[11.5px]">
-                          <b className="text-amber-300 mr-1">{w.original_word}</b><span className="text-slate-200">{w.korean_trans}</span>
-                        </span>
-                      ))}
+                    <div className="space-y-1.5">
+                      <div className="text-[10px] text-slate-400">출처: {activeBookDetail.meta.isOT ? SCHOLARLY_SOURCE_REGISTRY.primary_ot.workTitle : SCHOLARLY_SOURCE_REGISTRY.primary_nt.workTitle}</div>
+                      <div className="flex flex-wrap gap-1.5" dir={activeBookDetail.meta.isOT ? 'rtl' : 'ltr'}>
+                        {liveInterlinear.map((w, i) => (
+                          <span key={i} className="px-2 py-1 rounded bg-amber-500/10 border border-amber-400/30 text-[11.5px] inline-flex items-center gap-1">
+                            <b style={getOriginalTextStyle(w.isOT)} className="text-amber-300">{w.inflected || w.original_word}</b>
+                            <span dir="ltr" className="text-slate-200">{w.korContextual || w.korean_trans}</span>
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   ) : (
                     <div className="text-[12.5px] text-slate-300"><b>{activeBookDetail.lexicon.word}</b> [{activeBookDetail.lexicon.pron}] — {activeBookDetail.lexicon.mean}</div>

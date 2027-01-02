@@ -1,6 +1,45 @@
 {
+  "headers": [
+    {
+      "source": "/models/tinyasr/(.*)\\.wasm",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/wasm"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/models/tinyasr/(.*)\\.(gz|tzf|onnx|bin)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/tinyasr-worker.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    }
+  ],
   "rewrites": [
-    { "source": "/invite/:slug", "destination": "/api/invite?slug=:slug" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/invite/:slug",
+      "destination": "/api/invite?slug=:slug"
+    },
+    {
+      "source": "/((?!api/|models/|data/|tinyasr-worker\\.js|static/|favicon\\.ico|manifest\\.json).*)",
+      "destination": "/index.html"
+    }
   ]
 }

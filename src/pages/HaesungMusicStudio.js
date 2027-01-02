@@ -70,6 +70,14 @@ import HaesungOpticalScoreModal from '../components/HaesungOpticalScoreModal';
 import HaesungOrchestraArrangerStudio from '../components/HaesungOrchestraArrangerStudio';
 import HaesungProWorshipDawStudio from '../components/HaesungProWorshipDawStudio';
 import HaesungRealDrumOrchestraDeck from '../components/HaesungRealDrumOrchestraDeck';
+import {
+  ACOUSTIC_DRUM_PIECES,
+  SEQUENCER_DRUM_LANES,
+  WORSHIP_DRUM_GROOVES_32,
+  createEmptyAcousticGrid,
+  haesungRealDrums,
+  InteractiveDrumNotationStaff
+} from '../components/HaesungRealAcousticDrumEngine';
 
 const CUSTOM_PRESETS_KEY = 'haesung_music_studio_custom_presets_v2';
 const STUDIO_THEME_KEY = 'haesung_music_studio_theme_v2';
@@ -883,6 +891,18 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   const [autoDrumsOnPlay, setAutoDrumsOnPlay] = useState(false);
   const [drumLoopPlaying, setDrumLoopPlaying] = useState(false);
   const [drumOnlyStep, setDrumOnlyStep] = useState(-1);
+  const [drumSeqSteps, setDrumSeqSteps] = useState(32); // 16 | 32칸 (2마디) 확장!
+  const [acousticDrumGrid, setAcousticDrumGrid] = useState(() => WORSHIP_DRUM_GROOVES_32[0].grid);
+  const [realDrumSoundOn, setRealDrumSoundOn] = useState(true);
+  const [showProDrumNotation, setShowProDrumNotation] = useState(true);
+  const [realDrumSampleInfo, setRealDrumSampleInfo] = useState(() => haesungRealDrums.getSampleSummary());
+  const proDrumFileRef = useRef(null);
+  const acousticDrumGridRef = useRef(acousticDrumGrid);
+  acousticDrumGridRef.current = acousticDrumGrid;
+  const drumSeqStepsRef = useRef(drumSeqSteps);
+  drumSeqStepsRef.current = drumSeqSteps;
+  const realDrumSoundOnRef = useRef(realDrumSoundOn);
+  realDrumSoundOnRef.current = realDrumSoundOn;
   const [arpAssistOn, setArpAssistOn] = useState(false);
   const [opticalScoreOpen, setOpticalScoreOpen] = useState(false);
   const [vjEngineMode, setVjEngineMode] = useState('cinema4k');
@@ -967,7 +987,16 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   useEffect(() => {
     engineRef.current?.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
     engineRef.current?.syncMasterBus({ ...masterCfg, volume: isMuted ? 0 : masterCfg.volume });
+    const dVol = isMuted ? 0 : (masterCfg.volume || 0.85) * (tracks.drums?.volume ?? 0.85);
+    haesungRealDrums.setMasterVolume(dVol);
+    haesungRealDrums.setReverbLevel(tracks.drums?.reverbSend ?? 0.30);
   }, [tracks, masterCfg, isMuted, bpm]);
+
+  useEffect(() => {
+    const unsub = haesungRealDrums.subscribe((info) => setRealDrumSampleInfo(info));
+    haesungRealDrums.loadStudioSamples(false).then((info) => setRealDrumSampleInfo(info));
+    return unsub;
+  }, []);
 
   // 키가 바뀌면 드론 패드도 1.8초 스무스 크로스페이드로 자동 이조!
   useEffect(() => {
@@ -1094,20 +1123,51 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
     const timer = setInterval(() => {
       const st = liveStateRef.current;
       const stepDur = 60 / Math.max(40, st.bpm) / 4;
+      const totalSteps = drumSeqStepsRef.current || 32;
       while (nextDrumTime < g.ctx.currentTime + 0.11) {
-        const sIdx = stepCounter % 16;
+        const sIdx = stepCounter % totalSteps;
+        const hitIds = [];
         if (st.tracks.drums?.enabled) {
-          DRUM_LANES.forEach((lane) => {
-            if (st.drumGrid?.[lane.id]?.[sIdx]) {
-              const vel = sIdx % 4 === 0 ? 0.9 : 0.72;
-              engine.triggerDrum(lane.id, nextDrumTime, vel, null, true);
-            }
-          });
+          if (realDrumSoundOnRef.current) {
+            const acGrid = acousticDrumGridRef.current;
+            const rCtx = haesungRealDrums.ensure();
+            const rDelay = Math.max(0, nextDrumTime - g.ctx.currentTime);
+            const rWhen = rCtx ? rCtx.currentTime + rDelay : 0;
+            SEQUENCER_DRUM_LANES.forEach((lane) => {
+              if (acGrid?.[lane.id]?.[sIdx]) {
+                const vel = sIdx % 4 === 0 ? 0.94 : sIdx % 2 === 0 ? 0.78 : 0.66;
+                haesungRealDrums.hit(lane.id, { vol: vel, punch: 0.72, when: rWhen });
+                hitIds.push(lane.id);
+              }
+            });
+          } else {
+            DRUM_LANES.forEach((lane) => {
+              if (st.drumGrid?.[lane.id]?.[sIdx % 16]) {
+                const vel = sIdx % 4 === 0 ? 0.9 : 0.72;
+                engine.triggerDrum(lane.id, nextDrumTime, vel, null, true);
+                hitIds.push(lane.id);
+              }
+            });
+          }
         }
         const delayMs = Math.max(0, (nextDrumTime - g.ctx.currentTime) * 1000);
-        const kickHit = st.tracks.drums?.enabled && st.drumGrid?.kick?.[sIdx];
+        const kickHit = st.tracks.drums?.enabled && (realDrumSoundOnRef.current ? acousticDrumGridRef.current?.kick?.[sIdx] : st.drumGrid?.kick?.[sIdx % 16]);
         setTimeout(() => {
           setDrumOnlyStep(sIdx);
+          if (hitIds.length > 0) {
+            setHitDrums((prev) => {
+              const next = { ...prev };
+              hitIds.forEach((id) => { next[id] = true; });
+              return next;
+            });
+            setTimeout(() => {
+              setHitDrums((prev) => {
+                const next = { ...prev };
+                hitIds.forEach((id) => { next[id] = false; });
+                return next;
+              });
+            }, 130);
+          }
           if (kickHit && liveStateRef.current.vjAutoFlashKick) setVjFlashNonce((n) => n + 1);
         }, delayMs);
 
@@ -1333,17 +1393,22 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
   );
 
   const playLiveDrumPad = useCallback(
-    (laneId, velocity = 0.9) => {
+    (laneId, velocity = 0.92) => {
       ensureSamplesBooted();
-      const engine = engineRef.current;
-      engine.ensureContext();
-      engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
-      engine.triggerDrum(laneId, null, velocity, null, true);
+      if (realDrumSoundOn) {
+        haesungRealDrums.loadStudioSamples(false);
+        haesungRealDrums.hit(laneId, { vol: velocity, punch: 0.72 });
+      } else {
+        const engine = engineRef.current;
+        engine.ensureContext();
+        engine.syncMixerConfig(tracks, isMuted ? 0 : masterCfg.volume, bpm);
+        engine.triggerDrum(laneId, null, velocity, null, true);
+      }
       setHitDrums((p) => ({ ...p, [laneId]: true }));
-      setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 120);
+      setTimeout(() => setHitDrums((p) => ({ ...p, [laneId]: false })), 130);
       if (laneId === 'kick' && vjAutoFlashKick) setVjFlashNonce((n) => n + 1);
     },
-    [ensureSamplesBooted, tracks, isMuted, masterCfg.volume, bpm, vjAutoFlashKick]
+    [ensureSamplesBooted, realDrumSoundOn, tracks, isMuted, masterCfg.volume, bpm, vjAutoFlashKick]
   );
 
   // 크로스페이드 초크 적용 코드 퍼포먼스 패드 (연타해도 깨끗하고 풍성함!)
@@ -1396,10 +1461,13 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       }
       if (e.key === ' ') { e.preventDefault(); setIsPlaying((v) => !v); return; }
       if (studioMode !== 'pro' && !pianoFullscreen) return;
-      const drumIdx = Number(e.key) - 1;
-      if (!pianoFullscreen && drumIdx >= 0 && drumIdx < DRUM_LANES.length) {
-        playLiveDrumPad(DRUM_LANES[drumIdx].id);
-        return;
+      if (!pianoFullscreen) {
+        const kLow = e.key.toLowerCase();
+        const hitAc = ACOUSTIC_DRUM_PIECES.find((p) => p.key.toLowerCase() === kLow || (selectedInst === 'drums' && p.altKey === kLow));
+        if (hitAc) {
+          playLiveDrumPad(hitAc.id, 0.94);
+          return;
+        }
       }
       const k = e.key.toLowerCase();
       const semi = PC_KEY_TO_SEMITONE[k];
@@ -1428,7 +1496,7 @@ export default function HaesungMusicStudio({ onBack, setIsSidebarOpen }) {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [studioMode, pianoFullscreen, pianoFsOctaves, keyboardOctave, noteOnLive, noteOffLive, playLiveDrumPad]);
+  }, [studioMode, selectedInst, pianoFullscreen, pianoFsOctaves, keyboardOctave, noteOnLive, noteOffLive, playLiveDrumPad]);
 
   // Web MIDI (하드웨어 건반 Note-On / Note-Off / CC64 서스테인 페달 완벽 지원)
   useEffect(() => {
@@ -2415,19 +2483,115 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                   </div>
 
                   {selectedInst === 'drums' ? (
-                    <div className="grid grid-cols-4 gap-2">
-                      {DRUM_LANES.map((lane) => (
+                    <div className="space-y-2.5">
+                      <input
+                        ref={proDrumFileRef}
+                        type="file"
+                        accept="audio/*,.wav,.mp3,.ogg"
+                        multiple
+                        className="hidden"
+                        onChange={async (e) => {
+                          const cnt = await haesungRealDrums.loadCustomFiles(e.target.files);
+                          e.target.value = '';
+                          if (cnt > 0) notify(`실사 HD 드럼 샘플 ${cnt}개 장착 완료!`);
+                        }}
+                      />
+
+                      {/* 실사 HD 음질 상태 · 5선 악보 토글 · 내 WAV 로드 · 리얼드럼 스테이지 바로가기 */}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <button
+                            type="button"
+                            onClick={() => setRealDrumSoundOn((v) => !v)}
+                            className={`h-6 px-2.5 rounded-md border font-mono font-black cursor-pointer ${realDrumSoundOn ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400' : th.btnNeutral}`}
+                          >
+                            {realDrumSoundOn
+                              ? `HD 리얼 어쿠스틱 (${realDrumSampleInfo.totalLoaded}/${realDrumSampleInfo.totalPieces})`
+                              : '기본 엔진'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => proDrumFileRef.current?.click()}
+                            className={`h-6 px-2 rounded-md border font-bold cursor-pointer ${th.btnNeutral}`}
+                            title="실사 WAV/MP3 드럼 샘플 직접 불러오기"
+                          >
+                            + 내 WAV 로드
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowProDrumNotation((v) => !v)}
+                            className={`h-6 px-2 rounded-md border font-bold cursor-pointer ${showProDrumNotation ? th.btnAccent : th.btnNeutral}`}
+                          >
+                            5선 드럼악보 {showProDrumNotation ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
                         <button
-                          key={lane.id}
                           type="button"
-                          style={{ touchAction: 'none' }}
-                          onPointerDown={(e) => { e.preventDefault(); playLiveDrumPad(lane.id); }}
-                          className={`h-20 rounded-xl border flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all select-none ${hitDrums[lane.id] ? th.btnAccent : th.btnNeutral}`}
+                          onClick={() => setStudioMode('real_drum_orch')}
+                          className={`h-6 px-2.5 rounded-md border font-black cursor-pointer ${th.btnAccent}`}
                         >
-                          <span className="text-[12px] font-mono font-black">{lane.label}</span>
-                          <span className="text-[10px] opacity-70">{lane.koLabel} · {lane.key}</span>
+                          실사 탑다운 드럼킷 크게 보기 →
                         </button>
-                      ))}
+                      </div>
+
+                      {/* 14칸 풀 어쿠스틱 드럼 패드 (7×2: 킥·스네어·림샷·하이햇/오픈/페달·탐1/2/3·크래쉬L/R·라이드/벨·클랩) */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                        {ACOUSTIC_DRUM_PIECES.map((piece) => {
+                          const activeHit = Boolean(hitDrums[piece.id]);
+                          const hasHd = Boolean(realDrumSampleInfo.loadedIds?.includes(piece.id));
+                          return (
+                            <button
+                              key={piece.id}
+                              type="button"
+                              style={{ touchAction: 'none' }}
+                              onPointerDown={(e) => { e.preventDefault(); playLiveDrumPad(piece.id, 0.94); }}
+                              className={`h-20 rounded-xl border flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-all select-none relative px-1 ${activeHit ? th.btnAccent : th.btnNeutral}`}
+                            >
+                              <span
+                                className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${hasHd ? 'bg-emerald-400' : 'bg-slate-500'}`}
+                                title={hasHd ? 'HD 샘플 적용' : '물리 어쿠스틱 DSP'}
+                              />
+                              <span className="text-[11px] font-mono font-black leading-none">{piece.label}</span>
+                              <span className="text-[10px] font-bold opacity-85">{piece.ko}</span>
+                              <span className="text-[8.5px] font-mono opacity-60">KEY {piece.key}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* 워십 퀵 필인 4종 바 */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px] font-black">
+                        {[
+                          { id: 'rlr_roll', l: 'RLR 16비트 탐롤' },
+                          { id: 'worship_buildup', l: '워십 크레센도 빌드업' },
+                          { id: 'ballad_rim_break', l: '발라드 림샷 브레이크' },
+                          { id: 'crash_stop', l: '크래시 스톱!' }
+                        ].map((fl) => (
+                          <button
+                            key={fl.id}
+                            type="button"
+                            onClick={() => {
+                              haesungRealDrums.playQuickFill(fl.id, bpm, { punch: 0.72 }, (pid) => {
+                                setHitDrums((p) => ({ ...p, [pid]: true }));
+                                setTimeout(() => setHitDrums((p) => ({ ...p, [pid]: false })), 130);
+                              });
+                              notify(`[${fl.l}] 실행!`);
+                            }}
+                            className={`h-7 rounded-lg border cursor-pointer ${th.btnNeutral}`}
+                          >
+                            ⚡ {fl.l}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* 실시간 인터랙티브 5선 드럼 악보 */}
+                      {showProDrumNotation && (
+                        <InteractiveDrumNotationStaff
+                          hitFlash={hitDrums}
+                          onHitPiece={(pid) => playLiveDrumPad(pid, 0.94)}
+                          compact
+                        />
+                      )}
                     </div>
                   ) : proControllerView === 'rhythm' ? (
                     <HaesungGuitarRhythmDeck
@@ -2557,12 +2721,26 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                   )}
                 </section>
 
-                {/* 16-STEP DRUM SEQUENCER */}
+                {/* 16 / 32-STEP FULL ACOUSTIC DRUM SEQUENCER (12트랙 · 1~2마디 칸 확장!) */}
                 <section className={`p-3.5 rounded-2xl border space-y-2.5 ${th.panelBg}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[11px] font-mono font-black inline-flex items-center gap-1.5 ${th.textPrimary}`}>
-                      <Radio className={`w-3.5 h-3.5 ${th.accentText}`} /> 16-STEP DRUM SEQUENCER
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={`text-[11px] font-mono font-black inline-flex items-center gap-1.5 ${th.textPrimary}`}>
+                        <Radio className={`w-3.5 h-3.5 ${th.accentText}`} /> {drumSeqSteps}-STEP FULL DRUM SEQUENCER
+                      </span>
+                      <div className={`inline-flex p-0.5 rounded-md border text-[9.5px] font-mono font-black ${th.subPanelBg}`}>
+                        {[16, 32].map((stCnt) => (
+                          <button
+                            key={stCnt}
+                            type="button"
+                            onClick={() => setDrumSeqSteps(stCnt)}
+                            className={`h-5 px-2 rounded cursor-pointer ${drumSeqSteps === stCnt ? th.btnAccent : th.textMuted}`}
+                          >
+                            {stCnt}칸
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
@@ -2577,9 +2755,9 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                         className={`h-6 px-2.5 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${
                           drumLoopPlaying && !isPlaying ? 'bg-[#EF4444] border-[#DC2626] text-white' : th.btnNeutral
                         }`}
-                        title="상단 PLAY 전체 반주 없이 16스텝 드럼만 단독 재생/정지"
+                        title="상단 PLAY 전체 반주 없이 12트랙 리얼 어쿠스틱 드럼만 단독 재생/정지"
                       >
-                        {drumLoopPlaying && !isPlaying ? '■ 드럼 정지' : '▶ 드럼만'}
+                        {drumLoopPlaying && !isPlaying ? '■ 드럼 정지' : '▶ 리얼드럼 재생'}
                       </button>
                       <button
                         type="button"
@@ -2592,41 +2770,48 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                         className={`h-6 px-2 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${
                           autoDrumsOnPlay ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-400' : th.btnNeutral
                         }`}
-                        title="ON일 때 건반·기타를 치면 상단 PLAY 대신 드럼만 자동 시작"
                       >
                         연주시 드럼만 {autoDrumsOnPlay ? 'ON' : 'OFF'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleTriggerWorshipBuildup}
-                        className={`h-6 px-2 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${th.btnNeutral}`}
-                      >
+                      <button type="button" onClick={handleTriggerWorshipBuildup} className={`h-6 px-2 rounded border text-[10px] font-black cursor-pointer whitespace-nowrap ${th.btnNeutral}`}>
                         빌드업
                       </button>
                       <button type="button" onClick={() => updateTrack('drums', { enabled: !tracks.drums.enabled })} className={`h-6 px-2.5 rounded border text-[10px] font-mono font-black cursor-pointer ${tracks.drums.enabled ? th.btnAccent : th.btnNeutral}`}>
                         DRUMS {tracks.drums.enabled ? 'ON' : 'OFF'}
                       </button>
-                      <button type="button" onClick={() => setDrumGrid(createEmptyDrumGrid())} className={`h-6 px-2 rounded border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrumGrid(createEmptyDrumGrid());
+                          setAcousticDrumGrid(createEmptyAcousticGrid(32));
+                        }}
+                        className={`h-6 px-2 rounded border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${th.btnNeutral}`}
+                      >
                         <RotateCcw className="w-3 h-3" /> CLEAR
                       </button>
                     </div>
                   </div>
 
+                  {/* 6종 32칸 풀 워십 드럼 그루브 프리셋 (기본 16스텝 믹서 drumGrid도 자동 동기화!) */}
                   <div className="flex items-center gap-1 overflow-x-auto no-sb">
-                    {QUICK_DRUM_GROOVES.map((gr) => (
+                    {WORSHIP_DRUM_GROOVES_32.map((gr) => (
                       <button
                         key={gr.id}
                         type="button"
                         onClick={() => {
+                          setAcousticDrumGrid(gr.grid);
                           const base = createEmptyDrumGrid();
-                          const fillRow = (arr) => Array.from({ length: 16 }, (_, i) => arr.includes(i));
-                          if (base.kick) base.kick = fillRow(gr.kick);
-                          if (base.snare) base.snare = fillRow(gr.snare);
+                          const copy16 = (srcArr) => Array.from({ length: 16 }, (_, i) => Boolean(srcArr?.[i]));
+                          if (base.kick) base.kick = copy16(gr.grid.kick);
+                          if (base.snare) base.snare = copy16(gr.grid.snare);
                           const hhKey = base.hihat ? 'hihat' : base.hhc ? 'hhc' : Object.keys(base)[2];
-                          if (hhKey) base[hhKey] = fillRow(gr.hh);
+                          if (hhKey) base[hhKey] = copy16(gr.grid.hhc?.some(Boolean) ? gr.grid.hhc : gr.grid.ride);
+                          if (base.hho) base.hho = copy16(gr.grid.hho);
+                          if (base.clap) base.clap = copy16(gr.grid.clap?.some(Boolean) ? gr.grid.clap : gr.grid.rim);
+                          if (base.crash) base.crash = copy16(gr.grid.crashL);
                           setDrumGrid(base);
                           setBpm(gr.bpm);
-                          notify(`[${gr.label}] 드럼 그루브 적용 (${gr.bpm} BPM)`);
+                          notify(`[${gr.label}] 12트랙 × 32칸 그루브 적용 (${gr.bpm} BPM)`);
                         }}
                         className={`h-6 px-2 rounded-md border text-[9.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer ${th.btnNeutral}`}
                       >
@@ -2636,22 +2821,45 @@ document.body.addEventListener('dblclick',()=>{document.documentElement.requestF
                   </div>
 
                   <div className="overflow-x-auto">
-                    <div className="min-w-[540px] space-y-1">
-                      {DRUM_LANES.map((lane) => (
+                    <div style={{ minWidth: drumSeqSteps === 32 ? '820px' : '540px' }} className="space-y-1">
+                      {SEQUENCER_DRUM_LANES.map((lane) => (
                         <div key={lane.id} className="flex items-center gap-1.5">
-                          <button type="button" style={{ touchAction: 'none' }} onPointerDown={(e) => { e.preventDefault(); playLiveDrumPad(lane.id); }} className={`w-15 h-6 px-1.5 rounded border text-[9.5px] font-mono font-bold text-left truncate shrink-0 cursor-pointer select-none ${th.btnNeutral}`}>
-                            {lane.label}
+                          <button
+                            type="button"
+                            style={{ touchAction: 'none' }}
+                            onPointerDown={(e) => { e.preventDefault(); playLiveDrumPad(lane.id); }}
+                            className={`w-20 h-6 px-1.5 rounded border text-[9.5px] font-mono font-bold text-left truncate shrink-0 cursor-pointer select-none ${th.btnNeutral}`}
+                            title={`${lane.label} (${lane.ko})`}
+                          >
+                            {lane.ko}
                           </button>
-                          <div className="flex-1 grid gap-1" style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}>
-                            {(drumGrid[lane.id] || Array(16).fill(false)).map((on, sIdx) => (
-                              <button
-                                key={sIdx}
-                                type="button"
-                                onClick={() => toggleDrumCell(lane.id, sIdx)}
-                                style={on ? { backgroundColor: th.accentHex, borderColor: th.accentHex } : undefined}
-                                className={`h-6 rounded-[4px] cursor-pointer transition-all border ${((isPlaying && playStep === sIdx) || (drumLoopPlaying && !isPlaying && drumOnlyStep === sIdx)) ? 'ring-2 ring-emerald-400 z-10' : ''} ${!on ? (sIdx % 4 === 0 ? `${th.btnNeutral} opacity-95` : `${th.subPanelBg} opacity-75`) : ''}`}
-                              />
-                            ))}
+                          <div className="flex-1 grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${drumSeqSteps}, minmax(0, 1fr))` }}>
+                            {Array.from({ length: drumSeqSteps }).map((_, sIdx) => {
+                              const on = Boolean(acousticDrumGrid[lane.id]?.[sIdx]);
+                              const isCur = (isPlaying && playStep === sIdx % 16) || (drumLoopPlaying && !isPlaying && drumOnlyStep === sIdx);
+                              return (
+                                <button
+                                  key={sIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    setAcousticDrumGrid((prev) => {
+                                      const row = [...(prev[lane.id] || Array(32).fill(false))];
+                                      row[sIdx] = !row[sIdx];
+                                      return { ...prev, [lane.id]: row };
+                                    });
+                                    if (sIdx < 16) {
+                                      const legacyMap = { kick: 'kick', snare: 'snare', hhc: 'hhc', hho: 'hho', clap: 'clap', tomH: 'tomH', tomF: 'tomL', crashL: 'crash' };
+                                      const legId = legacyMap[lane.id];
+                                      if (legId && drumGrid[legId]) toggleDrumCell(legId, sIdx);
+                                    }
+                                  }}
+                                  style={on ? { backgroundColor: lane.color, borderColor: lane.color } : undefined}
+                                  className={`h-6 rounded-[4px] cursor-pointer transition-all border ${isCur ? 'ring-2 ring-emerald-400 z-10' : ''} ${
+                                    !on ? (sIdx % 16 === 0 ? `${th.btnNeutral} opacity-100` : sIdx % 4 === 0 ? `${th.btnNeutral} opacity-85` : `${th.subPanelBg} opacity-70`) : ''
+                                  }`}
+                                />
+                              );
+                            })}
                           </div>
                         </div>
                       ))}

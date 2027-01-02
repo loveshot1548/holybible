@@ -20,6 +20,10 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { getCrossReferences } from '../lib/tskHelper';
 import { supabase } from '../lib/supabase';
+import {
+  getOriginalTextStyle,
+  fetchUnifiedInterlinearVerse
+} from '../lib/biblicalExegesisEngine';
 import { ensureKrv4TxtLoaded, splitPericopeAndVerse } from './Bible';
 import bibleData from '../ko_ko.json';
 
@@ -679,19 +683,14 @@ export default function BibleKnowledgeGalaxy({
 
   const fetchVerseInterlinear = useCallback(
     async (bookKo, chap, verse) => {
-      if (!supabase || !bookKo) return;
+      if (!bookKo) return;
       const key = `${bookKo}-${chap}-${verse}`;
       if (liveInterlinearMap[key]) return;
       try {
-        const { data } = await supabase
-          .from('interlinear_bible')
-          .select('word_order, original_word, pronunciation, korean_trans, strongs_id, grammar')
-          .eq('book', bookKo)
-          .eq('chapter', Number(chap) || 1)
-          .eq('verse', Number(verse) || 1)
-          .order('word_order', { ascending: true })
-          .limit(12);
-        if (data && data.length > 0) setLiveInterlinearMap((prev) => ({ ...prev, [key]: data }));
+        const res = await fetchUnifiedInterlinearVerse(bookKo, Number(chap) || 1, Number(verse) || 1);
+        if (res.words && res.words.length > 0) {
+          setLiveInterlinearMap((prev) => ({ ...prev, [key]: res.words.slice(0, 12) }));
+        }
       } catch (_) {}
     },
     [liveInterlinearMap]
@@ -1988,7 +1987,7 @@ export default function BibleKnowledgeGalaxy({
                         </div>
                         <p className="text-[11.5px] leading-snug line-clamp-2">{spotlightFromVerses?.[0]?.text || currentDisplayArc.desc}</p>
                         {fromInterlinearWords && fromInterlinearWords.length > 0 && (
-                          <div className="hidden sm:flex flex-wrap gap-1 pt-0.5">{fromInterlinearWords.slice(0, 3).map((w, i) => (<span key={i} className="px-1.5 py-0.5 rounded bg-[#D97706]/15 text-[#FBBF24] text-[10px]"><b>{w.original_word}</b> {w.korean_trans}</span>))}</div>
+                          <div className="hidden sm:flex flex-wrap gap-1 pt-0.5">{fromInterlinearWords.slice(0, 4).map((w, i) => (<span key={i} className="px-1.5 py-0.5 rounded bg-[#D97706]/15 text-[#FBBF24] text-[10px] inline-flex items-center gap-1" title={`${w.strongs || ''} ${w.pron || ''} · ${w.grammarDecoded || ''}`}><b style={getOriginalTextStyle(w.isOT)}>{w.inflected || w.original_word}</b><span>{w.korContextual || w.korean_trans}</span></span>))}</div>
                         )}
                       </div>
 
@@ -1999,7 +1998,7 @@ export default function BibleKnowledgeGalaxy({
                         </div>
                         <p className="text-[11.5px] leading-snug line-clamp-2">{spotlightToVerses?.[0]?.text || currentDisplayArc.desc}</p>
                         {toInterlinearWords && toInterlinearWords.length > 0 && (
-                          <div className="hidden sm:flex flex-wrap gap-1 pt-0.5">{toInterlinearWords.slice(0, 3).map((w, i) => (<span key={i} className="px-1.5 py-0.5 rounded bg-[#2DD4BF]/15 text-[#2DD4BF] text-[10px]"><b>{w.original_word}</b> {w.korean_trans}</span>))}</div>
+                          <div className="hidden sm:flex flex-wrap gap-1 pt-0.5">{toInterlinearWords.slice(0, 4).map((w, i) => (<span key={i} className="px-1.5 py-0.5 rounded bg-[#2DD4BF]/15 text-[#2DD4BF] text-[10px] inline-flex items-center gap-1" title={`${w.strongs || ''} ${w.pron || ''} · ${w.grammarDecoded || ''}`}><b style={getOriginalTextStyle(w.isOT)}>{w.inflected || w.original_word}</b><span>{w.korContextual || w.korean_trans}</span></span>))}</div>
                         )}
                       </div>
                     </div>

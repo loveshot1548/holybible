@@ -41,6 +41,12 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
+  SCHOLARLY_SOURCE_REGISTRY,
+  normalizeOriginalScript,
+  getOriginalTextStyle,
+  fetchUnifiedInterlinearVerse
+} from '../lib/biblicalExegesisEngine';
+import {
   BibleGalaxyArcModal,
   BIBLE_66_CANON,
   extractBibleRefInfo
@@ -437,6 +443,7 @@ export default function BibleWiki({
   const [galaxyModal, setGalaxyModal] = useState({ isOpen: false, mode: 'arc', ref: '' });
   const [interlinearModal, setInterlinearModal] = useState(null);
   const [interlinearWords, setInterlinearWords] = useState([]);
+  const [interlinearPhrases, setInterlinearPhrases] = useState([]);
   const [isLoadingInterlinear, setIsLoadingInterlinear] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
@@ -502,35 +509,25 @@ export default function BibleWiki({
       if (!verseObj) return;
       setInterlinearModal(verseObj);
       setInterlinearWords([]);
+      setInterlinearPhrases([]);
       setIsLoadingInterlinear(true);
       try {
-        const masterDict = await ensureStrongsMasterLoaded();
-        if (!supabase) return;
-        const { data } = await supabase
-          .from('interlinear_bible')
-          .select('*')
-          .eq('book', verseObj.bookKo)
-          .eq('chapter', Number(verseObj.chapter))
-          .eq('verse', Number(verseObj.verse))
-          .order('word_order', { ascending: true });
-
-        const enriched = (data || []).map((w) => {
-          const sId = (w.strongs_id || '').trim();
-          const m = masterDict?.[sId] || {};
-          return {
-            id: w.id || w.word_order,
-            inflected: (w.original_word || '').trim(),
-            lemma: m.original || w.original_word || '',
-            strongs: sId || (verseObj.isOT ? 'H0000' : 'G0000'),
-            pron: m.pron || (w.pronunciation ? `[${w.pronunciation.replace(/[[\]]/g, '')}]` : ''),
-            kor: decodeEntities(m.korean || w.korean_trans || '원어'),
-            eng: decodeEntities(m.eng || w.gloss || ''),
-            grammar: w.grammar || '',
-            isOT: verseObj.isOT,
-            ref: verseObj.ref
-          };
-        });
+        const result = await fetchUnifiedInterlinearVerse(verseObj.bookKo, Number(verseObj.chapter), Number(verseObj.verse));
+        const enriched = (result.words || []).map((w) => ({
+          id: w.id,
+          inflected: w.inflected,
+          lemma: w.lemma,
+          strongs: w.strongs,
+          pron: w.pron,
+          kor: w.korContextual,
+          eng: w.eng,
+          grammar: w.grammarDecoded,
+          sourceCitation: w.sourceCitation,
+          isOT: w.isOT,
+          ref: verseObj.ref
+        }));
         setInterlinearWords(enriched);
+        setInterlinearPhrases(result.phrases || []);
       } catch (_) {
         showToast('원어 데이터를 불러오는 중 오류가 발생했습니다.');
       } finally {
@@ -2029,6 +2026,11 @@ export default function BibleWiki({
             </div>
 
             <div className="p-4 overflow-y-auto space-y-3 flex-1 hide-scrollbar">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className={`font-mono font-bold ${txtSub}`}>
+                  출처: {interlinearModal.isOT ? SCHOLARLY_SOURCE_REGISTRY.primary_ot.workTitle : SCHOLARLY_SOURCE_REGISTRY.primary_nt.workTitle}
+                </span>
+              </div>
               <p className={`p-3 rounded-xl border text-[13px] leading-relaxed ${bgSub}`}>{interlinearModal.text}</p>
 
               {isLoadingInterlinear ? (
@@ -2036,24 +2038,45 @@ export default function BibleWiki({
               ) : interlinearWords.length === 0 ? (
                 <div className={`py-8 text-center text-[12.5px] ${txtSub}`}>등록된 원어 분해 데이터가 없습니다.</div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" dir={interlinearModal.isOT ? 'rtl' : 'ltr'}>
-                  {interlinearWords.map((w) => (
-                    <div key={w.id} className={`p-3 rounded-xl border ${bgSub} flex flex-col justify-between gap-1.5`}>
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[18px] font-bold text-[#D97706]">{w.inflected}</span>
-                        <button type="button" onClick={() => speakOriginalText(w.inflected, w.isOT)} className="p-1 cursor-pointer">
-                          <Volume2 className="w-3.5 h-3.5 text-[#2563EB]" />
+                <div className="space-y-3">
+                  {interlinearPhrases.length > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="text-[11.5px] font-bold text-[#2563EB] block">문구별 원어 파싱 ({interlinearPhrases.length}문구)</span>
+                      {interlinearPhrases.map((ph) => (
+                        <div key={ph.id} className={`p-2.5 rounded-xl border ${bgSub} space-y-1`}>
+                          <div className="flex items-center justify-between text-[10.5px]">
+                            <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
+                            {ph.pronPhrase && <span className={`font-mono ${txtSub}`}>[{ph.pronPhrase}]</span>}
+                          </div>
+                          <div style={getOriginalTextStyle(interlinearModal.isOT)} dir={interlinearModal.isOT ? 'rtl' : 'ltr'} className={`text-[17px] font-bold ${interlinearModal.isOT ? 'text-right' : 'text-left'}`}>
+                            {normalizeOriginalScript(ph.originalPhrase, interlinearModal.isOT, 'vowels')}
+                          </div>
+                          <div className="text-[12px] font-semibold">{ph.korLiteral}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" dir={interlinearModal.isOT ? 'rtl' : 'ltr'}>
+                    {interlinearWords.map((w) => (
+                      <div key={w.id} className={`p-3 rounded-xl border ${bgSub} flex flex-col justify-between gap-1.5`}>
+                        <div className="flex items-center justify-between gap-1">
+                          <span style={getOriginalTextStyle(w.isOT)} className="text-[18px] font-bold text-[#D97706]">{w.inflected}</span>
+                          <button type="button" onClick={() => speakOriginalText(w.inflected, w.isOT)} className="p-1 cursor-pointer">
+                            <Volume2 className="w-3.5 h-3.5 text-[#2563EB]" />
+                          </button>
+                        </div>
+                        <div dir="ltr" className="text-left space-y-0.5">
+                          <div className="text-[12px] font-bold truncate">{w.kor}</div>
+                          <div className={`text-[10px] font-mono ${txtSub} truncate`}>{w.strongs} {w.pron}</div>
+                          {w.grammar && <div className={`text-[10px] ${txtSub} truncate`}>{w.grammar}</div>}
+                        </div>
+                        <button type="button" dir="ltr" onClick={() => saveWordCardToDiary(w)} className={`w-full py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${sagePill}`}>
+                          + 다이어리 카드
                         </button>
                       </div>
-                      <div dir="ltr" className="text-left space-y-0.5">
-                        <div className="text-[12px] font-bold truncate">{w.kor}</div>
-                        <div className={`text-[10px] font-mono ${txtSub}`}>{w.strongs} {w.pron}</div>
-                      </div>
-                      <button type="button" dir="ltr" onClick={() => saveWordCardToDiary(w)} className={`w-full py-1 rounded-lg text-[10.5px] font-bold cursor-pointer ${sagePill}`}>
-                        + 다이어리 카드
-                      </button>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

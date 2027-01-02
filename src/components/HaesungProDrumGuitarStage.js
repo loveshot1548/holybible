@@ -16,55 +16,81 @@ import {
   Zap
 } from 'lucide-react';
 import { haesungVjAudio, getWorshipGuitarChords } from './HaesungVjAudioEngine';
+import { InteractiveDrumNotationStaff } from './HaesungRealAcousticDrumEngine';
 
 const DRUM_PADS = [
-  { id: 'crash', label: 'CRASH', ko: '크래시', color: '#EAB308', x: 18, y: 24, r: 16, kind: 'cymbal' },
-  { id: 'tom_h', label: 'HIGH TOM', ko: '하이탐', color: '#E2E8F0', x: 38, y: 26, r: 13, kind: 'drum' },
-  { id: 'tom_m', label: 'MID TOM', ko: '미드탐', color: '#E2E8F0', x: 58, y: 26, r: 13.5, kind: 'drum' },
-  { id: 'ride', label: 'RIDE', ko: '라이드', color: '#D97706', x: 80, y: 28, r: 17, kind: 'cymbal' },
-  { id: 'hihat', label: 'HI-HAT', ko: '하이햇', color: '#F59E0B', x: 16, y: 60, r: 13, kind: 'cymbal' },
-  { id: 'snare', label: 'SNARE', ko: '스네어', color: '#F8FAFC', x: 36, y: 66, r: 15, kind: 'drum' },
-  { id: 'kick', label: 'KICK', ko: '베이스킥', color: '#38BDF8', x: 50, y: 48, r: 12, kind: 'kick' },
-  { id: 'tom_l', label: 'FLOOR TOM', ko: '플로어탐', color: '#E2E8F0', x: 68, y: 66, r: 15.5, kind: 'drum' }
+  { id: 'crash', label: 'CRASH L', ko: '크래쉬 심벌', color: '#EAB308', x: 15, y: 23, r: 12, kind: 'cymbal' },
+  { id: 'tom_h', label: 'TOM 1', ko: '하이탐탐1', color: '#E2E8F0', x: 37, y: 24, r: 10.5, kind: 'drum' },
+  { id: 'tom_m', label: 'TOM 2', ko: '미들탐탐2', color: '#E2E8F0', x: 56, y: 24, r: 11, kind: 'drum' },
+  { id: 'ride', label: 'RIDE', ko: '라이드 심벌', color: '#D97706', x: 76, y: 24, r: 12.5, kind: 'cymbal' },
+  { id: 'crash_r', label: 'CRASH R', ko: '크래쉬 R', color: '#CA8A04', x: 91, y: 46, r: 9.5, kind: 'cymbal' },
+  { id: 'hihat', label: 'HI-HAT', ko: '하이햇', color: '#F59E0B', x: 12, y: 56, r: 10, kind: 'cymbal' },
+  { id: 'hhp', label: 'HH PEDAL', ko: '하이햇페달', color: '#B45309', x: 13, y: 84, r: 7.5, kind: 'cymbal' },
+  { id: 'snare', label: 'SNARE', ko: '스네어', color: '#F8FAFC', x: 30, y: 70, r: 12, kind: 'drum' },
+  { id: 'kick', label: 'KICK', ko: '킥·베이스', color: '#38BDF8', x: 48, y: 60, r: 12.5, kind: 'kick' },
+  { id: 'tom_l', label: 'TOM 3', ko: '로우탐탐3', color: '#E2E8F0', x: 69, y: 70, r: 12.5, kind: 'drum' }
 ];
 
 const SEQ_TRACKS = [
   { id: 'crash', label: 'CRASH', color: 'bg-amber-400' },
+  { id: 'ride', label: 'RIDE', color: 'bg-yellow-300' },
+  { id: 'openhat', label: 'HH-O', color: 'bg-amber-500' },
   { id: 'hihat', label: 'HH-C', color: 'bg-yellow-400' },
+  { id: 'hhp', label: 'HH-PDL', color: 'bg-orange-400' },
+  { id: 'tom_h', label: 'TOM 1', color: 'bg-orange-500' },
+  { id: 'tom_m', label: 'TOM 2', color: 'bg-orange-600' },
+  { id: 'tom_l', label: 'TOM 3', color: 'bg-red-500' },
   { id: 'snare', label: 'SNARE', color: 'bg-rose-400' },
   { id: 'kick', label: 'KICK', color: 'bg-sky-400' }
 ];
+
+function mkGrid32(def) {
+  const g = {};
+  SEQ_TRACKS.forEach((tr) => {
+    const arr = Array(32).fill(0);
+    (def[tr.id] || []).forEach((idx) => { if (idx >= 0 && idx < 32) arr[idx] = 1; });
+    g[tr.id] = arr;
+  });
+  return g;
+}
 
 const PRESET_PATTERNS = {
   ballad72: {
     name: '발라드 8비트 (72)',
     bpm: 72,
-    grid: {
-      crash: [1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
-      hihat: [1,0,1,0, 1,0,1,0, 1,0,1,0, 1,0,1,0],
-      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,0],
-      kick:  [1,0,0,0, 0,0,1,0, 1,0,0,0, 0,0,0,0]
-    }
+    grid: mkGrid32({
+      crash: [0],
+      hihat: [0,2,4,6,8,10,12,14, 16,18,20,22,24,26,28],
+      openhat: [30],
+      hhp: [4,12,20,28],
+      tom_h: [29], tom_m: [30], tom_l: [31],
+      snare: [4,12,20,28],
+      kick: [0,6,8,16,22,24]
+    })
   },
   modern120: {
     name: '모던 4/4 워십 (120)',
     bpm: 120,
-    grid: {
-      crash: [1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
-      hihat: [1,1,1,1, 1,1,1,1, 1,1,1,1, 1,1,1,1],
-      snare: [0,0,0,0, 1,0,0,0, 0,0,0,0, 1,0,0,1],
-      kick:  [1,0,0,1, 0,0,1,0, 1,0,1,0, 0,0,1,0]
-    }
+    grid: mkGrid32({
+      crash: [0,16],
+      ride: [0,2,4,6,8,10,12,14, 16,18,20,22,24,26,28,30],
+      hhp: [4,12,20,28],
+      tom_l: [2,10,18,26,31],
+      snare: [4,12,20,28,30],
+      kick: [0,4,8,12,16,20,24,28]
+    })
   },
   gospel94: {
     name: '가스펠 그루브 (94)',
     bpm: 94,
-    grid: {
-      crash: [1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0],
-      hihat: [1,0,1,1, 1,0,1,0, 1,0,1,1, 1,0,1,0],
-      snare: [0,0,0,0, 1,0,0,1, 0,1,0,0, 1,0,0,0],
-      kick:  [1,0,0,0, 0,0,1,0, 0,0,1,0, 0,1,0,0]
-    }
+    grid: mkGrid32({
+      crash: [0],
+      hihat: [0,2,3,4,6,8,10,11,12,14, 16,18,19,20,22,24,26,27,28],
+      openhat: [15,31],
+      hhp: [4,12,20,28],
+      snare: [4,7,9,12, 20,23,25,28],
+      kick: [0,6,10,13, 16,22,26,29]
+    })
   }
 };
 
@@ -74,6 +100,7 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
   const [punchPct, setPunchPct] = useState(72);
   const [isPlaying, setIsPlaying] = useState(false);
   const [curStep, setCurStep] = useState(-1);
+  const [seqSteps, setSeqSteps] = useState(32);
   const [pattern, setPattern] = useState(() => PRESET_PATTERNS.ballad72.grid);
 
   const [guitarMode, setGuitarMode] = useState('strum'); // 'strum' | 'arpeggio' | 'fingerpick' | 'crescendo'
@@ -110,7 +137,7 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
     }
     const stepMs = (60 / Math.max(40, bpm) / 4) * 1000;
     const iv = setInterval(() => {
-      const s = stepRef.current % 16;
+      const s = stepRef.current % seqSteps;
       setCurStep(s);
       SEQ_TRACKS.forEach((tr) => {
         if (pattern[tr.id]?.[s]) {
@@ -121,10 +148,10 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
         const chordIdx = Math.floor(s / 4) % 4; // I -> V -> vi -> IV
         haesungVjAudio.playGuitarChord(chords[chordIdx], guitarMode, 0.78);
       }
-      stepRef.current = (s + 1) % 16;
+      stepRef.current = (s + 1) % seqSteps;
     }, stepMs);
     return () => clearInterval(iv);
-  }, [isPlaying, bpm, pattern, punchPct, autoGuitarProg, chords, guitarMode]);
+  }, [isPlaying, bpm, seqSteps, pattern, punchPct, autoGuitarProg, chords, guitarMode]);
 
   const hitPad = (id) => {
     setActivePad(id);
@@ -319,12 +346,20 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
           })}
         </div>
 
-        {/* 보조 주법 3패드 + 어택 펀치 */}
-        <div className="grid grid-cols-3 gap-2">
-          <button type="button" onPointerDown={() => hitPad('openhat')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-black cursor-pointer active:scale-95">OPEN HI-HAT (오픈햇)</button>
-          <button type="button" onPointerDown={() => hitPad('rim')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-black cursor-pointer active:scale-95">CROSS STICK (림샷)</button>
-          <button type="button" onPointerDown={() => hitPad('clap')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-black cursor-pointer active:scale-95">WORSHIP CLAP (클랩)</button>
+        {/* 보조 주법 5패드 + 실시간 5선 드럼 악보 */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <button type="button" onPointerDown={() => hitPad('openhat')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] font-black cursor-pointer active:scale-95">OPEN HAT (오픈햇)</button>
+          <button type="button" onPointerDown={() => hitPad('hhp')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] font-black cursor-pointer active:scale-95">HH PEDAL (페달)</button>
+          <button type="button" onPointerDown={() => hitPad('ride_bell')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] font-black cursor-pointer active:scale-95">RIDE BELL (벨)</button>
+          <button type="button" onPointerDown={() => hitPad('rim')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] font-black cursor-pointer active:scale-95">CROSS STICK (림샷)</button>
+          <button type="button" onPointerDown={() => hitPad('clap')} className="py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[10.5px] font-black cursor-pointer active:scale-95">CLAP (클랩)</button>
         </div>
+
+        <InteractiveDrumNotationStaff
+          hitFlash={activePad ? { [activePad]: true } : {}}
+          onHitPiece={(pid) => hitPad(pid)}
+          compact
+        />
 
         <label className="flex items-center justify-between gap-3 text-[11px] font-bold text-slate-300">
           <span className="inline-flex items-center gap-1"><Volume2 className="w-3.5 h-3.5 text-amber-400" /> 어택 펀치 (Punch)</span>
@@ -385,10 +420,19 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
         </div>
       </div>
 
-      {/* 3. 16-STEP DRUM SEQUENCER */}
+      {/* 3. 10-TRACK × 16 / 32-STEP DRUM SEQUENCER */}
       <div className="p-4 rounded-2xl bg-[#131822] border border-white/10 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[12px] font-black text-slate-200">16-STEP DRUM SEQUENCER</span>
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] font-black text-slate-200">{seqSteps}-STEP FULL DRUM SEQUENCER (10트랙)</span>
+            <div className="inline-flex p-0.5 rounded-lg bg-black/50 border border-white/10 text-[10px] font-mono font-black">
+              {[16, 32].map((n) => (
+                <button key={n} type="button" onClick={() => setSeqSteps(n)} className={`h-6 px-2 rounded cursor-pointer ${seqSteps === n ? 'bg-amber-400 text-slate-950' : 'text-slate-400'}`}>
+                  {n}칸
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             {Object.entries(PRESET_PATTERNS).map(([pid, p]) => (
               <button
@@ -403,11 +447,11 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
           </div>
         </div>
 
-        <div className="space-y-1.5 overflow-x-auto">
+        <div className="space-y-1.5 overflow-x-auto pb-1">
           {SEQ_TRACKS.map((tr) => (
-            <div key={tr.id} className="flex items-center gap-1 min-w-[500px]">
-              <span className="w-14 text-[10px] font-mono font-black text-slate-400 shrink-0">{tr.label}</span>
-              {Array.from({ length: 16 }).map((_, s) => {
+            <div key={tr.id} style={{ minWidth: seqSteps === 32 ? '820px' : '500px' }} className="flex items-center gap-1">
+              <button type="button" onPointerDown={() => hitPad(tr.id)} className="w-16 text-left text-[10px] font-mono font-black text-slate-300 hover:text-amber-300 shrink-0 cursor-pointer">{tr.label}</button>
+              {Array.from({ length: seqSteps }).map((_, s) => {
                 const on = Boolean(pattern[tr.id]?.[s]);
                 const now = curStep === s;
                 return (
@@ -416,10 +460,10 @@ export default function HaesungProDrumGuitarStage({ onNotify = null }) {
                     type="button"
                     onClick={() => setPattern((prev) => ({
                       ...prev,
-                      [tr.id]: prev[tr.id].map((v, i) => (i === s ? (v ? 0 : 1) : v))
+                      [tr.id]: (prev[tr.id] || Array(32).fill(0)).map((v, i) => (i === s ? (v ? 0 : 1) : v))
                     }))}
-                    className={`flex-1 h-7 rounded-md border transition-all cursor-pointer ${
-                      on ? `${tr.color} border-white/40` : s % 4 === 0 ? 'bg-white/10 border-white/10' : 'bg-white/5 border-white/5'
+                    className={`flex-1 h-6 rounded-md border transition-all cursor-pointer ${
+                      on ? `${tr.color} border-white/40` : s % 16 === 0 ? 'bg-white/15 border-white/20' : s % 4 === 0 ? 'bg-white/10 border-white/10' : 'bg-white/5 border-white/5'
                     } ${now ? 'ring-2 ring-white scale-105' : ''}`}
                   />
                 );
