@@ -197,9 +197,17 @@ function buildFallbackEventPresets(ownerName) {
 export default function PartnerSecretConsole({
   open = false,
   isOwnerPreview = false,
+  ownerPreviewThreshold = false,
   timedInvite = null,
   bypassPinByInvite = false,
   timedInviteRemainText = '',
+  midnightEvent = null,
+  secretJourneyCfg = null,
+  ownerBusOnline = false,
+  onPassThresholdGate = null,
+  onTurnBackAtThreshold = null,
+  onRequestNextTier = null,
+  onPresenceStartChat = null,
   onAcceptTimedInvite = null,
   onDeclineTimedInvite = null,
   onBackToOwnerConsole = null,
@@ -217,6 +225,38 @@ export default function PartnerSecretConsole({
 }) {
   const [unlocked, setUnlocked] = useState(() => Boolean(isOwnerPreview || (bypassPinByInvite && timedInvite?.status === 'accepted')));
   const [inviteAccepted, setInviteAccepted] = useState(() => Boolean(timedInvite?.status === 'accepted'));
+  const [ownerTierPreview, setOwnerTierPreview] = useState(0); // 0 = 풀뷰(4단계), 1~4 = 특정 단계 미리보기
+  const [localGatePassedTier, setLocalGatePassedTier] = useState(0);
+  const [showInnerPresenceModal, setShowInnerPresenceModal] = useState(false);
+  const isPresenceActive = Boolean(!isOwnerPreview && ownerBusOnline && secretJourneyCfg?.presenceInviteEnabled === true);
+  useEffect(() => {
+    if (!isPresenceActive) setShowInnerPresenceModal(false);
+  }, [isPresenceActive]);
+
+  const rawUnlockedTier = Math.max(1, Math.min(4, Number(secretJourneyCfg?.unlockedTier) || 4));
+  const effectiveTier = isOwnerPreview
+    ? (ownerTierPreview >= 1 && ownerTierPreview <= 4 ? ownerTierPreview : 4)
+    : rawUnlockedTier;
+  const gatePassedTier = Math.max(Number(secretJourneyCfg?.thresholdPassedTier) || 0, localGatePassedTier);
+  const needsFinalThresholdGate = Boolean(
+    ownerPreviewThreshold
+    || (!isOwnerPreview && secretJourneyCfg?.thresholdEnabled !== false && gatePassedTier < effectiveTier)
+  );
+
+  // 00시 랜덤 이벤트 진입 시 추천 탭 자동 포커스 (채팅 제외 내부 탭)
+  useEffect(() => {
+    if (!open || !midnightEvent?.tab) return;
+    if (['lounge', 'missions', 'dispatch', 'album'].includes(midnightEvent.tab)) {
+      setActiveTab(midnightEvent.tab);
+    }
+  }, [open, midnightEvent?.tab]);
+
+  // 00시 랜덤 이벤트로 바로 들어왔을 때 무비번 자동 해제
+  useEffect(() => {
+    if (open && bypassPinByInvite && !timedInvite) {
+      setUnlocked(true);
+    }
+  }, [open, bypassPinByInvite, timedInvite]);
   const [ownerEditMode, setOwnerEditMode] = useState(false);
   const [ownerTestPinScreen, setOwnerTestPinScreen] = useState(false);
   const [loungeConfig, setLoungeConfig] = useState(() => buildDefaultLoungeConfig(myName, partnerName));
@@ -1423,6 +1463,48 @@ export default function PartnerSecretConsole({
   }
 
   // =========================================================================
+  // ★ 오너의 [관문 미리보기] 버튼 클릭 시 즉시 마지막 관문 표시
+  if (ownerPreviewThreshold) {
+    return (
+      <div className="fixed inset-0 z-[100045] bg-gradient-to-br from-[#1C0B16] via-[#2B0F21] to-[#140711] text-white flex items-center justify-center p-4 sm:p-8 select-none animate-fade-in">
+        <div className="w-full max-w-[490px] rounded-[32px] bg-[#240D1C]/95 border border-pink-400/35 shadow-[0_24px_70px_rgba(236,72,153,0.32)] overflow-hidden">
+          <div className="px-6 pt-7 pb-5 text-center border-b border-pink-300/15 bg-gradient-to-b from-pink-500/15 to-transparent space-y-2">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-pink-500 to-rose-600 flex items-center justify-center text-[26px] shadow-lg">
+              🚪
+            </div>
+            <div className="text-[10.5px] font-mono font-black tracking-[0.22em] text-pink-300 uppercase">
+              FINAL THRESHOLD · PREVIEW ({rawUnlockedTier}단계)
+            </div>
+            <h2 className="text-[21px] font-black tracking-tight text-white break-keep">
+              {secretJourneyCfg?.thresholdTitle || '마지막 문 앞에서'}
+            </h2>
+          </div>
+          <div className="px-6 sm:px-8 py-6">
+            <p className="text-[14px] sm:text-[15px] text-pink-100/95 leading-[1.9] whitespace-pre-wrap break-keep text-center font-medium">
+              {secretJourneyCfg?.thresholdBody || `이 문 너머에는 그동안 숨겨왔던 ${myName}의 아주 솔직한 모습이 있어요.\n여기서는 모든 걸 ${partnerName}에게 맡기고 따르기로 했어요.\n\n혹시 지금 조금 망설여지거나 마음이 편하지 않다면,\n언제든 뒤로 가도 정말 괜찮아요.`}
+            </p>
+          </div>
+          <div className="px-6 pb-6 pt-4 bg-black/25 border-t border-pink-300/15 space-y-2.5">
+            <button
+              type="button"
+              onClick={() => onPassThresholdGate?.(rawUnlockedTier)}
+              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF85B3] via-[#EC4899] to-[#D6336C] text-white font-black text-[14.5px] shadow-lg cursor-pointer"
+            >
+              🌸 네, 문을 열어볼게요 (미리보기 통과)
+            </button>
+            <button
+              type="button"
+              onClick={() => onTurnBackAtThreshold?.()}
+              className="w-full py-3 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-pink-200 font-bold text-[13px] cursor-pointer"
+            >
+              지금은 다음에 열어볼래요 (뒤로가기 · 미리보기 닫기)
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // STEP 1: 단방향 PBKDF2-SHA256 인증 게이트 (완벽 위장: 시스템 유지보수 패널)
   // =========================================================================
   if (!unlocked || (isOwnerPreview && ownerTestPinScreen)) {
@@ -1481,6 +1563,66 @@ export default function PartnerSecretConsole({
   }
 
   // =========================================================================
+  // =========================================================================
+  // STEP 1.5 (v7): 실제 시크릿제어센터 진입 직전 마지막 관문 경고 화면 (모든 진입 경로 공통!)
+  //   - 통과 시 thresholdPassedTier 갱신 + 오너 알림
+  //   - 뒤로가기 시 시크릿페이지 완전 종료 + 오너에게 부드러운 안내 알림 발송
+  // =========================================================================
+  if (needsFinalThresholdGate) {
+    return (
+      <div className="fixed inset-0 z-[100045] bg-gradient-to-br from-[#1C0B16] via-[#2B0F21] to-[#140711] text-white flex items-center justify-center p-4 sm:p-8 select-none animate-fade-in">
+        <div className="pointer-events-none fixed inset-0 overflow-hidden">
+          <div className="absolute -top-24 left-1/4 w-80 h-80 rounded-full bg-pink-500/20 blur-3xl" />
+          <div className="absolute bottom-0 right-1/4 w-96 h-96 rounded-full bg-rose-500/15 blur-3xl" />
+        </div>
+        <div className="relative z-10 w-full max-w-[490px] rounded-[32px] bg-[#240D1C]/95 backdrop-blur-2xl border border-pink-400/35 shadow-[0_24px_75px_rgba(236,72,153,0.34)] overflow-hidden">
+          <div className="px-6 pt-7 pb-5 text-center border-b border-pink-300/15 bg-gradient-to-b from-pink-500/15 to-transparent space-y-2">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#BE185D] flex items-center justify-center text-[26px] shadow-[0_8px_24px_rgba(236,72,153,0.45)]">
+              🚪
+            </div>
+            <div className="text-[10.5px] font-mono font-black tracking-[0.22em] text-pink-300 uppercase">
+              FINAL THRESHOLD · {effectiveTier}단계 공간
+            </div>
+            <h2 className="text-[21px] sm:text-[23px] font-black tracking-tight text-white break-keep">
+              {secretJourneyCfg?.thresholdTitle || '마지막 문 앞에서'}
+            </h2>
+          </div>
+
+          <div className="px-6 sm:px-8 py-6">
+            <p className="text-[14px] sm:text-[15px] text-pink-100/95 leading-[1.95] whitespace-pre-wrap break-keep text-center font-medium">
+              {secretJourneyCfg?.thresholdBody || `이 문 너머에는 그동안 숨겨왔던 ${myName}의 아주 솔직한 모습이 있어요.\n여기서는 모든 걸 ${partnerName}에게 맡기고 따르기로 했어요.\n\n혹시 지금 조금 망설여지거나 마음이 편하지 않다면,\n언제든 뒤로 가도 정말 괜찮아요.\n그래도 조심스럽게 문을 열어볼까요?`}
+            </p>
+          </div>
+
+          <div className="px-6 pb-6 pt-4 bg-black/25 border-t border-pink-300/15 space-y-2.5">
+            <button
+              type="button"
+              onClick={async () => {
+                setLocalGatePassedTier(effectiveTier);
+                await onPassThresholdGate?.(effectiveTier);
+              }}
+              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FF85B3] via-[#EC4899] to-[#D6336C] hover:brightness-110 text-white font-black text-[14.5px] shadow-[0_10px_28px_rgba(236,72,153,0.42)] cursor-pointer active:scale-[0.98] transition-all"
+            >
+              🌸 네, 문을 열어볼게요
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                await onTurnBackAtThreshold?.();
+              }}
+              className="w-full py-3 px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-pink-200 font-bold text-[13px] cursor-pointer active:scale-[0.98] transition-all"
+            >
+              지금은 다음에 열어볼래요 (뒤로가기)
+            </button>
+            <p className="text-center text-[10.5px] text-pink-200/65 font-semibold">
+              뒤로가기를 누르면 이 비밀 공간은 바로 닫히고 원래 화면으로 돌아가요.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // STEP 2: 🌸 MO·HA·NA PRIVATE LOUNGE (봄꽃 파스텔 핑크 모하나 주인님 전용 공간)
   // =========================================================================
   const curSmStage = Math.max(1, Number(smSession?.stage) || savedSmProgress?.stage || 1);
@@ -1688,6 +1830,32 @@ export default function PartnerSecretConsole({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {isPresenceActive && (
+            <button
+              type="button"
+              onClick={() => setShowInnerPresenceModal(true)}
+              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#FFF0F6] to-[#FFE0ED] border border-[#F06595] text-[#C2255C] text-[10.5px] font-black inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              title={`${myName}님이 지금 함께 접속 중이에요`}
+            >
+              <span className="w-2 h-2 rounded-full bg-[#EC4899] animate-ping" />
+              <span className="hidden sm:inline">{myName} 접속 중 · 1</span>
+              <span className="sm:hidden">접속·1</span>
+            </button>
+          )}
+          {isOwnerPreview && (
+            <select
+              value={ownerTierPreview}
+              onChange={(e) => setOwnerTierPreview(Number(e.target.value))}
+              className="h-7 px-2 rounded-xl bg-indigo-50 border border-indigo-300 text-indigo-800 text-[10.5px] font-black outline-none cursor-pointer"
+              title="모하나 화면을 단계별로 실시간 미리보기"
+            >
+              <option value={0}>👁️ 전체(4단계)</option>
+              <option value={1}>👁️ 1단계 뷰</option>
+              <option value={2}>👁️ 2단계 뷰</option>
+              <option value={3}>👁️ 3단계 뷰</option>
+              <option value={4}>👁️ 4단계 뷰</option>
+            </select>
+          )}
           <button
             type="button"
             onClick={() => setShowPinChange((v) => !v)}
@@ -1751,9 +1919,9 @@ export default function PartnerSecretConsole({
       {/* 스타일리시 봄꽃 파스텔 핑크 탭 네비게이션 */}
       <nav className="relative z-10 shrink-0 px-3 py-2 bg-white/60 backdrop-blur-md border-b border-[#F5C6DA] flex items-center gap-1.5 overflow-x-auto hide-scrollbar">
         {[
-          { id: 'lounge', label: `🌸 라운지 · SM${smSession?.isActive ? ' ●' : ''}`, show: true },
-          { id: 'missions', label: `👑 미션 덱 (${totalDeckCount})`, show: loungeConfig.showTabs?.missions !== false },
-          { id: 'dispatch', label: `💌 이벤트 · 편지${isReverseEventOpen ? ' ●' : ''}`, show: loungeConfig.showTabs?.dispatch !== false },
+          { id: 'lounge', label: effectiveTier >= 4 ? `🌸 라운지 · SM${smSession?.isActive ? ' ●' : ''}` : effectiveTier >= 2 ? '🌸 비밀 라운지 · 소원' : '🌸 비밀 아지트', show: true },
+          { id: 'missions', label: `👑 미션 덱 (${totalDeckCount})`, show: effectiveTier >= 3 && loungeConfig.showTabs?.missions !== false },
+          { id: 'dispatch', label: effectiveTier >= 3 ? `💌 이벤트 · 편지${isReverseEventOpen ? ' ●' : ''}` : '💌 비밀 편지', show: loungeConfig.showTabs?.dispatch !== false },
           { id: 'album', label: '📸 사진첩', show: loungeConfig.showTabs?.album !== false },
           { id: 'chat', label: '💬 시크릿채팅', show: loungeConfig.showTabs?.chat !== false }
         ].filter((tb) => tb.show || (isOwnerPreview && ownerEditMode)).map((tb) => {
@@ -1853,6 +2021,31 @@ export default function PartnerSecretConsole({
               </div>
             )}
 
+            {/* 🌙 00시 10분 한정 랜덤 이벤트 배너 */}
+            {midnightEvent && (
+              <div className="rounded-3xl bg-gradient-to-r from-[#3B0764] via-[#831843] to-[#BE185D] text-white p-4 sm:p-5 border border-pink-300/35 shadow-[0_12px_32px_rgba(190,24,93,0.32)] flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="text-[10px] font-mono font-black tracking-widest text-pink-200 uppercase">
+                    MIDNIGHT 10-MIN RANDOM · 인생을 {partnerName}에게 맡긴다
+                  </div>
+                  <div className="text-[15.5px] font-black flex items-center gap-1.5">
+                    <span>{midnightEvent.icon || '🌙'}</span>
+                    <span>{midnightEvent.title}</span>
+                  </div>
+                  <div className="text-[11.5px] text-pink-100/90 break-keep">{midnightEvent.desc}</div>
+                </div>
+                {midnightEvent.tab === 'chat' && (
+                  <button
+                    type="button"
+                    onClick={() => { onClose?.(); onOpenDirectChannel?.(); }}
+                    className="px-4 py-2 rounded-2xl bg-white text-[#9D174D] text-[12px] font-black shrink-0 cursor-pointer shadow-sm"
+                  >
+                    💬 1:1 채팅 열기 →
+                  </button>
+                )}
+              </div>
+            )}
+
             {/* 모하나 전용 웰컴 시그니처 히어로 */}
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#C2255C] text-white p-5 sm:p-6 shadow-[0_14px_38px_rgba(214,51,108,0.28)]">
               <div className="pointer-events-none absolute -top-10 -right-10 w-44 h-44 rounded-full bg-white/15 blur-2xl" />
@@ -1869,26 +2062,36 @@ export default function PartnerSecretConsole({
 
                 <div>
                   <h2 className="text-[20px] sm:text-[23px] font-black leading-snug tracking-tight break-keep">
-                    {loungeConfig.heroTitle || `${partnerName} 주인님, 오늘 ${myName}을 어떻게 갖고 놀까요?`}
+                    {effectiveTier >= 4
+                      ? (loungeConfig.heroTitle || `${partnerName} 주인님, 오늘 ${myName}을 어떻게 갖고 놀까요?`)
+                      : effectiveTier === 3
+                      ? `${partnerName}님만의 비밀 공간 · 조금 더 특별한 미션이 열렸어요`
+                      : effectiveTier === 2
+                      ? `${partnerName}님, 오늘은 어떤 작은 소원을 들어드릴까요?`
+                      : `${partnerName}님, 우리 둘만의 비밀 아지트에 오신 걸 환영해요`}
                   </h2>
                   <p className="text-[12px] text-white/90 mt-1 leading-relaxed break-keep">
-                    {loungeConfig.heroDesc || `여기는 오직 ${partnerName} 주인님만을 위해 열린 비밀 공간이에요.`}
+                    {effectiveTier >= 4
+                      ? (loungeConfig.heroDesc || `여기는 오직 ${partnerName} 주인님만을 위해 열린 비밀 공간이에요.`)
+                      : effectiveTier >= 2
+                      ? `가볍게 장난치듯 소원이나 부탁을 적어 보내보세요. ${myName}은 기쁘게 들어줄 준비가 되어 있어요.`
+                      : `편안하게 사진첩과 비밀 편지, 1:1 대화를 나눌 수 있는 공간이에요. 천천히 둘러보셔도 괜찮아요.`}
                   </p>
                 </div>
 
                 {/* 3단 실시간 현황 미니 글래스 카드 */}
                 <div className="grid grid-cols-3 gap-2 pt-1">
                   <div className="rounded-2xl bg-white/18 backdrop-blur-md p-2.5 text-center border border-white/20">
-                    <div className="text-[10px] text-white/80 font-bold">SM 진행 단계</div>
-                    <div className="text-[15px] font-black mt-0.5">{curSmStage} / 12단계</div>
+                    <div className="text-[10px] text-white/80 font-bold">{effectiveTier >= 4 ? 'SM 진행 단계' : '열린 공간 단계'}</div>
+                    <div className="text-[15px] font-black mt-0.5">{effectiveTier >= 4 ? `${curSmStage} / 12단계` : `${effectiveTier} / 4단계`}</div>
                   </div>
                   <div className="rounded-2xl bg-white/18 backdrop-blur-md p-2.5 text-center border border-white/20">
-                    <div className="text-[10px] text-white/80 font-bold">완료한 지령</div>
-                    <div className="text-[15px] font-black mt-0.5">{curSmCompletedCnt}건</div>
+                    <div className="text-[10px] text-white/80 font-bold">{effectiveTier >= 3 ? '완료한 지령' : '둘만의 상태'}</div>
+                    <div className="text-[15px] font-black mt-0.5">{effectiveTier >= 3 ? `${curSmCompletedCnt}건` : (isPresenceActive ? '함께 접속' : '비밀 공간')}</div>
                   </div>
                   <div className="rounded-2xl bg-white/18 backdrop-blur-md p-2.5 text-center border border-white/20">
-                    <div className="text-[10px] text-white/80 font-bold">전용 미션 덱</div>
-                    <div className="text-[15px] font-black mt-0.5">{totalDeckCount}종</div>
+                    <div className="text-[10px] text-white/80 font-bold">{effectiveTier >= 3 ? '전용 미션 덱' : '이용 가능 메뉴'}</div>
+                    <div className="text-[15px] font-black mt-0.5">{effectiveTier >= 3 ? `${totalDeckCount}종` : (effectiveTier === 2 ? '소원·사진·채팅' : '편지·사진·채팅')}</div>
                   </div>
                 </div>
               </div>
@@ -1897,7 +2100,8 @@ export default function PartnerSecretConsole({
             {/* 진행 중 미션 / 인증샷 도착 라이브 배너 */}
             {renderLiveMissionBanner()}
 
-            {/* SM 플레이 12단계 비주얼 런처 */}
+            {/* SM 플레이 12단계 비주얼 런처 (4단계 해금 시에만 표시!) */}
+            {effectiveTier >= 4 && (
             <div className="rounded-3xl bg-white/85 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.10)] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -2063,7 +2267,10 @@ export default function PartnerSecretConsole({
               )}
             </div>
 
-            {/* 1클릭 즉석 명령 바 (파스텔 핑크 퀵 지령) */}
+            )}
+
+            {/* 1클릭 소원 / 즉석 명령 바 (2단계 이상 해금 시 표시!) */}
+            {effectiveTier >= 2 && (
             <div className="rounded-3xl bg-white/85 backdrop-blur-xl border border-[#F5C6DA] shadow-[0_10px_28px_rgba(219,75,130,0.09)] p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[13.5px] font-black text-[#3B1326]">
@@ -2141,12 +2348,14 @@ export default function PartnerSecretConsole({
               </div>
             </div>
 
-            {/* 빠른 이동 숏컷 카드 4종 */}
+            )}
+
+            {/* 빠른 이동 숏컷 카드 (단계별 자동 필터링!) */}
             {loungeConfig.showQuickShortcuts !== false && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {[
-                { ic: '👑', t: '미션 덱 고르기', sub: `${totalDeckCount}종 지령 선택`, fn: () => setActiveTab('missions') },
-                { ic: '🌸', t: '5단계 이벤트', sub: isReverseEventOpen ? '발동 중' : '연출 · 발송', fn: () => setActiveTab('dispatch') },
+                ...(effectiveTier >= 3 ? [{ ic: '👑', t: '미션 덱 고르기', sub: `${totalDeckCount}종 지령 선택`, fn: () => setActiveTab('missions') }] : []),
+                { ic: '💌', t: effectiveTier >= 3 ? '5단계 이벤트' : '비밀 편지 쓰기', sub: isReverseEventOpen ? '발동 중' : (effectiveTier >= 3 ? '연출 · 발송' : '마음 전하기'), fn: () => setActiveTab('dispatch') },
                 { ic: '📸', t: '시크릿 사진첩', sub: '암호화 공유 앨범', fn: () => setActiveTab('album') },
                 { ic: '💬', t: '1:1 시크릿채팅', sub: `${myName}와 바로 대화`, fn: () => { onClose?.(); onOpenDirectChannel?.(); } }
               ].map((scCard) => (
@@ -2163,6 +2372,44 @@ export default function PartnerSecretConsole({
               ))}
             </div>
             )}
+
+            {/* ★ v7 단계별 오픈 안내 & 다음 단계 구경 요청 카드 (1~3단계일 때만 부드럽게 표시) */}
+            {effectiveTier < 4 && secretJourneyCfg?.allowPartnerStepRequest !== false && (
+              <div className="rounded-3xl bg-white/80 backdrop-blur-xl border border-dashed border-[#E6A4C1] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="text-[12.5px] font-black text-[#6B1D42]">
+                    🔐 현재 {effectiveTier}단계 공간이 열려 있어요
+                  </div>
+                  <div className="text-[11px] text-[#8C3B5E] break-keep">
+                    지금 이 단계가 편하면 그대로 머물러도 좋고, 다음 공간이 궁금해지면 신호를 보낼 수 있어요.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRequestNextTier?.(effectiveTier + 1);
+                    flash(`✨ ${myName}님에게 "${effectiveTier + 1}단계도 조금 궁금해요" 신호를 보냈어요!`);
+                  }}
+                  className="px-3.5 py-2 rounded-2xl bg-[#FFF0F6] hover:bg-[#FFE0ED] border border-[#F06595]/50 text-[#B8295A] text-[11.5px] font-black shrink-0 cursor-pointer active:scale-95"
+                >
+                  ✨ {effectiveTier + 1}단계 궁금해요
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 콘솔 내부 동시접속 대화창 유도 모달 */}
+        {showInnerPresenceModal && isPresenceActive && (
+          <div onClick={() => setShowInnerPresenceModal(false)} className="fixed inset-0 z-[100060] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4">
+            <div onClick={(e) => e.stopPropagation()} className="w-full max-w-[350px] rounded-[28px] bg-white border-2 border-[#F5C2D7] p-6 text-center space-y-4 shadow-2xl text-[#3B1326]">
+              <div className="text-[30px]">💬</div>
+              <h3 className="text-[16.5px] font-black break-keep">지금 {myName}님도 함께 접속 중이에요.<br />1:1 대화를 걸어볼까요?</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setShowInnerPresenceModal(false)} className="py-2.5 rounded-2xl border border-[#EBC2D4] text-[#7A284B] font-black text-[12px] cursor-pointer">계속 둘러보기</button>
+                <button type="button" onClick={() => { setShowInnerPresenceModal(false); onPresenceStartChat?.(); }} className="py-2.5 rounded-2xl bg-gradient-to-r from-[#EC4899] to-[#D6336C] text-white font-black text-[12px] cursor-pointer">대화 걸러 가기</button>
+              </div>
+            </div>
           </div>
         )}
 

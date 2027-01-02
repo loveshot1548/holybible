@@ -566,8 +566,28 @@ export function segmentVerseIntoPhrases(wordsList, isOT = true) {
   if (!Array.isArray(wordsList) || wordsList.length === 0) return [];
   const ordered = [...wordsList].sort((a, b) => (a.word_order || a.order || 0) - (b.word_order || b.order || 0));
 
+  // Stage 3: STEPBible 원전 절/구 경계(step_clause_id)가 존재하면 최우선 사용!
+  const hasStepClauses = ordered.some((w) => w.stepClauseId || w.step_clause_id);
   const chunks = [];
+  if (hasStepClauses) {
+    let curClause = null;
+    let curBucket = [];
+    for (let i = 0; i < ordered.length; i++) {
+      const w = ordered[i];
+      const cid = w.stepClauseId || w.step_clause_id || curClause || 'C1';
+      if (curBucket.length > 0 && cid !== curClause) {
+        chunks.push(curBucket);
+        curBucket = [w];
+        curClause = cid;
+      } else {
+        curBucket.push(w);
+        curClause = cid;
+      }
+    }
+    if (curBucket.length > 0) chunks.push(curBucket);
+  }
   let current = [];
+  if (!hasStepClauses)
 
   for (let i = 0; i < ordered.length; i++) {
     const w = ordered[i];
@@ -804,7 +824,8 @@ export async function fetchUnifiedInterlinearVerse(bookInput, chapterNum, verseN
     const sId = (w.strongs_id || '').trim().toUpperCase();
     const masterEntry = lookupStrongsInMaster(masterDict, sId);
     const dbDict = dictMap.get(sId) || {};
-    const academicMorph = parseEnhancedMorphology(w.grammar, isOT);
+    const effectiveGrammar = w.step_morph || w.grammar || '';
+    const academicMorph = parseEnhancedMorphology(effectiveGrammar, isOT);
 
     const inflected = normalizeOriginalScript(w.original_word || '', isOT, 'vowels');
     const lemma = normalizeOriginalScript(masterEntry.original || dbDict.original_word || inflected, isOT, 'vowels');
@@ -818,7 +839,7 @@ export async function fetchUnifiedInterlinearVerse(bookInput, chapterNum, verseN
       autoKoCache
     });
 
-    const cleanEng = resolved.eng || cleanEngGlossText(masterEntry.eng || w.gloss, masterEntry.usage) || 'n/a';
+    const cleanEng = cleanEngGlossText(w.step_gloss || '', '') || resolved.eng || cleanEngGlossText(masterEntry.eng || w.gloss, masterEntry.usage) || 'n/a';
     const korLemma = decodeHtmlSafe(cleanKoreanText ? (cleanKoreanText(resolved.korean) || resolved.korean) : resolved.korean) || '원어 어휘';
     const contextualKorean = formatContextualKorean(korLemma, academicMorph.caseCode, isOT, academicMorph.suffixKo);
 
@@ -830,7 +851,10 @@ export async function fetchUnifiedInterlinearVerse(bookInput, chapterNum, verseN
       : lemmaPron || getInflectedPronunciation(inflected, isOT, '');
 
     const userCustomNote = customNotesMap[sId] || null;
-    const sourceCitation = `${isOT ? 'BHS' : 'NA28'} · Strong's ${sId || (isOT ? 'H0000' : 'G0000')} (${isOT ? 'BDB' : "Thayer's"})`;
+    const hasStep = Boolean(w.step_gloss || w.step_morph || (typeof w.krv_token_idx === 'number' && w.krv_token_idx >= 0));
+    const sourceCitation = hasStep
+      ? `${w.data_source || (isOT ? 'STEPBible TAHOT' : 'STEPBible TAGNT')} · Strong's ${w.step_strongs_ext || sId || (isOT ? 'H0000' : 'G0000')}`
+      : `${isOT ? 'BHS' : 'NA28'} · Strong's ${sId || (isOT ? 'H0000' : 'G0000')} (${isOT ? 'BDB' : "Thayer's"})`;
 
     dedup.set(order, {
       id: w.id || order,
@@ -845,7 +869,16 @@ export async function fetchUnifiedInterlinearVerse(bookInput, chapterNum, verseN
       korLemma,
       korean_trans: decodeHtmlSafe(userCustomNote?.translation || contextualKorean),
       eng: decodeHtmlSafe(cleanEng),
-      grammarRaw: w.grammar || '',
+      grammarRaw: effectiveGrammar,
+      stepGloss: w.step_gloss || '',
+      stepMorph: w.step_morph || '',
+      stepStrongsExt: w.step_strongs_ext || '',
+      stepClauseId: w.step_clause_id || '',
+      krvTokenIdx: typeof w.krv_token_idx === 'number' ? w.krv_token_idx : -1,
+      krvMatchedToken: w.krv_matched_token || '',
+      webTokenIdx: typeof w.web_token_idx === 'number' ? w.web_token_idx : -1,
+      alignmentScore: typeof w.alignment_score === 'number' ? w.alignment_score : 0,
+      dataSource: w.data_source || '',
       grammarPos: academicMorph.posKo,
       grammarDecoded: academicMorph.summary,
       grammarType: academicMorph.posGroup,
@@ -858,6 +891,8 @@ export async function fetchUnifiedInterlinearVerse(bookInput, chapterNum, verseN
       note: decodeHtmlSafe(resolved.overrideNote || masterEntry.note || ''),
       userCustomNote,
       sourceCitation,
+      theologyInsight: getTheologicalGrammarInsight(w.grammar, isOT),
+      lexicon: parseUnabridgedAcademicLexicon(dbDict.description || masterEntry.desc || w.dictionary_info || '', masterEntry, isOT),
       ref: `${meta.ko} ${ch}:${vs}`
     });
   });
@@ -938,5 +973,384 @@ export async function loadVerseScholarlyBundle(bookInput, chapterNum, verseNum) 
     lxxProvenance: SCHOLARLY_SOURCE_REGISTRY.lxx,
     targumPeshitta,
     targumProvenance: SCHOLARLY_SOURCE_REGISTRY.targumPeshitta
+  };
+}
+
+
+// =====================================================================
+// 7. 동사 어간/시제 신학 해설 · BDB/Thayer 원전 사전 파서 · 빠른 번역 헬퍼
+// =====================================================================
+export function getTheologicalGrammarInsight(grammarRaw, isOT) {
+  if (!grammarRaw || typeof grammarRaw !== 'string') return null;
+  const raw = grammarRaw.trim();
+
+  if (isOT && (raw.includes('.') || /^HV/.test(raw))) {
+    const parts = raw.includes('.') ? raw.split('.') : ['verb', '', ''];
+    let stem = parts[1] || '';
+    let aspect = parts[2] || '';
+    if (/^HV/.test(raw)) {
+      const m = raw.replace(/^H/, '').split('/').pop() || '';
+      stem = { q: 'qal', N: 'nif', p: 'piel', P: 'pual', h: 'hif', H: 'hof', t: 'hit' }[m[1]] || '';
+      aspect = { p: 'perf', i: 'impf', w: 'wayq', r: 'ptca', s: 'ptcp', c: 'infc' }[m[2]] || '';
+    }
+    if (parts[0] === 'verb' || /^HV/.test(raw)) {
+      const STEM_THEOLOGY = {
+        qal: { title: '칼(Qal) 어간 — 단순 능동', desc: '동사의 가장 본래적인 단순 능동태로 주어의 행동을 사실 그대로 선포합니다.' },
+        nif: { title: '니팔(Niphal) 어간 — 수동 / 신적 수동태', desc: '단순 수동 혹은 재귀형으로, 하나님의 주권적 개입을 암시합니다.' },
+        piel: { title: '피엘(Piel) 어간 — 강조 능동', desc: '강렬하고 집중적인 반복과 철저한 완결을 뜻합니다.' },
+        pual: { title: '푸알(Pual) 어간 — 강조 수동', desc: '피엘의 수동태로 대상에게 온전히 행동의 결과가 임한 상태입니다.' },
+        hif: { title: '히필(Hiphil) 어간 — 사역 능동', desc: '주어가 대상에게 그 상태나 행동을 필연적으로 일으키는 사역형입니다.' },
+        hof: { title: '호팔(Hophal) 어간 — 사역 수동', desc: '사역의 원인 제공자에 의해 불가항력적으로 이끌려감을 선포합니다.' },
+        hit: { title: '히트파엘(Hitpael) 어간 — 재귀 반복', desc: '언약 백성이 하나님 앞에서 전인격적으로 반응하고 자복하는 태도를 묘사합니다.' }
+      };
+      const ASPECT_THEOLOGY = {
+        perf: '완료형(Qatal): 이미 완결된 확정적 사건이자 언약적 성취를 선언합니다.',
+        impf: '미완료형(Yiqtol): 계속 전개되거나 장차 이루어질 진행을 뜻합니다.',
+        wayq: '바이크톨(Wayyiqtol): 섭리 속에서 구속사적 사건들이 연속됨을 묘사합니다.',
+        ptca: '능동분사: 현재 지속되고 있는 주권적 통치를 표현합니다.',
+        ptcp: '수동분사: 지속되는 수동적 상태를 나타냅니다.',
+        infc: '연계부정사: 목적이나 결과를 이끄는 부정사입니다.'
+      };
+      const stemInfo = STEM_THEOLOGY[stem];
+      if (stemInfo) {
+        return { stemTitle: stemInfo.title, stemDesc: stemInfo.desc, aspectDesc: ASPECT_THEOLOGY[aspect] || '', category: 'HEBREW_BINYAN' };
+      }
+    }
+  }
+
+  if (!isOT && (raw.includes('-') || raw.startsWith('V'))) {
+    const parts = raw.split('-');
+    if (parts[0] === 'V' && parts[1]) {
+      const details = parts[1].startsWith('2') ? parts[1].slice(1) : parts[1];
+      const tenseChar = details[0];
+      const voiceChar = details[1];
+      const TENSE_THEOLOGY = {
+        A: { title: '부정과거(Aorist) — 단회적·결정적 사건', desc: '그리스도의 십자가 대속과 같이 영단번에 완성된 사건을 선포합니다.' },
+        R: { title: '완료(Perfect) — 영구히 유효한 완성', desc: '과거에 완료된 사건의 영적 효력이 현재까지 지속됨을 선언합니다.' },
+        P: { title: '현재(Present) — 지속적 진행', desc: '삶 속에서 끊임없이 지속되는 성령의 역사를 나타냅니다.' },
+        I: { title: '미완료(Imperfect) — 과거의 지속 과정', desc: '과거의 한 시점에서 지속되었던 과정을 생생하게 묘사합니다.' },
+        F: { title: '미래(Future) — 종말론적 확실한 약속', desc: '하나님의 신실하심에 근거한 절대적 성취의 확신입니다.' }
+      };
+      const VOICE_THEOLOGY = {
+        P: '신적 수동태(Passivum Divinum): 인간의 행위가 아니라 하나님께서 주권적으로 역사하셨음을 고백합니다.',
+        M: '중간태(Middle Voice): 주어가 자기 자신과 깊은 인격적 연관을 맺고 행함을 뜻합니다.',
+        A: '능동태(Active Voice): 주체의 확고한 의지적 결단에 의해 행동이 실행됨을 뜻합니다.'
+      };
+      const tenseInfo = TENSE_THEOLOGY[tenseChar];
+      if (tenseInfo) {
+        return { stemTitle: tenseInfo.title, stemDesc: tenseInfo.desc, aspectDesc: VOICE_THEOLOGY[voiceChar] || '', category: 'GREEK_TENSE' };
+      }
+    }
+  }
+  return null;
+}
+
+export function parseUnabridgedAcademicLexicon(rawDesc, masterEntry, isOT) {
+  const desc = rawDesc || masterEntry?.desc || '';
+  const etymMatch = desc.match(/\[어원 및 파생\]\s*([^\[]+)/);
+  const meaningMatch = desc.match(/\[원어 의미\]\s*([^\[]+)/);
+  const usageMatch = desc.match(/\[주요 번역\]\s*([^\[]+)/);
+  const rootFromMaster = masterEntry?.root || masterEntry?.original || '';
+
+  return {
+    sourceName: isOT ? "BDB & Strong's Lexicon" : "Thayer's & Strong's Lexicon",
+    root: rootFromMaster,
+    rawFull: desc || (masterEntry?.etym ? `${masterEntry.etym}${masterEntry.usage ? ` / 주요 용례: ${masterEntry.usage}` : ''}` : '등록된 원전 사전 텍스트가 없습니다.'),
+    etymology: (etymMatch && etymMatch[1]?.trim()) || masterEntry?.etym || '원어 고유 어근 (Primitive Root)',
+    meaning: (meaningMatch && meaningMatch[1]?.trim()) || masterEntry?.eng || '원문 문맥적 기본 정의',
+    usage: (usageMatch && usageMatch[1]?.trim()) || masterEntry?.usage || '성경 본문 주요 번역 용례'
+  };
+}
+
+export async function fetchQuickKoreanTranslate(text) {
+  if (!text || typeof text !== 'string') return '';
+  const paras = text.split(/\r?\n\s*\r?\n/).map((p) => p.trim()).filter(Boolean);
+  const chunks = paras.length > 0 ? paras : [text.trim()];
+  const out = await Promise.all(
+    chunks.map(async (p) => {
+      try {
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q=${encodeURIComponent(p.slice(0, 2000))}`;
+        const res = await fetch(url);
+        if (!res.ok) return p;
+        const d = await res.json();
+        return d[0]?.map((c) => c[0]).join('') || p;
+      } catch {
+        return p;
+      }
+    })
+  );
+  return out.filter(Boolean).join('\n\n');
+}
+
+// =====================================================================
+// 8. 10대 학술 코퍼스 풀 번들 로더 (요세푸스·지리·이스톤·3역본 포함)
+// =====================================================================
+const _extraCorpusCache = { josephus: null, geo: null, easton: null, easy: null, web: null };
+
+async function loadExtraJson(url, key) {
+  if (_extraCorpusCache[key]) return _extraCorpusCache[key];
+  try {
+    const res = await fetch(url);
+    _extraCorpusCache[key] = res.ok ? (await res.json()) || {} : {};
+  } catch {
+    _extraCorpusCache[key] = {};
+  }
+  return _extraCorpusCache[key];
+}
+
+export async function loadFull10CorpusBundle(bookInput, chapterNum, verseNum, koText = '', engText = '') {
+  const meta = resolveCanonMeta(bookInput);
+  const ch = Math.max(1, parseInt(chapterNum, 10) || 1);
+  const vs = Math.max(1, parseInt(verseNum, 10) || 1);
+  const vKeyKo = `${meta.ko}-${ch}-${vs}`;
+  const vKeyEn = `${meta.en}-${ch}-${vs}`;
+
+  const [baseBundle, josephusDb, geoDb, eastonDb, easyDb, webDb] = await Promise.all([
+    loadVerseScholarlyBundle(bookInput, ch, vs),
+    loadExtraJson('/data/josephus.json', 'josephus'),
+    loadExtraJson('/data/bible_geodata.json', 'geo'),
+    loadExtraJson('/data/easton_dict.json', 'easton'),
+    loadExtraJson('/data/easy_bible.json', 'easy'),
+    loadExtraJson('/data/web_bible.json', 'web')
+  ]);
+
+  const josephus = josephusDb[vKeyKo] || josephusDb[vKeyEn] || null;
+  const geo = geoDb[vKeyKo] || geoDb[vKeyEn] || null;
+  const easyText = easyDb[vKeyKo] || easyDb[vKeyEn] || '';
+  const webText = webDb[vKeyKo] || webDb[vKeyEn] || '';
+
+  const eastonKey = Object.keys(eastonDb || {}).find((k) => {
+    if (koText && koText.includes(k)) return true;
+    const lk = k.toLowerCase();
+    if (engText && engText.toLowerCase().split(/\s+/).some((w) => w.replace(/[^a-z]/g, '') === lk)) return true;
+    if (webText && webText.toLowerCase().split(/\s+/).some((w) => w.replace(/[^a-z]/g, '') === lk)) return true;
+    return false;
+  });
+  const easton = eastonKey ? { word: eastonKey, ...eastonDb[eastonKey] } : null;
+
+  return {
+    ...baseBundle,
+    josephus,
+    josephusProvenance: SCHOLARLY_SOURCE_REGISTRY.josephus,
+    geo,
+    geoProvenance: SCHOLARLY_SOURCE_REGISTRY.geo,
+    easton,
+    eastonProvenance: SCHOLARLY_SOURCE_REGISTRY.easton,
+    easyText,
+    webText
+  };
+}
+
+// =====================================================================
+// 9. 한글 1글자 핵심 성경어 ↔ Strong's 1:1 정밀 매칭 엔진
+// =====================================================================
+export const KOR_1CHAR_STRONGS_MAP = {
+  빛: ['H216', 'H215', 'H3974', 'G5457', 'G5460'],
+  땅: ['H776', 'H127', 'G1093'],
+  물: ['H4325', 'G5204'],
+  죄: ['H2403', 'H2398', 'H5771', 'H6588', 'G266', 'G264'],
+  피: ['H1818', 'G129'],
+  복: ['H1293', 'H1288', 'H835', 'G2129', 'G3107'],
+  영: ['H7307', 'G4151'],
+  길: ['H1870', 'H734', 'G3598'],
+  집: ['H1004', 'G3614', 'G3624'],
+  왕: ['H4428', 'H4430', 'G935'],
+  주: ['H3068', 'H136', 'H113', 'G2962'],
+  신: ['H430', 'H410', 'G2316'],
+  힘: ['H3581', 'H2428', 'H5797', 'G1411', 'G2479'],
+  눈: ['H5869', 'G3788'],
+  손: ['H3027', 'H3709', 'G5495'],
+  입: ['H6310', 'G4750'],
+  발: ['H7272', 'G4228'],
+  낮: ['H3117', 'G2250'],
+  밤: ['H3915', 'G3571'],
+  해: ['H8121', 'H8141', 'G2246'],
+  달: ['H3394', 'H2320', 'G4582'],
+  별: ['H3556', 'G792'],
+  산: ['H2022', 'G3735'],
+  강: ['H5104', 'H2975', 'G4215'],
+  불: ['H784', 'H785', 'G4442'],
+  돌: ['H68', 'H69', 'G3037'],
+  양: ['H6629', 'H3532', 'H7716', 'G4263', 'G721'],
+  소: ['H1241', 'H7794', 'G1016'],
+  새: ['H5775', 'H6833', 'G4071', 'G3732'],
+  씨: ['H2233', 'G4690'],
+  문: ['H6607', 'H8179', 'H1817', 'G2374', 'G4439'],
+  성: ['H5892', 'G4172'],
+  법: ['H8451', 'H2706', 'H4941', 'G3551'],
+  말: ['H1697', 'H559', 'H5483', 'G3056', 'G4487', 'G2462'],
+  뜻: ['H2656', 'H7522', 'G2307'],
+  옷: ['H899', 'H8071', 'G2440', 'G5509'],
+  떡: ['H3899', 'G740'],
+  술: ['H3196', 'H7941', 'G3631'],
+  잔: ['H3563', 'G4221'],
+  칼: ['H2719', 'G3162'],
+  활: ['H7198', 'G5115'],
+  창: ['H2595', 'G3057'],
+  종: ['H5650', 'G1401'],
+  딸: ['H1323', 'G2364'],
+  형: ['H251', 'G80'],
+  적: ['H341', 'H6862', 'G2190'],
+  끝: ['H7093', 'H7097', 'G5056'],
+  날: ['H3117', 'G2250'],
+  때: ['H6256', 'H4150', 'G2540', 'G5550'],
+  선: ['H2896', 'G18'],
+  악: ['H7451', 'G2556', 'G4190'],
+  의: ['H6664', 'H6666', 'G1343'],
+  꿈: ['H2472', 'G1798'],
+  짐: ['H4853', 'G5413', 'G922'],
+  숨: ['H5397', 'H7307', 'G4157'],
+  살: ['H1320', 'G4561'],
+  뼈: ['H6106', 'G3747'],
+  귀: ['H241', 'G3775'],
+  목: ['H6677', 'G5137'],
+  밭: ['H7704', 'G68'],
+  들: ['H7704', 'G68'],
+  비: ['H4306', 'H1653', 'G5205'],
+  샘: ['H4599', 'H5869', 'G4077'],
+  배: ['H591', 'H990', 'G4143', 'G2836'],
+  섬: ['H339', 'G3520'],
+  못: ['H4548', 'H3489', 'G2247']
+};
+
+export function findExactKoreanWordMatch(korToken, wordsList, tokenRatio = 0.5) {
+  if (!korToken || !Array.isArray(wordsList) || wordsList.length === 0) return null;
+  const clean = String(korToken).replace(/[^가-힣]/g, '');
+  if (!clean) return null;
+
+  const stripped = clean.replace(/(하시다|하셨다|하시니|하시며|하리라|하다|되다|이다|으로|에게|에서|부터|까지|처럼|같이|보다|하고|이며|을|를|이|가|은|는|의|도|만|에|로|와|과)$/g, '');
+  const total = Math.max(1, wordsList.length);
+
+  const oneCharCandidate = stripped.length === 1 ? stripped : (clean.length === 1 ? clean : '');
+  if (oneCharCandidate && KOR_1CHAR_STRONGS_MAP[oneCharCandidate]) {
+    const targetSet = new Set(KOR_1CHAR_STRONGS_MAP[oneCharCandidate]);
+    const exactHits = [];
+    wordsList.forEach((w, idx) => {
+      const sNorm = String(w.strongs || w.strongs_id || '').toUpperCase().replace(/^([HG])0+(\d)/, '$1$2');
+      if (targetSet.has(sNorm)) {
+        const posDist = Math.abs((idx + 0.5) / total - tokenRatio);
+        exactHits.push({ order: w.word_order || w.order, score: 20 - posDist * 4 });
+      }
+    });
+    if (exactHits.length > 0) {
+      exactHits.sort((a, b) => b.score - a.score);
+      return exactHits[0].order;
+    }
+  }
+
+  if (clean.length < 2) return null;
+  const KOR_STOP = new Set(['그리고', '그러나', '그러므로', '또한', '또는', '만일', '왜냐하면', '때문에', '그가', '그의', '그를', '우리', '우리를', '우리에게', '주께서']);
+  const candidates = [];
+
+  wordsList.forEach((w, idx) => {
+    if (w.academicMorph?.posGroup === 'article') return;
+    const primaryStr = String(w.korContextual || w.korLemma || '').split(',')[0] || '';
+    const secondaryStr = String(w.korLemma || '');
+    const makeRoots = (str) =>
+      str
+        .split(/[,/()\s~\[\]]+/)
+        .map((r) => r.replace(/(하시다|하다|되다|이다|으로|에게|에서|을|를|이|가|은|는|의)$/g, '').trim())
+        .filter((r) => r.length >= 2 && !KOR_STOP.has(r));
+
+    const primaryRoots = makeRoots(primaryStr);
+    const secondaryRoots = makeRoots(secondaryStr);
+    const posDist = Math.abs((idx + 0.5) / total - tokenRatio);
+
+    if (primaryRoots.some((rt) => clean.includes(rt) || (stripped.length >= 2 && rt.includes(stripped)))) {
+      candidates.push({ order: w.word_order || w.order, score: 12 - posDist * 4 });
+    } else if (w.academicMorph?.posGroup !== 'particle' && secondaryRoots.some((rt) => clean.includes(rt))) {
+      candidates.push({ order: w.word_order || w.order, score: 7 - posDist * 4 });
+    }
+  });
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  return candidates[0].order;
+}
+
+// =====================================================================
+// 10. 원어 단어카드 덱(Word Card Deck) 통합 저장 · 조회 · 동기화 API
+// =====================================================================
+export function getWordCardDeckKey(deckType = 'sermon', dateStr = '') {
+  const safeDate = String(dateStr || '').trim() || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+  if (deckType === 'qt') return `word_cards_qt_${safeDate}`;
+  if (deckType === 'diary') return `thanks_book_word_cards_${safeDate}`;
+  return `word_cards_sermon_${safeDate}`;
+}
+
+export function loadWordCardsFromDeck(deckType = 'sermon', dateStr = '') {
+  try {
+    const raw = localStorage.getItem(getWordCardDeckKey(deckType, dateStr));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveWordCardToDeck(deckType = 'sermon', dateStr = '', cardObj = {}) {
+  const key = getWordCardDeckKey(deckType, dateStr);
+  const prev = loadWordCardsFromDeck(deckType, dateStr);
+  const payload = {
+    id: cardObj.id || `wc_${Date.now()}_${cardObj.strongs || '0'}`,
+    strongs: cardObj.strongs || '',
+    inflected: cardObj.inflected || '',
+    lemma: cardObj.lemma || cardObj.inflected || '',
+    pron: cardObj.pron || '',
+    kor: cardObj.kor || cardObj.korContextual || '',
+    eng: cardObj.eng || '',
+    grammar: cardObj.grammar || cardObj.grammarDecoded || '',
+    role: cardObj.role || cardObj.academicMorph?.syntacticRole || '',
+    theologyTitle: cardObj.theologyTitle || cardObj.theologyInsight?.stemTitle || '',
+    sourceCitation: cardObj.sourceCitation || `${cardObj.isOT ? 'BHS' : 'NA28'} · Strong's ${cardObj.strongs || ''} (${cardObj.isOT ? 'BDB' : "Thayer's"})`,
+    ref: cardObj.ref || '',
+    book: cardObj.book || '',
+    chapter: Number(cardObj.chapter) || 1,
+    verse: Number(cardObj.verse) || 1,
+    isOT: Boolean(cardObj.isOT),
+    savedAt: cardObj.savedAt || new Date().toISOString()
+  };
+  const next = [payload, ...prev.filter((c) => !(c.strongs === payload.strongs && c.ref === payload.ref))];
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+    window.dispatchEvent(new Event('storage'));
+    window.dispatchEvent(new CustomEvent('gtc-word-cards-updated', { detail: { deckType, date: dateStr } }));
+  } catch (_) {}
+  return next;
+}
+
+export function removeWordCardFromDeck(deckType = 'sermon', dateStr = '', cardId = '') {
+  const key = getWordCardDeckKey(deckType, dateStr);
+  const next = loadWordCardsFromDeck(deckType, dateStr).filter((c) => c.id !== cardId);
+  try {
+    localStorage.setItem(key, JSON.stringify(next));
+    window.dispatchEvent(new Event('storage'));
+    window.dispatchEvent(new CustomEvent('gtc-word-cards-updated', { detail: { deckType, date: dateStr } }));
+  } catch (_) {}
+  return next;
+}
+
+
+// =====================================================================
+// 11. Stage 3 DB 확정 1:1 정렬 인덱스 맵 빌더 (O(1) 즉시 매칭 + 자동 폴백)
+// =====================================================================
+export function buildVerseExactAlignmentMaps(wordsList) {
+  const krvIdxToOrder = new Map();
+  const webIdxToOrder = new Map();
+  if (!Array.isArray(wordsList)) {
+    return { hasExactKrv: false, hasExactWeb: false, krvIdxToOrder, webIdxToOrder };
+  }
+  wordsList.forEach((w) => {
+    const order = w.word_order || w.order;
+    const kIdx = typeof w.krvTokenIdx === 'number' ? w.krvTokenIdx : (typeof w.krv_token_idx === 'number' ? w.krv_token_idx : -1);
+    const eIdx = typeof w.webTokenIdx === 'number' ? w.webTokenIdx : (typeof w.web_token_idx === 'number' ? w.web_token_idx : -1);
+    if (kIdx >= 0 && !krvIdxToOrder.has(kIdx)) krvIdxToOrder.set(kIdx, order);
+    if (eIdx >= 0 && !webIdxToOrder.has(eIdx)) webIdxToOrder.set(eIdx, order);
+  });
+  return {
+    hasExactKrv: krvIdxToOrder.size > 0,
+    hasExactWeb: webIdxToOrder.size > 0,
+    krvIdxToOrder,
+    webIdxToOrder
   };
 }

@@ -1,9 +1,6 @@
 /* eslint-disable no-restricted-globals */
-// public/tinyasr-worker.js
-// QT Diary / 예배노트 — TinyASR (Apache-2.0, dkaraush/tinyasr) 오프라인 WebAssembly STT Worker
-// - CRA(Webpack 5) 번들 충돌 없이 public/models/tinyasr/ 로컬 파일 자동 로드
-// - IndexedDB 영구 캐시 + 네이티브 DecompressionStream('gzip') 압축 해제
-// - 실시간 스트리밍(beam=1 안정화) + 녹음 파일 고속 받아쓰기(앞 1.0초 무음 자동 패딩)
+// public/tinyasr-worker.js (v7 — async initEngine SyntaxError fix)
+// QT Diary / 예배노트 — TinyASR 오프라인 WebAssembly STT Worker
 
 const MODEL_BASE_DEFAULT = '/models/tinyasr/';
 const IDB_NAME = 'GtcTinyAsrCacheDB';
@@ -32,7 +29,7 @@ function post(type, payload = {}) {
 }
 
 // =====================================================================
-// IndexedDB 캐시 (압축 해제된 모델 버퍼 보관 -> 2회차부터 1초 이내 즉시 로드)
+// IndexedDB 캐시
 // =====================================================================
 function openCacheDb() {
   return new Promise((resolve, reject) => {
@@ -74,7 +71,7 @@ async function idbSet(key, val) {
 }
 
 // =====================================================================
-// Fetch + 진행률 + Gzip 자동 해제 (DecompressionStream)
+// Fetch + 진행률 + Gzip 자동 해제
 // =====================================================================
 async function fetchWithProgress(url, label, pctStart, pctEnd) {
   const res = await fetch(url, { cache: 'force-cache' });
@@ -128,7 +125,7 @@ async function gunzipIfNeeded(u8, filename) {
     return u8;
   }
   if (typeof DecompressionStream !== 'function') {
-    throw new Error('이 브라우저는 Gzip 압축 해제(DecompressionStream)를 지원하지 않습니다. 최신 Chrome/Safari/Edge를 사용해 주세요.');
+    throw new Error('이 브라우저는 Gzip 압축 해제(DecompressionStream)를 지원하지 않습니다.');
   }
   const ds = new DecompressionStream('gzip');
   const stream = new Blob([u8]).stream().pipeThrough(ds);
@@ -153,7 +150,7 @@ async function loadCachedBinary(baseUrl, filename, shaPrefix, label, pctStart, p
 }
 
 // =====================================================================
-// WASM 메모리 헬퍼 (C-ABI / Emscripten 호환)
+// WASM 메모리 / C-ABI 헬퍼 (tinyasr_alloc / tinyasr_dealloc 정확 매핑)
 // =====================================================================
 function getExports() {
   const m = state.wasmMod;
@@ -179,17 +176,20 @@ function getMemF32() {
 
 function wasmAlloc(byteLen) {
   const exp = getExports();
-  const fn = exp?.tinyasr_malloc || exp?.malloc || exp?._malloc || exp?.alloc;
-  if (typeof fn !== 'function') throw new Error('WASM 메모리 할당 함수(malloc)를 찾을 수 없습니다.');
+  const fn = exp?.tinyasr_alloc || exp?.tinyasr_malloc || exp?.malloc || exp?._malloc || exp?.alloc;
+  if (typeof fn !== 'function') throw new Error('WASM 메모리 할당 함수(tinyasr_alloc/malloc)를 찾을 수 없습니다.');
   return fn(byteLen);
 }
 
-function wasmFree(ptr) {
+function wasmFree(ptr, byteLen = 0) {
   if (!ptr) return;
   const exp = getExports();
-  const fn = exp?.tinyasr_free_buf || exp?.free || exp?._free || exp?.dealloc;
+  const fn = exp?.tinyasr_dealloc || exp?.tinyasr_free || exp?.tinyasr_free_buf || exp?.free || exp?._free || exp?.dealloc;
   if (typeof fn === 'function') {
-    try { fn(ptr); } catch (_) {}
+    try {
+      if (fn === exp?.tinyasr_dealloc) fn(ptr, byteLen);
+      else fn(ptr);
+    } catch (_) {}
   }
 }
 
@@ -217,7 +217,7 @@ function copyFloat32ToWasm(f32) {
 }
 
 // =====================================================================
-// TinyASR 런타임 초기화 (JS 글루 우선 -> 순수 C-ABI WASM 폴백)
+// TinyASR 런타임 초기화 (env.now 1개 임포트 보장)
 // =====================================================================
 async function instantiateTinyAsr(baseUrl, manifest) {
   const files = manifest?.files || {};
@@ -228,7 +228,6 @@ async function instantiateTinyAsr(baseUrl, manifest) {
     throw new Error('bundle_manifest.json에 wasmFile 항목이 없습니다.');
   }
 
-  // 1) 공식 JS 글루(Emscripten 또는 wasm-bindgen)가 있는 경우 로드 시도
   if (glueUrl) {
     try {
       const jsRes = await fetch(glueUrl, { cache: 'force-cache' });
@@ -256,15 +255,15 @@ async function instantiateTinyAsr(baseUrl, manifest) {
         }
       }
     } catch (glueErr) {
-      // 글루 로드 실패 시 순수 WebAssembly 직접 인스턴스화로 폴백
       console.warn('[tinyasr-worker] JS 글루 로드 폴백:', glueErr?.message || glueErr);
     }
   }
 
-  // 2) 순수 WebAssembly 스트리밍 인스턴스화 (WASI 최소 shim 포함)
   const wasmBytes = await fetchWithProgress(wasmUrl, 'TinyASR WebAssembly 로드', 5, 22);
-  const wasiShim = {
+  const nowFn = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+  const imports = {
     env: {
+      now: nowFn,
       emscripten_notify_memory_growth: () => {},
       abort: () => { throw new Error('TinyASR WASM abort'); },
       console_log: (ptr) => console.log('[tinyasr]', readCString(ptr))
@@ -282,10 +281,92 @@ async function instantiateTinyAsr(baseUrl, manifest) {
       }
     }
   };
-  const { instance } = await WebAssembly.instantiate(wasmBytes, wasiShim);
+  const { instance } = await WebAssembly.instantiate(wasmBytes, imports);
   state.wasmMod = instance;
   state.wasmMemory = instance.exports?.memory || null;
   state.backendKind = 'c_abi';
+}
+
+function writeAsciiZToWasm(str) {
+  const enc = new TextEncoder();
+  const bytes = enc.encode(String(str || ''));
+  const z = new Uint8Array(bytes.length + 1);
+  z.set(bytes, 0);
+  const ptr = copyBytesToWasm(z);
+  return { ptr, byteLen: z.byteLength };
+}
+
+function buildGzipBytes(u8) {
+  // 간단한 저장형(stored) GZIP 래퍼 대신, 이미 압축 해제된 버퍼라면 원본 반환용 헬퍼
+  return u8;
+}
+
+function tryLoadModelWithSignatures(exp, koBuf) {
+  const diag = [];
+  const rawLen = koBuf.byteLength;
+  const isGzip = rawLen >= 2 && koBuf[0] === 0x1f && koBuf[1] === 0x8b;
+  const isTzf = rawLen >= 4 && koBuf[0] === 0x54 && koBuf[1] === 0x5a && koBuf[2] === 0x46; // 'TZF'
+
+  // 1) 메모리 버퍼 기반 로더 시도 (원본 바이트 + TZF/ZIP 내부 추출 후보)
+  const koPtr = copyBytesToWasm(koBuf);
+  const candidates = [
+    ['tinyasr_load(ptr, len)', () => exp.tinyasr_load(koPtr, rawLen)],
+    ['tinyasr_load(ptr, len, 0)', () => exp.tinyasr_load(koPtr, rawLen, 0)],
+    ['tinyasr_load(0, ptr, len)', () => exp.tinyasr_load(0, koPtr, rawLen)],
+    ['tinyasr_load(ptr)', () => exp.tinyasr_load(koPtr)]
+  ];
+
+  let handle = 0;
+  for (const [label, fn] of candidates) {
+    try {
+      const r = fn();
+      diag.push(`${label} -> ${String(r)}`);
+      if (typeof r === 'number' && r > 0) { handle = r; break; }
+      if (typeof r === 'bigint' && r > 0n) { handle = Number(r); break; }
+    } catch (e) {
+      diag.push(`${label} threw ${e?.message || e}`);
+    }
+  }
+  wasmFree(koPtr, rawLen);
+  if (handle) return handle;
+
+  // 2) tinyasr_load_file() 경로 후보 확장 (서버/워커 상대 경로 포함)
+  if (typeof exp.tinyasr_load_file === 'function') {
+    const manifestName = state.manifest?.files?.koModel || 'ko.tzf.gz';
+    const baseName = manifestName.replace(/\.gz$/i, '');
+    const pathCandidates = [
+      `${state.baseUrl}${manifestName}`,
+      `${state.baseUrl}${baseName}`,
+      `/models/tinyasr/${manifestName}`,
+      `/models/tinyasr/${baseName}`,
+      `models/tinyasr/${manifestName}`,
+      `models/tinyasr/${baseName}`
+    ];
+    for (const pStr of pathCandidates) {
+      const z = writeAsciiZToWasm(pStr);
+      try {
+        const r = exp.tinyasr_load_file(z.ptr);
+        diag.push(`tinyasr_load_file("${pStr}") -> ${String(r)}`);
+        if (typeof r === 'number' && r > 0) { handle = r; wasmFree(z.ptr, z.byteLen); break; }
+        if (typeof r === 'bigint' && r > 0n) { handle = Number(r); wasmFree(z.ptr, z.byteLen); break; }
+      } catch (e) {
+        diag.push(`tinyasr_load_file("${pStr}") threw ${e?.message || e}`);
+      }
+      wasmFree(z.ptr, z.byteLen);
+    }
+  }
+  if (handle) return handle;
+
+  // 3) tinyasr_set_para_file / tinyasr_session_new 등 보조 ABI 상태 확인용 진단 포함
+  const memBytes = state.wasmMemory?.buffer?.byteLength || 0;
+  const headerHex = Array.from(koBuf.subarray(0, 8)).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+  const hasLoadFile = typeof exp.tinyasr_load_file === 'function';
+  const hasSetPara = typeof exp.tinyasr_set_para === 'function';
+  const hasSetParaFile = typeof exp.tinyasr_set_para_file === 'function';
+
+  throw new Error(
+    `tinyasr_load() 초기화 실패 (mem=${(memBytes / (1024 * 1024)).toFixed(1)}MB, ko=${(rawLen / (1024 * 1024)).toFixed(1)}MB, hdr=${headerHex}, isGzip=${isGzip}, isTzf=${isTzf}, abi={loadFile:${hasLoadFile},setPara:${hasSetPara},setParaFile:${hasSetParaFile}}) | ${diag.join(' ; ')}`
+  );
 }
 
 async function initEngine(baseUrl = MODEL_BASE_DEFAULT) {
@@ -304,7 +385,7 @@ async function initEngine(baseUrl = MODEL_BASE_DEFAULT) {
     if (!mfRes.ok || mfType.includes('text/html')) {
       state.loading = false;
       post('MODEL_MISSING', {
-        message: 'public/models/tinyasr/ 에 한국어 모델 파일이 아직 설치되지 않았습니다. scripts/download_tinyasr_ko.bat (또는 python scripts/download_tinyasr_ko.py)을 1회 실행해 주세요.'
+        message: 'public/models/tinyasr/ 에 한국어 모델 파일이 아직 설치되지 않았습니다. scripts/download_tinyasr_ko.bat 을 1회 실행해 주세요.'
       });
       return;
     }
@@ -336,20 +417,17 @@ async function initEngine(baseUrl = MODEL_BASE_DEFAULT) {
     if (state.backendKind === 'bindgen' && typeof exp.TinyAsr === 'function') {
       state.asrHandle = new exp.TinyAsr(koBuf, vadBuf || undefined, parBuf || undefined);
     } else if (typeof exp?.tinyasr_load === 'function') {
-      const koPtr = copyBytesToWasm(koBuf);
-      state.asrHandle = exp.tinyasr_load(koPtr, koBuf.byteLength);
-      wasmFree(koPtr);
-      if (!state.asrHandle) throw new Error('tinyasr_load() 모델 초기화에 실패했습니다.');
+      state.asrHandle = tryLoadModelWithSignatures(exp, koBuf);
 
       if (vadBuf && typeof exp.tinyasr_vad_load === 'function') {
         const vadPtr = copyBytesToWasm(vadBuf);
         state.vadHandle = exp.tinyasr_vad_load(vadPtr, vadBuf.byteLength);
-        wasmFree(vadPtr);
+        wasmFree(vadPtr, vadBuf.byteLength);
       }
       if (parBuf && typeof exp.tinyasr_par_load === 'function') {
         const parPtr = copyBytesToWasm(parBuf);
         state.parHandle = exp.tinyasr_par_load(parPtr, parBuf.byteLength);
-        wasmFree(parPtr);
+        wasmFree(parPtr, parBuf.byteLength);
       }
     } else {
       throw new Error('WASM 모듈에서 지원되는 TinyASR 내보내기 함수를 찾지 못했습니다.');
@@ -366,7 +444,7 @@ async function initEngine(baseUrl = MODEL_BASE_DEFAULT) {
 }
 
 // =====================================================================
-// 실시간 스트리밍 세션 (beam=1 안정화 · commit / partial / replace 지원)
+// 실시간 스트리밍 세션
 // =====================================================================
 function startSession() {
   if (!state.ready) return post('ERROR', { message: 'TinyASR 엔진이 아직 초기화되지 않았습니다.' });
@@ -385,14 +463,12 @@ function startSession() {
     }
 
     if (typeof exp?.tinyasr_session_new === 'function') {
-      // beam=1 권장 (장시간 연속 설교에서 beam=4 드롭 방지)
       state.sessionHandle = exp.tinyasr_session_new(state.asrHandle, state.vadHandle || 0, 1);
       state.sessionActive = Boolean(state.sessionHandle);
       post('SESSION_STARTED');
       return;
     }
 
-    // 세션 API가 없고 단발 transcribe만 있는 빌드 -> 2.8초 슬라이딩 버퍼 모드
     state.sessionActive = true;
     post('SESSION_STARTED');
   } catch (err) {
@@ -421,7 +497,7 @@ function pushAudioChunk(float32Pcm) {
     if (state.sessionHandle && typeof exp?.tinyasr_session_push === 'function') {
       const ptr = copyFloat32ToWasm(float32Pcm);
       const resPtr = exp.tinyasr_session_push(state.sessionHandle, ptr, float32Pcm.length);
-      wasmFree(ptr);
+      wasmFree(ptr, float32Pcm.byteLength);
       if (resPtr) {
         const raw = readCString(resPtr);
         if (typeof exp.tinyasr_string_free === 'function') exp.tinyasr_string_free(resPtr);
@@ -431,7 +507,6 @@ function pushAudioChunk(float32Pcm) {
       return;
     }
 
-    // 단발 파일/버퍼 추론 폴백: 2.8초(44,800 샘플) 누적 시 자동 커밋
     state.audioChunksBuffer.push(float32Pcm);
     const totalLen = state.audioChunksBuffer.reduce((s, a) => s + a.length, 0);
     if (totalLen >= SAMPLE_RATE * 2.8) {
@@ -482,19 +557,14 @@ function endSession(silent = false) {
   if (!silent) post('SESSION_ENDED');
 }
 
-// =====================================================================
-// 설교 녹음 파일(MP3/M4A/WAV) 고속 일괄 받아쓰기 (앞 1.0초 무음 자동 패딩!)
-// =====================================================================
 function transcribeAudioBuffer(float32Pcm, fileName = '') {
   if (!state.ready) return post('ERROR', { message: 'TinyASR 엔진이 준비되지 않았습니다.' });
   try {
-    // 앞부분 무음 1.0초 패딩 (TinyASR 첫 단어 잘림 방지)
     const padSamples = SAMPLE_RATE;
     const padded = new Float32Array(padSamples + float32Pcm.length);
     padded.set(float32Pcm, padSamples);
 
     const exp = getExports();
-    // 1) 네이티브 파일 API가 있으면 한 번에 처리
     if (state.backendKind === 'bindgen' && state.asrHandle && typeof state.asrHandle.transcribeFile === 'function') {
       post('FILE_PROGRESS', { pct: 30, fileName });
       const text = state.asrHandle.transcribeFile(padded);
@@ -506,7 +576,7 @@ function transcribeAudioBuffer(float32Pcm, fileName = '') {
       post('FILE_PROGRESS', { pct: 25, fileName });
       const ptr = copyFloat32ToWasm(padded);
       const resPtr = exp.tinyasr_file_transcribe(state.asrHandle, state.vadHandle || 0, ptr, padded.length);
-      wasmFree(ptr);
+      wasmFree(ptr, padded.byteLength);
       let out = '';
       if (resPtr) {
         out = readCString(resPtr);
@@ -518,7 +588,6 @@ function transcribeAudioBuffer(float32Pcm, fileName = '') {
       return;
     }
 
-    // 2) 청크 분할(25초 단위) 고속 처리 + 실시간 진행률 보고
     const chunkSamples = SAMPLE_RATE * 25;
     const parts = [];
     const totalChunks = Math.max(1, Math.ceil(padded.length / chunkSamples));
@@ -550,7 +619,7 @@ function runSingleInference(float32Pcm, addPad = false) {
   if (typeof fn === 'function') {
     const ptr = copyFloat32ToWasm(buf);
     const resPtr = fn(state.asrHandle, ptr, buf.length);
-    wasmFree(ptr);
+    wasmFree(ptr, buf.byteLength);
     if (!resPtr) return '';
     const txt = readCString(resPtr);
     if (typeof exp.tinyasr_string_free === 'function') exp.tinyasr_string_free(resPtr);

@@ -38,7 +38,10 @@ import {
   normalizeOriginalScript,
   getOriginalTextStyle,
   parseEnhancedMorphology,
-  segmentVerseIntoPhrases
+  segmentVerseIntoPhrases,
+  findExactKoreanWordMatch,
+  saveWordCardToDeck,
+  buildVerseExactAlignmentMaps
 } from '../lib/biblicalExegesisEngine';
 import { ensureKrv4TxtLoaded, splitPericopeAndVerse } from '../pages/Bible';
 import fallbackBibleJson from '../ko_ko.json';
@@ -804,6 +807,8 @@ export default function Interlinear({
     return words.find((w) => w.word_order === activeWordOrder) || null;
   }, [words, activeWordOrder]);
 
+  const exactAlignMaps = useMemo(() => buildVerseExactAlignmentMaps(words), [words]);
+
   const findMatchingWordOrderForEnglishToken = useCallback(
     (engToken) => {
       const clean = (engToken || '').toLowerCase().replace(/[^a-z]/g, '');
@@ -821,37 +826,7 @@ export default function Interlinear({
 
   const findMatchingWordOrderForKoreanToken = useCallback(
     (korToken, tokenRatio = 0.5) => {
-      const clean = (korToken || '').replace(/[^가-힣]/g, '');
-      if (!clean || clean.length < 2) return null;
-      const KOR_STOP = new Set(['그리고', '그러나', '그러므로', '또한', '또는', '만일', '왜냐하면', '때문에', '그가', '그의', '그를', '우리', '우리를', '우리에게', '주께서']);
-      const candidates = [];
-      const total = Math.max(1, words.length);
-
-      words.forEach((w, idx) => {
-        // 관사·단순접속사는 오매칭이 잦으므로 2글자 이상 실사 위주 매칭
-        if (w.academicMorph?.posGroup === 'article') return;
-        const primaryStr = (w.korContextual || w.korLemma || '').split(',')[0] || '';
-        const secondaryStr = w.korLemma || '';
-        const makeRoots = (str) =>
-          str
-            .split(/[,/()\s~\[\]]+/)
-            .map((r) => r.replace(/(하시다|하다|되다|이다|으로|에게|에서|을|를|이|가|은|는|의)$/g, '').trim())
-            .filter((r) => r.length >= 2 && !KOR_STOP.has(r));
-
-        const primaryRoots = makeRoots(primaryStr);
-        const secondaryRoots = makeRoots(secondaryStr);
-        const posDist = Math.abs((idx + 0.5) / total - tokenRatio);
-
-        if (primaryRoots.some((rt) => clean.includes(rt))) {
-          candidates.push({ order: w.word_order, score: 10 - posDist * 4 });
-        } else if (w.academicMorph?.posGroup !== 'particle' && secondaryRoots.some((rt) => clean.includes(rt))) {
-          candidates.push({ order: w.word_order, score: 6 - posDist * 4 });
-        }
-      });
-
-      if (candidates.length === 0) return null;
-      candidates.sort((a, b) => b.score - a.score);
-      return candidates[0].order;
+      return findExactKoreanWordMatch(korToken, words, tokenRatio);
     },
     [words]
   );
@@ -900,13 +875,16 @@ export default function Interlinear({
     setIsWebLexiconLoading(false);
   };
 
-  const renderInteractiveKoreanText = (text) => {
+  const renderInteractiveKoreanText = (text, allowExactIdx = false) => {
     if (!text) return null;
     const parts = text.split(/(\s+)/);
     const totalParts = Math.max(1, parts.length);
+    let wordTokenIdx = -1;
     return parts.map((token, idx) => {
       if (/^\s+$/.test(token)) return <span key={idx}>{token}</span>;
-      const matchedOrder = findMatchingWordOrderForKoreanToken(token, idx / totalParts);
+      wordTokenIdx += 1;
+      const exactOrder = allowExactIdx && exactAlignMaps.hasExactKrv ? exactAlignMaps.krvIdxToOrder.get(wordTokenIdx) : undefined;
+      const matchedOrder = exactOrder !== undefined ? exactOrder : findMatchingWordOrderForKoreanToken(token, idx / totalParts);
       const matchedWord = matchedOrder !== null ? words.find((w) => w.word_order === matchedOrder) : null;
       const isActive = matchedOrder !== null && activeWordOrder === matchedOrder;
       const isPosSpot = posFilter !== 'all' && matchedWord?.academicMorph?.posGroup === posFilter;
@@ -935,11 +913,14 @@ export default function Interlinear({
     });
   };
 
-  const renderInteractiveWebText = (text) => {
+  const renderInteractiveWebText = (text, allowExactIdx = false) => {
     if (!text) return 'WEB 본문 로딩 중...';
+    let webWordIdx = -1;
     return text.split(/(\s+|[.,;!?()[\]"]+)/).map((token, idx) => {
       if (!/^[a-zA-Z'-]+$/.test(token.trim())) return <span key={idx}>{token}</span>;
-      const matchedOrder = findMatchingWordOrderForEnglishToken(token);
+      webWordIdx += 1;
+      const exactOrder = allowExactIdx && exactAlignMaps.hasExactWeb ? exactAlignMaps.webIdxToOrder.get(webWordIdx) : undefined;
+      const matchedOrder = exactOrder !== undefined ? exactOrder : findMatchingWordOrderForEnglishToken(token);
       const matchedWord = matchedOrder !== null ? words.find((w) => w.word_order === matchedOrder) : null;
       const isActive = matchedOrder !== null && activeWordOrder === matchedOrder;
       const isPosSpot = posFilter !== 'all' && matchedWord?.academicMorph?.posGroup === posFilter;
@@ -1120,8 +1101,9 @@ export default function Interlinear({
           const masterEntry = lookupStrongsMaster(cachedMasterStrongs, sId);
           const dbDict = dictMap.get(sId) || {};
 
-          const academicMorph = parseEnhancedMorphology(w.grammar, isOT);
-          const theologyInsight = getTheologicalGrammarInsight(w.grammar, isOT);
+          const effectiveGrammar = w.step_morph || w.grammar || '';
+          const academicMorph = parseEnhancedMorphology(effectiveGrammar, isOT);
+          const theologyInsight = getTheologicalGrammarInsight(effectiveGrammar, isOT);
 
           const inflectedWord = normalizeOriginalScript(w.original_word || '', isOT, 'vowels');
           const lemmaWord = normalizeOriginalScript(masterEntry.original || dbDict.original_word || inflectedWord, isOT, 'vowels');
@@ -1135,7 +1117,7 @@ export default function Interlinear({
             autoKoCache
           });
 
-          const cleanEng = resolved.eng || cleanEngGlossText(masterEntry.eng || w.gloss, masterEntry.usage);
+          const cleanEng = cleanEngGlossText(w.step_gloss || '', '') || resolved.eng || cleanEngGlossText(masterEntry.eng || w.gloss, masterEntry.usage);
           const displayLemma = resolved.korean;
           const needsAutoTranslate = resolved.needsAutoTranslate;
 
@@ -1170,7 +1152,16 @@ export default function Interlinear({
             pron: finalPron,
             pronLemma: lemmaPron,
             eng: decodeHtmlEntities(cleanEng),
-            grammarRaw: w.grammar || '',
+            grammarRaw: effectiveGrammar,
+            stepGloss: w.step_gloss || '',
+            stepMorph: w.step_morph || '',
+            stepStrongsExt: w.step_strongs_ext || '',
+            stepClauseId: w.step_clause_id || '',
+            krvTokenIdx: typeof w.krv_token_idx === 'number' ? w.krv_token_idx : -1,
+            krvMatchedToken: w.krv_matched_token || '',
+            webTokenIdx: typeof w.web_token_idx === 'number' ? w.web_token_idx : -1,
+            alignmentScore: typeof w.alignment_score === 'number' ? w.alignment_score : 0,
+            dataSource: w.data_source || '',
             grammarPos: academicMorph.posKo,
             grammarDecoded: academicMorph.summary,
             grammarType: academicMorph.posGroup,
@@ -1357,7 +1348,7 @@ export default function Interlinear({
     [currentBookMeta.ko, chapter, verse, isOT, showToast]
   );
 
-  // ★ 3종 단어카드(QT · 예배노트 · 감사 다이어리) 통합 저장 엔진 (원전 출처 포함)
+  // ★ 3종 단어카드(QT · 예배노트 · 감사 다이어리) 통합 저장 엔진 (원전 출처 · qt_daily 정확 동기화)
   const buildWordCardPayload = useCallback(
     (word) => ({
       id: `wc_${Date.now()}_${word.strongs}`,
@@ -1369,8 +1360,12 @@ export default function Interlinear({
       eng: word.eng,
       grammar: word.grammarDecoded,
       role: word.academicMorph?.syntacticRole || '',
+      theologyTitle: word.theologyInsight?.stemTitle || '',
       sourceCitation: `${isOT ? 'BHS' : 'NA28'} · Strong's ${word.strongs} (${isOT ? 'BDB' : "Thayer's"})`,
       ref: `${currentBookMeta.ko} ${chapter}:${verse}`,
+      book: currentBookMeta.ko,
+      chapter: Number(chapter) || 1,
+      verse: Number(verse) || 1,
       isOT,
       savedAt: new Date().toISOString()
     }),
@@ -1383,9 +1378,7 @@ export default function Interlinear({
       const today = new Date(Date.now() - o).toISOString().split('T')[0];
       try {
         const card = buildWordCardPayload(word);
-        const cardsKey = `word_cards_qt_${today}`;
-        const prevCards = JSON.parse(localStorage.getItem(cardsKey) || '[]');
-        localStorage.setItem(cardsKey, JSON.stringify([card, ...prevCards.filter((c) => c.strongs !== card.strongs)]));
+        saveWordCardToDeck('qt', today, card);
 
         const allQt = JSON.parse(localStorage.getItem('qt_daily') || '{}');
         const todayData = allQt[today] || {};
@@ -1393,7 +1386,7 @@ export default function Interlinear({
         allQt[today] = { ...todayData, qtMeditation: (todayData.qtMeditation || '') + insightText };
         localStorage.setItem('qt_daily', JSON.stringify(allQt));
         window.dispatchEvent(new Event('storage'));
-        showToast('오늘 QT 묵상에 원어 단어카드가 삽입되었습니다.');
+        showToast('오늘 QT 묵상과 원어 단어카드 덱에 삽입되었습니다.');
       } catch (_) {}
     },
     [buildWordCardPayload, showToast]
@@ -1405,17 +1398,22 @@ export default function Interlinear({
       const today = new Date(Date.now() - o).toISOString().split('T')[0];
       try {
         const card = buildWordCardPayload(word);
-        const cardsKey = `word_cards_sermon_${today}`;
-        const prevCards = JSON.parse(localStorage.getItem(cardsKey) || '[]');
-        localStorage.setItem(cardsKey, JSON.stringify([card, ...prevCards.filter((c) => c.strongs !== card.strongs)]));
+        saveWordCardToDeck('sermon', today, card);
 
-        const allDaily = JSON.parse(localStorage.getItem('days_data') || '{}');
-        const todayData = allDaily[today] || {};
         const insightHtml = `<p><b>[원어카드 · ${card.ref} · ${card.sourceCitation}] ${card.inflected} [${card.pron}]</b>: ${card.kor} (${card.eng}) — <i>${card.grammar}</i></p>`;
-        allDaily[today] = { ...todayData, sermonNotes: (todayData.sermonNotes || '') + insightHtml };
-        localStorage.setItem('days_data', JSON.stringify(allDaily));
+
+        // App.js의 실제 예배노트 저장 키(`qt_daily`) + 구버전 호환 키(`days_data`) 동시 기록!
+        ['qt_daily', 'days_data'].forEach((storeKey) => {
+          try {
+            const allRec = JSON.parse(localStorage.getItem(storeKey) || '{}');
+            const todayData = allRec[today] || {};
+            allRec[today] = { ...todayData, sermonNotes: (todayData.sermonNotes || '') + insightHtml };
+            localStorage.setItem(storeKey, JSON.stringify(allRec));
+          } catch (_) {}
+        });
+
         window.dispatchEvent(new Event('storage'));
-        showToast('예배 설교노트에 원어 단어카드가 삽입되었습니다.');
+        showToast('예배 설교노트와 원어 단어카드 덱에 삽입되었습니다.');
       } catch (_) {}
     },
     [buildWordCardPayload, showToast]
@@ -1427,9 +1425,7 @@ export default function Interlinear({
       const today = new Date(Date.now() - o).toISOString().split('T')[0];
       try {
         const card = buildWordCardPayload(word);
-        const cardsKey = `thanks_book_word_cards_${today}`;
-        const prevCards = JSON.parse(localStorage.getItem(cardsKey) || '[]');
-        localStorage.setItem(cardsKey, JSON.stringify([card, ...prevCards.filter((c) => c.strongs !== card.strongs)]));
+        saveWordCardToDeck('diary', today, card);
 
         const pageKey = `thanks_book_page_${today}`;
         const prevPage = JSON.parse(localStorage.getItem(pageKey) || 'null') || {
@@ -1615,6 +1611,11 @@ export default function Interlinear({
                   <h2 className="text-[15.5px] font-bold">
                     {currentBookMeta.ko} {chapter}:{verse}
                   </h2>
+                  {exactAlignMaps.hasExactKrv && (
+                    <span className="px-2 py-0.5 rounded bg-[#0D9488]/15 text-[#0D9488] text-[10.5px] font-mono font-bold shrink-0">
+                      STEPBible 1:1 확정
+                    </span>
+                  )}
                   {koVersePericope && (
                     <span className="px-2 py-0.5 rounded bg-[#D97706]/15 text-[#D97706] text-[11px] font-bold truncate">
                       {koVersePericope}
@@ -1718,6 +1719,11 @@ export default function Interlinear({
                       <span className="font-bold text-[#0D9488] text-[11px]">
                         {activeWordObj.academicMorph?.syntacticRole}
                       </span>
+                      {activeWordObj.krvMatchedToken && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#0D9488]/15 text-[#0D9488] text-[10.5px] font-bold">
+                          개역개정 대응: {activeWordObj.krvMatchedToken}
+                        </span>
+                      )}
                       {activeWordObj.academicMorph?.implicitSubject && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold">
                           어미 내포 주어: {activeWordObj.academicMorph.implicitSubject}
@@ -1909,7 +1915,7 @@ export default function Interlinear({
                 )}
 
                 {bibleVersion === 'krv' && (
-                  <p className="text-[15.5px] leading-[1.8] break-keep">{renderInteractiveKoreanText(koVerseText)}</p>
+                  <p className="text-[15.5px] leading-[1.8] break-keep">{renderInteractiveKoreanText(koVerseText, true)}</p>
                 )}
 
                 {bibleVersion === 'literal' && (
@@ -1984,8 +1990,8 @@ export default function Interlinear({
 
                     {webStudyMode === 'word' && (
                       <div className="space-y-1.5">
-                        <p className="text-[15px] leading-[1.8]">{renderInteractiveWebText(webVerseText || enVerseText)}</p>
-                        <p className={`text-[13.5px] ${textSub} pt-1.5 border-t ${borderClass}`}>{renderInteractiveKoreanText(koVerseText)}</p>
+                        <p className="text-[15px] leading-[1.8]">{renderInteractiveWebText(webVerseText || enVerseText, Boolean(webVerseText))}</p>
+                        <p className={`text-[13.5px] ${textSub} pt-1.5 border-t ${borderClass}`}>{renderInteractiveKoreanText(koVerseText, true)}</p>
                       </div>
                     )}
 
@@ -2030,7 +2036,7 @@ export default function Interlinear({
                   <div className="space-y-1.5">
                     <div className={`p-2.5 rounded-lg border ${borderClass} ${subBg}`}>
                       <span className="text-[10.5px] font-bold text-[#2563EB] block mb-0.5">개역개정 4판</span>
-                      <p className="text-[15px] leading-[1.75] break-keep">{renderInteractiveKoreanText(koVerseText)}</p>
+                      <p className="text-[15px] leading-[1.75] break-keep">{renderInteractiveKoreanText(koVerseText, true)}</p>
                     </div>
                     {easyVerseText && (
                       <div className={`p-2.5 rounded-lg border ${borderClass}`}>
@@ -2040,7 +2046,7 @@ export default function Interlinear({
                     )}
                     <div className={`p-2.5 rounded-lg border ${borderClass}`}>
                       <span className={`text-[10.5px] font-bold ${textSub} block mb-0.5`}>WEB (영단어 클릭 시 사전 오픈)</span>
-                      <p className="text-[14px] leading-[1.7]">{renderInteractiveWebText(webVerseText || enVerseText)}</p>
+                      <p className="text-[14px] leading-[1.7]">{renderInteractiveWebText(webVerseText || enVerseText, Boolean(webVerseText))}</p>
                     </div>
                   </div>
                 )}

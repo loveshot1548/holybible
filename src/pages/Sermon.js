@@ -10,6 +10,8 @@ import CryptoJS from 'crypto-js';
 import { getCrossReferences } from '../lib/tskHelper';
 import SermonMindMapPro from '../components/SermonMindMapPro';
 import SermonApplicationPoster from '../components/SermonApplicationPoster';
+import UnifiedExegesisModal from '../components/UnifiedExegesisModal';
+import WordCardDeck from '../components/WordCardDeck';
 import { analyzeHebrewSyntaxFromWords } from '../lib/hebrewSyntaxEngine';
 import {
   SCHOLARLY_SOURCE_REGISTRY,
@@ -63,6 +65,242 @@ import {
   Volume2,
   X
 } from 'lucide-react';
+
+
+
+/* __BLOSSOM_TINYASR_WASM_SHIM_V3__ */
+(function () {
+  var g = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : window);
+  if (!g || !g.WebAssembly || g.__BLOSSOM_TINYASR_WASM_SHIM_V3__) return;
+  g.__BLOSSOM_TINYASR_WASM_SHIM_V3__ = true;
+
+  var WA = g.WebAssembly;
+  var _origInst = WA.instantiate.bind(WA);
+  var _OrigInstance = WA.Instance;
+
+  function makeNowFn() {
+    return (typeof g.performance !== 'undefined' && typeof g.performance.now === 'function')
+      ? g.performance.now()
+      : Date.now();
+  }
+
+  function fillMissingImports(mod, rawImports) {
+    var base = (rawImports && typeof rawImports === 'object') ? Object.assign({}, rawImports) : {};
+    if (typeof WA.Module !== 'function' || typeof WA.Module.imports !== 'function') {
+      var env0 = (base.env && typeof base.env === 'object') ? Object.assign({}, base.env) : {};
+      if (typeof env0.now !== 'function') env0.now = makeNowFn;
+      base.env = env0;
+      return base;
+    }
+    var reqs = [];
+    try { reqs = WA.Module.imports(mod) || []; } catch (_) { reqs = []; }
+    for (var i = 0; i < reqs.length; i++) {
+      var it = reqs[i];
+      var mName = it.module;
+      var fName = it.name;
+      var kind = it.kind;
+      if (!base[mName] || typeof base[mName] !== 'object') {
+        base[mName] = {};
+      } else if (rawImports && base[mName] === rawImports[mName]) {
+        base[mName] = Object.assign({}, rawImports[mName]);
+      }
+      var ns = base[mName];
+      if (kind === 'function' && typeof ns[fName] !== 'function') {
+        var low = String(fName || '').toLowerCase();
+        if (low === 'now' || low.indexOf('now') !== -1 || low.indexOf('clock') !== -1 || low.indexOf('time') !== -1) {
+          ns[fName] = makeNowFn;
+        } else if (low === 'random' || low.indexOf('rand') !== -1) {
+          ns[fName] = function () { return Math.random(); };
+        } else if (low === 'abort' || low === 'exit' || low === 'proc_exit') {
+          ns[fName] = function (c) { try { console.warn('[TinyASR Shim v3] wasm ' + fName + ':', c); } catch (_) {} };
+        } else {
+          ns[fName] = function () { return 0; };
+        }
+      } else if (kind === 'memory' && !(ns[fName] instanceof WA.Memory)) {
+        ns[fName] = new WA.Memory({ initial: 256, maximum: 4096 });
+      }
+    }
+    return base;
+  }
+
+  function createArenaAllocator(mem) {
+    // memory.grow()로 별도 페이지를 확보해 WASM 내부 힙과 절대 충돌하지 않는 16바이트 정렬 아레나 할당기
+    var cursor = 0;
+    var limit = 0;
+    var freeList = [];
+
+    function growArena(minBytes) {
+      var pages = Math.max(16, Math.ceil((minBytes + 65536) / 65536)); // 최소 1MB 단위
+      var prevPages = mem.grow(pages);
+      cursor = prevPages * 65536;
+      limit = (prevPages + pages) * 65536;
+    }
+
+    function arenaMalloc(size) {
+      var n = Math.max(16, ((Number(size) || 16) + 15) & ~15);
+      // 재사용 가능한 free 블록 검색 (best-fit)
+      var bestIdx = -1;
+      for (var i = 0; i < freeList.length; i++) {
+        if (freeList[i].size >= n && (bestIdx === -1 || freeList[i].size < freeList[bestIdx].size)) {
+          bestIdx = i;
+        }
+      }
+      if (bestIdx !== -1) {
+        var blk = freeList.splice(bestIdx, 1)[0];
+        return blk.ptr;
+      }
+      if (cursor + n + 16 > limit) {
+        growArena(n + 16);
+      }
+      var ptr = cursor + 16;
+      try {
+        new DataView(mem.buffer).setUint32(cursor, n, true);
+      } catch (_) {}
+      cursor += n + 16;
+      return ptr;
+    }
+
+    function arenaFree(ptr) {
+      var p = Number(ptr) || 0;
+      if (p < 16) return;
+      try {
+        var sz = new DataView(mem.buffer).getUint32(p - 16, true);
+        if (sz >= 16 && sz < 256 * 1024 * 1024) {
+          freeList.push({ ptr: p, size: sz });
+          if (freeList.length > 256) freeList.shift();
+        }
+      } catch (_) {}
+    }
+
+    return { malloc: arenaMalloc, free: arenaFree };
+  }
+
+  function wrapInstanceWithExports(instance, usedImports) {
+    if (!instance || !instance.exports) return instance;
+    var rawExp = instance.exports;
+    var keys = Object.keys(rawExp);
+    try {
+      console.log('[TinyASR Shim v3] WASM exports (' + keys.length + '):', keys.join(', '));
+    } catch (_) {}
+
+    var hasMalloc = typeof rawExp.malloc === 'function' || typeof rawExp._malloc === 'function';
+    if (hasMalloc && typeof rawExp.malloc === 'function' && typeof rawExp._malloc === 'function') {
+      return instance;
+    }
+
+    var patched = Object.create(null);
+    for (var i = 0; i < keys.length; i++) {
+      patched[keys[i]] = rawExp[keys[i]];
+    }
+
+    // 1) 별칭 할당자 탐색
+    var mallocAliases = [
+      'malloc', '_malloc', 'alloc', '_alloc', 'allocate', '_allocate',
+      'wasm_malloc', '__wbindgen_malloc', 'tinyasr_malloc', 'tinyasr_alloc',
+      'asr_malloc', 'asr_alloc', 'create_buffer', 'stackAlloc', '_stackAlloc'
+    ];
+    var freeAliases = [
+      'free', '_free', 'dealloc', '_dealloc', 'deallocate', '_deallocate',
+      'wasm_free', '__wbindgen_free', 'tinyasr_free', 'asr_free', 'destroy_buffer'
+    ];
+
+    var foundMalloc = null;
+    for (var a = 0; a < mallocAliases.length; a++) {
+      if (typeof rawExp[mallocAliases[a]] === 'function') {
+        foundMalloc = rawExp[mallocAliases[a]];
+        break;
+      }
+    }
+    if (!foundMalloc && typeof rawExp.calloc === 'function') {
+      foundMalloc = function (n) { return rawExp.calloc(1, n); };
+    }
+    if (!foundMalloc && typeof rawExp._calloc === 'function') {
+      foundMalloc = function (n) { return rawExp._calloc(1, n); };
+    }
+    if (!foundMalloc && typeof rawExp.realloc === 'function') {
+      foundMalloc = function (n) { return rawExp.realloc(0, n); };
+    }
+    if (!foundMalloc && typeof rawExp.cabi_realloc === 'function') {
+      foundMalloc = function (n) { return rawExp.cabi_realloc(0, 0, 16, n); };
+    }
+
+    var foundFree = null;
+    for (var f = 0; f < freeAliases.length; f++) {
+      if (typeof rawExp[freeAliases[f]] === 'function') {
+        foundFree = rawExp[freeAliases[f]];
+        break;
+      }
+    }
+
+    // 2) WASM 내부에 노출된 할당자가 전혀 없으면 memory.grow() 기반 안전 격리 아레나 제공
+    var mem = rawExp.memory || (usedImports && usedImports.env && usedImports.env.memory) || null;
+    if (!mem) {
+      for (var k = 0; k < keys.length; k++) {
+        if (rawExp[keys[k]] instanceof WA.Memory) { mem = rawExp[keys[k]]; break; }
+      }
+    }
+    if (!foundMalloc && mem instanceof WA.Memory) {
+      var arena = createArenaAllocator(mem);
+      foundMalloc = arena.malloc;
+      if (!foundFree) foundFree = arena.free;
+      try { console.warn('[TinyASR Shim v3] malloc 미노출 -> memory.grow() 안전 아레나 자동 연결'); } catch (_) {}
+    }
+
+    if (foundMalloc) {
+      if (typeof patched.malloc !== 'function') patched.malloc = foundMalloc;
+      if (typeof patched._malloc !== 'function') patched._malloc = foundMalloc;
+    }
+    if (foundFree) {
+      if (typeof patched.free !== 'function') patched.free = foundFree;
+      if (typeof patched._free !== 'function') patched._free = foundFree;
+    } else {
+      if (typeof patched.free !== 'function') patched.free = function () {};
+      if (typeof patched._free !== 'function') patched._free = function () {};
+    }
+    if (mem && !patched.memory) patched.memory = mem;
+
+    return new Proxy(instance, {
+      get: function (target, prop, receiver) {
+        if (prop === 'exports') return patched;
+        var val = Reflect.get(target, prop, target);
+        return typeof val === 'function' ? val.bind(target) : val;
+      }
+    });
+  }
+
+  WA.instantiate = function (source, importObject) {
+    if (source instanceof WA.Module) {
+      var imp1 = fillMissingImports(source, importObject);
+      return _origInst(source, imp1).then(function (inst) {
+        return wrapInstanceWithExports(inst, imp1);
+      });
+    }
+    return WA.compile(source).then(function (mod) {
+      var imp2 = fillMissingImports(mod, importObject);
+      return _origInst(mod, imp2).then(function (inst) {
+        return { module: mod, instance: wrapInstanceWithExports(inst, imp2) };
+      });
+    });
+  };
+
+  if (typeof WA.instantiateStreaming === 'function') {
+    WA.instantiateStreaming = function (sourcePromise, importObject) {
+      return Promise.resolve(sourcePromise)
+        .then(function (resp) { return resp.arrayBuffer(); })
+        .then(function (buf) { return WA.instantiate(buf, importObject); });
+    };
+  }
+
+  try {
+    WA.Instance = function PatchedWasmInstance(mod, importObject) {
+      var imp = fillMissingImports(mod, importObject);
+      var inst = new _OrigInstance(mod, imp);
+      return wrapInstanceWithExports(inst, imp);
+    };
+    WA.Instance.prototype = _OrigInstance.prototype;
+  } catch (_) {}
+})();
+
 
 // =====================================================================
 // 0. IndexedDB 대용량 캡처 저장소 (5MB localStorage 초과 크래시 원천 차단)
@@ -3075,6 +3313,25 @@ export default function Sermon({
                   })()}
                 </section>
 
+                {/* 3-B. 예배노트 원어 단어카드 덱 (원어 연구실 · 인라인 원어 강해 양방향 연동) */}
+                <WordCardDeck
+                  deckType="sermon"
+                  date={date}
+                  isDark={isDark}
+                  onOpenExegesis={(card) => {
+                    if (card?.book) {
+                      openMcheyneStyleVerseInspector(`${card.book} ${card.chapter || 1}:${card.verse || 1}`, card.verse || 1);
+                    } else {
+                      openMcheyneStyleVerseInspector(activeReferenceStr, selectedWordVerse);
+                    }
+                  }}
+                  onInsertCardToNote={(card) => {
+                    const snippet = `<p><b>[원어카드 · ${card.ref || ''} · ${card.sourceCitation || ''}] ${card.inflected} [${card.pron || ''}]</b>: ${card.kor} (${card.eng || ''}) — <i>${card.grammar || ''}</i></p>`;
+                    updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + snippet });
+                    showToast(`[${card.inflected}] 원어 카드가 설교 필기장에 삽입되었습니다.`);
+                  }}
+                />
+
                 {/* 4. 통합 설교 노트 워크스페이스 (텍스트 에디터 | 펜 필기 | 마인드맵) */}
                 <section
                   onPointerDown={(e) => e.stopPropagation()}
@@ -3684,180 +3941,40 @@ export default function Sermon({
         </div>
       )}
 
-      {/* 10. 원어 강해 인스펙터 모달 */}
+      {/* 10. 원어 페이지급 풀스펙 원어·주해·출처 강해 모달 */}
       {inspectorTarget && !minimizedModals.inspector && (
-        <div className="fixed inset-0 z-[999999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none" onClick={() => setInspectorTarget(null)}>
-          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[85dvh] overflow-hidden`}>
-            <div className={`flex justify-between items-center border-b ${borderClass} pb-3`}>
-              <span className="text-[15px] font-bold text-[#2563EB]">{inspectorTarget.book} {inspectorTarget.chapter}:{inspectorTarget.verse} 원어 강해</span>
-              <div className="flex items-center gap-1.5">
-                <button type="button" onClick={handleJumpToInterlinearStudio} className={`px-3 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${bluePillClass}`}>원어 스튜디오 이동</button>
-                <button type="button" onClick={() => setMinimizedModals((prev) => ({ ...prev, inspector: true }))} className={`px-2.5 py-1.5 rounded-lg text-[12px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>접기</button>
-                <button type="button" onClick={() => setInspectorTarget(null)} className={`w-8 h-8 rounded-lg flex items-center justify-center ${subSurfaceBg} cursor-pointer`}><X className="w-4 h-4" /></button>
-              </div>
-            </div>
-
-            <div className="overflow-y-auto hide-scrollbar space-y-3.5 py-4 flex-1 text-left">
-              {inspectorTarget.pericope && <div className={`px-2.5 py-1 rounded-md text-[12px] font-bold inline-block ${amberPillClass}`}>{inspectorTarget.pericope}</div>}
-              <p className={`text-[15px] leading-relaxed ${textMain}`}>{inspectorTarget.text}</p>
-
-              <div className={`p-3.5 rounded-xl ${subSurfaceBg}`}>
-                <span className={`text-[12px] font-medium ${textSub} block mb-2`}>원어 어절 선택</span>
-                {isInspectorLoading ? (
-                  <div className={`py-3 text-center text-[12px] ${textSub}`}>원어 형태소 로딩 중...</div>
-                ) : (
-                  <div className={`flex flex-wrap gap-2 items-baseline ${inspectorTarget.isOT ? 'justify-end' : 'justify-start'}`} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'}>
-                    {inspectorWords.map((w) => (
-                      <span
-                        key={w.id}
-                        onClick={() => handleSelectInspectorWord(w)}
-                        style={originalFontStyle(inspectorTarget.isOT)}
-                        className={`text-[18px] font-bold px-2.5 py-1 rounded-lg cursor-pointer ${selectedWordDetail?.order === w.order ? 'bg-[#2563EB] text-white' : `${surfaceBg} ${textMain}`}`}
-                      >
-                        {cleanTypography(w.inflected, inspectorTarget.isOT)}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {selectedWordDetail && (
-                <div className={`p-4 rounded-xl ${subSurfaceBg} space-y-2 text-[14.5px]`}>
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#D97706]">{selectedWordDetail.strongs} · {selectedWordDetail.pron}</span>
-                    <span className={`text-[12px] ${textSub}`}>{selectedWordDetail.grammarDecoded}</span>
-                  </div>
-                  <div className="font-bold text-[#0D9488]">문맥 뜻: {selectedWordDetail.korContextual} (원형: {selectedWordDetail.lemma})</div>
-                  <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={() => handleInsertWordToSermonNote(selectedWordDetail)} className="flex-1 py-2.5 rounded-xl bg-[#0D9488] text-white font-bold text-[14px] cursor-pointer">설교 필기장에 원어 강해 삽입</button>
-                    <button type="button" onClick={() => speakOriginalAudio(selectedWordDetail.inflected, inspectorTarget.isOT)} className={`px-4 py-2.5 rounded-xl font-bold text-[14px] flex items-center gap-1.5 cursor-pointer ${surfaceBg} ${textMain}`}>
-                      <Volume2 className="w-4 h-4 text-[#2563EB]" /><span>발음</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {inspectorPhrases.length > 0 && (
-                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-2`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[12px] text-[#2563EB]">
-                      문구별 원어 파싱 ({inspectorTarget.isOT ? 'BHS 히브리어' : 'NA28 헬라어'} · {inspectorPhrases.length}문구)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const txt = inspectorPhrases.map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`).join('\n');
-                        const cited = formatScholarlyCitation({ sourceKey: inspectorTarget.isOT ? 'primary_ot' : 'primary_nt', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: txt });
-                        updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${cited.replace(/\n/g, '<br/>')}</p>` });
-                        showToast('문구별 원어 파싱(출처 포함)이 설교 필기장에 삽입되었습니다.');
-                      }}
-                      className="text-[11px] font-bold text-[#0D9488] cursor-pointer hover:underline"
-                    >
-                      필기장에 삽입
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    {inspectorPhrases.map((ph) => (
-                      <div key={ph.id} className={`p-2.5 rounded-lg ${subSurfaceBg} space-y-1`}>
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
-                          {ph.pronPhrase && <span className={`font-mono ${textSub}`}>[{ph.pronPhrase}]</span>}
-                        </div>
-                        <div style={originalFontStyle(inspectorTarget.isOT)} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'} className={`text-[17px] font-bold ${inspectorTarget.isOT ? 'text-right' : 'text-left'}`}>
-                          {normalizeOriginalScript(ph.originalPhrase, inspectorTarget.isOT, 'vowels')}
-                        </div>
-                        <div className={`text-[12.5px] font-medium ${textMain}`}>{ph.korLiteral}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {currentHebrewSyntax && (
-                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                  <span className="font-bold text-[12px] text-[#0D9488] block">
-                    {inspectorTarget.isOT ? 'BHS 히브리어 구문론 분석' : 'NA28 헬라어 구문론 분석'}
-                  </span>
-                  {Array.isArray(currentHebrewSyntax.clauseHierarchy) && currentHebrewSyntax.clauseHierarchy.length > 0 ? (
-                    currentHebrewSyntax.clauseHierarchy.map((c, idx) => (
-                      <div key={idx} className={`p-2 rounded-lg flex justify-between gap-2 text-[12px] ${subSurfaceBg}`}>
-                        <span style={originalFontStyle(inspectorTarget.isOT)} className="font-bold">{c.unit}</span>
-                        <span className={textSub}>{c.role}</span>
-                      </div>
-                    ))
-                  ) : (
-                    <p className={`text-[14px] leading-relaxed ${textMain}`}>{currentHebrewSyntax.summary || currentHebrewSyntax.cantillationExegesis}</p>
-                  )}
-                </div>
-              )}
-
-              {currentCommentary && (() => {
-                const prov = resolveCommentaryProvenance(currentCommentary.commentator, inspectorTarget.isOT);
-                return (
-                  <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="font-bold text-[12px] text-[#2563EB] block truncate">학술 주석 · {prov.authorKo}</span>
-                        <span className={`text-[10.5px] ${textSub} block truncate`}>{prov.workTitle} ({prov.era})</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const cited = formatScholarlyCitation({ sourceKey: 'commentary', commentatorRaw: currentCommentary.commentator, refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: decodeHtmlEntities(currentCommentary.exegesis) });
-                          updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${cited.replace(/\n/g, '<br/>')}</p>` });
-                          showToast('출처 포함 학술 주석이 설교 필기장에 삽입되었습니다.');
-                        }}
-                        className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer shrink-0 ${bluePillClass}`}
-                      >
-                        출처 삽입
-                      </button>
-                    </div>
-                    <p className={`text-[14px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentCommentary.exegesis)}</p>
-                  </div>
-                );
-              })()}
-
-              {currentMatthewHenry && (
-                <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-bold text-[12px] text-[#0D9488] block truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo}</span>
-                      <span className={`text-[10.5px] ${textSub} block truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era})</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const cited = formatScholarlyCitation({ sourceKey: 'matthewHenry', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: decodeHtmlEntities(currentMatthewHenry.devotionalExegesis) });
-                        updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${cited.replace(/\n/g, '<br/>')}</p>` });
-                        showToast('출처 포함 매튜헨리 강해가 설교 필기장에 삽입되었습니다.');
-                      }}
-                      className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer shrink-0 ${sagePillClass}`}
-                    >
-                      출처 삽입
-                    </button>
-                  </div>
-                  <p className={`text-[14px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentMatthewHenry.devotionalExegesis)}</p>
-                </div>
-              )}
-
-              {currentNetNote && (() => {
-                const siglaList = extractManuscriptSigla(`${currentNetNote.title || ''} ${currentNetNote.note || ''}`);
-                return (
-                  <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                    <span className="font-bold text-[12px] text-[#D97706] block">NET 사본 비평 각주 ({SCHOLARLY_SOURCE_REGISTRY.netNotes.era})</span>
-                    {siglaList.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {siglaList.map((sg) => <span key={sg.key} className={`px-2 py-0.5 rounded text-[10px] font-bold ${amberPillClass}`}>{sg.label}</span>)}
-                      </div>
-                    )}
-                    <span className="font-bold text-[13px] block">{decodeHtmlEntities(currentNetNote.title)}</span>
-                    <p className={`text-[14px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
+        <UnifiedExegesisModal
+          isOpen={true}
+          book={inspectorTarget.book}
+          chapter={inspectorTarget.chapter}
+          verse={inspectorTarget.verse}
+          verseTextOverride={inspectorTarget.text}
+          isDark={isDark}
+          deckType="sermon"
+          date={date}
+          onClose={() => setInspectorTarget(null)}
+          onMinimize={() => setMinimizedModals((prev) => ({ ...prev, inspector: true }))}
+          onInsertWordToNote={(w) => handleInsertWordToSermonNote(w)}
+          onInsertCitationToNote={(citedText) => {
+            updateDay && updateDay({ sermonNotes: (safeDay.sermonNotes || '') + `<p>${citedText.replace(/\n/g, '<br/>')}</p>` });
+            showToast('출처가 포함된 학술 강해가 설교 필기장에 삽입되었습니다.');
+          }}
+          onOpenArc={(rLabel) => {
+            setCustomRefQuery(rLabel);
+            setArcModalInitialMode('arc');
+            setIsArcModalOpen(true);
+          }}
+          onJumpInterlinearStudio={(bKo, ch, vs) => {
+            try {
+              localStorage.setItem('interlinear_jump', JSON.stringify({ book: bKo, chapter: Number(ch) || 1, verse: Number(vs) || 1 }));
+            } catch (_) {}
+            setInspectorTarget(null);
+            if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+            setIsLiveCinemaMode(false);
+            if (setActiveScreen) setActiveScreen('interlinear');
+          }}
+          onNotify={showToast}
+        />
       )}
 
       {/* 11. 신구약 아크 & 말씀 은하계 모달 */}

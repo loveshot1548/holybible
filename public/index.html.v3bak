@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+  <script>
+/* __BLOSSOM_TINYASR_WASM_SHIM_V2__ */
+(function () {
+  var g = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : window);
+  if (!g || !g.WebAssembly || g.__BLOSSOM_TINYASR_WASM_SHIM_V2__) return;
+  g.__BLOSSOM_TINYASR_WASM_SHIM_V2__ = true;
+
+  var WA = g.WebAssembly;
+  var _origInst = WA.instantiate.bind(WA);
+  var _OrigInstance = WA.Instance;
+
+  function makeNowFn() {
+    return (typeof g.performance !== 'undefined' && typeof g.performance.now === 'function')
+      ? g.performance.now()
+      : Date.now();
+  }
+
+  function fillMissingImports(mod, rawImports) {
+    var base = (rawImports && typeof rawImports === 'object') ? Object.assign({}, rawImports) : {};
+    if (typeof WA.Module !== 'function' || typeof WA.Module.imports !== 'function') {
+      var env0 = (base.env && typeof base.env === 'object') ? Object.assign({}, base.env) : {};
+      if (typeof env0.now !== 'function') env0.now = makeNowFn;
+      base.env = env0;
+      return base;
+    }
+    var reqs = [];
+    try { reqs = WA.Module.imports(mod) || []; } catch (_) { reqs = []; }
+    for (var i = 0; i < reqs.length; i++) {
+      var it = reqs[i];
+      var mName = it.module;
+      var fName = it.name;
+      var kind = it.kind;
+      if (!base[mName] || typeof base[mName] !== 'object') {
+        base[mName] = {};
+      } else if (rawImports && base[mName] === rawImports[mName]) {
+        base[mName] = Object.assign({}, rawImports[mName]);
+      }
+      var ns = base[mName];
+      if (kind === 'function' && typeof ns[fName] !== 'function') {
+        var low = String(fName || '').toLowerCase();
+        if (low === 'now' || low.indexOf('now') !== -1 || low.indexOf('clock') !== -1 || low.indexOf('time') !== -1) {
+          ns[fName] = makeNowFn;
+        } else if (low === 'random' || low.indexOf('rand') !== -1) {
+          ns[fName] = function () { return Math.random(); };
+        } else if (low === 'abort' || low === 'exit' || low === 'proc_exit') {
+          ns[fName] = function (c) { try { console.warn('[TinyASR Shim] wasm ' + fName + ':', c); } catch (_) {} };
+        } else {
+          try { console.warn('[TinyASR Shim] auto-filled missing import:', mName + '.' + fName); } catch (_) {}
+          ns[fName] = function () { return 0; };
+        }
+      }
+    }
+    return base;
+  }
+
+  WA.instantiate = function (source, importObject) {
+    if (source instanceof WA.Module) {
+      return _origInst(source, fillMissingImports(source, importObject));
+    }
+    return WA.compile(source).then(function (mod) {
+      return _origInst(mod, fillMissingImports(mod, importObject)).then(function (instance) {
+        return { module: mod, instance: instance };
+      });
+    });
+  };
+
+  if (typeof WA.instantiateStreaming === 'function') {
+    WA.instantiateStreaming = function (sourcePromise, importObject) {
+      return Promise.resolve(sourcePromise)
+        .then(function (resp) { return resp.arrayBuffer(); })
+        .then(function (buf) { return WA.instantiate(buf, importObject); });
+    };
+  }
+
+  try {
+    WA.Instance = function PatchedWasmInstance(mod, importObject) {
+      return new _OrigInstance(mod, fillMissingImports(mod, importObject));
+    };
+    WA.Instance.prototype = _OrigInstance.prototype;
+  } catch (_) {}
+})();
+
+  </script>
+
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>큐티 다이어리</title>
+
+    <!-- 💡 카카오맵 SDK (특수 공백 제거 및 &amp; 표준 엔티티 적용) -->
+    <script type="text/javascript" src="//dapi.kakao.com/v2/maps/sdk.js?appkey=95965940691d352d343b476e3dde9f08&amp;libraries=services,clusterer,drawing&amp;autoload=false"></script>
+  </head>
+  <body class="h-screen overflow-hidden select-none">
+    <div id="root" class="h-full"></div>
+  </body>
+</html>

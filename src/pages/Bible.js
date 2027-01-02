@@ -28,6 +28,7 @@ import {
   X
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
+import UnifiedExegesisModal from '../components/UnifiedExegesisModal';
 import { getCrossReferences } from '../lib/tskHelper';
 import {
   parseAcademicMorphology,
@@ -2264,192 +2265,34 @@ export default function Bible({
         </div>
       )}
 
-      {/* 원어 연구 인스펙터 모달 */}
+      {/* 원어 페이지급 풀스펙 원어·주해·출처 인스펙터 모달 */}
       {inspectorTarget && (
-        <div className="fixed inset-0 z-[999999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none" onClick={() => setInspectorTarget(null)}>
-          <div onClick={(e) => e.stopPropagation()} className={`w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-5 flex flex-col max-h-[88vh] overflow-hidden`}>
-            <div className={`border-b ${borderClass} pb-3 shrink-0 space-y-3`}>
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-[15px] font-bold text-[#2563EB]">{inspectorTarget.book} {inspectorTarget.chapter}장 {inspectorTarget.verse}절 원어 분석</span>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={handleJumpToInterlinearStudio} className={`px-3 py-1.5 rounded-lg text-[12px] font-bold ${subSurfaceBg} ${textMain} cursor-pointer`}>원어 연구실 이동</button>
-                  <button type="button" onClick={() => setInspectorTarget(null)} className={`w-8 h-8 rounded-lg flex items-center justify-center ${subSurfaceBg} ${textMain} cursor-pointer`}><X className="w-4 h-4" /></button>
-                </div>
-              </div>
-              {selectedWordDetail && (
-                <div className={`grid grid-cols-2 gap-3 p-3.5 rounded-xl ${subSurfaceBg}`}>
-                  <div className="space-y-1 text-left">
-                    <span className={`text-[12px] font-medium ${textSub} block`}>본문 어형</span>
-                    <div className="flex items-baseline gap-2 flex-wrap"><span style={originalFontStyle(inspectorTarget.isOT)} className="text-[20px] font-bold">{cleanTypography(selectedWordDetail.inflected, inspectorTarget.isOT)}</span><span className={`text-[12px] ${textSub}`}>{selectedWordDetail.pron}</span></div>
-                    <p className="text-[12px] font-bold text-[#2563EB]">{selectedWordDetail.korContextual}</p>
-                    <p className={`text-[12px] ${textSub}`}>{selectedWordDetail.grammarDecoded}</p>
-                  </div>
-                  <div className={`space-y-1 border-l pl-3 text-left ${borderClass}`}>
-                    <span className={`text-[12px] font-medium ${textSub} block`}>원형 표제어</span>
-                    <div className="flex items-baseline gap-2 flex-wrap"><span style={originalFontStyle(inspectorTarget.isOT)} className="text-[20px] font-bold">{cleanTypography(selectedWordDetail.lemma, inspectorTarget.isOT)}</span><span className={`text-[12px] font-bold px-2 py-0.5 rounded-md ${amberPillClass}`}>{selectedWordDetail.strongs}</span></div>
-                    <p className="text-[12px] font-bold text-[#0D9488]">기본뜻: {selectedWordDetail.korLemma}</p>
-                  </div>
-                </div>
-              )}
-              <p className={`text-[15px] leading-relaxed ${textMain}`}>{inspectorTarget.text}</p>
-            </div>
-
-            <div className={`flex gap-1 p-1 rounded-xl ${subSurfaceBg} my-3 shrink-0`}>
-              {[{ id: 'scholarly', label: '주석 및 사료' }, { id: 'concordance', label: `전권 용례 (${concordanceTotalCount}회)` }, { id: 'custom_study', label: '연구 메모' }].map((tab) => (
-                <button key={tab.id} type="button" onClick={() => setModalTab(tab.id)} className={`flex-1 py-2 rounded-lg text-[12px] font-bold cursor-pointer ${modalTab === tab.id ? 'bg-[#2563EB] text-white' : textSub}`}>{tab.label}</button>
-              ))}
-            </div>
-
-            <div className="overflow-y-auto hide-scrollbar space-y-3 flex-1 text-left">
-              <div className={`p-3.5 rounded-xl ${subSurfaceBg}`}>
-                <span className={`text-[12px] font-medium ${textSub} block mb-2`}>어절 선택</span>
-                {isInspectorLoading ? <div className={`py-3 text-center text-[12px] ${textSub}`}>어휘를 불러오는 중입니다...</div> : (
-                  <div className={`flex flex-wrap gap-2 items-baseline ${inspectorTarget.isOT ? 'justify-end' : 'justify-start'}`} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'}>
-                    {inspectorWords.map((w) => (
-                      <span key={w.id} onClick={() => handleSelectInspectorWord(w)} style={originalFontStyle(inspectorTarget.isOT)} className={`text-[18px] font-bold px-2 py-1 rounded-lg cursor-pointer ${selectedWordDetail?.order === w.order ? 'bg-[#2563EB] text-white' : isDark ? 'text-white hover:bg-white/10' : 'text-[#191F28] hover:bg-black/5'}`}>{cleanTypography(w.inflected, inspectorTarget.isOT)}</span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {modalTab === 'scholarly' && (
-                <div className="space-y-3">
-                  {inspectorPhrases.length > 0 && (
-                    <div className={`p-3.5 rounded-xl border ${borderClass} space-y-2`}>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[12px] text-[#2563EB]">
-                          문구별 원어 파싱 ({inspectorTarget.isOT ? 'BHS 히브리어' : 'NA28 헬라어'} · {inspectorPhrases.length}문구)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const txt = inspectorPhrases.map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`).join('\n');
-                            navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: inspectorTarget.isOT ? 'primary_ot' : 'primary_nt', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: txt }));
-                            showToast('문구별 파싱 출처 인용문이 복사되었습니다.');
-                          }}
-                          className="text-[11px] font-bold text-[#0D9488] cursor-pointer hover:underline"
-                        >
-                          출처 복사
-                        </button>
-                      </div>
-                      <div className="space-y-1.5">
-                        {inspectorPhrases.map((ph) => (
-                          <div key={ph.id} className={`p-2.5 rounded-lg ${subSurfaceBg} space-y-1`}>
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
-                              {ph.pronPhrase && <span className={`font-mono ${textSub}`}>[{ph.pronPhrase}]</span>}
-                            </div>
-                            <div style={originalFontStyle(inspectorTarget.isOT)} dir={inspectorTarget.isOT ? 'rtl' : 'ltr'} className={`text-[17px] font-bold ${inspectorTarget.isOT ? 'text-right' : 'text-left'}`}>
-                              {normalizeOriginalScript(ph.originalPhrase, inspectorTarget.isOT, 'vowels')}
-                            </div>
-                            <div className={`text-[12.5px] font-medium ${textMain}`}>{ph.korLiteral}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {inspectorSyntax?.clauseHierarchy?.length > 0 && (
-                    <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                      <span className="font-bold text-[12px] text-[#0D9488] block">
-                        {inspectorTarget.isOT ? 'BHS 히브리어 구문 구조' : 'NA28 헬라어 구문 구조'}
-                      </span>
-                      {inspectorSyntax.clauseHierarchy.map((c, idx) => (
-                        <div key={idx} className={`p-2 rounded-lg flex justify-between gap-2 text-[12px] ${subSurfaceBg}`}>
-                          <span style={originalFontStyle(inspectorTarget.isOT)} className="font-bold">{c.unit}</span>
-                          <span className={textSub}>{c.role}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {crossRefs.length > 0 && (
-                    <div className={`p-3.5 rounded-xl border ${borderClass}`}>
-                      <span className="font-bold text-[12px] text-[#D97706] block mb-2">상호교차참조 ({SCHOLARLY_SOURCE_REGISTRY.tsk.code} · {crossRefs.length}구절)</span>
-                      <div className="flex flex-wrap gap-1.5">{crossRefs.map((ref, idx) => <span key={idx} className={`px-2 py-1 rounded-md text-[12px] font-medium ${subSurfaceBg} ${textMain}`}>{ref.label}</span>)}</div>
-                    </div>
-                  )}
-                  {currentCommentary && (() => {
-                    const prov = resolveCommentaryProvenance(currentCommentary.commentator, inspectorTarget.isOT);
-                    return (
-                      <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="font-bold text-[12px] text-[#2563EB] block truncate">학술 주석 · {prov.authorKo}</span>
-                            <span className={`text-[10.5px] ${textSub} block truncate`}>{prov.workTitle} ({prov.era})</span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'commentary', commentatorRaw: currentCommentary.commentator, refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis })); showToast('출처 포함 주석이 복사되었습니다.'); }} className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
-                            <button type="button" onClick={() => handleTranslateScholarlyBlock(`comm_${currentKey}`, currentCommentary.exegesis)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer ${bluePillClass}`}>{translatingKey === `comm_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`comm_${currentKey}`] ? '원문' : '번역'}</button>
-                          </div>
-                        </div>
-                        <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`comm_${currentKey}`] || currentCommentary.exegesis)}</p>
-                      </div>
-                    );
-                  })()}
-                  {currentMatthewHenry && (
-                    <div className={`p-4 rounded-xl border ${borderClass} space-y-2`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="font-bold text-[12px] text-[#0D9488] block truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo}</span>
-                          <span className={`text-[10.5px] ${textSub} block truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era})</span>
-                        </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'matthewHenry', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis })); showToast('출처 포함 매튜헨리 강해가 복사되었습니다.'); }} className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
-                          <button type="button" onClick={() => handleTranslateScholarlyBlock(`mh_${currentKey}`, currentMatthewHenry.devotionalExegesis)} className={`px-2.5 py-1 rounded-md text-[11.5px] font-bold cursor-pointer ${sagePillClass}`}>{translatingKey === `mh_${currentKey}` ? '번역 중...' : translatedScholarlyMap[`mh_${currentKey}`] ? '원문' : '번역'}</button>
-                        </div>
-                      </div>
-                      <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(translatedScholarlyMap[`mh_${currentKey}`] || currentMatthewHenry.devotionalExegesis)}</p>
-                    </div>
-                  )}
-                  {currentNetNote && (() => {
-                    const siglaList = extractManuscriptSigla(`${currentNetNote.title || ''} ${currentNetNote.note || ''}`);
-                    return (
-                      <div className={`p-4 rounded-xl border ${borderClass} space-y-1.5`}>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-[12px] text-[#D97706]">NET 사본 비평 각주 ({SCHOLARLY_SOURCE_REGISTRY.netNotes.era})</span>
-                          <button type="button" onClick={() => { navigator.clipboard?.writeText?.(formatScholarlyCitation({ sourceKey: 'netNotes', refLabel: `${inspectorTarget.book} ${inspectorTarget.chapter}:${inspectorTarget.verse}`, isOT: inspectorTarget.isOT, bodyText: currentNetNote.note })); showToast('NET 사본비평 출처 인용문이 복사되었습니다.'); }} className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${subSurfaceBg} ${textMain}`}>출처복사</button>
-                        </div>
-                        {siglaList.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {siglaList.map((sg) => <span key={sg.key} className={`px-2 py-0.5 rounded text-[10px] font-bold ${amberPillClass}`}>{sg.label}</span>)}
-                          </div>
-                        )}
-                        <span className="font-bold text-[13px] block">{decodeHtmlEntities(currentNetNote.title)}</span>
-                        <p className={`text-[14.5px] leading-relaxed ${textMain}`}>{decodeHtmlEntities(currentNetNote.note)}</p>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {modalTab === 'concordance' && (
-                <div className={`divide-y ${dividerClass} border ${borderClass} rounded-xl overflow-hidden`}>
-                  {concordanceList.map((item, idx) => (
-                    <div key={idx} className="p-3 flex items-center justify-between gap-2">
-                      <span className="text-[12px] font-bold text-[#2563EB] min-w-[74px]">{item.book} {item.chapter}:{item.verse}</span>
-                      <span style={originalFontStyle(inspectorTarget.isOT)} className="font-bold text-[15px]">{cleanTypography(item.original_word, inspectorTarget.isOT)}</span>
-                      <span className={`text-[12px] ${textSub} truncate max-w-[140px] text-right`}>{item.korean_trans}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {modalTab === 'custom_study' && selectedWordDetail && (
-                <div className="space-y-3">
-                  <input type="text" value={customInputTrans} onChange={(e) => setCustomInputTrans(e.target.value)} placeholder="대표 번역어 입력" className={`w-full px-3.5 py-2.5 rounded-xl text-[15px] font-medium ${subSurfaceBg} ${textMain} outline-none`} />
-                  <textarea value={customInputMemo} onChange={(e) => setCustomInputMemo(e.target.value)} rows={3} placeholder="개인 연구 메모를 기록하세요" className={`w-full p-3.5 rounded-xl text-[15px] ${subSurfaceBg} ${textMain} outline-none resize-none`} />
-                  <button type="button" onClick={handleSaveCustomLexiconNote} className="w-full py-2.5 rounded-xl bg-[#2563EB] text-white font-bold text-[14px] cursor-pointer">연구 메모 저장</button>
-                </div>
-              )}
-            </div>
-
-            {selectedWordDetail && (
-              <div className={`pt-3 mt-2 border-t ${borderClass} flex gap-2 shrink-0`}>
-                <button type="button" onClick={() => handleInsertWordToFreeNote(selectedWordDetail)} className="flex-1 py-3 rounded-xl bg-[#0D9488] text-white font-bold text-[15px] flex items-center justify-center gap-1.5 cursor-pointer"><PenLine className="w-4 h-4" /><span>필사 노트에 삽입</span></button>
-                <button type="button" onClick={() => speakOriginalAudio(selectedWordDetail.inflected, inspectorTarget.isOT)} className={`px-4 py-3 rounded-xl font-bold text-[15px] flex items-center gap-1.5 cursor-pointer ${subSurfaceBg} ${textMain}`}><Volume2 className="w-4 h-4 text-[#2563EB]" /><span>낭독</span></button>
-              </div>
-            )}
-          </div>
-        </div>
+        <UnifiedExegesisModal
+          isOpen={true}
+          book={inspectorTarget.book}
+          chapter={inspectorTarget.chapter}
+          verse={inspectorTarget.verse}
+          verseTextOverride={inspectorTarget.text}
+          isDark={isDark}
+          deckType="sermon"
+          date={todayStr}
+          onClose={() => setInspectorTarget(null)}
+          onInsertWordToNote={(w) => handleInsertWordToFreeNote(w)}
+          onInsertCitationToNote={(citedText) => {
+            const updated = (noteContent || '') + `\n${citedText}\n`;
+            setNoteContent(updated);
+            if (updateDay) updateDay({ bibleFreeNote: updated });
+            showToast('출처가 포함된 학술 강해가 필사 노트에 기록되었습니다.');
+          }}
+          onJumpInterlinearStudio={(bKo, ch, vs) => {
+            try {
+              localStorage.setItem('interlinear_jump', JSON.stringify({ book: bKo, chapter: Number(ch) || 1, verse: Number(vs) || 1 }));
+            } catch (_) {}
+            setInspectorTarget(null);
+            if (setActiveScreen) setActiveScreen('interlinear');
+          }}
+          onNotify={showToast}
+        />
       )}
     </div>
   );

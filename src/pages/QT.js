@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import CommunityQtFeed from '../components/CommunityQtFeed';
+import UnifiedExegesisModal from '../components/UnifiedExegesisModal';
+import WordCardDeck from '../components/WordCardDeck';
 import { ensureKrv4TxtLoaded } from '../pages/Bible';
 import {
   SCHOLARLY_SOURCE_REGISTRY,
@@ -1136,6 +1138,21 @@ export default function DailyQT({
                   )}
                 </section>
 
+                {/* 2-B. 오늘의 QT 원어 단어카드 덱 (원어 연구실 · 인라인 원어 강해 양방향 연동) */}
+                <WordCardDeck
+                  deckType="qt"
+                  date={date}
+                  isDark={isDark}
+                  onOpenExegesis={(card) => {
+                    if (card?.book) openQtOriginalModal(`${card.book} ${card.chapter || 1}:${card.verse || 1}`);
+                    else openQtOriginalModal(currDay.qtReference || globalSharedQt?.[date]?.reference);
+                  }}
+                  onInsertCardToNote={(card) => {
+                    const line = `\n[원어카드 · ${card.ref || ''} · ${card.sourceCitation || ''}] ${card.inflected} [${card.pron || ''}] — ${card.kor} (${card.eng || ''}) | ${card.grammar || ''}\n`;
+                    handleInsertArcInsightToQt(line);
+                  }}
+                />
+
                 {/* 3. 출석 달력 스탬프 */}
                 <section className={`${surfaceBg} rounded-2xl border ${borderClass} p-4 ignore-draw`}>
                   <div onClick={() => setShowFullCalendar(!showFullCalendar)} className="flex justify-between items-center cursor-pointer select-none">
@@ -1448,149 +1465,37 @@ export default function DailyQT({
         />
       )}
 
-      {/* QT 인라인 원어·문구별 파싱 & 학술 강해(출처 포함) 모달 */}
+      {/* QT 원어 페이지급 풀스펙 원어·주해·출처 모달 */}
       {qtOrigModal && (
-        <div
-          onClick={() => setQtOrigModal(null)}
-          className="fixed inset-0 z-[99999] bg-black/65 flex items-end sm:items-center justify-center p-0 sm:p-4 select-none"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-2xl rounded-t-3xl sm:rounded-2xl border ${borderClass} ${surfaceBg} ${textMain} p-4 sm:p-5 flex flex-col max-h-[86dvh] overflow-hidden space-y-3`}
-          >
-            <div className={`flex items-center justify-between gap-2 pb-2.5 border-b ${borderClass} shrink-0`}>
-              <div className="min-w-0">
-                <span className="text-[11px] font-mono font-bold text-[#0D9488] block truncate">
-                  {qtOrigModal.isOT ? SCHOLARLY_SOURCE_REGISTRY.primary_ot.code : SCHOLARLY_SOURCE_REGISTRY.primary_nt.code} · 원어 문구별 파싱 &amp; 학술 출처
-                </span>
-                <h3 className="text-[16px] font-bold truncate">{qtOrigModal.refLabel} 원어 강해</h3>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    try {
-                      localStorage.setItem('interlinear_jump', JSON.stringify({ book: qtOrigModal.bookKo, chapter: qtOrigModal.chapter, verse: qtOrigModal.verse }));
-                    } catch (_) {}
-                    setQtOrigModal(null);
-                    setActiveScreen && setActiveScreen('interlinear');
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11.5px] font-bold cursor-pointer ${bluePillClass}`}
-                >
-                  원어 연구실
-                </button>
-                <button type="button" onClick={() => setQtOrigModal(null)} className={`w-8 h-8 rounded-lg flex items-center justify-center ${subSurfaceBg} cursor-pointer`}>
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto hide-scrollbar space-y-3 text-left">
-              {qtOrigLoading ? (
-                <div className={`py-10 text-center text-[13px] ${textSub}`}>원어(히브리어/헬라어) 및 학술 강해를 불러오는 중...</div>
-              ) : (
-                <>
-                  {qtOrigModal.phrases?.length > 0 && (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[12px] font-bold text-[#2563EB]">문구별 원어 파싱 ({qtOrigModal.phrases.length}문구)</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const txt = qtOrigModal.phrases.map((p) => `${p.index}. [${p.roleLabel}] ${p.originalPhrase} (${p.pronPhrase}) — ${p.korLiteral}`).join('\n');
-                            const cited = formatScholarlyCitation({ sourceKey: qtOrigModal.isOT ? 'primary_ot' : 'primary_nt', refLabel: qtOrigModal.refLabel, isOT: qtOrigModal.isOT, bodyText: txt });
-                            handleInsertArcInsightToQt(`\n${cited}\n`);
-                            setQtOrigModal(null);
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${sagePillClass}`}
-                        >
-                          QT 묵상에 출처 포함 삽입
-                        </button>
-                      </div>
-                      {qtOrigModal.phrases.map((ph) => (
-                        <div key={ph.id} className={`p-3 rounded-xl border ${borderClass} ${subSurfaceBg} space-y-1`}>
-                          <div className="flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-bold text-[#0D9488]">{ph.index}. {ph.roleLabel}</span>
-                            {ph.pronPhrase && <span className={`font-mono ${textSub}`}>[{ph.pronPhrase}]</span>}
-                          </div>
-                          <div style={getOriginalTextStyle(qtOrigModal.isOT)} dir={qtOrigModal.isOT ? 'rtl' : 'ltr'} className={`text-[18px] font-bold ${qtOrigModal.isOT ? 'text-right' : 'text-left'}`}>
-                            {normalizeOriginalScript(ph.originalPhrase, qtOrigModal.isOT, 'vowels')}
-                          </div>
-                          <div className={`text-[12.5px] font-medium ${textMain}`}>{ph.korLiteral}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {qtOrigModal.words?.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5" dir={qtOrigModal.isOT ? 'rtl' : 'ltr'}>
-                      {qtOrigModal.words.map((w) => (
-                        <div key={w.id} className={`p-2.5 rounded-xl border ${borderClass} ${subSurfaceBg} space-y-0.5`}>
-                          <div style={getOriginalTextStyle(qtOrigModal.isOT)} className="text-[17px] font-bold text-[#D97706] truncate">{w.inflected}</div>
-                          <div dir="ltr" className="text-left space-y-0.5">
-                            <div className="text-[12px] font-bold truncate">{w.korContextual}</div>
-                            <div className={`text-[10px] font-mono ${textSub} truncate`}>{w.strongs} · {w.pron}</div>
-                            <div className={`text-[10px] ${textSub} truncate`}>{w.grammarDecoded}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {qtOrigModal.bundle?.commentary && (() => {
-                    const comm = qtOrigModal.bundle.commentary;
-                    const prov = resolveCommentaryProvenance(comm.commentator, qtOrigModal.isOT);
-                    return (
-                      <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="text-[12px] font-bold text-[#2563EB] block truncate">학술 주석 · {prov.authorKo}</span>
-                            <span className={`text-[10.5px] ${textSub} block truncate`}>{prov.workTitle} ({prov.era})</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const cited = formatScholarlyCitation({ sourceKey: 'commentary', commentatorRaw: comm.commentator, refLabel: qtOrigModal.refLabel, isOT: qtOrigModal.isOT, bodyText: comm.exegesis });
-                              handleInsertArcInsightToQt(`\n${cited}\n`);
-                              setQtOrigModal(null);
-                            }}
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 cursor-pointer ${bluePillClass}`}
-                          >
-                            묵상 삽입
-                          </button>
-                        </div>
-                        <p className={`text-[13.5px] leading-relaxed ${textMain}`}>{comm.exegesis}</p>
-                      </div>
-                    );
-                  })()}
-
-                  {qtOrigModal.bundle?.matthewHenry && (
-                    <div className={`p-3.5 rounded-xl border ${borderClass} space-y-1.5`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="text-[12px] font-bold text-[#0D9488] block truncate">{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.authorKo}</span>
-                          <span className={`text-[10.5px] ${textSub} block truncate`}>{SCHOLARLY_SOURCE_REGISTRY.matthewHenry.workTitle} ({SCHOLARLY_SOURCE_REGISTRY.matthewHenry.era})</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const cited = formatScholarlyCitation({ sourceKey: 'matthewHenry', refLabel: qtOrigModal.refLabel, isOT: qtOrigModal.isOT, bodyText: qtOrigModal.bundle.matthewHenry.devotionalExegesis });
-                            handleInsertArcInsightToQt(`\n${cited}\n`);
-                            setQtOrigModal(null);
-                          }}
-                          className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 cursor-pointer ${sagePillClass}`}
-                        >
-                          묵상 삽입
-                        </button>
-                      </div>
-                      <p className={`text-[13.5px] leading-relaxed ${textMain}`}>{qtOrigModal.bundle.matthewHenry.devotionalExegesis}</p>
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </div>
+        <UnifiedExegesisModal
+          isOpen={true}
+          book={qtOrigModal.bookKo}
+          chapter={qtOrigModal.chapter}
+          verse={qtOrigModal.verse}
+          isDark={isDark}
+          deckType="qt"
+          date={date}
+          onClose={() => setQtOrigModal(null)}
+          onInsertWordToNote={(w) => {
+            const line = `\n[원어카드 · ${w.ref} · ${w.sourceCitation}] ${w.inflected} [${w.pron || ''}] — ${w.korContextual} (${w.eng || ''}) | ${w.grammarDecoded}\n`;
+            handleInsertArcInsightToQt(line);
+          }}
+          onInsertCitationToNote={(citedText) => {
+            handleInsertArcInsightToQt(`\n${citedText}\n`);
+          }}
+          onOpenArc={(rLabel) => {
+            setQtOrigModal(null);
+            openGalaxyPopup('arc', rLabel);
+          }}
+          onJumpInterlinearStudio={(bKo, ch, vs) => {
+            try {
+              localStorage.setItem('interlinear_jump', JSON.stringify({ book: bKo, chapter: Number(ch) || 1, verse: Number(vs) || 1 }));
+            } catch (_) {}
+            setQtOrigModal(null);
+            setActiveScreen && setActiveScreen('interlinear');
+          }}
+          onNotify={showToast}
+        />
       )}
     </div>
   );

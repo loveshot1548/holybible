@@ -14,6 +14,51 @@ const CLOUD_SM_CONTENT_KEY = 'gtc_sm_content_pack_v1';
 const CLOUD_PARTNER_GATE_KEY = 'gtc_partner_console_gate_v1';
 const CLOUD_TIMED_INVITE_KEY = 'gtc_partner_timed_invite_v1';
 const LOCAL_TIMED_INVITE_HISTORY_KEY = 'gtc_timed_invite_history_v1';
+const CLOUD_SECRET_JOURNEY_KEY = 'gtc_secret_journey_cfg_v1';
+
+const SECRET_TIER_META = [
+  { tier: 1, name: '1단계 · 비밀 아지트', badge: '입문', desc: '1:1 시크릿 채팅 · 암호화 공유 사진첩 · 비밀 편지만 부드럽게 오픈 (SM/지령 숨김)' },
+  { tier: 2, name: '2단계 · 소원권 · 가벼운 부탁', badge: '스위트', desc: '오늘의 소원권 · 1클릭 가벼운 부탁 · 직접 소원 적기 해금 (SM 숨김)' },
+  { tier: 3, name: '3단계 · 미션 덱 · 5단계 이벤트', badge: '심화', desc: '주인 지령 덱 · 돌발 호출 · 5단계 이벤트 연출 해금 (SM 1~12단계만 잠금)' },
+  { tier: 4, name: '4단계 · 풀 제어센터 (SM 1~12단계)', badge: '전체 오픈', desc: 'SM 플레이 1~12단계 포함 시크릿제어센터 전 기능 완전 해금' }
+];
+
+const MIDNIGHT_EVENT_POOL = [
+  { id: 'wish_10min', minTier: 1, tab: 'lounge', icon: '🎁', title: '오늘의 10분 소원권', desc: '지금 10분 안에 적은 소원은 무엇이든 무조건 들어주기로 했어요.' },
+  { id: 'direct_chat', minTier: 1, tab: 'chat', icon: '💬', title: '자정의 1:1 비밀 토크', desc: '10분간 둘만 아는 솔직한 이야기를 나누는 시크릿 채팅방이 열렸어요.' },
+  { id: 'secret_photo', minTier: 1, tab: 'album', icon: '📸', title: '시크릿 사진첩 10분 열람', desc: '지금 10분간 암호화 사진첩에서 비밀 사진 확인·조르기가 가능해요.' },
+  { id: 'sweet_roulette', minTier: 2, tab: 'lounge', icon: '🎲', title: '가벼운 부탁 · 즉석 명령 룰렛', desc: '원하는 부탁이나 한 줄 지령을 지금 바로 보내볼 수 있어요.' },
+  { id: 'event_dispatch', minTier: 3, tab: 'dispatch', icon: '🌸', title: '5단계 이벤트 즉석 발동권', desc: '모하나가 직접 고른 5단계 이벤트를 10분 안에 바로 보낼 수 있어요.' },
+  { id: 'sm_unlock_10m', minTier: 4, tab: 'lounge', icon: '👑', title: '풀 제어센터 10분 전권 위임', desc: 'SM 1~12단계 포함 모든 권한이 10분간 완전히 모하나에게 열렸어요.' }
+];
+
+function getTodayKstDateKey(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function buildDefaultSecretJourneyCfg(myName, targetName) {
+  return {
+    unlockedTier: 1,
+    allowPartnerStepRequest: true,
+    thresholdEnabled: true,
+    thresholdPassedTier: 0,
+    thresholdTitle: '마지막 문 앞에서',
+    thresholdBody: `이 문 너머에는 그동안 숨겨왔던 ${myName}의 아주 솔직한 모습이 있어요.\n여기서는 모든 걸 ${targetName}에게 맡기고 따르기로 했어요.\n\n혹시 지금 조금 망설여지거나 마음이 편하지 않다면,\n언제든 뒤로 가도 정말 괜찮아요.\n그래도 조심스럽게 문을 열어볼까요?`,
+    lastTurnedBackAt: 0,
+    midnightEnabled: false,
+    midnightMode: 'first_visit', // 'first_visit' | 'exact_00'
+    midnightDurationMin: 10,
+    midnightSafePool: ['wish_10min', 'direct_chat', 'secret_photo', 'sweet_roulette'],
+    midnightTestUntil: 0,
+    midnightLastDateKey: '',
+    midnightSessionStartAt: 0,
+    midnightPickedEvent: null,
+    presenceInviteEnabled: false,
+    updatedAt: 0
+  };
+}
 
 function toLocalDateTimeValue(ts) {
   const d = new Date(Number(ts) || Date.now());
@@ -170,6 +215,9 @@ export default function SyncConsole({
   const eventLockedByPenaltyRef = useRef(false);
   const receivedLetterRef = useRef({ id: null, title: '', content: '', sender: '', fromChoiceChaos: false });
   const [partnerBusOnline, setPartnerBusOnline] = useState(false);
+  const [ownerBusOnline, setOwnerBusOnline] = useState(false);
+  const [showPresenceChatModal, setShowPresenceChatModal] = useState(false);
+  const [presencePillDismissed, setPresencePillDismissed] = useState(false);
   const [eventDispatchStatus, setEventDispatchStatus] = useState('');
 
 
@@ -288,6 +336,14 @@ export default function SyncConsole({
   const [inviteStartInput, setInviteStartInput] = useState(() => toLocalDateTimeValue(Date.now()));
   const [inviteEndInput, setInviteEndInput] = useState(() => toLocalDateTimeValue(Date.now() + 60 * 60 * 1000));
   const [inviteSaving, setInviteSaving] = useState(false);
+  // ★ v7 단계별 오픈 · 마지막 관문 · 00시 10분 랜덤 이벤트 · 동시접속 대화 유도
+  const [secretJourneyCfg, setSecretJourneyCfg] = useState(() => buildDefaultSecretJourneyCfg(MY_NAME, TARGET_NAME));
+  const [secretJourneyHydrated, setSecretJourneyHydrated] = useState(false);
+  const [journeyNow, setJourneyNow] = useState(() => Date.now());
+  const [midnightBypass, setMidnightBypass] = useState(false);
+  const [ownerPreviewThreshold, setOwnerPreviewThreshold] = useState(false);
+  const [journeySaving, setJourneySaving] = useState(false);
+  const [journeyStatusMsg, setJourneyStatusMsg] = useState('');
   const [inviteStatusMsg, setInviteStatusMsg] = useState('');
   const [inviteHistory, setInviteHistory] = useState(() => {
     try {
@@ -933,6 +989,277 @@ export default function SyncConsole({
       } catch (_) {}
     }
   }, [ownerPreviewInvite, timedInvite, persistTimedInviteToCloud, liveBusChannelRef, TARGET_NAME]);
+
+  // ★ v7 시크릿 여정(단계별 오픈 · 마지막 관문 · 00시 10분 랜덤 · 동시접속) 클라우드 실시간 동기화
+  const persistSecretJourneyToCloud = useCallback(async (nextObj) => {
+    const merged = { ...buildDefaultSecretJourneyCfg(MY_NAME, TARGET_NAME), ...(nextObj || {}), updatedAt: Date.now() };
+    setSecretJourneyCfg(merged);
+    setSecretJourneyHydrated(true);
+    if (!supabase) return true;
+    try {
+      const enc = encryptSecret(JSON.stringify(merged));
+      const { error } = await supabase
+        .from('private_sync_store')
+        .upsert({ key: CLOUD_SECRET_JOURNEY_KEY, payload: enc, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+      if (error) console.warn('[SyncConsole] secretJourney upsert warn:', error.message);
+      try {
+        if (liveBusChannelRef?.current) {
+          liveBusChannelRef.current.send({
+            type: 'broadcast',
+            event: 'vault_secret_journey_sync',
+            payload: { d: enc }
+          }).catch(() => {});
+        }
+      } catch (_) {}
+      return !error;
+    } catch (_) {
+      return false;
+    }
+  }, [MY_NAME, TARGET_NAME]);
+
+  useEffect(() => {
+    if (!supabase || (!isOwner && !isPartner)) return undefined;
+    let alive = true;
+    const loadJourney = async () => {
+      try {
+        const { data } = await supabase
+          .from('private_sync_store')
+          .select('payload')
+          .eq('key', CLOUD_SECRET_JOURNEY_KEY)
+          .maybeSingle();
+        if (!alive || !data?.payload) return;
+        const parsed = JSON.parse(decryptSecret(data.payload));
+        if (parsed && typeof parsed === 'object') {
+          setSecretJourneyCfg((prev) => ({ ...buildDefaultSecretJourneyCfg(MY_NAME, TARGET_NAME), ...prev, ...parsed }));
+        }
+      } catch (_) {} finally {
+        if (alive) setSecretJourneyHydrated(true);
+      }
+    };
+    loadJourney();
+    const onJVis = () => { if (document.visibilityState === 'visible') loadJourney(); };
+    document.addEventListener('visibilitychange', onJVis);
+    const jPoll = setInterval(() => { if (!document.hidden) loadJourney(); }, 6000);
+    const jch = supabase
+      .channel(`gtc_secret_journey_rt_v7_${isOwner ? 'own' : 'prt'}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'private_sync_store', filter: `key=eq.${CLOUD_SECRET_JOURNEY_KEY}` }, () => {
+        loadJourney();
+      })
+      .subscribe();
+    return () => {
+      alive = false;
+      clearInterval(jPoll);
+      document.removeEventListener('visibilitychange', onJVis);
+      supabase.removeChannel(jch);
+    };
+  }, [isOwner, isPartner, MY_NAME, TARGET_NAME]);
+
+  // ★ v7.1 동시접속 토글 OFF / 오너 퇴장 / 클라우드 로딩 전 완벽 차단 + 열린 모달 즉시 자동 닫기
+  const isPresenceBadgeAllowed = Boolean(secretJourneyHydrated && secretJourneyCfg.presenceInviteEnabled === true);
+  useEffect(() => {
+    if (!isPresenceBadgeAllowed || !ownerBusOnline) {
+      setShowPresenceChatModal(false);
+    }
+  }, [isPresenceBadgeAllowed, ownerBusOnline]);
+
+  // 00시 10분 랜덤 이벤트 1초 타이머 (활성화 또는 테스트 중일 때만!)
+  useEffect(() => {
+    if (!secretJourneyCfg.midnightEnabled && !(Number(secretJourneyCfg.midnightTestUntil) > Date.now())) return undefined;
+    const iv = setInterval(() => setJourneyNow(Date.now()), 1000);
+    return () => clearInterval(iv);
+  }, [secretJourneyCfg.midnightEnabled, secretJourneyCfg.midnightTestUntil]);
+
+  // 오늘의 해금 단계에 맞는 안전한 00시 랜덤 이벤트 선택기
+  const pickDailyMidnightEvent = useCallback((cfgObj) => {
+    const tier = Math.max(1, Math.min(4, Number(cfgObj?.unlockedTier) || 1));
+    const allowedIds = Array.isArray(cfgObj?.midnightSafePool) && cfgObj.midnightSafePool.length > 0
+      ? cfgObj.midnightSafePool
+      : ['wish_10min', 'direct_chat', 'secret_photo'];
+    const candidates = MIDNIGHT_EVENT_POOL.filter((ev) => ev.minTier <= tier && allowedIds.includes(ev.id));
+    const pool = candidates.length > 0 ? candidates : MIDNIGHT_EVENT_POOL.filter((ev) => ev.minTier <= tier);
+    const picked = pool[Math.floor(Math.random() * Math.max(1, pool.length))] || MIDNIGHT_EVENT_POOL[0];
+    return { ...picked, dateKey: getTodayKstDateKey(Date.now()) };
+  }, []);
+
+  // 파트너가 00시 이후 첫 접속 시 'first_visit' 10분 세션 자동 개시!
+  const midnightInitRef = useRef('');
+  useEffect(() => {
+    if (!isPartner || !secretJourneyCfg.midnightEnabled) return;
+    const todayKey = getTodayKstDateKey(journeyNow);
+    const durationMs = Math.max(1, Number(secretJourneyCfg.midnightDurationMin) || 10) * 60 * 1000;
+    if (secretJourneyCfg.midnightMode === 'first_visit') {
+      if (secretJourneyCfg.midnightLastDateKey !== todayKey && midnightInitRef.current !== todayKey) {
+        midnightInitRef.current = todayKey;
+        const picked = pickDailyMidnightEvent(secretJourneyCfg);
+        persistSecretJourneyToCloud({
+          ...secretJourneyCfg,
+          midnightLastDateKey: todayKey,
+          midnightSessionStartAt: Date.now(),
+          midnightPickedEvent: picked
+        });
+      }
+    } else {
+      // exact_00 모드: 00:00~00:10 정각 창에서 오늘의 랜덤 이벤트 미생성 시 자동 추첨
+      const d = new Date(journeyNow);
+      const minSinceMid = d.getHours() * 60 + d.getMinutes();
+      if (minSinceMid < Math.ceil(durationMs / 60000) && secretJourneyCfg.midnightLastDateKey !== todayKey && midnightInitRef.current !== todayKey) {
+        midnightInitRef.current = todayKey;
+        const picked = pickDailyMidnightEvent(secretJourneyCfg);
+        persistSecretJourneyToCloud({
+          ...secretJourneyCfg,
+          midnightLastDateKey: todayKey,
+          midnightSessionStartAt: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime(),
+          midnightPickedEvent: picked
+        });
+      }
+    }
+  }, [isPartner, secretJourneyCfg, journeyNow, pickDailyMidnightEvent, persistSecretJourneyToCloud]);
+
+  // 현재 00시 10분 랜덤 이벤트 활성화 여부 & 남은 시간 계산
+  const midnightWindowStatus = useMemo(() => {
+    const durationMs = Math.max(1, Number(secretJourneyCfg.midnightDurationMin) || 10) * 60 * 1000;
+    const testUntil = Number(secretJourneyCfg.midnightTestUntil) || 0;
+    if (testUntil > journeyNow) {
+      return {
+        active: true,
+        isTest: true,
+        remainMs: Math.max(0, testUntil - journeyNow),
+        pickedEvent: secretJourneyCfg.midnightPickedEvent || MIDNIGHT_EVENT_POOL[0]
+      };
+    }
+    if (!secretJourneyCfg.midnightEnabled) {
+      return { active: false, isTest: false, remainMs: 0, pickedEvent: null };
+    }
+    const todayKey = getTodayKstDateKey(journeyNow);
+    if (secretJourneyCfg.midnightMode === 'exact_00') {
+      const d = new Date(journeyNow);
+      const startMs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
+      const endMs = startMs + durationMs;
+      if (journeyNow >= startMs && journeyNow < endMs) {
+        return {
+          active: true,
+          isTest: false,
+          remainMs: Math.max(0, endMs - journeyNow),
+          pickedEvent: secretJourneyCfg.midnightPickedEvent || MIDNIGHT_EVENT_POOL[0]
+        };
+      }
+      return { active: false, isTest: false, remainMs: 0, pickedEvent: null };
+    }
+    // first_visit 모드
+    const startMs = Number(secretJourneyCfg.midnightSessionStartAt) || 0;
+    if (secretJourneyCfg.midnightLastDateKey === todayKey && startMs > 0) {
+      const endMs = startMs + durationMs;
+      if (journeyNow < endMs) {
+        return {
+          active: true,
+          isTest: false,
+          remainMs: Math.max(0, endMs - journeyNow),
+          pickedEvent: secretJourneyCfg.midnightPickedEvent || MIDNIGHT_EVENT_POOL[0]
+        };
+      }
+    }
+    return { active: false, isTest: false, remainMs: 0, pickedEvent: null };
+  }, [secretJourneyCfg, journeyNow]);
+
+  // 00시 이벤트 만료 시 자동 퇴장
+  useEffect(() => {
+    if (isPartner && midnightBypass && !midnightWindowStatus.active && !partnerInviteBypass) {
+      setMidnightBypass(false);
+      setShowPartnerConsole(false);
+    }
+  }, [isPartner, midnightBypass, midnightWindowStatus.active, partnerInviteBypass]);
+
+  // 마지막 관문 통과 / 돌아가기 핸들러
+  const handlePassThresholdGate = useCallback(async (tierPassed) => {
+    if (ownerPreviewThreshold || ownerPreviewInvite) {
+      setOwnerPreviewThreshold(false);
+      return;
+    }
+    const now = Date.now();
+    const nextTier = Math.max(Number(secretJourneyCfg.thresholdPassedTier) || 0, Number(tierPassed) || 1);
+    await persistSecretJourneyToCloud({ ...secretJourneyCfg, thresholdPassedTier: nextTier });
+    try {
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_deck_ack',
+          payload: encBroadcast({
+            sender: TARGET_NAME,
+            status: 'threshold_passed',
+            label: `🌸 ${TARGET_NAME}님이 마지막 관문을 통과해 ${nextTier}단계 시크릿제어센터에 입장했어요!`,
+            ts: now
+          })
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, [ownerPreviewThreshold, ownerPreviewInvite, secretJourneyCfg, persistSecretJourneyToCloud, TARGET_NAME]);
+
+  const handleTurnBackAtThreshold = useCallback(async () => {
+    if (ownerPreviewThreshold || ownerPreviewInvite) {
+      setOwnerPreviewThreshold(false);
+      setOwnerPreviewInvite(null);
+      setShowPartnerConsole(false);
+      setShowAdminModal(true);
+      return;
+    }
+    const now = Date.now();
+    setShowPartnerConsole(false);
+    setPartnerInviteBypass(false);
+    setMidnightBypass(false);
+    await persistSecretJourneyToCloud({ ...secretJourneyCfg, lastTurnedBackAt: now });
+    try {
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_deck_ack',
+          payload: encBroadcast({
+            sender: TARGET_NAME,
+            status: 'threshold_turned_back',
+            label: `🌸 ${TARGET_NAME}님이 마지막 문 앞에서 잠시 고민하다가 발걸음을 돌렸어요.`,
+            ts: now
+          })
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, [ownerPreviewThreshold, ownerPreviewInvite, secretJourneyCfg, persistSecretJourneyToCloud, TARGET_NAME]);
+
+  const handlePartnerRequestNextTier = useCallback((reqTier) => {
+    const now = Date.now();
+    try {
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_deck_ack',
+          payload: encBroadcast({
+            sender: TARGET_NAME,
+            status: 'tier_request',
+            label: `✨ ${TARGET_NAME}님이 ${reqTier}단계도 조금 궁금하다고 신호를 보냈어요!`,
+            ts: now
+          })
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, [TARGET_NAME]);
+
+  const handlePartnerStartPresenceChat = useCallback(() => {
+    setShowPresenceChatModal(false);
+    setShowPartnerConsole(false);
+    setActiveScreen('directChannel');
+    try {
+      if (liveBusChannelRef?.current) {
+        liveBusChannelRef.current.send({
+          type: 'broadcast',
+          event: 'vault_deck_ack',
+          payload: encBroadcast({
+            sender: TARGET_NAME,
+            status: 'presence_chat_open',
+            label: `💬 ${TARGET_NAME}님이 함께 접속 중인 걸 보고 1:1 대화창으로 들어왔어요!`,
+            ts: Date.now()
+          })
+        }).catch(() => {});
+      }
+    } catch (_) {}
+  }, [setActiveScreen, TARGET_NAME]);
 
   const isPartnerLogoGateOpen = useMemo(() => {
     if (partnerGateMode === 'locked') return false;
@@ -2572,6 +2899,7 @@ export default function SyncConsole({
         if (!isMounted) return;
         const st = busChannel.presenceState();
         setPartnerBusOnline(Boolean(st.target && st.target.length > 0));
+        setOwnerBusOnline(Boolean(st.owner && st.owner.length > 0));
       })
       .on('broadcast', { event: 'vault_event_live' }, (msg) => {
         if (!isMounted) return;
@@ -2753,16 +3081,33 @@ export default function SyncConsole({
         setTimeout(() => setSyncToast(''), 6500);
         if (navigator.vibrate) try { navigator.vibrate([60, 40, 120]); } catch (_) {}
       })
+      .on('broadcast', { event: 'vault_secret_journey_sync' }, (msg) => {
+        if (!isMounted) return;
+        try {
+          const raw = typeof msg?.payload === 'string' ? msg.payload : msg?.payload?.d;
+          if (!raw) return;
+          const parsed = JSON.parse(decryptSecret(raw));
+          if (parsed && typeof parsed === 'object') {
+            setSecretJourneyCfg((prev) => ({ ...buildDefaultSecretJourneyCfg(MY_NAME, TARGET_NAME), ...prev, ...parsed }));
+            setSecretJourneyHydrated(true);
+          }
+        } catch (_) {}
+      })
       .on('broadcast', { event: 'vault_deck_ack' }, (msg) => {
         if (!isMounted || !isOwner) return;
         const dec = decBroadcast(msg.payload);
         if (!dec) return;
         setLastAckStatus({ status: dec.status, label: dec.label, ts: dec.ts || Date.now() });
         playDeckSoundFx('chime', 0.24);
+        // ★ v7 마지막 관문 발걸음 돌림 / 통과 / 동시접속 대화 / 다음 단계 요청 시 오너 상단 토스트 즉시 알림!
+        if (['threshold_turned_back', 'threshold_passed', 'tier_request', 'presence_chat_open', 'invite_accepted', 'invite_declined'].includes(dec.status)) {
+          setSyncToast(dec.label);
+          setTimeout(() => setSyncToast(''), 8500);
+        }
         appendDeckFeed({
           type: 'ack_reply',
-          label: `📡 ${dec.sender || TARGET_NAME} 체크인 응답: ${dec.label}`,
-          ok: true,
+          label: `📡 ${dec.sender || TARGET_NAME}: ${dec.label}`,
+          ok: dec.status !== 'threshold_turned_back',
           ts: dec.ts || Date.now()
         });
       })
@@ -4658,6 +5003,106 @@ export default function SyncConsole({
         </div>
       )}
 
+      {/* 🌙 [v7 00시 10분 한정] 인생을 모하나에게 맡긴다 랜덤 이벤트 상단 배너 (오너 활성화 시에만 노출!) */}
+      {isPartner && midnightWindowStatus.active && !showPartnerConsole && !isTimedInviteWindowActive && (
+        <div className="fixed top-2 sm:top-3 inset-x-3 z-[99997] flex justify-center pointer-events-none animate-fade-in">
+          <button
+            type="button"
+            onClick={() => {
+              setMidnightBypass(true);
+              setShowPartnerConsole(true);
+            }}
+            className="pointer-events-auto w-full max-w-[470px] px-4 py-2.5 rounded-full bg-gradient-to-r from-[#4C1D95] via-[#9D174D] to-[#DB2777] hover:brightness-110 text-white border border-pink-200/45 shadow-[0_8px_30px_rgba(157,23,77,0.5)] flex items-center justify-between gap-2.5 cursor-pointer active:scale-[0.98] transition-all"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[15px] animate-pulse shrink-0">{midnightWindowStatus.pickedEvent?.icon || '🌙'}</span>
+              <span className="text-[12.5px] font-black tracking-tight truncate">
+                00시 랜덤 · {midnightWindowStatus.pickedEvent?.title || '인생을 모하나에게 맡긴다'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="px-2 py-0.5 rounded-full bg-black/30 font-mono text-[10px] font-bold">
+                {formatInviteRemain(midnightWindowStatus.remainMs)}
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-white text-[#9D174D] text-[10.5px] font-black">
+                열기 →
+              </span>
+            </div>
+          </button>
+        </div>
+      )}
+
+      {/* 💕 [v7 동시접속자 감지] 오너와 모하나가 같은 시간 접속 중일 때 모하나 앱 하단에 은은한 배지 -> 클릭 시 대화창 인도! */}
+      {isPartner && ownerBusOnline && isPresenceBadgeAllowed && !showPartnerConsole && !presencePillDismissed && (
+        <div className="fixed bottom-20 right-3 sm:right-4 z-[99991] pointer-events-auto animate-fade-in">
+          <button
+            type="button"
+            onClick={() => setShowPresenceChatModal(true)}
+            className="flex items-center gap-2 pl-3 pr-3.5 py-2 rounded-full bg-white/95 dark:bg-slate-900/95 border border-pink-300/80 dark:border-pink-400/50 shadow-[0_8px_24px_rgba(236,72,153,0.32)] backdrop-blur-xl cursor-pointer active:scale-95 transition-all"
+          >
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pink-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-pink-500" />
+            </span>
+            <span className="text-[11.5px] font-black text-[#8A1C4A] dark:text-pink-200 whitespace-nowrap">
+              지금 함께 접속 중 · 1
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* 💬 동시접속 클릭 시 1:1 대화 유도 모달 */}
+      {isPartner && showPresenceChatModal && ownerBusOnline && isPresenceBadgeAllowed && (
+        <div
+          onClick={() => setShowPresenceChatModal(false)}
+          className="fixed inset-0 z-[100050] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[360px] rounded-[28px] bg-gradient-to-b from-[#FFF5F9] to-white border-2 border-[#F5C2D7] shadow-[0_24px_60px_rgba(214,51,108,0.28)] p-6 text-center space-y-4 text-[#3B1326]"
+          >
+            <div className="w-13 h-13 mx-auto rounded-2xl bg-gradient-to-br from-[#FF85B3] via-[#EC4899] to-[#D6336C] text-white flex items-center justify-center text-[24px] shadow-md">
+              💬
+            </div>
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-pink-100 text-[#C2255C] text-[10.5px] font-black">
+                <span className="w-1.5 h-1.5 rounded-full bg-pink-500 animate-pulse" />
+                {MY_NAME}님 지금 접속 중
+              </div>
+              <h3 className="text-[17px] font-black leading-snug break-keep">
+                지금 {MY_NAME}님도 이 공간에 들어와 있어요.<br />1:1 대화를 걸어볼까요?
+              </h3>
+              <p className="text-[12px] text-[#8C3B5E] leading-relaxed break-keep">
+                대화 걸러 가기를 누르면 둘만의 암호화 1:1 대화창으로 바로 이동해요.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowPresenceChatModal(false)}
+                className="py-3 px-3 rounded-2xl bg-white hover:bg-[#FFF0F6] border border-[#EBC2D4] text-[#7A284B] text-[12.5px] font-black cursor-pointer"
+              >
+                조용히 둘러보기
+              </button>
+              <button
+                type="button"
+                onClick={handlePartnerStartPresenceChat}
+                className="py-3 px-3 rounded-2xl bg-gradient-to-r from-[#FF85B3] via-[#EC4899] to-[#D6336C] text-white text-[12.5px] font-black shadow-md cursor-pointer active:scale-[0.98]"
+              >
+                💬 대화 걸러 가기
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setShowPresenceChatModal(false); setPresencePillDismissed(true); }}
+              className="text-[10.5px] font-bold text-[#B86A8C] hover:underline cursor-pointer"
+            >
+              오늘 이 알림 숨기기
+            </button>
+          </div>
+        </div>
+      )}
+
       {showLoveTemp && (
         <div
           onClick={() => sendSyncSignal(`🌡️ 상태 지수가 ${dynamicTemp}℃로 업데이트되었습니다!`)}
@@ -6167,6 +6612,270 @@ export default function SyncConsole({
                       </div>
                     )}
                   </div>
+
+                  {/* ★ v7 단계별 오픈 · 마지막 관문 · 00시 10분 랜덤 · 동시접속 통합 제어 패널 */}
+                  <div className="p-4 sm:p-6 rounded-[26px] bg-gradient-to-br from-indigo-950/55 via-slate-900/90 to-fuchsia-950/45 border border-fuchsia-400/35 space-y-5 shadow-[0_0_40px_rgba(192,38,211,0.14)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[10px] font-mono font-black tracking-widest text-fuchsia-300 uppercase">
+                          STEPWISE UNLOCK · FINAL THRESHOLD · MIDNIGHT 10M · PRESENCE
+                        </div>
+                        <h3 className="text-[16px] font-black text-white mt-0.5">
+                          🌙 단계별 오픈 · 마지막 관문 · 00시 랜덤 · 동시접속 제어
+                        </h3>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-fuchsia-500/20 border border-fuchsia-300/40 text-fuchsia-200 text-[11px] font-black">
+                        현재 해금: {secretJourneyCfg.unlockedTier}단계 · 관문통과 {secretJourneyCfg.thresholdPassedTier || 0}단계
+                      </span>
+                    </div>
+
+                    {/* 1) 단계별 페이지 오픈 (1~4단계) */}
+                    <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-black text-pink-200">① 단계별 시크릿제어센터 해금 단계</span>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={secretJourneyCfg.allowPartnerStepRequest !== false}
+                            onChange={(e) => persistSecretJourneyToCloud({ ...secretJourneyCfg, allowPartnerStepRequest: e.target.checked })}
+                            className="accent-pink-500"
+                          />
+                          <span>파트너 다음단계 요청 허용</span>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {SECRET_TIER_META.map((tm) => {
+                          const active = Number(secretJourneyCfg.unlockedTier) === tm.tier;
+                          return (
+                            <button
+                              key={tm.tier}
+                              type="button"
+                              onClick={async () => {
+                                await persistSecretJourneyToCloud({ ...secretJourneyCfg, unlockedTier: tm.tier });
+                                setJourneyStatusMsg(`✅ 모하나 시크릿제어센터를 [${tm.name}]으로 설정했습니다.`);
+                              }}
+                              className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-gradient-to-br from-pink-600/35 to-fuchsia-600/30 border-pink-300 text-white shadow-md'
+                                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[12px] font-black">{tm.name}</span>
+                                <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-black ${active ? 'bg-pink-400 text-slate-950' : 'bg-white/10 text-slate-300'}`}>{tm.badge}</span>
+                              </div>
+                              <p className="text-[10.5px] opacity-80 mt-1 leading-snug break-keep">{tm.desc}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 2) 마지막 관문 경고 화면 설정 */}
+                    <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-black text-rose-200">② 진입 직전 마지막 관문 경고문</span>
+                        <div className="flex items-center gap-2">
+                          <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={secretJourneyCfg.thresholdEnabled !== false}
+                              onChange={(e) => persistSecretJourneyToCloud({ ...secretJourneyCfg, thresholdEnabled: e.target.checked })}
+                              className="accent-rose-500"
+                            />
+                            <span>관문 ON</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOwnerPreviewThreshold(true);
+                              setShowAdminModal(false);
+                              setShowPartnerConsole(true);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-black text-white cursor-pointer"
+                          >
+                            🚪 관문 미리보기
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await persistSecretJourneyToCloud({ ...secretJourneyCfg, thresholdPassedTier: 0 });
+                              setJourneyStatusMsg('🔄 마지막 관문 통과 기록을 초기화했습니다. 다음 입장 시 다시 관문이 표시됩니다.');
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900 border border-rose-500/40 text-[10.5px] font-black text-rose-200 cursor-pointer"
+                          >
+                            통과기록 리셋
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={secretJourneyCfg.thresholdTitle || ''}
+                        onChange={(e) => setSecretJourneyCfg((p) => ({ ...p, thresholdTitle: e.target.value }))}
+                        placeholder="관문 제목 (예: 마지막 문 앞에서)"
+                        className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-white text-[12px] font-bold outline-none"
+                      />
+                      <textarea
+                        rows={4}
+                        value={secretJourneyCfg.thresholdBody || ''}
+                        onChange={(e) => setSecretJourneyCfg((p) => ({ ...p, thresholdBody: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl bg-black/50 border border-white/15 text-slate-100 text-[12px] leading-relaxed outline-none resize-y"
+                      />
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-slate-400">
+                          {secretJourneyCfg.lastTurnedBackAt > 0
+                            ? `최근 발걸음 돌림: ${new Date(secretJourneyCfg.lastTurnedBackAt).toLocaleString('ko-KR')}`
+                            : '뒤로가기 시 시크릿페이지 완전 종료 + 오너에게 즉시 알림 발송'}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={journeySaving}
+                          onClick={async () => {
+                            setJourneySaving(true);
+                            await persistSecretJourneyToCloud(secretJourneyCfg);
+                            setJourneySaving(false);
+                            setJourneyStatusMsg('✅ 마지막 관문 문구를 실시간 저장했습니다.');
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black cursor-pointer"
+                        >
+                          문구 저장
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3) 00시 10분 '인생을 모하나에게 맡긴다' 랜덤 이벤트 */}
+                    <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="text-[12.5px] font-black text-indigo-200">③ 매일 00시 10분 · 인생을 {TARGET_NAME}에게 맡긴다 랜덤 이벤트</div>
+                          <div className="text-[10.5px] text-slate-400">오너가 활성화한 동안만 열리며, 현재 해금 단계({secretJourneyCfg.unlockedTier}단계) 이하의 안전한 항목만 랜덤 추첨됩니다.</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextOn = !secretJourneyCfg.midnightEnabled;
+                            await persistSecretJourneyToCloud({ ...secretJourneyCfg, midnightEnabled: nextOn });
+                            setJourneyStatusMsg(nextOn ? '🌙 00시 10분 랜덤 이벤트를 활성화했습니다!' : '⏹ 00시 10분 랜덤 이벤트를 비활성화했습니다.');
+                          }}
+                          className={`px-3.5 py-1.5 rounded-xl font-black text-[11.5px] cursor-pointer transition-all ${
+                            secretJourneyCfg.midnightEnabled
+                              ? 'bg-gradient-to-r from-indigo-500 to-fuchsia-500 text-white shadow-md'
+                              : 'bg-white/10 text-slate-300 border border-white/15'
+                          }`}
+                        >
+                          {secretJourneyCfg.midnightEnabled ? '🌙 활성화 ON' : '⚪ 꺼짐 (OFF)'}
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => persistSecretJourneyToCloud({ ...secretJourneyCfg, midnightMode: 'first_visit' })}
+                          className={`p-2.5 rounded-xl border text-left cursor-pointer ${secretJourneyCfg.midnightMode !== 'exact_00' ? 'bg-indigo-500/25 border-indigo-300 text-white' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                        >
+                          <div className="font-black">✨ 00시 이후 첫 접속부터 10분 (추천)</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">자정에 자고 있어도 낮에 처음 열 때 10분간 발동</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => persistSecretJourneyToCloud({ ...secretJourneyCfg, midnightMode: 'exact_00' })}
+                          className={`p-2.5 rounded-xl border text-left cursor-pointer ${secretJourneyCfg.midnightMode === 'exact_00' ? 'bg-indigo-500/25 border-indigo-300 text-white' : 'bg-white/5 border-white/10 text-slate-300'}`}
+                        >
+                          <div className="font-black">🕛 매일 00:00 ~ 00:10 정각 10분만</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">딱 자정 10분간만 열리고 미접속 시 휘발</div>
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="text-[10.5px] font-bold text-slate-300">랜덤 추첨 후보 (현재 {secretJourneyCfg.unlockedTier}단계 이하 자동 안전 필터)</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {MIDNIGHT_EVENT_POOL.map((ev) => {
+                            const checked = (secretJourneyCfg.midnightSafePool || []).includes(ev.id);
+                            const overTier = ev.minTier > Number(secretJourneyCfg.unlockedTier || 1);
+                            return (
+                              <button
+                                key={ev.id}
+                                type="button"
+                                onClick={() => {
+                                  const cur = Array.isArray(secretJourneyCfg.midnightSafePool) ? secretJourneyCfg.midnightSafePool : [];
+                                  const next = checked ? cur.filter((x) => x !== ev.id) : [...cur, ev.id];
+                                  if (next.length === 0) return;
+                                  persistSecretJourneyToCloud({ ...secretJourneyCfg, midnightSafePool: next });
+                                }}
+                                className={`px-2.5 py-1 rounded-xl border text-[10.5px] font-bold cursor-pointer ${
+                                  checked
+                                    ? (overTier ? 'bg-amber-500/20 border-amber-400/50 text-amber-200' : 'bg-pink-500/25 border-pink-300 text-pink-100')
+                                    : 'bg-white/5 border-white/10 text-slate-400'
+                                }`}
+                              >
+                                {ev.icon} {ev.title}{overTier ? ` (${ev.minTier}단계+)` : ''}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const picked = pickDailyMidnightEvent(secretJourneyCfg);
+                            const until = Date.now() + 10 * 60 * 1000;
+                            await persistSecretJourneyToCloud({
+                              ...secretJourneyCfg,
+                              midnightTestUntil: until,
+                              midnightPickedEvent: picked
+                            });
+                            setJourneyStatusMsg(`⚡ 지금 즉시 10분 테스트 발동! 추첨 항목: [${picked.icon} ${picked.title}]`);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:brightness-110 text-white text-[11.5px] font-black cursor-pointer"
+                        >
+                          ⚡ 지금 즉시 10분 테스트 발동
+                        </button>
+                        {Number(secretJourneyCfg.midnightTestUntil) > journeyNow && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await persistSecretJourneyToCloud({ ...secretJourneyCfg, midnightTestUntil: 0 });
+                              setJourneyStatusMsg('⏹ 10분 테스트 이벤트를 종료했습니다.');
+                            }}
+                            className="px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 text-[11px] font-black cursor-pointer"
+                          >
+                            ⏹ 테스트 즉시 종료 ({formatInviteRemain(midnightWindowStatus.remainMs)})
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 4) 동시접속자 감지 & 대화 유도 */}
+                    <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[12.5px] font-black text-emerald-200">④ 동시접속자 감지 → 1:1 대화창 유도</div>
+                        <div className="text-[10.5px] text-slate-400">
+                          오너와 {TARGET_NAME}이 동시 접속 시 {TARGET_NAME} 앱에 “지금 함께 접속 중 · 1” 표시 → 클릭 시 대화창 인도
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const nextVal = !secretJourneyCfg.presenceInviteEnabled;
+                          await persistSecretJourneyToCloud({ ...secretJourneyCfg, presenceInviteEnabled: nextVal });
+                          setJourneyStatusMsg(nextVal ? '💚 동시접속 대화 유도 배지를 켰습니다.' : '⚪ 동시접속 배지를 껐습니다.');
+                        }}
+                        className={`px-3.5 py-1.5 rounded-xl font-black text-[11.5px] cursor-pointer ${
+                          secretJourneyCfg.presenceInviteEnabled ? 'bg-emerald-600 text-white' : 'bg-white/10 text-slate-300 border border-white/15'
+                        }`}
+                      >
+                        {secretJourneyCfg.presenceInviteEnabled ? '🟢 동시접속 배지 ON' : '⚪ OFF'}
+                      </button>
+                    </div>
+
+                    {journeyStatusMsg && (
+                      <div className="px-3.5 py-2.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/40 text-fuchsia-100 text-[11.5px] font-bold">
+                        {journeyStatusMsg}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -7573,17 +8282,33 @@ export default function SyncConsole({
         <Suspense fallback={null}>
           <PartnerSecretConsole
             open={showPartnerConsole}
-            isOwnerPreview={isOwner && !ownerPreviewInvite}
+            isOwnerPreview={isOwner && !ownerPreviewInvite && !ownerPreviewThreshold}
+            ownerPreviewThreshold={ownerPreviewThreshold}
             timedInvite={ownerPreviewInvite || (partnerInviteBypass && isTimedInviteWindowActive ? timedInvite : null)}
-            bypassPinByInvite={Boolean(ownerPreviewInvite || (partnerInviteBypass && isTimedInviteWindowActive))}
-            timedInviteRemainText={ownerPreviewInvite ? '미리보기 모드' : (isTimedInviteWindowActive ? formatInviteRemain(timedInviteRemainMs) : '')}
+            bypassPinByInvite={Boolean(ownerPreviewInvite || ownerPreviewThreshold || (partnerInviteBypass && isTimedInviteWindowActive) || (midnightBypass && midnightWindowStatus.active))}
+            timedInviteRemainText={
+              ownerPreviewInvite
+                ? '미리보기 모드'
+                : (isTimedInviteWindowActive
+                  ? formatInviteRemain(timedInviteRemainMs)
+                  : (midnightBypass && midnightWindowStatus.active ? `🌙 00시 랜덤 ${formatInviteRemain(midnightWindowStatus.remainMs)}` : ''))
+            }
+            midnightEvent={midnightBypass && midnightWindowStatus.active ? midnightWindowStatus.pickedEvent : null}
+            secretJourneyCfg={secretJourneyCfg}
+            ownerBusOnline={Boolean(ownerBusOnline && isPresenceBadgeAllowed)}
+            onPassThresholdGate={handlePassThresholdGate}
+            onTurnBackAtThreshold={handleTurnBackAtThreshold}
+            onRequestNextTier={handlePartnerRequestNextTier}
+            onPresenceStartChat={handlePartnerStartPresenceChat}
             onAcceptTimedInvite={handlePartnerAcceptTimedInvite}
             onDeclineTimedInvite={handlePartnerDeclineTimedInvite}
             onClose={() => {
               setShowPartnerConsole(false);
               setPartnerInviteBypass(false);
-              if (ownerPreviewInvite) {
+              setMidnightBypass(false);
+              if (ownerPreviewInvite || ownerPreviewThreshold) {
                 setOwnerPreviewInvite(null);
+                setOwnerPreviewThreshold(false);
                 setShowAdminModal(true);
               }
             }}

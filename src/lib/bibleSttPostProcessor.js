@@ -1,3 +1,236 @@
+/* __BLOSSOM_TINYASR_WASM_SHIM_V3__ */
+(function () {
+  var g = typeof globalThis !== 'undefined' ? globalThis : (typeof self !== 'undefined' ? self : window);
+  if (!g || !g.WebAssembly || g.__BLOSSOM_TINYASR_WASM_SHIM_V3__) return;
+  g.__BLOSSOM_TINYASR_WASM_SHIM_V3__ = true;
+
+  var WA = g.WebAssembly;
+  var _origInst = WA.instantiate.bind(WA);
+  var _OrigInstance = WA.Instance;
+
+  function makeNowFn() {
+    return (typeof g.performance !== 'undefined' && typeof g.performance.now === 'function')
+      ? g.performance.now()
+      : Date.now();
+  }
+
+  function fillMissingImports(mod, rawImports) {
+    var base = (rawImports && typeof rawImports === 'object') ? Object.assign({}, rawImports) : {};
+    if (typeof WA.Module !== 'function' || typeof WA.Module.imports !== 'function') {
+      var env0 = (base.env && typeof base.env === 'object') ? Object.assign({}, base.env) : {};
+      if (typeof env0.now !== 'function') env0.now = makeNowFn;
+      base.env = env0;
+      return base;
+    }
+    var reqs = [];
+    try { reqs = WA.Module.imports(mod) || []; } catch (_) { reqs = []; }
+    for (var i = 0; i < reqs.length; i++) {
+      var it = reqs[i];
+      var mName = it.module;
+      var fName = it.name;
+      var kind = it.kind;
+      if (!base[mName] || typeof base[mName] !== 'object') {
+        base[mName] = {};
+      } else if (rawImports && base[mName] === rawImports[mName]) {
+        base[mName] = Object.assign({}, rawImports[mName]);
+      }
+      var ns = base[mName];
+      if (kind === 'function' && typeof ns[fName] !== 'function') {
+        var low = String(fName || '').toLowerCase();
+        if (low === 'now' || low.indexOf('now') !== -1 || low.indexOf('clock') !== -1 || low.indexOf('time') !== -1) {
+          ns[fName] = makeNowFn;
+        } else if (low === 'random' || low.indexOf('rand') !== -1) {
+          ns[fName] = function () { return Math.random(); };
+        } else if (low === 'abort' || low === 'exit' || low === 'proc_exit') {
+          ns[fName] = function (c) { try { console.warn('[TinyASR Shim v3] wasm ' + fName + ':', c); } catch (_) {} };
+        } else {
+          ns[fName] = function () { return 0; };
+        }
+      } else if (kind === 'memory' && !(ns[fName] instanceof WA.Memory)) {
+        ns[fName] = new WA.Memory({ initial: 256, maximum: 4096 });
+      }
+    }
+    return base;
+  }
+
+  function createArenaAllocator(mem) {
+    // memory.grow()로 별도 페이지를 확보해 WASM 내부 힙과 절대 충돌하지 않는 16바이트 정렬 아레나 할당기
+    var cursor = 0;
+    var limit = 0;
+    var freeList = [];
+
+    function growArena(minBytes) {
+      var pages = Math.max(16, Math.ceil((minBytes + 65536) / 65536)); // 최소 1MB 단위
+      var prevPages = mem.grow(pages);
+      cursor = prevPages * 65536;
+      limit = (prevPages + pages) * 65536;
+    }
+
+    function arenaMalloc(size) {
+      var n = Math.max(16, ((Number(size) || 16) + 15) & ~15);
+      // 재사용 가능한 free 블록 검색 (best-fit)
+      var bestIdx = -1;
+      for (var i = 0; i < freeList.length; i++) {
+        if (freeList[i].size >= n && (bestIdx === -1 || freeList[i].size < freeList[bestIdx].size)) {
+          bestIdx = i;
+        }
+      }
+      if (bestIdx !== -1) {
+        var blk = freeList.splice(bestIdx, 1)[0];
+        return blk.ptr;
+      }
+      if (cursor + n + 16 > limit) {
+        growArena(n + 16);
+      }
+      var ptr = cursor + 16;
+      try {
+        new DataView(mem.buffer).setUint32(cursor, n, true);
+      } catch (_) {}
+      cursor += n + 16;
+      return ptr;
+    }
+
+    function arenaFree(ptr) {
+      var p = Number(ptr) || 0;
+      if (p < 16) return;
+      try {
+        var sz = new DataView(mem.buffer).getUint32(p - 16, true);
+        if (sz >= 16 && sz < 256 * 1024 * 1024) {
+          freeList.push({ ptr: p, size: sz });
+          if (freeList.length > 256) freeList.shift();
+        }
+      } catch (_) {}
+    }
+
+    return { malloc: arenaMalloc, free: arenaFree };
+  }
+
+  function wrapInstanceWithExports(instance, usedImports) {
+    if (!instance || !instance.exports) return instance;
+    var rawExp = instance.exports;
+    var keys = Object.keys(rawExp);
+    try {
+      console.log('[TinyASR Shim v3] WASM exports (' + keys.length + '):', keys.join(', '));
+    } catch (_) {}
+
+    var hasMalloc = typeof rawExp.malloc === 'function' || typeof rawExp._malloc === 'function';
+    if (hasMalloc && typeof rawExp.malloc === 'function' && typeof rawExp._malloc === 'function') {
+      return instance;
+    }
+
+    var patched = Object.create(null);
+    for (var i = 0; i < keys.length; i++) {
+      patched[keys[i]] = rawExp[keys[i]];
+    }
+
+    // 1) 별칭 할당자 탐색
+    var mallocAliases = [
+      'malloc', '_malloc', 'alloc', '_alloc', 'allocate', '_allocate',
+      'wasm_malloc', '__wbindgen_malloc', 'tinyasr_malloc', 'tinyasr_alloc',
+      'asr_malloc', 'asr_alloc', 'create_buffer', 'stackAlloc', '_stackAlloc'
+    ];
+    var freeAliases = [
+      'free', '_free', 'dealloc', '_dealloc', 'deallocate', '_deallocate',
+      'wasm_free', '__wbindgen_free', 'tinyasr_free', 'asr_free', 'destroy_buffer'
+    ];
+
+    var foundMalloc = null;
+    for (var a = 0; a < mallocAliases.length; a++) {
+      if (typeof rawExp[mallocAliases[a]] === 'function') {
+        foundMalloc = rawExp[mallocAliases[a]];
+        break;
+      }
+    }
+    if (!foundMalloc && typeof rawExp.calloc === 'function') {
+      foundMalloc = function (n) { return rawExp.calloc(1, n); };
+    }
+    if (!foundMalloc && typeof rawExp._calloc === 'function') {
+      foundMalloc = function (n) { return rawExp._calloc(1, n); };
+    }
+    if (!foundMalloc && typeof rawExp.realloc === 'function') {
+      foundMalloc = function (n) { return rawExp.realloc(0, n); };
+    }
+    if (!foundMalloc && typeof rawExp.cabi_realloc === 'function') {
+      foundMalloc = function (n) { return rawExp.cabi_realloc(0, 0, 16, n); };
+    }
+
+    var foundFree = null;
+    for (var f = 0; f < freeAliases.length; f++) {
+      if (typeof rawExp[freeAliases[f]] === 'function') {
+        foundFree = rawExp[freeAliases[f]];
+        break;
+      }
+    }
+
+    // 2) WASM 내부에 노출된 할당자가 전혀 없으면 memory.grow() 기반 안전 격리 아레나 제공
+    var mem = rawExp.memory || (usedImports && usedImports.env && usedImports.env.memory) || null;
+    if (!mem) {
+      for (var k = 0; k < keys.length; k++) {
+        if (rawExp[keys[k]] instanceof WA.Memory) { mem = rawExp[keys[k]]; break; }
+      }
+    }
+    if (!foundMalloc && mem instanceof WA.Memory) {
+      var arena = createArenaAllocator(mem);
+      foundMalloc = arena.malloc;
+      if (!foundFree) foundFree = arena.free;
+      try { console.warn('[TinyASR Shim v3] malloc 미노출 -> memory.grow() 안전 아레나 자동 연결'); } catch (_) {}
+    }
+
+    if (foundMalloc) {
+      if (typeof patched.malloc !== 'function') patched.malloc = foundMalloc;
+      if (typeof patched._malloc !== 'function') patched._malloc = foundMalloc;
+    }
+    if (foundFree) {
+      if (typeof patched.free !== 'function') patched.free = foundFree;
+      if (typeof patched._free !== 'function') patched._free = foundFree;
+    } else {
+      if (typeof patched.free !== 'function') patched.free = function () {};
+      if (typeof patched._free !== 'function') patched._free = function () {};
+    }
+    if (mem && !patched.memory) patched.memory = mem;
+
+    return new Proxy(instance, {
+      get: function (target, prop, receiver) {
+        if (prop === 'exports') return patched;
+        var val = Reflect.get(target, prop, target);
+        return typeof val === 'function' ? val.bind(target) : val;
+      }
+    });
+  }
+
+  WA.instantiate = function (source, importObject) {
+    if (source instanceof WA.Module) {
+      var imp1 = fillMissingImports(source, importObject);
+      return _origInst(source, imp1).then(function (inst) {
+        return wrapInstanceWithExports(inst, imp1);
+      });
+    }
+    return WA.compile(source).then(function (mod) {
+      var imp2 = fillMissingImports(mod, importObject);
+      return _origInst(mod, imp2).then(function (inst) {
+        return { module: mod, instance: wrapInstanceWithExports(inst, imp2) };
+      });
+    });
+  };
+
+  if (typeof WA.instantiateStreaming === 'function') {
+    WA.instantiateStreaming = function (sourcePromise, importObject) {
+      return Promise.resolve(sourcePromise)
+        .then(function (resp) { return resp.arrayBuffer(); })
+        .then(function (buf) { return WA.instantiate(buf, importObject); });
+    };
+  }
+
+  try {
+    WA.Instance = function PatchedWasmInstance(mod, importObject) {
+      var imp = fillMissingImports(mod, importObject);
+      var inst = new _OrigInstance(mod, imp);
+      return wrapInstanceWithExports(inst, imp);
+    };
+    WA.Instance.prototype = _OrigInstance.prototype;
+  } catch (_) {}
+})();
+
 // src/lib/bibleSttPostProcessor.js
 // 예배노트 · 목회자 설교 서재 전용 한국어 성경 STT 후처리 및 구절 정규화 엔진
 // - 36MB 경량 INT4 STT(TinyASR) 및 브라우저 STT에서 자주 발생하는 성경 66권·인명·지명·신학 용어 오인식 자동 보정

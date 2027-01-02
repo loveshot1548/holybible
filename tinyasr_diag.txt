@@ -1,0 +1,59 @@
+=== QT_App TinyASR WASM v3 Diagnostic Report ===
+
+[WASM] public\models\tinyasr\tinyasr.wasm (885,977B)
+  Imports (1): func:env.now
+  Exports (45): mem:memory, func:tinyasr_alloc, func:tinyasr_clock, func:tinyasr_dealloc, func:tinyasr_chunk_ms, func:tinyasr_file_finish, func:tinyasr_file_free, func:tinyasr_file_lang, func:tinyasr_file_new, func:tinyasr_file_next, func:tinyasr_file_position, func:tinyasr_file_progress, func:tinyasr_file_push, func:tinyasr_file_set_context, func:tinyasr_free, func:tinyasr_lang, func:tinyasr_lang_count, func:tinyasr_load, func:tinyasr_load_file, func:tinyasr_session_finish, func:tinyasr_session_free, func:tinyasr_session_lang, func:tinyasr_session_new, func:tinyasr_session_push, func:tinyasr_session_set_context, func:tinyasr_set_para, func:tinyasr_set_para_file, func:tinyasr_set_parallel_for, func:tinyasr_set_threads, func:tinyasr_version, func:tinylid_alloc, func:tinylid_dealloc, func:tinylid_detect, func:tinylid_free, func:tinylid_language, func:tinylid_load, func:tinylid_log_mel, func:tinylid_num_languages, func:tinylid_predict, func:tinylid_predict_parallel, func:tinylid_restrict, func:tinylid_set_parallel_for, func:tinylid_set_threads, func:tinylid_set_vad, func:tinylid_speech
+
+[LOADER FILE] public\tinyasr-worker.js
+  L   2: // [AutoFix] TinyASR WASM env.now & missing env import safe wrapper
+  L  15:         console.warn('[TinyASR AutoFix] stubbed missing env import:', prop);
+  L  31:   var _origInst = WA.instantiate.bind(WA);
+  L  68:           ns[fName] = function (c) { try { console.warn('[TinyASR Shim] wasm ' + fName + ':', c); } catch (_) {} };
+  L  70:           try { console.warn('[TinyASR Shim] auto-filled missing import:', mName + '.' + fName); } catch (_) {}
+  L  78:   WA.instantiate = function (source, importObject) {
+  L  89:   if (typeof WA.instantiateStreaming === 'function') {
+  L  90:     WA.instantiateStreaming = function (sourcePromise, importObject) {
+  L  93:         .then(function (buf) { return WA.instantiate(buf, importObject); });
+  L 107: // QT Diary / 예배노트 — TinyASR (Apache-2.0, dkaraush/tinyasr) 오프라인 WebAssembly STT Worker
+  L 265:   return m.exports || m;
+  L 286:   const fn = exp?.tinyasr_malloc || exp?.malloc || exp?._malloc || exp?.alloc;
+  L 287:   if (typeof fn !== 'function') throw new Error('WASM 메모리 할당 함수(malloc)를 찾을 수 없습니다.');
+  L 324: // TinyASR 런타임 초기화 (JS 글루 우선 -> 순수 C-ABI WASM 폴백)
+  L 326: async function instantiateTinyAsr(baseUrl, manifest) {
+  L 353:         const factory = self.createTinyAsrModule || self.TinyASRModule || self.TinyAsrModule || self.Module;
+  L 369:   const wasmBytes = await fetchWithProgress(wasmUrl, 'TinyASR WebAssembly 로드', 5, 22);
+  L 373:       abort: () => { throw new Error('TinyASR WASM abort'); },
+  L 389:   const { instance } = await WebAssembly.instantiate(wasmBytes, __safeWrapWasmImports(wasiShim));
+  L 391:   state.wasmMemory = instance.exports?.memory || null;
+  L 405:     post('PROGRESS', { stage: '로컬 TinyASR 매니페스트 확인 중...', pct: 3 });
+  L 420:         message: 'TinyASR 한국어 모델 또는 WASM 파일이 누락되었습니다. python scripts/download_tinyasr_ko.py --force 를 실행해 주세요.'
+  L 426:     await instantiateTinyAsr(state.baseUrl, manifest);
+  L 437:     post('PROGRESS', { stage: 'TinyASR 모델 메모리 마운트 중...', pct: 98 });
+  L 459:       throw new Error('WASM 모듈에서 지원되는 TinyASR 내보내기 함수를 찾지 못했습니다.');
+  L 464:     post('PROGRESS', { stage: 'TinyASR 한국어 오프라인 엔진 준비 완료', pct: 100 });
+  L 468:     post('ERROR', { message: err?.message || 'TinyASR 오프라인 엔진 초기화 실패' });
+  L 476:   if (!state.ready) return post('ERROR', { message: 'TinyASR 엔진이 아직 초기화되지 않았습니다.' });
+  L 593:   if (!state.ready) return post('ERROR', { message: 'TinyASR 엔진이 준비되지 않았습니다.' });
+  L 595:     // 앞부분 무음 1.0초 패딩 (TinyASR 첫 단어 잘림 방지)
+
+[LOADER FILE] src\lib\sermonSttEngine.js
+  L   3: // - 기본: TinyASR 오프라인 AI (36MB INT4 WebAssembly, Web Worker 싱글톤 캐싱 — 화면 이동해도 재로딩 0초)
+  L  18:   var _origInst = WA.instantiate.bind(WA);
+  L  55:           ns[fName] = function (c) { try { console.warn('[TinyASR Shim] wasm ' + fName + ':', c); } catch (_) {} };
+  L  57:           try { console.warn('[TinyASR Shim] auto-filled missing import:', mName + '.' + fName); } catch (_) {}
+  L  65:   WA.instantiate = function (source, importObject) {
+  L  76:   if (typeof WA.instantiateStreaming === 'function') {
+  L  77:     WA.instantiateStreaming = function (sourcePromise, importObject) {
+  L  80:         .then(function (buf) { return WA.instantiate(buf, importObject); });
+  L 134:       tinyAsrSingleton.errorMsg = msg.message || 'TinyASR 한국어 모델 파일이 설치되지 않았습니다.';
+  L 137:       tinyAsrSingleton.errorMsg = msg.message || 'TinyASR 실행 오류';
+  L 144:     tinyAsrSingleton.errorMsg = err?.message || 'TinyASR Worker 로드 오류';
+  L 161:   tinyAsrSingleton.progressStage = 'TinyASR 엔진 시작 중...';
+  L 182: // 선형 리샘플링 (브라우저 44.1/48kHz -> TinyASR 표준 16kHz Mono Float32)
+  L 330:           onNotifyRef.current?.(`TinyASR 오류: ${msg.message}`);
+  L 374:       onNotifyRef.current?.('현재 브라우저에서 음성 인식을 지원하지 않습니다. Chrome/Edge 또는 TinyASR 오프라인 모델을 사용해 주세요.');
+  L 439:         onNotifyRef.current?.('TinyASR 모델 미설치 상태 — 브라우저 STT로 자동 전환합니다. (오프라인 AI는 scripts/download_tinyasr_ko.bat 실행)');
+  L 441:         onNotifyRef.current?.(`TinyASR 로드 실패(${tinyAsrSingleton.errorMsg || '확인 필요'}) — 브라우저 STT로 자동 전환합니다.`);
+  L 491:       onNotifyRef.current?.('TinyASR 오프라인 AI (36MB) 음성 받아쓰기가 시작되었습니다.');
+  L 518:     onNotifyRef.current?.(`"${file.name}" 오디오 디코딩 및 TinyASR 오프라인 변환 시작...`);
+  L 525:         onNotifyRef.current?.('녹음 파일 받아쓰기는 TinyASR 로컬 모델이 필요합니다. scripts/download_tinyasr_ko.bat 을 1회 실행해 주세요.');
