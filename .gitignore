@@ -12,3 +12,7 @@ public/data/commentaries_by_book/
 .env
 .env.*
 !.env.example
+
+.env
+.env.*
+!.env.example
